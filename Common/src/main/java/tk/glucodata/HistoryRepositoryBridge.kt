@@ -40,6 +40,14 @@ interface HistoryRepositoryBridge {
         listener: HistoryWriteListener?,
     ): HistoryWriteOutcome
 
+    fun storeHistoryBatchWithCompletionAsync(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        completion: Runnable,
+    )
+
     fun storeHistoryBatchBlocking(
         sensorSerial: String,
         timestamps: LongArray,
@@ -99,6 +107,8 @@ interface HistoryRepositoryBridge {
     fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean?
 
     fun deleteReadingsForSensorAfterBlocking(sensorSerial: String, timestampExclusive: Long): Int
+
+    fun deleteReadingAsync(sensorSerial: String, timestamp: Long, completion: Runnable)
 
     /**
      * Who is the main sensor, minute by minute, since [startTimeMs] — from the

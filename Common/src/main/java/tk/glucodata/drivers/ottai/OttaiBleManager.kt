@@ -54,6 +54,7 @@ internal data class OttaiCurrentReadingDecision(
     val publishCurrent: Boolean,
     val persistReading: Boolean,
     val replacesProvisionalTail: Boolean,
+    val provisionalTimestampToReplaceMs: Long,
 )
 
 /** Stateful display/publication transition used by the manager and path-level tests. */
@@ -112,6 +113,7 @@ internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) 
             publishCurrent,
             persistReading,
             replacesProvisionalTail,
+            previousDisplayed.takeIf { replacesProvisionalTail } ?: 0L,
         )
     }
 
@@ -985,6 +987,7 @@ class OttaiBleManager(
         val publishCurrent: Boolean,
         val persist: Boolean,
         val replacesProvisionalTail: Boolean,
+        val provisionalTimestampToReplaceMs: Long,
         val dataNo: Int,
         val temperatureC: Float,
     )
@@ -3719,6 +3722,9 @@ class OttaiBleManager(
                 lastRawCurrent = r.record.rawCurrent.toFloat()
             },
         )
+        if (currentDecision.replacesProvisionalTail) {
+            provisionalCorrectionInFlight = true
+        }
         rememberAcceptedReading(r, mmol, sampleMs)
         if (live) correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
@@ -3732,6 +3738,7 @@ class OttaiBleManager(
             publishCurrent = currentDecision.publishCurrent,
             persist = currentDecision.persistReading,
             replacesProvisionalTail = currentDecision.replacesProvisionalTail,
+            provisionalTimestampToReplaceMs = currentDecision.provisionalTimestampToReplaceMs,
             dataNo = r.record.dataNo,
             temperatureC = r.record.temperatureC.toFloat(),
         )
@@ -4008,12 +4015,12 @@ class OttaiBleManager(
         var accepted = true
         if (live) {
             toPersist.lastOrNull { it.replacesProvisionalTail }?.let { corrected ->
-                val removed = HistorySyncAccess.deleteReadingsForSensorAfter(id, corrected.sampleMs)
-                Log.w(
-                    TAG,
-                    "replaced provisional history tail dataNo=${corrected.dataNo} " +
-                        "time=${corrected.sampleMs / 1000L} removed=$removed",
-                )
+                val provisionalMs = corrected.provisionalTimestampToReplaceMs
+                HistorySyncAccess.deleteReadingAsync(id, provisionalMs, Runnable {
+                    requestNativeReconcileAfterRoomWrite(id, correctionFinished = true)
+                })
+                Log.w(TAG, "scheduled provisional history replacement dataNo=${corrected.dataNo} " +
+                    "old=${provisionalMs / 1000L} corrected=${corrected.sampleMs / 1000L}")
             }
         }
         // Tell the watch's ownership claim that this process decoded a live
@@ -4032,9 +4039,19 @@ class OttaiBleManager(
             val values = FloatArray(toPersist.size) { index -> toPersist[index].mgdl }
             // Ottai rawCurrent is an electrode/current diagnostic, not raw glucose mg/dL.
             val rawValues = FloatArray(toPersist.size) { 0f }
-            accepted = HistorySyncAccess.submitSensorHistoryBatch(id, timestamps, values, rawValues) { outcome ->
-                if (outcome == HistoryWriteOutcome.FAILED) onHistoryNotStored(toPersist.map { it.dataNo })
-            } != HistoryWriteOutcome.FAILED
+            if (!live && nativePresenceStartTimeMs() <= 0L) {
+                HistorySyncAccess.storeSensorHistoryBatchWithCompletionAsync(
+                    id,
+                    timestamps,
+                    values,
+                    rawValues,
+                    Runnable { requestNativeReconcileAfterRoomWrite(id) },
+                )
+            } else {
+                accepted = HistorySyncAccess.submitSensorHistoryBatch(id, timestamps, values, rawValues) { outcome ->
+                    if (outcome == HistoryWriteOutcome.FAILED) onHistoryNotStored(toPersist.map { it.dataNo })
+                } != HistoryWriteOutcome.FAILED
+            }
             mirrorHistoryIntoNative(id, toPersist)
         }
         if (live) readings.lastOrNull { it.publishCurrent }?.let {
@@ -4109,7 +4126,9 @@ class OttaiBleManager(
                     Natives.wakestreamonly()
                     // The shell is sized and the start is known by the time a live write lands, so
                     // this is the first safe moment to close whatever native is missing.
-                    handler.post { reconcileNativeFromRoom(id) }
+                    if (!provisionalCorrectionInFlight) {
+                        handler.post { reconcileNativeFromRoom(id) }
+                    }
                 }
             }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }
         }
@@ -4117,6 +4136,19 @@ class OttaiBleManager(
 
     // Once per sensor per process. See reconcileNativeFromRoom.
     @Volatile private var nativeReconciledFor: String? = null
+    @Volatile private var provisionalCorrectionInFlight = false
+
+    private fun requestNativeReconcileAfterRoomWrite(
+        id: String,
+        correctionFinished: Boolean = false,
+    ) {
+        handler.post {
+            if (correctionFinished) provisionalCorrectionInFlight = false
+            if (SerialNumber != id || provisionalCorrectionInFlight) return@post
+            nativeReconciledFor = null
+            reconcileNativeFromRoom(id)
+        }
+    }
 
     /**
      * Fill native poll storage from Room.
@@ -4135,6 +4167,7 @@ class OttaiBleManager(
      */
     private fun reconcileNativeFromRoom(id: String) {
         if (stop) return
+        if (provisionalCorrectionInFlight) return
         if (nativeReconciledFor == id) return
         val startMs = nativePresenceStartTimeMs()
         if (startMs <= 0L) return
