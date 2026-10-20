@@ -379,6 +379,33 @@ before the next attempt. Vendor packet parity and queue tests establish
 offline behavior. CN acceptance, glucose accuracy and recovery of an
 already-affected sensor remain unverified on hardware.
 
+### 6.2 Captured vendor activation (2026-10-20, CE `iCGM-t3`)
+
+The first HCI capture of a vendor-app activation (CE 01.17.00.19, fresh `iCGM-t3`, SW 3.2.8 / HW
+V01.02.01.00_B0001) settles the write sequence:
+
+| t (relative) | Frame | Result |
+|---|---|---|
+| +0.7 s | `F6` read | `1C F6 01 FF FF` (no code) |
+| +28 s | `1A` start | `1C 1A 01` |
+| +31–32 s | `F2 10 <16 B>` ×3 | `1C F2 01` ×3 |
+| next bind (64 s after the last ack) | `F6` read | `1C F6 01 4E 02` = 590 |
+
+* The payload is **three 16-byte chunks**, 18 bytes per write including opcode and length; each write
+  is acknowledged individually. All three fit the default 23-byte ATT MTU, so a large negotiated MTU
+  is not required.
+* There is **no `F7`** in the activation and no separate commit frame. The SDK's `F7` case is
+  `writeInitParameter`, a different initialization path. Completion is tracked by the ack index
+  (`hasWriteCorrectCode` when the index reaches `isNewLauncher ? 4 : 2`, i.e. 3 chunks on this device
+  and 5 on the new-launcher variant).
+* The first `590` was observed at the next bind, about 64 s after the last `F2` ack; there was no
+  intervening `F6` read. That establishes when the new state was first *seen*, not that the device
+  needs 64 s to commit — an immediate `0xFFFF` read-back after the last ack is therefore not proof
+  of failure, and the write result should be kept separate from eventual code-state confirmation.
+* The 48-byte wire payload is not the 25×4-byte table; the bundled keys do not decrypt it (CBC with
+  the four bundled keys, zero/auth IVs, per-chunk attempts: no padding, no float structure). The
+  server input and the native transform remain open (§11).
+
 ## 7. Session clock
 
 `0x2AAA` (read once per connection) is 9 bytes:
@@ -473,3 +500,5 @@ None of these appear in steady-state traffic from either app:
 5. Whether the sensor serves arbitrarily old history ranges. The `0xFFFF` sensor of #744 served
    offset 3 on a seven-day session, so at least some sensors do. The earlier refusals of the
    driver's "timezone repair" re-read (offset 3, §6) are not explained yet.
+6. Whether `0x01` (origin) and `0x02` (displayed) diverge after a fingerstick calibration, and
+   whether the live field follows the calibrated value. Needs a capture from a calibrated sensor.
