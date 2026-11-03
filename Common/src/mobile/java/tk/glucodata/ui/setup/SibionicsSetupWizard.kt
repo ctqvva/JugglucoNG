@@ -57,10 +57,15 @@ import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import tk.glucodata.ui.symbols.Symbols
 
+/**
+ * @param codeSetup whether the sensor can be added from its QR code or printed label. GS3 CN has
+ *   no known label format, so it is added only by picking it from the Bluetooth list.
+ */
 enum class SibionicsType(
     val displayNameRes: Int,
     val subtype: Int,
     val setupVisible: Boolean = true,
+    val codeSetup: Boolean = true,
     private val managedVariant: SibionicsConstants.Variant? = null,
 ) {
     EU(R.string.eusibionics, 0),
@@ -72,6 +77,12 @@ enum class SibionicsType(
         R.string.gs1procn,
         subtype = -1,
         managedVariant = SibionicsConstants.Variant.GS1PRO_CN,
+    ),
+    GS3_CN(
+        R.string.gs3cn,
+        subtype = -1,
+        codeSetup = false,
+        managedVariant = SibionicsConstants.Variant.GS3_CN,
     );
 
     internal fun toManagedVariant(): SibionicsConstants.Variant =
@@ -671,7 +682,7 @@ fun ScanSensorStep(
     ) {
         item {
             Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
-            InlineQrScannerCard(
+            if (selectedType.codeSetup) InlineQrScannerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (compact) 320.dp else 380.dp),
@@ -694,6 +705,7 @@ fun ScanSensorStep(
                             stringResource(R.string.scan_sensor_instruction_sibionics2)
                         selectedType == SibionicsType.GS1PRO_CN ->
                             stringResource(R.string.scan_sensor_instruction_gs1procn)
+                        !selectedType.codeSetup -> stringResource(R.string.scan_sensor_instruction_gs3cn)
                         else -> stringResource(R.string.scan_sensor_instruction)
                     },
                 style = MaterialTheme.typography.bodyMedium,
@@ -799,7 +811,7 @@ fun ScanSensorStep(
             }
         }
 
-        item {
+        if (selectedType.codeSetup) item {
             Spacer(modifier = Modifier.height(sectionGap))
             // Add Gallery Button
             OutlinedButton(

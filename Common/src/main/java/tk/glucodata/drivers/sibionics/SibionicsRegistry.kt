@@ -56,6 +56,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
     private const val PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_auto_idx_"
     private const val PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_raw_idx_"
+    private const val PREF_GS3_IDENTITY_MAC_PREFIX = "sibionics_managed_gs3_identity_mac_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -136,6 +137,8 @@ object SibionicsRegistry {
         when (variant) {
             SibionicsConstants.Variant.SIBIONICS2 -> isV120Identity
             SibionicsConstants.Variant.GS3 -> false
+            // No label format is known for GS3 CN: setup binds it from the Bluetooth list.
+            SibionicsConstants.Variant.GS3_CN -> false
             else -> !isV120Identity
         }
 
@@ -528,6 +531,7 @@ object SibionicsRegistry {
                 remove(PREF_ALGORITHM_SENSITIVITY_PREFIX + id)
                 remove(PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX + id)
                 remove(PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX + id)
+                remove(PREF_GS3_IDENTITY_MAC_PREFIX + id)
                 // Goes with the start date it guards: a re-added sensor that keeps the old
                 // session's start must also keep the backoff after the reset it was sent.
                 remove(PREF_AUTO_RESET_NOT_BEFORE_PREFIX + id)
@@ -1018,6 +1022,9 @@ object SibionicsRegistry {
             return SibionicsGs1ProBleManager(record.sensorId, dataptr)
                 .also { it.restoreFromPersistence(context) }
         }
+        if (record.variant.usesGs3Protocol) {
+            return SibionicsGs3BleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
+        }
         return SibionicsBleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
     }
 
@@ -1170,6 +1177,14 @@ object SibionicsRegistry {
         val e = expected?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
         val r = read?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
         return e.isEmpty() || r.isEmpty() || e.equals(r, ignoreCase = true)
+    }
+
+    /** The GS3 protocol identity (from 0x2A25 or the advertisement), as AA:BB:CC:DD:EE:FF. */
+    internal fun loadGs3IdentityMac(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS3_IDENTITY_MAC_PREFIX + sensorId, null)
+
+    internal fun saveGs3IdentityMac(context: Context, sensorId: String, mac: String) {
+        prefs(context).edit().putString(PREF_GS3_IDENTITY_MAC_PREFIX + sensorId, mac).apply()
     }
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {
