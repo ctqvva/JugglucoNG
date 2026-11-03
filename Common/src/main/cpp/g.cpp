@@ -1,3 +1,4 @@
+#include "net/clarity/clarity.hpp"
 
 #define setthreadname(buf) prctl(PR_SET_NAME, buf, 0, 0, 0)
 /*#ifndef NOLOG
@@ -2679,6 +2680,7 @@ static void wakelibreviewwithcurrent() {
 #endif
 }
 void wakewithcurrent() {
+  wakeclarity();
   wakestreamuploader();
   wakelibreviewwithcurrent();
 }
