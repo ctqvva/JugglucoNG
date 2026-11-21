@@ -1625,6 +1625,12 @@ public class Natives {
 
         /** Debug builds: also run each record through the open engine and log differences. */
         public static native void airSetOpenCalibrationShadow(boolean on);
+        public static native boolean airCanStartManaged(long dataptr);
+
+        public static native boolean airManagedSetStart(long dataptr, long startSeconds);
+
+        public static native long airManagedPublish(long dataptr, int sequence, long timestampSeconds,
+                                                    int glucoseMgdl, float rate, boolean live);
 
         /**
          * Pass as {@code trendByte} when the AiDex frame carried no trend field — the direct F003
