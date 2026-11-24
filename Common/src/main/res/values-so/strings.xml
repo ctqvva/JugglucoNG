@@ -3826,4 +3826,10 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="heart_rate_tooltip_value">%1$d garaac/daq (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d garaac/daq</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="instara_sensor_desc">Geli koodka 8-xaraf ee ku qoran sensorsha</string>
+    <string name="instara_sn_hint">Koodka sensorsha</string>
+    <string name="instara_sn_invalid">Geli koodka 8-xaraf ee ku qoran sensorsha</string>
+    <string name="instara_activation_time">Waqtiga hawlgelinta sensorsha (ikhtiyaar)</string>
+    <string name="instara_connecting">Sugaya sensorsha</string>
+    <string name="instara_saved">Sensorsha waa la keydiyay — Juggluco wuu sii isku dayayaa inuu xiro</string>
 </resources>

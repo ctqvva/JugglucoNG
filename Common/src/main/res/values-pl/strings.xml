@@ -3702,4 +3702,10 @@
     <string name="heart_rate_tooltip_value">%1$d ud/min (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d ud/min</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="instara_sensor_desc">Wpisz 8-znakowy kod wydrukowany na czujniku</string>
+    <string name="instara_sn_hint">Kod czujnika</string>
+    <string name="instara_sn_invalid">Wpisz 8-znakowy kod wydrukowany na czujniku</string>
+    <string name="instara_activation_time">Czas aktywacji czujnika (opcjonalnie)</string>
+    <string name="instara_connecting">Oczekiwanie na czujnik</string>
+    <string name="instara_saved">Czujnik zapisany — Juggluco będzie nadal próbować się połączyć</string>
 </resources>

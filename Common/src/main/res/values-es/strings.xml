@@ -3909,4 +3909,10 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="heart_rate_tooltip_value">%1$d lpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d lpm</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="instara_sensor_desc">Introduzca el código de 8 caracteres impreso en el sensor</string>
+    <string name="instara_sn_hint">Código del sensor</string>
+    <string name="instara_sn_invalid">Introduzca el código de 8 caracteres impreso en el sensor</string>
+    <string name="instara_activation_time">Hora de activación del sensor (opcional)</string>
+    <string name="instara_connecting">Esperando al sensor</string>
+    <string name="instara_saved">Sensor guardado — Juggluco seguirá intentando conectarse</string>
 </resources>
