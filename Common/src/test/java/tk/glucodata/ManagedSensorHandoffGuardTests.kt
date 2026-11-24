@@ -65,11 +65,21 @@ class ManagedSensorHandoffGuardTests {
     }
 
     @Test
+    @Test
     fun medtrumHandoffDoesNotOverwriteAnActiveLocalMedtrumSession() {
         assertFalse(shouldApplyMedtrumHandoff("493008040", "493008040", reads("493008040")))
         assertFalse(shouldApplyMedtrumHandoff("177195435", "493008040", reads("177195435")))
         assertFalse(shouldApplyMedtrumHandoff(null, "493008040", reads("493008040")))
         assertTrue(shouldApplyMedtrumHandoff("177195435", "493008040", reads("OTHER")))
         assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads()))
+    }
+
+    @Test
+    fun anIneligibleManagedSensorIsNotTakenAsAnEmptyHandoff() {
+        assertNull(handoffToApply("BIOE-X", null, reads(), managedEligible = false))
+        val parts = handoffToApply("BIOE-X", "DEXSERIAL", reads(), managedEligible = false)
+        assertNotNull(parts)
+        assertFalse(parts!!.managed)
+        assertTrue(parts.dexcom)
     }
 }
