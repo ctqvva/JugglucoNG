@@ -58,7 +58,9 @@ class FutanBleManager(
     private var deviceRejected = false
     private var stopped = false
     private var failedAttempts = 0
-    private val sink: FutanPublishSink = FutanNoopSink()
+    private val sink: FutanPublishSink = Applic.app?.let { app ->
+        FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN)
+    } ?: FutanNoopSink()
 
     private val reconnectRunnable = Runnable {
         if (!stopped && !paused && !deviceRejected && !authRejected &&

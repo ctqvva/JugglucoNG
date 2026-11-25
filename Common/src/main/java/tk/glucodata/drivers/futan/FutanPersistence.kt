@@ -12,6 +12,8 @@ object FutanPersistence {
     private const val KEY_START_MS = "futan_start_ms"
     private const val KEY_LAST_INDEX = "futan_last_index"
     private const val KEY_INTERVAL_S = "futan_interval_s"
+    private const val KEY_K = "futan_cal_k"
+    private const val KEY_B = "futan_cal_b"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -59,6 +61,15 @@ object FutanPersistence {
     }
 
     fun getIntervalSeconds(context: Context): Int = prefs(context).getInt(KEY_INTERVAL_S, 300)
+
+    fun getCalibrationK(context: Context): Float = prefs(context).getFloat(KEY_K, Float.NaN)
+
+    fun getCalibrationB(context: Context): Float = prefs(context).getFloat(KEY_B, Float.NaN)
+
+    fun setCalibration(context: Context, k: Float, b: Float) {
+        if (!k.isFinite() || k <= 0f || !b.isFinite() || b < 0f) return
+        prefs(context).edit().putFloat(KEY_K, k).putFloat(KEY_B, b).apply()
+    }
 
     fun setIntervalSeconds(context: Context, seconds: Int) {
         prefs(context).edit().putInt(KEY_INTERVAL_S, seconds).apply()

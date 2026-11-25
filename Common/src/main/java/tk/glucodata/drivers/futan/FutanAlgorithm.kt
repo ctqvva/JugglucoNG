@@ -40,7 +40,7 @@ class FutanAlgorithm {
         runSimu()
         val stat = (state[59] - 1.0).coerceIn(27.0, 38.0)
         val exp = 32.3f - stat.toFloat()
-        val ratio = 1.0930000534057617f.pow(exp).toFloat()
+        val ratio = 1.0930000534057617f.pow(exp)
         val d = pre * ratio
         val m = (d - b) / work
         val e = updateKalman(order, m)

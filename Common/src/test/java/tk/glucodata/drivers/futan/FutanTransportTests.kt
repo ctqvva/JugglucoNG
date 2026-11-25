@@ -15,14 +15,16 @@ class FutanTransportTests {
     }
 
     @Test
-    fun noGlucosePublicationInSkeleton() {
+    fun publicationStaysInsideValidatedSink() {
         val forbidden = listOf("processExternalCurrentReading", "HistorySyncAccess", "mirrorToNative")
         val root = listOf(File("Common/src/main/java/tk/glucodata/drivers/futan"), File("src/main/java/tk/glucodata/drivers/futan"))
             .firstOrNull { it.isDirectory } ?: error("futan package not found")
-        val offenders = root.walkTopDown().filter { it.isFile && it.extension == "kt" }
+        val offenders = root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "FutanPublish.kt" }
             .flatMap { file -> forbidden.map { api -> file.name to api }.filter { file.readText().contains(it.second) } }
             .toList()
-        assertTrue("publication found: $offenders", offenders.isEmpty())
+        assertTrue("publication outside sink: $offenders", offenders.isEmpty())
+        val sink = sourceOf("FutanPublish")
+        assertTrue(sink.contains("algorithm.sequence"))
     }
 
     @Test
