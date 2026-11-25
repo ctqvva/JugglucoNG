@@ -9,7 +9,7 @@ import tk.glucodata.drivers.ManagedSensorUiSnapshot
 interface FutanDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDriver {
 
     override fun canConnectWithoutDataptr(): Boolean = true
-    override fun managesLiveRoomStorage(): Boolean = false
+    override fun managesLiveRoomStorage(): Boolean = true
     override fun hasNativeSensorBacking(): Boolean = false
     override fun shouldUseNativeHistorySync(): Boolean = false
     override fun shouldUseSharedCurrentSensorHandoffOnTerminate(): Boolean = false

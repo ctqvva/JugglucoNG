@@ -59,7 +59,7 @@ class FutanBleManager(
     private var stopped = false
     private var failedAttempts = 0
     private val sink: FutanPublishSink = Applic.app?.let { app ->
-        FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN)
+        FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN, readingLock) { stop || stopped }
     } ?: FutanNoopSink()
 
     private val reconnectRunnable = Runnable {
@@ -193,8 +193,13 @@ class FutanBleManager(
                 context?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L,
                 context?.let { FutanPersistence.getLastIndex(it) } ?: 0,
             )
-            execute(session!!.onConnected())
-            connectionStatus = "Authenticating"
+            val actions = session!!.onConnected()
+            execute(actions)
+            if (actions.any { it is FutanSession.Action.Status }) {
+                runCatching { gatt.disconnect() }
+            } else {
+                connectionStatus = "Authenticating"
+            }
             UiRefreshBus.requestStatusRefresh()
             return
         }
@@ -273,6 +278,9 @@ class FutanBleManager(
                 is FutanSession.Action.Battery -> {
                     batteryPercent = action.percent
                     UiRefreshBus.requestStatusRefresh()
+                }
+                is FutanSession.Action.Activation -> {
+                    Applic.app?.let { FutanPersistence.setSensorStartMs(it, action.ms) }
                 }
                 is FutanSession.Action.Status -> {
                     connectionStatus = action.text

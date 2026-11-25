@@ -22,6 +22,7 @@ data class FutanPublishReading(
 
 object FutanPublish {
     const val MGDL_PER_MMOL = 18f
+    const val MAX_VALIDATED_ORDER = 12
 
     private const val SENSOR_GEN = 0
 
@@ -32,11 +33,18 @@ object FutanPublish {
         p: Float,
         algorithm: FutanAlgorithm,
     ): FutanPublishReading? {
-        if (!k.isFinite() || k <= 0f || !b.isFinite() || b < 0f || !p.isFinite() || p <= 0f) return null
+        if (!k.isFinite() || k <= 0f || k > 10f || !b.isFinite() || b < 0f || b > 30f) return null
+        if (!p.isFinite() || p <= 0f || p > 2f) return null
+        val nativeOrder = raw.record.order + 1
+        if (nativeOrder !in 1..MAX_VALIDATED_ORDER) return null
         val timestampMs = raw.record.timestampMs
-        if (timestampMs <= 0L) return null
-        val mmol = algorithm.sequence(raw.record.adc, raw.record.temperatureC, k, b, raw.record.order, p)
-        if (!mmol.isFinite() || mmol <= 0f || mmol > 40f) return null
+        if (timestampMs <= 0L || timestampMs > System.currentTimeMillis() + 60_000L) return null
+        val snapshot = algorithm.snapshot()
+        val mmol = algorithm.sequence(raw.record.adc, raw.record.temperatureC, k, b, nativeOrder, p)
+        if (!mmol.isFinite() || mmol <= 0f || mmol > 40f) {
+            algorithm.restore(snapshot)
+            return null
+        }
         return FutanPublishReading(timestampMs, mmol, mmol * MGDL_PER_MMOL)
     }
 }
@@ -53,38 +61,49 @@ class FutanAppSink(
     private val context: Context,
     private val serial: String,
     private val family: ManagedSensorUiFamily,
+    private val publishLock: Any = Any(),
+    private val isStopped: () -> Boolean = { false },
 ) : FutanPublishSink {
     private val algorithm = FutanAlgorithm()
-    private var lastOrder = 0
+    private var lastOrder = -1
 
     override fun onRecord(record: FutanRawRecord) {
-        val k = FutanPersistence.getCalibrationK(context)
-        val b = FutanPersistence.getCalibrationB(context)
-        val p = 1.1000973f
-        if (record.record.order <= lastOrder) algorithm.beginSequence()
-        lastOrder = record.record.order
-        val reading = FutanPublish.map(record, k, b, p, algorithm) ?: return
-        HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
-        VirtualGlucoseSensorBridge.mirrorToNative(
-            serial,
-            listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = reading.timestampMs, glucoseMgdl = reading.mgdl)),
-            "Futan",
-            family,
-        )
-        val unit = Applic.unit
-        val stock = LiveReadingLanes.stock(if (unit == 1) reading.mgdl / FutanPublish.MGDL_PER_MMOL else reading.mgdl, Float.NaN)
-        SuperGattCallback.processExternalCurrentReading(
-            serial,
-            stock,
-            0f,
-            reading.timestampMs,
-            SENSOR_GEN,
-            FutanPersistence.getSensorStartMs(context),
-        )
-        UiRefreshBus.requestDataRefresh()
+        synchronized(publishLock) {
+            if (isStopped()) return
+            val order = record.record.order
+            if (order <= lastOrder) return
+            val k = FutanPersistence.getCalibrationK(context)
+            val b = FutanPersistence.getCalibrationB(context)
+            val reading = FutanPublish.map(record, k, b, VENDOR_P, algorithm) ?: return
+            lastOrder = order
+            HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
+            VirtualGlucoseSensorBridge.mirrorToNative(
+                serial,
+                listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = reading.timestampMs, glucoseMgdl = reading.mgdl)),
+                "Futan",
+                family,
+            )
+            if (!record.isHistory) {
+                val unit = Applic.unit
+                val stock = LiveReadingLanes.stock(
+                    if (unit == 1) reading.mgdl / FutanPublish.MGDL_PER_MMOL else reading.mgdl,
+                    Float.NaN,
+                )
+                SuperGattCallback.processExternalCurrentReading(
+                    serial,
+                    stock,
+                    0f,
+                    reading.timestampMs,
+                    SENSOR_GEN,
+                    FutanPersistence.getSensorStartMs(context),
+                )
+                UiRefreshBus.requestDataRefresh()
+            }
+        }
     }
 
     companion object {
         private const val SENSOR_GEN = 0
+        private const val VENDOR_P = 1.1f
     }
 }

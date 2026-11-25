@@ -54,7 +54,7 @@ object FutanPersistence {
         prefs(context).edit().putLong(KEY_START_MS, startMs).apply()
     }
 
-    fun getLastIndex(context: Context): Int = prefs(context).getInt(KEY_LAST_INDEX, 0)
+    fun getLastIndex(context: Context): Int = prefs(context).getInt(KEY_LAST_INDEX, -1)
 
     fun setLastIndex(context: Context, index: Int) {
         prefs(context).edit().putInt(KEY_LAST_INDEX, index).apply()
@@ -67,8 +67,12 @@ object FutanPersistence {
     fun getCalibrationB(context: Context): Float = prefs(context).getFloat(KEY_B, Float.NaN)
 
     fun setCalibration(context: Context, k: Float, b: Float) {
-        if (!k.isFinite() || k <= 0f || !b.isFinite() || b < 0f) return
+        if (!k.isFinite() || k <= 0f || k > 10f || !b.isFinite() || b < 0f || b > 30f) return
         prefs(context).edit().putFloat(KEY_K, k).putFloat(KEY_B, b).apply()
+    }
+
+    fun clearCalibration(context: Context) {
+        prefs(context).edit().remove(KEY_K).remove(KEY_B).apply()
     }
 
     fun setIntervalSeconds(context: Context, seconds: Int) {

@@ -6,7 +6,7 @@ import org.junit.Test
 
 class FutanPublishTests {
 
-    private fun raw(order: Int = 1, timestamp: Long = 1_700_000_000_000L) = FutanRawRecord(
+    private fun raw(order: Int = 0, timestamp: Long = 1_700_000_000_000L) = FutanRawRecord(
         FutanProtocol.FutanRecord(
             order = order,
             state = 0,
@@ -31,6 +31,28 @@ class FutanPublishTests {
         assertEquals(1_700_000_000_000L, reading.timestampMs)
         assertEquals(0.791782f, reading.mmol, 5e-5f)
         assertEquals(reading.mmol * 18f, reading.mgdl, 1e-5f)
+    }
+
+    @Test
+    fun rawOrderIsConvertedToNativeOrder() {
+        val rawEleven = raw(order = 11)
+        val published = FutanPublish.map(rawEleven, 1.31742978f, 0.782566547f, 1.1000973f, FutanAlgorithm())
+            ?: throw AssertionError("reading rejected")
+        val native = FutanAlgorithm().sequence(
+            rawEleven.record.adc,
+            rawEleven.record.temperatureC,
+            1.31742978f,
+            0.782566547f,
+            12,
+            1.1000973f,
+        )
+        assertEquals(native, published.mmol, 0f)
+    }
+
+    @Test
+    fun unvalidatedNativeOrdersAreRejected() {
+        assertNull(FutanPublish.map(raw(order = 12), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
+        assertNull(FutanPublish.map(raw(order = 13), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
     }
 
     @Test

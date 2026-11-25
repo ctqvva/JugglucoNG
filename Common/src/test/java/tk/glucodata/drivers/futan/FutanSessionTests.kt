@@ -47,6 +47,27 @@ class FutanSessionTests {
     }
 
     @Test
+    fun dataPacketsRequireAuthorization() {
+        val s = session()
+        assertTrue(s.onPacket(FutanProtocol.Packet.Realtime(encryptedRecord(1))).isEmpty())
+        assertTrue(
+            s.onPacket(FutanProtocol.Packet.History(listOf(encryptedRecord(1)), last = true))
+                .filterIsInstance<FutanSession.Action.Record>().isEmpty(),
+        )
+        s.onPacket(FutanProtocol.Packet.AuthFailed(1))
+        assertTrue(s.onPacket(FutanProtocol.Packet.Realtime(encryptedRecord(1))).isEmpty())
+    }
+
+    @Test
+    fun shortSettingsFramesDoNotAdvanceHandshake() {
+        val s = session()
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_MAX_INDEX))).isEmpty())
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_BATTERY))).isEmpty())
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_READY_TIME, 10))).isEmpty())
+    }
+
+    @Test
     fun realtimeDoesNotAdvanceTheHistoryCursor() {
         val s = session(lastIndex = 10)
         s.onPacket(FutanProtocol.Packet.AuthOk)

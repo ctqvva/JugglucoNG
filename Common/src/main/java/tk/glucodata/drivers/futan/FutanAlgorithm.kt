@@ -21,6 +21,22 @@ class FutanAlgorithm {
         beginSequence()
     }
 
+    data class Snapshot(
+        val state: DoubleArray,
+        val window: FloatArray,
+        val kalmanX: Float,
+        val kalmanP: Float,
+    )
+
+    fun snapshot(): Snapshot = Snapshot(state.copyOf(), window.copyOf(), kalmanX, kalmanP)
+
+    fun restore(snapshot: Snapshot) {
+        snapshot.state.copyInto(state)
+        snapshot.window.copyInto(window)
+        kalmanX = snapshot.kalmanX
+        kalmanP = snapshot.kalmanP
+    }
+
     fun sequence(
         adc: FloatArray,
         temperatureC: Float,

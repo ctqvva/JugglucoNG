@@ -25,7 +25,8 @@ object FutanRegistry {
         val previous = FutanPersistence.getSerialNumber(context)
         if (previous.isNotBlank() && previous.equals(sensorId, ignoreCase = true).not()) {
             FutanPersistence.setLastBtAddress(context, "")
-            FutanPersistence.setLastIndex(context, 0)
+            FutanPersistence.setLastIndex(context, -1)
+            FutanPersistence.clearCalibration(context)
             if (activationMs == null) FutanPersistence.setSensorStartMs(context, 0L)
             runCatching { Natives.finishSensorById(previous) }
                 .onFailure { Log.stack(TAG, "addSensor(finishSensorById)", it) }
