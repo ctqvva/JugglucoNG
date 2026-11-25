@@ -958,7 +958,7 @@ public:
       };
       return (maxSIhours * 60 - 19) * 60;
     }
-    if (isLibre3() || isAccuChek() || isAir())
+    if (isLibre3() || isManagedLibre3() || isAccuChek() || isAir())
       return getweardurationSEC();
     return getweardurationSEC() + 12 * 60 * 60;
   }
@@ -986,8 +986,13 @@ public:
     // retires a 28-day sensor on day 14 and it silently leaves the watch feed.
     // Only AiDex, Libre3 and direct-stream shells carry wearduration2, and for
     // the first two it never exceeds days*24*60, so this is a no-op there.
-    const int minutes =
+    int minutes =
         std::max(hours * 60, static_cast<int>(info->wearduration2));
+    // A day past the rated wear, as mkdatabase3's records have it: the sensor
+    // decides when it stops, and its last minutes arrive after its nominal end.
+    // Without this checkinfo() retires a sensor that is still sending.
+    if (isManagedLibre3())
+      minutes += 24 * 60;
     uint32_t maxtime = minutes * 60 + getstarttime();
 
     // ARCHITECTURAL FIX: Support Custom Calibration for aged sensors.
