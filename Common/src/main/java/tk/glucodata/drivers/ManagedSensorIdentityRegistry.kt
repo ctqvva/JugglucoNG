@@ -8,6 +8,7 @@ import tk.glucodata.SuperGattCallback
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.api.ApiGlucoseSourceIdentityAdapter
 import tk.glucodata.drivers.anytime.AnytimeManagedSensorIdentityAdapter
+import tk.glucodata.drivers.futan.FutanIdentityAdapter
 import tk.glucodata.drivers.icanhealth.ICanHealthManagedSensorIdentityAdapter
 import tk.glucodata.drivers.medtrum.MedtrumIdentityAdapter
 import tk.glucodata.drivers.mq.MQManagedSensorIdentityAdapter
@@ -24,6 +25,7 @@ object ManagedSensorIdentityRegistry {
         ICanHealthManagedSensorIdentityAdapter,
         MQManagedSensorIdentityAdapter,
         MedtrumIdentityAdapter,
+        FutanIdentityAdapter,
         OttaiManagedSensorIdentityAdapter,
         SibionicsManagedSensorIdentityAdapter,
         NightscoutFollowerIdentityAdapter,
