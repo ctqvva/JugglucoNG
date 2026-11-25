@@ -29,6 +29,7 @@ object FutanProtocol {
     const val SUB_STATE = 0x01
     const val SUB_MAX_INDEX = 0x02
     const val SUB_BATTERY = 0x03
+    const val SUB_INTERVAL = 0x04
     const val SUB_SN = 0x08
     const val SUB_FIRMWARE = 0x09
     const val SUB_CURRENT = 0x0B
@@ -167,7 +168,7 @@ object FutanProtocol {
         (0 until 4).fold(0L) { acc, i -> acc or ((bytes[offset + i].toInt() and 0xFF).toLong() shl (8 * i)) }
 
     fun parseNotification(data: ByteArray, fromAuth: Boolean = false): Packet? {
-        if (data.size < 5) return null
+        if (data.size < 5 || data[0] != 0x02.toByte()) return null
         when (data[2].toInt() and 0xFF) {
             0x3C -> {
                 if (data.size != 61) return null
@@ -186,22 +187,23 @@ object FutanProtocol {
             }
         }
         val subcode = data[3].toInt() and 0xFF
-        if (fromAuth) return if (subcode == 0) Packet.AuthOk else Packet.AuthFailed(subcode)
+        if (fromAuth) return if (data.size >= 5 && subcode == 0) Packet.AuthOk else Packet.AuthFailed(subcode)
+        if (data.size < 7) return null
         return Packet.Settings(subcode, data.copyOfRange(5, data.size - 2))
     }
 
-    fun parseRecord(bytes: ByteArray): FutanRecord? {
-        val eightByteTimestamp = when (bytes.size) {
-            52 -> false
-            56 -> true
-            else -> return null
-        }
+    fun parseRecord(bytes: ByteArray, eightByteTimestamp: Boolean): FutanRecord? {
+        if (bytes.size != 52 && bytes.size != 56) return null
+        if (eightByteTimestamp && bytes.size != 56) return null
         val order = u16le(bytes, 0)
         if (order > MAX_ORDER) return null
         val state = u16le(bytes, 2)
         val battery = u16le(bytes, 4)
-        val temperatureC = u16le(bytes, 6) / 100f
-        val adc = FloatArray(20) { ((u16le(bytes, 8 + it * 2) / 100f) * 100).roundToInt() / 100f }
+        val temperatureC = u16le(bytes, 6) * 0.01f
+        val adc = FloatArray(20) {
+            val scaled = u16le(bytes, 8 + it * 2) * 0.01f * 100f
+            scaled.roundToInt() / 100f
+        }
         val timestampMs = if (!eightByteTimestamp) {
             u32le(bytes, 48) * 1000L
         } else {
@@ -212,11 +214,15 @@ object FutanProtocol {
             val minute = bytes[53].toInt() and 0xFF
             val second = bytes[54].toInt() and 0xFF
             val tzHours = bytes[55].toInt() and 0xFF
+            if (year !in 2000..2100 || month !in 1..12 || day !in 1..31 ||
+                hour > 23 || minute > 59 || second > 59 || tzHours > 14
+            ) return null
             val calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT"))
             calendar.clear()
-            calendar.set(year, month, day, hour, minute, second)
+            calendar.set(year, month - 1, day, hour, minute, second)
             calendar.timeInMillis - tzHours * 3_600_000L
         }
+        if (timestampMs <= 0L) return null
         return FutanRecord(order, state, battery, temperatureC, adc, timestampMs)
     }
 }

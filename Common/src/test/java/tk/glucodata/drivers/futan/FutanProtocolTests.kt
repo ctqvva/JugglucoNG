@@ -138,7 +138,7 @@ class FutanProtocolTests {
 
     @Test
     fun parsesBothRecordSizes() {
-        val short = FutanProtocol.parseRecord(record52())!!
+        val short = FutanProtocol.parseRecord(record52(), eightByteTimestamp = false)!!
         assertEquals(42, short.order)
         assertEquals(1, short.state)
         assertEquals(88, short.battery)
@@ -146,14 +146,14 @@ class FutanProtocolTests {
         assertEquals(3.14f, short.adc[0], 0.001f)
         assertEquals(1_700_000_000_000L, short.timestampMs)
 
-        val long = FutanProtocol.parseRecord(record56())!!
-        assertEquals(1735025400000L, long.timestampMs)
+        val long = FutanProtocol.parseRecord(record56(), eightByteTimestamp = true)!!
+        assertEquals(1732433400000L, long.timestampMs)
         assertEquals(20, long.adc.size)
     }
 
     @Test
     fun dirtyOrderIsRejected() {
-        assertNull(FutanProtocol.parseRecord(record52(4044)))
+        assertNull(FutanProtocol.parseRecord(record52(4044), eightByteTimestamp = false))
     }
 
     @Test
@@ -175,6 +175,26 @@ class FutanProtocolTests {
             FutanProtocol.Packet.AuthFailed(1),
             FutanProtocol.parseNotification(byteArrayOf(0x02, 0x08, 0x2A, 1, 0, 0x03, 0, 0), fromAuth = true),
         )
+    }
+
+    @Test
+    fun shortSettingsFramesAreDropped() {
+        assertNull(FutanProtocol.parseNotification(byteArrayOf(0x02, 0x05, 0x2A, 0x01, 0x03)))
+        assertNull(FutanProtocol.parseNotification(byteArrayOf(0x02, 0x06, 0x2A, 0x01, 0x03, 0x00)))
+        assertNull(FutanProtocol.parseNotification(byteArrayOf(0x03, 0x07, 0x2A, 0x01, 0x00, 0x03, 0x00)))
+    }
+
+    @Test
+    fun ivIsSixteenBytes() {
+        assertEquals(16, FutanProtocol.IV.size)
+    }
+
+    @Test
+    fun realtimeTimestampIsUnixSecondsRegardlessOfRecordSize() {
+        val record = record56()
+        put32(record, 48, 1_700_000_000L)
+        val parsed = FutanProtocol.parseRecord(record, eightByteTimestamp = false)!!
+        assertEquals(1_700_000_000_000L, parsed.timestampMs)
     }
 
     @Test

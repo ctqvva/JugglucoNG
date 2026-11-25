@@ -26,6 +26,7 @@ object FutanRegistry {
         if (previous.isNotBlank() && previous.equals(sensorId, ignoreCase = true).not()) {
             FutanPersistence.setLastBtAddress(context, "")
             FutanPersistence.setLastIndex(context, 0)
+            if (activationMs == null) FutanPersistence.setSensorStartMs(context, 0L)
             runCatching { Natives.finishSensorById(previous) }
                 .onFailure { Log.stack(TAG, "addSensor(finishSensorById)", it) }
         }
@@ -42,7 +43,13 @@ object FutanRegistry {
             SensorBluetooth.gattcallbacks.add(manager)
             runCatching { Natives.setmaxsensors(SensorBluetooth.gattcallbacks.size) }
         }
-        if (SensorBluetooth.blueone === blue) callback.connectDevice(0L)
+        if (SensorBluetooth.blueone === blue) {
+            if (existing != null && (existing.isAuthRejected() || existing.isDeviceRejected())) {
+                existing.softReconnect()
+            } else {
+                callback.connectDevice(0L)
+            }
+        }
         return sensorId
     }
 

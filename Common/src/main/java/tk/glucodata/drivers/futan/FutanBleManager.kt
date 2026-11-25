@@ -26,6 +26,7 @@ class FutanBleManager(
     companion object {
         private const val TAG = "FutanBLE"
         private const val DISCOVERY_DELAY_MS = 250L
+        private const val MAX_FAILED_ATTEMPTS = 5
         private val NAME_PREFIXES = listOf("CB", "CC", "SB", "SC")
         private val NOTIFY_UUIDS = listOf(
             FutanProtocol.SETTINGS_NOTIFY_UUID,
@@ -56,10 +57,13 @@ class FutanBleManager(
     private var authRejected = false
     private var deviceRejected = false
     private var stopped = false
+    private var failedAttempts = 0
     private val sink: FutanPublishSink = FutanNoopSink()
 
     private val reconnectRunnable = Runnable {
-        if (!stopped && !paused && !deviceRejected && !authRejected && mBluetoothGatt == null) {
+        if (!stopped && !paused && !deviceRejected && !authRejected &&
+            failedAttempts < MAX_FAILED_ATTEMPTS && mBluetoothGatt == null
+        ) {
             connectDevice(0L)
         }
     }
@@ -79,7 +83,7 @@ class FutanBleManager(
     override fun matchesManagedSensorId(sensorId: String?): Boolean =
         sensorId?.trim()?.equals(SerialNumber, ignoreCase = true) == true
 
-    override fun getService(): UUID? = FutanProtocol.AUTH_SERVICE_UUID
+    override fun getService(): UUID? = null
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean =
         !deviceName.isNullOrBlank() && NAME_PREFIXES.any { deviceName.startsWith(it, ignoreCase = true) }
@@ -103,9 +107,15 @@ class FutanBleManager(
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         noteFirstGattCallback("onConnectionStateChange", gatt)
+        if (stop || stopped) {
+            runCatching { gatt.close() }
+            if (mBluetoothGatt === gatt) mBluetoothGatt = null
+            return
+        }
         if (!acceptConnectionAttemptCallback(gatt, newState)) {
             if (newState == BluetoothProfile.STATE_CONNECTED) runCatching { gatt.disconnect() }
             if (newState == BluetoothProfile.STATE_DISCONNECTED) runCatching { gatt.close() }
+            if (mBluetoothGatt === gatt) mBluetoothGatt = null
             return
         }
         super.onConnectionStateChange(gatt, status, newState)
@@ -129,12 +139,16 @@ class FutanBleManager(
             }
 
             BluetoothProfile.STATE_DISCONNECTED -> {
+                val wasUp = linkUp
                 linkUp = false
                 connectionStatus = "Disconnected"
                 resetTransport()
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
-                handler.postDelayed(reconnectRunnable, 3_000L)
+                if (!wasUp) failedAttempts++
+                if (failedAttempts < MAX_FAILED_ATTEMPTS) {
+                    handler.postDelayed(reconnectRunnable, 3_000L)
+                }
             }
         }
         UiRefreshBus.requestStatusRefresh()
@@ -260,8 +274,15 @@ class FutanBleManager(
                 }
                 is FutanSession.Action.Status -> {
                     connectionStatus = action.text
-                    if (action.text == "auth rejected") authRejected = true
                     UiRefreshBus.requestStatusRefresh()
+                }
+                FutanSession.Action.AuthRejected -> {
+                    authRejected = true
+                    mBluetoothGatt?.let { runCatching { it.disconnect() } }
+                    UiRefreshBus.requestStatusRefresh()
+                }
+                is FutanSession.Action.Interval -> {
+                    Applic.app?.let { FutanPersistence.setIntervalSeconds(it, action.seconds) }
                 }
                 FutanSession.Action.HistoryComplete -> {
                     Applic.app?.let { FutanPersistence.setLastIndex(it, session?.lastIndex ?: 0) }
@@ -316,6 +337,7 @@ class FutanBleManager(
     }
 
     override fun softDisconnect() {
+        setPause(true)
         paused = true
         resetTransport()
         mBluetoothGatt?.let { runCatching { it.disconnect() } }
@@ -323,9 +345,11 @@ class FutanBleManager(
     }
 
     override fun softReconnect() {
+        setPause(false)
         paused = false
         authRejected = false
         deviceRejected = false
+        failedAttempts = 0
         resetTransport()
         mBluetoothGatt?.let { runCatching { it.disconnect() } } ?: connectDevice(0L)
         UiRefreshBus.requestStatusRefresh()
@@ -337,6 +361,8 @@ class FutanBleManager(
     }
 
     override fun terminateManagedSensor(wipeData: Boolean) {
+        stop = true
+        setPause(true)
         stopped = true
         paused = true
         resetTransport()

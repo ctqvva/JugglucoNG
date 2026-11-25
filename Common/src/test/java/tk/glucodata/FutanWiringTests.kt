@@ -41,7 +41,7 @@ class FutanWiringTests {
     @Test
     fun noSecretLoggingInFutanPackage() {
         val root = File("src/main/java/tk/glucodata/drivers/futan")
-        if (!root.exists()) return
+        check(root.isDirectory) { "futan package not found at ${root.absolutePath}" }
         val offenders = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { file ->
             file.readLines().asSequence().mapIndexed { index, line -> index + 1 to line }
                 .filter { (_, line) ->

@@ -16,6 +16,8 @@ class FutanSession(
         data class Record(val value: FutanProtocol.FutanRecord, val isHistory: Boolean) : Action()
         data class Battery(val percent: Int) : Action()
         data class Status(val text: String) : Action()
+        data class Interval(val seconds: Int) : Action()
+        object AuthRejected : Action()
         object HistoryComplete : Action()
     }
 
@@ -28,9 +30,14 @@ class FutanSession(
     var lastIndex: Int = initialLastIndex
         private set
 
+    private var lastSeenOrder: Int = initialLastIndex
+    private var authFailed: Boolean = false
     private val keyBytes: ByteArray? = hexToBytes(authKeyHex)
+    private val aesKey: ByteArray? = keyBytes?.let { FutanProtocol.deriveAesKey(it) }
 
     fun onConnected(): List<Action> {
+        isAuthorized = false
+        authFailed = false
         val key = keyBytes ?: return listOf(Action.Status("invalid auth key"))
         return listOf(Action.Write(Target.AUTH, FutanProtocol.authCommand(key)))
     }
@@ -41,14 +48,19 @@ class FutanSession(
             settingsWrite(FutanProtocol.SUB_MAX_INDEX)
         }
 
-        is FutanProtocol.Packet.AuthFailed -> listOf(Action.Status("auth rejected"))
+        is FutanProtocol.Packet.AuthFailed -> {
+            isAuthorized = false
+            authFailed = true
+            listOf(Action.Status("auth rejected"), Action.AuthRejected)
+        }
 
-        is FutanProtocol.Packet.Settings -> onSettings(packet)
+        is FutanProtocol.Packet.Settings ->
+            if (!isAuthorized || authFailed) emptyList() else onSettings(packet)
 
         is FutanProtocol.Packet.Realtime -> {
-            val record = decode(packet.ciphertext)
+            val record = decode(packet.ciphertext, isHistory = false)
             if (record == null) emptyList() else {
-                advance(record.order)
+                if (record.order > lastSeenOrder) lastSeenOrder = record.order
                 listOf(Action.Record(record, false))
             }
         }
@@ -56,7 +68,7 @@ class FutanSession(
         is FutanProtocol.Packet.History -> {
             val actions = mutableListOf<Action>()
             packet.records.forEach { ciphertext ->
-                val record = decode(ciphertext)
+                val record = decode(ciphertext, isHistory = true)
                 if (record != null) {
                     advance(record.order)
                     actions += Action.Record(record, true)
@@ -86,6 +98,23 @@ class FutanSession(
             settingsWrite(FutanProtocol.SUB_READY_TIME)
         }
 
+        SUB_ACTIVATION_LEGACY_TIME -> {
+            val year = u16le(packet.params, 0)
+            val month = packet.params.getOrElse(2) { 1 }.toInt() and 0xFF
+            val day = packet.params.getOrElse(3) { 1 }.toInt() and 0xFF
+            val hour = packet.params.getOrElse(4) { 0 }.toInt() and 0xFF
+            val minute = packet.params.getOrElse(5) { 0 }.toInt() and 0xFF
+            val second = packet.params.getOrElse(6) { 0 }.toInt() and 0xFF
+            val tz = packet.params.getOrElse(7) { 0 }.toInt() and 0xFF
+            if (year in 2000..2100 && month in 1..12 && day in 1..31 && hour < 24 && minute < 60 && second < 60) {
+                val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT"))
+                calendar.clear()
+                calendar.set(year, month - 1, day, hour, minute, second)
+                activationMs = calendar.timeInMillis - tz * 3_600_000L
+            }
+            settingsWrite(FutanProtocol.SUB_READY_TIME)
+        }
+
         FutanProtocol.SUB_READY_TIME -> settingsWrite(FutanProtocol.SUB_LATEST_INDEX)
 
         FutanProtocol.SUB_LATEST_INDEX -> {
@@ -95,6 +124,11 @@ class FutanSession(
             )
         }
 
+        FutanProtocol.SUB_INTERVAL -> {
+            val seconds = u16le(packet.params, 0)
+            if (seconds in 1..3_600) listOf(Action.Interval(seconds)) else emptyList()
+        }
+
         else -> emptyList()
     }
 
@@ -102,9 +136,11 @@ class FutanSession(
         if (order > lastIndex) lastIndex = order
     }
 
-    private fun decode(ciphertext: ByteArray): FutanProtocol.FutanRecord? {
-        val key = keyBytes ?: return null
-        return FutanProtocol.parseRecord(FutanProtocol.decryptRecord(FutanProtocol.deriveAesKey(key), ciphertext) ?: return null)
+    private fun decode(ciphertext: ByteArray, isHistory: Boolean): FutanProtocol.FutanRecord? {
+        val key = aesKey ?: return null
+        val plain = FutanProtocol.decryptRecord(key, ciphertext) ?: return null
+        val eightByteTimestamp = isHistory && ciphertext.size == 56
+        return FutanProtocol.parseRecord(plain, eightByteTimestamp)
     }
 
     private fun settingsWrite(sub: Int): List<Action> =
@@ -112,17 +148,18 @@ class FutanSession(
 
     companion object {
         const val HISTORY_COUNT = 50
+        private const val SUB_ACTIVATION_LEGACY_TIME = 0x05
 
         fun nextStart(lastIndex: Int): Int = lastIndex + 1
 
         private fun hexToBytes(hex: String): ByteArray? {
             val trimmed = hex.trim()
-            if (trimmed.length % 2 != 0) return null
-            val out = ByteArray(trimmed.length / 2)
+            if (trimmed.length != 16) return null
+            if (!trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+            val out = ByteArray(8)
             for (i in out.indices) {
                 val hi = Character.digit(trimmed[i * 2], 16)
                 val lo = Character.digit(trimmed[i * 2 + 1], 16)
-                if (hi < 0 || lo < 0) return null
                 out[i] = ((hi shl 4) or lo).toByte()
             }
             return out

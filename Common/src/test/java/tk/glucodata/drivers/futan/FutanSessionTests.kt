@@ -12,8 +12,8 @@ class FutanSessionTests {
 
     private val keyHex = "0102030405060708"
 
-    private fun session(lastIndex: Int = 0) =
-        FutanSession("<SN>", keyHex, "<BLE MAC>", 1_700_000_000_000L, lastIndex)
+    private fun session(lastIndex: Int = 0, key: String = keyHex) =
+        FutanSession("<SN>", key, "<BLE MAC>", 1_700_000_000_000L, lastIndex)
 
     private fun settings(sub: Int, vararg params: Int): FutanProtocol.Packet.Settings =
         FutanProtocol.Packet.Settings(sub, params.map { it.toByte() }.toByteArray())
@@ -29,10 +29,32 @@ class FutanSessionTests {
         record[0] = (order and 0xFF).toByte()
         record[1] = ((order ushr 8) and 0xFF).toByte()
         record[4] = 88
+        record[48] = 0x00
+        record[49] = 0xF1.toByte()
+        record[50] = 0x53.toByte()
+        record[51] = 0x65.toByte()
         val key = FutanProtocol.deriveAesKey(ByteArray(8) { (it + 1).toByte() })
         val cipher = Cipher.getInstance("AES/CTR/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(FutanProtocol.IV))
         return cipher.doFinal(record)
+    }
+
+    @Test
+    fun invalidAuthKeyNeverWrites() {
+        val s = session(key = "")
+        assertEquals(listOf(FutanSession.Action.Status("invalid auth key")), s.onConnected())
+        assertTrue(s.onPacket(FutanProtocol.Packet.Realtime(encryptedRecord(1))).isEmpty())
+    }
+
+    @Test
+    fun realtimeDoesNotAdvanceTheHistoryCursor() {
+        val s = session(lastIndex = 10)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        s.onPacket(FutanProtocol.Packet.Realtime(encryptedRecord(500)))
+        val request = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 600, 0))
+            .filterIsInstance<FutanSession.Action.RequestHistory>()
+            .single()
+        assertEquals(11, request.start)
     }
 
     @Test
@@ -68,6 +90,7 @@ class FutanSessionTests {
     @Test
     fun settingsBatteryAndActivationAreParsed() {
         val s = session()
+        s.onPacket(FutanProtocol.Packet.AuthOk)
         val battery = s.onPacket(settings(FutanProtocol.SUB_BATTERY, 73))
         assertTrue(battery.any { it is FutanSession.Action.Battery && it.percent == 73 })
         s.onPacket(settings(FutanProtocol.SUB_MAX_INDEX, 50, 0))
