@@ -818,13 +818,14 @@ object WearSync2 {
                 raws[written] = rawMgdl
                 written++
             }
+            var nativeStored = 0
             if (written > 0 && mirrorNative) {
                 // One JNI call for the chunk. Per reading, the native side
                 // re-seeded direct-stream state (stat + read + alloc), logged a
                 // line and rewound the stream cursor every time; a large chunk
                 // was enough to GC-stall the app. Same reason the Sibionics and
                 // Anytime history mirrors are batched.
-                val stored = if (managedWatchImport) Natives.importWearGlucoseStreamBatchWithRawTemp(
+                nativeStored = if (managedWatchImport) Natives.importWearGlucoseStreamBatchWithRawTemp(
                     nativeSecs.copyOf(written),
                     nativeValues.copyOf(written),
                     raws.copyOf(written),
@@ -838,7 +839,7 @@ object WearSync2 {
                     FloatArray(written),
                     serial,
                 )
-                if (doLog) Log.i(LOG_ID, "native stored $stored/$written for $serial managedWatchImport=$managedWatchImport")
+                if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
             }
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
@@ -863,6 +864,11 @@ object WearSync2 {
                     stamps[newest],
                     values[newest],
                 )
+                // Local BLE writers wake the native Nightscout uploader directly;
+                // watch-synced readings bypass them, so wake after writing native points.
+                if (nativeStored > 0) {
+                    NightscoutUploadWake.afterLiveNativeWrite("wear-sync2", stamps[newest])
+                }
             }
             if (written > 0) {
                 // The receiver follows the mirrored selection, not the

@@ -151,6 +151,15 @@ object UiRefreshBus {
     var refreshes = 0
     fun requestDataRefresh() { refreshes++ }
 }
+object NightscoutUploadWake {
+    var wakes = 0
+    var lastTimestamp = 0L
+    fun afterLiveNativeWrite(source: String, timestampMillis: Long) {
+        check(source == "wear-sync2")
+        wakes++
+        lastTimestamp = timestampMillis
+    }
+}
 object Log {
     const val doLog = false
     fun i(tag: String, message: String) {}
@@ -246,6 +255,7 @@ fun main(args: Array<String>) {
             WearSync2.onChunk(chunk(if (scenario == "phone-alias") "full-alias" else "3038HVEAD0D"))
             check(Natives.shellWrites == 0 && Natives.batches == 0)
             check(Natives.pollcount == 19 && Natives.lastId == 2903)
+            check(NightscoutUploadWake.wakes == 0)
             assertPhoneImport()
             // Returning from the watch must not suppress valid BLE IDs 2913..2925.
             for (id in 2913..2926) check(Natives.acceptBle(id))
@@ -270,7 +280,12 @@ fun main(args: Array<String>) {
             check(Natives.pollcount == 2926 && Natives.lastId == 2925)
             if (Applic.isWearable) {
                 check(Natives.snapshotReads == 0 && HistorySyncAccess.historyTimes.isEmpty())
-            } else assertPhoneImport()
+                check(NightscoutUploadWake.wakes == 0)
+            } else {
+                assertPhoneImport()
+                val newest = (Natives.start + 2925 * 60L) * 1000
+                check(NightscoutUploadWake.wakes == 1 && NightscoutUploadWake.lastTimestamp == newest)
+            }
         }
         "local-owner", "phone-managed-owner", "watch-native-owner", "removed", "companion-disabled" -> {
             when (scenario) {
@@ -283,7 +298,7 @@ fun main(args: Array<String>) {
             WearSync2.onChunk(chunk())
             check(Natives.snapshotReads == 0 && Natives.shellWrites == 0 && Natives.batches == 0)
             check(HistorySyncAccess.historyTimes.isEmpty() && UiRefreshBus.refreshes == 0)
-            check(Natives.backfillBatches == 0)
+            check(Natives.backfillBatches == 0 && NightscoutUploadWake.wakes == 0)
         }
         "managed-watch-handover", "managed-watch-disconnect", "managed-watch-stale" -> {
             val serial = "SIBI:0111801JGS9"
@@ -339,6 +354,7 @@ fun main(args: Array<String>) {
             check(phoneChart.size == 9 && phoneChart.last().value == 172f)
             check(HistorySyncAccess.currentTime == (localTime + 60L) * 1000L)
             check(HistorySyncAccess.currentValue == 172f && WearSync2.exchangedAt == (localTime + 60L) * 1000L)
+            check(NightscoutUploadWake.wakes == 1 && NightscoutUploadWake.lastTimestamp == (localTime + 60L) * 1000L)
         }
         "request-encoding" -> {
             WearSync2.requestSync(deep = true)
