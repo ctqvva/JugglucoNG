@@ -1801,11 +1801,23 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         pendingConnectFuture = null;
     }
 
+    protected synchronized boolean connectScheduled() {
+        return connectPending;
+    }
+
+    /** Hook for subclasses holding a handoff wake lock across a scheduled connect. */
+    protected void pendingConnectEnded() {
+    }
+
     private synchronized void clearPendingConnect() {
+        final boolean wasPending = connectPending;
         connectPending = false;
         if (pendingConnectFuture != null) {
             pendingConnectFuture.cancel(false);
             pendingConnectFuture = null;
+        }
+        if (wasPending) {
+            pendingConnectEnded();
         }
     }
 
