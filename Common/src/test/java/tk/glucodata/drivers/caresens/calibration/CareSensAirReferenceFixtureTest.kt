@@ -152,8 +152,14 @@ class CareSensAirReferenceFixtureTest {
     }
 
     @Test
-    fun continuesFromTheVendorLibrarysState() {
-        val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/vendor-states.bin.gz")!!).readBytes()
+    fun continuesFromTheVendorLibrarysState() = checkTakeover("vendor-states.bin.gz")
+
+    @Test
+    fun continuesFromVendorStateDuringDropoutsAndPreservesTheSpikeCutoffTie() =
+        checkTakeover("vendor-dropout-takeover.bin.gz", checkFactoryAt = 1425)
+
+    private fun checkTakeover(resource: String, checkFactoryAt: Int? = null) {
+        val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals("CSAS1", String(ByteArray(5).also { b.get(it) }))
         val fixture = load(String(ByteArray(b.get().toInt()).also { b.get(it) }))
@@ -169,6 +175,10 @@ class CareSensAirReferenceFixtureTest {
                 assertEquals("$at data type", want.dataType, got.dataType)
                 assertEquals("$at modelled error bits", want.errorCode and modelledErrors, got.errorCode)
                 if (want.dataType == 2) continue
+                if (i + 1 == checkFactoryAt) {
+                    // Check to fixture resolution. The usual glucose tolerance misses the MAD tie.
+                    assertEquals("$at factory glucose", want.factoryGlucose, got.intermediates.factoryGlucose.toFloat(), 0.0f)
+                }
                 close("$at glucose", want.glucose, got.glucose)
                 assertTrue("$at should be exact", got.exact)
                 close("$at trend", want.trend, got.trend)

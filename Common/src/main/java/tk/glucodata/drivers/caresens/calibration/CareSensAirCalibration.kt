@@ -384,6 +384,9 @@ class CareSensAirCalibration(
             window[5] = v
             val median = median(window)
             var scale = 1.486 * medianAbsoluteDeviation(window, median)
+            // A window of already limited samples can land exactly on the MAD cutoff.
+            // The ADC conversion and prior clipping can move that tie a few ULPs.
+            val cutoffRoundoff = if (outliers >= 4 && scale != 0.0) 8 * Math.ulp(max(abs(v), abs(median))) else 0.0
             var floor = 0.0
             if (scale == 0.0) {
                 // Zero MAD: mean absolute deviation; after five identical samples
@@ -397,7 +400,8 @@ class CareSensAirCalibration(
                 scale = 1.253314 * sum / window.size
             }
             raw[r] = v
-            if (abs(v - median) > 1.5 * scale && abs(v - median) > floor) {
+            val distance = abs(v - median)
+            if (distance > 1.5 * scale + cutoffRoundoff && distance > floor) {
                 clean[r] = clean[r - 1] + if (v - median >= 0) scale else -scale
                 flags[f] = if (v > median) 1 else -1
             } else {

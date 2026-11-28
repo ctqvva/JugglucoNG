@@ -7,6 +7,7 @@ development temperature-steps
 development gaps-and-jitter
 development contact-spikes
 development dropouts
+development dropout-takeover
 development clock-jump
 development takeover-mid-wear
 development warmup-fast-changes

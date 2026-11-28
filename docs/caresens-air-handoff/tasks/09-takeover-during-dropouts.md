@@ -1,45 +1,47 @@
 # Task 09: minute currents after a takeover during dropouts
 
-A small, isolated discrepancy. It does not depend on the error tasks.
+## Cause and fix
 
-## Reproduce
+Seed 7, run 99 first differed at input and sequence 1425. The fresh run,
+the original takeover after input 1120 and a direct takeover after input
+1424 all gave the same discrepancy. Their agreement locates the cause
+in processing the record, independently of the state import.
 
+At sequence 1425, zero-based sample 24, four of the preceding six samples
+had been limited, so the limiter used the cleaned window. The sample lay
+on the strict `1.5 * scale` cutoff to floating-point precision. The open
+engine evaluated the distance as `0.007792892299732124` nA and the cutoff
+as `0.0077928922997262395` nA, a difference of about seven ULPs of the
+window current. It clipped the sample, then changed the flags and two
+later samples. The vendor kept the original sample. The resulting
+differences propagated through the three-record smoother.
+
+The limiter allows eight ULPs at the magnitude of the current only when
+testing this nonzero-MAD cutoff against cleaned history. The standard raw
+window, zero-MAD path, known threshold and comparison exclusions retain
+their existing behavior.
+
+## Regression fixture
+
+`dropout-takeover` reproduces generation seed 121379890 and the full
+1,500 inputs of sweep run 99. Vendor snapshots are stored after the
+original takeover point (1120) and during an active dropout (1275, with
+about 0.15 nA five-minute current and data type 4). The Kotlin importer
+test continues both snapshots to the end and compares factory glucose
+at input 1425 to the fixture's float resolution. That check catches the
+original error even though the general fixture tolerance accepts it.
+
+From the repository root, using the pinned reference and environment
+described in [Task 00](00-shared-infrastructure.md):
+
+```sh
+python3 tools/caresens-oracle/make_fixtures.py --fixture dropout-takeover
+python3 tools/caresens-oracle/differential.py --fixture dropout-takeover
+python3 tools/caresens-oracle/differential.py --seed 7 --runs 150 --import-state
+python3 tools/caresens-oracle/differential.py --seed 8 --runs 150 --import-state
 ```
-cd tools/caresens-oracle
-python3 differential.py --runs 100 --seed 7 --import-state
-# run 99: minute currents differs first at record 1425 (engine started from vendor state after 1120)
-```
 
-Spec:
-
-```
-{'seed': 121379890, 'readings': 1500, 'start': 1, 'slope100': 6.096608520311732, 'vref': 1.4316686265979786,
- 'eapp': 0.08278881958912236, 'lo': 60, 'hi': 410, 'knot_min': 30, 'noise': 5, 'temp_mode': 'vary',
- 'temp_lo': 3302, 'decay': 0.5, 'gap_permille': 0, 'gap_max': 40, 'jitter': 0, 'spike_permille': 0,
- 'clock_jump_at': -1, 'clock_jump': 40000, 'dropout_permille': 10, 'dropout_min': 3, 'dropout_max': 20,
- 'knot_max': 60, 'temp_hi': 3302}
-```
-
-Whether the same spec is equal when run fresh, without a takeover, was not
-checked; do that first. `research/dg2.py "<spec>" 1425` gives a per-record
-dump of a fresh run.
-
-## Suspects
-
-The takeover imports the spike limiter tails, the loess window and the
-previous medians from the vendor block (`CareSensAirVendorState.read`).
-Dropouts make long low runs where:
-
-- the limiter uses the cleaned history ("four of the last six limited")
-- the `flags` import may not match the vendor's six-entry flag history
-- the MAD can be 0, which takes the 1.253314 × mean-deviation path
-
-Compare the engine state right after the import with a fresh engine at
-record 1120, field by field. `research/kotlin/StateDiff.kt` does that given
-records and a vendor state dump. It predates the parameter argument of
-`CareSensAirVendorState.read(block, parameters)`, so update that call first. Then find the first field that differs.
-
-## Done when
-
-Takeover sweeps with seeds 7 and 8 show 0 differences. Add a regression
-fixture: a takeover in the middle of a dropout run.
+Both takeover sweeps pass, covering 300 runs and 329,550 inputs. At both
+fixture takeover points, input 1425's factory glucose matches the stored
+`95.79197693` mg/dL. The previous engine produced `95.79355621` mg/dL at
+the fixture's float resolution.

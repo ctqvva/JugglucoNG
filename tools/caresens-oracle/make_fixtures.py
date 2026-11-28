@@ -45,6 +45,13 @@ DEVELOPMENT = {
     'contact-spikes': dict(seed=108, readings=800, spike_permille=15),
     'dropouts': dict(seed=110, readings=1500, noise=25, dropout_permille=8, dropout_min=1, dropout_max=20,
                      gap_permille=20, gap_max=3, spike_permille=8),
+    # Seed 7, takeover sweep run 99. The MAD cutoff ties at sequence 1425.
+    'dropout-takeover': dict(seed=121379890, readings=1500, start=1, slope100=6.096608520311732,
+                             vref=1.4316686265979786, eapp=0.08278881958912236,
+                             lo=60, hi=410, knot_min=30, knot_max=60, noise=5, temp_mode='vary',
+                             temp_lo=3302, temp_hi=3302, decay=0.5, gap_permille=0, gap_max=40,
+                             jitter=0, spike_permille=0, clock_jump_at=-1, clock_jump=40000,
+                             dropout_permille=10, dropout_min=3, dropout_max=20),
     'clock-jump': dict(seed=109, readings=1200, clock_jump_at=700, clock_jump=40000),
     'takeover-mid-wear': dict(seed=110, start=500, readings=1000, lo=60, hi=260),
     'warmup-fast-changes': dict(seed=111, readings=400, lo=40, hi=350, knot_min=3, knot_max=15, noise=30),
@@ -96,12 +103,14 @@ def write(ref, name, spec):
     print('%-34s %5d records, error codes %s, %d bytes' % (name, len(seq), errors, os.path.getsize(path)))
 
 
-IMPORT_FROM = ('gaps-and-jitter', (3, 290, 1100))
+IMPORT_FROM = {
+    'gaps-and-jitter': ('vendor-states.bin.gz', (3, 290, 1100)),
+    'dropout-takeover': ('vendor-dropout-takeover.bin.gz', (1120, 1275)),
+}
 
 
-def write_vendor_states(ref):
+def write_vendor_states(ref, name, filename, points):
     """Vendor state blocks after the given records, for the importer test."""
-    name, points = IMPORT_FROM
     seq, time, adc, temp = scenarios.generate(**DEVELOPMENT[name])
     full = dict(scenarios.DEFAULTS, **DEVELOPMENT[name])
     dev = co.default_device()
@@ -111,7 +120,7 @@ def write_vendor_states(ref):
     blob = b'CSAS1' + struct.pack('<B', len(name)) + name.encode() + struct.pack('<B', len(points))
     for p in points:
         blob += struct.pack('<I', p) + snaps[p - 1].tobytes()
-    path = os.path.join(OUT, 'vendor-states.bin.gz')
+    path = os.path.join(OUT, filename)
     with gzip.GzipFile(path, 'wb', mtime=0) as f:
         f.write(blob)
     print('vendor states after records %s of %s, %d bytes' % (points, name, os.path.getsize(path)))
@@ -129,8 +138,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for name in args.fixture or specs:
         write(ref, name, specs[name])
-    if args.fixture is None:
-        write_vendor_states(ref)
+        if name in IMPORT_FROM:
+            write_vendor_states(ref, name, *IMPORT_FROM[name])
     with open(os.path.join(OUT, 'index.txt'), 'w') as f:
         for name in DEVELOPMENT:
             f.write('development %s\n' % name)
