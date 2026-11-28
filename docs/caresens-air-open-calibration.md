@@ -16,7 +16,7 @@ still uses the vendor library for what the app shows.
 | Early-wear rescale (first 1.5 days), Kalman filter, warm-up blend, restarts | reproduced |
 | History smoothing (the six values the app writes back), trend | reproduced |
 | Contact rejection (data type 2), parameter error 64, timing error 32 | reproduced |
-| Error 4 (signal lost), its main condition and how long it stays set | reproduced; its other four conditions are not (seen only on extreme or late-start signals) |
+| Error 4 (signal lost) | absolute and relative current loss and their shared latch reproduced; conditions 2–4 remain open |
 | Error 16 (sensitivity loss), conditions and latch | reproduced for empty calibration lists, including revised current |
 | Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including the dropout regression |
 | Error checks 1, 2, 8, 128 | **not reproduced**; the engine never raises them |
@@ -71,7 +71,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 22 scenarios, regenerated inputs: four 15-day wears (both lot types,
+  for 23 scenarios, regenerated inputs: four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -81,8 +81,10 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   checks glucose, trend, history, factory glucose, sequence, rejections and
   the reproduced error bits on every record, and that state survives a
   save/restore anywhere and can be taken over from the vendor's state block.
-  Format 4 stores revised-current and error-16 histories, including the latch.
-  Formats 2 and 3 remain readable and start the new detector histories empty.
+  Error 4 has a fixture covering takeover and restart before the relative
+  loss trigger and during the latch. Format 5 adds the relative loss history
+  to the revised-current and error-16 histories added in format 4.
+  Formats 2–4 remain readable and initialize newly added histories as empty.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
   values over the whole accepted range, noise, glucose shapes, temperature
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
@@ -101,13 +103,16 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   the default bit verdict. Inexact
   records remain in the bit and publication counts, but are excluded from
   exact numerical checks. All comparisons stop at the first filled record.
-  Unreproduced error 4 conditions exclude only bit 4 from scoring.
+  The shared sweep retains its legacy bit-4 scoring exclusion. The
+  [condition-1 replay](caresens-air-handoff/tasks/04-error-4-conditions.md)
+  checks the trigger directly and reports raw bit-4 mismatches.
   All 29,744 vendor bit-16 outputs matched, with zero publication-eligible
   engine outputs on those records. The
   [detector replay](caresens-air-handoff/error-16-evidence.md#calibration-engine-integration)
   also verifies condition bits and targeted vendor-state takeover.
-  The [publication audit](caresens-air-handoff/publication-audit.md) traces
-  the 6,616 remaining eligible records to the noise bit and relative-current-loss latch.
+  The [publication audit](caresens-air-handoff/publication-audit.md)
+  records the 5,275 relative-current-loss gaps closed by Task 04 and the
+  remaining 1,341 records withheld by the vendor's noise bit.
 - **Intermediates**: the harness compares minute currents, corrected current,
   factory glucose, rescaled glucose, history and trend separately, so a
   difference points at the stage that causes it.
@@ -224,9 +229,12 @@ number (one record per 5 minutes), `t` its time in seconds.
     0.2 × slope100 (from seq 865). It stays set while the following records
     are accepted and consecutive; a rejected record or a missed sequence
     number clears it (errors 1 and 2 behave the same; error 16 and 32 stay).
-    The reference has four more conditions, not reproduced: a relative fall
-    of the current over the past day (seen in late-start sensors) and two
-    for negative currents whose limits depend on the earlier signal level.
+    Condition 1 checks relative loss from sequence 865 using ordinary
+    five-minute currents within five sequence steps, at least two first
+    differences ≤ −1 nA and the cumulative minimum at or before
+    `seq - 24`. It shares the same latch.
+    See [Task 04](caresens-air-handoff/tasks/04-error-4-conditions.md) for
+    the remaining conditions and the black-box evidence.
 14. **Timing error 32**, latched: an interruption (consecutive sequence, time
     step ≥ 23 min) four times within 864 records, ≥ 60 min twice, or ≥ 10 h
     once. The window counts accepted records (the record's index + 1, also

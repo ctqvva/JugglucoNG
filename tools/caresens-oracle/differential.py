@@ -36,7 +36,7 @@ ENGINE = os.path.join(co.REPO, 'Common', 'src', 'main', 'java', 'tk', 'glucodata
 CLI = os.path.join(co.HERE, 'engine-cli', 'EngineCli.kt')
 RESULT = np.dtype([('seq', '<i4'), ('glucose', '<f8'), ('trend', '<f8'), ('error', '<i4'), ('type', '<i4'),
                    ('exact', '<i4'), ('history', '<f8', 6), ('minutes', '<f8', 5), ('current', '<f8'),
-                   ('factory', '<f8'), ('rescaled', '<f8')])
+                   ('factory', '<f8'), ('rescaled', '<f8'), ('relative_loss', '<i4')])
 SHADOW = 'CareSensAirOpenCalibrationShadow.kt'  # needs Android; not part of the CLI
 MODELLED = 4 | 16 | 32 | 64  # error bits the engine reproduces
 BITS = (1, 2, 4, 8, 16, 32, 64, 128)

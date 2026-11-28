@@ -123,6 +123,14 @@ class CareSensAirReferenceFixtureTest {
         checkRestart(fixture, verifyBeforeRestart = { state -> assertTrue(state.error16.latched) }) { i -> i == firstLatch + 1 }
     }
 
+    @Test
+    fun restoresRelativeLossHistoryAndContinuesTheLatch() {
+        val fixture = load("late-start-relative-loss")
+        checkRestart(fixture, verifyBeforeRestart = { state ->
+            assertEquals(state.previousSequence >= 1524, state.lowError)
+        }) { i -> i == 24 || i == 25 || i == 27 }
+    }
+
     private fun checkRestart(
         fixture: Fixture,
         verifyBeforeRestart: (CareSensAirCalibrationState) -> Unit = {},
@@ -145,6 +153,8 @@ class CareSensAirReferenceFixtureTest {
             assertEquals("trend at ${i + 1}", a.trend, b.trend, 0.0)
             assertEquals("dataType at ${i + 1}", a.dataType, b.dataType)
             assertEquals("error code at ${i + 1}", a.errorCode, b.errorCode)
+            assertEquals("relative loss condition at ${i + 1}", straight.state.relativeCurrentLoss.triggered,
+                resumed.state.relativeCurrentLoss.triggered)
             assertEquals("revised current at ${i + 1}", straight.state.revisedCurrent.revisedValue, resumed.state.revisedCurrent.revisedValue, 0.0)
             assertArrayEquals("history at ${i + 1}", a.history, b.history, 0.0)
         }
@@ -157,6 +167,10 @@ class CareSensAirReferenceFixtureTest {
     @Test
     fun continuesFromVendorStateDuringDropoutsAndPreservesTheSpikeCutoffTie() =
         checkTakeover("vendor-dropout-takeover.bin.gz", checkFactoryAt = 1425)
+
+    @Test
+    fun continuesFromVendorStateBeforeRelativeLossAndDuringTheLatch() =
+        checkTakeover("vendor-relative-loss.bin.gz")
 
     private fun checkTakeover(resource: String, checkFactoryAt: Int? = null) {
         val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
@@ -236,6 +250,23 @@ class CareSensAirReferenceFixtureTest {
         assertEquals(0.0, restored.revisedCurrent.revisedValue, 0.0)
         assertTrue(restored.revisedCurrent.normal.isNaN())
         assertTrue(!restored.error16.latched)
+    }
+
+    @Test
+    fun versionFourPreservesTheError4Latch() {
+        val fixture = load("late-start-relative-loss")
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        val engine = CareSensAirCalibration(fixture.spec.parameters)
+        records.take(27).forEach { engine.process(it) }
+        // Version 4 ends before the two five-record windows and 24 minima.
+        val current = engine.state.toBytes()
+        val bytes = current.copyOf(current.size - (5 + 5 + 24) * Double.SIZE_BYTES)
+        ByteBuffer.wrap(bytes).putInt(4)
+        val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
+        val resumed = CareSensAirCalibration(fixture.spec.parameters, restored)
+        assertTrue(restored.lowError)
+        assertEquals(CareSensAirCalibration.ERROR_LOW, resumed.process(records[27]).errorCode)
+        assertTrue(!restored.relativeCurrentLoss.triggered)
     }
 
     @Test

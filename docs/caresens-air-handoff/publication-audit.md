@@ -1,10 +1,18 @@
 # CareSens Air publication eligibility audit
 
-The 1,050 synthetic runs from PR #1041 contain **6,616** vendor-withheld
-records that would pass the open engine's publication gate. They occur
-in 12 runs. The same record keys, glucose values, masks and data types
-appear before and after the Task 09 fix. The vendor still supplies app
-readings.
+The [Task 04 condition-1 replay](tasks/04-error-4-conditions.md) closes
+all **5,275** error-4 publication gaps in the six affected runs.
+The 1,050-run sweep now has **1,341** vendor-withheld records that pass
+the open engine's gate, all with exact mask `0x01` from the six Task 02
+runs. The vendor still supplies app readings.
+
+## Baseline before Task 04
+
+The same 1,050 synthetic runs had **6,616** vendor-withheld records that
+passed the open engine's publication gate across 12 runs. The record
+keys, glucose values, masks and data types agreed before and after the
+Task 09 fix. The tables below retain that baseline and provide the six
+condition-1 reproduction targets.
 
 ## Error masks and triggering conditions
 
@@ -90,7 +98,9 @@ up as in [Task 00](tasks/00-shared-infrastructure.md).
 python3 tools/caresens-oracle/publication_audit.py /tmp/caresens-publication.csv
 ```
 
-The CSV has one row per discrepancy with both error masks, glucose values,
+Run at `3be827dfc` to reproduce the baseline or at the current engine
+revision to reproduce the remaining discrepancies. The CSV has one row per
+discrepancy with both error masks, glucose values,
 data types, current flags and onset measurements. The audit uses the
 standard differential's publication gate and first-fill cutoff. The
 gate uses engine glucose strictly between 35 and 505 mg/dL, engine error

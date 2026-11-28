@@ -101,13 +101,20 @@ Still open:
 
 - Conditions 3–6 stayed inactive with empty lists. The state names (`err16_cal_cons_*`, `err16_cal_day_*`) and `err6_cal_*` point at user calibrations. Their behavior with a calibration list remains unknown.
 
-## Error 4 (signal lost), conditions other than 0, and the delay flags
+## Error 4 (signal lost) and the delay flags
 
 Confirmed and implemented:
 
 - **Condition 0** (c0m4.py on `c0runs.pkl`, 80 noisy-dropout runs, 0 false positives / 0 false negatives). m = max raw over the last 4 accepted records with consecutive sequence numbers. The condition is:
   - seq < 865: m < 0.5 ∧ m·100/slope100 < 10
   - seq ≥ 865: m < 0.7 ∧ m·100/slope100 < 20
+- **Condition 1** (relative current loss). From sequence 865, accepted
+  five-minute currents within five sequence steps must stay at or below the cumulative
+  minimum from the newest accepted sequence at or before `seq - 24`.
+  At least two current differences in that window must be ≤ −1 nA, and
+  the three prior accepted sequence numbers must be within three
+  sequence steps. The [Task 04 probe](tasks/04-error-4-conditions.md)
+  documents rounding, state import and continuation of the latch.
 - **State.**
   - `err4_inA[390]` (40096): raw of the last 13 records, per accepted record.
   - `err4_min_prev[289]`, `err4_range_prev[51]`, `err4_min_diff_prev[289]`.
@@ -120,9 +127,8 @@ Rejected (condition 0):
 - One threshold pair for the whole wear: the apparent hysteresis was the phase at seq 865.
 - The variants in `c0m4.py`'s `L` dictionary: mean-max, ISF < 25 or < 30.
 
-Partly known (conditions 1–4, not implemented):
+Remaining conditions:
 
-- **Condition 1:** a relative fall against the past day's level. It fires in late-start runs (start seq 1500 or 3000) at a 5min/max ratio of 0.32–0.61 (`c1runs.pkl`, e285). Rule not decoded.
 - **Conditions 2 and 3:** negative-current tests that fire from seq 865 on sustained very low signals (scaled ×0.25 / ×0.4). Their limits scale with the level before the plateau (e254), and in every test condition 0 had already fired.
 - **Condition 4:** never seen.
 

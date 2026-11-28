@@ -52,6 +52,14 @@ DEVELOPMENT = {
                              temp_lo=3302, temp_hi=3302, decay=0.5, gap_permille=0, gap_max=40,
                              jitter=0, spike_permille=0, clock_jump_at=-1, clock_jump=40000,
                              dropout_permille=10, dropout_min=3, dropout_max=20),
+    # Seed 101, fresh sweep run 278. Condition 1 fires on input 25 (sequence 1524).
+    'late-start-relative-loss': dict(seed=193490042, readings=FULL, start=1500, slope100=6.522665185462689,
+                                     vref=1.4827130458239293, eapp=0.09480631121151445,
+                                     lo=120, hi=270, knot_min=3, knot_max=6, noise=50,
+                                     temp_mode='const', temp_lo=3172, temp_hi=3772, decay=1,
+                                     gap_permille=0, gap_max=1, jitter=5, spike_permille=0,
+                                     clock_jump_at=-1, clock_jump=2000,
+                                     dropout_permille=0, dropout_min=1, dropout_max=20),
     'clock-jump': dict(seed=109, readings=1200, clock_jump_at=700, clock_jump=40000),
     'takeover-mid-wear': dict(seed=110, start=500, readings=1000, lo=60, hi=260),
     'warmup-fast-changes': dict(seed=111, readings=400, lo=40, hi=350, knot_min=3, knot_max=15, noise=30),
@@ -106,6 +114,7 @@ def write(ref, name, spec):
 IMPORT_FROM = {
     'gaps-and-jitter': ('vendor-states.bin.gz', (3, 290, 1100)),
     'dropout-takeover': ('vendor-dropout-takeover.bin.gz', (1120, 1275)),
+    'late-start-relative-loss': ('vendor-relative-loss.bin.gz', (24, 25, 27)),
 }
 
 
@@ -116,10 +125,11 @@ def write_vendor_states(ref, name, filename, points):
     dev = co.default_device()
     for key in ('slope100', 'vref', 'eapp'):
         dev[key][0] = full[key]
-    _, _, _, _, snaps = ref.run(dev, co.records(seq, time, np.array(adc, 'u2'), temp), snapshots=True)
+    inputs = co.records(seq, time, np.array(adc, 'u2'), temp)
+    _, _, _, _, snapshots = ref.run(dev, inputs[:max(points)], snapshots=True)
     blob = b'CSAS1' + struct.pack('<B', len(name)) + name.encode() + struct.pack('<B', len(points))
     for p in points:
-        blob += struct.pack('<I', p) + snaps[p - 1].tobytes()
+        blob += struct.pack('<I', p) + snapshots[p - 1].tobytes()
     path = os.path.join(OUT, filename)
     with gzip.GzipFile(path, 'wb', mtime=0) as f:
         f.write(blob)

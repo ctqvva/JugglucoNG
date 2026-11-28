@@ -17,7 +17,7 @@ fun main() {
     val engine = if (b.int != 0) {
         CareSensAirCalibration(p, CareSensAirVendorState.read(ByteArray(CareSensAirVendorState.SIZE).also { b.get(it) }, p))
     } else CareSensAirCalibration(p)
-    val out = ByteBuffer.allocate(n * 160).order(ByteOrder.LITTLE_ENDIAN)
+    val out = ByteBuffer.allocate(n * 164).order(ByteOrder.LITTLE_ENDIAN)
     repeat(n) {
         val seq = b.short.toInt() and 0xffff
         val time = b.int.toLong() and 0xffffffffL
@@ -29,6 +29,7 @@ fun main() {
         r.intermediates.minuteCurrents.forEach(out::putDouble)
         out.putDouble(r.intermediates.correctedCurrent); out.putDouble(r.intermediates.factoryGlucose)
         out.putDouble(r.intermediates.rescaled)
+        out.putInt(if (engine.state.relativeCurrentLoss.triggered) 1 else 0)
     }
     System.out.write(out.array(), 0, out.position())
     System.out.flush()

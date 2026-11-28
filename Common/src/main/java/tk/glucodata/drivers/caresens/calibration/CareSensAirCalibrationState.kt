@@ -71,6 +71,7 @@ class CareSensAirCalibrationState {
     val lowRawMax = DoubleArray(4)
     var lowRawCount = 0
     var lowError = false
+    internal val relativeCurrentLoss = CareSensAirRelativeCurrentLoss()
 
     // Accepted sequence and rounded glucose history shared by the delay and revision stages.
     val delaySequence = IntArray(24)
@@ -162,12 +163,13 @@ class CareSensAirCalibrationState {
             o.writeDouble(delayProfileSum); o.writeDouble(delayProfileAbove); o.writeDouble(delayProfileInRange)
             revisedCurrent.write(o)
             error16.write(o)
+            relativeCurrentLoss.write(o)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -227,6 +229,7 @@ class CareSensAirCalibrationState {
                     s.revisedCurrent.read(i)
                     s.error16.read(i)
                 }
+                if (version >= 5) s.relativeCurrentLoss.read(i)
                 if (i.read() != -1) return null
             }
             s
@@ -311,6 +314,7 @@ object CareSensAirVendorState {
         while (run < minOf(4, s.count) && u16(1610 + 2 * (864 - run)) == u16(1610 + 2 * (864 - run + 1)) - 1) run++
         s.lowRawCount = run
         s.lowError = u8(48824) != 0
+        s.relativeCurrentLoss.restoreVendor(b, s.count > 0)
         // Low-signal delay tests (D0-D4), rapid-drop window, and 7-record trend-withholding FIFO.
         for (k in 0 until 24) {
             s.delaySequence[k] = u16(1610 + 2 * (841 + k))
