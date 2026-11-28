@@ -22,6 +22,7 @@ only feed data type 4. The two tasks share the `err4_*` state import. Task
 - **Engine.** Condition 0 is in `CareSensAirCalibration.process` (`lowRawMax`, `lowRawCount`, `lowError`). The latch is shared with errors 1 and 2. Bits 1–4 are OR-ed into the same bit 4.
 - **Condition 1:** a relative fall against the past day's level. It fires in late-start runs (start seq 1500 or 3000) at a 5min/max ratio of 0.32–0.61.
   - Dataset: `c1runs.pkl` from `e285.py` (`random.Random(9)`, 120 runs). It holds `err4_condi`, `err4_range`, `err4_min`, `err4_min_diff`, the 5-minute current and the type.
+  - The [publication audit](../publication-audit.md) traces 5,275 records in six runs starting at sequence 1500 to condition 1 and its latch. All are mask `0x04` only. They establish a separate reliability gap from Task 02.
 - **Conditions 2 and 3:** negative-current tests that fire from seq 865 on sustained very low signals (ADC scaled ×0.25 or ×0.4). Their limits scale with the level before the plateau (e254). In every test so far, condition 0 had already fired.
 - **Condition 4:** never seen.
 - **Device parameters.** All are ignored by error 4 (e237), so thresholds are constants. The `err345_*` defaults are still the best candidates for those constants: `filtered` {0.2, 1.0}, `min` {0.5, 0.3}, `range` −1, `n_range` 2, `md` 0, `n_md` 6, and the seq tables `err345_seq1..5`.

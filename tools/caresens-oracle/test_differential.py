@@ -4,6 +4,7 @@ import numpy as np
 
 import caresens_oracle as co
 import differential as df
+import publication_audit
 
 
 class ComparisonTest(unittest.TestCase):
@@ -45,6 +46,17 @@ class ComparisonTest(unittest.TestCase):
         vendor['result_glucose'][0] = np.nan
         result = df.compare_records(engine, vendor, debug, np.ones(2), np.zeros(2, bool), 0)
         self.assertEqual(('glucose', 1), result.first)
+
+    def test_audit_keeps_both_overlapping_onsets_and_uses_the_takeover_prefix(self):
+        engine, vendor, debug = self.inputs(5)
+        vendor['seq_number_final'] = [10, 11, 12, 13, 15]
+        vendor['errcode'] = [1, 5, 5, 4, 5]
+        debug['err4_condi'][1, 1] = 1
+        debug['err4_condi'][4, 2] = 1
+        rows = list(publication_audit.audit_rows(7, 0, 2, engine[2:], vendor, debug, np.ones(3, bool)))
+        self.assertEqual([5, 4, 5], [row['vendor_mask'] for row in rows])
+        self.assertEqual((1, 2, '1'), (rows[0]['err1_onset_input'], rows[0]['err4_onset_input'], rows[0]['err4_onset_conditions']))
+        self.assertEqual((5, 5, '2'), (rows[2]['err1_onset_input'], rows[2]['err4_onset_input'], rows[2]['err4_onset_conditions']))
 
 
 if __name__ == '__main__':

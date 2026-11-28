@@ -354,3 +354,8 @@ existing general comparison failures are the noise-break trend in Task
 02 (seed 202, run 16, input 484) and the dropout takeover minute currents
 in Task 09 (seed 7, run 99, input 1425). The app still uses the vendor
 library for publication.
+
+[Task 09](tasks/09-takeover-during-dropouts.md) subsequently corrected the
+spike-limiter tie that caused the minute-current difference. See the
+[publication audit](publication-audit.md) for the breakdown of the 6,616
+remaining records.

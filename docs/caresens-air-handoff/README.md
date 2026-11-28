@@ -14,6 +14,7 @@ in `tasks/`.
 
 - `findings.md`: everything confirmed, rejected or untried, with the script behind each result.
 - `device-parameters.md`: task 00's per-field, per-bit device block survey.
+- [Publication eligibility audit](publication-audit.md): the remaining noise and relative-current-loss cases.
 - `../caresens-air-open-calibration.md`: the engine as implemented, verification, provenance.
 - `../../tools/caresens-oracle/research/`: every experiment script, small datasets, the state offset map and dataset generators.
 
@@ -38,7 +39,7 @@ in `tasks/`.
 | 06 | [Error 8](tasks/06-error-8.md) | 8 | never triggered | 00 A (`err345_*`) |
 | 07 | [Error 128](tasks/07-error-128.md) | 128 | revised-current stage integrated; emitted bit never triggered | 00 A (`cal_noise`, `errcode_version`) |
 | 08 | [Record filling](tasks/08-record-filling.md) after a 480–1379 s step | extra outputs | trigger and linearity known | — (API change, see below) |
-| 09 | [Takeover during dropouts](tasks/09-takeover-during-dropouts.md) | minute currents | one sweep run differs | — |
+| 09 | [Takeover during dropouts](tasks/09-takeover-during-dropouts.md) | minute currents | fixed and covered by a vendor-state dropout fixture | — |
 
 ## Shared dependencies and how to avoid conflicts
 
@@ -115,12 +116,12 @@ suppresses for physical reasons.
 |---|---|---|
 | Invalid factory values (64) | exact | done |
 | Sensor-contact rejection (type 2) | exact | done |
-| Lost signal (4, condition 0) | exact | done. Conditions 1–4 (relative fall, negative current) are needed only if real logs show them firing; otherwise our own fall/negative-current guard is enough. |
+| Lost signal (4) | condition 0 exact | The [publication audit](publication-audit.md) found 5,275 condition-1 records eligible for publication. Cover relative signal loss and its latch independently of the noise detector. |
 | Transmitter clock faults (32) | exact | done |
 | Sensitivity loss / end of life (16) | reproduced for empty calibration lists | implemented and checked in synthetic replays; real-sensor shadow evidence remains required. |
 | Noise (1) | not reproduced | **required in some form**: a noisy signal gives unreliable values. Parity (task 02) or an own noise guard over the minute currents. |
 | Low-signal trend suppression (type 4) | delay-flag & `[0.5, 50.0]` nA reference filter exact; `noiseBreak` hook ready for Task 02 | done for delay-flag and sensitivity reference (eliminates up to 73.9 mg/dL post-day-7 glucose error); wire Task 02 `noiseBreak` when available |
-| Takeover of running sensors | exact except task 09 | required only if switching mid-wear. Otherwise switch at the next sensor start. |
+| Takeover of running sensors | both takeover sweeps pass | required only if switching mid-wear. Otherwise switch at the next sensor start. |
 | Real-sensor evidence | none | **required.** A tester's debug-build shadow log over a full wear (logcat tag `CareSensAirOpen`), including the device block the transmitter sent. |
 
 ### Optional: vendor parity only

@@ -103,7 +103,7 @@ def random_spec(r):
     return spec
 
 
-def compare(ref, jar, spec, start=None, modelled=MODELLED):
+def replay(ref, jar, spec, start=None):
     seq, time, adc, temp = scenarios.generate(**spec)
     full = dict(scenarios.DEFAULTS, **spec)
     dev = co.default_device()
@@ -117,15 +117,34 @@ def compare(ref, jar, spec, start=None, modelled=MODELLED):
     begin = start or 0
     k = run_engine(jar, (full['slope100'], full['vref'], full['eapp']), recs[begin:],
                    None if start is None else snaps[start - 1:start])
+    return k, o, g, count
+
+
+def compare(ref, jar, spec, start=None, modelled=MODELLED):
+    k, o, g, count = replay(ref, jar, spec, start)
+    begin = start or 0
     # Unmodelled conditions can still affect a latch imported at takeover.
     other_low = np.maximum.accumulate(g['err4_condi'][:, 1:].any(1))
     return compare_records(k, o[begin:], g[begin:], count[begin:], other_low[begin:], modelled)
 
 
-def compare_records(k, o, g, count, other_low, modelled):
+def before_first_fill(count):
     filled = np.flatnonzero(count > 1)
-    end = int(filled[0]) if filled.size else len(k)
-    before_fill = np.arange(len(k)) < end
+    return np.arange(len(count)) < (filled[0] if filled.size else len(count))
+
+
+def withheld_publication(k, o, count, before_fill):
+    # Match the vendor's native error/range gate in air/java.cpp. Contact
+    # rejection produces no engine reading. Later live-publication checks
+    # (timestamps, duplicate IDs, etc.) are outside this offline comparison.
+    engine_publishable = (k['type'] != 2) & (k['error'] == 0) & (k['glucose'] > 35) & (k['glucose'] < 505)
+    vendor_publishable = (count > 0) & (o['errcode'] == 0) & (o['result_glucose'] > 35) & (o['result_glucose'] < 505)
+    return before_fill & engine_publishable & ~vendor_publishable
+
+
+def compare_records(k, o, g, count, other_low, modelled):
+    before_fill = before_first_fill(count)
+    end = int(before_fill.sum())
     usable = (o['data_type'] != 2) & ((o['errcode'] & 64) == 0) & before_fill
     exact = usable & (k['exact'] == 1)
     bits = np.array(BITS)
@@ -136,12 +155,7 @@ def compare_records(k, o, g, count, other_low, modelled):
     eligible = before_fill[:, None] & ((bits != 4) | ~other_low[:, None])
     scored = different & eligible & ((bits & modelled) != 0)
 
-    # Match the vendor's native error/range gate in air/java.cpp. Contact
-    # rejection produces no engine reading. Later live-publication checks
-    # (timestamps, duplicate IDs, etc.) are outside this offline comparison.
-    engine_publishable = (k['type'] != 2) & (k['error'] == 0) & (k['glucose'] > 35) & (k['glucose'] < 505)
-    vendor_publishable = (count > 0) & (o['errcode'] == 0) & (o['result_glucose'] > 35) & (o['result_glucose'] < 505)
-    withheld = before_fill & engine_publishable & ~vendor_publishable
+    withheld = withheld_publication(k, o, count, before_fill)
 
     def differs(actual, expected, tolerance):
         bad = ~np.isclose(actual, expected, rtol=0, atol=tolerance, equal_nan=True)

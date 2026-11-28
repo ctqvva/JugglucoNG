@@ -18,7 +18,7 @@ still uses the vendor library for what the app shows.
 | Contact rejection (data type 2), parameter error 64, timing error 32 | reproduced |
 | Error 4 (signal lost), its main condition and how long it stays set | reproduced; its other four conditions are not (seen only on extreme or late-start signals) |
 | Error 16 (sensitivity loss), conditions and latch | reproduced for empty calibration lists, including revised current |
-| Taking over a running sensor from the vendor library's state block | reproduced; one sweep run differs in the minute currents when taken over during signal dropouts |
+| Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including the dropout regression |
 | Error checks 1, 2, 8, 128 | **not reproduced**; the engine never raises them |
 | Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced; `err1` noise-break half accepted via `process(record, noiseBreak)` hook (Task 02 not yet decoded) |
 | Filling records after a clock jump (consecutive sequence, 480–1379 s gap) | not reproduced; reported as `exact = false` |
@@ -71,7 +71,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 21 scenarios, regenerated inputs: four 15-day wears (both lot types,
+  for 22 scenarios, regenerated inputs: four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -88,7 +88,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
   sequence and signal dropouts. Latest sweeps with the integrated detector:
   - **Fresh runs**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): 1 of 600 differs (seed 202 run 16, record 484: trend withheld by the unmodelled `err1` noise break, Task 02). **0** usable records not claimed exact (down from 218,091).
-  - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): 1 of 300 differs (seed 7 run 99, record 1425: minute currents after takeover during dropouts, Task 09). **0** usable records not claimed exact (down from 54,548).
+  - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ** after [Task 09](caresens-air-handoff/tasks/09-takeover-during-dropouts.md). **0** usable records not claimed exact (down from 54,548).
   - **Independent holdout sweeps**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact.
   - **Not claimed exact:** only records reaching record filling (`dt in 480 until 1380`).
 
@@ -106,6 +106,8 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   engine outputs on those records. The
   [detector replay](caresens-air-handoff/error-16-evidence.md#calibration-engine-integration)
   also verifies condition bits and targeted vendor-state takeover.
+  The [publication audit](caresens-air-handoff/publication-audit.md) traces
+  the 6,616 remaining eligible records to the noise bit and relative-current-loss latch.
 - **Intermediates**: the harness compares minute currents, corrected current,
   factory glucose, rescaled glucose, history and trend separately, so a
   difference points at the stage that causes it.
