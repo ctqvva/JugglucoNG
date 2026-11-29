@@ -106,7 +106,9 @@ object SibionicsGs3V3Forwarding {
     fun shouldForward(record: SibionicsGs3V3Record, activatedAtMs: Long, nowMs: Long): Boolean {
         if (!record.hasGlucose || record.presentCState) return false
         if (record.index % 5 != 0) return false
-        return activatedAtMs + SibionicsGs3V3Constants.WARMUP_MS <= nowMs &&
-            nowMs < activatedAtMs + SibionicsGs3V3Constants.WEAR_MS
+        val recordTimeMs = activatedAtMs + record.index.toLong() * 60_000L
+        if (recordTimeMs > nowMs) return false
+        return activatedAtMs + SibionicsGs3V3Constants.WARMUP_MS <= recordTimeMs &&
+            recordTimeMs < activatedAtMs + SibionicsGs3V3Constants.WEAR_MS
     }
 }
