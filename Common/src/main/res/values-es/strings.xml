@@ -2039,7 +2039,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="mq_api_url_label">URL de API</string>
      <string name="mq_api_url_desc">Por defecto la API HTTPS de Glutec. Cámbiala solo para un servidor personalizado o HTTP simple.</string>
      <string name="mq_account_title">Cuenta de MQ / Glutec</string>
-     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar del fabricante, sincronización opcional de Glutec y acciones de cuenta por SMS.</string>
+     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar la sesión del fabricante y para la sincronización opcional con Glutec.</string>
      <string name="mq_account_linked_desc">Gestionar la cuenta compartida de MQ / Glutec, la URL de API y la sincronización opcional usada por los sensores MQ.</string>
      <string name="mq_account_sign_in_action">Iniciar sesión</string>
      <string name="mq_account_clear_action">Borrar cuenta</string>

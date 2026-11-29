@@ -1630,7 +1630,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Па змаўчанні выкарыстоўваецца HTTPS API Glutec. Змяняйце толькі для ўласнага сервера або звычайнага HTTP.</string>
     <string name="mq_account_title">Акаўнт MQ / Glutec</string>
-    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы, неабавязковай сінхранізацыі з Glutec і SMS-дзеянняў з акаўнтам.</string>
+    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы і неабавязковай сінхранізацыі з Glutec.</string>
     <string name="mq_account_linked_desc">Кіруйце агульным акаўнтам MQ / Glutec, API URL і неабавязковай сінхранізацыяй для MQ-сэнсараў.</string>
     <string name="mq_account_sign_in_action">Увайсці</string>
     <string name="mq_account_clear_action">Ачысціць акаўнт</string>

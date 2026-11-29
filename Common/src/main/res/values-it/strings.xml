@@ -1544,7 +1544,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Per impostazione predefinita usa l’API HTTPS di Glutec. Modificalo solo per un server personalizzato o per HTTP semplice.</string>
     <string name="mq_account_title">Account MQ / Glutec</string>
-    <string name="mq_account_desc">Condiviso tra i sensori MQ. Usato per il ripristino della sessione del fornitore, la sincronizzazione Glutec opzionale e le azioni account via SMS.</string>
+    <string name="mq_account_desc">Condiviso tra i sensori MQ. Usato per il ripristino della sessione del fornitore e la sincronizzazione Glutec opzionale.</string>
     <string name="mq_account_linked_desc">Gestisci l’account MQ / Glutec condiviso, l’URL API e la sincronizzazione opzionale usata dai sensori MQ.</string>
     <string name="mq_account_sign_in_action">Accedi</string>
     <string name="mq_account_clear_action">Cancella account</string>
