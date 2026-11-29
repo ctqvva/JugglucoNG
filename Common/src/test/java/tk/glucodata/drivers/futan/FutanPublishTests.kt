@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.futan
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -156,6 +157,22 @@ class FutanPublishTests {
         assertNull(ordered.offer(raw(order = 102)))
 
         assertEquals(listOf(101, 102), ordered.flush().map { it.record.order })
+    }
+
+    @Test
+    fun bufferedLiveCopySurvivesDuplicateHistory() {
+        val ordered = FutanOrderedRecords(99)
+        val live = raw(order = 110)
+        assertNull(ordered.offer(live))
+        assertNull(ordered.offer(raw(order = 110).copy(isHistory = true)))
+        for (order in 100..109) {
+            val ready = ordered.offer(raw(order = order).copy(isHistory = true)) ?: continue
+            ordered.commit(order)
+        }
+
+        val published = ordered.flush().single()
+        assertEquals(110, published.record.order)
+        assertFalse(published.isHistory)
     }
 
     @Test

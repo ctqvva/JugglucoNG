@@ -59,7 +59,10 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
     fun offer(record: FutanRawRecord): FutanRawRecord? {
         val order = record.record.order
         if (order <= committed) return null
-        pending[order] = record
+        val existing = pending[order]
+        if (existing == null || (existing.isHistory && !record.isHistory)) {
+            pending[order] = record
+        }
         val first = pending.firstEntry() ?: return null
         if (first.key != committed + 1) return null
         pending.remove(first.key)

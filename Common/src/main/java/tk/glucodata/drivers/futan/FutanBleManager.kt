@@ -143,10 +143,12 @@ class FutanBleManager(
             BluetoothProfile.STATE_DISCONNECTED -> {
                 val wasUp = linkUp
                 linkUp = false
-                sink.flushPending().filterNot { it.isHistory }
-                    .forEach { markLocalReadingAccepted(it.record.timestampMs) }
                 connectionStatus = "Disconnected"
                 resetTransport()
+                handler.post {
+                    sink.flushPending().filterNot { it.isHistory }
+                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+                }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
                 if (!wasUp) failedAttempts++

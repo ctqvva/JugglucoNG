@@ -81,4 +81,15 @@ class FutanTransportTests {
         assertTrue(source.contains("fun onRecord(record: FutanRawRecord): Boolean"))
         assertTrue(source.contains("fun flushPending(): List<FutanRawRecord>"))
     }
+
+    @Test
+    fun disconnectDrainsPendingOnTheWorkerThread() {
+        val source = sourceOf("FutanBleManager")
+        assertFalse(source.contains("linkUp = false\n                sink.flushPending()"))
+        val disconnect = source.indexOf("STATE_DISCONNECTED ->")
+        val post = source.indexOf("handler.post {", disconnect)
+        val flush = source.indexOf("sink.flushPending()", disconnect)
+        assertTrue("pending records must be drained off the GATT callback", post >= 0 && flush > post)
+        assertTrue(source.indexOf("resetTransport()", disconnect) < flush)
+    }
 }
