@@ -177,7 +177,7 @@ fun CalibrationModelTableScreen(
                 subtitle = stringResource(
                     R.string.calibration_model_table_subtitle,
                     modeTitle,
-                    selectedAlgorithm.title
+                    stringResource(selectedAlgorithm.titleRes)
                 ),
                 onNavigateBack = { navController.navigateUp() },
             )
@@ -337,7 +337,7 @@ private fun CalibrationModelSummaryCard(
         !isCalibrationEnabled -> stringResource(R.string.calibration_model_disabled_desc)
         modelState.activeRows.size == 1 -> stringResource(R.string.calibration_model_single_point)
         modelState.activeRows.size < 2 -> stringResource(R.string.calibration_model_not_enough_points)
-        else -> algorithm.title
+        else -> stringResource(algorithm.titleRes)
     }
 
     Column(

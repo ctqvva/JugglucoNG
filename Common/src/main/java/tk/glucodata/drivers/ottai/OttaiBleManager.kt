@@ -5421,23 +5421,23 @@ class OttaiBleManager(
                     R.string.looking_for_transmitters,
                     "Looking for nearby transmitters...",
                 )
-                else if (authKeys == null) "Needs cloud bind"
+                else if (authKeys == null) appString(R.string.ottai_status_needs_cloud_bind, "Needs cloud bind")
                 else if (knownBleAddress() == null) appString(
                     R.string.ottai_status_needs_ble_address,
                     "Needs BLE address",
                 )
-                else "Idle"
-            Phase.CONNECTING -> if (hasLossStatus) loss else "Connecting"
-            Phase.DISCOVERING -> "Discovering"
-            Phase.ENABLING_NOTIFY -> "Subscribing"
-            Phase.AUTH -> "Authenticating"
+                else appString(R.string.sensor_status_idle, "Idle")
+            Phase.CONNECTING -> if (hasLossStatus) loss else appString(R.string.sensor_status_connecting, "Connecting")
+            Phase.DISCOVERING -> appString(R.string.sensor_status_discovering, "Discovering")
+            Phase.ENABLING_NOTIFY -> appString(R.string.sensor_status_subscribing, "Subscribing")
+            Phase.AUTH -> appString(R.string.sensor_status_authenticating, "Authenticating")
             Phase.STREAMING -> if (historyBackfillPercentNow() >= 0) appString(
                 R.string.ottai_status_loading_history,
                 "Loading history • ${historyBackfillPercentNow()}%",
                 historyBackfillPercentNow(),
             )
             else if (lastGlucoseAtMs > 0L) {
-                "Connected"
+                appString(R.string.status_connected, "Connected")
             } else if (effectiveActiveTimeMs() > 0L) {
                 val remaining = warmupRemainingMs()
                 val minutes = ((remaining + 59_999L) / 60_000L).toInt()
@@ -5446,8 +5446,8 @@ class OttaiBleManager(
                     "Provisional warmup • ${minutes}m left",
                     minutes,
                 )
-                else "Streaming (awaiting data)"
-            } else "Streaming (awaiting data)"
+                else appString(R.string.sensor_status_streaming_awaiting_data, "Streaming (awaiting data)")
+            } else appString(R.string.sensor_status_streaming_awaiting_data, "Streaming (awaiting data)")
         }
     }
 }
