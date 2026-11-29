@@ -81,7 +81,7 @@ Python model of the calibration chain; the Kotlin engine supersedes it.
 | `err16_isf_source.py` | reproduce the revised-current dependency and isolate it with a single-state replay |
 | `err128_revised_current_probe.py` | black-box perturbation assertions and direct verification of the `err128` revised-current stage |
 | `err4_delay_probe.py` | black-box perturbations, direct verification of Task 05 (`D0`–`D4`, `err4_delay_flag`, `err_delay_arr`, `[0.5, 50.0]` nA reference/init filter), and `--glucose-impact` measurement |
-| `err1_noise_probe.py` | black-box perturbations and stage-by-stage verification of Task 02 (Part B ordinary noise, adaptive thresholds, contact-bad, random-noise break, bit-1 latch; Part A TD detector intermediate stages `m2..resTD`) |
+| `err1_noise_probe.py` | black-box perturbations and complete 0-mismatch verification of Task 02 (16 Part B fields across 15 runs; 20 Part A TD fields `m2..val_trio` across 6 pub-audit runs) |
 | `err4_relative_loss_probe.py` | black-box perturbations of six error-4 condition 1 onsets and autonomous Kotlin comparison of the trigger, latch and publication gate |
 | `record_filling_probe.py` | verifies clock-gap output geometry, downstream state and the effects of replacing the synthesized ADCs |
 | `autonomous_fill_probe.py` | measures cubic coefficients and verifies synthesized ADCs, temperatures and timestamps across all 900 gaps |

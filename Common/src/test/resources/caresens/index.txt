@@ -14,6 +14,8 @@ development clock-fill-boundaries
 development takeover-mid-wear
 development warmup-fast-changes
 development invalid-parameters
+development err1-noise-break
+development err1-temporary-break
 development clock-fill-before-relative-loss
 holdout holdout-clock-fill-early-jitter
 holdout holdout-clock-fill-day-seven

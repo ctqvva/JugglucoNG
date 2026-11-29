@@ -32,10 +32,10 @@ in `tasks/`.
 |---|---|---|---|---|
 | 00 | [Shared infrastructure](tasks/00-shared-infrastructure.md): device-parameter survey, per-bit sweep, engine conventions | all | complete; bits 8 and 128 unexercised | — |
 | 01 | [Error 16](tasks/01-error-16.md), sensitivity / end of life | 16 | implemented in the open engine for empty calibration lists | 00, revised-current stage in 07, shared profile in 05 |
-| 02 | [Error 1](tasks/02-error-1.md), noise, plus the noise break | 1, type 4 input | triggers known | 00 A (`err1_*`), 00 C |
+| 02 | [Error 1](tasks/02-error-1.md), noise, plus the noise break | 1, type 4 input | implemented and verified (`CareSensAirError1.kt`); 0 publication discrepancies, 0 bit-1 mismatches across 1,050 sweeps + clock-fill + stress | 00 A (`err1_*`), 00 C |
 | 03 | [Error 2](tasks/03-error-2.md), sustained high | 2 | partly known | 00 A (`err2_*`), 00 C |
 | 04 | [Error 4 conditions 1–4](tasks/04-error-4-conditions.md) | 4 | conditions 0 and 1 and their latch implemented | 00 C |
-| 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | delay-flag, trend-withholding, and valid-current reference filter implemented (`CareSensAirDelayFlag.kt`); awaiting Task 02 `noiseBreak` input | 02 (noise break), 00 C |
+| 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | delay-flag, trend-withholding, valid-current reference filter, and Task 02 `noiseBreak` implemented (`CareSensAirDelayFlag.kt`, `CareSensAirError1.kt`) | 02 (noise break), 00 C |
 | 06 | [Error 8](tasks/06-error-8.md) | 8 | never triggered | 00 A (`err345_*`) |
 | 07 | [Error 128](tasks/07-error-128.md) | 128 | revised-current stage integrated; emitted bit never triggered | 00 A (`cal_noise`, `errcode_version`) |
 | 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | autonomous synthesis and measured-record continuation verified | 00 B |
@@ -117,8 +117,8 @@ suppresses for physical reasons.
 | Lost signal (4) | absolute and relative current loss implemented | Validate both conditions and latch persistence in real-sensor shadow runs. See the [publication audit](publication-audit.md). |
 | Transmitter clock faults (32) | exact | done |
 | Sensitivity loss / end of life (16) | reproduced for empty calibration lists | implemented and checked in synthetic replays; real-sensor shadow evidence remains required. |
-| Noise (1) | not reproduced | **required in some form**: a noisy signal gives unreliable values. Parity (task 02) or an own noise guard over the minute currents. |
-| Low-signal trend suppression (type 4) | delay-flag & `[0.5, 50.0]` nA reference filter exact; `noiseBreak` hook ready for Task 02 | done for delay-flag and sensitivity reference (eliminates up to 73.9 mg/dL post-day-7 glucose error); wire Task 02 `noiseBreak` when available |
+| Noise (1) | reproduced (`CareSensAirError1.kt`: ordinary noise, adaptive thresholds, temporary break TD, and latch) | implemented and verified in synthetic sweeps (0 publication discrepancies, 0 bit-1 mismatches); real-sensor shadow evidence remains required |
+| Low-signal trend suppression (type 4) | delay-flag, `[0.5, 50.0]` nA reference filter, and Task 02 `err1_random_noise_temp_break` exact | done (resolves seed 202/16 input 484 trend and all 73.9 mg/dL post-day-7 reference shifts) |
 | Takeover of running sensors | both takeover sweeps pass | required only if switching mid-wear. Otherwise switch at the next sensor start. |
 | Real-sensor evidence | none | **required.** A tester's debug-build shadow log over a full wear (logcat tag `CareSensAirOpen`), including the device block the transmitter sent. |
 

@@ -312,6 +312,7 @@ def verify_part_b_run(tag, out, dbg, st):
 
 def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sumTD, anyTD):
     """Evaluate all intermediate TD stages on a single accepted record."""
+    pr = past_range.copy()
     gate = (
         idx >= 864
         and len(accu_seq_36) == 36
@@ -321,10 +322,13 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
         and not bool(np.any(np.diff(t1m.astype(np.int64)) == 0))
     )
     if not gate:
+        pr[:-1] = pr[1:]
+        pr[35] = 0
         return dict(
             active=False, m2=0, m3=0, t1=0, t2=0, t3=0, t6=0, t7=0, t8=0, t9=0, t10=0,
-            cnt=0, tb=0, cond0=0, cond1=0, past_range=past_range.copy(),
+            cnt=0, tb=0, cond0=0, cond1=0, past_range=pr,
             sumTD=sumTD, anyTD=anyTD, resTD=0,
+            time_trio=(0, 0, 0), val_trio=(0.0, 0.0, 0.0),
         )
 
     mean_sg = float(np.mean(SG))
@@ -334,11 +338,14 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
     # Stage m1: strict local maxima in 1..177
     t1_max = [i for i in range(1, 178) if inA[i] > inA[i - 1] and inA[i] > inA[i + 1]]
     if len(t1_max) < 2:
+        pr[:-1] = pr[1:]
+        pr[35] = 0
         res_td = 1 if (sumTD >= 2 or anyTD != 0) else 0
         return dict(
             active=True, m2=0, m3=0, t1=0, t2=0, t3=0, t6=0, t7=0, t8=0, t9=0, t10=0,
-            cnt=0, tb=0, cond0=0, cond1=0, past_range=past_range.copy(),
+            cnt=0, tb=0, cond0=0, cond1=0, past_range=pr,
             sumTD=sumTD, anyTD=anyTD, resTD=res_td,
+            time_trio=(0, 0, 0), val_trio=(0.0, 0.0, 0.0),
         )
 
     # Stage m2 (t2_max): 0/6,235 mismatches
@@ -373,35 +380,56 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
         if max(inA[tr[0]] - inA[tr[1]], inA[tr[2]] - inA[tr[1]]) >= thr2
     ]
 
-    # Stage t3 (t3_trio): checkpoint model — merges L (d2 < thr2) + R (d1 < thr2) when |inA[vR]-inA[vL]| <= thr2
+    # Stage t3 (t3_trio): merges L (d2 < thr2) + R (nd1 < thr2) when |inA[np1] - inA[p2]| < thr2, keeping v = nv
     t3_trios = []
     i = 0
     while i < len(t2_trios):
         p1, v, p2 = t2_trios[i]
-        d1, d2 = inA[p1] - inA[v], inA[p2] - inA[v]
+        d2 = inA[p2] - inA[v]
         if i + 1 < len(t2_trios):
             np1, nv, np2 = t2_trios[i + 1]
-            nd1, nd2 = inA[np1] - inA[nv], inA[np2] - inA[nv]
-            if d2 < thr2 and nd1 < thr2 and abs(inA[nv] - inA[v]) <= thr2:
-                mv = p1 + int(np.argmin(inA[p1:np2 + 1]))
-                t3_trios.append([p1, mv, np2])
+            nd1 = inA[np1] - inA[nv]
+            if d2 < thr2 and nd1 < thr2 and abs(inA[np1] - inA[p2]) < thr2:
+                t3_trios.append([p1, nv, np2])
                 i += 2
                 continue
         t3_trios.append([p1, v, p2])
         i += 1
 
-    # Stage t6 (t6_trio): drops v == p1 (checkpoint: without neighbor-extension yet)
-    t6_trios = [tr for tr in t3_trios if tr[1] != tr[0]]
+    # Stage t4/t5: extend weak right/left peak to adjacent trio's peak when >= thr2 higher
+    trs = [tr[:] for tr in t3_trios]
+    for i in range(len(trs)):
+        p1, v, p2 = trs[i]
+        if i + 1 < len(trs):
+            np1 = trs[i + 1][0]
+            if (inA[p2] - inA[v]) < thr2 and (inA[np1] - inA[p2]) >= thr2:
+                trs[i][2] = np1
+        if i > 0:
+            pp2 = trs[i - 1][2]
+            if (inA[p1] - inA[v]) < thr2 and (inA[pp2] - inA[p1]) >= thr2:
+                trs[i][0] = pp2
 
-    # Stage t7 / t8: drops v == p2 or asymmetry C = (x+y-xy)/(1-xy) < C_T7_ASYM
+    # Stage t6 (t6_trio): drop v == p1; if immediately preceded by a non-(v==p1) trio, extend its p2 to tr[2]
+    is_vp1 = [tr[1] == tr[0] for tr in trs]
+    t6_trios = []
+    for i, tr in enumerate(trs):
+        if is_vp1[i]:
+            if i > 0 and not is_vp1[i - 1] and t6_trios:
+                t6_trios[-1][2] = tr[2]
+        else:
+            t6_trios.append(tr[:])
+
+    # Stage t7: drops v == p2 or asymmetry C = (x+y-xy)/(1-xy) < C_T7_ASYM (allowing negative d1/d2 on smaller side)
     t7_trios = []
     for p1, v, p2 in t6_trios:
-        if v == p2:
+        if v == p2 or v == p1:
             continue
         dt1_s = float(int(t1m[v]) - int(t1m[p1]))
         dt2_s = float(int(t1m[p2]) - int(t1m[v]))
-        d1 = inA[p1] - inA[v]
-        d2 = inA[p2] - inA[v]
+        d1 = float(inA[p1] - inA[v])
+        d2 = float(inA[p2] - inA[v])
+        if d1 <= 0.0 and d2 <= 0.0:
+            continue
         drop = False
         if d2 > 0.0 and d1 < d2:
             x = dt1_s / (dt1_s + dt2_s)
@@ -416,10 +444,33 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
         if not drop:
             t7_trios.append([p1, v, p2])
 
-    # Stage t9: t1m[p2] - t1m[p1] <= 1201s
-    t9_trios = [tr for tr in t7_trios if (int(t1m[tr[2]]) - int(t1m[tr[0]])) <= 1201]
+    if not t7_trios:
+        pr[:-1] = pr[1:]
+        pr[35] = 0
+        res_td = 1 if (sumTD >= 2 or anyTD != 0) else 0
+        return dict(
+            active=True,
+            m2=len(t2_max), m3=len(t3_max),
+            t1=len(t1_trios), t2=len(t2_trios), t3=len(t3_trios),
+            t6=len(t6_trios), t7=0, t8=0, t9=0, t10=0, cnt=0,
+            tb=0, cond0=0, cond1=0, past_range=pr,
+            sumTD=sumTD, anyTD=anyTD, resTD=res_td,
+            time_trio=(0, 0, 0), val_trio=(0.0, 0.0, 0.0),
+        )
 
-    # Stage t10: checkpoint model — drop threshold 0.2 * slope100 (weak-trio merge open)
+    # Stage t8: for adjacent shared-peak trios with span <= 1205s, extend left trio's p2 to right p2 and take deeper valley
+    t8_trios = [tr[:] for tr in t7_trios]
+    for i in range(len(t7_trios) - 1):
+        if t7_trios[i][2] == t7_trios[i + 1][0] and (int(t1m[t7_trios[i + 1][2]]) - int(t1m[t7_trios[i][0]])) <= 1205:
+            p1, vL, _ = t7_trios[i]
+            _, vR, pR = t7_trios[i + 1]
+            t8_trios[i][2] = pR
+            t8_trios[i][1] = vL if inA[vL] <= inA[vR] else vR
+
+    # Stage t9: t1m[p2] - t1m[p1] <= 1201s
+    t9_trios = [tr for tr in t8_trios if (int(t1m[tr[2]]) - int(t1m[tr[0]])) <= 1201]
+
+    # Stage t10: both drops >= 0.2 * slope100
     thr10 = 0.2 * slope100
     t10_trios = [
         tr for tr in t9_trios
@@ -432,14 +483,16 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
         cnt = n
     else:
         c = [
-            (inA[t10_trios[j][1]] > inA[t10_trios[j + 1][1]])
-            and ((int(t1m[t10_trios[j + 1][2]]) - int(t1m[t10_trios[j][0]])) <= 1201)
+            (inA[t10_trios[j][1]] >= inA[t10_trios[j + 1][1]])
+            and (
+                (int(t1m[t10_trios[j + 1][2]]) - int(t1m[t10_trios[j][0]])) <= 1201
+                or t10_trios[j + 1][0] < t10_trios[j][2]
+            )
             for j in range(n - 1)
         ]
         cnt = n - sum(1 for j in range(n - 1) if c[j] and (j == 0 or not c[j - 1]))
 
     # Latch & state machine
-    pr = past_range.copy()
     prev_tb = int(pr[35])
     all_ones = (int(np.sum(pr)) == 36)
     n_sum = sumTD
@@ -459,7 +512,7 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
             cond0 = 1 if prev_tb == 0 else 0
             if cond0 == 1:
                 n_sum += 1
-        elif 1 <= cnt <= 3 and prev_tb == 1:
+        elif prev_tb == 1:
             tb = 1
             cond0 = 0
         else:
@@ -469,14 +522,23 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
     pr[35] = tb
     res_td = 1 if (n_sum >= 2 or n_any != 0) else 0
 
+    if t10_trios:
+        last = t10_trios[-1]
+        time_trio = (int(t1m[last[0]]), int(t1m[last[1]]), int(t1m[last[2]]))
+        val_trio = (float(inA[last[0]]), float(inA[last[1]]), float(inA[last[2]]))
+    else:
+        time_trio = (0, 0, 0)
+        val_trio = (0.0, 0.0, 0.0)
+
     return dict(
         active=True,
         m2=len(t2_max), m3=len(t3_max),
         t1=len(t1_trios), t2=len(t2_trios), t3=len(t3_trios),
-        t6=len(t6_trios), t7=len(t7_trios), t8=len(t7_trios),
+        t6=len(t6_trios), t7=len(t7_trios), t8=len(t8_trios),
         t9=len(t9_trios), t10=len(t10_trios), cnt=cnt,
         tb=tb, cond0=cond0, cond1=cond1, past_range=pr,
         sumTD=n_sum, anyTD=n_any, resTD=res_td,
+        time_trio=time_trio, val_trio=val_trio,
     )
 
 
@@ -487,6 +549,7 @@ def verify_td_run(tag, seed, run_idx, takeover):
     keys = (
         "m2", "m3", "t1", "t2", "t3", "t6", "t7", "t8", "t9", "t10",
         "cnt", "tb", "cond0", "cond1", "pr", "sumTD", "anyTD", "resTD",
+        "time_trio", "val_trio",
     )
     mism = {k: [] for k in keys}
     n_active = 0
@@ -529,6 +592,12 @@ def verify_td_run(tag, seed, run_idx, takeover):
                 mism[k].append((r, pv, av))
         if not np.array_equal(pred["past_range"], cur_st["err1_TD_temporary_break_flag_past_range"]):
             mism["pr"].append((r, int(pred["past_range"][-1]), int(cur_st["err1_TD_temporary_break_flag_past_range"][-1])))
+        ref_tt = tuple(int(x) for x in d["err1_TD_time_trio"])
+        if pred["time_trio"] != ref_tt:
+            mism["time_trio"].append((r, pred["time_trio"], ref_tt))
+        ref_vt = tuple(float(x) for x in d["err1_TD_value_trio"])
+        if any(abs(a - b) > 1e-9 for a, b in zip(pred["val_trio"], ref_vt)):
+            mism["val_trio"].append((r, pred["val_trio"], ref_vt))
     return n_active, mism
 
 
@@ -677,14 +746,18 @@ def main():
         assert all_ok, "Part B corpus verification had mismatches"
 
     if run_all or args.td:
-        print("\n=== TD intermediate-stage verification (6 pub-audit runs) ===")
+        print("\n=== TD stage-by-stage verification (20 fields, 6 pub-audit runs) ===")
+        all_td_ok = True
         for tag, seed, ri, tk in PUB_AUDIT_RUNS:
             n_act, mism = verify_td_run(tag, seed, ri, tk)
             summary = " ".join(f"{k}:{len(v)}" for k, v in mism.items() if v)
+            if summary:
+                all_td_ok = False
             print(f"  {tag:8s} (active={n_act:4d}): {summary if summary else 'ALL 0 MISMATCHES!'}")
-            for k in ("m2", "m3", "t1", "t2", "t3", "t6", "t7", "t9", "t10", "cnt", "resTD"):
+            for k in ("m2", "m3", "t1", "t2", "t3", "t6", "t7", "t9", "t10", "cnt", "resTD", "time_trio", "val_trio"):
                 if mism[k]:
-                    print(f"      {k:5s} ({len(mism[k]):3d}): first3={mism[k][:3]}")
+                    print(f"      {k:9s} ({len(mism[k]):3d}): first3={mism[k][:3]}")
+        assert all_td_ok, "TD corpus verification had mismatches"
 
 
 if __name__ == "__main__":

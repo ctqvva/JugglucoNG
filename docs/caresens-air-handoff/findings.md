@@ -160,11 +160,11 @@ Rejected (D tests): D0 = 5min < 1.1, D1 = 5min < 1.5, and the assumption `err4_d
 
 Confirmed and implemented (`err4_delay_probe.py`, `CareSensAirDelayFlag.kt`, `CareSensAirCalibration.kt`; 0 mismatches across 1,231 runs / 2,374,726 accepted records):
 
-- **Definition** (`e248`, `err4_delay_probe.py`): `data_type 4 = err1_random_noise_temp_break || err4_delay_flag`. `CareSensAirCalibration.process(record, noiseBreak = false)` isolates Task 02's `err1_random_noise_temp_break` as a boolean input.
+- **Definition** (`e248`, `err4_delay_probe.py`, `err1_noise_probe.py`): `data_type 4 = err1_random_noise_temp_break || err4_delay_flag`. `CareSensAirCalibration.process(record, noiseBreak = false)` computes `err1_random_noise_temp_break` autonomously via `CareSensAirError1` and ORs it with the optional `noiseBreak` hook for backward compatibility.
 - **Trend.** `err_delay_arr[7]` (offset `17132`) is a 7-record FIFO of `data_type == 4` on accepted records, aligned with history slots 3–9. Any `1` in `err_delay_arr[0..6]` withholds `trend` (`100.0`).
 - **Sensitivity reference and initial high-pass mean** (disproves `e277.py`'s type-4 pair hypothesis): both `sum_curr_for_mdc` / `sum_curr_cnt_for_mdc` (`seq 865..2016`) and `sum_curr_for_init_value` / `sum_curr_cnt_for_init_value` (`seq 5..24`) filter strictly by `0.5 <= corrected_re_current <= 50.0` nA, independent of `data_type == 4`, `slope100`, and `lot_type`.
 - **Glucose accuracy impact (`err4_delay_probe.py --glucose-impact`):** before applying the `[0.5, 50.0]` filter, 71/1,071 runs (81,536/755,272 post-day-7 records, 10.8 %) had glucose discrepancies up to −73.91 mg/dL (seed 202 run 214; seed 202 run 127 had 2,310/2,310 post-day-7 records shifted by up to −0.309 mg/dL from 3 skipped records). After the fix, 0/1,071 runs and 0/755,272 post-day-7 records differ (`> 1e-7 mg/dL`).
-- **Stand-ins removed:** `maybeLowFlag`, `historyMaybeFlagged` and `referenceMaybeFlagged` are removed; `exact = false` now marks only record filling (`dt in 480 until 1380`). The single remaining `err1_random_noise_temp_break` trend difference is fresh sweep seed 202, run 16, record 484 (Task 02).
+- **Stand-ins removed:** `maybeLowFlag`, `historyMaybeFlagged` and `referenceMaybeFlagged` are removed, and Task 02 resolves the final `err1_random_noise_temp_break` trend difference (fresh sweep seed 202, run 16, record 484).
 
 Rejected: `e277.py`'s hypothesis that `sum_curr_for_mdc` skips consecutive `data_type == 4` pairs; the first superset (`rawMax < 3 || R < 40 || init < 40`).
 
@@ -182,13 +182,20 @@ Not explored: perturbing the `err2_*` device parameters. Defaults: start_seq 289
 
 ## Error 1 (noise) and the noise break
 
-Partly known:
+Confirmed and implemented (`err1_noise_probe.py`, `CareSensAirError1.kt`, `CareSensAirCalibration.kt`, `CareSensAirCalibrationState.kt` format 8; see [Task 02](tasks/02-error-1.md)):
 
-- **Triggers** (`stress.py`): noise200, noise1000, alt, spike1, ramp_in_rec, dropouts, halfrec. First records are 511–543 for a transform starting at record 500.
-- **Noise break.** `err1_random_noise_temp_break` (part of type 4) tracks `err1_i_sse_d_mean`, roughly between 2.54 and 24.7, against the adaptive `err1_th_sse_d_mean1/2` (e292 tree). Not decoded.
-- **State** (19448–24857): thresholds `err1_th_*`, `err1_i_sse_d_mean4h[100]`, `err1_SG_1min[180]`, `err1_inA_1min[180]`, `err1_time_1min[180]`, `err1_is_contact_bad1h[100]`, `err1_current_avg_diff_prev[100]`, the TD (temporary break) trio and counts.
-
-Not explored: the `err1_*` device parameters. Defaults include seq {23, 47, 11}, contact_bad 0.5, th_diff 2, th_sse_dmean {0.05, 0.1, 0.5}, th_n1 {43, 40, 37, 34}, th_n2, n_consecutive 6, i_sse_dmean_now {3, 0.001}, count_sse_dmean 12, n_last 288, multi {10, 10}, current_avg_diff 1e-15.
+- **180-minute buffers:** On every accepted record (including clock-fill records), `err1_time_1min[180]` appends `sampleTime[5, 11, 17, 23, 29]`, `err1_inA_1min[180]` appends `minuteCurrents[0..4]`, and `err1_SG_1min[180]` appends `blended[5, 11, 17, 23, 29]`. Rejected records leave all `err1_*` state untouched.
+- **Part B (ordinary noise & noise break, `seq >= 24`):**
+  - On consecutive accepted records, `err1_i_sse_d_mean` is the mean squared error over the 30 raw 10 s currents against 6-step piecewise-linear interpolation of `[err1_prev_last_1min_curr, minuteCurrents[0..4]]`; `err1_is_contact_bad` is `(currents[1] - minute[0] < -0.5) && all(currents[k] - currents[k-1] > -0.5 for k in 2..29)`.
+  - 288-record adaptive thresholds (`err1_th_sse_d_mean*`, `err1_th_diff*`) compute `10 × mean` over consecutive windows and track `min(prev, curr)`.
+  - `err1_random_noise_temp_break` is `all(err1_i_sse_d_mean4h[-4:] >= 2.0)` (exact boundary `1.9999999 -> 0`, `2.0000000 -> 1`). Feeds `data_type == 4` and `err_delay_arr[7]`, resolving seed `202/16` input 484 trend.
+  - `err1_result = err1_result_prev || BranchA || BranchB`: Branch A counts `sse > thSse` in 48 records against `n1 = {43, 40, 37, 34}` at `{0.05, 0.1, 0.5}`; Branch B counts `sse > 3.0 && !contactBad` in 24 records `>= 12`. Cleared on sequence gaps; preserved across rejected records (which emit bit 1 = `0`).
+- **Part A (180-minute temporary-break detector `err1_result_TD`):**
+  - Active when `acceptedCount >= 864`, 36 consecutive `accu_seq`, `time1Min[0] > 0`, `span <= 11400` s, and no duplicate `time1Min`.
+  - Runs stages `m1`–`m3` (peak finding, `+-2` shift, `w = int(mean(SG)/10)`, `thr2 = 0.02 * mean(SG)`, `thr3 = 0.002 * mean(SG)`), `t1`–`t10` (trio formation, weak-pair merge, `t4`/`t5` peak extension, `t6` `v == p1` drop + previous-trio extension, `t7` asymmetry `(x + y - xy)/(1 - xy) < 0.10968708067307`, `t8` shared-peak extension `<= 1205` s with deeper valley, `t9` `<= 1201` s, `t10` drops `>= 0.2 * slope100`), `cnt` rising-edge overlap deduplication, and the 36-record `past_range` / `sumTD >= 2 || anyTD` latch.
+  - Emits bit 1 as `(err1_result || err1_result_TD)` on accepted records (`0` on rejected). `err1_result_TD` does not set `err1_result_prev`.
+- **Device parameters:** Controlled `Replay` sweeps confirmed runtime edits to `dev['err1_*']` and `dev['contact_*']` are ignored by the vendor library.
+- **Verification:** **0 mismatches** across 16 Part B fields (15 runs, >37,000 records) and 20 TD fields (6 pub-audit runs, 6,235 active records); **0 / 1,050** publication discrepancies (`publication_audit.py`, down from 1,341); **0 differ / 0 raw bit-1 mismatches** across all 1,050 standard sweep runs, 200 clock-fill sweep runs (autonomous + recover-after-fill), and all 18 `stress.py` transforms.
 
 ## Errors 8 and 128
 
@@ -290,11 +297,12 @@ python3 e267.py; python3 e268.py; python3 e269.py   # latch rules
 python3 dg.py "<spec dict>" <record>   # vendor vs engine around one record
 ```
 
-Last sweep results after Task 05 (`22e306bea`):
+Last sweep results after Task 02 (`MODELLED = 1 | 4 | 16 | 32 | 64`):
 
-- **Fresh**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): 1 of 600 differs — seed 202 run 16 (trend at record 484 under the unmodelled `err1` noise break, Task 02). **0** usable records were not claimed exact (down from 218,091).
-- **Takeover**, seeds 7 and 8 (150 runs each, 329,550 inputs): 1 of 300 differs — seed 7 run 99 (minute currents at record 1425, Task 09). **0** usable records were not claimed exact (down from 54,548).
-- **Holdout**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact.
+- **Fresh**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): **0 of 600 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (906 vendor bit-1 outputs), **0** publication discrepancies (including seed 202 run 16 input 484).
+- **Takeover**, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (2,736 vendor bit-1 outputs), **0** publication discrepancies.
+- **Holdout**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (63 vendor bit-1 outputs), **0** publication discrepancies.
+- **Clock-fill sweep**, seed 101 (100 runs, 163,400 inputs, 88 filled runs, 2,323 vendor bit-1 outputs): **0 of 100 differ** in both autonomous and `--recover-after-fill` modes, **0** raw bit-1 mismatches.
 
 **Historical sweep exclusions at Task 05 completion:**
 
