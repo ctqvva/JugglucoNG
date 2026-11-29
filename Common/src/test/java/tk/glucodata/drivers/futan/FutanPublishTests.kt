@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.json.JSONObject
 
 class FutanPublishTests {
 
@@ -66,6 +67,44 @@ class FutanPublishTests {
         val reading = FutanPublish.map(boundary, 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
         assertNotNull(reading)
         assertEquals(expectedMmol, reading!!.mmol, 0f)
+    }
+
+    @Test
+    fun publishedBoundaryMatchesContiguousOracle() {
+        val stream = javaClass.getResourceAsStream("/futan/vectors-contiguous.json")
+            ?: throw AssertionError("vectors-contiguous.json missing")
+        val seq = JSONObject(stream.bufferedReader().use { it.readText() })
+            .getJSONArray("sequences").getJSONObject(0)
+        val k = seq.getDouble("k").toFloat()
+        val b = seq.getDouble("b").toFloat()
+        val p = seq.getDouble("p").toFloat()
+        val temp = seq.getDouble("temp").toFloat()
+        val steps = seq.getJSONArray("steps")
+        val algorithm = FutanAlgorithm()
+        for (t in 0 until steps.length() - 1) {
+            val step = steps.getJSONObject(t)
+            val adc = step.getJSONArray("adc")
+            algorithm.sequence(
+                FloatArray(adc.length()) { adc.getDouble(it).toFloat() }, temp, k, b,
+                step.getInt("order"), p,
+            )
+        }
+        val finalStep = steps.getJSONObject(steps.length() - 1)
+        val adc = finalStep.getJSONArray("adc")
+        val record = FutanRawRecord(
+            FutanProtocol.FutanRecord(
+                order = FutanPublish.MAX_VALIDATED_ORDER - 1,
+                state = 0,
+                battery = 80,
+                temperatureC = temp,
+                adc = FloatArray(adc.length()) { adc.getDouble(it).toFloat() },
+                timestampMs = 1_700_000_000_000L,
+            ),
+            isHistory = false,
+        )
+        val reading = FutanPublish.map(record, k, b, p, algorithm)
+        assertNotNull(reading)
+        assertEquals(finalStep.getDouble("expected").toFloat(), reading!!.mmol, 5e-5f)
     }
 
     @Test
