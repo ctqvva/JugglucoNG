@@ -3507,4 +3507,5 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="sensor_status_streaming_awaiting_data">Adatfolyam (várakozás adatokra)</string>
     <string name="ottai_status_needs_cloud_bind">Felhőkapcsolás szükséges</string>
     <string name="anytime_status_fetching_history">Előzmények letöltése %1$d/%2$d</string>
+    <string name="language_available_title">Elérhető nyelvek</string>
 </resources>

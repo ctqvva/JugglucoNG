@@ -3551,4 +3551,5 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="sensor_status_streaming_awaiting_data">Streaming (warte auf Daten)</string>
     <string name="ottai_status_needs_cloud_bind">Cloud-Bindung nötig</string>
     <string name="anytime_status_fetching_history">Verlauf wird geladen %1$d/%2$d</string>
+    <string name="language_available_title">Verfügbare Sprachen</string>
 </resources>

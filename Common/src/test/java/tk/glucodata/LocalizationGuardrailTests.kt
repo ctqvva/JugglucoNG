@@ -66,6 +66,11 @@ class LocalizationGuardrailTests {
         "sensor_status_authenticating", "sensor_status_handshaking", "sensor_status_syncing_time",
         "sensor_status_waiting_for_data", "sensor_status_error", "sensor_status_streaming_awaiting_data",
         "ottai_status_needs_cloud_bind", "anytime_status_fetching_history",
+        "language_available_title",
+        // Seen in English on the sensor card in ten languages, with the dialogs its buttons open.
+        "sensors_title", "disconnect", "reconnect", "reset_sensor", "sensor_started", "auto_reset_title",
+        "disconnect_sensor_title", "disconnect_sensor_desc", "wipe_data",
+        "reconnect_sensor_title", "reconnect_sensor_desc", "reset_sensor_title", "reset_sensor_desc",
     )
     private val sameAsEnglish = mapOf(
         "font_weight_medium" to setOf("nl", "sv"),
@@ -89,6 +94,22 @@ class LocalizationGuardrailTests {
                     placeholders.findAll(english!!).map { it.value }.toList(),
                     placeholders.findAll(translated!!).map { it.value }.toList(),
                 )
+            }
+        }
+    }
+
+    /** Screen and row titles: each starts with a capital and is not cut short. */
+    private val titles = listOf("languagename", "settings", "system_default", "language_available_title", "sensors_title")
+
+    @Test
+    fun titlesAreWholeCapitalisedWords() {
+        // be had "мова" as the Language page title; uk had "Налашт." as the Settings title.
+        for ((language, file) in localeStrings + ("en" to defaultStrings)) {
+            for (key in titles) {
+                val title = value(file, key)
+                assertNotNull("values-$language: missing $key", title)
+                assertTrue("values-$language: $key \"$title\" starts lower-case", !title!!.first().isLowerCase())
+                assertTrue("values-$language: $key \"$title\" is abbreviated", !title.endsWith("."))
             }
         }
     }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -37,6 +36,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.NavController
@@ -45,15 +45,19 @@ import tk.glucodata.R
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.IconTile
+import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.cardShape
 import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.symbols.Symbols
 
 /** One row of the language list: a supported tag and its two names. */
 private class LanguageOption(val tag: String, val nativeName: String, val localizedName: String?)
 
 /**
- * Settings › Language. System default on its own at the top, then every language of
- * `locales_config.xml`, each in its own words with the app language's name for it under it.
+ * Settings › Language. System default on its own at the top, with the phone's icon, then
+ * under "Available languages" every language of `locales_config.xml`, each in its own words
+ * with the app language's name for it under it.
  * One radio group across both cards; a tap applies the language at once, through the same
  * [AppCompatDelegate.setApplicationLocales] call (and so the same stored tags) as before.
  */
@@ -108,11 +112,12 @@ fun LanguageSettingsScreen(navController: NavController) {
             LanguageOptionRow(
                 title = AnnotatedString(stringResource(R.string.system_default)),
                 subtitle = inLanguage(AppLanguages.nativeName(systemTag), systemTag),
+                icon = Symbols.SmartphoneFilled,
                 selected = chosen == null,
                 position = CardPosition.SINGLE,
                 onClick = { choose(null) },
             )
-            Spacer(Modifier.height(24.dp))
+            SectionLabel(stringResource(R.string.language_available_title))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 options.forEachIndexed { index, option ->
                     LanguageOptionRow(
@@ -153,6 +158,7 @@ private fun LanguageOptionRow(
     selected: Boolean,
     position: CardPosition,
     onClick: () -> Unit,
+    icon: ImageVector? = null,
 ) {
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -172,6 +178,10 @@ private fun LanguageOptionRow(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) {
+                IconTile(icon = icon, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = content)
                 if (subtitle != null) {

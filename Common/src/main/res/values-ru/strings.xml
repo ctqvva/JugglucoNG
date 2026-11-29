@@ -354,7 +354,7 @@
     <string name="select_unit">Выберите единицу</string>
     <string name="select_theme">Выберите тему</string>
     <string name="select_language">Выберите язык</string>
-    <string name="system_default">Системные настройки</string>
+    <string name="system_default">Как в системе</string>
 
     <!-- Debug Settings Strings -->
     <string name="debug_logs_title">Журналы отладки</string>
@@ -3569,4 +3569,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Поток (ожидание данных)</string>
     <string name="ottai_status_needs_cloud_bind">Нужна привязка в облаке</string>
     <string name="anytime_status_fetching_history">Загрузка истории %1$d/%2$d</string>
+    <string name="language_available_title">Доступные языки</string>
 </resources>

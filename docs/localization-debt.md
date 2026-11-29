@@ -85,6 +85,16 @@ Known mistranslations and untranslated values seen while doing this:
 - `languagename` was the language's own name in hu ("Magyar") and mn ("Монгол хэл"), a leftover
   of the legacy spinner, so the Settings row read "Magyar" instead of "Language". Fixed here
   ("Nyelv", "Хэл").
+- Seen on the sensor card after the first round and fixed with it: "Sensors", "Disconnect",
+  "Reconnect", "Reset sensor", "Started" and "Auto reset", and the three confirmation dialogs
+  those buttons open, were English in be, fr, it, nl, pl, pt, sv, tr, uk and zh. uk `settings`
+  was the abbreviation "Налашт."; it is now "Параметри", which fits the navigation bar where
+  "Налаштування" would be cut off. be `languagename` was lower-case "мова". be, ru and uk
+  `system_default` said "System settings"; they now say "as in the system".
+- The rest of that block of sensor strings is still English in the same ten locales:
+  `wipe_data`'s neighbours `keep_data`, `forget_sensor_*`, `unified_reset_desc`,
+  `keep_auto_calibration`, `enabled_status`/`disabled_status`, `last_ble_status`,
+  `sensor_address`, `no_sensor_description`, plus `theme_title` and `advanced_title`.
 
 ## Phone (`Common/src/mobile`)
 

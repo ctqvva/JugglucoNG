@@ -618,7 +618,7 @@
     <string name="auto">Auto</string>
     <string name="auto_raw">Auto+Raw</string>
     <string name="auto_reset_days">%1$d dias</string>
-    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_title">Reposição automática</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Send data from this phone to another phone on your home network.
 Pressing OK will generate a connection on this phone and display a QR code that can be scanned by another Android device. Scanning the QR code with left menu→Photo on the other phone will generate a connection, by which it will receive all data from this phone.</string>
@@ -671,13 +671,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="deletereminder">Delete reminder?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
     <string name="disabled_status">Disabled</string>
-    <string name="disconnect">Disconnect</string>
+    <string name="disconnect">Desligar</string>
     <string name="disconnect_sensor_aidex_desc">O sensor será removido deste dispositivo. O histórico continuará disponível.</string>
     <string name="unbind_sensor">Desvincular sensor</string>
     <string name="unbind_sensor_desc">Libere o emparelhamento para que outro dispositivo possa se conectar.</string>
-    <string name="disconnect_sensor_desc">This will permanently stop the sensor session.</string>
+    <string name="disconnect_sensor_desc">Isto termina definitivamente a sessão do sensor.</string>
     <string name="disconnect_sensor_failed">Não foi possível remover o sensor. Ele continua ativo. Tente novamente.</string>
-    <string name="disconnect_sensor_title">Disconnect Sensor?</string>
+    <string name="disconnect_sensor_title">Desligar o sensor?</string>
     <string name="doses">" doses "</string>
     <string name="dosesprior">Only add doses from after:</string>
     <string name="dosis">" dose "</string>
@@ -872,15 +872,15 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="raw_auto">Raw+Auto</string>
     <string name="ready_for_use">Sensor ready for use</string>
     <string name="ready_in">" ready in "</string>
-    <string name="reconnect">Reconnect</string>
+    <string name="reconnect">Religar</string>
     <string name="ican_reset_bluetooth_binding">Repor a associação Bluetooth (dados mantidos)</string>
-    <string name="reconnect_sensor_desc">This will reset the connection and attempt to reconnect.</string>
-    <string name="reconnect_sensor_title">Reconnect Sensor?</string>
+    <string name="reconnect_sensor_desc">Isto repõe a ligação e tenta ligar novamente.</string>
+    <string name="reconnect_sensor_title">Religar o sensor?</string>
     <string name="remove_sensor_desc">Isso removerá permanentemente o sensor, limpará as chaves de emparelhamento e interromperá a sessão. O sensor deve ser emparelhado novamente para ser usado novamente.</string>
     <string name="resendwarning">All data will be sent again which takes time and can have consequences for Libreview and Kerfstok</string>
-    <string name="reset_sensor">Reset sensor</string>
-    <string name="reset_sensor_desc">This will reset the Sibionics 2 sensor. Continue?</string>
-    <string name="reset_sensor_title">Reset sensor?</string>
+    <string name="reset_sensor">Repor sensor</string>
+    <string name="reset_sensor_desc">Isto repõe o sensor Sibionics 2. Continuar?</string>
+    <string name="reset_sensor_title">Repor o sensor?</string>
     <string name="resetmessage">Clears transmitter memory. Should be pressed before using a new sensor in an already used transmitter.</string>
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Digitalizar Accu-Chek</string>
@@ -893,9 +893,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_address">Address</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
-    <string name="sensor_started">Started</string>
+    <string name="sensor_started">Iniciado</string>
     <string name="sensornotstreamed">Nothing yet</string>
-    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title">Sensores</string>
     <string name="sensorstreamed"></string>
     <string name="senthosts">Juggluco sends to maximal 6 hosts</string>
     <string name="separate">Separate</string>
@@ -984,7 +984,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="verylowglucosealarm">Very low glucose alarm</string>
     <string name="webserver">Web server</string>
     <string name="wentwrong">Something went wrong</string>
-    <string name="wipe_data">Wipe sensor data</string>
+    <string name="wipe_data">Apagar dados do sensor</string>
     <string name="withoutsaving">Leave without saving?</string>
     <string name="writedown">Write down!</string>
     <string name="wrongformat">"Wrong format "</string>
@@ -3442,4 +3442,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Transmitindo (aguardando dados)</string>
     <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
     <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
+    <string name="language_available_title">Idiomas disponíveis</string>
 </resources>

@@ -726,7 +726,7 @@
     <string name="auto">Auto</string>
     <string name="auto_raw">Auto+Raw</string>
     <string name="auto_reset_days">%1$d 天</string>
-    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_title">自动重置</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Send data from this phone to another phone on your home network.
 Pressing OK will generate a connection on this phone and display a QR code that can be scanned by another Android device. Scanning the QR code with left menu→Photo on the other phone will generate a connection, by which it will receive all data from this phone.</string>
@@ -769,13 +769,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
     <string name="disabled_status">Disabled</string>
-    <string name="disconnect">Disconnect</string>
+    <string name="disconnect">断开连接</string>
     <string name="disconnect_sensor_aidex_desc">传感器将从此设备中移除，其历史记录仍会保留。</string>
     <string name="unbind_sensor">解除传感器绑定</string>
     <string name="unbind_sensor_desc">解除配对，以便其他设备可以连接。</string>
-    <string name="disconnect_sensor_desc">This will permanently stop the sensor session.</string>
+    <string name="disconnect_sensor_desc">这将永久停止传感器会话。</string>
     <string name="disconnect_sensor_failed">无法移除传感器。传感器仍处于活动状态。请重试。</string>
-    <string name="disconnect_sensor_title">Disconnect Sensor?</string>
+    <string name="disconnect_sensor_title">断开传感器连接？</string>
     <string name="enabled_status">Enabled</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 国际版</string>
@@ -923,14 +923,14 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="range_all">全部</string>
     <string name="raw">Raw</string>
     <string name="raw_auto">Raw+Auto</string>
-    <string name="reconnect">Reconnect</string>
+    <string name="reconnect">重新连接</string>
     <string name="ican_reset_bluetooth_binding">重置蓝牙绑定（保留数据）</string>
-    <string name="reconnect_sensor_desc">This will reset the connection and attempt to reconnect.</string>
-    <string name="reconnect_sensor_title">Reconnect Sensor?</string>
+    <string name="reconnect_sensor_desc">这将重置连接并尝试重新连接。</string>
+    <string name="reconnect_sensor_title">重新连接传感器？</string>
     <string name="remove_sensor_desc">这将永久删除传感器、擦除配对密钥并停止会话。传感器必须重新配对才能再次使用。</string>
-    <string name="reset_sensor">Reset sensor</string>
-    <string name="reset_sensor_desc">This will reset the Sibionics 2 sensor. Continue?</string>
-    <string name="reset_sensor_title">Reset sensor?</string>
+    <string name="reset_sensor">重置传感器</string>
+    <string name="reset_sensor_desc">这将重置 Sibionics 2 传感器。是否继续？</string>
+    <string name="reset_sensor_title">重置传感器？</string>
     <string name="resetmessage">Clears transmitter memory. Should be pressed before using a new sensor in an already used transmitter.</string>
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">扫描 Accu-Chek</string>
@@ -939,9 +939,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_address">Address</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
-    <string name="sensor_started">Started</string>
+    <string name="sensor_started">已启动</string>
     <string name="sensornotstreamed">Nothing yet</string>
-    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title">传感器</string>
     <string name="sensorstreamed"></string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
@@ -1002,7 +1002,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="veryhighglucosealarm">Very high glucose alarm</string>
     <string name="verylowglucose">" Very LOW glucose!"</string>
     <string name="verylowglucosealarm">Very low glucose alarm</string>
-    <string name="wipe_data">Wipe sensor data</string>
+    <string name="wipe_data">清除传感器数据</string>
     <string name="writedown">Write down!</string>
     <string name="xdrip_report_as_libre2_title">识别为 Libre 2</string>
     <string name="xdrip_report_as_libre2_desc">允许 AAPS 对此传感器启用“始终 SMB”。仅在您信任其读数时开启</string>
@@ -3446,4 +3446,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">数据流已建立（等待数据）</string>
     <string name="ottai_status_needs_cloud_bind">需要云端绑定</string>
     <string name="anytime_status_fetching_history">正在获取历史记录 %1$d/%2$d</string>
+    <string name="language_available_title">可用语言</string>
 </resources>

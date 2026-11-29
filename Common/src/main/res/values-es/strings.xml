@@ -3706,4 +3706,5 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="sensor_status_streaming_awaiting_data">Transmitiendo (esperando datos)</string>
     <string name="ottai_status_needs_cloud_bind">Requiere vincular en la nube</string>
     <string name="anytime_status_fetching_history">Descargando historial %1$d/%2$d</string>
+    <string name="language_available_title">Idiomas disponibles</string>
 </resources>
