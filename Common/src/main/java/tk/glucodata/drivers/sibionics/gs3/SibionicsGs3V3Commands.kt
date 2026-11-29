@@ -24,12 +24,10 @@ object SibionicsGs3V3Commands {
         return SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_ACTIVATE, payload)
     }
 
-    // [03][F0][sub][0x0D - sub][00]; the checksum byte is (0x0D - sub), the trailing zero is
-    // tolerated padding; SibionicsKit Protocol/SibionicsCommand.swift:42-98.
-    fun info(sub: Int): ByteArray {
-        val frame = SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_INFO, byteArrayOf(sub.toByte()))
-        return frame + 0
-    }
+    // [03][F0][sub][0x0D - sub]; the last byte is the frame checksum, not payload;
+    // SibionicsKit Protocol/SibionicsCommand.swift:42-98.
+    fun info(sub: Int): ByteArray =
+        SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_INFO, byteArrayOf(sub.toByte()))
 
     // u16le(first) | 0 | 0; last = 0 is mandatory on V3; SibionicsKit Protocol/SibionicsCommand.swift:42-98.
     fun history(firstIndex: Int): ByteArray {

@@ -42,10 +42,12 @@ class SibionicsGs3V3CommandsTests {
 
     @Test
     fun infoChecksumIsComplement() {
+        val frame = SibionicsGs3V3Commands.info(0x03)
         assertArrayEquals(
-            byteArrayOf(3, 0xF0.toByte(), 3, 0x0A, 0),
-            SibionicsGs3V3Commands.info(0x03),
+            byteArrayOf(3, 0xF0.toByte(), 3, 0x0A),
+            frame,
         )
+        assertEquals(0, frame.fold(0) { sum, byte -> sum + (byte.toInt() and 0xFF) } % 256)
     }
 
     @Test
