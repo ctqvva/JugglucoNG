@@ -227,6 +227,26 @@ class JournalAmountHintSheetTests {
     }
 
     @Test
+    fun focusedSuggestedDoseSurvivesHistoryRefreshAndTypingReplacesSelection() {
+        history = usualDoses(6f)
+        showSheet(type = JournalEntryType.INSULIN)
+
+        val field = compose.onNode(hasSetTextAction() and hasText("6"))
+        field.performTouchInput { click() }
+        assertEquals(TextRange(0, 1), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+
+        compose.runOnIdle { history = usualDoses(8f) }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and hasText("6")).assertExists()
+        assertEquals(TextRange(0, 1), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+
+        field.performTextInput("4")
+        compose.onNode(hasSetTextAction() and hasText("4")).assertExists()
+        save()
+        assertEquals(4f, savedEntries.single().amount)
+    }
+
+    @Test
     fun clearingADoseKeepsSaveDisabledWhenHistoryChanges() {
         history = usualDoses(6f)
         showSheet(type = JournalEntryType.INSULIN)
