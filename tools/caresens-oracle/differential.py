@@ -44,7 +44,7 @@ RESULT = np.dtype([('seq', '<i4'), ('glucose', '<f8'), ('trend', '<f8'), ('error
                    ('delay_conditions', '<i4'), ('error16_conditions', '<i4'), ('timing_seq', '<i4'),
                    ('noise_result', '<i4'), ('noise_td', '<i4'), ('noise_break', '<i4')])
 SHADOW = 'CareSensAirOpenCalibrationShadow.kt'  # needs Android; not part of the CLI
-MODELLED = 1 | 4 | 16 | 32 | 64  # error bits the engine reproduces
+MODELLED = 1 | 2 | 4 | 16 | 32 | 64  # error bits the engine reproduces
 BITS = (1, 2, 4, 8, 16, 32, 64, 128)
 
 

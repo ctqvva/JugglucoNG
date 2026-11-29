@@ -98,6 +98,14 @@ DEVELOPMENT = {
         lo=70, hi=420, knot_min=60, knot_max=120, noise=5, temp_mode='step',
         temp_lo=3495, temp_hi=4095, decay=0.9, gap_permille=0, gap_max=12, jitter=45,
         spike_permille=0, clock_jump_at=1448, clock_jump=780, dropout_permille=10, dropout_min=3, dropout_max=6),
+    # Stress transforms high3 and sat: error-2 condition 0 (input 512) and condition 1 (input 506)
+    # with vendor-withheld in-range recovery.
+    'err2-high3-plateau': dict(seed=21, readings=1500, start=1, lo=80, hi=200,
+                               knot_min=30, knot_max=120, noise=12,
+                               stress_at=500, stress_len=200, stress_mode='high3'),
+    'err2-sat-plateau': dict(seed=21, readings=1500, start=1, lo=80, hi=200,
+                             knot_min=30, knot_max=120, noise=12,
+                             stress_at=500, stress_len=200, stress_mode='sat'),
 }
 DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
                                                      clock_jump_at=22, clock_jump=600)
@@ -126,6 +134,10 @@ HOLDOUT = {
     'holdout-dropouts-late': dict(seed=9007, start=500, readings=1500, slope100=6.1, vref=1.47, eapp=0.06, noise=50,
                                   dropout_permille=6, dropout_min=2, dropout_max=40, gap_permille=15, gap_max=2,
                                   spike_permille=5),
+    'holdout-err2-slope-delay': dict(seed=104103, readings=1500, start=1, slope100=5.2, vref=1.47, eapp=0.06,
+                                     lo=80, hi=200, knot_min=30, knot_max=120, noise=12,
+                                     gap_permille=4, gap_max=2,
+                                     stress_at=600, stress_len=200, stress_mode='high3'),
 }
 
 RECORD = struct.Struct('<BHHBffff')
@@ -169,6 +181,7 @@ IMPORT_FROM = {
     'clock-fill-before-relative-loss': ('clock-fill-before-relative-loss-states.bin.gz', (23,)),
     'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
     'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),
+    'holdout-err2-slope-delay': ('vendor-err2.bin.gz', (599, 605, 620, 810)),
 }
 
 

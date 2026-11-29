@@ -162,54 +162,58 @@ class Error2Model:
         rev_val = self.delay_revised_value
 
         if new_count >= 576:
-            if math.isnan(rev_val):
-                rev_val = g_valid
-            roc_tm = self._trimmed_mean(self.delay_roc_prev, self.delay_flag_prev)
-            slp_tm = self._trimmed_mean(self.delay_slope_prev, self.delay_flag_prev)
-            glu_tm = self._trimmed_mean(self.delay_glu_prev, self.delay_flag_prev)
-
-            prev_flg = int(self.delay_flag_prev[-1])
-            slp_nonneg = 1 if (not math.isnan(slope_sharp) and slope_sharp >= 0.0) else 0
-            if self.delay_pre_condi_prev[0]:
-                p0 = slp_nonneg
-            else:
-                roc_tm_hit = (not math.isnan(roc) and not math.isnan(roc_tm) and roc >= 28.0 * roc_tm)
-                roc_cm_hit = (prev_flg == 1 and not math.isnan(roc) and not math.isnan(self.delay_roc_cummax) and roc >= 2.0 * self.delay_roc_cummax)
-                p0 = 1 if (roc_tm_hit or roc_cm_hit) else 0
-            if self.delay_pre_condi_prev[1]:
-                p1 = slp_nonneg
-            else:
-                slp_tm_hit = (not math.isnan(slope_sharp) and not math.isnan(slp_tm) and slope_sharp >= 18.0 * slp_tm)
-                slp_cm_hit = (prev_flg == 1 and not math.isnan(slope_sharp) and not math.isnan(self.delay_slope_cummax) and slope_sharp >= 2.0 * self.delay_slope_cummax)
-                p1 = 1 if (slp_tm_hit or slp_cm_hit) else 0
-            if self.delay_pre_condi_prev[2]:
-                p2 = slp_nonneg
-            else:
-                p2 = 1 if (not math.isnan(slope_sharp) and slope_sharp >= 5.0) else 0
-            pre_condi = [p0, p1, p2]
-
-            c0 = 1 if (p0 and p2) else 0
-            c1 = 1 if (p1 and p2) else 0
-            glu_tm_hit = (not math.isnan(g_valid) and not math.isnan(glu_tm) and g_valid >= 3.2 * glu_tm)
-            glu_cm_hit = (prev_flg == 1 and not math.isnan(g_valid) and not math.isnan(self.delay_glu_cummax) and g_valid >= 1.6 * self.delay_glu_cummax)
-            c2 = 1 if (glu_tm_hit or glu_cm_hit) else 0
-            delay_condi = [c0, c1, c2]
-
-            if prev_flg == 0:
-                if c0 and c1 and c2:
-                    delay_flag = 1
+            unflagged = int(np.sum(self.delay_flag_prev[:564] == 0))
+            if unflagged >= 288:
+                if math.isnan(rev_val):
                     rev_val = g_valid
+                roc_tm = self._trimmed_mean(self.delay_roc_prev, self.delay_flag_prev)
+                slp_tm = self._trimmed_mean(self.delay_slope_prev, self.delay_flag_prev)
+                glu_tm = self._trimmed_mean(self.delay_glu_prev, self.delay_flag_prev)
+
+                prev_flg = int(self.delay_flag_prev[-1])
+                slp_nonneg = 1 if (not math.isnan(slope_sharp) and slope_sharp >= 0.0) else 0
+                if self.delay_pre_condi_prev[0]:
+                    p0 = slp_nonneg
                 else:
-                    delay_flag = 0
+                    roc_tm_hit = (not math.isnan(roc) and not math.isnan(roc_tm) and roc >= 28.0 * roc_tm)
+                    roc_cm_hit = (prev_flg == 1 and not math.isnan(roc) and not math.isnan(self.delay_roc_cummax) and roc >= 2.0 * self.delay_roc_cummax)
+                    p0 = 1 if (roc_tm_hit or roc_cm_hit) else 0
+                if self.delay_pre_condi_prev[1]:
+                    p1 = slp_nonneg
+                else:
+                    slp_tm_hit = (not math.isnan(slope_sharp) and not math.isnan(slp_tm) and slope_sharp >= 18.0 * slp_tm)
+                    slp_cm_hit = (prev_flg == 1 and not math.isnan(slope_sharp) and not math.isnan(self.delay_slope_cummax) and slope_sharp >= 2.0 * self.delay_slope_cummax)
+                    p1 = 1 if (slp_tm_hit or slp_cm_hit) else 0
+                if self.delay_pre_condi_prev[2]:
+                    p2 = slp_nonneg
+                else:
+                    p2 = 1 if (not math.isnan(slope_sharp) and slope_sharp >= 5.0) else 0
+                pre_condi = [p0, p1, p2]
+
+                c0 = 1 if (p0 and p2) else 0
+                c1 = 1 if (p1 and p2) else 0
+                glu_tm_hit = (not math.isnan(g_valid) and not math.isnan(glu_tm) and g_valid >= 3.2 * glu_tm)
+                glu_cm_hit = (prev_flg == 1 and not math.isnan(g_valid) and not math.isnan(self.delay_glu_cummax) and g_valid >= 1.6 * self.delay_glu_cummax)
+                c2 = 1 if (glu_tm_hit or glu_cm_hit) else 0
+                delay_condi = [c0, c1, c2]
+
+                if prev_flg == 0:
+                    if c0 and c1 and c2:
+                        delay_flag = 1
+                        rev_val = g_valid
+                    else:
+                        delay_flag = 0
+                else:
+                    slp6 = list(self.delay_slope_prev[-5:]) + [slope_sharp]
+                    glu6 = list(self.delay_glu_prev[-5:]) + [g_valid]
+                    if any(math.isnan(v) for v in slp6):
+                        delay_flag = 0
+                    elif all(v < 0.0 for v in slp6) and all((not math.isnan(g)) and g < 1.1 * rev_val for g in glu6):
+                        delay_flag = 0
+                    else:
+                        delay_flag = 1
             else:
-                slp6 = list(self.delay_slope_prev[-5:]) + [slope_sharp]
-                glu6 = list(self.delay_glu_prev[-5:]) + [g_valid]
-                if any(math.isnan(v) for v in slp6):
-                    delay_flag = 0
-                elif all(v < 0.0 for v in slp6) and all((not math.isnan(g)) and g < 1.1 * rev_val for g in glu6):
-                    delay_flag = 0
-                else:
-                    delay_flag = 1
+                rev_val = math.nan
 
         # Update delay cummaxes (frozen when delay_flag == 1 or prev_flag == 1)
         prev_flg_for_cm = int(self.delay_flag_prev[-1])
@@ -256,9 +260,9 @@ class Error2Model:
         ft[-1] = self.cummax
 
         # Condition 0 sub-criteria: active from seq >= 289 and acceptedCount >= 20 and consec_11
+        ref_idx = -1
         if seq >= 289 and new_count >= 20 and consec_11:
             # Find newest entry in seqs[0..99] with seqs[k] > 0 and seqs[k] <= seq - 20
-            ref_idx = -1
             for k in range(99, -1, -1):
                 sk = int(seqs[k])
                 if sk > 0 and sk <= seq - 20:
@@ -295,7 +299,8 @@ class Error2Model:
         condi[1] = 1 if (crt_cur[1] and crt_glu[1]) else 0
 
         triggered = bool(condi[0] or condi[1])
-        bit2 = 1 if (triggered or (self.result_prev and consecutive)) else 0
+        can_carry = consecutive and (ref_idx >= 0)
+        bit2 = 1 if (triggered or (self.result_prev and can_carry)) else 0
 
         # Commit state updates
         self.count = new_count
@@ -566,8 +571,23 @@ def run_perturbations():
     _, or2, _, _, _ = REF.run(d, co.records(seq_dup, t[:550], x_r.astype('u2'), T[:550]))
     check_eq('post_reject_same_seq_keeps', int(or2[541, 0]['errcode'] & 2), 2)
 
-    # 5. Late start + gap + error-2 model parity on edge-case runs
+    # 5. Latch-carry requires seq >= 289 and consec11; delay_flag caps at 288 records (unflagged >= 288)
+    # 5a. Early condi[1] (seq < 289) does NOT latch once condi[1] clears
+    x_e = x[:60].copy(); x_e[10:22] = to_adc(140.0)
+    _, oe, ge, _, _ = REF.run(d, co.records(seq[:60], t[:60], x_e.astype('u2'), T[:60]))
+    check_eq('early_cond1_fires', int(oe[16, 0]['errcode'] & 2), 2)
+    check_eq('early_cond1_unlatched_after_drop', int(oe[23, 0]['errcode'] & 2), 0)
+    # 5b. Continuous err2_delay_flag releases once unflagged entries in [0..563] drop below 288
+    x_cap = x[:920].copy(); x_cap[600:920] = to_adc(28.0)
+    _, ocap, gcap, _, _ = REF.run(d, co.records(seq[:920], t[:920], x_cap.astype('u2'), T[:920]))
+    check_eq('delay_cap_active_at_287', int(gcap[887, 0]['err2_delay_flag']), 1)
+    check_eq('delay_cap_releases_at_288', int(gcap[888, 0]['err2_delay_flag']), 0)
+    check_eq('delay_cap_dt0_at_288', int(ocap[888, 0]['data_type']), 0)
+
+    # 6. Late start + gap + error-2 model parity on edge-case runs
     edge_cases = []
+    edge_cases.append(('early_cond1_no_latch', d, co.records(seq[:60], t[:60], x_e.astype('u2'), T[:60])))
+    edge_cases.append(('delay_288_cap', d, co.records(seq[:920], t[:920], x_cap.astype('u2'), T[:920])))
     # Late start at seq=500 with high plateau
     s_l = seq[:60] + 499; x_l = x[:60].copy(); x_l[:] = to_adc(140.0)
     edge_cases.append(('late_start_500_sat', d, co.records(s_l, t[:60], x_l.astype('u2'), T[:60])))
@@ -597,21 +617,104 @@ def run_perturbations():
     return 0
 
 
+def run_kotlin_holdout(seed: int = 104103, runs: int = 60):
+    """Independent high-signal holdout verifying the Kotlin engine vs vendor.
+
+    Covers fresh, vendor-state takeover, and clock-fill high-signal scenarios
+    across random slope100/vref/eapp, gaps, contact spikes, high3/sat
+    episodes both before and after seq 289 and seq 576, checking raw bit-2
+    parity, data_type == 4, trend, glucose, and bidirectional publication
+    eligibility.
+    """
+    jar = df.engine_jar()
+    rng = random.Random(seed)
+    total_inputs = 0
+    vendor_bit2 = 0
+    raw_bit2_diff = 0
+    withheld = 0
+    suppressed = 0
+    scored_fail = 0
+    vendor_dflag = 0
+    dt_diff = 0
+
+    for idx in range(runs):
+        takeover = (idx % 3 == 1)
+        clock_fill = (idx % 3 == 2)
+        spec = dict(
+            seed=rng.randrange(1, 10 ** 9),
+            readings=rng.choice([900, 1200, 1500]),
+            start=rng.choice([1, 1, 1, 40, 300]),
+            slope100=rng.uniform(2.6, 8.0),
+            vref=rng.uniform(1.41, 1.59),
+            eapp=rng.uniform(0.04, 0.112),
+            lo=rng.choice([70, 80, 90]),
+            hi=rng.choice([180, 210, 250]),
+            knot_min=rng.choice([20, 30, 60]),
+            knot_max=rng.choice([60, 120]),
+            noise=rng.choice([5, 12, 25]),
+            temp_mode=rng.choice(['const', 'vary']),
+            temp_lo=rng.randrange(3200, 3500),
+            temp_hi=rng.randrange(3500, 3750),
+            gap_permille=rng.choice([0, 0, 5, 15]),
+            gap_max=rng.choice([1, 3, 12]),
+            spike_permille=rng.choice([0, 0, 5, 15]),
+            stress_at=rng.choice([100, 500, 600, 650]),
+            stress_len=rng.choice([20, 60, 200]),
+            stress_mode=rng.choice(['high3', 'sat']),
+        )
+        if clock_fill:
+            spec['clock_jump_at'] = rng.randrange(50, spec['readings'] - 50)
+            spec['clock_jump'] = rng.choice([480, 600, 780, 1079])
+        start = rng.randrange(max(2, spec['stress_at'] - 10), min(spec['readings'] - 20, spec['stress_at'] + spec['stress_len'] + 30)) if takeover else None
+        actual, slots, traces, count = df.replay(REF, jar, spec, start, trace_slots=True)
+        begin = start or 0
+        band = slice(begin, None)
+        o = df.measured_outputs(slots, count)[band]
+        g = df.measured_outputs(traces, count)[band]
+        excl = df.error4_exclusions(slots, traces, count)[band]
+        cnt = count[band]
+        res = df.compare_records(actual, o, g, cnt, excl, df.MODELLED, continue_after_fill=True)
+        total_inputs += len(cnt)
+        vb2 = (o['errcode'] & 2) != 0
+        eb2 = (actual['error'] & 2) != 0
+        vendor_bit2 += int(vb2.sum())
+        vendor_dflag += int(g['err2_delay_flag'].sum())
+        raw_bit2_diff += int((vb2 != eb2).sum())
+        dt_diff += int((o['data_type'] != actual['type']).sum())
+        v_ok, e_ok = df.publication_eligibility(actual, o, cnt)
+        withheld += int((e_ok & ~v_ok).sum())
+        suppressed += int((v_ok & ~e_ok).sum())
+        if res.first:
+            scored_fail += 1
+            print(f'HOLDOUT FAIL run {idx} (takeover={takeover}, fill={clock_fill}): {res.first} spec={spec}')
+
+    print(
+        f'Kotlin high-signal holdout ({runs} runs, {total_inputs:,} inputs): '
+        f'vendor_bit2={vendor_bit2:,}, vendor_err2_delay={vendor_dflag:,}, '
+        f'raw_bit2_diff={raw_bit2_diff}, dt_diff={dt_diff}, '
+        f'withheld={withheld}, suppressed={suppressed}, scored_fail={scored_fail}'
+    )
+    return int(bool(raw_bit2_diff or dt_diff or withheld or suppressed or scored_fail))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--stress', action='store_true')
     p.add_argument('--fixtures', action='store_true')
     p.add_argument('--sweeps', action='store_true')
     p.add_argument('--perturbations', action='store_true')
+    p.add_argument('--kotlin-holdout', action='store_true')
     p.add_argument('--all', action='store_true')
     args = p.parse_args()
-    if not (args.stress or args.fixtures or args.sweeps or args.perturbations or args.all):
+    if not (args.stress or args.fixtures or args.sweeps or args.perturbations or args.kotlin_holdout or args.all):
         args.stress = True
     rc = 0
     if args.perturbations or args.all:
         rc |= run_perturbations()
     if args.stress or args.fixtures or args.sweeps or args.all:
         rc |= run_suite(args)
+    if args.kotlin_holdout or args.all:
+        rc |= run_kotlin_holdout()
     raise SystemExit(rc)
 
 

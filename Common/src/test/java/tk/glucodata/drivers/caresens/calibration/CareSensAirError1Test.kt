@@ -238,8 +238,10 @@ class CareSensAirError1Test {
         assertTrue(roundTripped.error1.tdAnyCond)
         assertEquals(950, roundTripped.error1.accuSeq[35])
 
-        // Strip error1 payload and mark as version 7: must deserialize cleanly with default error1 state.
-        val v7Bytes = v8Bytes.copyOf(v8Bytes.size - CareSensAirError1.SERIALIZED_BYTES)
+        // Strip error1 and error2 payloads and mark as version 7: must deserialize cleanly with default error1 state.
+        val v7Bytes = v8Bytes.copyOf(
+            v8Bytes.size - CareSensAirError1.SERIALIZED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
+        )
         ByteBuffer.wrap(v7Bytes).putInt(7)
         val restoredV7 = CareSensAirCalibrationState.fromBytes(v7Bytes)
         assertNotNull(restoredV7)

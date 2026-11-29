@@ -62,9 +62,9 @@ class CareSensAirReferenceFixtureTest {
 
     /** Error checks the engine reproduces; the others are listed in the documentation. */
     private val modelledErrors =
-        CareSensAirCalibration.ERROR_NOISE or CareSensAirCalibration.ERROR_LOW or
-            CareSensAirCalibration.ERROR_SENSITIVITY or CareSensAirCalibration.ERROR_TIMING or
-            CareSensAirCalibration.ERROR_PARAMETERS
+        CareSensAirCalibration.ERROR_NOISE or CareSensAirCalibration.ERROR_HIGH or
+            CareSensAirCalibration.ERROR_LOW or CareSensAirCalibration.ERROR_SENSITIVITY or
+            CareSensAirCalibration.ERROR_TIMING or CareSensAirCalibration.ERROR_PARAMETERS
 
     private fun check(fixture: Fixture): Map<Int, Int> {
         val records = CareSensAirScenarios.generate(fixture.spec)
@@ -194,6 +194,23 @@ class CareSensAirReferenceFixtureTest {
     @Test
     fun continuesFromVendorStateBeforeAndDuringError1TemporaryBreak() =
         checkTakeover("vendor-err1-td.bin.gz")
+
+    @Test
+    fun continuesFromVendorStateBeforeAndDuringError2AndDelayFlag() =
+        checkTakeover("vendor-err2.bin.gz")
+
+    @Test
+    fun restoresError2StateAcrossOnsetDelayFlagAndRecovery() {
+        checkRestart(load("err2-high3-plateau"), verifyBeforeRestart = { state ->
+            assertEquals(state.previousSequence >= 512, state.error2.latched)
+        }) { i -> i == 511 || i == 512 || i == 705 }
+        checkRestart(load("err2-sat-plateau"), verifyBeforeRestart = { state ->
+            assertEquals(state.previousSequence >= 506, state.error2.latched)
+        }) { i -> i == 505 || i == 506 || i == 710 }
+        checkRestart(load("holdout-err2-slope-delay"), verifyBeforeRestart = { state ->
+            if (state.count == 605) assertTrue("expected active err2_delay_flag at input 605", state.error2.delayFlag)
+        }) { i -> i == 605 || i == 615 || i == 805 }
+    }
 
     @Test
     fun restoresError1StateAcrossNoiseBreakAndTemporaryBreak() {
@@ -328,10 +345,11 @@ class CareSensAirReferenceFixtureTest {
         val records = CareSensAirScenarios.generate(fixture.spec)
         val engine = CareSensAirCalibration(fixture.spec.parameters)
         records.take(27).forEach { engine.process(it) }
-        // Version 4 ends before the relative loss windows, fill bookkeeping, and error-1 state.
+        // Version 4 ends before the relative loss windows, fill bookkeeping, error-1, and error-2 state.
         val current = engine.state.toBytes()
         val bytes = current.copyOf(
-            current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 - CareSensAirError1.SERIALIZED_BYTES,
+            current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 -
+                CareSensAirError1.SERIALIZED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
         )
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
@@ -349,7 +367,10 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(40).forEach { engine.process(it) }
         val state = engine.state.toBytes()
-        val bytes = state.copyOf(state.size - 4 * Double.SIZE_BYTES - CareSensAirError1.SERIALIZED_BYTES)
+        val bytes = state.copyOf(
+            state.size - 4 * Double.SIZE_BYTES -
+                CareSensAirError1.SERIALIZED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
+        )
         ByteBuffer.wrap(bytes).putInt(6)
         val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
         assertTrue(!restored.process(records[40]).exact)
@@ -364,7 +385,7 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(1900).forEach { engine.process(it) }
         val bytes = engine.state.toBytes()
-        val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES)
+        val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES - CareSensAirError2.SERIALIZED_BYTES)
         ByteBuffer.wrap(legacy).putInt(7)
         val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
         assertArrayEquals(engine.state.previousFillMeans, restored.previousFillMeans, 0.0)
@@ -372,6 +393,22 @@ class CareSensAirReferenceFixtureTest {
         assertTrue(engine.state.error1.tdAnyCond || engine.state.error1.tdSumCond >= 2)
         assertTrue(!restored.error1.tdAnyCond)
         assertEquals(0, restored.error1.tdSumCond)
+    }
+
+    @Test
+    fun versionEightRetainsError1SupportButLacksError2History() {
+        val fixture = load("err2-high3-plateau")
+        val parameters = fixture.spec.parameters
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        val engine = CareSensAirCalibration(parameters)
+        records.take(520).forEach { engine.process(it) }
+        val bytes = engine.state.toBytes()
+        val legacy = bytes.copyOf(bytes.size - CareSensAirError2.SERIALIZED_BYTES)
+        ByteBuffer.wrap(legacy).putInt(8)
+        val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
+        assertTrue(engine.state.error2.latched)
+        assertTrue(!restored.error2.latched)
+        assertTrue(restored.error2.cummax.isNaN())
     }
 
     @Test
