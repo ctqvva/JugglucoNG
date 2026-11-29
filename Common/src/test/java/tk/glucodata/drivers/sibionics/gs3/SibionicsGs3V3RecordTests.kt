@@ -133,6 +133,20 @@ class SibionicsGs3V3RecordTests {
     }
 
     @Test
+    fun subFloorDisplayGlucoseIsNotForwarded() {
+        val nowMs = 1_000_000_000_000L
+        val activatedAtMs = nowMs - 120 * 60_000L
+        val subFloor = SibionicsGs3V3Record.decode(recordBytes(display = 5), 60)!!
+        val atFloor = SibionicsGs3V3Record.decode(recordBytes(display = 10), 60)!!
+
+        assertEquals(5, subFloor.displayGlucoseRaw)
+        assertTrue(subFloor.hasGlucose)
+        assertEquals(0.5, subFloor.mmol!!, 1e-9)
+        assertFalse(SibionicsGs3V3Forwarding.shouldForward(subFloor, activatedAtMs, nowMs))
+        assertTrue(SibionicsGs3V3Forwarding.shouldForward(atFloor, activatedAtMs, nowMs))
+    }
+
+    @Test
     fun lateConnectionGatesByRecordTime() {
         val activatedAtMs = 1_000_000_000_000L
         val nowMs = activatedAtMs + 120 * 60_000L

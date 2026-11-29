@@ -104,7 +104,7 @@ object SibionicsGs3V3Page {
 // SibionicsKit Sensor/SibionicsSensorMonitor.swift:289-325, Services/CGMManager+Ingest.swift:5-7,86-92.
 object SibionicsGs3V3Forwarding {
     fun shouldForward(record: SibionicsGs3V3Record, activatedAtMs: Long, nowMs: Long): Boolean {
-        if (!record.hasGlucose || record.presentCState) return false
+        if (!record.hasGlucose || record.displayGlucoseRaw < 10 || record.presentCState) return false
         if (record.index % 5 != 0) return false
         val recordTimeMs = activatedAtMs + record.index.toLong() * 60_000L
         if (recordTimeMs > nowMs) return false

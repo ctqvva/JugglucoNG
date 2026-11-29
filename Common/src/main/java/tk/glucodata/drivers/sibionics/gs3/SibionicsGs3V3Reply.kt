@@ -24,10 +24,15 @@ object SibionicsGs3V3Reply {
     }
 
     // startover u16 | activation u32 | current u32 | last u32 | lastIndex u16, all little-endian.
-    // A leading 0x03 sub-opcode is stripped; SibionicsKit BLE/SibionicsSession.swift:334-387.
+    // A leading 0x03 sub-opcode is stripped only on the 17+ byte form; a 16-byte payload is unprefixed.
+    // SibionicsKit BLE/SibionicsSession.swift:367-386.
     fun clock(plain: ByteArray): Clock? {
         val payload = SibionicsGs3V3Frame.parse(plain)?.payload ?: return null
-        val data = if (payload.firstOrNull() == 0x03.toByte()) payload.copyOfRange(1, payload.size) else payload
+        val data = if (payload.size >= 17 && payload[0] == 0x03.toByte()) {
+            payload.copyOfRange(1, payload.size)
+        } else {
+            payload
+        }
         if (data.size < 16) return null
         return Clock(
             activationSeconds = u32(data, 2),

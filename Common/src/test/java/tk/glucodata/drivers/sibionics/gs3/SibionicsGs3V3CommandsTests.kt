@@ -94,6 +94,30 @@ class SibionicsGs3V3CommandsTests {
     }
 
     @Test
+    fun clockWithStartoverThreeParsesBothFormsIdentically() {
+        val activation = 0x6AF905FBL
+        val current = 0x6AF905FCL
+        val last = 0x6AF905FDL
+        val lastIndex = 0x0102
+        val startover = 3
+        val payload = le16(startover) + le32(activation) + le32(current) + le32(last) + le16(lastIndex)
+        assertEquals(16, payload.size)
+        assertEquals(0x03.toByte(), payload[0])
+
+        val unprefixed = SibionicsGs3V3Reply.clock(SibionicsGs3V3Frame.build(0xF0, payload))
+        val prefixed = SibionicsGs3V3Reply.clock(SibionicsGs3V3Frame.build(0xF0, byteArrayOf(0x03) + payload))
+
+        assertNotNull(unprefixed)
+        assertNotNull(prefixed)
+        assertEquals(unprefixed, prefixed)
+        assertEquals(activation, unprefixed!!.activationSeconds)
+        assertEquals(current, unprefixed.currentSeconds)
+        assertEquals(last, unprefixed.lastSeconds)
+        assertEquals(lastIndex, unprefixed.lastIndex)
+        assertEquals(startover, unprefixed.startover)
+    }
+
+    @Test
     fun activationAckParsesEchoedTimestamp() {
         val ack = SibionicsGs3V3Reply.activationAck(
             byteArrayOf(9, 0x35, 1, 0, 0xFB.toByte(), 0x05, 0xF9.toByte(), 0x6A.toByte(), 0x3C, 0x22),
