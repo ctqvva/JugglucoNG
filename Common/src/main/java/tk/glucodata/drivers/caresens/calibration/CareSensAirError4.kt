@@ -33,6 +33,7 @@ internal object CareSensAirError4 {
         // Condition 0: signal stays below both limits for four consecutive accepted records.
         val lowCurrent = state.lowRawCount == 4 &&
             if (sequence < 865) highest < 0.5 && ratio < 0.1 else highest < 0.7 && ratio < 0.2
+        state.lowRawTrigger = lowCurrent
         val relativeLoss = state.relativeCurrentLoss.update(sequence, current5Min, state.delaySequence)
         state.lowError = CareSensAirDetectorLatch.consecutive(
             state.lowError, lowCurrent || relativeLoss, consecutive, accepted = true,
@@ -42,6 +43,7 @@ internal object CareSensAirError4 {
     fun reject(state: CareSensAirCalibrationState) {
         state.lowError = false
         state.lowRawCount = 0
+        state.lowRawTrigger = false
         state.relativeCurrentLoss.clearTrigger()
     }
 }

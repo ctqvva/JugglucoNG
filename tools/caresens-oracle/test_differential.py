@@ -47,16 +47,15 @@ class ComparisonTest(unittest.TestCase):
         result = df.compare_records(engine, vendor, debug, np.ones(2), np.zeros(2, bool), 0)
         self.assertEqual(('glucose', 1), result.first)
 
-    def test_comparison_resumes_on_single_outputs_after_fills(self):
+    def test_comparison_checks_measured_outputs_on_and_after_fills(self):
         engine, vendor, debug = self.inputs(6)
         counts = np.array([1, 2, 1, 3, 1, 1])
-        engine['exact'][counts > 1] = 0
         vendor['errcode'][4] = 16
         engine['glucose'][5] = 101
         result = df.compare_records(engine, vendor, debug, counts, np.zeros(6, bool), df.MODELLED,
                                     continue_after_fill=True)
         self.assertEqual(('modelled errors', 4), result.first)
-        self.assertEqual((4, 2, 3), (result.compared, result.after_fill, result.post_fill))
+        self.assertEqual((6, 2, 3), (result.compared, result.after_fill, result.post_fill))
         self.assertEqual(1, result.withheld_error16)
         engine['exact'][2] = 0
         result = df.compare_records(engine, vendor, debug, counts, np.zeros(6, bool), df.MODELLED,

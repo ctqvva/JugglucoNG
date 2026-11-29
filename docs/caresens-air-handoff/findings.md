@@ -257,9 +257,10 @@ Rejected interpolants: none reproduce the unit responses.
 The right end has zero curvature. The slope at −50 s is a combination of the three secants, with weights about −0.163, 0.879 and 0.284, which depend on the gap (e104 prints them for gaps 480–1379).
 
 [Task 08](tasks/08-record-filling.md) verifies the output counts,
-cumulative sequence offset and effects on calibration and detectors.
-Vendor-checkpoint replay matches real records after a fill. A simplified
-ADC bridge changes real glucose and can miss an error-4 latch.
+cumulative sequence offset, sample timing and the interpolated ADC
+formula. Autonomous replay exercises the resulting calibration and
+detector state. A simplified ADC bridge changes real glucose and can
+miss an error-4 latch.
 
 ## Other open differences
 

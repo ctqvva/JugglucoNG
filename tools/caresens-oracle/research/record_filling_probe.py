@@ -62,6 +62,12 @@ def geometry(device):
     assert rejected_state['seq_prev'][0] == seq
     assert rejected_state['err32_prev_seq'][0] == seq + 1
     assert rejected_state['prev_contact_err_algo_seq'][0] == seq + 3
+    # The early contact guard uses the final sequence to enter its phase
+    # but saves the raw sequence as the accepted-count threshold.
+    early = inputs(at=2, step=1080)
+    counts, output, _, after, _ = REF.run(device, early[:3])
+    assert counts[-1] == 4 and output[-1, 3]['seq_number_final'] == 6
+    assert after['contact_err_start_seq'][0] == 3
 
 
 def test_continuation(device, records, step, at=40, expected_bit4_differences=0):

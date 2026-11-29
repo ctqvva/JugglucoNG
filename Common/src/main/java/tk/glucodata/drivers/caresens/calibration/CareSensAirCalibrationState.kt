@@ -26,6 +26,8 @@ class CareSensAirCalibrationState {
     // Adjusted calibration sequence = raw transmitter sequence + inserted records.
     internal var fillSequenceOffset = 0
     internal var unresolvedFill = false
+    internal val previousFillMeans = DoubleArray(3)
+    internal var previousFillTemperature = Double.NaN
 
     // Spike limiter and minute averaging.
     val rawTail = DoubleArray(5)
@@ -74,6 +76,7 @@ class CareSensAirCalibrationState {
     val lowRawMax = DoubleArray(4)
     var lowRawCount = 0
     var lowError = false
+    internal var lowRawTrigger = false
     internal val relativeCurrentLoss = CareSensAirRelativeCurrentLoss()
 
     // Accepted sequence and rounded glucose history shared by the delay and revision stages.
@@ -82,6 +85,7 @@ class CareSensAirCalibrationState {
     // The delay tests use the updated profile; revision and error 16 use the profile on entry.
     val delayPlasma = DoubleArray(12) { Double.NaN }
     val delayTrendFlags = BooleanArray(7)
+    internal var delayConditions = 0
     var previousDelayFlag = false
     var delayPreviousRawMax = Double.NaN
     var delayProfile = 100
@@ -169,12 +173,14 @@ class CareSensAirCalibrationState {
             relativeCurrentLoss.write(o)
             o.writeInt(fillSequenceOffset)
             o.writeBoolean(unresolvedFill)
+            previousFillMeans.forEach(o::writeDouble)
+            o.writeDouble(previousFillTemperature)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -240,6 +246,10 @@ class CareSensAirCalibrationState {
                     if (s.fillSequenceOffset !in 0..0xffff) return null
                     s.unresolvedFill = i.readBoolean()
                 }
+                if (version >= 7) {
+                    fill(s.previousFillMeans, i)
+                    s.previousFillTemperature = i.readDouble()
+                }
                 if (i.read() != -1) return null
             }
             s
@@ -278,6 +288,11 @@ object CareSensAirVendorState {
         s.fillSequenceOffset = u16(88) // cumul_sum
         s.previousSequence = (u16(16) + s.fillSequenceOffset) and 0xffff
         s.previousTime = u32(12)
+        val previousAdc = IntArray(CareSensAirCalibration.SAMPLES) { u16(18 + 2 * it) }
+        if (s.count > 0) {
+            CareSensAirRecordFill.blockMeans(previousAdc, s.previousFillMeans)
+            s.previousFillTemperature = f64(80)
+        }
         s.contactCheckStart = u16(452)
         s.rejectedSinceAccepted = u16(454) > s.previousSequence
         for (k in 0 until 5) { s.rawTail[k] = f64(3344 + 8 * k); s.cleanTail[k] = f64(3384 + 8 * k) }
@@ -305,7 +320,7 @@ object CareSensAirVendorState {
             s.historyRaw[k] = s.history[k]
         }
         for (j in 0 until CareSensAirCalibration.SAMPLES) {
-            val own = CareSensAirCalibration.current(u16(18 + 2 * j), parameters)
+            val own = CareSensAirCalibration.current(previousAdc[j], parameters)
             fun same(v: Double) = abs(v - own) <= 16 * Math.ulp(own)
             if (same(s.history60[30 + j])) s.history60[30 + j] = own
             val k = j - 25

@@ -21,7 +21,7 @@ still uses the vendor library for what the app shows.
 | Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including the dropout regression |
 | Error checks 1, 2, 8, 128 | **not reproduced**; the engine never raises them |
 | Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced; `err1` noise-break half accepted via `process(record, noiseBreak)` hook (Task 02 not yet decoded) |
-| Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | final sequence and vendor-checkpoint continuation verified; autonomous fill remains open |
+| Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | autonomous synthesis, final sequence and measured-record continuation verified |
 | Fingerstick calibration | not part of the engine; JugglucoNG never passes a calibration list |
 
 "Reproduced" means equal to the vendor output to floating-point rounding
@@ -71,7 +71,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 26 scenarios, regenerated inputs: four 15-day wears (both lot types,
+  for 27 scenarios, regenerated inputs: four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -85,7 +85,8 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   loss trigger and during the latch. Format 5 adds the relative loss history
   to the revised-current and error-16 histories added in format 4.
   Format 6 persists the fill sequence offset and unresolved-fill flag.
-  Formats 2–5 remain readable and initialize newly added state to defaults.
+  Format 7 adds the accepted input used for the next fill. Formats 2–6
+  remain readable and initialize newly added state to defaults.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
   values over the whole accepted range, noise, glucose shapes, temperature
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
@@ -93,10 +94,9 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   - **Fresh runs**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): 1 of 600 differs (seed 202 run 16, record 484: trend withheld by the unmodelled `err1` noise break, Task 02). **0** usable records not claimed exact (down from 218,091).
   - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ** after [Task 09](caresens-air-handoff/tasks/09-takeover-during-dropouts.md). **0** usable records not claimed exact (down from 54,548).
   - **Independent holdout sweeps**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact.
-  - **Clock-gap recovery** resumes comparison with the vendor checkpoint
-    after each fill. The [Task 08 fixtures and sweeps](caresens-air-handoff/tasks/08-record-filling.md)
-    cover 47,204 subsequent inputs. Autonomous results remain inexact after
-    the first fill until the missing state is imported.
+  - **Clock-gap recovery** synthesizes the internal records and measures
+    the resulting calibration against the vendor without importing its
+    state. See the [Task 08 fixtures and sweeps](caresens-air-handoff/tasks/08-record-filling.md).
 
   Two rules were found this way after the fixtures passed: the diabetes level
   thresholds and the unit of the timing-error window.
@@ -106,9 +106,9 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   inputs, including those withheld by bit 16. Bits 4, 16, 32 and 64 affect
   the default bit verdict. Inexact
   records remain in the bit and publication counts, but are excluded from
-  exact numerical checks. Multi-output inputs are checked for final
-  sequence and exactness. The sweep compares later measured inputs
-  and supports vendor-checkpoint recovery.
+  exact numerical checks. On multi-output calls, the sweep compares the
+  measured output and continues through later inputs. Vendor-checkpoint
+  recovery is also available for comparison.
   The shared sweep retains its legacy bit-4 scoring exclusion. The
   [condition-1 replay](caresens-air-handoff/tasks/04-error-4-conditions.md)
   checks the trigger directly and reports raw bit-4 mismatches.

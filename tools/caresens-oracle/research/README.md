@@ -83,6 +83,8 @@ Python model of the calibration chain; the Kotlin engine supersedes it.
 | `err4_delay_probe.py` | black-box perturbations, direct verification of Task 05 (`D0`–`D4`, `err4_delay_flag`, `err_delay_arr`, `[0.5, 50.0]` nA reference/init filter), and `--glucose-impact` measurement |
 | `err4_relative_loss_probe.py` | black-box perturbations of six error-4 condition 1 onsets and autonomous Kotlin comparison of the trigger, latch and publication gate |
 | `record_filling_probe.py` | verifies clock-gap output geometry, downstream state and the effects of replacing the synthesized ADCs |
+| `autonomous_fill_probe.py` | measures cubic coefficients and verifies synthesized ADCs, temperatures and timestamps across all 900 gaps |
+| `autonomous_fill_replay.py` | verifies the autonomous Kotlin engine's measured outputs, sensitivity accumulators, and detector conditions and latches after fills |
 | `err16_replay.py` | compare the isolated Kotlin research revised-current and error-16 detectors against the oracle; see the [error-16 evidence](../../../docs/caresens-air-handoff/error-16-evidence.md) |
 | `rules.py`, `cart.py` | greedy AND-rule search and a small CART tree, used for err16, err4 D tests, err1 |
 | `c0model.py`, `c0m2-4.py` | err4 condition 0 model scoring on `c0runs.pkl` (c0m4 is the final, exact one) |

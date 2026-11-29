@@ -38,7 +38,10 @@ ENGINE = os.path.join(co.REPO, 'Common', 'src', 'main', 'java', 'tk', 'glucodata
 CLI = os.path.join(co.HERE, 'engine-cli', 'EngineCli.kt')
 RESULT = np.dtype([('seq', '<i4'), ('glucose', '<f8'), ('trend', '<f8'), ('error', '<i4'), ('type', '<i4'),
                    ('exact', '<i4'), ('history', '<f8', 6), ('minutes', '<f8', 5), ('current', '<f8'),
-                   ('factory', '<f8'), ('rescaled', '<f8'), ('relative_loss', '<i4')])
+                   ('factory', '<f8'), ('rescaled', '<f8'), ('relative_loss', '<i4'),
+                   ('initial_sum', '<f8'), ('initial_count', '<i4'), ('reference_sum', '<f8'), ('reference_count', '<i4'),
+                   ('accepted_count', '<i4'), ('fill_offset', '<i4'), ('absolute_loss', '<i4'),
+                   ('delay_conditions', '<i4'), ('error16_conditions', '<i4'), ('timing_seq', '<i4')])
 SHADOW = 'CareSensAirOpenCalibrationShadow.kt'  # needs Android; not part of the CLI
 MODELLED = 4 | 16 | 32 | 64  # error bits the engine reproduces
 BITS = (1, 2, 4, 8, 16, 32, 64, 128)
@@ -162,9 +165,9 @@ def withheld_publication(k, o, count, compared):
 
 def compare_records(k, o, g, count, other_low, modelled, *, continue_after_fill=False):
     before_fill = before_first_fill(count)
-    compared = (count <= 1) if continue_after_fill else before_fill
+    compared = np.ones(len(count), dtype=bool) if continue_after_fill else before_fill
     fills = (count > 1) & continue_after_fill
-    post_fill = int((compared & ~before_fill).sum())
+    post_fill = int((compared & ~before_fill & ~fills).sum())
     total = int(compared.sum())
     usable = (o['data_type'] != 2) & ((o['errcode'] & 64) == 0) & compared
     exact = usable & (k['exact'] == 1)
@@ -185,8 +188,7 @@ def compare_records(k, o, g, count, other_low, modelled, *, continue_after_fill=
     checks = [
         ('rejection', (k['type'] == 2) != (o['data_type'] == 2), compared),
         ('modelled errors', scored.any(axis=1), compared),
-        ('sequence', k['seq'] != o['seq_number_final'], compared | fills),
-        ('fill marked exact', k['exact'] != 0, fills),
+        ('sequence', k['seq'] != o['seq_number_final'], compared),
         ('minute currents', differs(k['minutes'], g['tran_inA_1min'], 1e-9), usable),
         ('unresolved fill', ~exact, usable & ~before_fill),
         ('corrected current', differs(k['current'], g['out_iir'], 1e-9), exact),
@@ -201,7 +203,8 @@ def compare_records(k, o, g, count, other_low, modelled, *, continue_after_fill=
         hits = np.nonzero(bad & where)[0]
         if len(hits) and (first is None or hits[0] < first[1]):
             first = (name, int(hits[0]))
-    return Comparison(first, int((usable & ~exact).sum()), len(k) - total, post_fill, total,
+    return Comparison(first, int((usable & ~exact).sum()), int(fills.sum()) if continue_after_fill else len(k) - total,
+                      post_fill, total,
                       (active & compared[:, None]).sum(axis=0), observed.sum(axis=0), scored.sum(axis=0),
                       int((other_low & compared).sum()), int(withheld.sum()),
                       int((withheld & (o['errcode'] != 0)).sum()), int((withheld & ((o['errcode'] & 16) != 0)).sum()))
@@ -244,10 +247,10 @@ def main():
             takeover = '' if start is None else f' (engine started from vendor state after {start})'
             print(f'{label}: {stage} differs first at record {index + 1 + (start or 0)}{takeover}\n  {spec}')
     failures = sum(result.first is not None for result in results)
-    print(f'{len(results)} runs, {failures} differ, {sum(r.compared for r in results)} single-output inputs, '
+    print(f'{len(results)} runs, {failures} differ, {sum(r.compared for r in results)} measured inputs, '
           f'{sum(r.inexact for r in results)} usable records not claimed exact')
     print(f'{sum(r.after_fill > 0 for r in results)} runs reached record filling; '
-          f'{sum(r.after_fill for r in results)} multi-output inputs checked for final sequence and exactness, '
+          f'{sum(r.after_fill for r in results)} multi-output inputs checked at the measured output, '
           f'{sum(r.post_fill for r in results)} subsequent inputs compared'
           f' ({"vendor checkpoint recovery" if args.recover_after_fill else "autonomous"})')
     print(f'{sum(r.excluded_error4 for r in results)} inputs excluded from bit 4 scoring (conditions 1–4)')

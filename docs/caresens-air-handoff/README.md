@@ -38,7 +38,7 @@ in `tasks/`.
 | 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | delay-flag, trend-withholding, and valid-current reference filter implemented (`CareSensAirDelayFlag.kt`); awaiting Task 02 `noiseBreak` input | 02 (noise break), 00 C |
 | 06 | [Error 8](tasks/06-error-8.md) | 8 | never triggered | 00 A (`err345_*`) |
 | 07 | [Error 128](tasks/07-error-128.md) | 128 | revised-current stage integrated; emitted bit never triggered | 00 A (`cal_noise`, `errcode_version`) |
-| 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | geometry and checkpoint recovery verified; autonomous interpolation open | 00 B |
+| 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | autonomous synthesis and measured-record continuation verified | 00 B |
 | 09 | [Takeover during dropouts](tasks/09-takeover-during-dropouts.md) | minute currents | fixed and covered by a vendor-state dropout fixture | — |
 
 ## Shared dependencies and how to avoid conflicts
@@ -74,13 +74,12 @@ Both keep `err4_inA` / condition 0 as they are.
 - Task 05 consumes it through one per-record boolean.
 - Until task 02 lands, task 05 keeps the noise half inexact.
 
-**6. Inexact marking.** A clock gap requiring filling marks the engine's
-state and subsequent outputs inexact until an authoritative checkpoint
-is imported. See Task 08.
+**6. Inexact marking.** Legacy checkpoints lack the preceding raw input
+needed to handle an immediate fill. See Task 08.
 
 **7. Clock-gap recovery uses the existing single-result API.** The engine
-imports the calibration sequence offset and histories from the vendor
-state. The vendor may return up to four outputs per input.
+processes up to three synthesized records internally and returns the
+measured result. The vendor may return up to four outputs per input.
 
 **8. Sweep and fixtures.**
 
@@ -129,7 +128,7 @@ suppresses for physical reasons.
 - **Emitted bits 8 and 128.** Neither bit appeared in the tests. Error-16
   vendor parity still needs the upstream revised-current behavior from
   Task 07, independently of whether bit 128 is emitted.
-- **Publishing inserted historical readings** is optional. Autonomous recovery needs an equivalent calibration state transition, since approximate inserted ADCs can change glucose and latch behavior on later measured readings. Vendor checkpoints provide that transition in the current system. [Task 08](tasks/08-record-filling.md)
+- **Publishing inserted historical readings** is optional. The engine processes the synthesized inputs internally so later measured readings retain calibration and detector parity. [Task 08](tasks/08-record-filling.md)
 - Error 4 conditions 2–4 if they continue to produce no publication discrepancies.
 - Bit-exact sample currents (±4 ulp today).
 

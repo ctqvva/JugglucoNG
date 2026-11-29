@@ -52,29 +52,35 @@ for parity. Autonomous parity requires the
 effective synthesized inputs and timing behavior, or an equivalent
 calibration state transition.
 
-The probe also puts a jump at input 2 of that run. Even with vendor ADCs,
-the flattened replay differs by about 0.00049 mg/dL on later measured
-readings. Use the full vendor checkpoint when measuring recovery from
-jittered or overlapping sample times.
+With a jump at input 2, a flattened replay using vendor ADCs still
+differs by about 0.00049 mg/dL on later measured readings. This case
+established that the sample timing must be reproduced independently.
 
 ## Recovery in the open engine
 
-The engine uses the final sequence for calibration, the accepted
-histories and emitted results. It uses the raw transmitter sequence for
-timing-error detection and the clock-gap trigger. The vendor-state
-import restores the offset from `cumul_sum` at byte 88 and restores
-history from the final-sequence fields. The first measured input after a
-fill can use the imported state immediately, including in the debug
-shadow that imports state before every input.
+The engine inserts the reconstructed ADCs, temperatures and sample-time
+grids before the measured input, advancing calibration, detector and
+accepted-record histories through the usual path. Spike continuity uses
+the compressed sample grid. Median blending uses the nominal record
+start minus the previous end time. This distinction accounts for
+differences in the first synthetic record near a 900 s gap.
 
-The engine tracks the inserted sequence offset without generating
-interpolated readings. When it encounters a fill without a subsequent
-vendor checkpoint, that input and all later values carry
-`exact = false`. A fixed waiting period cannot restore cumulative
-reference sums or latches. State format 6 persists the offset and
-uncertainty, including across restart. Formats 2–5 initialize the new
-fields to zero offset and no pending fill. A pre-format-6 checkpoint from
-after a fill needs to be replaced with vendor state.
+The engine uses the final sequence for calibration, accepted histories
+and results. The fill trigger and timing-error detector use raw
+transmitter sequences. The actual input is contact-checked before
+insertion. When filling takes the final sequence across the contact
+check's startup threshold, the engine stores the raw sequence as the
+threshold count. Only the newest measured result is returned.
+
+State format 7 persists the previous accepted three filtered block
+means and temperature alongside the format-6 offset and uncertainty
+flag. Vendor-state import reconstructs these inputs from `adc_prev`
+and `temp_prev` and reads the offset from `cumul_sum`. Formats 2–6
+remain readable. If a legacy checkpoint is followed immediately by a fill
+before a new accepted record supplies the missing input, that continuation
+remains inexact until an authoritative checkpoint restores it.
+Checkpoints saved after an unresolved fill by an older engine also need
+an authoritative reimport.
 
 Trend is withheld when any of the six intervals in its seven-reading
 window is at most 180 s. This matters at the lower filling boundaries of
@@ -93,35 +99,52 @@ source.
 - Independent `holdout-clock-fill-day-seven` uses different factory
   parameters, falling sensitivity, stepped temperature, and 811 and
   1345 s gaps spanning the day-seven transition.
+- Independent `holdout-clock-fill-early-jitter` starts filling during
+  warmup and introduces a second jump under clock jitter.
 
-The three fixtures compare 4,858 inputs after five filled calls. Two
-40-run sweeps compare another 42,346 post-fill inputs after 54 filled
-calls, including random mid-wear takeover. Across these runs, checkpoint
-recovery matches the compared glucose, trend, history and modelled
-error bits, including 2,290 vendor error-16 outputs. There are zero raw
-bit-4 mismatches and zero vendor-withheld records passing the open
-engine's publication gate in these comparisons. The autonomous run on
-the three fixtures preserves final sequences and flags all 4,858
-subsequent inputs as inexact.
+The fixture sets compare the measured output at the filled call and all
+subsequent inputs without importing vendor state. The restart tests save
+and restore the engine immediately before and after both fills in the
+boundary and day-seven fixtures. The separate vendor-import regression
+also covers taking over after one fill and autonomously processing the
+next.
+
+The autonomous replay compares initialization and sensitivity-reference
+sums and counts, raw timing sequence, accepted count and cumulative
+offset. It compares modelled error-4 conditions, the delay conditions,
+error-16 conditions and the emitted latches. The historical
+`--recover-after-fill` comparison remains available as a separate
+checkpoint-recovery experiment.
+
+| Corpus | Fills | Inputs from first fill onward | Vendor bit-16 outputs | Failing runs |
+|---|---:|---:|---:|---:|
+| Four fixtures | 7 | 5,222 | 0 | 0 |
+| Development seed 10808, 40 runs | 35 | 33,161 | 0 | 0 |
+| Holdout seed 20808, 60 runs | 52 | 48,558 | 1,509 | 0 |
+| Independent seed 340281, 60 runs | 52 | 51,205 | 776 | 0 |
+
+All 138,000 inputs after filled calls matched the numerical and modelled
+detector checks. The measured output on each of the 146 filled calls
+matched as well. No post-fill bit-4 differences or publication gaps were
+observed in these runs.
 
 ## Reproduce
 
 ```sh
 python3 tools/caresens-oracle/research/record_filling_probe.py
-python3 tools/caresens-oracle/make_fixtures.py --fixture clock-fill-boundaries --fixture clock-fill-before-relative-loss --fixture holdout-clock-fill-day-seven
-python3 tools/caresens-oracle/differential.py --fixture clock-fill-boundaries --fixture clock-fill-before-relative-loss --fixture holdout-clock-fill-day-seven --recover-after-fill
-python3 tools/caresens-oracle/differential.py --clock-fill-sweep --seed 10808 --runs 40 --recover-after-fill
-python3 tools/caresens-oracle/differential.py --clock-fill-sweep --seed 10809 --runs 40 --recover-after-fill --import-state
+python3 tools/caresens-oracle/research/autonomous_fill_probe.py --engine
+python3 tools/caresens-oracle/make_fixtures.py --fixture holdout-clock-fill-early-jitter
+python3 tools/caresens-oracle/research/autonomous_fill_replay.py
+python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 10808 --runs 40
+python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 20808 --runs 60
+python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 340281 --runs 60
 python3 -m unittest discover -s tools/caresens-oracle -p test_differential.py
 ```
 
-The probe checks every integer step from 479 to 1380 s, then compares
-flattened and approximate replays. It requires the pinned reference in
-[Task 00](00-shared-infrastructure.md). The differential checks final
-sequence and the inexact flag on multi-output inputs. It compares
-subsequent measured inputs with the same bit exclusions as before.
-Omit `--recover-after-fill` to see the autonomous comparison fail on
-unresolved fill history.
+The probes require the pinned reference in
+[Task 00](00-shared-infrastructure.md). The standard differential
+compares the last output of each multi-output call. It uses the existing
+bit exclusions and fails for inexact continuation.
 
 ## Existing interpolation research
 
@@ -140,7 +163,7 @@ For `B = u²(3L − u)/(2L³)`, the interpolated ADC is
 `c + (d − c)*B + slope*(u − L*B)`. The output adds 0.5, truncates
 toward zero and keeps the low 16 bits.
 
-A single first inserted record uses ten-second samples when its
+A single inserted record uses ten-second samples when its
 interval is at least 300 s. For shorter intervals, its fractional
 sample offsets divide the interval into 30 equal steps. When several
 records are inserted, the first grid starts after
@@ -152,6 +175,10 @@ end time, stored to hundredths of a degree.
 The controlled basis fit spans every gap. An independent waveform
 corpus matched all 1,944,000 synthesized integer ADCs, 64,800
 temperatures and every stored sample timestamp that the state retains.
+The production Kotlin synthesizer matched the oracle directly on all
+32,400 independent waveform pairs.
+Half-integer ADCs and half-hundredth temperatures were checked at every
+gap as separate rounding cases.
 
 The historical probe scripts below remain useful for the original
 measurements.

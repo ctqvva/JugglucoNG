@@ -101,7 +101,9 @@ internal object CareSensAirDelayFlag {
         val d3 = roundedGlucose < 20.0 || current5Min < 0.4
         val d4 = phase3 && (roundedGlucose < 30.0 || (rawMax < 0.8 && rawMax * 100.0 / slope < 20.0))
 
-        val delayFlag = if (!(d0 || d1 || d2 || d3 || d4)) {
+        state.delayConditions = (if (d0) 1 else 0) or (if (d1) 2 else 0) or
+            (if (d2) 4 else 0) or (if (d3) 8 else 0) or (if (d4) 16 else 0)
+        val delayFlag = if (state.delayConditions == 0) {
             false
         } else if (phase1 || state.count == 0 || state.previousDelayFlag) {
             true

@@ -72,6 +72,10 @@ DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-re
                                                      clock_jump_at=22, clock_jump=600)
 
 HOLDOUT = {
+    'holdout-clock-fill-early-jitter': dict(seed=34028, readings=360, slope100=6.31, vref=1.46, eapp=0.057,
+                                            lo=67, hi=220, knot_min=11, knot_max=52, noise=31, jitter=24,
+                                            temp_mode='vary', temp_lo=3250, temp_hi=3720,
+                                            clock_jump_at=1, clock_jump=245, clock_jump2_at=35, clock_jump2=520),
     'holdout-clock-fill-day-seven': dict(seed=19054, readings=520, start=1920, slope100=5.4, vref=1.46,
                                          eapp=0.062, lo=72, hi=262, knot_min=14, knot_max=55, noise=19,
                                          temp_mode='step', temp_lo=3230, temp_hi=3700, decay=0.68,

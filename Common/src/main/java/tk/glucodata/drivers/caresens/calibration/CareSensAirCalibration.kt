@@ -60,8 +60,9 @@ class CareSensAirCalibration(
         val historySequence: IntArray,
         val history: DoubleArray,
         /**
-         * False once a clock jump requires record filling, until a vendor
-         * checkpoint restores the missing calibration history. Errors 1, 2, 8 and
+         * False if an older imported state lacks the input needed for a
+         * clock fill. A vendor checkpoint can restore the missing history.
+         * Errors 1, 2, 8 and
          * 128, and the err1 noise-break half of data type 4 when not supplied
          * via [process]'s `noiseBreak` input, are not reproduced autonomously;
          * see the documentation.
@@ -89,17 +90,14 @@ class CareSensAirCalibration(
                 IntArray(6), DoubleArray(6), true, EMPTY_INTERMEDIATES,
             )
         }
-        val currents = DoubleArray(SAMPLES) { current(record.adc[it], parameters) }
         val first = s.count == 0
         val previousRawSequence = (s.previousSequence - s.fillSequenceOffset) and 0xffff
         val consecutive = !first && record.sequence == previousRawSequence + 1
         var seq = (record.sequence + s.fillSequenceOffset) and 0xffff
-        val start = record.timeSeconds - 290
-        val sampleTime = LongArray(SAMPLES) { start + 10L * it }
 
         // The contact check starts once as many records were accepted as the
-        // first sequence number of at least 6.
-        if (s.contactCheckStart == 0 && seq >= CONTACT_CHECK_AFTER) s.contactCheckStart = seq
+        // raw sequence at which the final sequence first reaches 6.
+        if (s.contactCheckStart == 0 && seq >= CONTACT_CHECK_AFTER) s.contactCheckStart = record.sequence
         if (s.contactCheckStart != 0 && s.count >= s.contactCheckStart && contactLost(record.adc)) {
             timing(record, s)
             s.rejectedSinceAccepted = true
@@ -110,18 +108,46 @@ class CareSensAirCalibration(
                 IntArray(6), DoubleArray(6), !s.unresolvedFill, EMPTY_INTERMEDIATES,
             )
         }
-        if (consecutive) {
-            val dt = record.timeSeconds - s.previousTime
-            if (dt in 480 until 1380) {
-                // Keep the output sequence aligned. The omitted ADCs affect
-                // calibration and detectors beyond this input.
-                val inserted = (dt.toInt() - 180) / 300
-                s.fillSequenceOffset = (s.fillSequenceOffset + inserted) and 0xffff
+        val inserted = if (consecutive) CareSensAirRecordFill.count(record.timeSeconds - s.previousTime) else 0
+        if (inserted > 0) {
+            if (s.previousFillTemperature.isNaN()) {
+                // Formats before 7 did not retain the previous raw means.
                 seq = (seq + inserted) and 0xffff
                 s.unresolvedFill = true
+            } else {
+                val fills = CareSensAirRecordFill.synthesize(
+                    record, s.previousTime, s.previousFillTemperature, s.previousFillMeans, inserted,
+                )
+                for (fill in fills) {
+                    processAccepted(fill.record, seq, fill.sampleTimes,
+                        consecutive = true, noiseBreak = false, measured = false)
+                    seq = (seq + 1) and 0xffff
+                }
             }
+            s.fillSequenceOffset = (s.fillSequenceOffset + inserted) and 0xffff
+            if (s.contactCheckStart == 0 && seq >= CONTACT_CHECK_AFTER) s.contactCheckStart = record.sequence
         }
 
+        val result = processAccepted(record, seq, nominalSampleTimes(record.timeSeconds),
+            consecutive, noiseBreak, measured = true)
+        CareSensAirRecordFill.blockMeans(record.adc, s.previousFillMeans)
+        s.previousFillTemperature = record.temperatureC
+        return result
+    }
+
+    private fun nominalSampleTimes(time: Long) = LongArray(SAMPLES) { time - 290 + 10L * it }
+
+    private fun processAccepted(
+        record: Record,
+        seq: Int,
+        sampleTime: LongArray,
+        consecutive: Boolean,
+        noiseBreak: Boolean,
+        measured: Boolean,
+    ): Result {
+        val s = state
+        val first = s.count == 0
+        val currents = DoubleArray(SAMPLES) { current(record.adc[it], parameters) }
         // Spike limiting per 10 s sample against the previous five.
         val cleaned = if (consecutive) {
             limitSpikes(currents, s, sampleTime[0] - s.history60Time[55] < 58)
@@ -147,7 +173,9 @@ class CareSensAirCalibration(
             System.arraycopy(s.history60Time, 0, t, 0, 60)
             System.arraycopy(sampleTime, 0, t, 60, 30)
             smoothed = if (s.count >= 2 && t[89] - t[0] < 898) robustLoess(y).copyOfRange(60, 90) else cleaned
-            blend = sampleTime[0] - s.history60Time[59] < 18
+            // Cross-record median blending follows the nominal record start,
+            // even when the first synthesized sample grid is compressed.
+            blend = record.timeSeconds - 290 - s.history60Time[59] < 18
         }
         val medians = groupMedians(smoothed)
         val minute = minuteMeans(if (blend) blendWithPrevious(medians, s.previousMedians) else medians)
@@ -222,7 +250,7 @@ class CareSensAirCalibration(
         if (s.count >= 9 && historyContinuous(s)) smoothHistory(s.history)
         val trend = trend(s)
 
-        timing(record, s)
+        if (measured) timing(record, s)
         s.rejectedSinceAccepted = false
         s.previousSequence = seq
         s.previousTime = record.timeSeconds

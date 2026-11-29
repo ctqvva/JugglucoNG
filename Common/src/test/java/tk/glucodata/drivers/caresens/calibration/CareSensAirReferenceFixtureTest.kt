@@ -68,32 +68,19 @@ class CareSensAirReferenceFixtureTest {
     private fun check(fixture: Fixture): Map<Int, Int> {
         val records = CareSensAirScenarios.generate(fixture.spec)
         assertArrayEquals("${fixture.name}: generated inputs differ from the fixture's", fixture.inputDigest, digest(records))
-        var engine = CareSensAirCalibration(fixture.spec.parameters)
-        val checkpoints = if (fixture.expected.any { it.count > 1 }) {
-            loadCheckpoints("${fixture.name}-states.bin.gz").second
-        } else {
-            emptyMap()
-        }
+        val engine = CareSensAirCalibration(fixture.spec.parameters)
         val unmodelled = HashMap<Int, Int>()
         records.forEachIndexed { i, record ->
             val want = fixture.expected[i]
             val got = engine.process(record)
             val at = "${fixture.name} record ${i + 1} (seq ${record.sequence})"
             assertEquals("$at sequence", want.sequenceFinal, got.sequenceFinal)
-            if (want.count > 1) {
-                assertTrue("$at should flag the missing calibration history", !got.exact)
-                val restored = CareSensAirVendorState.read(checkpoints.getValue(i + 1), fixture.spec.parameters)
-                assertEquals("$at accepted final sequence", want.sequenceFinal, restored.previousSequence)
-                assertEquals("$at raw timing sequence", record.sequence, restored.timingSequence)
-                engine = CareSensAirCalibration(fixture.spec.parameters,
-                    CareSensAirCalibrationState.fromBytes(restored.toBytes())!!)
-                return@forEachIndexed
-            }
+            if (want.count > 1) assertEquals("$at raw timing sequence", record.sequence, engine.state.timingSequence)
             assertEquals("$at modelled error bits", want.errorCode and modelledErrors, got.errorCode)
             (want.errorCode and modelledErrors.inv()).takeIf { it != 0 }?.let { unmodelled.merge(it, 1, Int::plus) }
             assertEquals("$at data type", want.dataType, got.dataType)
             if (want.dataType == 2 || want.errorCode and CareSensAirCalibration.ERROR_PARAMETERS != 0) return@forEachIndexed
-            assertTrue("$at should be exact before filling", got.exact)
+            assertTrue("$at should be exact", got.exact)
             close("$at factory glucose", want.factoryGlucose, got.intermediates.factoryGlucose)
             close("$at glucose", want.glucose, got.glucose)
             close("$at trend", want.trend, got.trend)
@@ -142,11 +129,18 @@ class CareSensAirReferenceFixtureTest {
     }
 
     @Test
-    fun missingFillHistoryAndSequenceOffsetSurviveRestart() {
+    fun clockFillInputsAndSequenceOffsetSurviveRestart() {
         checkRestart(load("clock-fill-boundaries"), verifyBeforeRestart = { state ->
-            assertTrue(state.unresolvedFill)
-            assertEquals(if (state.timingSequence == 41) 1 else 4, state.fillSequenceOffset)
-        }) { i -> i == 41 || i == 81 }
+            assertTrue(!state.unresolvedFill)
+            assertTrue(state.previousFillTemperature.isFinite())
+            val offset = when (state.timingSequence) {
+                40 -> 0
+                81 -> 4
+                else -> 1
+            }
+            assertEquals(offset, state.fillSequenceOffset)
+        }) { i -> i in 40..41 || i in 80..81 }
+        checkRestart(load("holdout-clock-fill-day-seven")) { i -> i in 95..96 || i in 130..131 }
     }
 
     private fun checkRestart(
@@ -192,6 +186,10 @@ class CareSensAirReferenceFixtureTest {
     fun continuesFromVendorStateBeforeRelativeLossAndDuringTheLatch() =
         checkTakeover("vendor-relative-loss.bin.gz")
 
+    @Test
+    fun importedPostFillStateCanProcessAnotherFill() =
+        checkTakeover("clock-fill-boundaries-states.bin.gz")
+
     private fun loadCheckpoints(resource: String): Pair<Fixture, Map<Int, ByteArray>> {
         val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -213,6 +211,7 @@ class CareSensAirReferenceFixtureTest {
                 val want = fixture.expected[i]
                 val got = engine.process(records[i])
                 val at = "${fixture.name} from vendor state after $after, record ${i + 1}"
+                assertEquals("$at sequence", want.sequenceFinal, got.sequenceFinal)
                 assertEquals("$at data type", want.dataType, got.dataType)
                 assertEquals("$at modelled error bits", want.errorCode and modelledErrors, got.errorCode)
                 if (want.dataType == 2) continue
@@ -287,13 +286,28 @@ class CareSensAirReferenceFixtureTest {
         records.take(27).forEach { engine.process(it) }
         // Version 4 ends before the relative loss windows and fill bookkeeping.
         val current = engine.state.toBytes()
-        val bytes = current.copyOf(current.size - (5 + 5 + 24) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1)
+        val bytes = current.copyOf(current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1)
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
         val resumed = CareSensAirCalibration(fixture.spec.parameters, restored)
         assertTrue(restored.lowError)
         assertEquals(CareSensAirCalibration.ERROR_LOW, resumed.process(records[27]).errorCode)
         assertTrue(!restored.relativeCurrentLoss.triggered)
+    }
+
+    @Test
+    fun versionSixWithoutPriorAdcCannotResolveAnImmediateFill() {
+        val fixture = load("clock-fill-boundaries")
+        val parameters = fixture.spec.parameters
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        val engine = CareSensAirCalibration(parameters)
+        records.take(40).forEach { engine.process(it) }
+        val state = engine.state.toBytes()
+        val bytes = state.copyOf(state.size - 4 * Double.SIZE_BYTES)
+        ByteBuffer.wrap(bytes).putInt(6)
+        val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
+        assertTrue(!restored.process(records[40]).exact)
+        assertTrue(!restored.process(records[41]).exact)
     }
 
     @Test

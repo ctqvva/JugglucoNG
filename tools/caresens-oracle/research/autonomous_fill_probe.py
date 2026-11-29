@@ -1,6 +1,13 @@
 """Recover and independently verify CareSens Air clock-fill sample generation."""
+import argparse
+import os
+from pathlib import Path
+import struct
+import subprocess
+
 from sc import REF, co, np
 from record_filling_probe import inputs
+import differential as df
 
 
 def geometry(gap):
@@ -70,10 +77,13 @@ def measure_slopes(measurement, gap):
     return measured
 
 
-def validate(measurement):
+def validate(measurement, engine):
     rng = np.random.default_rng(5208)
     samples = temperatures_checked = 0
     rejected = 0
+    requests, expected = bytearray(), bytearray()
+    case_count = 0
+    answer = np.dtype([('temperature', '<f8'), ('adc', '<u2', 30)])
     for gap in range(480, 1380):
         ends, sample, span, cubic, slope_term = geometry(gap)
         for i in range(36):
@@ -103,13 +113,40 @@ def validate(measurement):
             all_times = np.r_[np.floor(sample + 0.5), (gap - 290 + 10 * np.arange(30))[None, :]]
             expected_times = all_times[-3:].ravel() + measurement.time
             np.testing.assert_array_equal(after['time_10sec_arr'][-len(expected_times):], expected_times)
+            if engine:
+                requests += struct.pack('<Hdd', gap, *temperatures)
+                requests += wave.astype('<u2').tobytes()
+                rows = np.zeros(adc.shape[0], answer)
+                rows['temperature'], rows['adc'] = observed_temps, adc
+                expected += rows.tobytes()
+                case_count += 1
             samples += adc.size
             temperatures_checked += len(observed_temps)
     print(f'Exact: {samples:,} synthesized ADCs and {temperatures_checked:,} temperatures across all 900 gaps; '
           f'{rejected} contact rejections')
+    if engine:
+        cli = Path(df.CLI).with_name('FillSamplesCli.kt')
+        jar = df.engine_jar(cli)
+        java_home = os.environ.get('JAVA_HOME')
+        java = os.environ.get('JAVA') or (str(Path(java_home) / 'bin/java') if java_home else 'java')
+        output = subprocess.run([java, '-cp', jar, 'FillSamplesCliKt'],
+                                input=struct.pack('<I', case_count) + requests, capture_output=True, check=True)
+        np.testing.assert_array_equal(np.frombuffer(output.stdout, answer), np.frombuffer(expected, answer))
+        print(f'Kotlin production synthesizer matched all {case_count:,} independent waveform pairs.')
+
+
+def half_step_rounding(measurement):
+    for lower in (0, 3000, 32767, 65534):
+        wave = np.tile(np.repeat([lower, lower + 1], 5), 3)
+        for gap in range(480, 1380):
+            adc, temps, _ = measurement.waveform(gap, wave, wave, (34.125, 34.125))
+            assert adc.size and np.all(adc == lower + 1) and np.all(temps == 34.13)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--engine', action='store_true', help='also verify the production Kotlin synthesizer')
+    args = parser.parse_args()
     if REF.sha256 not in co.KNOWN_REFERENCE:
         raise SystemExit(f'unexpected reference SHA-256: {REF.sha256}')
     print(f'Reference SHA-256: {REF.sha256}')
@@ -118,7 +155,8 @@ def main():
     span = np.arange(280, 1180, dtype=float)
     constants = np.linalg.lstsq(np.c_[np.ones(len(span)), 1 / span], 1 / estimated[:, 0], rcond=None)[0]
     print(f'Estimated divisor constants from controlled samples: {constants}')
-    validate(measurement)
+    validate(measurement, args.engine)
+    half_step_rounding(measurement)
 
 
 if __name__ == '__main__':
