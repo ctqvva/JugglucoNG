@@ -248,3 +248,27 @@ A separate plan covers implementation in this order: phase 1 skeleton, then the 
 Kotlin port, then — after both are green — the user-visible integration (setup wizard + UI + all
 locales, telemetry surfaces, full reconnect/pause lifecycle) and one real sensor session to close
 the remaining open questions.
+
+## Phase 2 completion (2026-11-29)
+
+The algorithm is a pure-Kotlin port validated differentially against the shipped
+`libalgorithm_shared.so` on-device (NDK armv7a harness, not Unicorn — Unicorn cannot execute the
+Thumb-2 VFP path). Four synthetic fixtures live in `Common/src/test/resources/futan/`:
+
+- `vectors.json` — original 40 sequences x 12 steps, kept as a compatibility fixture (480 steps).
+- `vectors-long.json` — 40 sequences x 60 contiguous native orders 1..60 (2400 steps).
+- `vectors-orders.json` — 40 sequences x 140 sampled steps covering the moduleG/H thresholds
+  180, 288, 588..600, 2016 and 4030..4044 (5600 steps).
+- `vectors-levels.json` — 40 sequences x 173 steps with k/b spanning glucose levels 0..8.3 mmol/L,
+  exercising the fitted-value branches including the >5.5 clamp (6920 steps).
+
+`gstate.json` pins 41 direct `moduleG_fun` calls on crafted contexts (stable-window entry at
+order 150, per-step decay, exit at order 153, order-180 disable and the >5.5 clamp), replayed by
+`FutanAlgorithmGStateTests`. Worst observed output deviation across all fixtures is below 2e-5
+mmol/L, which is the oracle JSON's 6-decimal rounding tolerance; the publication bound is
+`FutanPublish.MAX_VALIDATED_ORDER = 4044` (native order = raw order + 1, matching
+`FutanProtocol.MAX_ORDER`). Orders beyond that bound are dropped, never approximated.
+
+No vendor `.so` is shipped. Simu state (151-point grid + 151x151 row-stochastic matrix) is emitted
+as numeric Kotlin literals in `FutanTables.kt`; the moduleG long-horizon state machine is in
+`FutanAlgorithm.kt`. Hardware validation remains outstanding.

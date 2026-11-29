@@ -8,15 +8,14 @@ import kotlin.math.abs
 
 class FutanAlgorithmTests {
 
-    private fun fixture(): JSONObject {
-        val stream = javaClass.getResourceAsStream("/futan/vectors.json")
-            ?: throw AssertionError("vectors.json missing")
+    private fun resource(name: String): JSONObject {
+        val stream = javaClass.getResourceAsStream("/futan/$name")
+            ?: throw AssertionError("$name missing")
         return JSONObject(stream.bufferedReader().use { it.readText() })
     }
 
-    @Test
-    fun oracleVectorsReplaySequences() {
-        val sequences = fixture().getJSONArray("sequences")
+    private fun replay(name: String, expectedCount: Int): Float {
+        val sequences = resource(name).getJSONArray("sequences")
         val algorithm = FutanAlgorithm()
         var worst = 0f
         var checked = 0
@@ -36,17 +35,41 @@ class FutanAlgorithmTests {
                 val got = algorithm.sequence(values, temp, k, b, order, p)
                 val expected = step.getDouble("expected").toFloat()
                 worst = maxOf(worst, abs(got - expected))
-                assertEquals("seq=$s step=$t", expected, got, 5e-5f)
+                assertEquals("seq=$s step=$t order=$order got=$got expected=$expected", expected, got, 5e-5f)
                 checked++
             }
         }
-        assertEquals(480, checked)
+        assertEquals(expectedCount, checked)
+        return worst
+    }
+
+    @Test
+    fun oracleVectorsReplaySequences() {
+        val worst = replay("vectors.json", 480)
+        assertTrue("worst=$worst", worst < 5e-5f)
+    }
+
+    @Test
+    fun oracleLongVectorsReplaySequences() {
+        val worst = replay("vectors-long.json", 2400)
+        assertTrue("worst=$worst", worst < 5e-5f)
+    }
+
+    @Test
+    fun oracleOrderSweepReplaySequences() {
+        val worst = replay("vectors-orders.json", 5600)
+        assertTrue("worst=$worst", worst < 5e-5f)
+    }
+
+    @Test
+    fun oracleLevelSweepReplaySequences() {
+        val worst = replay("vectors-levels.json", 6920)
         assertTrue("worst=$worst", worst < 5e-5f)
     }
 
     @Test
     fun intermediateValuesMatchOracle() {
-        val sequences = fixture().getJSONArray("sequences")
+        val sequences = resource("vectors.json").getJSONArray("sequences")
         val algorithm = FutanAlgorithm()
         for (s in 0 until sequences.length()) {
             val seq = sequences.getJSONObject(s)
@@ -62,7 +85,7 @@ class FutanAlgorithmTests {
                 val values = FloatArray(adc.length()) { adc.getDouble(it).toFloat() }
                 val order = step.getInt("order")
                 val got = algorithm.sequence(values, temp, k, b, order, p)
-                val field = if (order == 12) "mg11" else "me3"
+                val field = if (order >= 12) "mg11" else "me3"
                 assertEquals("seq=$s step=$t", step.getDouble(field).toFloat(), got, 5e-5f)
             }
         }

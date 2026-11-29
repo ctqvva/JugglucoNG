@@ -213,3 +213,13 @@
 - Spec coverage: protocol, session, persistence, wiring, BLE skeleton, oracle port, publish integration — all mapped to tasks. UI onboarding, translations, telemetry and hardware validation are explicitly deferred to a later plan.
 - Type consistency: `FutanRecord`, `FutanProtocol.Packet`, `FutanSession.Action`, `FutanAlgorithm.sequence` are each defined once and used with the same names downstream.
 - Independent deliverables: Tasks 1–6 produce a green, buildable skeleton; Tasks 7–8 produce a validated pure-Kotlin algorithm; Task 9 joins them.
+
+## Execution note — phase 2 extension (2026-11-29)
+
+Task 8 was extended after the first review: the 12-order fixture could not validate the
+moduleG long-horizon corrections. On-device NDK harnesses (`harness-long`, `harness-orders`,
+`harness-levels`, `harness-gstate`, all outside the repository) generated four synthetic fixtures
+(13 600 differential steps in total) plus 41 crafted moduleG state calls. TDD found the first
+divergence at native order 13 and each subsequent branch was ported and re-validated. Task 9's
+publication gate now covers native orders 1..4044; the dropped-order rule is pinned by
+`FutanPublishTests.ordersBeyondValidatedEnvelopeAreRejected`.

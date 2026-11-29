@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.futan
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -50,9 +51,18 @@ class FutanPublishTests {
     }
 
     @Test
-    fun unvalidatedNativeOrdersAreRejected() {
-        assertNull(FutanPublish.map(raw(order = 12), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
-        assertNull(FutanPublish.map(raw(order = 13), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
+    fun validatedOrderBoundaryIsPublished() {
+        val boundary = raw(order = FutanPublish.MAX_VALIDATED_ORDER - 1)
+        val algorithm = FutanAlgorithm()
+        algorithm.sequence(boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f, 1, 1.1000973f)
+        val reading = FutanPublish.map(boundary, 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
+        assertNotNull(reading)
+    }
+
+    @Test
+    fun ordersBeyondValidatedEnvelopeAreRejected() {
+        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
+        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER + 1), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
     }
 
     @Test

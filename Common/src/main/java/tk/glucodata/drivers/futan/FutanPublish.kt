@@ -22,7 +22,7 @@ data class FutanPublishReading(
 
 object FutanPublish {
     const val MGDL_PER_MMOL = 18f
-    const val MAX_VALIDATED_ORDER = 12
+    const val MAX_VALIDATED_ORDER = 4044
 
     private const val SENSOR_GEN = 0
 
