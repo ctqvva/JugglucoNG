@@ -1,10 +1,12 @@
 # CareSens Air publication eligibility audit
 
-The [Task 04 condition-1 replay](tasks/04-error-4-conditions.md) closes
-all **5,275** error-4 publication gaps in the six affected runs.
-The 1,050-run sweep now has **1,341** vendor-withheld records that pass
-the open engine's gate, all with exact mask `0x01` from the six Task 02
-runs. The vendor still supplies app readings.
+The [Task 04 condition-1 replay](tasks/04-error-4-conditions.md) closed
+all **5,275** error-4 publication gaps, and [Task 02](tasks/02-error-1.md)
+(`CareSensAirError1.kt`) closes all remaining **1,341** error-1 (`0x01`)
+publication gaps across the six affected runs (58 TD episodes).
+The 1,050-run sweep now has **0** vendor-withheld records that pass the open
+engine's publication gate (`0/1,050` affected runs, `0` records).
+The vendor still supplies app readings.
 
 ## Baseline before Task 04
 

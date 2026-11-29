@@ -67,6 +67,22 @@ DEVELOPMENT = {
     'takeover-mid-wear': dict(seed=110, start=500, readings=1000, lo=60, hi=260),
     'warmup-fast-changes': dict(seed=111, readings=400, lo=40, hi=350, knot_min=3, knot_max=15, noise=30),
     'invalid-parameters': dict(seed=112, readings=50, slope100=9.0),
+    # Seed 202, fresh sweep run 16. err1_random_noise_temp_break fires on input 479 (trend on input 484).
+    'err1-noise-break': dict(seed=273563658, readings=2500, start=600, slope100=7.934478580781109,
+                             vref=1.5704257045380343, eapp=0.07708043038057438,
+                             lo=90, hi=440, knot_min=3, knot_max=30, noise=50,
+                             temp_mode='step', temp_lo=3155, temp_hi=3455, decay=1,
+                             gap_permille=0, gap_max=40, jitter=0, spike_permille=20,
+                             clock_jump_at=-1, clock_jump=2000,
+                             dropout_permille=10, dropout_min=1, dropout_max=6),
+    # Seed 101, fresh sweep run 193. 19 TD episodes emitting bit 1 (906 outputs total).
+    'err1-temporary-break': dict(seed=629422977, readings=FULL, start=1, slope100=5.109903765190744,
+                                 vref=1.5629352433878154, eapp=0.07739438706193041,
+                                 lo=90, hi=340, knot_min=60, knot_max=120, noise=50,
+                                 temp_mode='vary', temp_lo=3419, temp_hi=3419, decay=0.9,
+                                 gap_permille=40, gap_max=1, jitter=5, spike_permille=0,
+                                 clock_jump_at=-1, clock_jump=2000,
+                                 dropout_permille=10, dropout_min=3, dropout_max=6),
 }
 DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
                                                      clock_jump_at=22, clock_jump=600)
@@ -131,6 +147,7 @@ IMPORT_FROM = {
     'clock-fill-boundaries': ('clock-fill-boundaries-states.bin.gz', (41, 81)),
     'clock-fill-before-relative-loss': ('clock-fill-before-relative-loss-states.bin.gz', (23,)),
     'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
+    'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),
 }
 
 

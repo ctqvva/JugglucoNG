@@ -62,8 +62,9 @@ class CareSensAirReferenceFixtureTest {
 
     /** Error checks the engine reproduces; the others are listed in the documentation. */
     private val modelledErrors =
-        CareSensAirCalibration.ERROR_LOW or CareSensAirCalibration.ERROR_SENSITIVITY or
-            CareSensAirCalibration.ERROR_TIMING or CareSensAirCalibration.ERROR_PARAMETERS
+        CareSensAirCalibration.ERROR_NOISE or CareSensAirCalibration.ERROR_LOW or
+            CareSensAirCalibration.ERROR_SENSITIVITY or CareSensAirCalibration.ERROR_TIMING or
+            CareSensAirCalibration.ERROR_PARAMETERS
 
     private fun check(fixture: Fixture): Map<Int, Int> {
         val records = CareSensAirScenarios.generate(fixture.spec)
@@ -190,6 +191,20 @@ class CareSensAirReferenceFixtureTest {
     fun importedPostFillStateCanProcessAnotherFill() =
         checkTakeover("clock-fill-boundaries-states.bin.gz")
 
+    @Test
+    fun continuesFromVendorStateBeforeAndDuringError1TemporaryBreak() =
+        checkTakeover("vendor-err1-td.bin.gz")
+
+    @Test
+    fun restoresError1StateAcrossNoiseBreakAndTemporaryBreak() {
+        checkRestart(load("err1-noise-break"), verifyBeforeRestart = { state ->
+            assertTrue("expected active random-noise temporary break at input 479", state.error1.randomNoiseTempBreak)
+        }) { i -> i == 479 }
+        checkRestart(load("err1-temporary-break"), verifyBeforeRestart = { state ->
+            assertTrue("expected latched TD error-1 state at input 1900", state.error1.tdAnyCond || state.error1.tdSumCond >= 2)
+        }) { i -> i == 1900 }
+    }
+
     private fun loadCheckpoints(resource: String): Pair<Fixture, Map<Int, ByteArray>> {
         val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -284,9 +299,11 @@ class CareSensAirReferenceFixtureTest {
         val records = CareSensAirScenarios.generate(fixture.spec)
         val engine = CareSensAirCalibration(fixture.spec.parameters)
         records.take(27).forEach { engine.process(it) }
-        // Version 4 ends before the relative loss windows and fill bookkeeping.
+        // Version 4 ends before the relative loss windows, fill bookkeeping, and error-1 state.
         val current = engine.state.toBytes()
-        val bytes = current.copyOf(current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1)
+        val bytes = current.copyOf(
+            current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 - CareSensAirError1.SERIALIZED_BYTES,
+        )
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
         val resumed = CareSensAirCalibration(fixture.spec.parameters, restored)
@@ -303,7 +320,7 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(40).forEach { engine.process(it) }
         val state = engine.state.toBytes()
-        val bytes = state.copyOf(state.size - 4 * Double.SIZE_BYTES)
+        val bytes = state.copyOf(state.size - 4 * Double.SIZE_BYTES - CareSensAirError1.SERIALIZED_BYTES)
         ByteBuffer.wrap(bytes).putInt(6)
         val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
         assertTrue(!restored.process(records[40]).exact)

@@ -62,10 +62,8 @@ class CareSensAirCalibration(
         /**
          * False if an older imported state lacks the input needed for a
          * clock fill. A vendor checkpoint can restore the missing history.
-         * Errors 1, 2, 8 and
-         * 128, and the err1 noise-break half of data type 4 when not supplied
-         * via [process]'s `noiseBreak` input, are not reproduced autonomously;
-         * see the documentation.
+         * Errors 2, 8 and 128 are not reproduced autonomously; see the
+         * documentation.
          */
         val exact: Boolean,
         val intermediates: Intermediates,
@@ -178,7 +176,8 @@ class CareSensAirCalibration(
             blend = record.timeSeconds - 290 - s.history60Time[59] < 18
         }
         val medians = groupMedians(smoothed)
-        val minute = minuteMeans(if (blend) blendWithPrevious(medians, s.previousMedians) else medians)
+        val blended = if (blend) blendWithPrevious(medians, s.previousMedians) else medians
+        val minute = minuteMeans(blended)
         for (j in 0 until 3) s.previousMedians[j] = medians[27 + j]
         if (first) {
             s.history60Time.fill(-1_000_000_000L)
@@ -231,11 +230,23 @@ class CareSensAirCalibration(
         // with the same pre-record profile, while the delay tests use the updated profile.
         val preRecordProfile = s.delayProfile
         val revisedCurrent = s.revisedCurrent.update(s, seq, record.timeSeconds, current5Min, glucose)
+        val computedNoiseBreak = s.error1.update(
+            currents = currents,
+            minuteCurrents = minute,
+            blended = blended,
+            sampleTime = sampleTime,
+            current5Min = current5Min,
+            seq = seq,
+            acceptedCount = s.count + 1,
+            consecutive = consecutive,
+            slope100 = parameters.slope100,
+        )
+        val effectiveNoiseBreak = computedNoiseBreak || noiseBreak
         val delayFlag = CareSensAirDelayFlag.update(
-            s, seq, rawMax, current5Min, glucose, parameters.slope100, noiseBreak,
+            s, seq, rawMax, current5Min, glucose, parameters.slope100, effectiveNoiseBreak,
         )
         s.error16.update(seq, record.timeSeconds, revisedCurrent, parameters.slope100, preRecordProfile)
-        val dataType = if (delayFlag || noiseBreak) DATA_TYPE_LOW_SIGNAL else 0
+        val dataType = if (delayFlag || effectiveNoiseBreak) DATA_TYPE_LOW_SIGNAL else 0
 
         // History: ten newest values, the six behind the newest re-smoothed.
         System.arraycopy(s.history, 1, s.history, 0, 9)
@@ -263,7 +274,8 @@ class CareSensAirCalibration(
     }
 
     private fun detectorErrors(s: CareSensAirCalibrationState, accepted: Boolean): Int =
-        (if (s.timingError) ERROR_TIMING else 0) or
+        (if (accepted && s.error1.activeError) ERROR_NOISE else 0) or
+            (if (s.timingError) ERROR_TIMING else 0) or
             (if (accepted && s.lowError) ERROR_LOW else 0) or
             (if (accepted && s.error16.latched) ERROR_SENSITIVITY else 0)
 
@@ -462,6 +474,7 @@ class CareSensAirCalibration(
         const val SAMPLES = 30
         private const val SPIKE_FLOOR = 0.0036
         const val NO_TREND = 100.0
+        const val ERROR_NOISE = 1
         const val ERROR_LOW = 4
         const val ERROR_SENSITIVITY = 16
         const val ERROR_TIMING = 32

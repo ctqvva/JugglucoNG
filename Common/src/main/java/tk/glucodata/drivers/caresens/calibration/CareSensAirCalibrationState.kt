@@ -96,6 +96,7 @@ class CareSensAirCalibrationState {
 
     internal val revisedCurrent = CareSensAirRevisedCurrent()
     internal val error16 = CareSensAirError16()
+    internal val error1 = CareSensAirError1()
 
     // Interruption check.
     var timingStarted = false
@@ -175,12 +176,13 @@ class CareSensAirCalibrationState {
             o.writeBoolean(unresolvedFill)
             previousFillMeans.forEach(o::writeDouble)
             o.writeDouble(previousFillTemperature)
+            error1.write(o)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -249,6 +251,9 @@ class CareSensAirCalibrationState {
                 if (version >= 7) {
                     fill(s.previousFillMeans, i)
                     s.previousFillTemperature = i.readDouble()
+                }
+                if (version >= 8) {
+                    s.error1.read(i)
                 }
                 if (i.read() != -1) return null
             }
@@ -357,6 +362,7 @@ object CareSensAirVendorState {
         s.delayProfileInRange = f64(10944)
         s.revisedCurrent.restoreVendor(b)
         s.error16.restoreVendor(b)
+        s.error1.restoreVendor(b, s.count > 0)
         s.timingTime = u32(117284); s.timingSequence = u16(117288); s.timingStarted = s.timingTime != 0L
         for (k in 0 until 4) u16(117290 + 2 * k).takeIf { it != 0 }?.let { s.pushGap23(it) }
         for (k in 0 until 2) u16(117298 + 2 * k).takeIf { it != 0 }?.let { s.pushGap60(it) }

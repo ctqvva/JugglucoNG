@@ -18,12 +18,12 @@ class ComparisonTest(unittest.TestCase):
 
     def test_error4_exclusion_leaves_other_bits_scored(self):
         engine, vendor, debug = self.inputs(3)
-        vendor['errcode'] = [1, 4, 4 | 16 | 32]
+        vendor['errcode'] = [2, 4, 1 | 4 | 16 | 32]
         result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), df.MODELLED)
         self.assertEqual(('modelled errors', 2), result.first)
-        self.assertEqual([1, 0, 2, 0, 1, 1, 0, 0], result.mismatches.tolist())
-        self.assertEqual([0, 0, 0, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
-        result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), 1)
+        self.assertEqual([1, 1, 2, 0, 1, 1, 0, 0], result.mismatches.tolist())
+        self.assertEqual([1, 0, 0, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
+        result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), 2)
         self.assertEqual(('modelled errors', 0), result.first)
 
     def test_withheld_uses_live_range_and_stops_at_first_fill(self):

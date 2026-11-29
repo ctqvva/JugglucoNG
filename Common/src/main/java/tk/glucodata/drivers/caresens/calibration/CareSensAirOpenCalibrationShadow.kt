@@ -75,8 +75,8 @@ object CareSensAirOpenCalibrationShadow {
         val vendorType = o.get(last + 154).toInt() and 0xff
         val got = CareSensAirCalibration(parameters, CareSensAirVendorState.read(vendorState, parameters)).process(record)
         val at = "seq ${record.sequence}"
-        val modelled = CareSensAirCalibration.ERROR_SENSITIVITY or CareSensAirCalibration.ERROR_TIMING or
-            CareSensAirCalibration.ERROR_PARAMETERS
+        val modelled = CareSensAirCalibration.ERROR_NOISE or CareSensAirCalibration.ERROR_SENSITIVITY or
+            CareSensAirCalibration.ERROR_TIMING or CareSensAirCalibration.ERROR_PARAMETERS
         val problems = buildList {
             val vendorSequence = o.getShort(last + 2).toInt() and 0xffff
             if (vendorSequence != got.sequenceFinal) add("final sequence vendor=$vendorSequence engine=${got.sequenceFinal}")

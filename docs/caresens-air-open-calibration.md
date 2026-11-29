@@ -16,11 +16,12 @@ still uses the vendor library for what the app shows.
 | Early-wear rescale (first 1.5 days), Kalman filter, warm-up blend, restarts | reproduced |
 | History smoothing (the six values the app writes back), trend | reproduced |
 | Contact rejection (data type 2), parameter error 64, timing error 32 | reproduced |
+| Error 1 (noise), temporary break (TD), and noise break | reproduced (`CareSensAirError1.kt`: ordinary noise with adaptive thresholds, 180-minute TD detector, latch, and `err1_random_noise_temp_break`) |
 | Error 4 (signal lost) | absolute and relative current loss and their shared latch reproduced; conditions 2–4 remain open |
 | Error 16 (sensitivity loss), conditions and latch | reproduced for empty calibration lists, including revised current |
-| Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including the dropout regression |
-| Error checks 1, 2, 8, 128 | **not reproduced**; the engine never raises them |
-| Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced; `err1` noise-break half accepted via `process(record, noiseBreak)` hook (Task 02 not yet decoded) |
+| Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including dropouts and error 1 |
+| Error checks 2, 8, 128 | **not reproduced**; the engine never raises them |
+| Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), `err1_random_noise_temp_break`, 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced |
 | Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | autonomous synthesis, final sequence and measured-record continuation verified |
 | Fingerstick calibration | not part of the engine; JugglucoNG never passes a calibration list |
 
@@ -58,8 +59,13 @@ The details, rejected hypotheses and scripts are in
   [Task 01 evidence](caresens-air-handoff/error-16-evidence.md).
 - **Error 2** fired only for a sustained signal above about 800 mg/dL
   with a 12-record CV below about 10 %.
-- **Error 1** (noise) and its break flag follow a noise statistic against
-  adaptive thresholds; not decoded. The break flag also sets data type 4.
+- **Error 1** (noise) combines two sub-detectors from [Task 02](caresens-air-handoff/tasks/02-error-1.md):
+  an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE against 288-record
+  adaptive thresholds over 48 records, plus a 24-record severe-noise branch excluding
+  contact-bad drops) whose consecutive latch clears on sequence gaps, and a 180-minute
+  temporary-break (TD) trio detector (`acceptedCount >= 864`) with a 36-record latch.
+  Its short-window random-noise temporary break (`all(sse4h[-4:] >= 2.0)`) feeds data
+  type 4 and the 7-record trend-withholding FIFO.
 - **Errors 8 and 128**: no input found that emits either bit. The engine
   runs the revised-current stage as an input to error 16. This stage was
   verified against 2.37 million accepted vendor records before integration.
@@ -71,39 +77,44 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 27 scenarios, regenerated inputs: four 15-day wears (both lot types,
+  for 29 scenarios, regenerated inputs: four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
-  dropouts, and a
+  dropouts, error-1 noise break and temporary-break episodes, and a
   separate holdout set with other seeds and factory values that was not used
   while writing the engine (it found two of the rules below). The unit test
   checks glucose, trend, history, factory glucose, sequence, rejections and
   the reproduced error bits on every record, and that state survives a
   save/restore anywhere and can be taken over from the vendor's state block.
   Error 4 has a fixture covering takeover and restart before the relative
-  loss trigger and during the latch. Format 5 adds the relative loss history
+  loss trigger and during the latch, and error 1 has fixtures covering
+  `err1_random_noise_temp_break`, TD episodes, restart, and takeover.
+  Format 5 adds the relative loss history
   to the revised-current and error-16 histories added in format 4.
   Format 6 persists the fill sequence offset and unresolved-fill flag.
-  Format 7 adds the accepted input used for the next fill. Formats 2–6
-  remain readable and initialize newly added state to defaults.
+  Format 7 adds the accepted input used for the next fill.
+  Format 8 persists the error-1 buffers, adaptive thresholds, and TD state.
+  Formats 2–7 remain readable and initialize newly added state to defaults.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
   values over the whole accepted range, noise, glucose shapes, temperature
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
-  sequence and signal dropouts. Latest sweeps with the integrated detector:
-  - **Fresh runs**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): 1 of 600 differs (seed 202 run 16, record 484: trend withheld by the unmodelled `err1` noise break, Task 02). **0** usable records not claimed exact (down from 218,091).
-  - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ** after [Task 09](caresens-air-handoff/tasks/09-takeover-during-dropouts.md). **0** usable records not claimed exact (down from 54,548).
-  - **Independent holdout sweeps**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact.
+  sequence and signal dropouts. Latest sweeps with Task 02 integrated (`MODELLED = 1 | 4 | 16 | 32 | 64`):
+  - **Fresh runs**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): **0 of 600 differ** (including seed 202 run 16, record 484), **0** usable records not claimed exact, **0** raw bit-1 mismatches (906 vendor bit-1 outputs).
+  - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (2,736 vendor bit-1 outputs).
+  - **Independent holdout sweeps**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (63 vendor bit-1 outputs).
   - **Clock-gap recovery** synthesizes the internal records and measures
     the resulting calibration against the vendor without importing its
-    state. See the [Task 08 fixtures and sweeps](caresens-air-handoff/tasks/08-record-filling.md).
+    state (`--clock-fill-sweep --runs 100 --seed 101`: **0 of 100 differ**,
+    2,323 vendor bit-1 outputs, **0** raw bit-1 mismatches in both autonomous
+    and `--recover-after-fill` modes). See the [Task 08 fixtures and sweeps](caresens-air-handoff/tasks/08-record-filling.md).
 
   Two rules were found this way after the fixtures passed: the diabetes level
   thresholds and the unit of the timing-error window.
 
   The updated [task 00 sweep](caresens-air-handoff/tasks/00-shared-infrastructure.md)
   reports all eight bits and vendor-withheld, engine-publication-eligible
-  inputs, including those withheld by bit 16. Bits 4, 16, 32 and 64 affect
+  inputs, including those withheld by bit 16. Bits 1, 4, 16, 32 and 64 affect
   the default bit verdict. Inexact
   records remain in the bit and publication counts, but are excluded from
   exact numerical checks. On multi-output calls, the sweep compares the
@@ -112,13 +123,14 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   The shared sweep retains its legacy bit-4 scoring exclusion. The
   [condition-1 replay](caresens-air-handoff/tasks/04-error-4-conditions.md)
   checks the trigger directly and reports raw bit-4 mismatches.
-  All 29,744 vendor bit-16 outputs matched, with zero publication-eligible
+  All 29,744 vendor bit-16 outputs and all 3,705 vendor bit-1 outputs in the
+  standard 1,050-run sweep matched, with zero publication-eligible
   engine outputs on those records. The
   [detector replay](caresens-air-handoff/error-16-evidence.md#calibration-engine-integration)
   also verifies condition bits and targeted vendor-state takeover.
   The [publication audit](caresens-air-handoff/publication-audit.md)
-  records the 5,275 relative-current-loss gaps closed by Task 04 and the
-  remaining 1,341 records withheld by the vendor's noise bit.
+  records **0 remaining publication discrepancies** across all 1,050 runs
+  after Task 04 (5,275 bit-4 gaps) and Task 02 (1,341 bit-1 gaps).
 - **Intermediates**: the harness compares minute currents, corrected current,
   factory glucose, rescaled glucose, history and trend separately, so a
   difference points at the stage that causes it.
@@ -246,6 +258,18 @@ number (one record per 5 minutes), `t` its time in seconds.
     step ≥ 23 min) four times within 864 records, ≥ 60 min twice, or ≥ 10 h
     once. The window counts accepted records (the record's index + 1, also
     for a rejected record), not sequence numbers.
+15. **Error 1** (noise & temporary break): on accepted records, rolls three
+    180-minute 1-minute buffers (`time`, `inA`, `SG`) by 5 samples. From
+    `seq >= 24`, Part B computes 30-sample piecewise-linear SSE against the
+    minute currents, `contactBad`, 288-record adaptive thresholds,
+    `err1_random_noise_temp_break` (`all(sse4h[-4:] >= 2.0)`, feeding data
+    type 4), and ordinary noise (`BranchA || BranchB`, latched on consecutive
+    records and cleared on gaps). From `acceptedCount >= 864` with 36
+    consecutive accepted sequences and valid timestamps (`span <= 11400` s),
+    Part A (`TD`) detects peak-valley-peak temporary breaks across stages
+    `m1`–`m3` and `t1`–`t10`, counts non-overlapping episodes, and latches on
+    two 4-trio episodes or one ≥ 5-trio episode. See
+    [Task 02](caresens-air-handoff/tasks/02-error-1.md).
 
 ## Running the harness
 
