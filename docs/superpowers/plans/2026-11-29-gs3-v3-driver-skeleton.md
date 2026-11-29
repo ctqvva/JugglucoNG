@@ -105,7 +105,7 @@
 - [ ] **Step 1: Write failing tests** in `SibionicsGs3V3CommandsTests.kt`:
   - `authFrameIsThirtyEightBytes`: `auth(mac, REGISTRATION_KEY_EU, encode("12345")).size == 38` and bytes `0..2` are `25 E2 00`, bytes `3..8` are the MAC.
   - `activationFrameIsNineteenBytes`: `activate(0x6AF905FBL, encode("12345"))` starts `12 35 FB 05 F9 6A` and is 19 bytes.
-  - `infoChecksumIsComplement`: `info(0x03)` equals `byteArrayOf(3, 0xF0, 3, 0x0A, 0x00)` (sum is `0x100`, so the checksum byte is zero).
+  - `infoChecksumIsComplement`: `info(0x03)` equals `byteArrayOf(3, 0xF0, 3, 0x0A)` (4 bytes; `0x0A = 0x0D - 3` is the frame checksum, and the byte sum is `0x100`).
   - `historyRequestsToEnd`: `history(1)` equals `06 39 01 00 00 00 C0`; assert bytes 3 and 4 are both zero and no `FF` appears.
   - `ackParsesFiveByteForm`: `ack(byteArrayOf(4,0xE2,1,0,0x19))` equals `Ack(0xE2,1,0)`.
   - `clockParsesLittleEndianFields`: a frame with cmd `0xF0` and a 16-byte payload with `activationSeconds` at offset 2, `currentSeconds` at offset 6 and `lastIndex` at offset 14 yields those values; a second frame whose payload starts with `0x03` parses identically after the sub-opcode is stripped.

@@ -1,7 +1,7 @@
 # Sibionics GS3 (EU/V3) driver skeleton — design
 
 Date: 2026-11-29
-Status: design for approval; no product code is written until this is approved.
+Status: approved 2026-11-29; skeleton implemented on branch `gs3-v3-skeleton`.
 
 ## Intent
 
