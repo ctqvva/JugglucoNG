@@ -2673,7 +2673,13 @@ class OttaiBleManager(
             return
         }
         if (status == 3) {
-            handler.post { if (!stop) finishPendingSyaiBind() }
+            val confirmedStart = SerialNumber?.let { id ->
+                Applic.app?.let { ctx -> OttaiRegistry.pendingSyaiBind(ctx, id) }
+            }
+            if (confirmedStart != null && confirmedStart > 0L) handler.post {
+                confirmedSyaiBindStart = confirmedStart
+                finishPendingSyaiBind()
+            }
             commitStagedActivationLifetime(status)
             if (activateRequestedFor?.let { matchesManagedSensorId(it) } == true) {
                 activateRequestedFor = null
@@ -4411,26 +4417,45 @@ class OttaiBleManager(
 
     private var syaiBindInFlight = false
 
+    private var confirmedSyaiBindStart = 0L
+    private var syaiRetryDelayMs = 30_000L
+    private val syaiBindRetry = Runnable { finishPendingSyaiBind() }
+
+    private fun scheduleSyaiBindRetry() {
+        handler.removeCallbacks(syaiBindRetry)
+        handler.postDelayed(syaiBindRetry, syaiRetryDelayMs)
+        syaiRetryDelayMs = (syaiRetryDelayMs * 2).coerceAtMost(15 * 60_000L)
+    }
+
     private fun finishPendingSyaiBind() {
+        handler.removeCallbacks(syaiBindRetry)
+        if (stop || syaiBindInFlight) return
         val ctx = Applic.app ?: return
         val id = SerialNumber ?: return
-        if (syaiBindInFlight || OttaiRegistry.loadApiBase(ctx) != OttaiConstants.API_BASE_SYAI) return
-        val startMs = OttaiRegistry.pendingSyaiBind(ctx, id)
-        if (startMs <= 0L || !activeAuthSessionAvailable()) return
+        val startMs = confirmedSyaiBindStart
+        if (startMs <= 0L || OttaiRegistry.pendingSyaiBind(ctx, id) != startMs ||
+            OttaiRegistry.loadApiBase(ctx) != OttaiConstants.API_BASE_SYAI ||
+            OttaiRegistry.findRecord(ctx, id) == null) return
         val version = materials.deviceVersion.ifBlank {
             OttaiRegistry.loadLastValidatedDeviceVersion(ctx, id).orEmpty()
         }
-        if (version.isBlank()) return
+        if (version.isBlank() || !activeAuthSessionAvailable()) {
+            scheduleSyaiBindRetry()
+            return
+        }
         syaiBindInFlight = true
         Thread {
-            val ok = runCatching { OttaiCloudClient.finishSyaiActivation(ctx, id, version, startMs) }
+            val ok = runCatching { OttaiCloudClient.finishPendingSyaiActivation(ctx, id, version, startMs) }
                 .getOrDefault(false)
             handler.post {
                 syaiBindInFlight = false
-                if (ok && OttaiRegistry.pendingSyaiBind(ctx, id) == startMs) {
-                    OttaiRegistry.savePendingSyaiBind(ctx, id, 0L)
+                if (stop) return@post
+                if (ok || confirmedSyaiBindStart != startMs) {
+                    syaiRetryDelayMs = 30_000L
+                    if (confirmedSyaiBindStart != startMs) finishPendingSyaiBind()
+                } else {
+                    scheduleSyaiBindRetry()
                 }
-                if (!ok) Log.w(TAG, "Syai activation bind pending after failed attempt")
             }
         }.start()
     }

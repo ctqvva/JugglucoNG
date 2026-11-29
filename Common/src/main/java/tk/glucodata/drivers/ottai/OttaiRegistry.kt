@@ -167,6 +167,12 @@ object OttaiRegistry {
     fun pendingSyaiBind(ctx: Context, id: String): Long =
         prefs(ctx).getLong(PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id), 0L)
 
+    @Synchronized
+    fun clearPendingSyaiBind(ctx: Context, id: String, expectedStartMs: Long) {
+        if (pendingSyaiBind(ctx, id) == expectedStartMs) savePendingSyaiBind(ctx, id, 0L)
+    }
+
+    @Synchronized
     fun savePendingSyaiBind(ctx: Context, id: String, startMs: Long) {
         val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
         prefs(ctx).edit().apply {

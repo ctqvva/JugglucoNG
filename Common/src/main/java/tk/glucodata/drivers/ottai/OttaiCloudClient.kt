@@ -799,7 +799,16 @@ object OttaiCloudClient {
         JSONObject().put("mac", mac).put("deviceType", "cgm").put("deviceVersion", version)
             .put("activeTime", startMs).put("newBindType", 1).put("deviceInfo", "")
 
-    fun finishSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean {
+    private val syaiBinding = SyaiBindingOperations()
+
+    fun finishPendingSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean =
+        syaiBinding.finish(
+            pending = { OttaiRegistry.pendingSyaiBind(ctx, id) == startMs },
+            bind = { finishSyaiActivation(ctx, id, version, startMs) },
+            clear = { OttaiRegistry.clearPendingSyaiBind(ctx, id, startMs) },
+        )
+
+    private fun finishSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean {
         val api = OttaiConstants.API_BASE_SYAI
         val mac = OttaiConstants.canonicalSensorId(id)
         fun post(path: String, body: JSONObject): CloudRequestResult =
@@ -937,7 +946,7 @@ object OttaiCloudClient {
         // The phone app waits before releasing the temporary binding. More importantly, never
         // return the synthetic activeTime=now from this request as the sensor's historical start.
         runCatching { Thread.sleep(TEMPORARY_UNBIND_DELAY_MS) }
-        val released = runCatching { unbind(ctx, canonical, null) }
+        val released = runCatching { sendUnbind(ctx, canonical, base(ctx)).released }
             .onFailure { Log.w(TAG, "unbind after material fetch failed: ${it.message}") }
             .getOrDefault(false)
         if (!released) Log.w(TAG, "temporary material binding cleanup was not confirmed")
@@ -951,21 +960,18 @@ object OttaiCloudClient {
     ): DeviceResp = response.copy(activeTime = historicalActiveTimeMs.takeIf { it > 0L } ?: 0L)
 
     /** PUT /deviceBind/unBindDevice — release a cloud binding. */
-    fun unbind(ctx: Context, mac: String): Boolean = unbind(ctx, mac, null)
+    fun unbind(ctx: Context, mac: String): Boolean = unbindWithResult(ctx, mac).released
 
-    fun unbindWithResult(ctx: Context, mac: String): UnbindResult = unbindWithResult(ctx, mac, null)
+    fun unbindWithResult(ctx: Context, mac: String): UnbindResult {
+        val apiBase = base(ctx)
+        if (apiBase != OttaiConstants.API_BASE_SYAI) return sendUnbind(ctx, mac, apiBase)
+        return syaiBinding.unbind(
+            release = { sendUnbind(ctx, mac, apiBase) },
+            clear = { OttaiRegistry.savePendingSyaiBind(ctx, mac, 0L) },
+        )
+    }
 
-    private fun unbind(
-        ctx: Context,
-        mac: String,
-        headerOverride: ((Long) -> Map<String, String>)?,
-    ): Boolean = unbindWithResult(ctx, mac, headerOverride).released
-
-    private fun unbindWithResult(
-        ctx: Context,
-        mac: String,
-        headerOverride: ((Long) -> Map<String, String>)?,
-    ): UnbindResult {
+    private fun sendUnbind(ctx: Context, mac: String, apiBase: String): UnbindResult {
         val canonical = OttaiConstants.canonicalSensorId(mac)
         if (canonical.isBlank()) return UnbindResult(false, CloudFailure("unbind requires mac"))
         val ts = now()
@@ -974,9 +980,9 @@ object OttaiCloudClient {
             put("deviceType", "cgm")
             put("unbindType", 0)
         }
-        val requestHeaders = headerOverride?.invoke(ts) ?: headers(ctx, ts, base(ctx))
+        val requestHeaders = headers(ctx, ts, apiBase)
         return unbindResponseResult(
-            httpPutJsonWithResult(base(ctx) + OttaiConstants.EP_UNBIND, body.toString(), requestHeaders),
+            httpPutJsonWithResult(apiBase + OttaiConstants.EP_UNBIND, body.toString(), requestHeaders),
         )
     }
 
@@ -1808,4 +1814,19 @@ object OttaiCloudClient {
         optLong(key, Long.MIN_VALUE).let { if (it != Long.MIN_VALUE) return it }
         return optString(key).orEmptyIfNull().toLongOrNull() ?: 0L
     }
+}
+
+/** Order cloud writes and their local acknowledgement, across the wizard and BLE workers. */
+internal class SyaiBindingOperations {
+    @Synchronized
+    fun finish(pending: () -> Boolean, bind: () -> Boolean, clear: () -> Unit): Boolean {
+        if (!pending()) return true
+        if (!bind()) return false
+        clear()
+        return true
+    }
+
+    @Synchronized
+    fun unbind(release: () -> OttaiCloudClient.UnbindResult, clear: () -> Unit): OttaiCloudClient.UnbindResult =
+        release().also { if (it.released) clear() }
 }

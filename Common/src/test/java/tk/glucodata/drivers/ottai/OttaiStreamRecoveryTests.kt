@@ -84,6 +84,28 @@ class OttaiStreamRecoveryTests {
     }
 
     @Test
+    fun pendingSyaiBindSchedulesAnotherAttemptAndStopsAfterCancellation() {
+        val context = RuntimeEnvironment.getApplication() as Applic
+        OttaiRegistry.saveApiBase(context, OttaiConstants.API_BASE_SYAI)
+        OttaiRegistry.ensureSensorRecord(context, sensor, "", "Syai CGM")
+        OttaiRegistry.savePendingSyaiBind(context, sensor, oldStart)
+        set("confirmedSyaiBindStart", oldStart)
+
+        // No signed-in session. The retry is on the manager's timer, independent of BLE.
+        val handler = get("handler") as android.os.Handler
+        val retry = get("syaiBindRetry") as Runnable
+        invoke("finishPendingSyaiBind")
+        assertTrue(handler.hasCallbacks(retry))
+        retry.run()
+        assertTrue(handler.hasCallbacks(retry))
+        assertEquals(oldStart, OttaiRegistry.pendingSyaiBind(context, sensor))
+
+        OttaiRegistry.savePendingSyaiBind(context, sensor, 0L)
+        retry.run()
+        assertFalse(handler.hasCallbacks(retry))
+    }
+
+    @Test
     fun failedHistoryIssueRetriesTheDiffOnTheNextLiveCounter() {
         set("streamStartTimeMs", 1_793_227_980_000L)
         invoke("requestRoomBackfillAfterLive", 22, 22, true)
