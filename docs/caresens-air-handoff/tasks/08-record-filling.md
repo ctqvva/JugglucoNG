@@ -1,66 +1,77 @@
-# Task 08: filling missed records
+# Task 08: recovery after clock-gap filling
 
 Setup and conventions: `00-shared-infrastructure.md`. Background:
-`../findings.md`, section "Record filling". This task is independent of the
-error tasks. Every detector processes filled records through the normal
-per-record path, so implement filling by calling that path and keep
-detector code free of special cases.
+`../findings.md`, section "Record filling".
 
-## Trigger
+## Output geometry
 
-The vendor fills when the sequence number is consecutive (seq = previous + 1)
-and the time step is 480–1379 s. For one input, `air1_opcal4_algorithm`
-then writes up to four outputs and debug records, and returns the count. The
-newest output is the input record itself.
+An accepted transmitter input consecutive with the previous accepted raw
+sequence can produce up to three inserted records. The last output
+corresponds to the transmitter input.
 
-This happens only when the transmitter's clock is broken, since a
-consecutive sequence normally means 300 s. It is rare in real data but
-reachable.
+| Transmitter time step (s) | Inserted records | Output times relative to current input (s) |
+|---|---:|---|
+| 480–779 | 1 | −300, 0 |
+| 780–1079 | 2 | −600, −300, 0 |
+| 1080–1379 | 3 | −900, −600, −300, 0 |
 
-## Current engine behaviour
+The first inserted record is 180–479 s after the last accepted input.
+Steps of 479 and 1380 s, missing raw sequence numbers and contact
+rejections produce no insertion in the controlled tests. A rejection
+keeps the previous accepted input and sequence unchanged.
 
-- The engine processes the record normally and sets `exact = false` on it (`CareSensAirCalibration.process`, `dt in 480 until 1380`).
-- It writes no filled records, so its Kalman, history and error buffers diverge from the vendor's afterwards.
-- `differential.py` stops comparing at the first filled record. The shadow comparison (`CareSensAirOpenCalibrationShadow`) skips such records.
-- Native side: `airstream` holds four outputs and uses the newest (commit 99eb5936d). That part is done.
+Every output within a call has the same `seq_number_original`. Its
+`seq_number_final` is the raw input sequence plus the existing cumulative
+offset plus the output slot. The inserted records carry data-type bit 1,
+which can overlap the low-signal flag to give type 5. The state increments
+`cumul_sum` by the number inserted and `idx` by the number accepted.
+`accu_seq` holds final sequences. The accepted fill trigger
+(`seq_prev`, `time_prev`) and timing detector
+(`err32_prev_seq`, `err32_prev_time`) track transmitter inputs. The contact
+rejection marker `prev_contact_err_algo_seq` uses final sequence numbers.
 
-## Known
+## Effect on subsequent calibration
 
-These experiments use `lab.py`, `o.py` and `oracle_step` via the shared
-loader. See the [research setup](../../../tools/caresens-oracle/research/README.md).
-The scripts are in `tools/caresens-oracle/research`:
+The probe flattens a filled call into consecutive ordinary inputs using
+the vendor's emitted ADCs, temperatures, timestamps and final sequences.
+The eleven controlled replays matched later measured-record glucose,
+trend, error bits and the tested histories. The accepted count, recent
+currents, Kalman and warmup, smoothing and rounded glucose, error-4
+minima, revised-current history, error-16 latch and day-seven reference
+accumulators all matched. Internal sample timestamps and raw transmitter
+bookkeeping can differ from a flattened replay.
 
-| Script | What it does |
-|---|---|
-| e89.py | `multi(W, w, T, t, tg)`: runs 40 records, then one record at gap `tg`; returns the count and the filled outputs |
-| e90.py | step and impulse responses of the filled ADC samples to single previous and current samples |
-| e98.py | unit responses `fillB.npy` to the three 10-sample block means of the previous record and the first block of the current one; compared against SciPy cubic splines |
-| e91–e97, e99–e103 | node-position, boundary-condition, end-slope and secant-weight fits against the measured responses (`fillB.npy`, committed) |
-| e104 | the same fits per gap: 480, 500, 600, 700, 900, 1200, 1379 |
+Changing only the interpolated ADCs to a linear bridge changes real
+glucose and trend. A fill at raw sequence 865 left the reference-current
+sum 0.103 nA different after 59 subsequent inputs. In seed 101 run 278,
+adding a 600 s jump at input 23 yields an 895 s step. The linear bridge
+changes subsequent real glucose by up to 8.65 mg/dL, trend by up to
+0.400 mg/dL/min, and misses the vendor's bit-4 latch on 75 records
+starting at input 26, raw sequence 1525. A stateless approximation
+therefore cannot be claimed equivalent. Autonomous parity requires the
+effective synthesized inputs and timing behavior, or an equivalent
+calibration state transition.
 
-- **Inputs.** The filled 10 s samples are linear in the inputs. They depend on the previous record's three 10-sample block means and the current record's first block mean. Current samples 10–29 have no effect.
-- **Shape.** Zero curvature at the right end. The slope at the last previous node is a gap-dependent combination of the three secants, with weights of about −0.163, 0.879 and 0.284 at one gap.
-- **Rejected:** natural, not-a-knot and clamped cubic splines through nodes at −250, −150, −50 and 350 s (±5 s); a Lagrange cubic; PCHIP- and Akima-type slopes.
-- The unit responses are measured to about 1e-5. A table interpolated over the gap is a fallback if the closed form stays unknown; it must be exact to be useful for parity.
+The exploratory flattening also found residual numerical differences of
+up to 0.006 mg/dL in selected jittered steps even with vendor ADCs.
+Use the full vendor checkpoint when measuring recovery. The flattened
+replay alone does not model the fill-specific handling of sample times.
 
-## Open
+## Reproduce
 
-1. The number of filled records as a function of the gap, and their sequence numbers and times (`seq_number_final`, `measurement_time_standard` of each output).
-2. The closed form of the interpolant. Try:
-   - a cubic Hermite with a finite-difference slope over unequal node spacing
-   - a spline that includes the current record's first block at its true time `tg − 290 + 5`
-3. Whether filled records go through every stage: contact rejection, spike limiter, loess, errors and level counts. Expect yes; verify per stage with the differential intermediates.
-4. The engine state after a fill. Compare a run with a fill against the vendor from the fill onward, and remove the cut-off in `differential.py`.
+```sh
+python3 tools/caresens-oracle/research/record_filling_probe.py
+```
 
-## Suggested next steps
+The probe checks every integer step from 479 to 1380 s, then compares
+flattened and approximate replays. It requires the pinned reference in
+[Task 00](00-shared-infrastructure.md).
 
-1. Port `multi` to the current harness. `REF.run` already returns `count` and all four slots.
-2. Tabulate the count against the gap (480–1379 in 10 s steps) and the filled times.
-3. Recover the interpolant, or tabulate it if the closed form resists. A table interpolated over the gap is acceptable only if it is exact to the ADC integer, because the filled samples are rounded to `uint16`.
-4. Implement it in the engine as synthesised input records fed through `process`. The `Result` API then needs to return up to four results per input. Coordinate with whoever owns the driver wiring; the shadow class already expects `count`.
+## Existing interpolation research
 
-## Tests
-
-- Fixture `clock-jump` exists, but its jump is 2000 or 40 000 s, outside the filling window.
-- Add a fixture with several 480–1379 s steps at a consecutive sequence, development and holdout.
-- `differential.py`: remove the `filled` cut-off and compare all outputs of a filled input.
+The [findings](../findings.md#record-filling) and `research/e89.py` through
+`e104.py` cover the interpolant. The four input features are three
+previous 10-sample means and the first current 10-sample mean. The
+responses in `fillB.npy` reject natural, not-a-knot and clamped splines,
+Lagrange cubics, PCHIP and Akima. The fit has a gap-dependent slope and
+zero curvature at the right endpoint. The exact arithmetic remains open.
