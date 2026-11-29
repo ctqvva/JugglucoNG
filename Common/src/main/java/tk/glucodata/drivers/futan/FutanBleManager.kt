@@ -101,7 +101,7 @@ class FutanBleManager(
 
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
-        if (stopped) return false
+        if (stopped || deviceRejected || authRejected || failedAttempts >= MAX_FAILED_ATTEMPTS) return false
         if (mBluetoothGatt != null) return true
         handler.removeCallbacks(reconnectRunnable)
         return super.connectDevice(delayMillis)
@@ -143,6 +143,8 @@ class FutanBleManager(
             BluetoothProfile.STATE_DISCONNECTED -> {
                 val wasUp = linkUp
                 linkUp = false
+                sink.flushPending().filterNot { it.isHistory }
+                    .forEach { markLocalReadingAccepted(it.record.timestampMs) }
                 connectionStatus = "Disconnected"
                 resetTransport()
                 runCatching { gatt.close() }
@@ -272,9 +274,10 @@ class FutanBleManager(
                     FutanProtocol.historyRequest(action.start, action.count),
                     FutanSession.Target.HISTORY,
                 )
-                is FutanSession.Action.Record -> sink.onRecord(
-                    FutanRawRecord(action.value, action.isHistory),
-                )
+                is FutanSession.Action.Record -> {
+                    val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
+                    if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
+                }
                 is FutanSession.Action.Battery -> {
                     batteryPercent = action.percent
                     UiRefreshBus.requestStatusRefresh()
@@ -295,6 +298,8 @@ class FutanBleManager(
                     Applic.app?.let { FutanPersistence.setIntervalSeconds(it, action.seconds) }
                 }
                 FutanSession.Action.HistoryComplete -> {
+                    sink.flushPending().filterNot { it.isHistory }
+                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
                     Applic.app?.let { FutanPersistence.setLastIndex(it, session?.lastIndex ?: 0) }
                     Log.i(TAG, "History download complete")
                 }

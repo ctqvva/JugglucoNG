@@ -3,10 +3,19 @@ package tk.glucodata.drivers.futan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
+import java.io.File
 
 class FutanPublishTests {
+
+    private fun sourceOf(name: String): String {
+        val relative = "src/main/java/tk/glucodata/drivers/futan/$name.kt"
+        return listOf(File(relative), File("Common", relative), File("../Common", relative))
+            .firstOrNull { it.isFile }?.readText()
+            ?: error("$name.kt not found")
+    }
 
     private fun raw(order: Int = 0, timestamp: Long = 1_700_000_000_000L) = FutanRawRecord(
         FutanProtocol.FutanRecord(
@@ -120,5 +129,45 @@ class FutanPublishTests {
         assertNull(FutanPublish.map(raw(), 0f, 0.78f, 1.1f, algorithm))
         assertNull(FutanPublish.map(raw(), 1.3f, -1f, 1.1f, algorithm))
         assertNull(FutanPublish.map(raw(timestamp = 0L), 1.3f, 0.78f, 1.1f, algorithm))
+    }
+
+    @Test
+    fun liveRecordDoesNotErasePendingHistory() {
+        val ordered = FutanOrderedRecords(99)
+        assertNull(ordered.offer(raw(order = 110)))
+
+        val published = mutableListOf<Int>()
+        for (order in 100..110) {
+            val ready = ordered.offer(raw(order = order)) ?: continue
+            assertEquals(order, ready.record.order)
+            ordered.commit(order)
+            published += order
+        }
+
+        assertEquals((100..110).toList(), published)
+        assertEquals(110, ordered.lastOrder())
+        assertTrue(ordered.flush().isEmpty())
+    }
+
+    @Test
+    fun historyCompletionFlushesRemainingRecordsInOrder() {
+        val ordered = FutanOrderedRecords(99)
+        assertNull(ordered.offer(raw(order = 101)))
+        assertNull(ordered.offer(raw(order = 102)))
+
+        assertEquals(listOf(101, 102), ordered.flush().map { it.record.order })
+    }
+
+    @Test
+    fun sinkUsesHistoryBatchWriterForRecoveredRecords() {
+        val text = sourceOf("FutanPublish")
+        assertTrue("history records must use the backfill batch writer", text.contains("storeSensorHistoryBatchAsync"))
+        assertTrue("live records must keep the current-reading writer", text.contains("storeCurrentReadingAsync"))
+    }
+
+    @Test
+    fun tablesShareTheFutanPackage() {
+        val text = sourceOf("FutanTables")
+        assertTrue(text.startsWith("package tk.glucodata.drivers.futan"))
     }
 }

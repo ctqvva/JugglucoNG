@@ -5,6 +5,13 @@ import android.content.SharedPreferences
 
 object FutanPersistence {
 
+    data class PendingReading(
+        val sensorId: String,
+        val order: Int,
+        val timestampMs: Long,
+        val mgdl: Float,
+    )
+
     private const val PREFS_NAME = "tk.glucodata_futan_prefs"
     private const val KEY_SN = "futan_sn"
     private const val KEY_AUTH_KEY = "futan_auth_key_hex"
@@ -16,6 +23,8 @@ object FutanPersistence {
     private const val KEY_B = "futan_cal_b"
     private const val KEY_ALG_STATE = "futan_alg_state_v1"
     private const val KEY_ALG_STATE_SN = "futan_alg_state_sn"
+    private const val KEY_PENDING_READING = "futan_pending_reading_v1"
+    private const val FIELD_SEPARATOR = '\u001F'
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -126,6 +135,30 @@ object FutanPersistence {
 
     fun clearAlgorithmState(context: Context) {
         prefs(context).edit().remove(KEY_ALG_STATE).remove(KEY_ALG_STATE_SN).apply()
+    }
+
+    fun savePendingReading(context: Context, reading: PendingReading): Boolean {
+        val fields = listOf(
+            reading.sensorId,
+            reading.order.toString(),
+            reading.timestampMs.toString(),
+            reading.mgdl.toString(),
+        ).joinToString(FIELD_SEPARATOR.toString())
+        return prefs(context).edit().putString(KEY_PENDING_READING, fields).commit()
+    }
+
+    fun loadPendingReading(context: Context): PendingReading? {
+        val fields = prefs(context).getString(KEY_PENDING_READING, "")?.split(FIELD_SEPARATOR) ?: return null
+        if (fields.size != 4) return null
+        val order = fields[1].toIntOrNull() ?: return null
+        val timestampMs = fields[2].toLongOrNull() ?: return null
+        val mgdl = fields[3].toFloatOrNull() ?: return null
+        if (!mgdl.isFinite() || mgdl <= 0f) return null
+        return PendingReading(fields[0], order, timestampMs, mgdl)
+    }
+
+    fun clearPendingReading(context: Context) {
+        prefs(context).edit().remove(KEY_PENDING_READING).commit()
     }
 
     fun setIntervalSeconds(context: Context, seconds: Int) {

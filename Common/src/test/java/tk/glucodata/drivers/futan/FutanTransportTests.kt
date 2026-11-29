@@ -50,4 +50,35 @@ class FutanTransportTests {
         assertTrue(source.contains("mac: String"))
         assertTrue(source.contains("FutanPersistence.setAuthKeyHex"))
     }
+
+    @Test
+    fun managerMarksOnlyAcceptedLiveReadings() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue(source.contains("markLocalReadingAccepted("))
+        assertTrue(source.contains("if (accepted && !action.isHistory)"))
+    }
+
+    @Test
+    fun managerGuardsTheSharedConnectEntryPoint() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue(
+            source.contains("stopped || deviceRejected || authRejected || failedAttempts >= MAX_FAILED_ATTEMPTS"),
+        )
+    }
+
+    @Test
+    fun registryRetiresOldDriverBeforeReseeding() {
+        val source = sourceOf("FutanRegistry")
+        val retire = source.indexOf("retireOtherDrivers(sensorId)")
+        val reseed = source.indexOf("FutanPersistence.setSerialNumber(context, sensorId)")
+        assertTrue("old driver must be retired before preferences change", retire >= 0 && reseed > retire)
+        assertTrue(source.contains("mActiveDeviceAddress = mac"))
+    }
+
+    @Test
+    fun sinkReturnsAcceptanceAndFlushesPendingRecords() {
+        val source = sourceOf("FutanPublish")
+        assertTrue(source.contains("fun onRecord(record: FutanRawRecord): Boolean"))
+        assertTrue(source.contains("fun flushPending(): List<FutanRawRecord>"))
+    }
 }

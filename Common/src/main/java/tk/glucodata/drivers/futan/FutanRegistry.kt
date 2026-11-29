@@ -1,5 +1,6 @@
 package tk.glucodata.drivers.futan
 
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -24,13 +25,16 @@ object FutanRegistry {
         }
         val sensorId = FutanPersistence.canonicalSensorId(sn)
         val previous = FutanPersistence.getSerialNumber(context)
-        if (previous.isNotBlank() && previous.equals(sensorId, ignoreCase = true).not()) {
+        val replacing = previous.isNotBlank() && !previous.equals(sensorId, ignoreCase = true)
+
+        retireOtherDrivers(sensorId)
+        if (replacing) {
+            runCatching { Natives.finishSensorById(previous) }
+                .onFailure { Log.stack(TAG, "addSensor(finishSensorById)", it) }
             FutanPersistence.setLastBtAddress(context, "")
             FutanPersistence.setLastIndex(context, -1)
             FutanPersistence.clearCalibration(context)
             if (activationMs == null) FutanPersistence.setSensorStartMs(context, 0L)
-            runCatching { Natives.finishSensorById(previous) }
-                .onFailure { Log.stack(TAG, "addSensor(finishSensorById)", it) }
         }
         FutanPersistence.setSerialNumber(context, sensorId)
         FutanPersistence.setAuthKeyHex(context, authKeyHex)
@@ -42,22 +46,33 @@ object FutanRegistry {
         }
         if (activationMs != null) FutanPersistence.setSensorStartMs(context, activationMs)
 
-        retireOtherDrivers(sensorId)
         val blue = SensorBluetooth.blueone ?: return sensorId
         val existing = findDriver(sensorId)
+        if (existing != null && applyCorrectedAddress(existing, mac)) {
+            existing.softReconnect()
+            return sensorId
+        }
         val callback = existing ?: FutanBleManager(sensorId, 0L).also { manager ->
             manager.mActiveDeviceAddress = mac
+            manager.mActiveBluetoothDevice = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(mac)
             SensorBluetooth.gattcallbacks.add(manager)
             runCatching { Natives.setmaxsensors(SensorBluetooth.gattcallbacks.size) }
         }
         if (SensorBluetooth.blueone === blue) {
             if (existing != null && (existing.isAuthRejected() || existing.isDeviceRejected())) {
                 existing.softReconnect()
-            } else {
-                callback.connectDevice(0L)
+            } else if (!callback.connectDevice(0L)) {
+                existing?.softReconnect()
             }
         }
         return sensorId
+    }
+
+    private fun applyCorrectedAddress(manager: FutanBleManager, mac: String): Boolean {
+        if (manager.getDeviceAddress().equals(mac, ignoreCase = true)) return false
+        manager.mActiveDeviceAddress = mac
+        manager.mActiveBluetoothDevice = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(mac)
+        return true
     }
 
     @JvmStatic

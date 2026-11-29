@@ -1,3 +1,5 @@
+package tk.glucodata.drivers.futan
+
 internal object FutanTables {
     val grid: DoubleArray = gridData()
     val matrix: DoubleArray = matrixData()

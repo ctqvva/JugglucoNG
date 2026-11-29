@@ -8,6 +8,7 @@ import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.drivers.ManagedSensorUiFamily
 import tk.glucodata.drivers.VirtualGlucoseSensorBridge
+import java.util.TreeMap
 
 data class FutanRawRecord(
     val record: FutanProtocol.FutanRecord,
@@ -49,12 +50,54 @@ object FutanPublish {
     }
 }
 
+internal class FutanOrderedRecords(initialLastOrder: Int) {
+    private val pending = TreeMap<Int, FutanRawRecord>()
+    private var committed = initialLastOrder
+
+    fun lastOrder(): Int = committed
+
+    fun offer(record: FutanRawRecord): FutanRawRecord? {
+        val order = record.record.order
+        if (order <= committed) return null
+        pending[order] = record
+        val first = pending.firstEntry() ?: return null
+        if (first.key != committed + 1) return null
+        pending.remove(first.key)
+        return first.value
+    }
+
+    fun nextPending(): FutanRawRecord? {
+        val first = pending.firstEntry() ?: return null
+        pending.remove(first.key)
+        return first.value
+    }
+
+    fun flush(): List<FutanRawRecord> {
+        val all = mutableListOf<FutanRawRecord>()
+        while (true) {
+            val next = nextPending() ?: break
+            all += next
+        }
+        return all
+    }
+
+    fun commit(order: Int) {
+        if (order > committed) committed = order
+    }
+
+    fun rewind(order: Int) {
+        if (order < committed) committed = order
+    }
+}
+
 interface FutanPublishSink {
-    fun onRecord(record: FutanRawRecord)
+    fun onRecord(record: FutanRawRecord): Boolean
+    fun flushPending(): List<FutanRawRecord>
 }
 
 class FutanNoopSink : FutanPublishSink {
-    override fun onRecord(record: FutanRawRecord) = Unit
+    override fun onRecord(record: FutanRawRecord): Boolean = false
+    override fun flushPending(): List<FutanRawRecord> = emptyList()
 }
 
 class FutanAppSink(
@@ -64,60 +107,123 @@ class FutanAppSink(
     private val publishLock: Any = Any(),
     private val isStopped: () -> Boolean = { false },
 ) : FutanPublishSink {
-    private var lastOrder = -1
-    private val algorithm = FutanAlgorithm().apply {
-        FutanPersistence.loadAlgorithmState(context, serial)?.let { saved ->
-            if (saved.lastOrder in -1 until FutanPublish.MAX_VALIDATED_ORDER) {
-                restore(saved.snapshot)
-                lastOrder = saved.lastOrder
+    private val algorithm = FutanAlgorithm()
+    private val ordered: FutanOrderedRecords
+
+    init {
+        val saved = FutanPersistence.loadAlgorithmState(context, serial)
+        val usable = saved != null && saved.lastOrder in -1 until FutanPublish.MAX_VALIDATED_ORDER
+        if (usable) {
+            algorithm.restore(saved!!.snapshot)
+            ordered = FutanOrderedRecords(saved.lastOrder)
+            val cursor = FutanPersistence.getLastIndex(context)
+            if (cursor > ordered.lastOrder()) FutanPersistence.setLastIndex(context, ordered.lastOrder())
+            FutanPersistence.loadPendingReading(context)?.let { pending ->
+                if (pending.sensorId.equals(serial, ignoreCase = true) && pending.order <= ordered.lastOrder()) {
+                    HistorySyncAccess.storeCurrentReadingAsync(pending.timestampMs, pending.mgdl, 0f, 0f, serial)
+                    VirtualGlucoseSensorBridge.mirrorToNative(
+                        serial,
+                        listOf(
+                            VirtualGlucoseSensorBridge.Reading(
+                                timestampMs = pending.timestampMs,
+                                glucoseMgdl = pending.mgdl,
+                            ),
+                        ),
+                        "Futan",
+                        family,
+                    )
+                }
+                FutanPersistence.clearPendingReading(context)
             }
+        } else {
+            ordered = FutanOrderedRecords(-1)
+            FutanPersistence.setLastIndex(context, -1)
+            FutanPersistence.clearPendingReading(context)
         }
     }
 
-    override fun onRecord(record: FutanRawRecord) {
+    override fun onRecord(record: FutanRawRecord): Boolean {
         synchronized(publishLock) {
-            if (isStopped()) return
-            val order = record.record.order
-            if (order <= lastOrder) return
-            val calibration = FutanPersistence.effectiveCalibration(context) ?: return
-            val previousOrder = lastOrder
-            val before = algorithm.snapshot()
-            val reading = FutanPublish.map(record, calibration.first, calibration.second, VENDOR_P, algorithm) ?: return
-            if (!FutanPersistence.saveAlgorithmState(
-                    context,
-                    serial,
-                    FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
-                )
-            ) {
-                algorithm.restore(before)
-                lastOrder = previousOrder
-                return
-            }
-            lastOrder = order
-            HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
-            VirtualGlucoseSensorBridge.mirrorToNative(
-                serial,
-                listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = reading.timestampMs, glucoseMgdl = reading.mgdl)),
-                "Futan",
-                family,
-            )
-            if (!record.isHistory) {
-                val unit = Applic.unit
-                val stock = LiveReadingLanes.stock(
-                    if (unit == 1) reading.mgdl / FutanPublish.MGDL_PER_MMOL else reading.mgdl,
-                    Float.NaN,
-                )
-                SuperGattCallback.processExternalCurrentReading(
-                    serial,
-                    stock,
-                    0f,
-                    reading.timestampMs,
-                    SENSOR_GEN,
-                    FutanPersistence.getSensorStartMs(context),
-                )
-                UiRefreshBus.requestDataRefresh()
+            if (isStopped()) return false
+            val ready = ordered.offer(record) ?: return false
+            return publish(ready)
+        }
+    }
+
+    override fun flushPending(): List<FutanRawRecord> {
+        val published = mutableListOf<FutanRawRecord>()
+        synchronized(publishLock) {
+            if (isStopped()) return emptyList()
+            while (true) {
+                val next = ordered.nextPending() ?: break
+                if (!publish(next)) {
+                    ordered.offer(next)
+                    break
+                }
+                published += next
             }
         }
+        return published
+    }
+
+    private fun publish(record: FutanRawRecord): Boolean {
+        val order = record.record.order
+        if (order <= ordered.lastOrder()) return false
+        val calibration = FutanPersistence.effectiveCalibration(context) ?: return false
+        val before = algorithm.snapshot()
+        val previousOrder = ordered.lastOrder()
+        val reading = FutanPublish.map(record, calibration.first, calibration.second, VENDOR_P, algorithm)
+            ?: return false
+        val pending = FutanPersistence.PendingReading(serial, order, reading.timestampMs, reading.mgdl)
+        if (!FutanPersistence.savePendingReading(context, pending)) {
+            algorithm.restore(before)
+            return false
+        }
+        if (record.isHistory) {
+            HistorySyncAccess.storeSensorHistoryBatchAsync(
+                serial,
+                longArrayOf(reading.timestampMs),
+                floatArrayOf(reading.mgdl),
+                floatArrayOf(0f),
+            )
+        } else {
+            HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
+        }
+        VirtualGlucoseSensorBridge.mirrorToNative(
+            serial,
+            listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = reading.timestampMs, glucoseMgdl = reading.mgdl)),
+            "Futan",
+            family,
+        )
+        if (!FutanPersistence.saveAlgorithmState(
+                context,
+                serial,
+                FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+            )
+        ) {
+            algorithm.restore(before)
+            ordered.rewind(previousOrder)
+            return false
+        }
+        ordered.commit(order)
+        if (!record.isHistory) {
+            val unit = Applic.unit
+            val stock = LiveReadingLanes.stock(
+                if (unit == 1) reading.mgdl / FutanPublish.MGDL_PER_MMOL else reading.mgdl,
+                Float.NaN,
+            )
+            SuperGattCallback.processExternalCurrentReading(
+                serial,
+                stock,
+                0f,
+                reading.timestampMs,
+                SENSOR_GEN,
+                FutanPersistence.getSensorStartMs(context),
+            )
+            UiRefreshBus.requestDataRefresh()
+        }
+        FutanPersistence.clearPendingReading(context)
+        return true
     }
 
     companion object {
