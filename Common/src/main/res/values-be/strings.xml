@@ -3532,4 +3532,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Элементы вышэй стаяць перад камерай, астатнія — пасля</string>
     <string name="floating_layout_hidden">Схавана</string>
     <string name="floating_layout_order_desc">Перацягніце маркер, каб перамясціць элемент</string>
+    <string name="ican_health_invite_target_required">Увядзіце адрас электроннай пошты або нумар тэлефона</string>
+    <string name="ican_health_remove_failed">Не ўдалося выдаліць падпісчыка: %1$s</string>
 </resources>

@@ -66,7 +66,7 @@ class ICanHealthCloudSettingsTests {
     }
 
     @Test
-    fun passwordIsStoredEncryptedNotPlaintext() {
+    fun passwordStorageDelegatesToTheConfiguredCipher() {
         val app = RuntimeEnvironment.getApplication() as ICanHealthCloudSettingsTestApplication
         val context = app
         val prefs = context.getSharedPreferences("ican_cloud", Context.MODE_PRIVATE)

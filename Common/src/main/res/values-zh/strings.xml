@@ -3447,4 +3447,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
+    <string name="ican_health_invite_target_required">请输入电子邮件地址或电话号码</string>
+    <string name="ican_health_remove_failed">无法移除关注者：%1$s</string>
 </resources>

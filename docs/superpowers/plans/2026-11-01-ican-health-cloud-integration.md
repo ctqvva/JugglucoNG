@@ -44,5 +44,3 @@
 - Test that a glucose store triggers `onHistoryStored` when settings enabled.
 
 ---
-EOF
-echo "plan created"

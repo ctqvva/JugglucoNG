@@ -3765,4 +3765,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Items above it sit before the camera, the rest after it</string>
     <string name="floating_layout_hidden">Hidden</string>
     <string name="floating_layout_order_desc">Drag a handle to move an item</string>
+    <string name="ican_health_invite_target_required">Enter an email or phone number</string>
+    <string name="ican_health_remove_failed">Could not remove follower: %1$s</string>
 </resources>

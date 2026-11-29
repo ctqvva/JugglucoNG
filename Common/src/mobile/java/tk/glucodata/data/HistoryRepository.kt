@@ -746,7 +746,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     dexcomRows(backfillRows, XdripBackfill.displayedRows(serial, backfillRows)),
                 )
             }
-            if (app != null && ICanHealthCloudSettings.isEnabled(app)) {
+            if (app != null && ICanHealthCloudSettings.isEnabled(app) && !isImportedHistorySerial(serial)) {
                 ICanHealthCloudUploader.onHistoryStored(
                     serial,
                     icnRows(serial, backfillRows, XdripBackfill.displayedRows(serial, backfillRows)),

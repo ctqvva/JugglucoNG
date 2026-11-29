@@ -3484,4 +3484,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="floating_layout_camera_desc">Items erboven staan vóór de camera, de rest erna</string>
     <string name="floating_layout_hidden">Verborgen</string>
     <string name="floating_layout_order_desc">Sleep een greep om een item te verplaatsen</string>
+    <string name="ican_health_invite_target_required">Voer een e-mailadres of telefoonnummer in</string>
+    <string name="ican_health_remove_failed">Follower verwijderen mislukt: %1$s</string>
 </resources>

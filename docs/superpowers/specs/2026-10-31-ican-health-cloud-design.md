@@ -58,7 +58,7 @@ Sensor mapping: i3 ↔ iCGM-t3, i6 ↔ iCGM-t6 (same hardware family; the split 
 | `versionCode` | `"30"` |
 | `versionName` | `"01.16.01.02"` |
 | `clientId` | `"ican-health-android"` |
-| `authorization` | `"Basic aWNhbi1oZWFsdGgtYW5kcm9pZDplOTFhOGM5YzViNGY0MGZhYTExMjYzZTdiYjdjYTBhNw=="` |
+| `authorization` | `"Basic <vendor client credential>"` |
 | `timeZone` | offset hours, e.g. `"3"` |
 | `client-id` (native SDK only) | `"sino-ican-android"` |
 | `client-version` (native SDK only) | `"01.16.01.02"` |

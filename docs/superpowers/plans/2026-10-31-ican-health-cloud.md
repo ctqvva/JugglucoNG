@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Tenant: RU only — base URL `https://rus.icancgm.com`, app host first path `/ican/api/`. No user-editable host in v1.
-- Headers on every request: `Sino-Auth`, `platformType=1`, `langCode=ru`, `country=RUS`, `versionCode=30`, `versionName=01.16.01.02`, `clientId=ican-health-android`, `authorization=Basic aWNhbi1oZWFsdGgtYW5kcm9pZDplOTFhOGM5YzViNGY0MGZhYTExMjYzZTdiYjdjYTBhNw==`, `timeZone=3`.
+- Headers on every request: `Sino-Auth`, `platformType=1`, `langCode=ru`, `country=RUS`, `versionCode=30`, `versionName=01.16.01.02`, `clientId=ican-health-android`, `authorization=Basic <vendor client credential>`, `timeZone=<device UTC offset hours>`.
 - Auth is plaintext form-urlencoded (`isEncode=false`); encrypted endpoints use the `{data,key}` envelope (`isEncode=true`).
 - On HTTP 401: delete token + force re-login (no silent refresh). Login error code 30 → "activate account".
 - RSA public key is the build-time constant in design §6.4.
@@ -67,6 +67,7 @@ Modify:
 package tk.glucodata.share.ican
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ICanHealthCloudConstantsTests {

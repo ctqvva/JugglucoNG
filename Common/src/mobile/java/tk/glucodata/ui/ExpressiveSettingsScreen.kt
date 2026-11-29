@@ -127,7 +127,7 @@ fun ExpressiveSettingsScreen(
         runCatching { DexcomShareSettings.isSetUp(context) }.getOrDefault(false) ||
             hasActiveDexcomSensor()
     }
-    val showICanHealth = remember {
+    val showICanHealth = remember(context, sensorStatusRevision) {
         runCatching { ICanHealthCloudSettings.isSetUp(context) }.getOrDefault(false) ||
             hasActiveICanSensor()
     }

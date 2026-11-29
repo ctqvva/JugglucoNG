@@ -3541,4 +3541,6 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="floating_layout_camera_desc">Дээрх зүйлс камерын өмнө, бусад нь ард байрлана</string>
     <string name="floating_layout_hidden">Нуугдсан</string>
     <string name="floating_layout_order_desc">Зүйлийг зөөхийн тулд бариулаас чирнэ үү</string>
+    <string name="ican_health_invite_target_required">Имэйл хаяг эсвэл утасны дугаар оруулна уу</string>
+    <string name="ican_health_remove_failed">Дагагчийг устгаж чадсангүй: %1$s</string>
 </resources>

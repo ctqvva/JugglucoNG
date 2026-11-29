@@ -125,7 +125,7 @@ Files (copies — `re-research/ican-2026-08/`):
 ```
 Connected to <MAC>
 MTU changed to 247; using modern vendor history command family
-WIRE rx read 2A25 30 31 54 48 30 35 46 45 30 30 30 33 30 31 30 31 30 30 30 30 30 30 30 30   → <sensor SN>
+WIRE rx read 2A25 <redacted SN bytes>                                                            → <sensor SN>
 WIRE rx read 2A24 69 43 47 4D 2D 74 36                                                      → "iCGM-t6"
 WIRE rx read 2A28 56 30 31 2E 30 35 2E 30 30 2E 30 30 5F 42 30 30 30 31                     → "V01.05.00.00_B0001"
 WIRE rx read 2A26 34 2E 32 2E 33                                                            → "4.2.3"

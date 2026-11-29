@@ -67,7 +67,7 @@ sealed class ICanHealthCloudError {
 
         fun message(body: String?): String {
             val text = messageOf(jsonOf(body))
-            if (text.isNotEmpty()) return text
+            if (text.isNotEmpty()) return text.take(MESSAGE_LIMIT)
             return body.orEmpty().trim().take(MESSAGE_LIMIT)
         }
 

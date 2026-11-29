@@ -52,7 +52,7 @@ LSPosed-модуль работает стабильно, приложение �
 (например полный список `user-device/page`, снятый в этом сеансе только шифртекстом) — следующий шаг, материала (ключ + шифртекст) в capture достаточно.
 
 ## Авторизация и заголовки (перехват `Request$Builder.build()`)
-- `Authorization: Basic <b64>` = `ican-health-android:<clientSecret>` (значение секрета уже зафиксировано в DART-RECON; в этот док не дублируем).
+- `Authorization: Basic <vendor client credential>` (Client ID + client secret из официального приложения; секрет в репозиторий не дублируем).
 - UA: `okhttp/4.12.0`.
 - Остальные заголовки видны в `BHDR`-строках; tenant RU — компайл-тайм константа (`rus.icancgm.com`).
 

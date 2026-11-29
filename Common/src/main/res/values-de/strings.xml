@@ -3553,4 +3553,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="floating_layout_camera_desc">Elemente darüber stehen vor der Kamera, die übrigen danach</string>
     <string name="floating_layout_hidden">Ausgeblendet</string>
     <string name="floating_layout_order_desc">Zum Verschieben einen Griff ziehen</string>
+    <string name="ican_health_invite_target_required">E-Mail-Adresse oder Telefonnummer eingeben</string>
+    <string name="ican_health_remove_failed">Follower konnte nicht entfernt werden: %1$s</string>
 </resources>

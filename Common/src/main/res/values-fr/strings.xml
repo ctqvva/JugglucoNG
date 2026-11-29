@@ -3448,4 +3448,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Les éléments au-dessus se placent avant la caméra, les autres après</string>
     <string name="floating_layout_hidden">Masqué</string>
     <string name="floating_layout_order_desc">Faites glisser une poignée pour déplacer un élément</string>
+    <string name="ican_health_invite_target_required">Saisissez une adresse e-mail ou un numéro de téléphone</string>
+    <string name="ican_health_remove_failed">Impossible de supprimer l\'abonné : %1$s</string>
 </resources>

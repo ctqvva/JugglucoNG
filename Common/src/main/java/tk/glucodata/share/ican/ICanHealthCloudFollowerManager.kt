@@ -10,7 +10,7 @@ class ICanHealthCloudFollowerManager(
 
     fun invite(email: String, phone: String, phoneAreaCode: String, name: String): FollowerFriends? {
         if (email.isEmpty() && phone.isEmpty()) {
-            throw IllegalArgumentException("email or phone required")
+            throw IllegalArgumentException()
         }
         return withSessionRetry { token ->
             client.followerSave(token, email, phone, phoneAreaCode, name)

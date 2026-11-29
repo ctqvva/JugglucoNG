@@ -6,7 +6,7 @@ redacts auth material and serial-like ASCII runs. Never writes MACs or
 account ids: only ATT payloads are exported.
 
 Usage:
-  python3 hci_transcript.py capture.curf --out transcript.md [--after EPOCH] [--before EPOCH]
+  python3 hci_transcript.py capture.curf --out transcript.md [--after EPOCH] [--before EPOCH] [--chandle HANDLE]
 """
 import argparse
 import os
@@ -49,10 +49,13 @@ def find_tshark():
     return TSHARK
 
 
-def extract(path):
+def extract(path, chandle=None):
     tshark = find_tshark()
+    filt = "btatt"
+    if chandle is not None:
+        filt += " && bthci_acl.chandle == %s" % chandle
     cmd = [
-        tshark, "-r", path, "-Y", "btatt",
+        tshark, "-r", path, "-Y", filt,
         "-T", "fields",
         "-e", "frame.time_epoch", "-e", "btatt.opcode",
         "-e", "btatt.handle", "-e", "btatt.value",
@@ -122,9 +125,11 @@ def main():
     ap.add_argument("--after", type=float, default=None)
     ap.add_argument("--before", type=float, default=None)
     ap.add_argument("--title", default="iCan CGM — ATT transcript")
+    ap.add_argument("--chandle", default=None,
+                    help="HCI connection handle; restrict export to the selected sensor link")
     args = ap.parse_args()
 
-    rows = extract(args.capture)
+    rows = extract(args.capture, args.chandle)
     t0 = None
     out_rows = []
     for ts, op, handle, val in rows:

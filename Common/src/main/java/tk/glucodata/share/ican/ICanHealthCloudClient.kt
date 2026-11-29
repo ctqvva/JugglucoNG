@@ -438,7 +438,7 @@ class ICanHealthCloudClient(
                         setRequestProperty(ICanHealthCloudConstants.HEADER_VERSION_NAME, ICanHealthCloudConstants.VERSION_NAME)
                         setRequestProperty(ICanHealthCloudConstants.HEADER_CLIENT_ID, ICanHealthCloudConstants.CLIENT_ID)
                         setRequestProperty(ICanHealthCloudConstants.HEADER_AUTHORIZATION, ICanHealthCloudConstants.AUTHORIZATION_BASIC)
-                        setRequestProperty(ICanHealthCloudConstants.HEADER_TIME_ZONE, ICanHealthCloudConstants.TIME_ZONE)
+                        setRequestProperty(ICanHealthCloudConstants.HEADER_TIME_ZONE, ICanHealthCloudConstants.timeZone())
                         headers[ICanHealthCloudConstants.HEADER_SINO_AUTH].orEmpty().takeIf { it.isNotEmpty() }?.let {
                             setRequestProperty(ICanHealthCloudConstants.HEADER_SINO_AUTH, it)
                         }
@@ -479,7 +479,7 @@ class ICanHealthCloudClient(
                         setRequestProperty(ICanHealthCloudConstants.HEADER_VERSION_NAME, ICanHealthCloudConstants.VERSION_NAME)
                         setRequestProperty(ICanHealthCloudConstants.HEADER_CLIENT_ID, ICanHealthCloudConstants.CLIENT_ID)
                         setRequestProperty(ICanHealthCloudConstants.HEADER_AUTHORIZATION, ICanHealthCloudConstants.AUTHORIZATION_BASIC)
-                        setRequestProperty(ICanHealthCloudConstants.HEADER_TIME_ZONE, ICanHealthCloudConstants.TIME_ZONE)
+                        setRequestProperty(ICanHealthCloudConstants.HEADER_TIME_ZONE, ICanHealthCloudConstants.timeZone())
                         headers[ICanHealthCloudConstants.HEADER_SINO_AUTH].orEmpty().takeIf { it.isNotEmpty() }?.let {
                             setRequestProperty(ICanHealthCloudConstants.HEADER_SINO_AUTH, it)
                         }

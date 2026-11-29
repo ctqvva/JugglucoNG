@@ -3509,4 +3509,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="floating_layout_camera_desc">A fölötte lévő elemek a kamera elé, a többi mögé kerül</string>
     <string name="floating_layout_hidden">Rejtett</string>
     <string name="floating_layout_order_desc">Húzzon egy fogantyút az elem áthelyezéséhez</string>
+    <string name="ican_health_invite_target_required">Adjon meg e-mail-címet vagy telefonszámot</string>
+    <string name="ican_health_remove_failed">A követő eltávolítása nem sikerült: %1$s</string>
 </resources>

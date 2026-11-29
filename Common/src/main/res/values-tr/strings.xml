@@ -3469,4 +3469,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="floating_layout_camera_desc">Üstündeki öğeler kameradan önce, diğerleri sonra yer alır</string>
     <string name="floating_layout_hidden">Gizli</string>
     <string name="floating_layout_order_desc">Bir öğeyi taşımak için tutamacı sürükleyin</string>
+    <string name="ican_health_invite_target_required">E-posta adresi veya telefon numarası girin</string>
+    <string name="ican_health_remove_failed">Takipçi kaldırılamadı: %1$s</string>
 </resources>

@@ -25,5 +25,5 @@
   "x23": 1.0,
   "x24": 2.1,
   "x25": 2.2,
-  "note": "Only x1..x15 are written to the sensor as 15 uint16-LE values (round(v*1000)). x13=0.4 is the vendor default; the per-sensor server-baked x13 replaces it on the next online bind."
+  "note": "Only x1..x15 are written to the sensor as 15 uint16-LE values (trunc(float32(v*1000))). x13=0.4 is the vendor default; the encoder overwrites x13 from the sensor's factory serial before encoding."
 }

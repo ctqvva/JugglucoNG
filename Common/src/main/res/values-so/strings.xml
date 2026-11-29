@@ -3625,4 +3625,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="floating_layout_camera_desc">Waxyaabaha ka sarreeya waxay ka horreeyaan kamarada, inta kalena way ka dambeeyaan</string>
     <string name="floating_layout_hidden">Qarsoon</string>
     <string name="floating_layout_order_desc">Jiid gacan si aad shay u guurto</string>
+    <string name="ican_health_invite_target_required">Geli email ama lambar telefoon</string>
+    <string name="ican_health_remove_failed">Ma guulaysan in laga saaro raacaha: %1$s</string>
 </resources>

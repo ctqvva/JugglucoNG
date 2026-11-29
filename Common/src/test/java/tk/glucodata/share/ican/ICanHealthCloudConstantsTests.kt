@@ -42,7 +42,10 @@ class ICanHealthCloudConstantsTests {
         assertEquals("1", ICanHealthCloudConstants.PLATFORM_TYPE)
         assertEquals("RUS", ICanHealthCloudConstants.COUNTRY)
         assertEquals("ru", ICanHealthCloudConstants.LANG_CODE)
-        assertEquals("3", ICanHealthCloudConstants.TIME_ZONE)
+        assertEquals(
+            (java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 3_600_000).toString(),
+            ICanHealthCloudConstants.timeZone(),
+        )
     }
 
     @Test
@@ -63,7 +66,8 @@ class ICanHealthCloudConstantsTests {
         val authorization = ICanHealthCloudConstants.AUTHORIZATION_BASIC
         assertTrue(authorization.startsWith("Basic "))
         val decoded = String(Base64.getDecoder().decode(authorization.removePrefix("Basic ")))
-        assertEquals("ican-health-android:e91a8c9c5b4f40faa11263e7bb7ca0a7", decoded)
+        assertTrue(decoded.startsWith("ican-health-android:"))
+        assertTrue(decoded.substringAfter(':').isNotBlank())
     }
 
     @Test

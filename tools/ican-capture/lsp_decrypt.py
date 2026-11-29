@@ -111,10 +111,25 @@ class Log:
             self.events.append({"t": t, "pid": pid, "tid": tid, "src": self.path, "kind": "GSON",
                                 "src_obj": mg.group(1), "json": mg.group(2)})
             return
-        for k in ("BHDR", "BREQ", "KEYSTORE"):
+        if msg.startswith("BREQ "):
+            body = None
+            mj = re.search(r"\{.*\}", msg)
+            if mj:
+                try:
+                    body = json.loads(mj.group(0))
+                except Exception:
+                    pass
+            self.events.append({"t": t, "pid": pid, "tid": tid, "src": self.path,
+                                "kind": "BREQ", "msg": msg, "body": body})
+            return
+        for k in ("BHDR", "KEYSTORE"):
             if msg.startswith(k + " "):
                 self.events.append({"t": t, "pid": pid, "tid": tid, "src": self.path, "kind": k, "msg": msg})
                 return
+
+
+def cipher_dir(e):
+    return e.get("dir") if e["kind"] == "UPD" else e["kind"]
 
 
 def threadmatch(a, b):
@@ -162,6 +177,7 @@ PRIVATE_PARTS = {
     "passwd", "authorization", "auth", "sign", "signature", "credential", "key",
     "secretkey", "devicekey", "firstname", "lastname", "name", "deviceid",
     "phonenumber", "recordid", "cgmrecordid", "follower", "reader", "nickname",
+    "imei", "imsi", "iccid", "passphrase", "jti", "udid", "uuid",
 }
 PRIVATE_PARTS = {p.lower() for p in PRIVATE_PARTS}
 ENCODED_FIELDS = {
@@ -173,7 +189,10 @@ INLINE_PRIVATE = re.compile(
     r'secret|password|authorization|auth|sign|key|name|id)[A-Za-z0-9_]*)"'
     r'\s*:\s*")[^"]*(")', re.I)
 URL_PRIVATE = re.compile(
-    r"([?&])(key|data|phone_num|phone|account|email|token|sign|userId|sn|password)=[^&]*", re.I)
+    r"([?&])(key|data|phone_num|phone|account|accountId|email|token|sign|userId|sn|"
+    r"password|deviceSn|mac|imei|firstName|passphrase|jti)=[^&]*", re.I)
+BARE_PRIVATE = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9_]*)([ \t]*[:=][ \t]*)([^\s,;&}\]]+)")
 
 
 def is_private_key(key):
@@ -188,28 +207,32 @@ def sanitize_report(out):
     key material and encoded payloads are masked in both decoded and encoded copies.
     Use --raw for the full local report.
     """
-    def clean(value, key=None):
+    def clean(value, key=None, encoded=False):
+        if key is not None and (is_private_key(key) or str(key).lower() in ENCODED_FIELDS):
+            if isinstance(value, str):
+                return mask_key(value, str(key))
+            return "<redacted %s>" % str(key)
         if isinstance(value, dict):
-            return {k: clean(v, k) for k, v in value.items()}
+            return {k: clean(v, k, encoded) for k, v in value.items()}
         if isinstance(value, list):
-            return [clean(v, key) for v in value]
+            return [clean(v, key, encoded) for v in value]
         if isinstance(value, str):
+            if encoded:
+                return mask_key(value, "encoded")
             stripped = value.lstrip()
             if stripped.startswith(("{", "[")):
                 try:
-                    return clean(json.loads(value))
+                    return clean(json.loads(value), key, encoded)
                 except Exception:
                     pass
             value = URL_PRIVATE.sub(r"\1\2=<redacted>", value)
+            value = BARE_PRIVATE.sub(
+                lambda m: m.group(1) + m.group(2) + "<redacted>"
+                if is_private_key(m.group(1)) else m.group(0), value)
             value = INLINE_PRIVATE.sub(r"\1<redacted>\2", value)
-            label = str(key).lower() if key is not None else ""
-            if key is not None and (is_private_key(key) or label in ENCODED_FIELDS):
-                return mask_key(value, str(key))
             if re.search(r"Bearer\s+\S+", value):
-                return re.sub(r"Bearer\s+\S+", "Bearer <redacted>", value)
+                value = re.sub(r"Bearer\s+\S+", "Bearer <redacted>", value)
             return value
-        if key is not None and is_private_key(key):
-            return "<redacted>"
         return value
 
     return clean(out)
@@ -233,11 +256,12 @@ def main():
             k = i + 1
             while k < len(all_events) and (all_events[k]["kind"] != "INIT" or not threadmatch(all_events[k], e)):
                 k += 1
-            grp = [x for x in all_events[i + 1:k] if threadmatch(x, e) and x["kind"] in ("OUT", "IN")]
-            outs = "".join(x["hex"] for x in grp if x["kind"] == "OUT" and x.get("hex"))
-            ins = "".join(x["hex"] for x in grp if x["kind"] == "IN" and x.get("hex"))
-            heads = [(x["len"], x["head"]) for x in grp if x["kind"] == "OUT" and x.get("head")]
-            lens = [x["len"] for x in grp if x["kind"] == "OUT"]
+            grp = [x for x in all_events[i + 1:k]
+                   if threadmatch(x, e) and x["kind"] in ("OUT", "IN", "UPD")]
+            outs = "".join(x["hex"] for x in grp if cipher_dir(x) == "OUT" and x.get("hex"))
+            ins = "".join(x["hex"] for x in grp if cipher_dir(x) == "IN" and x.get("hex"))
+            heads = [(x["len"], x["head"]) for x in grp if cipher_dir(x) == "OUT" and x.get("head")]
+            lens = [x["len"] for x in grp if cipher_dir(x) == "OUT"]
             alg, mode, key, iv = e.get("alg") or "", e["mode"], e.get("keyHex"), e.get("iv")
             rec = {"t": e["t"], "pid": e["pid"], "alg": alg, "mode": mode, "key": key, "iv": iv,
                    "out_hex": outs, "in_hex": ins, "out_len": lens[0] if lens else None}
@@ -268,16 +292,28 @@ def main():
                 aes_decs.append(rec)
             elif (alg.startswith("AES/ECB") or alg.startswith("AES/CTR")) and key:
                 consts.append(rec)
-        elif e["kind"] == "BUILDER" or e["kind"] == "HTTP":
+        elif e["kind"] in ("BUILDER", "HTTP", "BREQ"):
+            if e["kind"] == "BREQ":
+                if not isinstance(e.get("body"), dict):
+                    continue
+                for prior in reversed(all_events[:i]):
+                    if prior["kind"] == "BUILDER" and prior["pid"] == e["pid"]:
+                        e["url"] = prior["url"]
+                        break
+                if not e.get("url"):
+                    continue
             urls.append(e)
         elif e["kind"] == "GSON":
             gson.append(e)
 
     url2rsa = []
     for u in urls:
-        if "icancgm.com" not in (u.get("url") or "") or "key" not in (u.get("url") or ""):
+        raw_url = u.get("url") or ""
+        if "icancgm.com" not in raw_url:
             continue
-        base, q = parse_qs(u["url"])
+        base, q = parse_qs(raw_url)
+        if "key" not in q and isinstance(u.get("body"), dict):
+            q = {k: [v] for k, v in u["body"].items() if isinstance(v, str)}
         uh = b64url_dec(q["key"][0]) if "key" in q else None
         dh = b64url_dec(q["data"][0]) if "data" in q else None
         url2rsa.append({"t": u["t"], "pid": u["pid"], "kind": u["kind"], "method": u.get("method"),

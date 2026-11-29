@@ -19,7 +19,8 @@ object ICanHealthCloudConstants {
     const val COUNTRY = "RUS"
     const val LANG_CODE = "ru"
 
-    const val TIME_ZONE = "3"
+    fun timeZone(): String =
+        (java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 3_600_000).toString()
 
     const val HEADER_SINO_AUTH = "Sino-Auth"
     const val HEADER_PLATFORM_TYPE = "platformType"

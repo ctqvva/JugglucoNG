@@ -80,7 +80,7 @@ def main(path, t_from, t_to):
                 continue
             pending.pop(key, None)
             op = pdu[0]
-            if op in (0x12, 0x52, 0x1b, 0x1d):
+            if op in (0x12, 0xd2, 0x52, 0x1b, 0x1d):
                 if len(pdu) >= 3:
                     hh = struct.unpack('<H', pdu[1:3])[0]
                     att.append((ts, DIR[data[3]], OPCODES.get(op, hex(op)), hh, pdu[3:], idx))

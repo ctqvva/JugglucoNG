@@ -3570,4 +3570,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Элементы выше стоят перед камерой, остальные — после</string>
     <string name="floating_layout_hidden">Скрыто</string>
     <string name="floating_layout_order_desc">Перетащите маркер, чтобы переместить элемент</string>
+    <string name="ican_health_invite_target_required">Введите адрес электронной почты или номер телефона</string>
+    <string name="ican_health_remove_failed">Не удалось удалить подписчика: %1$s</string>
 </resources>

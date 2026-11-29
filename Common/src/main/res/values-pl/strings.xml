@@ -3503,4 +3503,6 @@
     <string name="floating_layout_camera_desc">Elementy powyżej są przed aparatem, pozostałe za nim</string>
     <string name="floating_layout_hidden">Ukryte</string>
     <string name="floating_layout_order_desc">Przeciągnij uchwyt, aby przenieść element</string>
+    <string name="ican_health_invite_target_required">Wpisz adres e-mail lub numer telefonu</string>
+    <string name="ican_health_remove_failed">Nie udało się usunąć obserwatora: %1$s</string>
 </resources>

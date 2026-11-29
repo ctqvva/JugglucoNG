@@ -122,6 +122,10 @@ internal fun ICanHealthCloudFollowersContent(
             Button(
                 shapes = ButtonDefaults.shapes(),
                 onClick = {
+                    if (email.isBlank() && phone.isBlank()) {
+                        status = context.getString(R.string.ican_health_invite_target_required)
+                        return@Button
+                    }
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -135,11 +139,11 @@ internal fun ICanHealthCloudFollowersContent(
                                 status = context.getString(R.string.ican_health_invite_failed, "")
                             }
                         } catch (e: Exception) {
-                            status = context.getString(R.string.ican_health_invite_failed, e.message ?: "")
+                            status = context.getString(R.string.ican_health_invite_failed, "")
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) {
                 Icon(Symbols.PersonAddFilled, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
@@ -161,8 +165,8 @@ internal fun ICanHealthCloudFollowersContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(f.sharerName.ifBlank { f.email }, style = MaterialTheme.typography.bodyMedium)
-                            Text(f.email, style = MaterialTheme.typography.bodySmall)
+                            Text(f.sharerName.ifBlank { f.email.ifBlank { f.phone } }, style = MaterialTheme.typography.bodyMedium)
+                            Text(f.email.ifBlank { f.phone }, style = MaterialTheme.typography.bodySmall)
                             Text(stringResource(R.string.ican_health_follower_status, f.status), style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
@@ -172,10 +176,10 @@ internal fun ICanHealthCloudFollowersContent(
                                     if (ok) {
                                         reload()
                                     } else {
-                                        status = context.getString(R.string.ican_health_invite_failed, "")
+                                        status = context.getString(R.string.ican_health_remove_failed, "")
                                     }
                                 } catch (e: Exception) {
-                                    status = context.getString(R.string.ican_health_invite_failed, e.message ?: "")
+                                    status = context.getString(R.string.ican_health_remove_failed, e.message ?: "")
                                 }
                             }
                         }) {
