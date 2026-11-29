@@ -61,12 +61,21 @@ DEVELOPMENT = {
                                      clock_jump_at=-1, clock_jump=2000,
                                      dropout_permille=0, dropout_min=1, dropout_max=20),
     'clock-jump': dict(seed=109, readings=1200, clock_jump_at=700, clock_jump=40000),
+    'clock-fill-boundaries': dict(seed=8, readings=180, lo=60, hi=320, knot_min=4, knot_max=15,
+                                  temp_mode='vary', temp_lo=3200, temp_hi=3750,
+                                  clock_jump_at=40, clock_jump=180, clock_jump2_at=80, clock_jump2=780),
     'takeover-mid-wear': dict(seed=110, start=500, readings=1000, lo=60, hi=260),
     'warmup-fast-changes': dict(seed=111, readings=400, lo=40, hi=350, knot_min=3, knot_max=15, noise=30),
     'invalid-parameters': dict(seed=112, readings=50, slope100=9.0),
 }
+DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
+                                                     clock_jump_at=22, clock_jump=600)
 
 HOLDOUT = {
+    'holdout-clock-fill-day-seven': dict(seed=19054, readings=520, start=1920, slope100=5.4, vref=1.46,
+                                         eapp=0.062, lo=72, hi=262, knot_min=14, knot_max=55, noise=19,
+                                         temp_mode='step', temp_lo=3230, temp_hi=3700, decay=0.68,
+                                         clock_jump_at=95, clock_jump=511, clock_jump2_at=130, clock_jump2=1045),
     'holdout-life-other-lot1': dict(seed=9001, readings=FULL, slope100=2.9, vref=1.52, eapp=0.085, lo=60, hi=250,
                                     temp_mode='vary', temp_lo=3350, temp_hi=3600),
     'holdout-life-lot2-decay': dict(seed=9002, readings=FULL, slope100=5.7, vref=1.42, eapp=0.045, decay=0.7,
@@ -115,13 +124,17 @@ IMPORT_FROM = {
     'gaps-and-jitter': ('vendor-states.bin.gz', (3, 290, 1100)),
     'dropout-takeover': ('vendor-dropout-takeover.bin.gz', (1120, 1275)),
     'late-start-relative-loss': ('vendor-relative-loss.bin.gz', (24, 25, 27)),
+    'clock-fill-boundaries': ('clock-fill-boundaries-states.bin.gz', (41, 81)),
+    'clock-fill-before-relative-loss': ('clock-fill-before-relative-loss-states.bin.gz', (23,)),
+    'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
 }
 
 
 def write_vendor_states(ref, name, filename, points):
     """Vendor state blocks after the given records, for the importer test."""
-    seq, time, adc, temp = scenarios.generate(**DEVELOPMENT[name])
-    full = dict(scenarios.DEFAULTS, **DEVELOPMENT[name])
+    spec = (DEVELOPMENT | HOLDOUT)[name]
+    seq, time, adc, temp = scenarios.generate(**spec)
+    full = dict(scenarios.DEFAULTS, **spec)
     dev = co.default_device()
     for key in ('slope100', 'vref', 'eapp'):
         dev[key][0] = full[key]

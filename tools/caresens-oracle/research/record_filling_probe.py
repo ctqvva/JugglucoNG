@@ -52,6 +52,16 @@ def geometry(device):
     missing['seq_number'] += 1
     counts, _, _, _, _ = REF.run(device, missing, state=state.copy())
     assert counts[0] == 1
+    # A rejection after a fill keeps the accepted raw sequence and records
+    # the rejection using the offset-adjusted final sequence.
+    after_fill = inputs(step=780)
+    after_fill['workout'][41, 0] = int(after_fill['workout'][41, 0] * 1.6)
+    counts, output, _, rejected_state, _ = REF.run(device, after_fill[40:42], state=state.copy())
+    np.testing.assert_array_equal(counts, [3, 1])
+    assert output[1, 0]['data_type'] == 2 and output[1, 0]['seq_number_final'] == seq + 3
+    assert rejected_state['seq_prev'][0] == seq
+    assert rejected_state['err32_prev_seq'][0] == seq + 1
+    assert rejected_state['prev_contact_err_algo_seq'][0] == seq + 3
 
 
 def test_continuation(device, records, step, at=40, expected_bit4_differences=0):
@@ -81,8 +91,10 @@ def test_continuation(device, records, step, at=40, expected_bit4_differences=0)
                   'err4_condi', 'err4_delay_condi', 'err16_condi'):
         np.testing.assert_array_equal(dbg[field], trace[field])
     for field in ('idx', 'accu_seq', 'curr_avg_arr', 'out_kalman', 'warmup_cnt',
-                  'smooth_sig_in', 'smooth_time_in', 'err_glu_arr', 'err4_min_prev',
-                  'err128_CGM_c_noise_revised_value', 'err16_result_prev', 'diabetes_cnt_idx',
+                  'smooth_sig_in', 'smooth_time_in', 'err_glu_arr', 'err4_min_prev', 'err4_range_prev',
+                  'err4_result_prev', 'err4_delay_flag_arr', 'err_delay_arr',
+                  'err128_CGM_c_noise_revised_value', 'err16_dt_arr', 'err16_CGM_plasma',
+                  'err16_CGM_ISF_smooth', 'err16_result_prev', 'diabetes_cnt_idx',
                   'sum_curr_for_mdc', 'sum_curr_cnt_for_mdc'):
         np.testing.assert_array_equal(reconstructed[field], snapshots[field])
 
@@ -108,12 +120,47 @@ def test_continuation(device, records, step, at=40, expected_bit4_differences=0)
     assert glucose.max() > 1e-7
 
 
+def trend_window(device):
+    records = inputs(step=600)
+    _, _, _, state, _ = REF.run(device, records[:41])
+    now = int(records[41]['measurement_time_standard'])
+    for slot in range(6):
+        for interval in (179, 180, 181, 300, 600):
+            changed = state.copy()
+            intervals = np.full(6, 290)
+            intervals[slot] = interval
+            changed['time_standard_arr'][0, -6:] = now - np.cumsum(intervals[::-1])[::-1]
+            _, output, _, _, _ = REF.run(device, records[41:42], state=changed)
+            assert (output[0, 0]['trendrate'] == 100.0) == (interval <= 180), (slot, interval)
+    print('Trend is withheld for an interval of at most 180 s in any of its six positions.')
+
+
+def jittered_replay(device, records):
+    """Show that replaying only emitted ADCs is insufficient at some jittered gaps."""
+    records = records.copy()
+    records['measurement_time_standard'][1:] += 600
+    _, _, _, state, _ = REF.run(device, records[:1])
+    counts, output, debug, _, _ = REF.run(device, records[1:], state=state.copy())
+    n = int(counts[0])
+    assert n == 3
+    emitted = output[0, :n]
+    bridge = co.records(emitted['seq_number_final'], emitted['measurement_time_standard'],
+                        emitted['workout'], debug[0, :n]['temperature'])
+    future = records[2:].copy()
+    future['seq_number'] += n - 1
+    _, out, _, _, _ = REF.run(device, np.r_[bridge, future], state=state)
+    delta = abs(out[n:, 0]['result_glucose'] - output[1:, 0]['result_glucose']).max()
+    assert 1e-7 < delta < 0.006
+    print(f'Jittered fill at raw seq {records[1]["seq_number"]}: later glucose delta {delta:.6g} mg/dL with vendor ADCs')
+
+
 def main():
     if REF.sha256 not in co.KNOWN_REFERENCE:
         raise SystemExit(f'unexpected reference SHA-256: {REF.sha256}')
     print(f'Reference SHA-256: {REF.sha256}')
     device = co.default_device()
     geometry(device)
+    trend_window(device)
     for step in GAP_STEPS:
         test_continuation(device, inputs(step=step), step)
     for start in (825, 1975):
@@ -122,6 +169,7 @@ def main():
     for field in ('slope100', 'vref', 'eapp'):
         device[field] = spec[field]
     records = co.records(*scenarios.generate(**spec))[:100]
+    jittered_replay(device, records)
     at = 22
     records['measurement_time_standard'][at:] += 600
     step = int(np.diff(records['measurement_time_standard'][at - 1:at + 1])[0])

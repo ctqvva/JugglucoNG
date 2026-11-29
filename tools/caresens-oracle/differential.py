@@ -9,6 +9,8 @@ mode, gaps, clock jitter and jumps, contact spikes, sensitivity loss, start
 sequence), runs the reference library and the engine, and prints the first
 stage that differs for every run that does not match. With --import-state the
 engine instead takes over the reference's state at random records.
+With --recover-after-fill it imports the reference checkpoint after every
+filled input so subsequent measured records can be checked for parity.
 
 Needs kotlinc and a JDK on PATH (or KOTLINC / JAVA); the engine is compiled
 from Common/src/main into a temporary jar.
@@ -47,6 +49,7 @@ class Comparison:
     first: tuple[str, int] | None
     inexact: int
     after_fill: int
+    post_fill: int
     compared: int
     vendor_active: np.ndarray
     mismatches: np.ndarray
@@ -85,7 +88,7 @@ def run_engine(jar, params, recs, vendor_state=None, *, main_class='EngineCliKt'
     return np.frombuffer(out, result_type)
 
 
-def random_spec(r):
+def random_spec(r, *, clock_fill=False):
     lo = r.choice([40, 50, 60, 70, 90, 120])
     spec = dict(seed=r.randrange(1, 10 ** 9), readings=r.choice([300, 800, 1500, 2500, 4320]),
                 start=r.choice([1, 1, 1, 3, 30, 600, 1500]), slope100=r.uniform(2.6, 8.0), vref=r.uniform(1.41, 1.59),
@@ -100,32 +103,47 @@ def random_spec(r):
     spec['dropout_max'] = max(spec['dropout_max'], spec['dropout_min'])
     spec['knot_max'] = spec['knot_min'] * r.choice([2, 5, 10])
     spec['temp_hi'] = spec['temp_lo'] + r.choice([0, 100, 300, 600])
+    if clock_fill:
+        # The normal sweep uses much larger jumps and rarely reaches filling.
+        spec['clock_jump_at'] = r.randrange(1, spec['readings'] - 1)
+        spec['clock_jump'] = r.choice([180, 181, 300, 480, 600, 780, 1079])
     return spec
 
 
-def replay(ref, jar, spec, start=None):
+def replay(ref, jar, spec, start=None, *, recover_after_fill=False):
     seq, time, adc, temp = scenarios.generate(**spec)
     full = dict(scenarios.DEFAULTS, **spec)
     dev = co.default_device()
     for key in ('slope100', 'vref', 'eapp'):
         dev[key][0] = full[key]
     recs = co.records(seq, time, np.array(adc, 'u2'), temp)
-    count, out, dbg, _, snaps = ref.run(dev, recs, snapshots=start is not None)
+    count, out, dbg, _, snaps = ref.run(dev, recs, snapshots=start is not None or recover_after_fill)
     last = np.maximum(count, 1) - 1
     idx = np.arange(len(seq))
     o, g = out[idx, last], dbg[idx, last]
     begin = start or 0
-    k = run_engine(jar, (full['slope100'], full['vref'], full['eapp']), recs[begin:],
-                   None if start is None else snaps[start - 1:start])
+    params = (full['slope100'], full['vref'], full['eapp'])
+    state = None if start is None else snaps[start - 1:start]
+    if recover_after_fill:
+        results = []
+        for fill in np.flatnonzero(count[begin:] > 1) + begin:
+            results.append(run_engine(jar, params, recs[begin:fill + 1], state))
+            state = snaps[fill:fill + 1]
+            begin = fill + 1
+        if begin < len(recs):
+            results.append(run_engine(jar, params, recs[begin:], state))
+        k = np.concatenate(results)
+    else:
+        k = run_engine(jar, params, recs[begin:], state)
     return k, o, g, count
 
 
-def compare(ref, jar, spec, start=None, modelled=MODELLED):
-    k, o, g, count = replay(ref, jar, spec, start)
+def compare(ref, jar, spec, start=None, modelled=MODELLED, *, recover_after_fill=False):
+    k, o, g, count = replay(ref, jar, spec, start, recover_after_fill=recover_after_fill)
     begin = start or 0
     # Unmodelled conditions can still affect a latch imported at takeover.
     other_low = np.maximum.accumulate(g['err4_condi'][:, 1:].any(1))
-    return compare_records(k, o[begin:], g[begin:], count[begin:], other_low[begin:], modelled)
+    return compare_records(k, o[begin:], g[begin:], count[begin:], other_low[begin:], modelled, continue_after_fill=True)
 
 
 def before_first_fill(count):
@@ -133,39 +151,44 @@ def before_first_fill(count):
     return np.arange(len(count)) < (filled[0] if filled.size else len(count))
 
 
-def withheld_publication(k, o, count, before_fill):
+def withheld_publication(k, o, count, compared):
     # Match the vendor's native error/range gate in air/java.cpp. Contact
     # rejection produces no engine reading. Later live-publication checks
     # (timestamps, duplicate IDs, etc.) are outside this offline comparison.
     engine_publishable = (k['type'] != 2) & (k['error'] == 0) & (k['glucose'] > 35) & (k['glucose'] < 505)
     vendor_publishable = (count > 0) & (o['errcode'] == 0) & (o['result_glucose'] > 35) & (o['result_glucose'] < 505)
-    return before_fill & engine_publishable & ~vendor_publishable
+    return compared & engine_publishable & ~vendor_publishable
 
 
-def compare_records(k, o, g, count, other_low, modelled):
+def compare_records(k, o, g, count, other_low, modelled, *, continue_after_fill=False):
     before_fill = before_first_fill(count)
-    end = int(before_fill.sum())
-    usable = (o['data_type'] != 2) & ((o['errcode'] & 64) == 0) & before_fill
+    compared = (count <= 1) if continue_after_fill else before_fill
+    fills = (count > 1) & continue_after_fill
+    post_fill = int((compared & ~before_fill).sum())
+    total = int(compared.sum())
+    usable = (o['data_type'] != 2) & ((o['errcode'] & 64) == 0) & compared
     exact = usable & (k['exact'] == 1)
     bits = np.array(BITS)
     active = (o['errcode'][:, None] & bits) != 0
     different = ((k['error'] ^ o['errcode'])[:, None] & bits) != 0
-    observed = different & before_fill[:, None]
-    # Error 4 conditions 1–4 are unmodelled. This exclusion applies only to bit 4.
-    eligible = before_fill[:, None] & ((bits != 4) | ~other_low[:, None])
+    observed = different & compared[:, None]
+    # Keep the existing error-4 exclusion restricted to bit 4.
+    eligible = compared[:, None] & ((bits != 4) | ~other_low[:, None])
     scored = different & eligible & ((bits & modelled) != 0)
 
-    withheld = withheld_publication(k, o, count, before_fill)
+    withheld = withheld_publication(k, o, count, compared)
 
     def differs(actual, expected, tolerance):
         bad = ~np.isclose(actual, expected, rtol=0, atol=tolerance, equal_nan=True)
         return bad.any(axis=1) if bad.ndim == 2 else bad
 
     checks = [
-        ('rejection', (k['type'] == 2) != (o['data_type'] == 2), before_fill),
-        ('modelled errors', scored.any(axis=1), before_fill),
-        ('sequence', k['seq'] != o['seq_number_final'], before_fill),
+        ('rejection', (k['type'] == 2) != (o['data_type'] == 2), compared),
+        ('modelled errors', scored.any(axis=1), compared),
+        ('sequence', k['seq'] != o['seq_number_final'], compared | fills),
+        ('fill marked exact', k['exact'] != 0, fills),
         ('minute currents', differs(k['minutes'], g['tran_inA_1min'], 1e-9), usable),
+        ('unresolved fill', ~exact, usable & ~before_fill),
         ('corrected current', differs(k['current'], g['out_iir'], 1e-9), exact),
         ('factory glucose', differs(k['factory'], g['init_cg'], 1e-7), exact),
         ('rescaled', differs(k['rescaled'], g['out_rescale'], 1e-7), exact),
@@ -178,9 +201,9 @@ def compare_records(k, o, g, count, other_low, modelled):
         hits = np.nonzero(bad & where)[0]
         if len(hits) and (first is None or hits[0] < first[1]):
             first = (name, int(hits[0]))
-    return Comparison(first, int((usable & ~exact).sum()), len(k) - end, end,
-                      (active & before_fill[:, None]).sum(axis=0), observed.sum(axis=0), scored.sum(axis=0),
-                      int((other_low & before_fill).sum()), int(withheld.sum()),
+    return Comparison(first, int((usable & ~exact).sum()), len(k) - total, post_fill, total,
+                      (active & compared[:, None]).sum(axis=0), observed.sum(axis=0), scored.sum(axis=0),
+                      int((other_low & compared).sum()), int(withheld.sum()),
                       int((withheld & (o['errcode'] != 0)).sum()), int((withheld & ((o['errcode'] & 16) != 0)).sum()))
 
 
@@ -189,6 +212,10 @@ def main():
     a.add_argument('--runs', type=int, default=100)
     a.add_argument('--seed', type=int, default=1)
     a.add_argument('--import-state', action='store_true')
+    a.add_argument('--recover-after-fill', action='store_true',
+                   help='import vendor state after each filled input before comparing the next real record')
+    a.add_argument('--clock-fill-sweep', action='store_true',
+                   help='include jumps near the filling window in the generated scenarios')
     a.add_argument('--modelled', type=lambda value: int(value, 0), default=MODELLED,
                    help='error-bit mask for the exit status (default: %(default)s)')
     named = fixtures.DEVELOPMENT | fixtures.HOLDOUT
@@ -199,26 +226,30 @@ def main():
         a.error('--modelled must be an 8-bit mask')
     if args.runs < 1:
         a.error('--runs must be positive')
+    if args.clock_fill_sweep and args.fixture:
+        a.error('--clock-fill-sweep requires randomized cases')
     ref = co.Reference()
     print(f'Reference SHA-256: {ref.sha256}', flush=True)
     jar = engine_jar()
     r = random.Random(args.seed)
     cases = ((name, named[name]) for name in args.fixture) if args.fixture else (
-        (f'run {i}', random_spec(r)) for i in range(args.runs))
+        (f'run {i}', random_spec(r, clock_fill=args.clock_fill_sweep)) for i in range(args.runs))
     results = []
     for label, spec in cases:
         start = r.randrange(2, spec['readings'] - 10) if args.import_state else None
-        result = compare(ref, jar, spec, start, args.modelled)
+        result = compare(ref, jar, spec, start, args.modelled, recover_after_fill=args.recover_after_fill)
         results.append(result)
         if result.first:
             stage, index = result.first
             takeover = '' if start is None else f' (engine started from vendor state after {start})'
             print(f'{label}: {stage} differs first at record {index + 1 + (start or 0)}{takeover}\n  {spec}')
     failures = sum(result.first is not None for result in results)
-    print(f'{len(results)} runs, {failures} differ, {sum(r.compared for r in results)} inputs before filling, '
+    print(f'{len(results)} runs, {failures} differ, {sum(r.compared for r in results)} single-output inputs, '
           f'{sum(r.inexact for r in results)} usable records not claimed exact')
     print(f'{sum(r.after_fill > 0 for r in results)} runs reached record filling; '
-          f'{sum(r.after_fill for r in results)} inputs excluded at/after first fill')
+          f'{sum(r.after_fill for r in results)} multi-output inputs checked for final sequence and exactness, '
+          f'{sum(r.post_fill for r in results)} subsequent inputs compared'
+          f' ({"vendor checkpoint recovery" if args.recover_after_fill else "autonomous"})')
     print(f'{sum(r.excluded_error4 for r in results)} inputs excluded from bit 4 scoring (conditions 1–4)')
     print(' bit  vendor set  mismatches  scored')
     counts = [sum(getattr(r, key) for r in results) for key in ('vendor_active', 'mismatches', 'scored_mismatches')]

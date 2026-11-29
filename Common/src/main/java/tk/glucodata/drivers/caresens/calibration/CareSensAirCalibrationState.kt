@@ -23,6 +23,9 @@ class CareSensAirCalibrationState {
     var previousTime = 0L
     var contactCheckStart = 0
     var rejectedSinceAccepted = false
+    // Adjusted calibration sequence = raw transmitter sequence + inserted records.
+    internal var fillSequenceOffset = 0
+    internal var unresolvedFill = false
 
     // Spike limiter and minute averaging.
     val rawTail = DoubleArray(5)
@@ -164,12 +167,14 @@ class CareSensAirCalibrationState {
             revisedCurrent.write(o)
             error16.write(o)
             relativeCurrentLoss.write(o)
+            o.writeInt(fillSequenceOffset)
+            o.writeBoolean(unresolvedFill)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 5
+        const val VERSION = 6
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -230,6 +235,11 @@ class CareSensAirCalibrationState {
                     s.error16.read(i)
                 }
                 if (version >= 5) s.relativeCurrentLoss.read(i)
+                if (version >= 6) {
+                    s.fillSequenceOffset = i.readInt()
+                    if (s.fillSequenceOffset !in 0..0xffff) return null
+                    s.unresolvedFill = i.readBoolean()
+                }
                 if (i.read() != -1) return null
             }
             s
@@ -265,7 +275,8 @@ object CareSensAirVendorState {
         fun f64(o: Int) = b.getDouble(o)
         val s = CareSensAirCalibrationState()
         s.count = u16(1608)
-        s.previousSequence = u16(16)
+        s.fillSequenceOffset = u16(88) // cumul_sum
+        s.previousSequence = (u16(16) + s.fillSequenceOffset) and 0xffff
         s.previousTime = u32(12)
         s.contactCheckStart = u16(452)
         s.rejectedSinceAccepted = u16(454) > s.previousSequence

@@ -30,8 +30,10 @@ Use the report's per-bit coverage when interpreting any specific field.
 
 ## B. Differential comparisons
 
-The sweep counts all eight bits from the engine's start or takeover to
-the next filled input. The table shows vendor set counts, raw mismatch
+The sweep counts all eight bits from the engine's start or takeover.
+Task 08 extended it beyond fills and verifies subsequent measured inputs
+with `--recover-after-fill`. Historical publication audits keep the
+pre-fill cohort. The table shows vendor set counts, raw mismatch
 counts and scored mismatch counts. `--modelled` accepts a decimal or hexadecimal mask. The
 default is 4, 16, 32 and 64. Only scored bit mismatches affect the verdict,
 alongside the existing rejection and numerical checks and the output sequence

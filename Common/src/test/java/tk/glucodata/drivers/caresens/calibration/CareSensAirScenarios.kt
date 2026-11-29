@@ -27,6 +27,8 @@ object CareSensAirScenarios {
         val dropoutPermille = i("dropout_permille"); val dropoutMin = i("dropout_min"); val dropoutMax = i("dropout_max")
         val spikePermille = i("spike_permille")
         val clockJumpAt = i("clock_jump_at"); val clockJump = l("clock_jump")
+        val clockJump2At = (v["clock_jump2_at"] as? Number)?.toInt() ?: -1
+        val clockJump2 = (v["clock_jump2"] as? Number)?.toLong() ?: 0L
         val parameters get() = CareSensAirFactoryParameters(slope100, vref, eapp)
     }
 
@@ -98,6 +100,7 @@ object CareSensAirScenarios {
             var t = BASE_TIME + 300L * seq
             if (p.jitter != 0) t += rng.between(-p.jitter, p.jitter)
             if (p.clockJumpAt in 0..r) t += p.clockJump
+            if (p.clockJump2At in 0..r) t += p.clockJump2
             out += CareSensAirCalibration.Record(seq and 0xffff, t and 0xffffffffL, row, temperature)
         }
         return out

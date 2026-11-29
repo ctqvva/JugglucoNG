@@ -256,11 +256,10 @@ Rejected interpolants: none reproduce the unit responses.
 
 The right end has zero curvature. The slope at −50 s is a combination of the three secants, with weights about −0.163, 0.879 and 0.284, which depend on the gap (e104 prints them for gaps 480–1379).
 
-Not explored:
-
-- how the number of filled records depends on the gap
-- whether the filled records go through the full chain: errors, history, trend and Kalman (they probably do, since the oracle compares their outputs)
-- the engine state after a fill; the sweep stops comparing at the first fill
+[Task 08](tasks/08-record-filling.md) verifies the output counts,
+cumulative sequence offset and effects on calibration and detectors.
+Vendor-checkpoint replay matches real records after a fill. A simplified
+ADC bridge changes real glucose and can miss an error-4 latch.
 
 ## Other open differences
 
@@ -296,7 +295,7 @@ Last sweep results after Task 05 (`22e306bea`):
 - **Takeover**, seeds 7 and 8 (150 runs each, 329,550 inputs): 1 of 300 differs — seed 7 run 99 (minute currents at record 1425, Task 09). **0** usable records were not claimed exact (down from 54,548).
 - **Holdout**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact.
 
-**What the sweep does not count as a difference:**
+**Historical sweep exclusions at Task 05 completion:**
 
 - errors 1, 2, 8, 16 and 128 (only bits 4, 32 and 64 are compared)
 - readings the vendor withholds under them

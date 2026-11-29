@@ -115,6 +115,8 @@ def generate(**spec):
             t += rng.between(-p['jitter'], p['jitter'])
         if 0 <= p['clock_jump_at'] <= r:
             t += p['clock_jump']
+        if 0 <= p.get('clock_jump2_at', -1) <= r:
+            t += p['clock_jump2']
         seqs.append(seq & 0xffff)
         times.append(t & 0xffffffff)
         adcs.append(row)

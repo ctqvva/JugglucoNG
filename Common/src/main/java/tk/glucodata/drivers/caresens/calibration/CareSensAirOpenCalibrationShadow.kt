@@ -78,8 +78,10 @@ object CareSensAirOpenCalibrationShadow {
         val modelled = CareSensAirCalibration.ERROR_SENSITIVITY or CareSensAirCalibration.ERROR_TIMING or
             CareSensAirCalibration.ERROR_PARAMETERS
         val problems = buildList {
+            val vendorSequence = o.getShort(last + 2).toInt() and 0xffff
+            if (vendorSequence != got.sequenceFinal) add("final sequence vendor=$vendorSequence engine=${got.sequenceFinal}")
             if ((vendorType == 2) != (got.dataType == 2)) add("rejection vendor=$vendorType engine=${got.dataType}")
-            if (vendorError and modelled != got.errorCode) add("error vendor=$vendorError engine=${got.errorCode}")
+            if ((vendorError and modelled) != (got.errorCode and modelled)) add("error vendor=$vendorError engine=${got.errorCode}")
             if (vendorType != 2 && vendorError and CareSensAirCalibration.ERROR_PARAMETERS == 0) {
                 if (abs(vendorGlucose - got.glucose) > 1e-6) add("glucose vendor=$vendorGlucose engine=${got.glucose}")
                 if (got.exact && abs(vendorTrend - got.trend) > 1e-6) add("trend vendor=$vendorTrend engine=${got.trend}")

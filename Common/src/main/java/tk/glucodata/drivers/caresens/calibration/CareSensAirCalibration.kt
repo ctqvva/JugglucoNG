@@ -60,8 +60,8 @@ class CareSensAirCalibration(
         val historySequence: IntArray,
         val history: DoubleArray,
         /**
-         * False when the record reached behaviour that is not reproduced yet
-         * (filling missed records after a clock jump). Errors 1, 2, 8 and
+         * False once a clock jump requires record filling, until a vendor
+         * checkpoint restores the missing calibration history. Errors 1, 2, 8 and
          * 128, and the err1 noise-break half of data type 4 when not supplied
          * via [process]'s `noiseBreak` input, are not reproduced autonomously;
          * see the documentation.
@@ -91,27 +91,35 @@ class CareSensAirCalibration(
         }
         val currents = DoubleArray(SAMPLES) { current(record.adc[it], parameters) }
         val first = s.count == 0
-        val consecutive = !first && record.sequence == s.previousSequence + 1
+        val previousRawSequence = (s.previousSequence - s.fillSequenceOffset) and 0xffff
+        val consecutive = !first && record.sequence == previousRawSequence + 1
+        var seq = (record.sequence + s.fillSequenceOffset) and 0xffff
         val start = record.timeSeconds - 290
         val sampleTime = LongArray(SAMPLES) { start + 10L * it }
 
         // The contact check starts once as many records were accepted as the
         // first sequence number of at least 6.
-        if (s.contactCheckStart == 0 && record.sequence >= CONTACT_CHECK_AFTER) s.contactCheckStart = record.sequence
+        if (s.contactCheckStart == 0 && seq >= CONTACT_CHECK_AFTER) s.contactCheckStart = seq
         if (s.contactCheckStart != 0 && s.count >= s.contactCheckStart && contactLost(record.adc)) {
             timing(record, s)
             s.rejectedSinceAccepted = true
             // Rejection hook for detectors with per-accepted-record state.
             CareSensAirError4.reject(s)
             return Result(
-                record.sequence, record.sequence, record.timeSeconds, 0.0, 0.0, detectorErrors(s, accepted = false), 2,
-                IntArray(6), DoubleArray(6), true, EMPTY_INTERMEDIATES,
+                record.sequence, seq, record.timeSeconds, 0.0, 0.0, detectorErrors(s, accepted = false), 2,
+                IntArray(6), DoubleArray(6), !s.unresolvedFill, EMPTY_INTERMEDIATES,
             )
         }
-        var exact = true
         if (consecutive) {
             val dt = record.timeSeconds - s.previousTime
-            if (dt in 480 until 1380) exact = false
+            if (dt in 480 until 1380) {
+                // Keep the output sequence aligned. The omitted ADCs affect
+                // calibration and detectors beyond this input.
+                val inserted = (dt.toInt() - 180) / 300
+                s.fillSequenceOffset = (s.fillSequenceOffset + inserted) and 0xffff
+                seq = (seq + inserted) and 0xffff
+                s.unresolvedFill = true
+            }
         }
 
         // Spike limiting per 10 s sample against the previous five.
@@ -153,7 +161,6 @@ class CareSensAirCalibration(
         System.arraycopy(s.history60Time, 30, s.history60Time, 0, 30)
         System.arraycopy(sampleTime, 0, s.history60Time, 30, 30)
 
-        val seq = record.sequence
         val current5Min = trimmedMean(minute)
         var corrected = current5Min - if (parameters.lotType == 1) 0.7 else 0.243
         corrected = sensitivityCompensated(corrected, seq, s)
@@ -184,7 +191,7 @@ class CareSensAirCalibration(
             rescaled += 30.0 * (1 - factory / 180.0) * (1 - factory / 385.0) * fade
         }
 
-        val glucose = kalman(rescaled, record, first, s)
+        val glucose = kalman(rescaled, seq, record.timeSeconds, first, s)
         s.lastGlucose = glucose
         s.hasLastGlucose = true
 
@@ -221,8 +228,8 @@ class CareSensAirCalibration(
         s.previousTime = record.timeSeconds
         s.count++
         return Result(
-            seq, seq, record.timeSeconds, glucose, trend, detectorErrors(s, accepted = true), dataType,
-            s.historySequence.copyOfRange(3, 9), s.history.copyOfRange(3, 9), exact,
+            record.sequence, seq, record.timeSeconds, glucose, trend, detectorErrors(s, accepted = true), dataType,
+            s.historySequence.copyOfRange(3, 9), s.history.copyOfRange(3, 9), !s.unresolvedFill,
             Intermediates(minute, corrected, driftCurrent, factory, rescaled, s.diabetesLevel),
         )
     }
@@ -267,11 +274,11 @@ class CareSensAirCalibration(
         return corrected
     }
 
-    private fun kalman(z: Double, record: Record, first: Boolean, s: CareSensAirCalibrationState): Double {
-        val dt = record.timeSeconds - s.previousTime
+    private fun kalman(z: Double, sequence: Int, timeSeconds: Long, first: Boolean, s: CareSensAirCalibrationState): Double {
+        val dt = timeSeconds - s.previousTime
         var init: Boolean
         // A rejected record in between shortens the gap that restarts the filter.
-        if (first || record.sequence < 10 || dt > if (s.rejectedSinceAccepted) 1080 else 1500) {
+        if (first || sequence < 10 || dt > if (s.rejectedSinceAccepted) 1080 else 1500) {
             System.arraycopy(s.rates, 0, s.rates, 1, 3)
             s.rates[0] = Double.NaN
             s.fluctuating = false
@@ -325,6 +332,7 @@ class CareSensAirCalibration(
         if (s.count < 11 || t[3] <= 0) return NO_TREND
         val minutes = (t[9] - t[3]) / 60.0
         if (minutes > 35) return NO_TREND
+        for (j in 4 until 10) if (t[j] - t[j - 1] <= 180) return NO_TREND
         for (j in 3 until 10) if (h[j] < 40 || h[j] > 500) return NO_TREND
         for (flagged in s.delayTrendFlags) if (flagged) return NO_TREND
         var rate = (h[9] - h[3]) / minutes

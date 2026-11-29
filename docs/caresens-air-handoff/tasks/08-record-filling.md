@@ -22,7 +22,7 @@ keeps the previous accepted input and sequence unchanged.
 
 Every output within a call has the same `seq_number_original`. Its
 `seq_number_final` is the raw input sequence plus the existing cumulative
-offset plus the output slot. The inserted records carry data-type bit 1,
+offset plus the output slot. The inserted records carry data-type flag `0x01`,
 which can overlap the low-signal flag to give type 5. The state increments
 `cumul_sum` by the number inserted and `idx` by the number accepted.
 `accu_seq` holds final sequences. The accepted fill trigger
@@ -47,25 +47,81 @@ sum 0.103 nA different after 59 subsequent inputs. In seed 101 run 278,
 adding a 600 s jump at input 23 yields an 895 s step. The linear bridge
 changes subsequent real glucose by up to 8.65 mg/dL, trend by up to
 0.400 mg/dL/min, and misses the vendor's bit-4 latch on 75 records
-starting at input 26, raw sequence 1525. A stateless approximation
-therefore cannot be claimed equivalent. Autonomous parity requires the
+starting at input 26, raw sequence 1525. This makes the bridge unsuitable
+for parity. Autonomous parity requires the
 effective synthesized inputs and timing behavior, or an equivalent
 calibration state transition.
 
-The exploratory flattening also found residual numerical differences of
-up to 0.006 mg/dL in selected jittered steps even with vendor ADCs.
-Use the full vendor checkpoint when measuring recovery. The flattened
-replay alone does not model the fill-specific handling of sample times.
+The probe also puts a jump at input 2 of that run. Even with vendor ADCs,
+the flattened replay differs by about 0.00049 mg/dL on later measured
+readings. Use the full vendor checkpoint when measuring recovery from
+jittered or overlapping sample times.
+
+## Recovery in the open engine
+
+The engine uses the final sequence for calibration, the accepted
+histories and emitted results. It uses the raw transmitter sequence for
+timing-error detection and the clock-gap trigger. The vendor-state
+import restores the offset from `cumul_sum` at byte 88 and restores
+history from the final-sequence fields. The first measured input after a
+fill can use the imported state immediately, including in the debug
+shadow that imports state before every input.
+
+The engine tracks the inserted sequence offset without generating
+interpolated readings. When it encounters a fill without a subsequent
+vendor checkpoint, that input and all later values carry
+`exact = false`. A fixed waiting period cannot restore cumulative
+reference sums or latches. State format 6 persists the offset and
+uncertainty, including across restart. Formats 2–5 initialize the new
+fields to zero offset and no pending fill. A pre-format-6 checkpoint from
+after a fill needs to be replaced with vendor state.
+
+Trend is withheld when any of the six intervals in its seven-reading
+window is at most 180 s. This matters at the lower filling boundaries of
+480, 780 and 1080 s, when the first inserted interval is exactly 180 s.
+The probe changes each timestamp interval independently and verifies
+the inclusive boundary. The vendor remains the application's reading
+source.
+
+## Verification
+
+- Development fixture `clock-fill-boundaries` covers two fills in the same
+  wear at 480 and 1080 s. It exercises cumulative offsets of one and
+  four, restart after both fills, and the short-interval trend gate.
+- Development fixture `clock-fill-before-relative-loss` tests the 895 s
+  gap near an error-4 trigger. Recovery matches 4,295 vendor bit-4 outputs.
+- Independent `holdout-clock-fill-day-seven` uses different factory
+  parameters, falling sensitivity, stepped temperature, and 811 and
+  1345 s gaps spanning the day-seven transition.
+
+The three fixtures compare 4,858 inputs after five filled calls. Two
+40-run sweeps compare another 42,346 post-fill inputs after 54 filled
+calls, including random mid-wear takeover. Across these runs, checkpoint
+recovery matches the compared glucose, trend, history and modelled
+error bits, including 2,290 vendor error-16 outputs. There are zero raw
+bit-4 mismatches and zero vendor-withheld records passing the open
+engine's publication gate in these comparisons. The autonomous run on
+the three fixtures preserves final sequences and flags all 4,858
+subsequent inputs as inexact.
 
 ## Reproduce
 
 ```sh
 python3 tools/caresens-oracle/research/record_filling_probe.py
+python3 tools/caresens-oracle/make_fixtures.py --fixture clock-fill-boundaries --fixture clock-fill-before-relative-loss --fixture holdout-clock-fill-day-seven
+python3 tools/caresens-oracle/differential.py --fixture clock-fill-boundaries --fixture clock-fill-before-relative-loss --fixture holdout-clock-fill-day-seven --recover-after-fill
+python3 tools/caresens-oracle/differential.py --clock-fill-sweep --seed 10808 --runs 40 --recover-after-fill
+python3 tools/caresens-oracle/differential.py --clock-fill-sweep --seed 10809 --runs 40 --recover-after-fill --import-state
+python3 -m unittest discover -s tools/caresens-oracle -p test_differential.py
 ```
 
 The probe checks every integer step from 479 to 1380 s, then compares
 flattened and approximate replays. It requires the pinned reference in
-[Task 00](00-shared-infrastructure.md).
+[Task 00](00-shared-infrastructure.md). The differential checks final
+sequence and the inexact flag on multi-output inputs. It compares
+subsequent measured inputs with the same bit exclusions as before.
+Omit `--recover-after-fill` to see the autonomous comparison fail on
+unresolved fill history.
 
 ## Existing interpolation research
 

@@ -68,17 +68,27 @@ class CareSensAirReferenceFixtureTest {
     private fun check(fixture: Fixture): Map<Int, Int> {
         val records = CareSensAirScenarios.generate(fixture.spec)
         assertArrayEquals("${fixture.name}: generated inputs differ from the fixture's", fixture.inputDigest, digest(records))
-        val engine = CareSensAirCalibration(fixture.spec.parameters)
+        var engine = CareSensAirCalibration(fixture.spec.parameters)
+        val checkpoints = if (fixture.expected.any { it.count > 1 }) {
+            loadCheckpoints("${fixture.name}-states.bin.gz").second
+        } else {
+            emptyMap()
+        }
         val unmodelled = HashMap<Int, Int>()
         records.forEachIndexed { i, record ->
             val want = fixture.expected[i]
             val got = engine.process(record)
             val at = "${fixture.name} record ${i + 1} (seq ${record.sequence})"
-            if (want.count > 1) {
-                assertTrue("$at: the reference filled missed records; the engine must say it is not exact", !got.exact)
-                return unmodelled
-            }
             assertEquals("$at sequence", want.sequenceFinal, got.sequenceFinal)
+            if (want.count > 1) {
+                assertTrue("$at should flag the missing calibration history", !got.exact)
+                val restored = CareSensAirVendorState.read(checkpoints.getValue(i + 1), fixture.spec.parameters)
+                assertEquals("$at accepted final sequence", want.sequenceFinal, restored.previousSequence)
+                assertEquals("$at raw timing sequence", record.sequence, restored.timingSequence)
+                engine = CareSensAirCalibration(fixture.spec.parameters,
+                    CareSensAirCalibrationState.fromBytes(restored.toBytes())!!)
+                return@forEachIndexed
+            }
             assertEquals("$at modelled error bits", want.errorCode and modelledErrors, got.errorCode)
             (want.errorCode and modelledErrors.inv()).takeIf { it != 0 }?.let { unmodelled.merge(it, 1, Int::plus) }
             assertEquals("$at data type", want.dataType, got.dataType)
@@ -131,6 +141,14 @@ class CareSensAirReferenceFixtureTest {
         }) { i -> i == 24 || i == 25 || i == 27 }
     }
 
+    @Test
+    fun missingFillHistoryAndSequenceOffsetSurviveRestart() {
+        checkRestart(load("clock-fill-boundaries"), verifyBeforeRestart = { state ->
+            assertTrue(state.unresolvedFill)
+            assertEquals(if (state.timingSequence == 41) 1 else 4, state.fillSequenceOffset)
+        }) { i -> i == 41 || i == 81 }
+    }
+
     private fun checkRestart(
         fixture: Fixture,
         verifyBeforeRestart: (CareSensAirCalibrationState) -> Unit = {},
@@ -149,6 +167,8 @@ class CareSensAirReferenceFixtureTest {
             }
             val a = straight.process(record)
             val b = resumed.process(record)
+            assertEquals("sequence at ${i + 1}", a.sequenceFinal, b.sequenceFinal)
+            assertEquals("exactness at ${i + 1}", a.exact, b.exact)
             assertEquals("glucose at ${i + 1}", a.glucose, b.glucose, 0.0)
             assertEquals("trend at ${i + 1}", a.trend, b.trend, 0.0)
             assertEquals("dataType at ${i + 1}", a.dataType, b.dataType)
@@ -172,15 +192,22 @@ class CareSensAirReferenceFixtureTest {
     fun continuesFromVendorStateBeforeRelativeLossAndDuringTheLatch() =
         checkTakeover("vendor-relative-loss.bin.gz")
 
-    private fun checkTakeover(resource: String, checkFactoryAt: Int? = null) {
+    private fun loadCheckpoints(resource: String): Pair<Fixture, Map<Int, ByteArray>> {
         val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals("CSAS1", String(ByteArray(5).also { b.get(it) }))
         val fixture = load(String(ByteArray(b.get().toInt()).also { b.get(it) }))
-        val records = CareSensAirScenarios.generate(fixture.spec)
-        repeat(b.get().toInt()) {
+        val checkpoints = List(b.get().toInt()) {
             val after = b.int
-            val block = ByteArray(CareSensAirVendorState.SIZE).also { b.get(it) }
+            after to ByteArray(CareSensAirVendorState.SIZE).also { b.get(it) }
+        }.toMap()
+        return fixture to checkpoints
+    }
+
+    private fun checkTakeover(resource: String, checkFactoryAt: Int? = null) {
+        val (fixture, checkpoints) = loadCheckpoints(resource)
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        for ((after, block) in checkpoints) {
             val engine = CareSensAirCalibration(fixture.spec.parameters, CareSensAirVendorState.read(block, fixture.spec.parameters))
             for (i in after until records.size) {
                 val want = fixture.expected[i]
@@ -258,9 +285,9 @@ class CareSensAirReferenceFixtureTest {
         val records = CareSensAirScenarios.generate(fixture.spec)
         val engine = CareSensAirCalibration(fixture.spec.parameters)
         records.take(27).forEach { engine.process(it) }
-        // Version 4 ends before the two five-record windows and 24 minima.
+        // Version 4 ends before the relative loss windows and fill bookkeeping.
         val current = engine.state.toBytes()
-        val bytes = current.copyOf(current.size - (5 + 5 + 24) * Double.SIZE_BYTES)
+        val bytes = current.copyOf(current.size - (5 + 5 + 24) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1)
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
         val resumed = CareSensAirCalibration(fixture.spec.parameters, restored)
