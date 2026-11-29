@@ -27,30 +27,25 @@ class LumiflexCloudViewModelTests {
     private val credentials get() = LumiflexCloudCredentials(app) { key }
 
     private class Transport : LumiflexCloudClient.Transport {
-        var codeRequests = 0
         var failPassword = true
+        var loginCode = 200
         var onLogin: () -> Unit = {}
         var validationCode = 200
         var onValidation: () -> Unit = {}
-        var smsResponseLost = false
         var providers = "[]"
         var providersCode = 200
         override fun post(url: String, body: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult {
             val response = when {
-                url.endsWith("sendRegisterOverseaPhoneVerificationCode") -> {
-                    codeRequests++
-                    if (smsResponseLost) return LumiflexCloudClient.HttpResult(-1, "Response lost")
-                    """{"code":200}"""
-                }
                 url.endsWith("setPassword") -> {
                     assertEquals("sms-token", headers["x-token"])
                     assertTrue(JSONObject(body).getString("password").isNotBlank())
                     if (failPassword) """{"code":400,"msg":"Try again"}""" else """{"code":200}"""
                 }
-                else -> {
+                url.endsWith("loginByPassword") -> {
                     onLogin()
-                    """{"code":200,"data":{"token":"sms-token","userId":"u1"}}"""
+                    """{"code":$loginCode,"data":{"token":"password-token","userId":"u1"}}"""
                 }
+                else -> error("Unexpected Lumiflex request: $url")
             }
             return LumiflexCloudClient.HttpResult(200, response)
         }
@@ -125,19 +120,11 @@ class LumiflexCloudViewModelTests {
     }
 
     @Test
-    fun signupKeepsVerifiedSessionAfterPasswordFailureAndResumesAfterReopening() {
+    fun existingSetupKeepsVerifiedSessionAfterPasswordFailureAndResumesAfterReopening() {
         val transport = Transport()
+        settings.startSession("79991234567", "sms-token", "u1")
+        settings.passwordSetupRequired = true
         val first = model(transport)
-        first.showRegistration(true)
-        first.phoneChanged("+7 (999) 123-45-67")
-        first.requestCode()
-        ShadowLooper.idleMainLooper()
-        assertTrue(first.state.value.codeSent)
-        first.requestCode()
-        assertEquals(1, transport.codeRequests)
-        first.codeChanged("123456")
-        first.verifyCode()
-        ShadowLooper.idleMainLooper()
         assertTrue(settings.isSignedIn())
         assertTrue(settings.passwordSetupRequired)
         assertFalse(settings.enabled)
@@ -157,7 +144,6 @@ class LumiflexCloudViewModelTests {
         ShadowLooper.idleMainLooper()
         assertFalse(settings.passwordSetupRequired)
         assertTrue(settings.isSignedIn())
-        assertEquals(1, transport.codeRequests)
         assertTrue(settings.enabled)
     }
 
@@ -188,31 +174,33 @@ class LumiflexCloudViewModelTests {
     }
 
     @Test
-    fun aLostSmsResponseStillAllowsTheReceivedCodeWithoutSendingAnotherSms() {
-        val transport = Transport().apply { smsResponseLost = true }
-        val model = model(transport)
-        model.showRegistration(true)
-        model.phoneChanged("79991234567")
-        model.requestCode()
+    fun passwordSignInSavesTheSessionAndEnablesCloudSync() {
+        val model = model(Transport())
+        model.accountChanged("+7 (999) 123-45-67")
+        model.passwordChanged("pass1234")
+        model.signIn()
         ShadowLooper.idleMainLooper()
-        assertTrue(model.state.value.codeSent)
-        assertNotNull(model.state.value.error)
-        model.codeChanged("123456")
-        model.verifyCode()
-        ShadowLooper.idleMainLooper()
-        assertTrue(settings.isSignedIn())
-        assertEquals(1, transport.codeRequests)
+        assertEquals("79991234567", model.state.value.session.account)
+        assertEquals("password-token", model.state.value.session.token)
+        assertEquals("pass1234", credentials.load().password)
+        assertFalse(settings.passwordSetupRequired)
+        assertTrue(settings.enabled)
     }
     @Test fun anUnauthorizedCheckInvalidatesItsSessionEvenWhenANewerActionStarts() {
-        val transport = Transport()
+        var loginAttempted = false
+        val transport = Transport().apply {
+            loginCode = 400
+            onLogin = { loginAttempted = true }
+        }
         val model = model(transport)
         settings.startSession("79991234567", "token", "u1")
-        model.phoneChanged("79991234567")
+        model.accountChanged("79991234567")
+        model.passwordChanged("wrongPassword")
         transport.validationCode = 802
-        transport.onValidation = { model.requestCode() }
+        transport.onValidation = { model.signIn() }
         model.checkConnection(sync = false)
         ShadowLooper.idleMainLooper()
-        assertEquals(1, transport.codeRequests)
+        assertTrue(loginAttempted)
         assertFalse(settings.isSignedIn())
         assertFalse(model.state.value.session.signedIn)
     }

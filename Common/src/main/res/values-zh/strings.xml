@@ -1569,7 +1569,7 @@
     <string name="mq_api_url_label">API 地址</string>
     <string name="mq_api_url_desc">默认使用 Glutec 的 HTTPS API。只有在使用自定义服务器或普通 HTTP 时才需要修改。</string>
     <string name="mq_account_title">MQ / Glutec 账号</string>
-    <string name="mq_account_desc">在 MQ 传感器之间共享。用于恢复厂商会话、可选的 Glutec 同步以及短信账号操作。</string>
+    <string name="mq_account_desc">在 MQ 传感器之间共享。用于恢复厂商会话和可选的 Glutec 同步。</string>
     <string name="mq_account_linked_desc">管理 MQ 传感器使用的共享 MQ / Glutec 账号、API URL 和可选同步。</string>
     <string name="mq_account_sign_in_action">登录</string>
     <string name="mq_account_clear_action">清除账号</string>

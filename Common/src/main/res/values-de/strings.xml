@@ -1671,7 +1671,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Standard ist die HTTPS-API von Glutec. Nur für einen eigenen Server oder reines HTTP ändern.</string>
     <string name="mq_account_title">MQ-/Glutec-Konto</string>
-    <string name="mq_account_desc">Wird für alle MQ-Sensoren gemeinsam verwendet. Dient zur Hersteller-Sitzungswiederherstellung, optionalen Glutec-Synchronisierung und SMS-Kontoaktionen.</string>
+    <string name="mq_account_desc">Wird für alle MQ-Sensoren gemeinsam verwendet. Dient zur Hersteller-Sitzungswiederherstellung und optionalen Glutec-Synchronisierung.</string>
     <string name="mq_account_linked_desc">Verwalten Sie das gemeinsame MQ-/Glutec-Konto, die API-URL und die optionale Synchronisierung für MQ-Sensoren.</string>
     <string name="mq_account_sign_in_action">Anmelden</string>
     <string name="mq_account_clear_action">Konto löschen</string>

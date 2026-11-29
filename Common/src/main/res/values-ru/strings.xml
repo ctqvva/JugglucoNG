@@ -1599,7 +1599,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">По умолчанию используется HTTPS API Glutec. Меняйте это только для своего сервера или обычного HTTP.</string>
     <string name="mq_account_title">Аккаунт MQ / Glutec</string>
-    <string name="mq_account_desc">Общий для всех датчиков MQ. Используется для восстановления сессии производителя, необязательной синхронизации с Glutec и SMS-действий с аккаунтом.</string>
+    <string name="mq_account_desc">Общий для всех датчиков MQ. Используется для восстановления сессии производителя и необязательной синхронизации с Glutec.</string>
     <string name="mq_account_linked_desc">Управляйте общим аккаунтом MQ / Glutec, API URL и необязательной синхронизацией для датчиков MQ.</string>
     <string name="mq_account_sign_in_action">Войти</string>
     <string name="mq_account_clear_action">Очистить аккаунт</string>
