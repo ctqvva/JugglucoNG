@@ -670,7 +670,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="deletelabel">Delete label?</string>
     <string name="deletereminder">Delete reminder?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Desativado</string>
     <string name="disconnect">Desligar</string>
     <string name="disconnect_sensor_aidex_desc">O sensor será removido deste dispositivo. O histórico continuará disponível.</string>
     <string name="unbind_sensor">Desvincular sensor</string>
@@ -686,7 +686,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="emailaddresstoolong">E-Mail address too long</string>
     <string name="emailaddresstooshort">E-Mail address too short</string>
     <string name="enable_bluetooth">Enable Bluetooth</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Ativado</string>
     <string name="endstime">" ends at this time"</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>

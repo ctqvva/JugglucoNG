@@ -2209,7 +2209,8 @@ fun SensorCard(
                 )
 
                 Column(modifier = Modifier.padding(16.dp).weight(1f)) {
-                    val pausedText = stringResource(R.string.disabled_status)
+                    // Says what the play button undid, in the same word the drivers use.
+                    val pausedText = stringResource(R.string.sensor_status_paused)
 
                     val displayName = sensor.displayName.ifBlank { sensor.serial }
                     val badge = remember(sensor.vendor, sensor.sensorType, sensor.vendorModel, sensor.vendorBrand) {

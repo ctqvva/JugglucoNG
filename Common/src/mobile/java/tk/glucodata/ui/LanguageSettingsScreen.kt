@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.NavController
-import java.text.Collator
 import tk.glucodata.R
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
@@ -76,12 +75,11 @@ fun LanguageSettingsScreen(navController: NavController) {
         AppLanguages.systemResolvedTag(AppLanguages.systemLocale(context), supported)
     }
     val options = remember(supported, displayLocale) {
-        val collator = Collator.getInstance(displayLocale)
-        supported.map { tag ->
+        AppLanguages.pickerOrder(supported).map { tag ->
             val native = AppLanguages.nativeName(tag)
             val localized = AppLanguages.localizedName(tag, displayLocale)
             LanguageOption(tag, native, localized.takeUnless { it.equals(native, ignoreCase = true) })
-        }.sortedWith { a, b -> collator.compare(a.nativeName, b.nativeName) }
+        }
     }
 
     fun choose(tag: String?) {

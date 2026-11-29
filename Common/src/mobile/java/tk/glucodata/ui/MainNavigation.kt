@@ -1004,7 +1004,7 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
             add(NavItem("journal", stringResource(R.string.journal_title), Symbols.EditNoteFilled, Symbols.EditNote, TabGlyph.JOURNAL))
         }
         add(NavItem("dashboard", stringResource(R.string.dashboard), Symbols.LegendToggleFilled, Symbols.LegendToggle, TabGlyph.DASHBOARD))
-        add(NavItem("sensors", stringResource(R.string.sensor), Symbols.SensorsFilled, Symbols.Sensors, TabGlyph.SENSORS))
+        add(NavItem("sensors", stringResource(R.string.sensors_title), Symbols.SensorsFilled, Symbols.Sensors, TabGlyph.SENSORS))
         add(NavItem("settings", stringResource(R.string.settings), Symbols.SettingsFilled, Symbols.Settings, TabGlyph.SETTINGS))
     }
     val selectedNavRoute = navItems.firstOrNull {

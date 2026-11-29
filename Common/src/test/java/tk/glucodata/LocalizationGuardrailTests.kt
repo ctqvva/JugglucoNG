@@ -71,6 +71,8 @@ class LocalizationGuardrailTests {
         "sensors_title", "disconnect", "reconnect", "reset_sensor", "sensor_started", "auto_reset_title",
         "disconnect_sensor_title", "disconnect_sensor_desc", "wipe_data",
         "reconnect_sensor_title", "reconnect_sensor_desc", "reset_sensor_title", "reset_sensor_desc",
+        // On/off on the alert, journal, calibration and mirror screens.
+        "enabled_status", "disabled_status",
     )
     private val sameAsEnglish = mapOf(
         "font_weight_medium" to setOf("nl", "sv"),
@@ -112,6 +114,21 @@ class LocalizationGuardrailTests {
                 assertTrue("values-$language: $key \"$title\" is abbreviated", !title.endsWith("."))
             }
         }
+    }
+
+    @Test
+    fun aPausedSensorSaysPaused() {
+        // It said "Disabled" beside a play button: pausing is not disabling.
+        val card = File(mobileUi, "SensorCard.kt").readText()
+        assertTrue(card.contains("val pausedText = stringResource(R.string.sensor_status_paused)"))
+    }
+
+    @Test
+    fun theSensorsTabIsNamedLikeItsScreen() {
+        // `sensor` is also "Sensor <name> ready in …" in the NFC scan message, so it is singular
+        // in many languages; the tab read "Sensor" over a screen titled "Sensory".
+        val navigation = File(mobileUi, "MainNavigation.kt").readText()
+        assertTrue(Regex("""NavItem\("sensors",\s*stringResource\(R\.string\.sensors_title\)""").containsMatchIn(navigation))
     }
 
     @Test

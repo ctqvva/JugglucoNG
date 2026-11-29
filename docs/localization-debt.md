@@ -91,9 +91,14 @@ Known mistranslations and untranslated values seen while doing this:
   was the abbreviation "Налашт."; it is now "Параметри", which fits the navigation bar where
   "Налаштування" would be cut off. be `languagename` was lower-case "мова". be, ru and uk
   `system_default` said "System settings"; they now say "as in the system".
+- Second device round: `enabled_status`/`disabled_status` (on/off on the alert, journal,
+  calibration and mirror screens) were English in the same ten locales. A paused sensor's
+  chip borrowed "Disabled"; it now says "Paused" (`sensor_status_paused`), like the button. The Sensors tab read `sensor`, which several languages keep singular because
+  the NFC scan message says "Sensor <name> ready in …", so it said "Sensor" over a screen titled
+  "Sensory"; it now reads `sensors_title` like the screen.
 - The rest of that block of sensor strings is still English in the same ten locales:
   `wipe_data`'s neighbours `keep_data`, `forget_sensor_*`, `unified_reset_desc`,
-  `keep_auto_calibration`, `enabled_status`/`disabled_status`, `last_ble_status`,
+  `keep_auto_calibration`, `last_ble_status`,
   `sensor_address`, `no_sensor_description`, plus `theme_title` and `advanced_title`.
 
 ## Phone (`Common/src/mobile`)

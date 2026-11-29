@@ -31,6 +31,25 @@ class AppLanguagesTests {
     }
 
     @Test
+    fun theOrderIsTheSameInEveryAppLanguage() {
+        // Latin names A–Z, then Cyrillic, then Chinese, whatever the phone or app language is.
+        val tags = AppLanguages.supportedTags(context)
+        val expected = listOf(
+            "de", "en", "es", "fr", "it", "hu", "nl", "pl", "pt", "so", "sv", "tr",
+            "be", "mn", "ru", "uk", "zh",
+        ).filter { it in tags }
+        for (default in listOf(Locale.ENGLISH, Locale.forLanguageTag("ru"), Locale.forLanguageTag("zh"), Locale.forLanguageTag("tr"))) {
+            val saved = Locale.getDefault()
+            Locale.setDefault(default)
+            try {
+                assertEquals("app language $default", expected, AppLanguages.pickerOrder(tags))
+            } finally {
+                Locale.setDefault(saved)
+            }
+        }
+    }
+
+    @Test
     fun everyLanguageHasItsOwnName() {
         for (tag in AppLanguages.supportedTags(context)) {
             val name = AppLanguages.nativeName(tag)

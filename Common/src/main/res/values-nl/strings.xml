@@ -843,7 +843,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="patient_dob_label">Geboortedatum</string>
     <string name="patient_clinician_label">Zorgteam</string>
     <string name="debug_logs">Debug Logs</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Uitgeschakeld</string>
     <string name="disconnect">Ontkoppelen</string>
     <string name="disconnect_sensor_aidex_desc">De sensor wordt van dit apparaat verwijderd. De geschiedenis blijft beschikbaar.</string>
     <string name="unbind_sensor">Sensor ontkoppelen</string>
@@ -851,7 +851,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="disconnect_sensor_desc">Hiermee wordt de sensorsessie definitief beëindigd.</string>
     <string name="disconnect_sensor_failed">De sensor kon niet worden verwijderd en is nog actief. Probeer het opnieuw.</string>
     <string name="disconnect_sensor_title">Sensor ontkoppelen?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Ingeschakeld</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
     <string name="expired">Expired</string>
     <string name="factory_reset_confirm">Fabrieksinstellingen herstellen?</string>

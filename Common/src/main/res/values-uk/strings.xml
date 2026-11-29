@@ -767,7 +767,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="debug_logs">Debug Logs</string>
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Вимкнено</string>
     <string name="disconnect">Відключити</string>
     <string name="disconnect_sensor_aidex_desc">Сенсор буде видалено з цього пристрою. Його історія залишиться доступною.</string>
     <string name="unbind_sensor">Відв’язати сенсор</string>
@@ -775,7 +775,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="disconnect_sensor_desc">Це назавжди зупинить сеанс датчика.</string>
     <string name="disconnect_sensor_failed">Не вдалося видалити сенсор. Він залишається активним. Спробуйте ще раз.</string>
     <string name="disconnect_sensor_title">Відключити датчик?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Увімкнено</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
     <string name="exchangedata">Для обміну даними</string>

@@ -72,6 +72,16 @@ internal object AppLanguages {
         return sentenceCase(locale.getDisplayName(locale), locale).ifBlank { tag }
     }
 
+    /**
+     * The picker's order: by each language's own name, the same in every app language. The root
+     * collation puts Latin names A–Z first, then Cyrillic, then Chinese, so a language never
+     * moves when the app switches to another one.
+     */
+    fun pickerOrder(tags: List<String>): List<String> {
+        val collator = java.text.Collator.getInstance(Locale.ROOT)
+        return tags.sortedWith { a, b -> collator.compare(nativeName(a), nativeName(b)) }
+    }
+
     /** The language in [displayLocale]'s words: "German" in English, "Немецкий" in Russian. */
     fun localizedName(tag: String, displayLocale: Locale): String =
         sentenceCase(namingLocale(tag).getDisplayName(displayLocale), displayLocale).ifBlank { tag }

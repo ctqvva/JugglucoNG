@@ -756,7 +756,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="debug_logs">Debug Logs</string>
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Inaktiverad</string>
     <string name="disconnect">Koppla från</string>
     <string name="disconnect_sensor_aidex_desc">Sensorn tas bort från den här enheten. Historiken finns kvar.</string>
     <string name="unbind_sensor">Ta bort parkopplingen</string>
@@ -764,7 +764,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="disconnect_sensor_desc">Detta avslutar sensorsessionen permanent.</string>
     <string name="disconnect_sensor_failed">Sensorn kunde inte tas bort och är fortfarande aktiv. Försök igen.</string>
     <string name="disconnect_sensor_title">Koppla från sensorn?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Aktiverad</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
     <string name="exchangedata">Utbyta data</string>

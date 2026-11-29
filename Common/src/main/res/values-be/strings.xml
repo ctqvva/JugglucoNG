@@ -749,7 +749,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="debug_logs">Debug Logs</string>
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Адключана</string>
     <string name="disconnect">Адключыць</string>
     <string name="disconnect_sensor_aidex_desc">Датчык будзе выдалены з гэтай прылады. Яго гісторыя застанецца даступнай.</string>
     <string name="unbind_sensor">Адвязаць датчык</string>
@@ -757,7 +757,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="disconnect_sensor_desc">Гэта назаўсёды спыніць сеанс датчыка.</string>
     <string name="disconnect_sensor_failed">Не ўдалося выдаліць датчык. Ён застаецца актыўным. Паспрабуйце яшчэ раз.</string>
     <string name="disconnect_sensor_title">Адключыць датчык?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Уключана</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
     <string name="exclude">Exclude</string>

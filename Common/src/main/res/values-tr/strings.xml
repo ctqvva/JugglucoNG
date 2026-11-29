@@ -800,7 +800,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="patient_clinician_label">Bakım ekibi</string>
     <string name="debug_logs">Debug Logs</string>
     <string name="delete_calibration">Delete calibration?</string>
-    <string name="disabled_status">Disabled</string>
+    <string name="disabled_status">Devre dışı</string>
     <string name="disconnect">Bağlantıyı kes</string>
     <string name="disconnect_sensor_aidex_desc">Sensör bu cihazdan kaldırılacak. Geçmişi kullanılabilir olmaya devam edecek.</string>
     <string name="unbind_sensor">Sensörün eşlemesini kaldır</string>
@@ -808,7 +808,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="disconnect_sensor_desc">Bu, sensör oturumunu kalıcı olarak durdurur.</string>
     <string name="disconnect_sensor_failed">Sensör kaldırılamadı ve hâlâ etkin. Tekrar deneyin.</string>
     <string name="disconnect_sensor_title">Sensör bağlantısı kesilsin mi?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Etkin</string>
     <string name="enternums">Enter amounts on</string>
     <string name="exclude">Exclude</string>
     <string name="expired">Expired</string>
