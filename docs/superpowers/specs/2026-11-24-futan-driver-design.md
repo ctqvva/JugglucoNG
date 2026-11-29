@@ -288,3 +288,72 @@ mmol/L, which is the oracle JSON's 6-decimal rounding tolerance; the publication
 No vendor `.so` is shipped. Simu state (151-point grid + 151x151 row-stochastic matrix) is emitted
 as numeric Kotlin literals in `FutanTables.kt`; the moduleG long-horizon state machine is in
 `FutanAlgorithm.kt`. Hardware validation remains outstanding.
+
+## LO/HI display policy — decision (2026-11-29)
+
+The vendor app additionally clamps displayed values below 2.0 mmol/L to `LO` and above
+25.0 mmol/L to `HI` (static decompilation of the vendor's `GlucoseRecord.java`, ~lines 200-217).
+This is a display convention of the vendor UI, not part of the BLE protocol or the glucose
+algorithm.
+
+**Decision: keep the app-wide clamp/alarm behaviour; do not add a Futan-specific LO/HI clamp.**
+`FutanPublish` emits the algorithm's numeric mmol/L and its ×18 mg/dL unchanged to
+`HistorySyncAccess`, `VirtualGlucoseSensorBridge` and
+`SuperGattCallback.processExternalCurrentReading`. Range rendering and low/high alerts remain
+with the app's existing thresholds, alert engine and notification channels
+(`GlucoseRangeColors`, `AlertRuntimeManager`, `Notify`), so a Futan reading obeys the user's
+configured thresholds exactly like any other sensor. No driver code substitutes `LO`/`HI`,
+and no raw value sent to storage or exchange is altered.
+
+Reasoning: in a medical app a sensor-specific hard clamp would hide the measured number behind
+the app's configurable thresholds, could suppress or duplicate low/high alerts when a user's
+threshold lies inside the vendor's clamp window, and would create a second source of truth for
+out-of-range handling. The earlier review deliberately left this to the existing app clamp.
+`FutanPublish.map` only rejects non-finite or physiologically implausible values (`<= 0` or
+`> 40` mmol/L) before publication and rolls back the algorithm snapshot on rejection; that is
+data validation, not a display clamp. Consequence: the vendor's exact `LO`/`HI` glyphs are not
+reproduced. If product later requires them, that must be an app-wide display-layer decision,
+not a mutation inside this driver.
+
+## Algorithm state across app restart (I6 caveat)
+
+`FutanAlgorithmStateCodec` serialises the complete `FutanAlgorithm.Snapshot` (grid state,
+long-horizon moduleG state, Kalman state and last order) into a versioned little-endian Base64
+string. `FutanPersistence` binds it to the sensor SN, clears it on sensor change, and
+`FutanAppSink` restores it at construction and commits it after every accepted reading. Corrupt
+or truncated state is rejected and a fresh algorithm is used; if persistence fails, the sink
+rolls back algorithm state and last order and skips publication.
+
+**Caveat:** the vendor reinitialises its simu grid state when its process restarts. Restoring the
+evolved state deliberately continues the session across an app restart instead of mirroring that
+reset. There is no oracle for the restart case, so this is a continuity choice, not a
+differentially validated claim about vendor restart behaviour.
+
+## Real-sensor validation boundary — experimental driver
+
+Validated without hardware:
+
+- Static RE of the vendor app and `libalgorithm_shared.so`; no vendor `.so` is shipped.
+- On-device oracle: an NDK armv7a harness `dlopen`s the shipped library (Unicorn cannot execute
+  its Thumb-2 VFP path). Synthetic fixtures total 21,688 differential steps: 480 (original),
+  2400 (orders 1..60), 5600 (threshold sampling), 6920 (glucose levels) and 8088 (two sequences
+  replaying **every** native order 1..4044 without gaps), plus 41 crafted `moduleG_fun` state
+  calls. Worst observed deviation is below 2e-5 mmol/L, the oracle JSON's 6-decimal rounding
+  tolerance. `FutanPublish.MAX_VALIDATED_ORDER = 4044`; beyond it readings are dropped, never
+  approximated.
+- SN→k/b derivation validated dynamically on-device by reflectively invoking the vendor's real
+  static methods with synthetic SNs; the resulting literals are pinned in unit tests.
+- Protocol/session/persistence/wiring/publish tests, full mobile and wear unit suites, and both
+  debug APK assemblies.
+
+Still requires a physical Futan sensor and is explicitly **not** validated here:
+
+- Radio protocol timing: connection intervals, notification cadence, reconnect/backoff behaviour.
+- Notification MTU fragmentation behaviour for 56-byte encrypted records.
+- Pairing/authentication with a real sensor and real auth-key material (all capture so far used
+  synthetic values under an on-device harness).
+- Actual glucose accuracy against a reference instrument. The differential oracle proves parity
+  with the shipped library, not clinical accuracy.
+
+Status: **experimental**. No real-sensor session has been performed; no claims about real-sensor
+behaviour are made, and this wording must be carried into any PR or release note.

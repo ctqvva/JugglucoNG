@@ -224,3 +224,19 @@ two sequences) plus 41 crafted moduleG state calls. TDD found the first
 divergence at native order 13 and each subsequent branch was ported and re-validated. Task 9's
 publication gate now covers native orders 1..4044; the dropped-order rule is pinned by
 `FutanPublishTests.ordersBeyondValidatedEnvelopeAreRejected`.
+
+## Final handoff status (2026-11-29)
+
+All implementation tasks in this plan are complete. Three items were closed as documented
+decisions rather than extra code:
+
+- **LO/HI display policy:** no Futan-specific clamp; the app-wide clamp/alarm behaviour is the
+  single source of truth and raw values reach storage/exchange unchanged. Rationale and vendor
+  evidence are in the design spec's "LO/HI display policy" section.
+- **Algorithm state across restart:** persisted and restored for continuity; this deliberately
+  differs from the vendor's fresh-process grid reset, for which no oracle exists. Caveat recorded
+  in the design spec's "Algorithm state across app restart" section.
+- **Real-sensor validation:** impossible without hardware and not fabricated. The validated
+  envelope (static RE + on-device oracle, 21,688 differential steps, every native order 1..4044,
+  synthetic-SN calibration validation) and the remaining hardware checklist are in the design
+  spec's "Real-sensor validation boundary" section. The driver stays marked experimental.
