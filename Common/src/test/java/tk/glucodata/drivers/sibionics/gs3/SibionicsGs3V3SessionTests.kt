@@ -148,9 +148,22 @@ class SibionicsGs3V3SessionTests {
         val history = sends(actions).first()
         assertEquals("history", history.label)
         val frame = plainOf(history.wire)
-        assertEquals(SibionicsGs3V3Constants.CMD_HISTORY, SibionicsGs3V3Frame.parse(frame)!!.cmd)
-        assertEquals(0, frame[3].toInt())
-        assertEquals(0, frame[4].toInt())
+        val parsed = SibionicsGs3V3Frame.parse(frame)
+        assertNotNull(parsed)
+        assertEquals(SibionicsGs3V3Constants.CMD_HISTORY, parsed!!.cmd)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), parsed.payload)
+    }
+
+    @Test
+    fun infoTimeoutAttachesReadOnlyWithoutActivation() {
+        val session = session()
+        session.start()
+        session.onNotification(authAck())
+        assertEquals(SibionicsGs3V3Session.State.INFO, session.state)
+        val actions = session.onStepTimeout()
+        assertTrue(actions.none { it is SibionicsGs3V3Session.Action.Failed })
+        assertFalse(actions.any { it is SibionicsGs3V3Session.Action.Send && isActivation(it.wire) })
+        assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
     }
 
     @Test

@@ -54,11 +54,15 @@ class SibionicsGs3V3Session(
     }
 
     // No retries in this skeleton. A missing clock answer is the one non-fatal timeout:
-    // the sensor can still be read without activation.
+    // the sensor can still be read without activation. The F0 03 clock query is sent while
+    // in INFO, so an INFO timeout is a clock timeout too.
     // SibionicsKit Pairing/SibionicsPairingService.swift:108-130.
     fun onStepTimeout(): List<Action> =
-        if (currentState == State.CLOCK) enterStreaming("clock unavailable, read only")
-        else fail("timeout in $currentState")
+        if (currentState == State.INFO || currentState == State.CLOCK) {
+            enterStreaming("clock unavailable, read only")
+        } else {
+            fail("timeout in $currentState")
+        }
 
     private fun onAuth(plain: ByteArray): List<Action> {
         val ack = SibionicsGs3V3Reply.ack(plain)
