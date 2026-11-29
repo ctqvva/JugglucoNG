@@ -218,8 +218,9 @@
 
 Task 8 was extended after the first review: the 12-order fixture could not validate the
 moduleG long-horizon corrections. On-device NDK harnesses (`harness-long`, `harness-orders`,
-`harness-levels`, `harness-gstate`, all outside the repository) generated four synthetic fixtures
-(13 600 differential steps in total) plus 41 crafted moduleG state calls. TDD found the first
+`harness-levels`, `harness-gstate`, `harness-contiguous`, all outside the repository) generated five
+synthetic fixtures (21 688 differential steps in total, including an unbroken 1..4044 replay for
+two sequences) plus 41 crafted moduleG state calls. TDD found the first
 divergence at native order 13 and each subsequent branch was ported and re-validated. Task 9's
 publication gate now covers native orders 1..4044; the dropped-order rule is pinned by
 `FutanPublishTests.ordersBeyondValidatedEnvelopeAreRejected`.

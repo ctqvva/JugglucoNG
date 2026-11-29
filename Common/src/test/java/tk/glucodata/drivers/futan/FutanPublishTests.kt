@@ -52,11 +52,20 @@ class FutanPublishTests {
 
     @Test
     fun validatedOrderBoundaryIsPublished() {
+        assertEquals(FutanProtocol.MAX_ORDER + 1, FutanPublish.MAX_VALIDATED_ORDER)
         val boundary = raw(order = FutanPublish.MAX_VALIDATED_ORDER - 1)
         val algorithm = FutanAlgorithm()
-        algorithm.sequence(boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f, 1, 1.1000973f)
+        val reference = FutanAlgorithm()
+        for (instance in listOf(algorithm, reference)) {
+            instance.sequence(boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f, 1, 1.1000973f)
+        }
+        val expectedMmol = reference.sequence(
+            boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f,
+            FutanPublish.MAX_VALIDATED_ORDER, 1.1000973f,
+        )
         val reading = FutanPublish.map(boundary, 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
         assertNotNull(reading)
+        assertEquals(expectedMmol, reading!!.mmol, 0f)
     }
 
     @Test

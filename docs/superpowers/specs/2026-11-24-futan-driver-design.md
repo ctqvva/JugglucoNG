@@ -259,6 +259,9 @@ Thumb-2 VFP path). Four synthetic fixtures live in `Common/src/test/resources/fu
 - `vectors-long.json` — 40 sequences x 60 contiguous native orders 1..60 (2400 steps).
 - `vectors-orders.json` — 40 sequences x 140 sampled steps covering the moduleG/H thresholds
   180, 288, 588..600, 2016 and 4030..4044 (5600 steps).
+- `vectors-contiguous.json` — 2 sequences replayed over **every** native order 1..4044 without
+  gaps (8088 steps), so the long-horizon state trajectory of a complete sensor session is
+  differentially covered, not just the branch thresholds.
 - `vectors-levels.json` — 40 sequences x 173 steps with k/b spanning glucose levels 0..8.3 mmol/L,
   exercising the fitted-value branches including the >5.5 clamp (6920 steps).
 

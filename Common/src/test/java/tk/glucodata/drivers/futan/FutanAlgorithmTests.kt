@@ -62,6 +62,12 @@ class FutanAlgorithmTests {
     }
 
     @Test
+    fun oracleContiguousReplayCoversEveryValidatedOrder() {
+        val worst = replay("vectors-contiguous.json", 8088)
+        assertTrue("worst=$worst", worst < 5e-5f)
+    }
+
+    @Test
     fun oracleLevelSweepReplaySequences() {
         val worst = replay("vectors-levels.json", 6920)
         assertTrue("worst=$worst", worst < 5e-5f)
