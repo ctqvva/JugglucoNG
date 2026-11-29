@@ -162,6 +162,18 @@ object OttaiRegistry {
     @JvmStatic fun loadLastValidatedDeviceVersion(c: Context, sensorId: String): String? =
         prefs(c).getString(lastValidatedVersionKey(sensorId), null)?.trim()?.ifEmpty { null }
 
+    private const val PENDING_SYAI_BIND = "ottai_pending_syai_bind_"
+
+    fun pendingSyaiBind(ctx: Context, id: String): Long =
+        prefs(ctx).getLong(PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id), 0L)
+
+    fun savePendingSyaiBind(ctx: Context, id: String, startMs: Long) {
+        val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
+        prefs(ctx).edit().apply {
+            if (startMs > 0L) putLong(key, startMs) else remove(key)
+        }.apply()
+    }
+
     private fun lastValidatedVersionKey(sensorId: String) = "ottai_v3_validated_version_$sensorId"
 
     /** Stable per-install device id used in the cloud signature + deviceId header. */
@@ -422,6 +434,7 @@ object OttaiRegistry {
                 OttaiConstants.PREF_CONTINUITY_BASELINE_PREFIX,
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
+                PENDING_SYAI_BIND,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,
             ).forEach { remove(it + canonical) }
             remove(lastValidatedVersionKey(canonical))

@@ -2673,6 +2673,7 @@ class OttaiBleManager(
             return
         }
         if (status == 3) {
+            handler.post { if (!stop) finishPendingSyaiBind() }
             commitStagedActivationLifetime(status)
             if (activateRequestedFor?.let { matchesManagedSensorId(it) } == true) {
                 activateRequestedFor = null
@@ -4408,6 +4409,32 @@ class OttaiBleManager(
         }
     }
 
+    private var syaiBindInFlight = false
+
+    private fun finishPendingSyaiBind() {
+        val ctx = Applic.app ?: return
+        val id = SerialNumber ?: return
+        if (syaiBindInFlight || OttaiRegistry.loadApiBase(ctx) != OttaiConstants.API_BASE_SYAI) return
+        val startMs = OttaiRegistry.pendingSyaiBind(ctx, id)
+        if (startMs <= 0L || !activeAuthSessionAvailable()) return
+        val version = materials.deviceVersion.ifBlank {
+            OttaiRegistry.loadLastValidatedDeviceVersion(ctx, id).orEmpty()
+        }
+        if (version.isBlank()) return
+        syaiBindInFlight = true
+        Thread {
+            val ok = runCatching { OttaiCloudClient.finishSyaiActivation(ctx, id, version, startMs) }
+                .getOrDefault(false)
+            handler.post {
+                syaiBindInFlight = false
+                if (ok && OttaiRegistry.pendingSyaiBind(ctx, id) == startMs) {
+                    OttaiRegistry.savePendingSyaiBind(ctx, id, 0L)
+                }
+                if (!ok) Log.w(TAG, "Syai activation bind pending after failed attempt")
+            }
+        }.start()
+    }
+
     private fun markActivationCommandSent() {
         val now = System.currentTimeMillis()
         activationCommandSentAtMs = now
@@ -4432,6 +4459,9 @@ class OttaiBleManager(
             OttaiRegistry.setActivationAttempted(ctx, id, true)
             OttaiRegistry.saveActiveTimeMs(ctx, id, 0L)
             OttaiRegistry.saveProvisionalActiveTime(ctx, id, now)
+            if (OttaiRegistry.loadApiBase(ctx) == OttaiConstants.API_BASE_SYAI) {
+                OttaiRegistry.savePendingSyaiBind(ctx, id, now)
+            }
         }
         Log.i(TAG, "activation command sent; sensor accepted activation writes")
         // Confirm the activation took, and issue nothing else. Android allows one outstanding

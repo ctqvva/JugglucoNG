@@ -795,6 +795,29 @@ object OttaiCloudClient {
         }
     }
 
+    internal fun syaiActivationBindBody(mac: String, version: String, startMs: Long) =
+        JSONObject().put("mac", mac).put("deviceType", "cgm").put("deviceVersion", version)
+            .put("activeTime", startMs).put("newBindType", 1).put("deviceInfo", "")
+
+    fun finishSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean {
+        val api = OttaiConstants.API_BASE_SYAI
+        val mac = OttaiConstants.canonicalSensorId(id)
+        fun post(path: String, body: JSONObject): CloudRequestResult =
+            requestWithResult("POST", api + path, body.toString(),
+                headers(ctx, now(), api) + ("Content-Type" to "application/json;charset=UTF-8"))
+
+        fun mark(state: Int) = post(OttaiConstants.PREFIX + "/deviceBind/markDeviceStatus",
+            JSONObject().put("mac", mac).put("state", state).put("duration", 5))
+
+        mark(1)
+        return try {
+            val result = post(OttaiConstants.EP_BIND_V3, syaiActivationBindBody(mac, version, startMs))
+            result.body != null && result.failure == null
+        } finally {
+            mark(0)
+        }
+    }
+
     /** POST /deviceBind/composite/bind — unsigned; binds the cloud account and returns keyA. */
     fun bind(ctx: Context, mac: String, deviceVersion: String, userId: String): DeviceResp? =
         bind(ctx, mac, deviceVersion, userId, BindContract.LEGACY)
