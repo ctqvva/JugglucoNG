@@ -14,6 +14,8 @@ object FutanPersistence {
     private const val KEY_INTERVAL_S = "futan_interval_s"
     private const val KEY_K = "futan_cal_k"
     private const val KEY_B = "futan_cal_b"
+    private const val KEY_ALG_STATE = "futan_alg_state_v1"
+    private const val KEY_ALG_STATE_SN = "futan_alg_state_sn"
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -33,7 +35,12 @@ object FutanPersistence {
     fun getSerialNumber(context: Context): String = prefs(context).getString(KEY_SN, "") ?: ""
 
     fun setSerialNumber(context: Context, sn: String) {
-        prefs(context).edit().putString(KEY_SN, canonicalSensorId(sn)).apply()
+        val canonical = canonicalSensorId(sn)
+        val previous = getSerialNumber(context)
+        if (previous.isNotBlank() && !previous.equals(canonical, ignoreCase = true)) {
+            clearAlgorithmState(context)
+        }
+        prefs(context).edit().putString(KEY_SN, canonical).apply()
     }
 
     fun getAuthKeyHex(context: Context): String = prefs(context).getString(KEY_AUTH_KEY, "") ?: ""
@@ -66,13 +73,60 @@ object FutanPersistence {
 
     fun getCalibrationB(context: Context): Float = prefs(context).getFloat(KEY_B, Float.NaN)
 
+    private fun isValidCalibration(k: Float, b: Float): Boolean =
+        k.isFinite() && k > 0f && k <= 10f && b.isFinite() && b >= 0f && b <= 30f
+
     fun setCalibration(context: Context, k: Float, b: Float) {
-        if (!k.isFinite() || k <= 0f || k > 10f || !b.isFinite() || b < 0f || b > 30f) return
+        if (!isValidCalibration(k, b)) return
         prefs(context).edit().putFloat(KEY_K, k).putFloat(KEY_B, b).apply()
+    }
+
+    fun setCalibration(context: Context, calibration: FutanCalibration?) {
+        if (calibration == null || !isValidCalibration(calibration.k, calibration.b)) {
+            clearCalibration(context)
+            return
+        }
+        setCalibration(context, calibration.k, calibration.b)
+    }
+
+    fun setCalibrationFromSn(context: Context, sn: String) {
+        setCalibration(context, FutanCalibration.fromSn(sn))
+    }
+
+    fun effectiveCalibration(context: Context): Pair<Float, Float>? {
+        val k = getCalibrationK(context)
+        val b = getCalibrationB(context)
+        if (isValidCalibration(k, b)) return k to b
+        val derived = FutanCalibration.fromSn(getSerialNumber(context)) ?: return null
+        if (!isValidCalibration(derived.k, derived.b)) return null
+        setCalibration(context, derived.k, derived.b)
+        return derived.k to derived.b
     }
 
     fun clearCalibration(context: Context) {
         prefs(context).edit().remove(KEY_K).remove(KEY_B).apply()
+    }
+
+    fun saveAlgorithmState(
+        context: Context,
+        sn: String,
+        state: FutanAlgorithmStateCodec.SavedState,
+    ) {
+        prefs(context).edit()
+            .putString(KEY_ALG_STATE_SN, canonicalSensorId(sn))
+            .putString(KEY_ALG_STATE, FutanAlgorithmStateCodec.encode(state))
+            .commit()
+    }
+
+    fun loadAlgorithmState(context: Context, sn: String): FutanAlgorithmStateCodec.SavedState? {
+        val owner = prefs(context).getString(KEY_ALG_STATE_SN, "") ?: ""
+        if (!owner.equals(canonicalSensorId(sn), ignoreCase = true)) return null
+        val encoded = prefs(context).getString(KEY_ALG_STATE, "") ?: return null
+        return FutanAlgorithmStateCodec.decode(encoded)
+    }
+
+    fun clearAlgorithmState(context: Context) {
+        prefs(context).edit().remove(KEY_ALG_STATE).remove(KEY_ALG_STATE_SN).apply()
     }
 
     fun setIntervalSeconds(context: Context, seconds: Int) {

@@ -64,18 +64,29 @@ class FutanAppSink(
     private val publishLock: Any = Any(),
     private val isStopped: () -> Boolean = { false },
 ) : FutanPublishSink {
-    private val algorithm = FutanAlgorithm()
     private var lastOrder = -1
+    private val algorithm = FutanAlgorithm().apply {
+        FutanPersistence.loadAlgorithmState(context, serial)?.let { saved ->
+            if (saved.lastOrder in -1 until FutanPublish.MAX_VALIDATED_ORDER) {
+                restore(saved.snapshot)
+                lastOrder = saved.lastOrder
+            }
+        }
+    }
 
     override fun onRecord(record: FutanRawRecord) {
         synchronized(publishLock) {
             if (isStopped()) return
             val order = record.record.order
             if (order <= lastOrder) return
-            val k = FutanPersistence.getCalibrationK(context)
-            val b = FutanPersistence.getCalibrationB(context)
-            val reading = FutanPublish.map(record, k, b, VENDOR_P, algorithm) ?: return
+            val calibration = FutanPersistence.effectiveCalibration(context) ?: return
+            val reading = FutanPublish.map(record, calibration.first, calibration.second, VENDOR_P, algorithm) ?: return
             lastOrder = order
+            FutanPersistence.saveAlgorithmState(
+                context,
+                serial,
+                FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+            )
             HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
             VirtualGlucoseSensorBridge.mirrorToNative(
                 serial,

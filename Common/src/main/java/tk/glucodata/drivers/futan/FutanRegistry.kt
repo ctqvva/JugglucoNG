@@ -16,6 +16,7 @@ object FutanRegistry {
         authKeyHex: String,
         mac: String,
         activationMs: Long? = null,
+        calibration: FutanCalibration? = null,
     ): String? {
         if (!FutanPersistence.isValidSn(sn) || !FutanPersistence.isValidAuthKeyHex(authKeyHex) || mac.isBlank()) {
             Log.w(TAG, "addSensor: invalid arguments")
@@ -34,6 +35,11 @@ object FutanRegistry {
         FutanPersistence.setSerialNumber(context, sensorId)
         FutanPersistence.setAuthKeyHex(context, authKeyHex)
         FutanPersistence.setLastBtAddress(context, mac)
+        if (calibration != null) {
+            FutanPersistence.setCalibration(context, calibration)
+        } else {
+            FutanPersistence.setCalibrationFromSn(context, sensorId)
+        }
         if (activationMs != null) FutanPersistence.setSensorStartMs(context, activationMs)
 
         retireOtherDrivers(sensorId)

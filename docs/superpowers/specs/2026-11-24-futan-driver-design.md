@@ -237,10 +237,23 @@ vendor/registry mappings.
 
 ## Open questions
 
-OQ-1 IV length; OQ-2 unknown notification bytes; OQ-3 SN→hex derivation; OQ-4 auth key slice
-origin; OQ-5 no history ACK; OQ-6 algorithm port — resolved by the pure-Kotlin oracle track above;
-OQ-7 realtime frame length; OQ-8 52 vs 56-byte generations; OQ-9 two skipped decompilation methods.
-Full evidence in `PROTOCOL.md`.
+OQ-1 IV length; OQ-2 unknown notification bytes; OQ-3 SN→hex derivation — resolved below; OQ-4 auth
+key slice origin; OQ-5 no history ACK; OQ-6 algorithm port — resolved by the pure-Kotlin oracle track
+above; OQ-7 realtime frame length; OQ-8 52 vs 56-byte generations; OQ-9 two skipped decompilation
+methods. Full evidence in `PROTOCOL.md`.
+
+### OQ-3 resolution (2026-11-29)
+
+The vendor stores `save_Device_Params` as an 8+ character **decimal** string: `k` is the first four
+digits × 0.001 and `b` is the remaining digits × 0.001, both HALF_DOWN-rounded to three decimals.
+For the 14-character sensor SN used by this driver the vendor takes the SN's **last eight digits**
+(`y0`/`x0` while the stored serial number is <= 14 chars). Longer scan codes use a different branch:
+`z0` zero-pads the decimal value of `parseInt(sn[10..16], 32)` to eight chars, while `x0` subtracts
+`parseInt(sn[4..10], 16)` first. A 14-character SN passed to `z0` throws. The derivation was
+reconstructed from the decompiled vendor app and confirmed on-device by reflectively invoking the
+vendor's real static methods under `app_process32` with synthetic SNs (no real sensor data).
+`FutanCalibration.fromSn` implements the 14-character path; the two long-code paths are preserved as
+`fromLongScanCode`/`fromLongSensorCode` and pinned by on-device literals in unit tests.
 
 ## What is left to the builder
 
