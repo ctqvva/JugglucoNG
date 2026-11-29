@@ -1253,6 +1253,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/debug") { DebugSettingsScreen(navController) }
     gatedComposable("settings/cgm-readiness") { CgmReadinessScreen(navController) }
     gatedComposable("settings/app-updates") { AppUpdatesScreen(navController) }
+    gatedComposable(LANGUAGE_SETTINGS_ROUTE) { LanguageSettingsScreen(navController) }
     gatedComposable("settings/alerts") { tk.glucodata.ui.alerts.AlertSettingsScreen(navController) }
     gatedComposable("settings/alerts/talker") { tk.glucodata.ui.alerts.TalkerSettingsScreen(navController) }
     gatedComposable("settings/journal") { JournalSettingsScreen(navController, dashboardViewModel) }
