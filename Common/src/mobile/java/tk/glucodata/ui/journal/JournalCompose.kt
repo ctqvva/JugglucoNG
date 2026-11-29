@@ -505,7 +505,9 @@ fun JournalEntrySheet(
     }
     val carbStart = carbHabit.usual.takeIf { existingEntry == null }
     // Clearing a dose is an edit too. A later history refresh must leave the field empty.
-    var insulinAmountEdited by remember(initialDraft, draft.type) { mutableStateOf(false) }
+    var insulinAmountEdited by remember(initialDraft, draft.type, draft.insulinPresetId, draft.timestamp) {
+        mutableStateOf(false)
+    }
     LaunchedEffect(existingEntry?.id, draft.type, suggestedAmount) {
         if (existingEntry == null && !insulinAmountEdited) {
             draft = draft.withSuggestedAmount(suggestedAmount?.let(::formatFloatForEditor))
@@ -726,6 +728,7 @@ fun JournalEntrySheet(
                                     amountSuggested = false
                                 )
                             },
+                            onFocus = { insulinAmountEdited = true },
                             label = stringResource(R.string.journal_type_insulin),
                             suffix = stringResource(R.string.unit_insulin_short),
                             prominent = true,
@@ -2872,7 +2875,8 @@ internal fun JournalStepperField(
     placeholder: String? = null,
     /** A word under a prominent field's value, saying where the value came from. */
     caption: String = "",
-    showCaption: Boolean = false
+    showCaption: Boolean = false,
+    onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
     val stepWithFeedback: (Int) -> Unit = { delta ->
@@ -2911,7 +2915,10 @@ internal fun JournalStepperField(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 64.dp)
-                        .onFocusChanged(field::onFocusChanged),
+                        .onFocusChanged { focusState ->
+                            field.onFocusChanged(focusState)
+                            if (focusState.isFocused) onFocus()
+                        },
                     textStyle = MaterialTheme.typography.displaySmallEmphasized.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
