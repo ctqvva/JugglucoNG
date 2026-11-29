@@ -111,12 +111,11 @@ object FutanPersistence {
         context: Context,
         sn: String,
         state: FutanAlgorithmStateCodec.SavedState,
-    ) {
+    ): Boolean =
         prefs(context).edit()
             .putString(KEY_ALG_STATE_SN, canonicalSensorId(sn))
             .putString(KEY_ALG_STATE, FutanAlgorithmStateCodec.encode(state))
             .commit()
-    }
 
     fun loadAlgorithmState(context: Context, sn: String): FutanAlgorithmStateCodec.SavedState? {
         val owner = prefs(context).getString(KEY_ALG_STATE_SN, "") ?: ""

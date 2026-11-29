@@ -25,6 +25,16 @@ class FutanCalibrationTests {
     }
 
     @Test
+    fun paddedSnUsesTheSameCanonicalDerivation() {
+        assertEquals(FutanCalibration.fromSn("CB123412750817"), FutanCalibration.fromSn(" CB123412750817 "))
+    }
+
+    @Test
+    fun shortNegativeLongCodeIsRejectedLikeVendor() {
+        assertNull(FutanCalibration.fromLongSensorCode("CB12000001000000ABCD"))
+    }
+
+    @Test
     fun nonNumericSnTailIsRejected() {
         assertNull(FutanCalibration.fromSn("CB1234567890AB"))
         assertNull(FutanCalibration.fromSn("CB12341275081"))

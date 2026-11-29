@@ -80,13 +80,20 @@ class FutanAppSink(
             val order = record.record.order
             if (order <= lastOrder) return
             val calibration = FutanPersistence.effectiveCalibration(context) ?: return
+            val previousOrder = lastOrder
+            val before = algorithm.snapshot()
             val reading = FutanPublish.map(record, calibration.first, calibration.second, VENDOR_P, algorithm) ?: return
+            if (!FutanPersistence.saveAlgorithmState(
+                    context,
+                    serial,
+                    FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+                )
+            ) {
+                algorithm.restore(before)
+                lastOrder = previousOrder
+                return
+            }
             lastOrder = order
-            FutanPersistence.saveAlgorithmState(
-                context,
-                serial,
-                FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
-            )
             HistorySyncAccess.storeCurrentReadingAsync(reading.timestampMs, reading.mgdl, 0f, 0f, serial)
             VirtualGlucoseSensorBridge.mirrorToNative(
                 serial,

@@ -7,8 +7,9 @@ data class FutanCalibration(
 ) {
     companion object {
         fun fromSn(sn: String): FutanCalibration? {
-            if (sn.length != 14) return null
-            return fromParams(sn.substring(6))
+            val canonical = sn.trim()
+            if (canonical.length != 14) return null
+            return fromParams(canonical.substring(6))
         }
 
         fun fromLongScanCode(code: String): FutanCalibration? {

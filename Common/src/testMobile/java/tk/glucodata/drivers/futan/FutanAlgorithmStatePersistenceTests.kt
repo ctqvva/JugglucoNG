@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,7 +22,7 @@ class FutanAlgorithmStatePersistenceTests {
         FutanPersistence.setSerialNumber(context, "CB123412750817")
         val saved = FutanAlgorithmStateCodec.SavedState(24, FutanAlgorithm().snapshot())
 
-        FutanPersistence.saveAlgorithmState(context, "CB123412750817", saved)
+        assertTrue(FutanPersistence.saveAlgorithmState(context, "CB123412750817", saved))
         val loaded = FutanPersistence.loadAlgorithmState(context, "CB123412750817")
 
         assertNotNull(loaded)
