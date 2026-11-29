@@ -125,9 +125,40 @@ unresolved fill history.
 
 ## Existing interpolation research
 
+The [autonomous fill probe](../../../tools/caresens-oracle/research/autonomous_fill_probe.py)
+recovers a compact cubic from the four block responses. For each raw
+input, samples more than two sample standard deviations from the
+whole-record mean are replaced with that mean before obtaining the
+10-sample block means. The three previous block means and first current
+block mean then enter linearly.
+
+Let `a,b,c` be the previous means, `d` the current mean, `L = gap − 200`,
+and `u = sampleOffset + 50`, with offsets measured from the previous
+record's end. The measured slope at the third support is
+`(L * ((a − c) − 6.4 * (b − c)) + (69800/L) * (d − c)) / (440*L + 69800)`.
+For `B = u²(3L − u)/(2L³)`, the interpolated ADC is
+`c + (d − c)*B + slope*(u − L*B)`. The output adds 0.5, truncates
+toward zero and keeps the low 16 bits.
+
+A single first inserted record uses ten-second samples when its
+interval is at least 300 s. For shorter intervals, its fractional
+sample offsets divide the interval into 30 equal steps. When several
+records are inserted, the first grid starts after
+`max(0, firstInterval − 290)` and divides the remaining interval into
+30 steps. Later grids use fixed ten-second steps. The stored timestamps
+round to whole seconds. Temperature is linear in the inserted record's
+end time, stored to hundredths of a degree.
+
+The controlled basis fit spans every gap. An independent waveform
+corpus matched all 1,944,000 synthesized integer ADCs, 64,800
+temperatures and every stored sample timestamp that the state retains.
+
+The historical probe scripts below remain useful for the original
+measurements.
+
 The [findings](../findings.md#record-filling) and `research/e89.py` through
 `e104.py` cover the interpolant. The four input features are three
 previous 10-sample means and the first current 10-sample mean. The
 responses in `fillB.npy` reject natural, not-a-knot and clamped splines,
 Lagrange cubics, PCHIP and Akima. The fit has a gap-dependent slope and
-zero curvature at the right endpoint. The exact arithmetic remains open.
+zero curvature at the right endpoint.
