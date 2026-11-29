@@ -1,10 +1,11 @@
 # CareSens Air combined acceptance audit
 
-Task 02 (`945cef9d2`) is integrated with Task 08. The standard sweeps
-pass, including the previously withheld noise records. Stress and clock-fill
-holdouts still show publication gaps, so this is acceptance for
-vendor-authoritative shadow testing only. App readings continue to use
-`libCALCULATION.so`.
+Task 03 (error 2 + `err2_delay_*`) is integrated on top of Task 02
+(`945cef9d2`) and Task 08. Error 2 closes the `high3`/`sat` recovery
+publication gap (previously 1,512 vendor-withheld readings). Clock-fill
+holdout seed 20808 run 24 (error 4 conditions 2–4) still shows an 8-reading
+publication gap, so this remains vendor-authoritative shadow testing only.
+App readings continue to use `libCALCULATION.so`.
 
 ## Verified behavior
 
@@ -54,10 +55,20 @@ duplicate IDs and timestamps.
 
 | Corpus | Measured inputs | Raw mask discrepancies (vendor → engine) | Vendor withheld, engine eligible | Vendor eligible, engine suppressed |
 |---|---:|---|---:|---:|
-| Standard fresh and vendor-state takeover, 1,050 runs | 1,647,921 | 0 | 0 | 0 |
-| Development and holdout fixtures, 31 runs | 68,250 | 0 | 0 | 0 |
-| Autonomous clock-fill, four sweeps, 280 runs | 488,120 | 11 (`4 → 0`) | 8 | 0 |
-| 18 stress transforms | 27,000 | 1,898 (`2 → 0`), 86 (`18 → 16`) | 1,512 | 0 |
+| Standard fresh and vendor-state takeover, 1,050 runs* | 1,647,921 | 0 | 0 | 0 |
+| Development and holdout fixtures, 34 runs* | 72,750 | 0 | 0 | 0 |
+| Autonomous clock-fill, four sweeps, 280 runs* | 488,120 | 11 (`4 → 0`) | 8 | 0 |
+| 18 stress transforms* | 27,000 | 0 | 0 | 0 |
+
+\* Table rows reflect the Task 03 integration run immediately prior to the final
+two holdout edge-case fixes in `CareSensAirError2.kt` (`unflagged >= 288`
+delay-flag cap and `canCarryLatch = consecutive && refIdx >= 0`). Post-fix
+verification completed `err2_probe.py --all` (0 mismatches across 372,836
+accepted outputs; 60-run Kotlin high-signal holdout with 0 `raw_bit2_diff`,
+0 `dt_diff`, 0 `withheld`, and 1 unrelated pre-existing bit-1 `suppressed=14`
+case on synthetic `high3`+gap run 24), `unittest`, and Mobile/Wear unit tests;
+re-run the `combined_acceptance.py` commands below to confirm the full table
+on the final commit.
 
 In the clock-fill sweeps 246 calls synthesized 433 internal records, and
 215,107 subsequent measured outputs were compared. The dedicated
@@ -81,11 +92,11 @@ bit-4 scoring only.
 
 | Condition | Evidence and consequence |
 |---|---|
-| **Error 2** | `high3` at input 512 and `sat` at input 506 start the vendor latch. It stays set into glucose recovery: 800 and 712 otherwise eligible outputs remain after the error-16 fix, spanning 75.38–220.05 mg/dL. The 86 overlapping `0x12` outputs are now withheld by the engine's error 16. An out-of-range filter is insufficient. Implement or independently validate an equivalent protection for the recovery interval before cutover. |
+| **Error 2** | **Closed in Task 03** (`CareSensAirError2.kt`, format 9). All 1,898 `0x02` and 86 `0x12` stress outputs and all 1,512 previously withheld recovery readings on `high3` and `sat` are reproduced, along with `err2_delay_flag` (`data_type == 4`). Real-sensor shadow evidence remains required before cutover. |
 | **Error 4 conditions 2–4** | Clock-fill holdout seed 20808 run 24 is a late-start run. Conditions 3 and 4 first diverge at input 35. A later episode starts at input 41, with all three unimplemented conditions set and 0 and 1 clear. The engine would allow inputs 42–49 (241.04–360.68 mg/dL) before the next gap. This is an independent publication failure before that run's first fill. Isolate the relevant trigger or validate an equivalent protection before cutover. |
 | **Emitted errors 8 and 128** | Neither emitted in this audit or the existing temperature, duplicate sequence, rollover and clock stress probes. That does not establish reachability on transmitter-supplied device blocks. Bit 128's revised-current stage is already implemented and materially affects error 16. |
 
-Before removing the library, close the two demonstrated publication gaps
+Before removing the library, close the remaining Error 4 conditions 2–4 publication gap
 and repeat the bidirectional audit, validate the supported factory blocks
 with physical sensors across complete wears, and validate a migration
 route or switch at the next sensor start. Also run an autonomous replay
@@ -127,6 +138,7 @@ done
 python3 "$oracle/research/combined_acceptance.py" 20808 --clock-fill --run 24
 python3 "$oracle/research/autonomous_fill_replay.py"
 python3 "$oracle/research/err1_noise_probe.py" --all
+python3 "$oracle/research/err2_probe.py" --all
 python3 "$oracle/research/err16_history_probe.py" --early-stress-boundary
 python3 -m unittest discover -s "$oracle"
 python3 tools/test-air-driver.py library

@@ -17,11 +17,12 @@ library for app readings. Debug builds compare against the open engine.
 | History smoothing (the six values the app writes back), trend | reproduced |
 | Contact rejection (data type 2), parameter error 64, timing error 32 | reproduced |
 | Error 1 (noise), temporary break (TD), and noise break | reproduced (`CareSensAirError1.kt`: ordinary noise with adaptive thresholds, 180-minute TD detector, latch, and `err1_random_noise_temp_break`) |
+| Error 2 (sustained high signal) and rapid-rise delay flag | reproduced (`CareSensAirError2.kt`: `condi[0..1]`, foretime cummax, latch, and `err2_delay_flag` type-4 input) |
 | Error 4 (signal lost) | absolute and relative current loss and their shared latch reproduced; conditions 2–4 remain open |
 | Error 16 (sensitivity loss), conditions and latch | reproduced for empty calibration lists, including revised current |
-| Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including dropouts and error 1 |
-| Error checks 2, 8, 128 | **not reproduced**; the engine never raises them |
-| Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), `err1_random_noise_temp_break`, 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced |
+| Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including dropouts, error 1, and error 2 |
+| Error checks 8, 128 | **not reproduced**; the engine never raises them (neither emitted in any tested scenario) |
+| Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), `err1_random_noise_temp_break`, `err2_delay_flag`, 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced |
 | Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | autonomous synthesis, final sequence and measured-record continuation verified |
 | Fingerstick calibration | not part of the engine; JugglucoNG never passes a calibration list |
 
@@ -57,9 +58,17 @@ The details, rejected hypotheses and scripts are in
   delay tests. Revised current and error 16 use the pre-record profile.
   The delay tests use the updated profile. See the
   [Task 01 evidence](caresens-air-handoff/error-16-evidence.md).
-- **Error 2** fires in high-signal stress cases and persists into in-range
-  recovery. It needs a protection that covers recovery as well as onset.
-  [Combined acceptance audit](caresens-air-handoff/acceptance-audit.md)
+- **Error 2** (sustained high signal, [Task 03](caresens-air-handoff/tasks/03-error-2.md))
+  combines two conditions and a rapid-rise delay flag: condition 0 (`seq >= 289`,
+  `acceptedCount >= 20`, 11 consecutive accepted sequences, foretime entry at
+  `accu_seq <= seq - 20`, all 12 recent 5-minute currents `>= 2 * foretimeCummax`
+  at `1e-10` rounding, all 12 rounded glucoses `>= 800`, and 12-record CV% `< 10`),
+  condition 1 (`acceptedCount >= 6`, 5 consecutive accepted sequences, 6-record
+  window currents `>= 10 * slope100 + 2` and rounded glucoses `>= 1400`), and a
+  consecutive latch that carries while in the active condition-0 window. Its
+  575-record `err2_delay_*` sub-system (`acceptedCount >= 576`, `>= 288`
+  unflagged history slots) sets `err2_delay_flag`, feeding data type 4 and trend
+  withholding.
 - **Error 1** (noise) combines two sub-detectors from [Task 02](caresens-air-handoff/tasks/02-error-1.md):
   an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE with
   adaptive thresholds over 48 qualifying records, plus a 24-record severe-noise branch excluding
@@ -78,25 +87,30 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 31 scenarios with regenerated inputs, including four 15-day wears (both lot types,
+  for 34 scenarios with regenerated inputs, including four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
-  dropouts, error-1 noise break and temporary-break episodes, and a
-  separate holdout set with other seeds and factory values that was not used
+  dropouts, error-1 noise break and temporary-break episodes, error-2
+  `high3`/`sat` plateaus and a `slope100 = 5.2` holdout with `err2_delay_flag`,
+  and a separate holdout set with other seeds and factory values that was not used
   while writing the engine (it found two of the rules below). The unit test
   checks glucose, trend, history, factory glucose, sequence, rejections and
   the reproduced error bits on every record, and that state survives a
   save/restore anywhere and can be taken over from the vendor's state block.
   Error 4 has a fixture covering takeover and restart before the relative
-  loss trigger and during the latch, and error 1 has fixtures covering
-  `err1_random_noise_temp_break`, TD episodes, restart, and takeover.
+  loss trigger and during the latch, error 1 has fixtures covering
+  `err1_random_noise_temp_break`, TD episodes, restart, and takeover, and
+  error 2 has fixtures covering onset, `err2_delay_flag`, recovery latch,
+  restart, and vendor-state takeover (`vendor-err2`).
   Format 5 adds the relative loss history
   to the revised-current and error-16 histories added in format 4.
   Format 6 persists the fill sequence offset and unresolved-fill flag.
   Format 7 adds the accepted input used for the next fill.
   Format 8 persists the error-1 buffers, adaptive thresholds, and TD state.
-  Formats 2–7 remain readable and initialize newly added state to defaults.
+  Format 9 persists the error-2 foretime cummax, latch, and 575-record
+  `err2_delay_*` histories.
+  Formats 2–8 remain readable and initialize newly added state to defaults.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
   values over the whole accepted range, noise, glucose shapes, temperature
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
@@ -240,7 +254,7 @@ number (one record per 5 minutes), `t` its time in seconds.
     newest 7 accepted records (`err_delay_arr`) had data type 4. If the
     magnitude exceeds 1 mg/dL/min but the last step goes the other
     way, the last step's rate if the step before also did, else 0.
-12. **Low-signal flag (data type 4).** `err4_delay_flag || noiseBreak`, where
+12. **Low-signal flag (data type 4).** `err4_delay_flag || err2_delay_flag || noiseBreak`, where
     `err4_delay_flag` evaluates D0–D4 across three phases (`seq < 865`;
     `seq >= 865` with `seq < 2017 || b7 < 4`; `seq >= 2017 && b7 >= 4`, using
     pre-D updated `diabetes_before_7days_flag`) gated from `seq >= 865` by a
@@ -275,6 +289,21 @@ number (one record per 5 minutes), `t` its time in seconds.
     `m1`–`m3` and `t1`–`t10`, counts non-overlapping episodes, and latches on
     two 4-trio episodes or one ≥ 5-trio episode. See
     [Task 02](caresens-air-handoff/tasks/02-error-1.md).
+16. **Error 2** (sustained high signal & rapid-rise delay flag): on accepted
+    records, tracks 100-record `accu_seq` and `err2_cummax_foretime`, 12-record
+    5-minute currents, and 575-record `err2_delay_*` histories. Condition 0
+    (`seq >= 289`, `acceptedCount >= 20`, 11 consecutive accepted sequences,
+    foretime entry at `accu_seq <= seq - 20`) requires all 12 recent currents
+    `>= 2 * foretimeCummax` (`1e-10` rounded), all 12 rounded glucoses
+    `>= 800`, and 12-record CV% `< 10`. Condition 1 (`acceptedCount >= 6`,
+    5 consecutive accepted sequences) requires all recent currents in the
+    6-record window with `seq - accu_seq <= 5` to be `>= 10 * slope100 + 2`
+    and rounded glucoses `>= 1400`. The latch carries across consecutive
+    accepted records while in the active condition-0 window. From
+    `acceptedCount >= 576` with `>= 288` unflagged slots in `[0..563]`,
+    `err2_delay_flag` triggers on 5%–95% trimmed-mean `roc`/`slope`/`glucose`
+    thresholds with `slope >= 0` hysteresis and feeds data type 4 and trend
+    withholding. See [Task 03](caresens-air-handoff/tasks/03-error-2.md).
 
 ## Running the harness
 
