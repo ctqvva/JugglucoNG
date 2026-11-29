@@ -6,8 +6,9 @@ all **5,275** error-4 publication gaps, and [Task 02](tasks/02-error-1.md)
 publication gaps across the six affected runs (58 TD episodes).
 The 1,050-run sweep now has **0** discrepancies in either direction.
 The [combined acceptance audit](acceptance-audit.md) also covers stress
-and autonomous clock-fill holdouts, which exposed new error-2 and error-4
-publication gaps.
+and autonomous clock-fill holdouts. The completed
+[Task 04 investigation](tasks/04-error-4-conditions.md) closed the eight
+additional error-4 cases at inputs 42–49 of clock-fill holdout 20808/24.
 The vendor still supplies app readings.
 
 ## Baseline before Task 04

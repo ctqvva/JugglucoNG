@@ -19,6 +19,7 @@ development err1-temporary-break
 development err1-td-equal-minute-times
 development err1-td-equal-minute-times-unlatched
 development clock-fill-before-relative-loss
+development err4-sustained-loss-clock-fill
 holdout holdout-clock-fill-early-jitter
 holdout holdout-clock-fill-day-seven
 holdout holdout-life-other-lot1

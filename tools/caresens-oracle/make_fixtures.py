@@ -101,6 +101,15 @@ DEVELOPMENT = {
 }
 DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
                                                      clock_jump_at=22, clock_jump=600)
+# Seed 20808, clock-fill sweep run 24. Conditions 3/4 fire on input 35,
+# then conditions 2/3/4 latch bit 4 before the recovery at inputs 42–49.
+DEVELOPMENT['err4-sustained-loss-clock-fill'] = dict(
+    seed=187056021, readings=1500, start=1500, slope100=3.525752427560101,
+    vref=1.5569563605906058, eapp=0.09486378294969955, lo=60, hi=410,
+    knot_min=3, knot_max=6, noise=100, temp_mode='vary', temp_lo=3241, temp_hi=3841,
+    decay=1, gap_permille=40, gap_max=1, jitter=0, spike_permille=20,
+    clock_jump_at=1305, clock_jump=1079, dropout_permille=10, dropout_min=3, dropout_max=20,
+)
 
 HOLDOUT = {
     'holdout-clock-fill-early-jitter': dict(seed=34028, readings=360, slope100=6.31, vref=1.46, eapp=0.057,
@@ -169,6 +178,7 @@ IMPORT_FROM = {
     'clock-fill-before-relative-loss': ('clock-fill-before-relative-loss-states.bin.gz', (23,)),
     'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
     'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),
+    'err4-sustained-loss-clock-fill': ('vendor-err4-sustained-loss.bin.gz', (34, 40, 41, 1305)),
 }
 
 

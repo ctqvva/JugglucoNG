@@ -118,10 +118,7 @@ def compare(jar, name, spec, start):
     cond_diff = before_fill & (want != have)
     vendor_low = (vendor['errcode'] & 4) != 0
     engine_low = (engine['error'] & 4) != 0
-    # Independently check the latch wherever conditions 0 and 1 account for it.
-    # The shared differential's existing scoring and exclusion are unchanged.
-    other_conditions = np.maximum.accumulate(debug['err4_condi'][:, 2:].any(1))[band]
-    latch_diff = before_fill & ~other_conditions & (vendor_low != engine_low)
+    latch_diff = before_fill & (vendor_low != engine_low)
     unsafe = df.withheld_publication(engine, vendor, count[band], before_fill)
     vendor_eligible = ((count[band] > 0) & (vendor['errcode'] == 0)
                        & (vendor['result_glucose'] > 35) & (vendor['result_glucose'] < 505))
@@ -132,8 +129,7 @@ def compare(jar, name, spec, start):
             first = int(np.flatnonzero(diff)[0])
             print(f'{name}: {label} at input {begin + first + 1}, seq {engine["seq"][first]} '
                   f'({diff.sum()} records)')
-    legacy_exclusion = np.maximum.accumulate(debug['err4_condi'][:, 1:].any(1))[band]
-    comparison = df.compare_records(engine, vendor, dbg, count[band], legacy_exclusion, df.MODELLED)
+    comparison = df.compare_records(engine, vendor, dbg, count[band], df.MODELLED)
     if comparison.first:
         stage, index = comparison.first
         print(f'{name}: standard comparison first differs at {stage}, input {begin + index + 1}')

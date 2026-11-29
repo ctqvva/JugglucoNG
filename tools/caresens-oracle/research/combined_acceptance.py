@@ -17,10 +17,11 @@ def scenarios(args, jar):
             device = co.default_device()
             count, out, debug, _, _ = REF.run(device, recs)
             params = tuple(float(device[key][0]) for key in ('slope100', 'vref', 'eapp'))
-            yield name, None, (df.run_engine(jar, params, recs), out, debug, count)
+            yield name, None, (df.run_engine(jar, params, recs), df.measured_outputs(out, count),
+                               df.measured_outputs(debug, count), count)
     elif args.suite == 'fixtures':
         for name, spec in (mf.DEVELOPMENT | mf.HOLDOUT).items():
-            yield name, None, df.replay(REF, jar, spec, trace_slots=True)
+            yield name, None, df.replay(REF, jar, spec)
     else:
         seed = int(args.suite)
         runs, takeover = SUITES.get(seed, (60, False))
@@ -29,7 +30,7 @@ def scenarios(args, jar):
             spec = df.random_spec(rng, clock_fill=args.clock_fill)
             start = rng.randrange(2, spec['readings'] - 10) if takeover else None
             if args.run is None or run == args.run:
-                yield f'{seed}/{run}', start, df.replay(REF, jar, spec, start, trace_slots=True)
+                yield f'{seed}/{run}', start, df.replay(REF, jar, spec, start)
 
 
 def key_counts(counter, vendor, engine, where):
@@ -54,19 +55,15 @@ def main():
     extra = missing.copy()
     scored = missing.copy()
     glucose = defaultdict(list)
-    for name, start, (actual, slots, traces, count) in scenarios(args, jar):
+    for name, start, (actual, output, debug, count) in scenarios(args, jar):
         begin = start or 0
         band = slice(begin, None)
-        o = df.measured_outputs(slots, count)[band]
-        g = df.measured_outputs(traces, count)[band]
-        known_exception = df.error4_exclusions(slots, traces, count)[band]
-        historical_exception = np.maximum.accumulate(df.measured_outputs(traces, count)['err4_condi'][:, 1:].any(1))[band]
+        o, g = output[band], debug[band]
         count = count[band]
-        result = df.compare_records(actual, o, g, count, known_exception, df.MODELLED, continue_after_fill=True)
+        result = df.compare_records(actual, o, g, count, df.MODELLED, continue_after_fill=True)
         summary.update(runs=1, inputs=len(count), multi_output=result.after_fill,
                        synthesized=int(np.maximum(count.astype(int) - 1, 0).sum()),
-                       post_fill=result.post_fill, inexact=result.inexact,
-                       bit4_exclusion=result.excluded_error4, old_bit4_exclusion=int(historical_exception.sum()))
+                       post_fill=result.post_fill, inexact=result.inexact)
         v, a = o['errcode'], actual['error']
         vendor_keys, vendor_counts = np.unique(v, return_counts=True)
         vendor_masks.update({int(key): int(n) for key, n in zip(vendor_keys, vendor_counts)})

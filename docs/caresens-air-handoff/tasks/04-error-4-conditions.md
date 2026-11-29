@@ -1,7 +1,8 @@
 # Task 04: error 4 conditions 1–4
 
-Conditions 0 and 1 are implemented in `CareSensAirError4.kt` and share the
-error-4 latch. Conditions 2–4 remain open.
+Conditions 0–4 are implemented in `CareSensAirError4.kt` and share the
+error-4 latch. The measured-output differential checks each condition and
+the emitted bit separately.
 
 Setup and conventions: `00-shared-infrastructure.md`. Background:
 `../findings.md`, section "Error 4".
@@ -46,17 +47,57 @@ window, the phase boundary at 865, and the ten-place rounding. A ratio
 against a past-day maximum, median or mean does not describe this rule.
 The absolute raw maximum belongs to condition 0.
 
+## Confirmed conditions 2–4
+
+These conditions use the same ordinary five-minute current as condition
+1. All three activate at final sequence 865. Each of the three newest
+prior accepted sequences must be in `[seq - 3, seq]`. Window boundaries
+below count final sequence steps and include the current record where
+specified. A reference lookup selects the latest accepted cumulative
+minimum at or before the boundary.
+
+| Condition | Current window and limit | Additional requirements |
+|---|---|---|
+| 2 | At least 10 inputs in `[seq - 11, seq]`, all at most 50% of the minimum at `seq - 24`. | Fewer than six negative changes in the cumulative minimum in `[seq - 23, seq - 12]`. |
+| 3 | At least 10 inputs in `[seq - 11, seq]`, all at most 30% of the minimum at `seq - 36`. | No separate minimum-change or delay test. |
+| 4 | At least eight inputs in `[seq - 9, seq]`, all at most 50% of the minimum at `seq - 24`. | The sum of the rounded glucose values in that same window is strictly below 200. At least one ordinary five-minute current difference in `[seq - 23, seq]` is strictly below −1 nA. Each input in the short window, including the current input, has its raw `err4_delay_flag` set. |
+
+The current limits are inclusive and use the unrounded current. The
+minimum-change, current-drop and glucose-sum comparisons are strict.
+At a missing reference boundary, the probes verify that lookup uses the
+preceding available record. Changes to the candidate `err345_*` fields
+left all three active conditions unchanged on the pinned reference.
+
+Perturbations of seed 20808 run 24 establish that each condition can
+start the latch with the other four conditions and the prior latch
+clear. Input 35 first sets 3 and 4. Input 41 separately sets 2, 3 and 4.
+The latch withholds the eight recovery readings at inputs 42–49
+(241.04–360.68 mg/dL) and clears at the sequence gap on input 50.
+Fresh holdout 303/7 shows why condition 4 must check the raw delay flags.
+At input 248 the currents, glucose sum and drop qualify, while the raw
+delay window does not. Perturbing the delay history isolates that
+dependency from condition 0 and from the final data-type-4 flag, which
+can also come from Task 02 noise break.
+
 ## State and continuation
 
-The engine stores the five prior five-minute currents and differences and
-24 prior cumulative minima. It reads the matching pre-record
-`delaySequence` before the delay stage rotates that history. Vendor
-import restores the tails of `curr_avg_arr[865]` (3936),
-`err4_range_prev[51]` (45528), `err4_min_prev[289]` (43216) and the
-existing latch at 48824. Format 5 appends the three history arrays. Formats
-2–4 retain their existing latch and initialize the new histories from
-subsequent inputs. To recover the cumulative minimum for a sensor already
-in use, import vendor state or replay from the first accepted input.
+The detector reads pre-record `delaySequence` and `delayGlucose` before
+the delay stage rotates them. It evaluates the latch after that stage
+supplies the current raw delay flag. Rejection clears the latch without
+rotating any of these accepted histories. Synthesized inputs take the
+same path as measured inputs.
+
+Format 9 keeps the existing format-5 payload and appends the additional
+history. The complete detector uses 11 prior currents, 23 current
+differences, 36 cumulative minima (with 12 sequence slots supplementing
+the 24 shared slots), 23 minimum differences and nine raw delay flags.
+Vendor import reads their aligned tails from `accu_seq` (1610),
+`curr_avg_arr` (3936), `err4_min_prev` (43216), `err4_range_prev`
+(45528), `err4_min_diff_prev` (45936), and `err4_delay_flag_arr` (48248).
+The existing latch is at 48824. A format-8 checkpoint preserves the
+latch and condition-1 history, but cannot reconstruct the longer
+pre-record history. For exact mid-wear migration use a compatible
+vendor checkpoint or replay from the first accepted input.
 
 The `late-start-relative-loss` fixture reproduces seed 101 run 278.
 Takeover and restart points after inputs 24, 25 and 27 cover the next
@@ -64,7 +105,7 @@ trigger, continuation on a record with no new trigger, and a later
 reassertion. The condition replay compares the trigger directly, then
 checks the latch and publication gate separately.
 
-## Verification
+## Verification of the original condition-1 work
 
 All six publication targets agree in fresh replay, before-trigger
 takeover and active-latch takeover. The 19 targeted continuations
@@ -79,12 +120,30 @@ also agree.
 | 303 fresh, 9 takeover | 150 | 218,391 | 3 | 0 | 22 |
 | 104103 fresh, 104104 takeover | 130 | 203,425 | 2 | 0 | 336 |
 
-Every remaining publication discrepancy has exact mask `0x01` (Task
-02). No vendor-eligible record was blocked by bit 4. The standard
-differential still reports the Task 02 noise-break trend difference in
-seed 202 run 16 at input 484. Its existing bit-4 exclusion is unchanged.
-The condition-1 replay checks each trigger independently and reports
-raw bit-4 differences across the full pre-fill comparison range.
+At that checkpoint the remaining standard-sweep publication
+discrepancies had mask `0x01`. Task 02 subsequently closed them.
+
+## Verification after completing conditions 2–4
+
+All compared condition flags and raw bit-4 outputs matched in these
+replays. There were zero error-4 publication discrepancies in either
+direction. The new fixture also passes Mobile and Wear restart checks
+before both onsets, during the latch, across its clearing gap, and around
+the later fill.
+
+| Corpus | Measured inputs |
+|---|---:|
+| Standard fresh and takeover sweeps, 1,050 runs | 1,647,921 |
+| Existing autonomous clock-fill sweeps, 280 runs | 488,120 |
+| Committed development and holdout fixtures, 32 runs | 69,750 |
+| 20808/24 fresh and seven vendor-state continuations | 9,190 |
+| Independent fill holdouts, seeds 404862 and 404863, 200 runs | 293,022 |
+| Independent low-current plateaus and takeover suffixes | 29,032 |
+
+The independent fill holdouts contain 29 condition-2, 39 condition-3
+and 35 condition-4 activations. The plateau tests exercise all three
+with condition 0 clear. The shared comparison now scores bit 4
+throughout fresh replay, takeover, and filling.
 
 ## Reproduce
 
@@ -96,21 +155,10 @@ python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --targets
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --fixtures
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --seed 101 --seed 202 --seed 7 --seed 8 --seed 303 --seed 9
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --seed 104103 --seed 104104
-python3 tools/caresens-oracle/make_fixtures.py --fixture late-start-relative-loss
+python3 tools/caresens-oracle/research/err4_remaining_probe.py --perturbations --suite targets --suite plateaus
+python3 tools/caresens-oracle/research/err4_remaining_probe.py --suite 404862 --clock-fill
+python3 tools/caresens-oracle/research/err4_remaining_probe.py --suite 404863 --clock-fill --takeover
+python3 tools/caresens-oracle/research/combined_acceptance.py 20808 --clock-fill --run 24
+python3 tools/caresens-oracle/make_fixtures.py --fixture err4-sustained-loss-clock-fill
 ./gradlew :Common:testMobileDebugUnitTest :Common:testWearDebugUnitTest
 ```
-
-## Remaining conditions
-
-- **Conditions 2 and 3:** negative-current tests observed on sustained very low signals (ADC scaled ×0.25 or ×0.4). Their limits scale with the level before the plateau (e254). In those plateau tests, condition 0 had already fired.
-- **Combined audit:** seed 20808, run 24, first differs at input 35 with conditions 3 and 4 set. At input 41, conditions 2, 3 and 4 are all set and conditions 0 and 1 are clear. Eight subsequent readings pass the engine's publication gate. This trace confirms condition 4 can fire and that the conditions can affect publication collectively. It does not isolate the individual triggers. See the [acceptance audit](../acceptance-audit.md).
-- **Device parameters.** The survey (e237) found no error-4 dependency.
-  The remaining candidates are the `err345_*` defaults for filtered and
-  minimum current, `md`, `n_md` and the sequence tables.
-
-If conditions 2–4 prove relevant to publication, test plateaus that go
-negative while the raw maximum stays above condition 0's limit. Alternate
-high and negative samples within a record and bisect against the
-pre-plateau level. A range collapse or sustained minimum difference may
-help isolate condition 4 if it fires. The old late-start corpus remains
-reproducible with `research/e285.py` (`random.Random(9)`, 120 runs).

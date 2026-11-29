@@ -224,7 +224,7 @@ class CareSensAirCalibration(
         // Accepted-record detector hooks, after Kalman and before rotating history.
         var rawMax = currents[0]
         for (v in currents) if (v > rawMax) rawMax = v
-        CareSensAirError4.update(s, seq, consecutive, rawMax, current5Min, parameters.slope100)
+        CareSensAirError4.startRecord(s, seq, consecutive, rawMax, current5Min, glucose, parameters.slope100)
         // Revision sees the previous accepted histories. Error 16 uses the new revised current
         // with the same pre-record profile, while the delay tests use the updated profile.
         val preRecordProfile = s.delayProfile
@@ -244,6 +244,7 @@ class CareSensAirCalibration(
         val delayFlag = CareSensAirDelayFlag.update(
             s, seq, rawMax, current5Min, glucose, parameters.slope100, effectiveNoiseBreak,
         )
+        CareSensAirError4.finishRecord(s, consecutive, delayFlag)
         s.error16.update(seq, record.timeSeconds, revisedCurrent, parameters.slope100, preRecordProfile)
         val dataType = if (delayFlag || effectiveNoiseBreak) DATA_TYPE_LOW_SIGNAL else 0
 

@@ -177,12 +177,13 @@ class CareSensAirCalibrationState {
             previousFillMeans.forEach(o::writeDouble)
             o.writeDouble(previousFillTemperature)
             error1.write(o)
+            relativeCurrentLoss.writeExtended(o)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 8
+        const val VERSION = 9
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -254,6 +255,9 @@ class CareSensAirCalibrationState {
                 }
                 if (version >= 8) {
                     s.error1.read(i)
+                }
+                if (version >= 9) {
+                    s.relativeCurrentLoss.readExtended(i)
                 }
                 if (i.read() != -1) return null
             }

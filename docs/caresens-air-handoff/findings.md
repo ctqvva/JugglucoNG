@@ -127,10 +127,13 @@ Rejected (condition 0):
 - One threshold pair for the whole wear: the apparent hysteresis was the phase at seq 865.
 - The variants in `c0m4.py`'s `L` dictionary: mean-max, ISF < 25 or < 30.
 
-Remaining conditions:
-
-- **Conditions 2 and 3:** negative-current tests seen from seq 865 on sustained very low signals (scaled ×0.25 / ×0.4). Their limits scale with the level before the plateau (e254), where condition 0 had already fired.
-- **Conditions 2–4 and publication:** holdout 20808/24 showed condition 4 firing with condition 3 at input 35, and all three firing at input 41. The second latch episode withholds eight readings the open engine would allow. [Combined acceptance audit](acceptance-audit.md)
+Conditions 2–4 were isolated on holdout 20808/24. Conditions 2 and 3 compare
+the current window to 50% and 30% of the cumulative minimum at 24 and 36
+sequence steps back, respectively. Condition 2 also counts older minimum
+drops. Condition 4 uses the shorter reference, a recent glucose sum,
+a current drop, and the raw delay flag across a short window. The
+implemented conditions reproduce the independent latch at input 41 and
+withhold inputs 42–49. [Task 04 evidence](tasks/04-error-4-conditions.md)
 
 The delay tests D0–D4, the `err4_delay_condi` → `err4_delay_flag` rapid-drop gate, and the sensitivity-reference current band are confirmed and implemented (`CareSensAirDelayFlag.kt`, `CareSensAirCalibration.kt`, `CareSensAirCalibrationState.kt`, verified by `err4_delay_probe.py` with 0 mismatches across 1,231 runs / 2,374,726 accepted records):
 

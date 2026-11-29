@@ -16,32 +16,24 @@ class ComparisonTest(unittest.TestCase):
         engine['exact'] = 1
         return engine, vendor, debug
 
-    def test_error4_exclusion_leaves_other_bits_scored(self):
+    def test_bit4_is_scored_from_any_condition_and_on_filled_calls(self):
         engine, vendor, debug = self.inputs(3)
         vendor['errcode'] = [2, 4, 1 | 4 | 16 | 32]
-        result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), df.MODELLED)
-        self.assertEqual(('modelled errors', 2), result.first)
+        debug['err4_condi'][1, 4] = 1
+        result = df.compare_records(engine, vendor, debug, np.array([1, 2, 1]), df.MODELLED,
+                                    continue_after_fill=True)
+        self.assertEqual(('modelled errors', 1), result.first)
         self.assertEqual([1, 1, 2, 0, 1, 1, 0, 0], result.mismatches.tolist())
-        self.assertEqual([1, 0, 0, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
-        result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), 2)
+        self.assertEqual([1, 0, 2, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
+        result = df.compare_records(engine, vendor, debug, np.ones(3), 2)
         self.assertEqual(('modelled errors', 0), result.first)
 
-    def test_error4_exclusion_follows_only_unmodelled_latches_including_filled_slots(self):
-        out = np.zeros((7, 4), co.OUTPUT)
-        debug = np.zeros((7, 4), co.DEBUG)
-        count = np.array([1, 2, 1, 1, 1, 1, 1])
-        out['seq_number_final'][:, 0] = [10, 11, 13, 14, 15, 17, 18]
-        out['seq_number_final'][1, 1] = 12
-        out['errcode'][:, 0] = [4, 4, 4, 4, 4, 4, 0]
-        out['errcode'][1, 1] = 4
-        debug['err4_condi'][0, 0, 2] = 1
-        debug['err4_condi'][1, 0, 1] = 1
-        debug['err4_condi'][2, 0, 3] = 1
-        out['data_type'][3, 0] = 2
-        debug['err4_condi'][4, 0, 4] = 1
-        np.testing.assert_array_equal(
-            df.error4_exclusions(out, debug, count), [True, False, False, False, True, False, False],
-        )
+    def test_error4_checks_individual_conditions_when_the_latch_agrees(self):
+        engine, vendor, debug = self.inputs(1)
+        vendor['errcode'] = engine['error'] = 4
+        debug['err4_condi'][0, 4] = 1
+        result = df.compare_records(engine, vendor, debug, np.ones(1), df.MODELLED)
+        self.assertEqual(('error-4 conditions', 0), result.first)
 
     def test_eligibility_tracks_both_directions_and_native_range(self):
         engine, vendor, _ = self.inputs(5)
@@ -61,7 +53,7 @@ class ComparisonTest(unittest.TestCase):
         engine['exact'] = 0
         engine['glucose'][1:3] = [35, 505]
         engine['error'][4] = 1
-        result = df.compare_records(engine, vendor, debug, np.array([1, 1, 1, 0, 1, 2, 1]), np.zeros(7, bool), 0)
+        result = df.compare_records(engine, vendor, debug, np.array([1, 1, 1, 0, 1, 2, 1]), 0)
         self.assertIsNone(result.first)
         self.assertEqual((2, 1), (result.withheld, result.withheld_error))
         self.assertEqual(1, result.withheld_error16)
@@ -72,7 +64,7 @@ class ComparisonTest(unittest.TestCase):
         engine, vendor, debug = self.inputs(2)
         engine['glucose'] = np.nan
         vendor['result_glucose'][0] = np.nan
-        result = df.compare_records(engine, vendor, debug, np.ones(2), np.zeros(2, bool), 0)
+        result = df.compare_records(engine, vendor, debug, np.ones(2), 0)
         self.assertEqual(('glucose', 1), result.first)
 
     def test_comparison_checks_measured_outputs_on_and_after_fills(self):
@@ -80,13 +72,13 @@ class ComparisonTest(unittest.TestCase):
         counts = np.array([1, 2, 1, 3, 1, 1])
         vendor['errcode'][4] = 16
         engine['glucose'][5] = 101
-        result = df.compare_records(engine, vendor, debug, counts, np.zeros(6, bool), df.MODELLED,
+        result = df.compare_records(engine, vendor, debug, counts, df.MODELLED,
                                     continue_after_fill=True)
         self.assertEqual(('modelled errors', 4), result.first)
         self.assertEqual((6, 2, 3), (result.compared, result.after_fill, result.post_fill))
         self.assertEqual(1, result.withheld_error16)
         engine['exact'][2] = 0
-        result = df.compare_records(engine, vendor, debug, counts, np.zeros(6, bool), df.MODELLED,
+        result = df.compare_records(engine, vendor, debug, counts, df.MODELLED,
                                     continue_after_fill=True)
         self.assertEqual(('unresolved fill', 2), result.first)
 

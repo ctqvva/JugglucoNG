@@ -1,10 +1,9 @@
 # CareSens Air combined acceptance audit
 
 Task 02 (`945cef9d2`) is integrated with Task 08. The standard sweeps
-pass, including the previously withheld noise records. Stress and clock-fill
-holdouts still show publication gaps, so this is acceptance for
-vendor-authoritative shadow testing only. App readings continue to use
-`libCALCULATION.so`.
+pass, including the previously withheld noise records. Task 04 has since
+closed the error-4 holdout gap. The error-2 stress gap from the combined
+audit still blocks cutover. App readings continue to use `libCALCULATION.so`.
 
 ## Verified behavior
 
@@ -13,7 +12,9 @@ vendor-authoritative shadow testing only. App readings continue to use
   raw, minute and blended currents after Kalman, before the delay/trend
   FIFO. Its random-noise break feeds the same type-4 and trend gate as the
   low-signal tests. The delay stage updates the shared rounded-glucose and
-  profile histories. Error 16 consumes the current revised value and the
+  profile histories. Error 4 begins with the pre-record histories and
+  finishes with the current raw delay flag before updating its latch.
+  Error 16 consumes the current revised value and the
   saved pre-record profile. Rejected records skip those accepted histories
   and emit no bit 1. Synthesized records take the accepted pipeline, with
   their own sample times and final sequences. Raw timing advances on
@@ -28,14 +29,17 @@ vendor-authoritative shadow testing only. App readings continue to use
   also corrected the early branch of error-16 condition 0 from sequence 1728
   to 865. A targeted probe verified the 864/865 boundary and the inclusive
   loss threshold. [Task 02](tasks/02-error-1.md) · [Error 16 evidence](error-16-evidence.md)
-- **Restart and migration.** Format 8 persists the adaptive thresholds,
+- **Restart and migration.** Format 8 added the adaptive thresholds,
   noise histories, ordinary latch, TD histories and cumulative latch,
   alongside the previous accepted raw means, temperature and fill offset.
+  Format 9 adds the histories for error-4 conditions 2–4.
   Transient flags are recomputed for the next accepted record. Kotlin
   tests compare results and final serialized bytes across restarts and
   exercise vendor-state imports before and during noise, contact dropouts,
-  relative-current loss and fills. Formats 2–7 can be read. Format 7 has
-  fill inputs and lacks the error-1 state. Formats 2–6 also lack the prior
+  relative or sustained current loss and fills. Formats 2–8 can be read.
+  Format 8 preserves the error-4 latch and condition-1 history. It lacks the
+  longer history for conditions 2–4. Format 7 has fill inputs and lacks
+  the error-1 state. Formats 2–6 also lack the prior
   raw means and temperature needed for an immediate fill, which can mark
   continuation inexact. Mid-wear migration needs a compatible vendor
   checkpoint, an authoritative replay from sensor start, or continued
@@ -55,9 +59,9 @@ duplicate IDs and timestamps.
 | Corpus | Measured inputs | Raw mask discrepancies (vendor → engine) | Vendor withheld, engine eligible | Vendor eligible, engine suppressed |
 |---|---:|---|---:|---:|
 | Standard fresh and vendor-state takeover, 1,050 runs | 1,647,921 | 0 | 0 | 0 |
-| Development and holdout fixtures, 31 runs | 68,250 | 0 | 0 | 0 |
-| Autonomous clock-fill, four sweeps, 280 runs | 488,120 | 11 (`4 → 0`) | 8 | 0 |
-| 18 stress transforms | 27,000 | 1,898 (`2 → 0`), 86 (`18 → 16`) | 1,512 | 0 |
+| Development and holdout fixtures, 32 runs | 69,750 | 0 | 0 | 0 |
+| Autonomous clock-fill, four sweeps, 280 runs | 488,120 | 0 | 0 | 0 |
+| 18 stress transforms, prior combined audit | 27,000 | 1,898 (`2 → 0`), 86 (`18 → 16`) | 1,512 | 0 |
 
 In the clock-fill sweeps 246 calls synthesized 433 internal records, and
 215,107 subsequent measured outputs were compared. The dedicated
@@ -69,23 +73,23 @@ There were zero inexact measured records and zero scored differences in
 the table. The nonzero raw differences remain visible in both the raw
 count and publication audit.
 
-The historical bit-4 exclusion started at any condition 1–4 and lasted
-for the run. It hid 78,458 standard sweep inputs from bit-4 scoring.
-The current exclusion applies only while a vendor bit-4 episode is
-attributable to conditions 2–4, follows the synthesized and takeover
-prefix slots, and ends when a modeled condition fires or the latch clears.
-It excludes zero standard inputs and the 11 affected holdout inputs for
-bit-4 scoring only.
+Task 04 closed all 11 raw mask differences in 20808/24, including the
+eight publication discrepancies at inputs 42–49. The earlier sweep
+exclusion hid 78,458 standard inputs from bit-4 scoring. An interim
+episode-scoped exclusion covered the 11 differing holdout records.
+Both exclusions have been removed. The default comparison checks each
+error-4 condition and the raw bit on every measured output. The
+[Task 04 report](tasks/04-error-4-conditions.md) records the additional
+targeted takeover, plateau and independent holdout checks.
 
 ## Remaining reliability requirements
 
 | Condition | Evidence and consequence |
 |---|---|
 | **Error 2** | `high3` at input 512 and `sat` at input 506 start the vendor latch. It stays set into glucose recovery: 800 and 712 otherwise eligible outputs remain after the error-16 fix, spanning 75.38–220.05 mg/dL. The 86 overlapping `0x12` outputs are now withheld by the engine's error 16. An out-of-range filter is insufficient. Implement or independently validate an equivalent protection for the recovery interval before cutover. |
-| **Error 4 conditions 2–4** | Clock-fill holdout seed 20808 run 24 is a late-start run. Conditions 3 and 4 first diverge at input 35. A later episode starts at input 41, with all three unimplemented conditions set and 0 and 1 clear. The engine would allow inputs 42–49 (241.04–360.68 mg/dL) before the next gap. This is an independent publication failure before that run's first fill. Isolate the relevant trigger or validate an equivalent protection before cutover. |
 | **Emitted errors 8 and 128** | Neither emitted in this audit or the existing temperature, duplicate sequence, rollover and clock stress probes. That does not establish reachability on transmitter-supplied device blocks. Bit 128's revised-current stage is already implemented and materially affects error 16. |
 
-Before removing the library, close the two demonstrated publication gaps
+Before removing the library, close the remaining error-2 publication gap
 and repeat the bidirectional audit, validate the supported factory blocks
 with physical sensors across complete wears, and validate a migration
 route or switch at the next sensor start. Also run an autonomous replay

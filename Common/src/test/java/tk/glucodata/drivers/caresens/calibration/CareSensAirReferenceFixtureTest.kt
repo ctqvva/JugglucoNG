@@ -168,8 +168,8 @@ class CareSensAirReferenceFixtureTest {
             assertEquals("trend at ${i + 1}", a.trend, b.trend, 0.0)
             assertEquals("dataType at ${i + 1}", a.dataType, b.dataType)
             assertEquals("error code at ${i + 1}", a.errorCode, b.errorCode)
-            assertEquals("relative loss condition at ${i + 1}", straight.state.relativeCurrentLoss.triggered,
-                resumed.state.relativeCurrentLoss.triggered)
+            assertEquals("relative loss conditions at ${i + 1}", straight.state.relativeCurrentLoss.conditions,
+                resumed.state.relativeCurrentLoss.conditions)
             assertEquals("revised current at ${i + 1}", straight.state.revisedCurrent.revisedValue, resumed.state.revisedCurrent.revisedValue, 0.0)
             assertArrayEquals("history at ${i + 1}", a.history, b.history, 0.0)
         }
@@ -186,6 +186,27 @@ class CareSensAirReferenceFixtureTest {
     @Test
     fun continuesFromVendorStateBeforeRelativeLossAndDuringTheLatch() =
         checkTakeover("vendor-relative-loss.bin.gz")
+
+    @Test
+    fun sustainedLossConditionsAndRecoveryLatchSurviveRestartAndTakeover() {
+        val fixture = load("err4-sustained-loss-clock-fill")
+        checkRestart(fixture) { i -> i in 34..35 || i in 40..42 || i in 49..50 || i in 1305..1306 }
+        checkTakeover("vendor-err4-sustained-loss.bin.gz")
+        val engine = CareSensAirCalibration(fixture.spec.parameters)
+        CareSensAirScenarios.generate(fixture.spec).take(50).forEachIndexed { i, record ->
+            val result = engine.process(record)
+            when (i + 1) {
+                35 -> assertEquals(8 or 16, engine.state.relativeCurrentLoss.conditions)
+                41 -> assertEquals(4 or 8 or 16, engine.state.relativeCurrentLoss.conditions)
+                in 42..49 -> {
+                    assertEquals(0, engine.state.relativeCurrentLoss.conditions)
+                    assertEquals(CareSensAirCalibration.ERROR_LOW, result.errorCode)
+                    assertTrue(result.glucose in 241.0..361.0)
+                }
+                50 -> assertEquals(0, result.errorCode)
+            }
+        }
+    }
 
     @Test
     fun importedPostFillStateCanProcessAnotherFill() =
@@ -331,7 +352,8 @@ class CareSensAirReferenceFixtureTest {
         // Version 4 ends before the relative loss windows, fill bookkeeping, and error-1 state.
         val current = engine.state.toBytes()
         val bytes = current.copyOf(
-            current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 - CareSensAirError1.SERIALIZED_BYTES,
+            current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 -
+                CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES,
         )
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
@@ -349,7 +371,9 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(40).forEach { engine.process(it) }
         val state = engine.state.toBytes()
-        val bytes = state.copyOf(state.size - 4 * Double.SIZE_BYTES - CareSensAirError1.SERIALIZED_BYTES)
+        val bytes = state.copyOf(
+            state.size - 4 * Double.SIZE_BYTES - CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES,
+        )
         ByteBuffer.wrap(bytes).putInt(6)
         val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
         assertTrue(!restored.process(records[40]).exact)
@@ -364,7 +388,7 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(1900).forEach { engine.process(it) }
         val bytes = engine.state.toBytes()
-        val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES)
+        val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES)
         ByteBuffer.wrap(legacy).putInt(7)
         val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
         assertArrayEquals(engine.state.previousFillMeans, restored.previousFillMeans, 0.0)
@@ -372,6 +396,25 @@ class CareSensAirReferenceFixtureTest {
         assertTrue(engine.state.error1.tdAnyCond || engine.state.error1.tdSumCond >= 2)
         assertTrue(!restored.error1.tdAnyCond)
         assertEquals(0, restored.error1.tdSumCond)
+    }
+
+    @Test
+    fun versionEightPreservesActiveLatchButLacksTheLongerHistory() {
+        val fixture = load("err4-sustained-loss-clock-fill")
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        val engine = CareSensAirCalibration(fixture.spec.parameters)
+        records.take(34).forEach { engine.process(it) }
+        val checkpoint = engine.state.toBytes()
+        val legacy = checkpoint.copyOf(checkpoint.size - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES)
+        ByteBuffer.wrap(legacy).putInt(8)
+        val restored = CareSensAirCalibration(fixture.spec.parameters, CareSensAirCalibrationState.fromBytes(legacy)!!)
+        assertEquals(0, restored.process(records[34]).errorCode)
+        assertEquals(CareSensAirCalibration.ERROR_LOW, engine.process(records[34]).errorCode)
+
+        val latched = engine.state.toBytes()
+        val legacyLatched = latched.copyOf(latched.size - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES)
+        ByteBuffer.wrap(legacyLatched).putInt(8)
+        assertTrue(CareSensAirCalibrationState.fromBytes(legacyLatched)!!.lowError)
     }
 
     @Test
