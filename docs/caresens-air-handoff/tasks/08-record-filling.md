@@ -1,5 +1,10 @@
 # Task 08: recovery after clock-gap filling
 
+**Complete through `f33d77632`.** Autonomous filling and subsequent
+measured-record calibration have been verified without vendor-state
+injection. The final combined acceptance audit is pending Task 02
+integration.
+
 Setup and conventions: `00-shared-infrastructure.md`. Background:
 `../findings.md`, section "Record filling".
 
@@ -72,22 +77,29 @@ insertion. When filling takes the final sequence across the contact
 check's startup threshold, the engine stores the raw sequence as the
 threshold count. Only the newest measured result is returned.
 
-State format 7 persists the previous accepted three filtered block
-means and temperature alongside the format-6 offset and uncertainty
-flag. Vendor-state import reconstructs these inputs from `adc_prev`
-and `temp_prev` and reads the offset from `cumul_sum`. Formats 2–6
-remain readable. If a legacy checkpoint is followed immediately by a fill
-before a new accepted record supplies the missing input, that continuation
-remains inexact until an authoritative checkpoint restores it.
-Checkpoints saved after an unresolved fill by an older engine also need
-an authoritative reimport.
-
 Trend is withheld when any of the six intervals in its seven-reading
 window is at most 180 s. This matters at the lower filling boundaries of
 480, 780 and 1080 s, when the first inserted interval is exactly 180 s.
 The probe changes each timestamp interval independently and verifies
 the inclusive boundary. The vendor remains the application's reading
 source.
+
+## Legacy-checkpoint migration
+
+State format 7 persists the three filtered block means and temperature
+from the previous accepted input, along with the fill offset and
+uncertainty flag. Formats 2–6 remain readable and lack those fill inputs.
+If a clock jump requires filling before a new accepted record supplies
+them, that output and the subsequent continuation are inexact.
+
+Before relying on the open engine for an exact mid-wear handoff from
+formats 2–6, import the authoritative vendor state at the handoff
+boundary and persist the resulting format-7 checkpoint. The importer
+reconstructs the fill inputs from `adc_prev` and `temp_prev` and
+restores the offset from `cumul_sum`. Apply the same requirement to any
+checkpoint with unresolved fill history. With no authoritative checkpoint
+available, keep the current sensor on the vendor path and defer the
+handoff to the next sensor start.
 
 ## Verification
 

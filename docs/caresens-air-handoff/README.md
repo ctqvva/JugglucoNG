@@ -1,20 +1,22 @@
 # CareSens Air open engine: handoff for independent agents
 
-**State on 2026-11-27.** PR #1041, branch `t3/caresens-air-open-engine`.
+**Implementation through `f33d77632`.** PR #1041, branch
+`t3/caresens-air-open-engine`.
 
 The open Kotlin engine
 (`Common/src/main/java/tk/glucodata/drivers/caresens/calibration/`)
 reproduces the vendor's glucose, trend, history, contact rejection and
-errors 4 (main condition), 16, 32 and 64. Equal means within floating-point
-rounding. The vendor library stays authoritative in the driver, and debug
-builds shadow-compare the two.
+errors 4 (conditions 0 and 1), 16, 32 and 64 in the verified cases.
+Equal means within floating-point rounding. It processes clock-gap fills
+autonomously. The vendor library stays authoritative in the driver,
+and debug builds shadow-compare the two.
 
 What is missing is listed below. Each item has a self-contained specification
 in `tasks/`.
 
 - `findings.md`: everything confirmed, rejected or untried, with the script behind each result.
 - `device-parameters.md`: task 00's per-field, per-bit device block survey.
-- [Publication eligibility audit](publication-audit.md): the remaining noise and relative-current-loss cases.
+- [Publication eligibility audit](publication-audit.md): the remaining Task 02 noise cases and the historical relative-current-loss baseline.
 - `../caresens-air-open-calibration.md`: the engine as implemented, verification, provenance.
 - `../../tools/caresens-oracle/research/`: every experiment script, small datasets, the state offset map and dataset generators.
 
@@ -38,8 +40,14 @@ in `tasks/`.
 | 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | delay-flag, trend-withholding, and valid-current reference filter implemented (`CareSensAirDelayFlag.kt`); awaiting Task 02 `noiseBreak` input | 02 (noise break), 00 C |
 | 06 | [Error 8](tasks/06-error-8.md) | 8 | never triggered | 00 A (`err345_*`) |
 | 07 | [Error 128](tasks/07-error-128.md) | 128 | revised-current stage integrated; emitted bit never triggered | 00 A (`cal_noise`, `errcode_version`) |
-| 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | autonomous synthesis and measured-record continuation verified | 00 B |
+| 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | complete through `f33d77632`. Verified without vendor-state injection | 00 B |
 | 09 | [Takeover during dropouts](tasks/09-takeover-during-dropouts.md) | minute currents | fixed and covered by a vendor-state dropout fixture | — |
+
+## Final combined acceptance audit
+
+The audit is pending Task 02 integration, including the noise-break input
+used by Task 05. The vendor remains the source of app readings during
+this stage.
 
 ## Shared dependencies and how to avoid conflicts
 
@@ -74,8 +82,12 @@ Both keep `err4_inA` / condition 0 as they are.
 - Task 05 consumes it through one per-record boolean.
 - Until task 02 lands, task 05 keeps the noise half inexact.
 
-**6. Inexact marking.** Legacy checkpoints lack the preceding raw input
-needed to handle an immediate fill. See Task 08.
+**6. Legacy-checkpoint migration.** An exact mid-wear handoff from a
+format 2–6 checkpoint requires importing authoritative vendor state at
+the handoff boundary and saving it in format 7. The earlier formats
+lack the preceding input for an immediate fill. A checkpoint with
+unresolved fill history also requires a fresh authoritative import.
+See the [Task 08 migration requirement](tasks/08-record-filling.md#legacy-checkpoint-migration).
 
 **7. Clock-gap recovery uses the existing single-result API.** The engine
 processes up to three synthesized records internally and returns the
