@@ -2,8 +2,8 @@
 
 **Complete through `f33d77632`.** Autonomous filling and subsequent
 measured-record calibration have been verified without vendor-state
-injection. The final combined acceptance audit is pending Task 02
-integration.
+injection. The [combined acceptance audit](../acceptance-audit.md)
+rechecked autonomous filling after Task 02 integration.
 
 Setup and conventions: `00-shared-infrastructure.md`. Background:
 `../findings.md`, section "Record filling".

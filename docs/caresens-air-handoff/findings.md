@@ -129,8 +129,8 @@ Rejected (condition 0):
 
 Remaining conditions:
 
-- **Conditions 2 and 3:** negative-current tests that fire from seq 865 on sustained very low signals (scaled ×0.25 / ×0.4). Their limits scale with the level before the plateau (e254), and in every test condition 0 had already fired.
-- **Condition 4:** never seen.
+- **Conditions 2 and 3:** negative-current tests seen from seq 865 on sustained very low signals (scaled ×0.25 / ×0.4). Their limits scale with the level before the plateau (e254), where condition 0 had already fired.
+- **Conditions 2–4 and publication:** holdout 20808/24 showed condition 4 firing with condition 3 at input 35, and all three firing at input 41. The second latch episode withholds eight readings the open engine would allow. [Combined acceptance audit](acceptance-audit.md)
 
 The delay tests D0–D4, the `err4_delay_condi` → `err4_delay_flag` rapid-drop gate, and the sensitivity-reference current band are confirmed and implemented (`CareSensAirDelayFlag.kt`, `CareSensAirCalibration.kt`, `CareSensAirCalibrationState.kt`, verified by `err4_delay_probe.py` with 0 mismatches across 1,231 runs / 2,374,726 accepted records):
 

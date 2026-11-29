@@ -102,8 +102,8 @@ python3 tools/caresens-oracle/make_fixtures.py --fixture late-start-relative-los
 
 ## Remaining conditions
 
-- **Conditions 2 and 3:** negative-current tests that fire from seq 865 on sustained very low signals (ADC scaled ×0.25 or ×0.4). Their limits scale with the level before the plateau (e254). In every test so far, condition 0 had already fired.
-- **Condition 4:** never seen.
+- **Conditions 2 and 3:** negative-current tests observed on sustained very low signals (ADC scaled ×0.25 or ×0.4). Their limits scale with the level before the plateau (e254). In those plateau tests, condition 0 had already fired.
+- **Combined audit:** seed 20808, run 24, first differs at input 35 with conditions 3 and 4 set. At input 41, conditions 2, 3 and 4 are all set and conditions 0 and 1 are clear. Eight subsequent readings pass the engine's publication gate. This trace confirms condition 4 can fire and that the conditions can affect publication collectively. It does not isolate the individual triggers. See the [acceptance audit](../acceptance-audit.md).
 - **Device parameters.** The survey (e237) found no error-4 dependency.
   The remaining candidates are the `err345_*` defaults for filtered and
   minimum current, `md`, `n_md` and the sequence tables.

@@ -82,7 +82,7 @@ All 20 intermediate and output TD fields (`m2`, `m3`, `t1`, `t2`, `t3`, `t6`, `t
 
 | Stage | Exact Rule |
 |---|---|
-| Activation gate | `acceptedCount >= 864 && 36 consecutive accu_seq && t1m[0] > 0 && (t1m[179] - t1m[0]) <= 11400 && all(diff(t1m) != 0)`. If false: shift `0` into `past_range[36]` and return `err1_result_TD = 0`. |
+| Activation gate | `acceptedCount >= 864 && 36 consecutive accu_seq && t1m[0] > 0 && (t1m[179] - t1m[0]) <= 11400`. If false, shift `0` into `past_range[36]` and return `err1_result_TD = 0`. If open and adjacent minute timestamps are equal, skip trio evaluation and shift `0`, but emit the existing cumulative result `sumTD >= 2 \|\| anyTD != 0`. |
 | `m1` (`t1_max`) | Strict local maxima `i` in `1..177`: `inA[i] > inA[i-1] && inA[i] > inA[i+1]`. If `< 2`: shift `0` into `past_range` and return `resTD = (sumTD >= 2 \|\| anyTD != 0)`. |
 | `m2` (`t2_max`) | If `t1_max[0] <= 2`, `sh = t1_max`; else `sh[k] = argmax(inA[p-2..p+2])`. Let `w = int(mean(SG) / 10.0)`, `thr2 = 0.02 * mean(SG)`. Keep `sh[0]`; drop `sh[k]` if `sh[k] == sh[k-1]` or (`sh[k] - sh[k-1] <= w && \|inA[sh[k]] - inA[sh[k-1]]\| < thr2`). |
 | `m3` (`t3_max`) | `thr3 = 0.002 * mean(SG)`. Keep `p` in `t2_max` iff `p < 6 \|\| p > 174 \|\| any(\|inA[j] - inA[j-1]\| >= thr3 for j in p-5..p+5)`. |
@@ -108,6 +108,14 @@ All 20 intermediate and output TD fields (`m2`, `m3`, `t1`, `t2`, `t3`, `t6`, `t
 | `differential.py --clock-fill-sweep` (seed 101, 100 runs) | 163,400 inputs, 88 filled runs, 2,323 vendor bit-1 outputs (both autonomous and `--recover-after-fill`) | **0 differ, 0 raw bit-1 mismatches, 0 inexact** |
 | `stress.py` (18 transforms vs Kotlin engine) | 27,000 stress records, 7,774 vendor bit-1 outputs, 2,320 `data_type == 4` outputs | **0 bit-1 mismatches, 0 `data_type == 4` mismatches** |
 | Unit & fixture tests | `CareSensAirError1Test.kt`, 29 fixtures (`err1-noise-break`, `err1-temporary-break`, `vendor-err1-td.bin.gz`), Mobile + Wear unit tests | **All passing** |
+
+The [combined audit](../acceptance-audit.md) added two clock-fill regressions
+for the equal-minute-timestamp case. Seed 10808 run 12 first diverged at input
+2598, after filling at input 1257. The vendor continued emitting an existing
+TD result. Seed 20808 run 21, input 1207, showed that evaluating trios with
+equal minute timestamps can create a false episode. The vendor's intermediate
+trio counts stayed zero in both windows. Both regressions cover format-8
+restart around the jitter and the fill.
 
 ## State offsets imported in `CareSensAirVendorState.read`
 

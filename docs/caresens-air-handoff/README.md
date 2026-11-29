@@ -16,7 +16,8 @@ in `tasks/`.
 
 - `findings.md`: everything confirmed, rejected or untried, with the script behind each result.
 - `device-parameters.md`: task 00's per-field, per-bit device block survey.
-- [Publication eligibility audit](publication-audit.md): the remaining Task 02 noise cases and the historical relative-current-loss baseline.
+- [Combined acceptance audit](acceptance-audit.md) covers the integrated engine and release blockers.
+- [Publication eligibility audit](publication-audit.md) records the historical Task 02 noise and relative-current-loss baseline.
 - `../caresens-air-open-calibration.md`: the engine as implemented, verification, provenance.
 - `../../tools/caresens-oracle/research/`: every experiment script, small datasets, the state offset map and dataset generators.
 
@@ -45,9 +46,10 @@ in `tasks/`.
 
 ## Final combined acceptance audit
 
-The audit is pending Task 02 integration, including the noise-break input
-used by Task 05. The vendor remains the source of app readings during
-this stage.
+Task 02 is integrated, including the noise-break input used by Task 05.
+The [combined audit](acceptance-audit.md) documents verified behavior,
+remaining error-2 and error-4 publication gaps, and the requirements for
+removing the library. The vendor remains the source of app readings.
 
 ## Shared dependencies and how to avoid conflicts
 
@@ -56,7 +58,9 @@ this stage.
 - The [survey](device-parameters.md) found no change in emitted bits 1, 2, 4, 16, 32 and 64 across the tested cases. It could not establish dependencies for bits 8 and 128.
 - Detector tasks can use the existing factory parameter API. Revisit device-block plumbing together if a new triggering case demonstrates a dependency.
 
-**2. Latch and hook points.** Errors 1, 2 and 4 share one latch rule; errors 16 and 32 latch permanently.
+**2. Latch and hook points.** Ordinary error 1 and errors 2 and 4 use a
+consecutive latch. Error 1 also has a separate cumulative TD latch.
+Errors 16 and 32 latch permanently.
 
 - Task 00 C provides the shared latch, accepted and rejected hooks in `CareSensAirCalibration.process`, and the common `detectorErrors` mask.
 - Detector tasks add one call and one OR term each, in their own file.
@@ -126,22 +130,24 @@ suppresses for physical reasons.
 |---|---|---|
 | Invalid factory values (64) | exact | done |
 | Sensor-contact rejection (type 2) | exact | done |
-| Lost signal (4) | absolute and relative current loss implemented | Validate both conditions and latch persistence in real-sensor shadow runs. See the [publication audit](publication-audit.md). |
+| Lost signal (4) | absolute and relative current loss implemented | cover the remaining conditions 2–4 publication gap and validate latch persistence in real-sensor shadow runs. [Combined audit](acceptance-audit.md) |
 | Transmitter clock faults (32) | exact | done |
 | Sensitivity loss / end of life (16) | reproduced for empty calibration lists | implemented and checked in synthetic replays; real-sensor shadow evidence remains required. |
 | Noise (1) | reproduced (`CareSensAirError1.kt`: ordinary noise, adaptive thresholds, temporary break TD, and latch) | implemented and verified in synthetic sweeps (0 publication discrepancies, 0 bit-1 mismatches); real-sensor shadow evidence remains required |
+| Sustained excessive signal (2) | unimplemented, with in-range recovery readings withheld by the vendor | preserve protection through recovery, including in-range readings |
 | Low-signal trend suppression (type 4) | delay-flag, `[0.5, 50.0]` nA reference filter, and Task 02 `err1_random_noise_temp_break` exact | done (resolves seed 202/16 input 484 trend and all 73.9 mg/dL post-day-7 reference shifts) |
-| Takeover of running sensors | both takeover sweeps pass | required only if switching mid-wear. Otherwise switch at the next sensor start. |
+| Takeover of running sensors | vendor-state takeover sweeps pass | require a compatible checkpoint or authoritative replay when switching mid-wear, including for older open checkpoints. Otherwise switch at the next sensor start. |
 | Real-sensor evidence | none | **required.** A tester's debug-build shadow log over a full wear (logcat tag `CareSensAirOpen`), including the device block the transmitter sent. |
 
 ### Optional: vendor parity only
 
-- **Error 2** (sustained high above about 800 mg/dL). It is far above the displayed range, so an own "out of range" handling suffices.
 - **Emitted bits 8 and 128.** Neither bit appeared in the tests. Error-16
   vendor parity still needs the upstream revised-current behavior from
-  Task 07, independently of whether bit 128 is emitted.
+  Task 07, independently of whether bit 128 is emitted. Evaluate supported
+  transmitter-supplied blocks before relying on the absence of either bit.
 - **Publishing inserted historical readings** is optional. The engine processes the synthesized inputs internally so later measured readings retain calibration and detector parity. [Task 08](tasks/08-record-filling.md)
-- Error 4 conditions 2–4 if they continue to produce no publication discrepancies.
+- Exact formulas for error-4 conditions 2–4 if an independently validated
+  protection covers the observed publication gaps.
 - Bit-exact sample currents (±4 ulp today).
 
 ### Decisions for the owner, not for agents

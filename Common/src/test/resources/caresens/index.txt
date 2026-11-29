@@ -16,6 +16,8 @@ development warmup-fast-changes
 development invalid-parameters
 development err1-noise-break
 development err1-temporary-break
+development err1-td-equal-minute-times
+development err1-td-equal-minute-times-unlatched
 development clock-fill-before-relative-loss
 holdout holdout-clock-fill-early-jitter
 holdout holdout-clock-fill-day-seven

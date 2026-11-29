@@ -210,11 +210,15 @@ sequence 1500 and initializes it at sequence 2219 after 23 updates.
 All three conditions require 24 consecutive accepted sequence numbers.
 On fresh seed 101, run 93, changing only the preceding sequence tail to
 close the gaps enables condition 1 at sequence 2672. Condition 0 also
-has an early branch. From sequence 1728 until the main mean reference is
+has an early branch. From sequence 865 until the main mean reference is
 ready, the last 24 early-reference losses must each reach 70 in both
 absolute and percentage terms. The replay at seed 101, run 214, input
 1630 (sequence 1737) fires with 813 eligible main-reference updates.
 Changing either early history from −70 to −69.999 suppresses it.
+The [combined acceptance audit](acceptance-audit.md) confirmed the sequence
+864/865 boundary with `err16_history_probe.py --early-stress-boundary`. The
+previous 1728 cutoff missed the `sat`, `step_down` and `slow_drop` stress
+onsets despite matching detector statistics.
 
 The early diabetes accumulator counts accepted records even when plasma
 is NaN and counts plasma of exactly 180 in both TAR and TIR. It continues

@@ -3,8 +3,8 @@
 `Common/src/main/java/tk/glucodata/drivers/caresens/calibration/` is an open
 reimplementation of the glucose calculation that CareSens Air sensors
 otherwise get from i-SENS' `air1_opcal4_algorithm` in `libCALCULATION.so`.
-The Bluetooth driver (`AirGattCallback`, `air/java.cpp`) is unchanged; it
-still uses the vendor library for what the app shows.
+The Bluetooth driver (`AirGattCallback`, `air/java.cpp`) uses the vendor
+library for app readings. Debug builds compare against the open engine.
 
 ## Status
 
@@ -41,9 +41,9 @@ The details, rejected hypotheses and scripts are in
 `docs/caresens-air-handoff/` (`findings.md`, one task per open item) and
 `tools/caresens-oracle/research/`; they are not needed to run the engine.
 
-- **All error bits** are evaluated per record. Errors 1, 2 and 4 stay set
-  only while records are accepted and consecutive; errors 16 and 32 stay set
-  to the end (a rejected record reports no error 16, but error 32).
+- Error bits are evaluated per record. Ordinary error 1 and errors 2 and
+  4 use consecutive latches. Error 1 also has a cumulative TD latch.
+  Errors 16 and 32 stay set to the end (rejection can still emit bit 32).
   The [device-parameter survey](caresens-air-handoff/device-parameters.md)
   found no changes in the six exercised bits. Bits 8 and 128 never fired in
   the survey.
@@ -57,11 +57,12 @@ The details, rejected hypotheses and scripts are in
   delay tests. Revised current and error 16 use the pre-record profile.
   The delay tests use the updated profile. See the
   [Task 01 evidence](caresens-air-handoff/error-16-evidence.md).
-- **Error 2** fired only for a sustained signal above about 800 mg/dL
-  with a 12-record CV below about 10 %.
+- **Error 2** fires in high-signal stress cases and persists into in-range
+  recovery. It needs a protection that covers recovery as well as onset.
+  [Combined acceptance audit](caresens-air-handoff/acceptance-audit.md)
 - **Error 1** (noise) combines two sub-detectors from [Task 02](caresens-air-handoff/tasks/02-error-1.md):
-  an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE against 288-record
-  adaptive thresholds over 48 records, plus a 24-record severe-noise branch excluding
+  an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE with
+  adaptive thresholds over 48 qualifying records, plus a 24-record severe-noise branch excluding
   contact-bad drops) whose consecutive latch clears on sequence gaps, and a 180-minute
   temporary-break (TD) trio detector (`acceptedCount >= 864`) with a 36-record latch.
   Its short-window random-noise temporary break (`all(sse4h[-4:] >= 2.0)`) feeds data
@@ -77,7 +78,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 29 scenarios, regenerated inputs: four 15-day wears (both lot types,
+  for 31 scenarios with regenerated inputs, including four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -120,9 +121,11 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   exact numerical checks. On multi-output calls, the sweep compares the
   measured output and continues through later inputs. Vendor-checkpoint
   recovery is also available for comparison.
-  The shared sweep retains its legacy bit-4 scoring exclusion. The
-  [condition-1 replay](caresens-air-handoff/tasks/04-error-4-conditions.md)
-  checks the trigger directly and reports raw bit-4 mismatches.
+  The sweep scores bit 4 except during vendor latch episodes attributable
+  to unimplemented conditions 2–4. The raw bit-4 comparison and the
+  publication gate include those episodes. The
+  [combined acceptance audit](caresens-air-handoff/acceptance-audit.md)
+  reports both directions of publication eligibility.
   All 29,744 vendor bit-16 outputs and all 3,705 vendor bit-1 outputs in the
   standard 1,050-run sweep matched, with zero publication-eligible
   engine outputs on those records. The
@@ -146,11 +149,13 @@ mixing the two roundings did flip the limiter once.
 
 ### Real-sensor check
 
-Debug builds call `CareSensAirOpenCalibrationShadow` for every record: the
-engine takes over the vendor state from before the record, processes it, and
-the results are compared and logged under the tag `CareSensAirOpen` (a
-summary every 288 records). The vendor result is the one used. A tester's log
-over a full wear is the real-sensor evidence still needed.
+Debug builds call `CareSensAirOpenCalibrationShadow` after each vendor call.
+The engine imports the pre-record vendor state and compares the newest
+measured output, including when the vendor returned multiple outputs.
+It logs output count, raw masks, publication, numerical values and history
+differences under `CareSensAirOpen`, with a summary every 288 calls.
+Full-wear logs and autonomous replay of captured sensor records are still
+needed. [Combined acceptance audit](caresens-air-handoff/acceptance-audit.md)
 
 ## Provenance and licence
 

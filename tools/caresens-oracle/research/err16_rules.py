@@ -55,7 +55,7 @@ def predict(states, profile):
         | (moderate & middle)
         | (strong & middle & (fall('trend_min', '2', 7) | flat))
     )
-    early = (sequence[:, -1] >= 1728) & ~ready & drop('trend_mean', 70, '_early')
+    early = (sequence[:, -1] >= 865) & ~ready & drop('trend_mean', 70, '_early')
     return np.column_stack([condition0 | early, condition1, condition2]) & consecutive[:, None]
 
 

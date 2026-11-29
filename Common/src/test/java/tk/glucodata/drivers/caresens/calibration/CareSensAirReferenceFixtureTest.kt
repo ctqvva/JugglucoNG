@@ -205,6 +205,29 @@ class CareSensAirReferenceFixtureTest {
         }) { i -> i == 1900 }
     }
 
+    @Test
+    fun equalMinuteTimestampsPreserveExistingTdLatchAndPreventNewEpisodes() {
+        checkTdAtEqualTimes("err1-td-equal-minute-times", 2598, expectedTd = true) { i ->
+            i in 1256..1257 || i in 2597..2598
+        }
+        checkTdAtEqualTimes("err1-td-equal-minute-times-unlatched", 1207, expectedTd = false) { i ->
+            i in 1206..1207 || i in 1448..1449
+        }
+    }
+
+    private fun checkTdAtEqualTimes(name: String, input: Int, expectedTd: Boolean, restartAt: (Int) -> Boolean) {
+        val fixture = load(name)
+        checkRestart(fixture, restartAt = restartAt)
+        val engine = CareSensAirCalibration(fixture.spec.parameters)
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        records.take(input - 1).forEach { engine.process(it) }
+        val result = engine.process(records[input - 1])
+        val times = engine.state.error1.time1Min
+        assertTrue((1 until times.size).any { times[it - 1] == times[it] })
+        assertEquals(expectedTd, engine.state.error1.resultTd)
+        assertEquals(fixture.expected[input - 1].errorCode, result.errorCode)
+    }
+
     private fun loadCheckpoints(resource: String): Pair<Fixture, Map<Int, ByteArray>> {
         val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/$resource")!!).readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -243,16 +266,10 @@ class CareSensAirReferenceFixtureTest {
     }
 
     @Test
-    fun shadowComparisonAcceptsTheReferenceAndSpotsADifference() {
-        val bytes = GZIPInputStream(javaClass.getResourceAsStream("/caresens/vendor-states.bin.gz")!!).readBytes()
-        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        b.position(5)
-        val fixture = load(String(ByteArray(b.get().toInt()).also { b.get(it) }))
-        b.get()
-        b.int // first block: after the third record
-        val state = ByteArray(CareSensAirVendorState.SIZE).also { b.get(it) }
-        val after = b.int
-        val block = ByteArray(CareSensAirVendorState.SIZE).also { b.get(it) }
+    fun shadowComparisonChecksNewestOutputAfterFilling() {
+        val (fixture, checkpoints) = loadCheckpoints("clock-fill-boundaries-states.bin.gz")
+        val after = 80
+        val block = checkpoints.getValue(after)
         val record = CareSensAirScenarios.generate(fixture.spec)[after]
         val want = fixture.expected[after]
         val device = ByteBuffer.allocate(CareSensAirFactoryParameters.BLOCK_SIZE).order(ByteOrder.LITTLE_ENDIAN)
@@ -261,17 +278,29 @@ class CareSensAirReferenceFixtureTest {
             putShort(record.sequence.toShort()); putInt(record.timeSeconds.toInt())
             record.adc.forEach { putShort(it.toShort()) }; putDouble(record.temperatureC)
         }.array()
-        fun output(glucose: Double) = ByteBuffer.allocate(155).order(ByteOrder.LITTLE_ENDIAN).apply {
-            putShort(2, want.sequenceFinal.toShort()); putDouble(68, glucose); putDouble(76, want.trend.toDouble())
-            putShort(151, want.errorCode.toShort()); put(154, want.dataType.toByte())
-        }.array()
-        // Float fixture values: the engine's double result is within float rounding of them.
-        val exact = CareSensAirCalibration(fixture.spec.parameters, CareSensAirVendorState.read(block, fixture.spec.parameters)).process(record)
-        assertTrue(CareSensAirOpenCalibrationShadow.compare(device, block, input, output(exact.glucose), 1).matches)
-        assertTrue(!CareSensAirOpenCalibrationShadow.compare(device, block, input, output(exact.glucose + 0.5), 1).matches)
-        assertTrue(!CareSensAirOpenCalibrationShadow.compare(device, block, input, output(exact.glucose), 2).compared)
-        close("glucose", want.glucose, exact.glucose)
-        assertTrue(state.isNotEmpty())
+        val count = 4
+        val last = (count - 1) * 155
+        val outputs = javaClass.getResourceAsStream("/caresens/vendor-shadow-fill-outputs.bin")!!.use { it.readBytes() }
+        val packed = ByteBuffer.wrap(outputs).order(ByteOrder.LITTLE_ENDIAN)
+        val glucose = packed.getDouble(last + 68)
+        val history = packed.getDouble(last + 103)
+        fun compare(n: Int = count) =
+            CareSensAirOpenCalibrationShadow.compare(device, block, input, packed.array(), n)
+        val matched = compare()
+        assertTrue(matched.detail, matched.compared && matched.matches)
+        assertTrue(!compare(1).matches)
+        assertTrue(!compare(0).compared)
+        packed.putDouble(last + 68, Double.NaN)
+        assertTrue(compare().detail.contains("glucose vendor=NaN"))
+        packed.putDouble(last + 68, glucose)
+        packed.putShort(last + 151, (want.errorCode or 2).toShort())
+        assertTrue(compare().detail.contains("raw error"))
+        assertTrue(compare().detail.contains("publication eligibility vendor=false engine=true"))
+        packed.putShort(last + 151, want.errorCode.toShort())
+        packed.putDouble(last + 103, Double.POSITIVE_INFINITY)
+        assertTrue(compare().detail.contains("history[0]"))
+        packed.putDouble(last + 103, history)
+        assertTrue(compare().matches)
     }
 
     @Test
@@ -325,6 +354,24 @@ class CareSensAirReferenceFixtureTest {
         val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
         assertTrue(!restored.process(records[40]).exact)
         assertTrue(!restored.process(records[41]).exact)
+    }
+
+    @Test
+    fun versionSevenRetainsFillSupportButLacksError1History() {
+        val fixture = load("err1-temporary-break")
+        val parameters = fixture.spec.parameters
+        val records = CareSensAirScenarios.generate(fixture.spec)
+        val engine = CareSensAirCalibration(parameters)
+        records.take(1900).forEach { engine.process(it) }
+        val bytes = engine.state.toBytes()
+        val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES)
+        ByteBuffer.wrap(legacy).putInt(7)
+        val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
+        assertArrayEquals(engine.state.previousFillMeans, restored.previousFillMeans, 0.0)
+        assertEquals(engine.state.previousFillTemperature, restored.previousFillTemperature, 0.0)
+        assertTrue(engine.state.error1.tdAnyCond || engine.state.error1.tdSumCond >= 2)
+        assertTrue(!restored.error1.tdAnyCond)
+        assertEquals(0, restored.error1.tdSumCond)
     }
 
     @Test

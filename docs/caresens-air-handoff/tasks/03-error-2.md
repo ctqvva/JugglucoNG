@@ -11,6 +11,11 @@ Exact `err2_condi[0..1]`, the delay sub-tests and the error 2 latch.
 
 - **Latch:** shared rule; a rejected record or a sequence gap clears it.
 - **Triggers** (`stress.py`): `high3` (first at 511) and `sat` (505).
+- **Publication impact.** The [combined acceptance audit](../acceptance-audit.md)
+  counts 1,598 in-range outputs with bit 2 still set following these
+  stressors. Of those, 86 also carry bit 16, which the corrected engine now
+  reproduces. Range filtering alone leaves 1,512 vendor-withheld readings
+  eligible in the open engine.
 - **Plateau experiments** (e290, e291, with `craft.run_plateau`):
   - `err2_condi[0]` turns on at about the 11th record of a high plateau.
   - `err2_crt_glu[0]`: glucose > ~800 (819 fired, 729 did not).

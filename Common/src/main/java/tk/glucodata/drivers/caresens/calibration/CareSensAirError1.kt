@@ -260,6 +260,15 @@ internal class CareSensAirError1 {
             resultTd = false
             return
         }
+        // Equal adjacent timestamps prevent evaluating new trios, but an
+        // already latched result still applies in a consecutive TD window.
+        for (k in 1 until WINDOW_180) {
+            if (time1Min[k] == time1Min[k - 1]) {
+                pushTdPastRange(false)
+                resultTd = tdSumCond >= 2 || tdAnyCond
+                return
+            }
+        }
 
         var sgSum = 0.0
         for (v in sg1Min) sgSum += v
@@ -546,11 +555,7 @@ internal class CareSensAirError1 {
         }
         val firstTime = time1Min[0]
         if (firstTime <= 0L) return false
-        if (time1Min[WINDOW_180 - 1] - firstTime > TD_MAX_WINDOW_SECONDS) return false
-        for (k in 1 until WINDOW_180) {
-            if (time1Min[k] == time1Min[k - 1]) return false
-        }
-        return true
+        return time1Min[WINDOW_180 - 1] - firstTime <= TD_MAX_WINDOW_SECONDS
     }
 
     fun write(o: DataOutputStream) {

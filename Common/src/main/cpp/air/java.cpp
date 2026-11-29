@@ -26,6 +26,7 @@
 #include <dlfcn.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <mutex>
@@ -190,42 +191,41 @@ static jlong airProcessData(airstream *sdata, const jbyte *indata, int arlen,
 // Debug builds hand every record, the vendor state before it and the
 // vendor's outputs to the open engine for a one-record comparison. The
 // vendor result stays authoritative.
-static bool airShadow = false;
+static std::atomic_bool airShadow{false};
 extern "C" JNIEXPORT void JNICALL fromjava(airSetOpenCalibrationShadow)(
     JNIEnv *env, jclass cl, jboolean on) {
-  airShadow = on;
+  airShadow.store(on, std::memory_order_relaxed);
 }
 static jbyteArray byteArray(JNIEnv *env, const void *data, int len) {
+  if (env->ExceptionCheck()) return nullptr;
   jbyteArray out = env->NewByteArray(len);
   if (out) env->SetByteArrayRegion(out, 0, len, reinterpret_cast<const jbyte *>(data));
   return out;
 }
 static void shadowCheck(JNIEnv *env, airstream *sdata) {
-  static jclass shadowClass = nullptr;
-  static jmethodID check = nullptr;
-  if (!shadowClass) {
+  struct ShadowBinding {
+    jclass clazz;
+    jmethodID check;
+  };
+  static const ShadowBinding binding = [env]() -> ShadowBinding {
     jclass local = env->FindClass("tk/glucodata/drivers/caresens/calibration/CareSensAirOpenCalibrationShadow");
-    if (!local) {
+    jmethodID check = local ? env->GetStaticMethodID(local, "check", "([B[B[B[BI)V") : nullptr;
+    jclass clazz = check ? reinterpret_cast<jclass>(env->NewGlobalRef(local)) : nullptr;
+    if (local) env->DeleteLocalRef(local);
+    if (env->ExceptionCheck()) {
+      env->ExceptionDescribe();
       env->ExceptionClear();
-      airShadow = false;
-      return;
     }
-    shadowClass = reinterpret_cast<jclass>(env->NewGlobalRef(local));
-    env->DeleteLocalRef(local);
-    check = env->GetStaticMethodID(shadowClass, "check", "([B[B[B[BI)V");
-    if (!check) {
-      env->ExceptionClear();
-      airShadow = false;
-      return;
-    }
-  }
-  const int count = std::min(sdata->shadowCount, airstream::maxOutputs);
+    return {clazz, check};
+  }();
+  if (!binding.clazz) return;
+  const int count = sdata->shadowCount;
   jbyteArray device = byteArray(env, sdata->sensorInfo.data(), sizeof(air1_opcal4_device_info_t));
   jbyteArray state = byteArray(env, sdata->shadowState.data(), sdata->shadowState.size());
   jbyteArray input = byteArray(env, &sdata->input.cgm_input, sizeof(air1_opcal4_cgm_input_t));
-  jbyteArray outputs = byteArray(env, sdata->output, count * sizeof(air1_opcal4_output_t));
+  jbyteArray outputs = byteArray(env, sdata->output, std::min(count, airstream::maxOutputs) * sizeof(air1_opcal4_output_t));
   if (device && state && input && outputs)
-    env->CallStaticVoidMethod(shadowClass, check, device, state, input, outputs, count);
+    env->CallStaticVoidMethod(binding.clazz, binding.check, device, state, input, outputs, count);
   if (env->ExceptionCheck()) {
     env->ExceptionDescribe();
     env->ExceptionClear();
@@ -247,7 +247,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(airProcessData)(
   }
 
   airstream *sdata = reinterpret_cast<airstream *>(dataptr);
-  sdata->shadowCount = 0;
+  sdata->shadowCount = -1;
   jlong result;
   {
     CritArSave<jlong> timeres(env, jtimeres);
@@ -255,7 +255,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(airProcessData)(
     result = airProcessData(sdata, bluedata.data(), arlen, timeres.data());
   }
   // Java may only be called once the critical arrays are released.
-  if (sdata->shadowCount > 0) shadowCheck(env, sdata);
+  if (sdata->shadowCount >= 0) shadowCheck(env, sdata);
   return result;
 }
 // Returns 0: no glucose (sensor error), 1: ignore, 2: disconnect,
@@ -335,7 +335,8 @@ static jlong airProcessData(airstream *sdata, const jbyte *indata, int arlen,
     showm(&input.data);
 
     DeviceInfo3Obj *deviceInfo = sdata->sensorInfo.data();
-    if (airShadow) {
+    const bool compareShadow = airShadow.load(std::memory_order_relaxed);
+    if (compareShadow) {
       const auto *state = reinterpret_cast<const uint8_t *>(sdata->generated.data());
       sdata->shadowState.assign(state, state + sizeof(air1_opcal4_arguments_t));
     }
@@ -344,7 +345,7 @@ static jlong airProcessData(airstream *sdata, const jbyte *indata, int arlen,
         reinterpret_cast<air1_opcal4_device_info_t *>(deviceInfo),
         &input.cgm_input, &input.empty, sdata->generated.data(), sdata->output,
         sdata->debug);
-    if (airShadow) sdata->shadowCount = res;
+    if (compareShadow) sdata->shadowCount = res;
     // After filling missed records the newest output is the last one.
     const int used = std::clamp<int>(res, 1, airstream::maxOutputs);
     const air1_opcal4_output_t &output = sdata->output[used - 1];

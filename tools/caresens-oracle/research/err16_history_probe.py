@@ -127,12 +127,39 @@ def verify_condition_boundaries():
         del states
 
 
+def verify_early_stress_boundary():
+    from stress import base, tf
+
+    seq, time, adc, temperature = base()
+    records = co.records(seq, time, tf('slow_drop', adc, 500, 700).astype('u2'), temperature)
+    device = co.default_device()
+    _, _, _, _, states = REF.run(device, records[:866], snapshots=True)
+    field = lambda key: PREFIX + 'trend_mean_' + key
+    for seq in (864, 865, 866):
+        replay = Replay(device, states[seq - 2:seq - 1], records[seq - 1:seq])
+        for threshold in (-70.0, -69.999):
+            _, debug, state = replay.step([
+                (field('diff_early'), slice(-23, None), threshold),
+                (field('ratio_early'), slice(-23, None), threshold),
+                (field('max_early'), Ellipsis, 10000.0),
+                (field('max_early_prev'), Ellipsis, 10000.0),
+                (field('max_temp_early'), slice(-30, None), np.nan),
+            ])
+            assert state[field('diff_early')][-1] <= -70 and state[field('ratio_early')][-1] <= -70
+            assert bool(debug['err16_condi'][0]) == (seq >= 865 and threshold == -70.0)
+    print('slow_drop: confirmed early condition-0 gate at sequence 865 and inclusive loss of 70')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sweep-case', type=int, nargs=2, action='append', metavar=('SEED', 'INDEX'))
+    parser.add_argument('--early-stress-boundary', action='store_true', help='verify the combined audit regression')
     args = parser.parse_args()
     if REF.sha256 not in co.KNOWN_REFERENCE:
         parser.error(f'unexpected reference SHA-256: {REF.sha256}')
+    if args.early_stress_boundary:
+        verify_early_stress_boundary()
+        return 0
     passed = [verify(*case) for case in args.sweep_case or CASES]
     if not args.sweep_case:
         verify_condition_boundaries()

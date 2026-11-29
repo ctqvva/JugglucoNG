@@ -37,6 +37,7 @@ def library(directory):
     process = method(source, 'static jlong airProcessData(', source.index('// Returns 0:'))
     fixture = r'''
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -77,7 +78,7 @@ struct airstream {
   void setNumberNew(int n) { tmpiter = 0; tmptot = n; }
 };
 static int opens = 0, closes = 0;
-static bool airShadow = false;
+static std::atomic_bool airShadow{false};
 // Sequence 20 stands for a clock jump: the vendor library then fills missed
 // records and writes up to four outputs and debug records.
 unsigned char algorithm(air1_opcal4_device_info_t *, air1_opcal4_cgm_input_t *in,

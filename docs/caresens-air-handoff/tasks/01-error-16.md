@@ -33,7 +33,8 @@ application continues to use the vendor result.
 
 **Cadence** (e201): see the table in `../findings.md`, "Error 16".
 
-**Firing.** Conditions 0 and 2 can start from seq 1728. Condition 1 was
+**Firing.** The combined audit confirmed that the early branch of condition 0
+can fire from sequence 865. Condition 2 was observed from sequence 1728. Condition 1 was
 observed at seq 2018 in decay run 123 with an empty calibration list.
 
 ## Where it fires

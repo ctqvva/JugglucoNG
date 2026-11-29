@@ -41,8 +41,10 @@ Preserves all recovered Task 02 formulas and exact intermediate-stage models:
 
 3. Part A — Temporary-break detector (err1_result_TD), exact intermediate-stage model:
    - Activation gate: idx >= 864 && 36 consecutive accu_seq && t1m[0] > 0
-     && (t1m[179] - t1m[0]) <= 11400 && all(diff(t1m) != 0).
-     When false: TD does not run and err1_result_TD = 0 (past_range unchanged).
+     && (t1m[179] - t1m[0]) <= 11400.
+     When false: shift a zero into past_range and return err1_result_TD = 0.
+     In an active window, equal adjacent timestamps also skip trio evaluation
+     and shift zero, but err1_result_TD still reflects the cumulative latch.
    - Stage m1 (t1_max): strict local maxima i in 1..177 (inA[i] > inA[i-1] && inA[i] > inA[i+1]).
      If len < 2: m2 = 0, err1_result_TD = (sumTD >= 2 || anyTD != 0).
    - Stage m2 (t2_max) [VERIFIED 0/6,235 mismatches across all 6 pub-audit runs]:
@@ -319,15 +321,15 @@ def td_step_checkpoint(inA, SG, t1m, accu_seq_36, idx, slope100, past_range, sum
         and bool(np.all(np.diff(accu_seq_36.astype(np.int64)) == 1))
         and int(t1m[0]) > 0
         and (int(t1m[179]) - int(t1m[0])) <= 11400
-        and not bool(np.any(np.diff(t1m.astype(np.int64)) == 0))
     )
-    if not gate:
+    repeated_time = bool(np.any(np.diff(t1m.astype(np.int64)) == 0))
+    if not gate or repeated_time:
         pr[:-1] = pr[1:]
         pr[35] = 0
         return dict(
             active=False, m2=0, m3=0, t1=0, t2=0, t3=0, t6=0, t7=0, t8=0, t9=0, t10=0,
             cnt=0, tb=0, cond0=0, cond1=0, past_range=pr,
-            sumTD=sumTD, anyTD=anyTD, resTD=0,
+            sumTD=sumTD, anyTD=anyTD, resTD=int(gate and (sumTD >= 2 or anyTD != 0)),
             time_trio=(0, 0, 0), val_trio=(0.0, 0.0, 0.0),
         )
 

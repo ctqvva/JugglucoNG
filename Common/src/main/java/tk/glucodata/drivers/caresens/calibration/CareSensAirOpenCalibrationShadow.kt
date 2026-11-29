@@ -44,18 +44,32 @@ object CareSensAirOpenCalibrationShadow {
         } catch (e: RuntimeException) {
             Comparison(false, false, "engine failed: $e")
         }
+        if (!c.matches) Log.w(TAG, c.detail)
+        recordComparison(c)?.let { Log.i(TAG, it) }
+    }
+
+    @Synchronized
+    private fun recordComparison(c: Comparison): String? {
         if (!c.compared) skipped++ else {
             checked++
             if (!c.matches) mismatches++
         }
-        if (!c.matches) Log.w(TAG, c.detail)
-        if ((checked + skipped) % 288 == 0) {
-            Log.i(TAG, "open engine: $checked compared, $mismatches differ, $skipped not comparable")
-        }
+        return if ((checked + skipped) % 288 == 0) {
+            "open engine: $checked compared, $mismatches differ, $skipped not comparable"
+        } else null
     }
+
+    private fun close(actual: Double, expected: Double): Boolean =
+        actual == expected || (actual.isNaN() && expected.isNaN()) ||
+            (actual.isFinite() && expected.isFinite() && abs(actual - expected) <= 1e-6)
+
+    private fun eligible(error: Int, glucose: Double) = error == 0 && glucose > 35.0 && glucose < 505.0
 
     /** Pure comparison, for tests. */
     fun compare(device: ByteArray, vendorState: ByteArray, input: ByteArray, outputs: ByteArray, count: Int): Comparison {
+        if (count !in 1..4 || outputs.size < count * OUTPUT_SIZE) {
+            return Comparison(false, false, "invalid or missing vendor outputs (count=$count, bytes=${outputs.size})")
+        }
         val parameters = CareSensAirFactoryParameters.fromDeviceBlock(device)
         val i = ByteBuffer.wrap(input).order(ByteOrder.LITTLE_ENDIAN)
         val record = CareSensAirCalibration.Record(
@@ -64,32 +78,46 @@ object CareSensAirOpenCalibrationShadow {
             IntArray(CareSensAirCalibration.SAMPLES) { i.getShort(6 + 2 * it).toInt() and 0xffff },
             i.getDouble(66),
         )
-        if (count > 1) {
-            return Comparison(false, true, "seq ${record.sequence}: vendor filled ${count - 1} records, not compared")
-        }
+        // The app consumes the newest output. The engine processes the fills
+        // internally and exposes the final result and its history.
         val o = ByteBuffer.wrap(outputs).order(ByteOrder.LITTLE_ENDIAN)
-        val last = 0
+        val last = (count - 1) * OUTPUT_SIZE
         val vendorGlucose = o.getDouble(last + 68)
         val vendorTrend = o.getDouble(last + 76)
         val vendorError = o.getShort(last + 151).toInt() and 0xffff
         val vendorType = o.get(last + 154).toInt() and 0xff
-        val got = CareSensAirCalibration(parameters, CareSensAirVendorState.read(vendorState, parameters)).process(record)
+        val state = CareSensAirVendorState.read(vendorState, parameters)
+        val before = state.count
+        val got = CareSensAirCalibration(parameters, state).process(record)
         val at = "seq ${record.sequence}"
-        val modelled = CareSensAirCalibration.ERROR_NOISE or CareSensAirCalibration.ERROR_SENSITIVITY or
-            CareSensAirCalibration.ERROR_TIMING or CareSensAirCalibration.ERROR_PARAMETERS
+        if (!got.exact) return Comparison(false, false, "$at: engine has unresolved fill state")
         val problems = buildList {
+            val engineCount = maxOf(1, state.count - before)
+            if (count != engineCount) add("output count vendor=$count engine=$engineCount")
             val vendorSequence = o.getShort(last + 2).toInt() and 0xffff
             if (vendorSequence != got.sequenceFinal) add("final sequence vendor=$vendorSequence engine=${got.sequenceFinal}")
-            if ((vendorType == 2) != (got.dataType == 2)) add("rejection vendor=$vendorType engine=${got.dataType}")
-            if ((vendorError and modelled) != (got.errorCode and modelled)) add("error vendor=$vendorError engine=${got.errorCode}")
+            if (vendorType != got.dataType) add("data type vendor=$vendorType engine=${got.dataType}")
+            if (vendorError != got.errorCode) add("raw error vendor=$vendorError engine=${got.errorCode}")
+            val vendorEligible = eligible(vendorError, vendorGlucose)
+            val engineEligible = got.dataType != 2 && eligible(got.errorCode, got.glucose)
+            if (vendorEligible != engineEligible) add("publication eligibility vendor=$vendorEligible engine=$engineEligible")
             if (vendorType != 2 && vendorError and CareSensAirCalibration.ERROR_PARAMETERS == 0) {
-                if (abs(vendorGlucose - got.glucose) > 1e-6) add("glucose vendor=$vendorGlucose engine=${got.glucose}")
-                if (got.exact && abs(vendorTrend - got.trend) > 1e-6) add("trend vendor=$vendorTrend engine=${got.trend}")
+                val vendorOriginal = o.getShort(last).toInt() and 0xffff
+                if (vendorOriginal != got.sequenceOriginal) add("raw sequence vendor=$vendorOriginal engine=${got.sequenceOriginal}")
+                val vendorTime = o.getInt(last + 4).toLong() and 0xffffffffL
+                if (vendorTime != got.timeSeconds) add("time vendor=$vendorTime engine=${got.timeSeconds}")
+                if (!close(vendorGlucose, got.glucose)) add("glucose vendor=$vendorGlucose engine=${got.glucose}")
+                if (!close(vendorTrend, got.trend)) add("trend vendor=$vendorTrend engine=${got.trend}")
+                for (i in got.history.indices) {
+                    val sequence = o.getShort(last + 91 + 2 * i).toInt() and 0xffff
+                    val glucose = o.getDouble(last + 103 + 8 * i)
+                    if (sequence != got.historySequence[i] || !close(glucose, got.history[i])) {
+                        add("history[$i] vendor=$sequence/$glucose engine=${got.historySequence[i]}/${got.history[i]}")
+                    }
+                }
             }
         }
-        val unmodelled = vendorError and modelled.inv()
-        val note = if (unmodelled != 0) " (vendor error $unmodelled is not reproduced)" else ""
-        return if (problems.isEmpty()) Comparison(true, true, "$at matches$note")
-        else Comparison(true, false, "$at differs: ${problems.joinToString()}$note")
+        return if (problems.isEmpty()) Comparison(true, true, "$at matches")
+        else Comparison(true, false, "$at differs: ${problems.joinToString()}")
     }
 }

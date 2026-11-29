@@ -29,6 +29,7 @@ def compare(jar, name, spec):
     count, output, debug, _, snapshots = REF.run(device, inputs, snapshots=True)
     indexes = np.arange(len(inputs))
     slot = np.maximum(count, 1) - 1
+    other = df.error4_exclusions(output, debug, count)
     vendor, debug = output[indexes, slot], debug[indexes, slot]
     actual = df.run_engine(jar, parameters, inputs)
     after_fill = np.cumsum(count > 1) != 0
@@ -50,15 +51,13 @@ def compare(jar, name, spec):
             print(f'{name}: {field} differs at input {i + 1}, raw seq {inputs[i]["seq_number"]}: '
                   f'{actual[field][i]} vs {values[i]} ({diff.sum()} inputs)')
             failed = True
-    other = np.maximum.accumulate(debug['err4_condi'][:, 1:].any(1))
     result = df.compare_records(actual, vendor, debug, count, other, df.MODELLED, continue_after_fill=True)
     if result.first:
         print(f'{name}: differential failure at {result.first[0]}, input {result.first[1] + 1}')
         failed = True
     low_diff = after_fill & (((actual['error'] ^ vendor['errcode']) & 4) != 0)
-    pending_low = np.maximum.accumulate(debug['err4_condi'][:, 2:].any(1))
-    if (low_diff & ~pending_low).any():
-        print(f'{name}: bit 4 differs without a condition 2–4 onset')
+    if (low_diff & ~other).any():
+        print(f'{name}: bit 4 differs outside an episode attributable to conditions 2–4')
         failed = True
     withheld = df.withheld_publication(actual, vendor, count, after_fill)
     if withheld.any():

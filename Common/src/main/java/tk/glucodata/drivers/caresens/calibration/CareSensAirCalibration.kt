@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  * fingerstick list. The behaviour was established by differential testing
  * against the vendor library through its public interface; see
  * `docs/caresens-air-open-calibration.md` for provenance, the verified range
- * and what is not modelled yet ([Result.exact] is false there).
+ * and the remaining detector and checkpoint limitations.
  *
  * The engine is a pure function of [CareSensAirCalibrationState] and the
  * record, so it can be persisted and restored between any two records.
@@ -49,7 +49,7 @@ class CareSensAirCalibration(
         val sequenceOriginal: Int,
         val sequenceFinal: Int,
         val timeSeconds: Long,
-        /** mg/dL; meaningful only when [errorCode] is 0 and [dataType] is 0. */
+        /** mg/dL. Acceptance also requires the error and publication-range gates. */
         val glucose: Double,
         /** mg/dL per minute, or [NO_TREND]. */
         val trend: Double,
@@ -62,8 +62,7 @@ class CareSensAirCalibration(
         /**
          * False if an older imported state lacks the input needed for a
          * clock fill. A vendor checkpoint can restore the missing history.
-         * Errors 2, 8 and 128 are not reproduced autonomously; see the
-         * documentation.
+         * See the documentation for detector and legacy checkpoint coverage.
          */
         val exact: Boolean,
         val intermediates: Intermediates,

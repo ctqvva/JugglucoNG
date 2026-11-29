@@ -83,6 +83,21 @@ DEVELOPMENT = {
                                  gap_permille=40, gap_max=1, jitter=5, spike_permille=0,
                                  clock_jump_at=-1, clock_jump=2000,
                                  dropout_permille=10, dropout_min=3, dropout_max=6),
+    # Clock-fill holdout 10808/12. Timestamp jitter produces equal adjacent
+    # minute timestamps at input 2598 without interrupting active TD output.
+    'err1-td-equal-minute-times': dict(seed=751370462, readings=FULL, start=30, slope100=6.519568633728845,
+                                     vref=1.4737062864486, eapp=0.10682595909096823,
+                                     lo=60, hi=310, knot_min=30, knot_max=150, noise=12, temp_mode='step',
+                                     temp_lo=3180, temp_hi=3180, decay=0.5, gap_permille=0, gap_max=12,
+                                     jitter=45, spike_permille=0, clock_jump_at=1256, clock_jump=780,
+                                     dropout_permille=10, dropout_min=1, dropout_max=20),
+    # Clock-fill holdout 20808/21. Equal minute timestamps must not create
+    # a new TD episode when the detector has yet to latch.
+    'err1-td-equal-minute-times-unlatched': dict(seed=791459194, readings=1500, start=1,
+        slope100=3.3317538316181396, vref=1.4530552752200019, eapp=0.05080801722072546,
+        lo=70, hi=420, knot_min=60, knot_max=120, noise=5, temp_mode='step',
+        temp_lo=3495, temp_hi=4095, decay=0.9, gap_permille=0, gap_max=12, jitter=45,
+        spike_permille=0, clock_jump_at=1448, clock_jump=780, dropout_permille=10, dropout_min=3, dropout_max=6),
 }
 DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
                                                      clock_jump_at=22, clock_jump=600)
@@ -136,6 +151,12 @@ def write(ref, name, spec):
     path = os.path.join(OUT, name + '.bin.gz')
     with gzip.GzipFile(path, 'wb', mtime=0) as f:
         f.write(blob)
+    if name == 'clock-fill-boundaries':
+        # All outputs from input 81 for the app shadow comparator test.
+        assert count[80] == 4
+        path_shadow = os.path.join(OUT, 'vendor-shadow-fill-outputs.bin')
+        with open(path_shadow, 'wb') as f:
+            f.write(out[80].tobytes())
     errors = sorted(set(int(e) for e in out[np.arange(len(seq)), np.maximum(count, 1) - 1]['errcode']))
     print('%-34s %5d records, error codes %s, %d bytes' % (name, len(seq), errors, os.path.getsize(path)))
 
@@ -144,7 +165,7 @@ IMPORT_FROM = {
     'gaps-and-jitter': ('vendor-states.bin.gz', (3, 290, 1100)),
     'dropout-takeover': ('vendor-dropout-takeover.bin.gz', (1120, 1275)),
     'late-start-relative-loss': ('vendor-relative-loss.bin.gz', (24, 25, 27)),
-    'clock-fill-boundaries': ('clock-fill-boundaries-states.bin.gz', (41, 81)),
+    'clock-fill-boundaries': ('clock-fill-boundaries-states.bin.gz', (41, 80, 81)),
     'clock-fill-before-relative-loss': ('clock-fill-before-relative-loss-states.bin.gz', (23,)),
     'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
     'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),

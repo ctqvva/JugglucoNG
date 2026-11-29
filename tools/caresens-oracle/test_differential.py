@@ -26,6 +26,34 @@ class ComparisonTest(unittest.TestCase):
         result = df.compare_records(engine, vendor, debug, np.ones(3), np.array([False, True, True]), 2)
         self.assertEqual(('modelled errors', 0), result.first)
 
+    def test_error4_exclusion_follows_only_unmodelled_latches_including_filled_slots(self):
+        out = np.zeros((7, 4), co.OUTPUT)
+        debug = np.zeros((7, 4), co.DEBUG)
+        count = np.array([1, 2, 1, 1, 1, 1, 1])
+        out['seq_number_final'][:, 0] = [10, 11, 13, 14, 15, 17, 18]
+        out['seq_number_final'][1, 1] = 12
+        out['errcode'][:, 0] = [4, 4, 4, 4, 4, 4, 0]
+        out['errcode'][1, 1] = 4
+        debug['err4_condi'][0, 0, 2] = 1
+        debug['err4_condi'][1, 0, 1] = 1
+        debug['err4_condi'][2, 0, 3] = 1
+        out['data_type'][3, 0] = 2
+        debug['err4_condi'][4, 0, 4] = 1
+        np.testing.assert_array_equal(
+            df.error4_exclusions(out, debug, count), [True, False, False, False, True, False, False],
+        )
+
+    def test_eligibility_tracks_both_directions_and_native_range(self):
+        engine, vendor, _ = self.inputs(5)
+        vendor['errcode'][0] = 2
+        engine['error'][1] = 1
+        vendor['result_glucose'][2] = 35
+        engine['glucose'][3] = 505
+        engine['type'][4] = 2
+        vendor_ok, engine_ok = df.publication_eligibility(engine, vendor, np.ones(5))
+        np.testing.assert_array_equal(engine_ok & ~vendor_ok, [True, False, True, False, False])
+        np.testing.assert_array_equal(vendor_ok & ~engine_ok, [False, True, False, True, True])
+
     def test_withheld_uses_live_range_and_stops_at_first_fill(self):
         engine, vendor, debug = self.inputs(7)
         vendor['errcode'] = 16

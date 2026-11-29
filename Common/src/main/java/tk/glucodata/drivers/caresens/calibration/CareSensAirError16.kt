@@ -156,7 +156,9 @@ internal class CareSensAirError16 {
         conditions = when {
             !consecutive -> 0
             meanReference.count >= DAYS_3 -> evaluate(near, preRecordProfile)
-            sequence >= 2 * DAYS_3 && earlyMeanDrop.atLeast(70) -> 1
+            // The early branch is available from day three, before the
+            // main reference has filled its own three-day window.
+            sequence > DAYS_3 && earlyMeanDrop.atLeast(70) -> 1
             else -> 0
         }
         latched = CareSensAirDetectorLatch.permanent(latched, conditions != 0)
