@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.os.SystemClock
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -47,22 +48,24 @@ import tk.glucodata.drivers.caresens.wireBytes
     sdk = [34],
     application = CareSensTestApplication::class,
     shadows = [CareSensNativeShadow::class, CareSensGattShadow::class, CareSensLiveShadow::class,
-        CareSensDeviceShadow::class],
+        CareSensDeviceShadow::class, CareSensRoomShadow::class],
 )
 class CareSensAirGattTests {
     @get:Rule val folder = TemporaryFolder()
     private val retryDelays = LinkedBlockingQueue<Long>()
     private val reconnects = LinkedBlockingQueue<CareSensAirGattCallback>()
     private val automaticPeer = AtomicReference<Peer?>()
+    @Volatile private var clockOffset = 0L
     private val worker = object : ScheduledThreadPoolExecutor(1) {
         override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> {
             val millis = unit.toMillis(delay)
             val retry = millis in setOf(5_000L, 10_000L, 20_000L, 40_000L, 80_000L, 60_000L, 300_000L)
-                || millis in 290_000L..299_000L
+                || millis in 100_000L..299_000L
             if (retry) retryDelays.add(millis)
             return super.schedule(command, if (retry && millis != 5_000L) 80 else millis, TimeUnit.MILLISECONDS)
         }
     }
+    private var engineOpens = 0
     private lateinit var directory: File
     private lateinit var driver: CareSensAirGattCallback
     private lateinit var peer: Peer
@@ -82,6 +85,7 @@ class CareSensAirGattTests {
         CareSensNativeShadow.legacyRecords.clear()
         CareSensNativeShadow.writes.clear()
         CareSensLiveShadow.deliveries.clear()
+        CareSensRoomShadow.windows.clear()
         directory = folder.newFolder()
         driver = newDriver()
         peer = Peer()
@@ -369,9 +373,12 @@ class CareSensAirGattTests {
         peer.notify("c4de9b74", wireBytes("c4010300"))
         peer.expectWrite(wireBytes("c501"))
         peer.notify("c4de9b74", wireBytes("c4010300"))
+        drain()
+        peer.expectNoWrite()
         peer.reading(1)
         peer.reading(3)
         peer.reading(3)
+        peer.notify("c4de9ee4", wireBytes("cc02"))
         peer.reading(2)
         peer.expectEvent("close")
         assertEquals(listOf(Triple(1, 101, false), Triple(2, 102, false), Triple(3, 103, true)),
@@ -383,11 +390,23 @@ class CareSensAirGattTests {
         peer.expectWrite(CareSensAirProtocol.requestRecords(3))
         peer.notify("c4de9b74", wireBytes("c4010100"))
         peer.expectWrite(wireBytes("c501"))
-        peer.reading(4, deviceError = 1)
+        retryDelays.clear()
+        val queued = CountDownLatch(1)
+        worker.execute { check(queued.await(5, TimeUnit.SECONDS)) }
+        val received = System.currentTimeMillis() / 1_000
+        try {
+            peer.reading(4, received, deviceError = 1)
+            clockOffset = 120_000
+        } finally {
+            queued.countDown()
+        }
         peer.expectEvent("close")
-        assertEquals(1, CareSensNativeShadow.errors.size)
-        assertTrue(retryDelays.any { it in 290_000L..299_000L })
+        drain()
+        assertEquals(listOf(received), CareSensNativeShadow.errors.toList())
+        assertTrue(retryDelays.any { it in 175_000L..180_000L })
         assertEquals(3, CareSensNativeShadow.writes.size)
+        assertEquals(listOf(1030L), CareSensLiveShadow.deliveries.toList())
+        assertEquals("2912SYNTHETIC123", CareSensRoomShadow.windows.single().first)
     }
 
     @Test
@@ -421,12 +440,69 @@ class CareSensAirGattTests {
             peer.reading(10)
             peer.expectEvent("close")
         }
-        assertEquals(300_000L, retryDelays.firstOrNull { it == 300_000L } ?: run { drain(); retryDelays.firstOrNull { it == 300_000L } })
+        drain()
+        assertTrue(retryDelays.contains(300_000L))
         assertEquals("CareSens Air needs earlier raw records before migration can continue", driver.handshake)
         assertEquals(listOf(1, 4), CareSensNativeShadow.writes.map { it.first })
     }
 
+    @Test
+    fun unexpectedDisconnectKeepsUnpublishedTailAndEngineAcrossScheduledReconnect() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010200"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(1)
+        drain()
+        val recovered = Peer(bonded = true)
+        automaticPeer.set(recovered)
+        peer.disconnect()
+        peer.expectEvent("close")
+        assertEquals(driver, reconnects.poll(8, TimeUnit.SECONDS))
+        recovered.completeDiscovery()
+        recovered.verify("SYNTHETIC123")
+        recovered.software()
+        recovered.subscribe("c4dec61c")
+        recovered.expectWrite(CareSensAirProtocol.registerApp(false))
+        recovered.notify("c4dec61c", CareSensAirProtocol.registerApp(false))
+        recovered.authenticate()
+        recovered.expectWrite(CareSensAirProtocol.requestRecords(1))
+        recovered.reading(2)
+        recovered.expectEvent("close")
+        assertEquals(1, engineOpens)
+        assertEquals(listOf(Triple(1, 101, false), Triple(2, 102, true)), CareSensNativeShadow.writes.toList())
+    }
+
+    @Test
+    fun corruptStorageIsVisibleAndAutomaticRecoveryReopensTheSensor() {
+        File(directory, "factory.v2").writeBytes(byteArrayOf(1))
+        val recovered = Peer(bonded = true)
+        automaticPeer.set(recovered)
+        peer = Peer(bonded = true)
+        peer.connect()
+        peer.verify("SYNTHETIC123")
+        peer.software()
+        peer.expectEvent("close")
+        assertTrue(driver.getinfo().contains("damaged journal"))
+        assertTrue(directory.parentFile!!.listFiles()!!.any { it.name.startsWith("${directory.name}.corrupt-") })
+
+        assertEquals(driver, reconnects.poll(8, TimeUnit.SECONDS))
+        recovered.completeDiscovery()
+        recovered.verify("SYNTHETIC123")
+        recovered.software()
+        recovered.subscribe("c4dec61c")
+        recovered.expectWrite(CareSensAirProtocol.registerApp(true))
+        recovered.notify("c4dec61c", CareSensAirProtocol.registerApp(false))
+        recovered.startSensor()
+        recovered.reading(1)
+        recovered.expectEvent("close")
+        assertEquals(listOf(Triple(1, 101, true)), CareSensNativeShadow.writes.toList())
+        assertFalse(driver.getinfo().contains("damaged journal"))
+    }
+
     private fun newDriver() = CareSensAirGattCallback("2912SYNTHETIC123", 1L, directory, {
+        engineOpens++
         var processed = 0
         CareSensAirEngine { sequence, time, _, _ ->
             CareSensAirOutput(sequence, time, 100.0 + ++processed, 0.0, 0, 1)
@@ -434,7 +510,7 @@ class CareSensAirGattTests {
     }, worker, reconnectTransport = {
         reconnects.add(it)
         automaticPeer.getAndSet(null)?.beginConnection()
-    })
+    }, wallClockMillis = { System.currentTimeMillis() + clockOffset })
 
     private fun drain() = worker.submit {}.get(5, TimeUnit.SECONDS)
 
@@ -482,6 +558,8 @@ class CareSensAirGattTests {
             callback.onServicesDiscovered(gatt, discoveryStatus)
             expectEvent(expected)
         }
+
+        fun disconnect() = callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
 
         fun register(unused: Boolean) {
             connect()
@@ -575,6 +653,8 @@ class CareSensAirGattTests {
             checkNotNull(radio.writes.poll(5, TimeUnit.SECONDS)) { "No GATT write for ${bytes.toList()}" }
                 .also { assertArrayEquals(bytes, it) }
 
+        fun expectNoWrite() = assertNull(radio.writes.poll())
+
         fun expectEvent(name: String) {
             assertEquals(name, radio.events.poll(5, TimeUnit.SECONDS))
         }
@@ -620,6 +700,17 @@ class CareSensLiveShadow {
 
     companion object {
         val deliveries = LinkedBlockingQueue<Long>()
+    }
+}
+
+@Implements(HistorySyncBridgeAccess::class)
+class CareSensRoomShadow {
+    companion object {
+        val windows = LinkedBlockingQueue<Pair<String, Long>>()
+        @JvmStatic @Implementation
+        fun syncSensorWindowFromNative(serial: String, startTimeMs: Long) {
+            windows.add(serial to startTimeMs)
+        }
     }
 }
 

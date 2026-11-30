@@ -75,7 +75,7 @@ class CareSensAirSessionTests {
             file.seek(36 + 24)
             file.writeByte(12)
         }
-        assertThrows(IllegalArgumentException::class.java) { reopened(journal).recover() }
+        assertThrows(CareSensAirJournal.CorruptJournal::class.java) { reopened(journal).recover() }
         assertThrows(IllegalArgumentException::class.java) {
             CareSensAirJournal(directory, "engine-b", SENSOR).loadConfig()
         }
@@ -112,6 +112,37 @@ class CareSensAirSessionTests {
         val restored = reopened(journal)
         assertEquals(listOf(one, three), restored.recover())
         assertEquals(3, restored.cursor)
+    }
+
+    @Test
+    fun refusesPreviouslyGuessedTimestampsButUpgradesUnchangedLegacyJournal() {
+        fun oldJournal(stamp: Long): Pair<CareSensAirJournal, File> {
+            val dir = temporary.newFolder()
+            val journal = CareSensAirJournal(dir, "engine-a", SENSOR)
+            val config = config()
+            journal.saveConfig(config)
+            journal.append(config, 0, CareSensAirJournal.Entry(record(1), now, stamp))
+            val records = File(dir, "records.v1")
+            RandomAccessFile(records, "rw").use { it.writeInt(0x43535231) }
+            return journal to records
+        }
+        val (safe, records) = oldJournal(start + 300)
+        assertEquals(1, reopened(safe).recover().size)
+        RandomAccessFile(records, "r").use { assertEquals(0x43535232, it.readInt()) }
+        val (guessed, _) = oldJournal(start + 1_200)
+        assertThrows(CareSensAirJournal.CorruptJournal::class.java) { reopened(guessed).recover() }
+    }
+
+    @Test
+    fun failedCalculationDoesNotAppendTheRecord() {
+        val journal = journal()
+        val config = config()
+        journal.saveConfig(config)
+        val broken = CareSensAirSession(journal, config, CareSensAirEngine { _, _, _, _ -> error("calculation") })
+        assertThrows(IllegalStateException::class.java) { broken.receive(record(1), now) }
+        val recovered = reopened(journal)
+        assertEquals(0, recovered.recover().size)
+        assertEquals(101.0, accepted(recovered.receive(record(1), now)).output.glucoseMgdl, 0.0)
     }
 
     private fun journal() = CareSensAirJournal(temporary.newFolder(), "engine-a", SENSOR)

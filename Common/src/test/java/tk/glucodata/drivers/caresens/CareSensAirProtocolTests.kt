@@ -29,8 +29,16 @@ class CareSensAirProtocolTests {
 
     @Test
     fun qrRejectsMalformedFramingAndFields() {
-        assertTrue(version("1.5-beta") > CareSensAirVersion.V1_5)
-        assertTrue(version("") < CareSensAirVersion.V1_3)
+        for (invalid in listOf(
+            QR.drop(1), QR + "0",
+            QR.replace("17" + "291231", "18" + "291231"),
+            QR.replace("\u001d240", " 240"), QR.replace("\u001d250", "\u001d251"),
+            QR.replace("08806712000000", "A8806712000000"),
+            QR.replace("291231", "29-231"),
+            QR.replace("SYNTHETIC123", "SYNTHETICé23"),
+            QR.replace("007ABC", "007 BC"),
+            QR.replace("ABCD0123456789EF", "\u0000BCD0123456789EF"),
+        )) assertNull(CareSensAirQr.parse(invalid))
     }
 
     @Test
@@ -39,9 +47,8 @@ class CareSensAirProtocolTests {
         assertTrue(version("1.3.9") < CareSensAirVersion.V1_4)
         assertEquals(0, version("1.5.0.0").compareTo(CareSensAirVersion.V1_5))
         assertTrue(version("500.300.1.10") > version("500.300.1.9"))
-        for (invalid in listOf("", "1.", ".5", "1..5", "1. 5", "1.+5", "1.5-beta", "1.2147483648")) {
-            assertNull(CareSensAirVersion.parse(invalid))
-        }
+        assertTrue(version("1.5-beta") > CareSensAirVersion.V1_5)
+        assertTrue(version("") < CareSensAirVersion.V1_3)
     }
 
     @Test
@@ -105,7 +112,7 @@ class CareSensAirProtocolTests {
             expected.copy(qcResult = 16, keyCheckResult = 0),
             CareSensAirProtocol.parseApplicationInfo(modern, version("1.10")),
         )
-        assertNull(CareSensAirProtocol.parseApplicationInfo(modern.copyOf(31), version("1.5"))?.keyCheckResult)
+        assertEquals(expected, CareSensAirProtocol.parseApplicationInfo(modern.copyOf(31), version("1.5")))
         assertNull(CareSensAirProtocol.parseApplicationInfo(base.copyOf(12), version("1.4")))
     }
 

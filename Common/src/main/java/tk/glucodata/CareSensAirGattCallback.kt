@@ -20,6 +20,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import tk.glucodata.drivers.caresens.CARESENS_LEGACY_CLOCK_SENTINEL
 import tk.glucodata.drivers.caresens.CareSensAirFactoryConfig
 import tk.glucodata.drivers.caresens.CareSensAirEngine
 import tk.glucodata.drivers.caresens.CareSensAirInfoAssembler
@@ -45,13 +46,20 @@ internal class CareSensAirGattCallback(
     private val reconnectTransport: (CareSensAirGattCallback) -> Unit = {
         SensorBluetooth.blueone?.connectToActiveDevice(it, 0L)
     },
+    private val wallClockMillis: () -> Long = System::currentTimeMillis,
 ) : SuperGattCallback(serial, pointer, SensorSourceResolver.SENSOR_KIND_CARESENS_AIR) {
     private enum class Stage {
         MTU, DISCOVERY, SERIAL, SOFTWARE, REGISTER_SUBSCRIBE, REGISTER_REPLY, BOND,
         DATA_SUBSCRIBE, CONTROL_SUBSCRIBE, AUTH_REPLY, START, FACTORY, CLOCK, RECORDS, CLOSED,
     }
 
-    private data class PendingRecord(val frame: ByteArray, val received: Long, val count: Int, val index: Int)
+    private data class PendingRecord(
+        val frame: ByteArray,
+        val received: Long,
+        val count: Int,
+        val index: Int,
+        val sensorTimestamp: Long,
+    )
 
     private class Link(val gatt: BluetoothGatt) {
         var stage = Stage.MTU
@@ -67,6 +75,9 @@ internal class CareSensAirGattCallback(
         var existingTail = 0
         val factory = CareSensAirInfoAssembler()
         var askedCount = false
+        var endReceived = false
+        var newerClockOnOldSequence = false
+        var acceptedRecord = false
         var batchCount = 0
         var batchIndex = 0
         val seenSequences = mutableSetOf<Int>()
@@ -81,8 +92,9 @@ internal class CareSensAirGattCallback(
     @Volatile private var link: Link? = null
     @Volatile private var pairingGatt: BluetoothGatt? = null
     private val rejectedAddresses = CopyOnWriteArraySet<String>()
-    @Volatile private var blocked = openEngine == null
+    private val blocked = openEngine == null
     @Volatile private var storageFailure: String? = null
+    @Volatile private var acquisitionStatus: String? = null
     private var reconnectTask: ScheduledFuture<*>? = null
     private var latest: CareSensAirSession.Computed? = null
     private var lastRecordSeconds = 0L
@@ -302,32 +314,36 @@ internal class CareSensAirGattCallback(
     override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) =
         notification(gatt, characteristic.uuid, characteristic.value?.copyOf() ?: ByteArray(0))
 
-    private fun notification(gatt: BluetoothGatt, uuid: UUID, frame: ByteArray) = event(gatt) {
+    private fun notification(
+        gatt: BluetoothGatt,
+        uuid: UUID,
+        frame: ByteArray,
+        receivedSeconds: Long = nowSeconds(),
+    ) = event(gatt) {
         if (!verified) return@event
         when {
             uuid == REGISTRATION && stage == Stage.REGISTER_REPLY && frame.hasHeader(0xC0, 3) -> {
                 val reply = requireNotNull(CareSensAirProtocol.parseRegistration(frame))
                 if (!reply.accepted) fail("CareSens Air registration failed (${reply.statusCode})")
                 else {
-                    registration.createNewFile()
+                    persist { registration.createNewFile() }
                     bondOrSubscribe()
                 }
             }
             uuid == CONTROL -> control(frame)
-            uuid == DATA && stage == Stage.RECORDS -> records(frame)
+            uuid == DATA && stage == Stage.RECORDS -> records(frame, receivedSeconds)
         }
     }
 
     private fun Link.control(frame: ByteArray) {
         when {
             frame.hasHeader(0xCC, 2) -> {
-                flush(live = false)
-                blocked = true
-                synchronized(this@CareSensAirGattCallback) {
-                    if (current(gatt) && dataptr != 0L) finishSensor()
+                endReceived = true
+                if (stage == Stage.RECORDS) settleBatch()
+                else {
+                    removeVerifiedBond()
+                    fail("CareSens Air transmitter ended the exchange")
                 }
-                removeVerifiedBond()
-                retire()
             }
             frame.hasHeader(0xCD, 2) -> {
                 removeVerifiedBond()
@@ -350,7 +366,7 @@ internal class CareSensAirGattCallback(
             stage == Stage.START && frame.hasHeader(0xC0, 2) -> {
                 val info = requireNotNull(CareSensAirProtocol.parseStartInfo(frame, software))
                 start = info
-                startSeconds = existingStart.takeIf { it > 0 } ?: (nowSeconds() - info.elapsedSeconds)
+                startSeconds = existingStart.takeIf { it > 0 } ?: ((nowSeconds() - info.elapsedSeconds) and 0xFFFFFFFFL)
                 write(CONTROL, CareSensAirProtocol.requestFactoryInfo(), Stage.FACTORY)
             }
             stage == Stage.FACTORY && frame.size >= 2 && (frame[0].toInt() and 0xFF) == 0xC2 -> when (val result = factory.accept(frame)) {
@@ -377,7 +393,7 @@ internal class CareSensAirGattCallback(
         }
     }
 
-    private fun Link.records(frame: ByteArray) {
+    private fun Link.records(frame: ByteArray, received: Long) {
         val count = CareSensAirProtocol.parseRecordCount(frame)
         if (count != null) {
             batchCount = count
@@ -390,18 +406,21 @@ internal class CareSensAirGattCallback(
             return
         }
         val record = CareSensAirProtocol.parseRecord(frame) ?: return
+        batchIndex++
         if (record.sequence !in 1..CareSensAirFactoryConfig.MAX_SEQUENCE) return
         val sequence = record.sequence.toInt()
-        val received = nowSeconds()
-        batchIndex++
         if (seenSequences.add(sequence)) {
             val activeSession = checkNotNull(session)
-            val pending = PendingRecord(frame, received, batchCount, batchIndex)
+            val pending = PendingRecord(frame, received, batchCount, batchIndex, record.sensorTimestampSeconds)
             if (sequence == activeSession.cursor + 1) {
                 acceptRecord(pending)
                 drainAhead()
             } else if (sequence > activeSession.cursor) {
                 ahead[sequence] = pending
+            } else if (activeSession.lastSensorTimestamp > 0 &&
+                record.sensorTimestampSeconds > activeSession.lastSensorTimestamp + 60
+            ) {
+                newerClockOnOldSequence = true
             }
         }
         // The count is advisory. Quiescence also completes batches without a C4 reply
@@ -421,11 +440,12 @@ internal class CareSensAirGattCallback(
         val arrival = persist {
             checkNotNull(session).receive(record.frame, record.received, record.count, record.index, allowGap)
         } as CareSensAirSession.Arrival.Accepted
+        acceptedRecord = true
         flush(live = false)
         latest = arrival.computed
-        val stamp = checkNotNull(CareSensAirProtocol.parseRecord(record.frame)).sensorTimestampSeconds
+        val stamp = record.sensorTimestamp
         if (record.received - stamp in 0 until LIVE_REPLAY_WINDOW_SECONDS) lastRecordSeconds = stamp
-        else if (stamp < 31_532_400L && (record.count <= 1 || record.index >= record.count)) lastRecordSeconds = record.received
+        else if (stamp < CARESENS_LEGACY_CLOCK_SENTINEL && (record.count <= 1 || record.index >= record.count)) lastRecordSeconds = record.received
         if (latest == null) {
             noteLiveFrameWithoutReading(record.received * 1_000)
             synchronized(this@CareSensAirGattCallback) {
@@ -440,8 +460,8 @@ internal class CareSensAirGattCallback(
         batchSettled = after(delay) {
             val activeSession = checkNotNull(session)
             var skippedGap = false
-            while (ahead.isNotEmpty()) {
-                val first = ahead.firstEntry()
+            while (true) {
+                val first = ahead.firstEntry() ?: break
                 if (gapFrom == activeSession.cursor && gapTo == first.key) gapAttempts++
                 else {
                     gapFrom = activeSession.cursor
@@ -453,20 +473,30 @@ internal class CareSensAirGattCallback(
                     importRecentHistory()
                     if (gapAttempts >= GAP_ATTEMPTS) {
                         handshake = "CareSens Air needs earlier raw records before migration can continue"
+                        acquisitionStatus = handshake
                         retire()
                         scheduleReconnect(300_000)
                     } else fail("CareSens Air record gap; retrying from the last received sequence")
                     return@after
                 }
                 Log.w(TAG, "CareSens Air raw records ${activeSession.cursor + 1} through ${first.key - 1} unavailable")
-                acceptRecord(ahead.pollFirstEntry()!!.value, allowGap = true)
+                ahead.remove(first.key)
+                acceptRecord(first.value, allowGap = true)
                 skippedGap = true
                 drainAhead()
             }
             flush(live = true)
             importRecentHistory()
             failures = 0
-            handshake = if (skippedGap) "CareSens Air resumed after missing records" else "CareSens Air managed batch complete"
+            handshake = when {
+                !acceptedRecord && newerClockOnOldSequence -> "CareSens Air transmitter sequence may have reset"
+                skippedGap -> "CareSens Air resumed after missing records"
+                endReceived -> "CareSens Air transmitter ended the exchange"
+                else -> "CareSens Air managed batch complete"
+            }
+            if (!acceptedRecord && newerClockOnOldSequence) acquisitionStatus = handshake
+            else if (acceptedRecord) acquisitionStatus = null
+            if (endReceived) removeVerifiedBond()
             retire()
             scheduleReconnect(60_000L, followRecord = true)
         }
@@ -490,7 +520,14 @@ internal class CareSensAirGattCallback(
             history
         } catch (error: Exception) {
             if (!isActive()) return false
-            storageFailed("CareSens Air saved session could not be restored", error)
+            if (error is CareSensAirJournal.CorruptJournal) {
+                val quarantined = runCatching { journal.quarantine() }.isSuccess
+                if (quarantined) {
+                    storageFailed("CareSens Air isolated a damaged journal; recovering from available records", error)
+                    return false
+                }
+            }
+            storageFailed("CareSens Air saved session could not be restored; will retry", error)
             return false
         }
         val now = nowSeconds()
@@ -704,7 +741,7 @@ internal class CareSensAirGattCallback(
 
     private fun scheduleReconnect(delayMillis: Long, followRecord: Boolean = false) {
         if (blocked || stop) return
-        val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - System.currentTimeMillis()
+        val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - wallClockMillis()
         val delay = if (followRecord && untilNextRecord > 0) untilNextRecord else delayMillis
         reconnectTask?.cancel(false)
         reconnectTask = worker.schedule({
@@ -731,9 +768,10 @@ internal class CareSensAirGattCallback(
         fail(message)
     }
 
-    override fun getinfo(): String = storageFailure ?: super.getinfo()
+    public override fun getinfo(): String = storageFailure ?: acquisitionStatus ?: super.getinfo()
 
     private fun current(gatt: BluetoothGatt): Boolean = !stop && gatt === mBluetoothGatt
+    private fun nowSeconds() = wallClockMillis() / 1_000L
     private fun Link.isActive(): Boolean = link === this && current(gatt) && stage != Stage.CLOSED
 
     private fun event(gatt: BluetoothGatt, action: Link.() -> Unit) {
@@ -786,6 +824,5 @@ internal class CareSensAirGattCallback(
 
         private fun uuid(prefix: String) = UUID.fromString("$prefix-5a9d-11e9-8647-d663bd873d93")
         private fun ascii(bytes: ByteArray) = String(bytes, Charsets.US_ASCII).trimEnd('\u0000')
-        private fun nowSeconds() = System.currentTimeMillis() / 1_000L
     }
 }

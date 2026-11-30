@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package tk.glucodata.drivers.caresens
 
+internal const val CARESENS_LEGACY_CLOCK_SENTINEL = 31_532_400L
+
 internal class CareSensAirSession(
     private val journal: CareSensAirJournal,
     val config: CareSensAirJournal.Config,
@@ -18,6 +20,8 @@ internal class CareSensAirSession(
     var cursor = config.initialCursor
         private set
     var replayTail: Computed? = null
+        private set
+    var lastSensorTimestamp = 0L
         private set
     private var recovered = false
     private var initialized = config.checkpoint != null
@@ -44,17 +48,20 @@ internal class CareSensAirSession(
         if (record.sequence != cursor + 1L && (!allowGap || !canResumeAfterGap)) return Arrival.Gap
 
         // Match the legacy C4/C5 batch arithmetic, including the unsigned timestamp.
-        val timestamp = if (record.sensorTimestampSeconds >= LEGACY_CLOCK_SENTINEL) record.sensorTimestampSeconds
+        val timestamp = if (record.sensorTimestampSeconds >= CARESENS_LEGACY_CLOCK_SENTINEL) record.sensorTimestampSeconds
             else (now - (if (batchCount > 1) (batchCount - batchIndex) * 300L else 0L)) and 0xFFFFFFFFL
-        val entry = CareSensAirJournal.Entry(frame.copyOf(CareSensAirProtocol.RECORD_BYTES), now, timestamp)
-        journal.append(config, cursor, entry)
+        val entry = CareSensAirJournal.Entry(frame.copyOf(CareSensAirProtocol.RECORD_BYTES), now, timestamp, record)
+        // An engine exception must not leave a poison record in the durable journal.
+        // The caller drops the in-memory engine if either calculation or append fails.
         val computed = compute(entry)
+        journal.append(config, cursor, entry)
         cursor = record.sequence.toInt()
         return Arrival.Accepted(computed)
     }
 
     private fun compute(entry: CareSensAirJournal.Entry): Computed? {
         val record = entry.record
+        if (record.sensorTimestampSeconds >= CARESENS_LEGACY_CLOCK_SENTINEL) lastSensorTimestamp = record.sensorTimestampSeconds
         // Native Air never feeds a transmitter error packet into the algorithm.
         if (record.deviceError != 0) return null
         val output = engine.process(
@@ -63,11 +70,9 @@ internal class CareSensAirSession(
         if (output.stage != 2 && output.error and 64 == 0) initialized = true
         return output.takeIf {
             it.usable && it.sequence.toLong() in 1..CareSensAirFactoryConfig.MAX_SEQUENCE &&
-                it.timestampSeconds in LEGACY_CLOCK_SENTINEL..0xFFFFFFFFL
+                it.timestampSeconds in CARESENS_LEGACY_CLOCK_SENTINEL..0xFFFFFFFFL
         }?.let { Computed(it, entry.hasSensorTimestamp, entry.receivedSeconds) }
     }
 
-    private companion object {
-        const val LEGACY_CLOCK_SENTINEL = 31_532_400L
-    }
+
 }
