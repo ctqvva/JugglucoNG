@@ -245,6 +245,7 @@ class ICanHealthBleManager(
     private var correctCodeRecheckRunnable: Runnable? = null
     @Volatile private var awaitingCorrectCodeReadback = false
     @Volatile private var lastSensorInfoMarker: Int? = null
+    @Volatile private var batteryPercent = -1
     private var correctCodeRepairChain = false
     private val repairState = ICanHealthRepairState()
     private var repairExhaustedLogged = false
@@ -663,6 +664,11 @@ class ICanHealthBleManager(
 
     override fun getSensorDetailTelemetry(): String =
         ICanHealthConstants.formatCalibrationMarker(lastSensorInfoMarker)
+
+    override fun getFactoryCalibrationActivated(): Boolean? =
+        ICanHealthParser.isFactoryCalibrationInstalled(lastSensorInfoMarker)
+
+    override fun getSensorBatteryPercent(): Int = batteryPercent
 
     override fun getDetailedBleStatus(): String {
         if (uiPaused) {
@@ -1835,6 +1841,16 @@ class ICanHealthBleManager(
         val data = characteristic.value ?: byteArrayOf()
         Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
         when (characteristic.uuid) {
+            ICanHealthConstants.BATTERY_LEVEL -> {
+                val level = ICanHealthParser.parseBatteryLevel(data)
+                if (level != null) {
+                    batteryPercent = level
+                    Log.i(TAG, "batteryLevel=$level%")
+                } else {
+                    Log.w(TAG, "Invalid battery level: ${data.toHexString()}")
+                }
+            }
+
             ICanHealthConstants.CGM_FEATURE -> {
                 if (data.size >= 4) {
                     val features = (data[0].toInt() and 0xFF) or
@@ -3310,6 +3326,10 @@ class ICanHealthBleManager(
         setUiStatus(UiStatusKind.CONFIGURING)
 
         charMeasurement?.let { enqueueOp(GattOp.EnableNotify(ICanHealthConstants.CGM_MEASUREMENT)) }
+        mBluetoothGatt?.getService(ICanHealthConstants.BATTERY_SERVICE)
+            ?.getCharacteristic(ICanHealthConstants.BATTERY_LEVEL)?.let {
+                enqueueOp(GattOp.Read(ICanHealthConstants.BATTERY_LEVEL, ICanHealthConstants.BATTERY_SERVICE))
+            }
         if (isAuthenticated) {
             charRacp?.let { enqueueOp(GattOp.EnableIndicate(ICanHealthConstants.RACP)) }
         }

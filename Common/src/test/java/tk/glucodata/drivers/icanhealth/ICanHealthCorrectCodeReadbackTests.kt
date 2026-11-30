@@ -85,6 +85,28 @@ class ICanHealthCorrectCodeReadbackTests {
         assertFalse(get("correctCodeChainActive") as Boolean)
     }
 
+    @Test fun factoryCalibrationStateFollowsF6Marker() {
+        assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationActivated)
+        notify(0x1c, 0xf6, 1, 0x4e, 0x02)
+        assertEquals(true, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationActivated)
+        notify(0x1c, 0xf6, 1, 0xff, 0xff)
+        assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationActivated)
+    }
+
+    @Test fun batteryLevelReadIsExposedInSnapshot() {
+        val battery = BluetoothGattCharacteristic(
+            ICanHealthConstants.BATTERY_LEVEL,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        )
+        radio.service!!.addCharacteristic(battery)
+        battery.value = byteArrayOf(73)
+
+        manager.onCharacteristicRead(gatt, battery, BluetoothGatt.GATT_SUCCESS)
+
+        assertEquals(73, manager.getManagedUiSnapshot(serial)!!.batteryPercent)
+    }
+
     @Test fun anUnchangedF6ReplyDoesNotStartAnotherWriteChain() {
         val table = (1..25).joinToString(prefix = "{", postfix = "}") { "\"x$it\":1.0" }
         Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit()

@@ -2820,6 +2820,18 @@ fun SensorCard(
                                 sensor.sensorDetailTelemetry
                             )
                         }
+                        if (sensor.isIcan && sensor.factoryCalibrationActivated != null) {
+                            DataRow(
+                                stringResource(R.string.ican_calibration_status),
+                                stringResource(
+                                    if (sensor.factoryCalibrationActivated == true) {
+                                        R.string.ican_calibration_activated
+                                    } else {
+                                        R.string.ican_calibration_not_activated
+                                    }
+                                )
+                            )
+                        }
                         if (sensor.vendorFirmware.isNotEmpty()) {
                             val firmwareText = if (sensor.vendorFirmware.startsWith("v", ignoreCase = true)) {
                                 sensor.vendorFirmware
