@@ -67,6 +67,10 @@ class SibionicsGs3V3BleManager(
     }
 
     fun stop() {
+        terminate()
+    }
+
+    private fun terminate() {
         if (closed) return
         closed = true
         mainHandler.removeCallbacks(stepTimeoutRunnable)
@@ -90,7 +94,10 @@ class SibionicsGs3V3BleManager(
         when (event) {
             is SibionicsGs3V3Link.Event.Page -> onPage(event.page)
             is SibionicsGs3V3Link.Event.Note -> Log.i(SibionicsConstants.TAG, event.text)
-            is SibionicsGs3V3Link.Event.Failed -> Log.w(SibionicsConstants.TAG, event.reason)
+            is SibionicsGs3V3Link.Event.Failed -> {
+                Log.w(SibionicsConstants.TAG, event.reason)
+                terminate()
+            }
             is SibionicsGs3V3Link.Event.HistoryEnded -> Log.i(SibionicsConstants.TAG, "history ended")
             is SibionicsGs3V3Link.Event.HistoryRefused -> Log.w(
                 SibionicsConstants.TAG,
