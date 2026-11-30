@@ -27,10 +27,11 @@ class ICanHealthCloudUploaderTests {
 
     private class FakeTransport(private val respond: (String) -> HttpResult) : ICanHealthCloudClient.Transport {
         val calls = mutableListOf<String>()
-        override fun post(url: String, jsonBody: String?): HttpResult { calls.add(url); return respond(url) }
-        override fun get(url: String): HttpResult { calls.add(url); return respond(url) }
-        override fun post(url: String, jsonBody: String?, headers: Map<String, String>): HttpResult { calls.add(url); return respond(url) }
-        override fun get(url: String, headers: Map<String, String>): HttpResult { calls.add(url); return respond(url) }
+        val bodies = mutableListOf<String?>()
+        override fun post(url: String, jsonBody: String?): HttpResult { calls.add(url); bodies.add(jsonBody); return respond(url) }
+        override fun get(url: String): HttpResult { calls.add(url); bodies.add(null); return respond(url) }
+        override fun post(url: String, jsonBody: String?, headers: Map<String, String>): HttpResult { calls.add(url); bodies.add(jsonBody); return respond(url) }
+        override fun get(url: String, headers: Map<String, String>): HttpResult { calls.add(url); bodies.add(null); return respond(url) }
     }
 
     @Test
@@ -342,6 +343,47 @@ class ICanHealthCloudUploaderTests {
     }
 
     @Test
+    fun liveReadingsAreSentBeforeOlderHistory() {
+        val (settings, queue) = signedIn()
+        queue.enqueueAll((1..60).map { EgvUpload("SN1", it.toLong(), 100, 1) })
+        queue.enqueue(EgvUpload("SN1", 10_000L, 120, 1, priority = 1))
+        var calls = 0
+        val transport = FakeTransport {
+            calls++
+            if (calls == 1) HttpResult(200, """{"code":0}""") else HttpResult(500, """{"code":500}""")
+        }
+        val result = ICanHealthCloudUploader(
+            ICanHealthCloudClient(transport), settings, queue, sleep = {},
+        ).flush()
+        assertTrue(result is ICanHealthCloudUploader.FlushResult.Failed)
+        assertEquals(60, result.uploaded)
+        assertEquals(10_000L, settings.lastSyncMs)
+    }
+
+    @Test
+    fun unauthorizedUploadUsesRefreshTokenBeforePassword() {
+        val (settings, queue) = signedIn()
+        settings.refreshToken = "refresh-token"
+        queue.enqueue(EgvUpload("SN1", 1L, 100, 1))
+        var uploads = 0
+        val transport = FakeTransport { url ->
+            if (url.contains("oauth/token")) {
+                HttpResult(200, """{"access_token":"token-b","refresh_token":"refresh-b"}""")
+            } else if (uploads++ == 0) {
+                HttpResult(401, "")
+            } else {
+                HttpResult(200, """{"code":0}""")
+            }
+        }
+        val result = ICanHealthCloudUploader(
+            ICanHealthCloudClient(transport), settings, queue, sleep = {},
+        ).flush()
+        assertTrue(result is ICanHealthCloudUploader.FlushResult.Success)
+        assertEquals("token-b", settings.token)
+        assertTrue(transport.bodies.any { it?.contains("grant_type=refresh_token") == true })
+    }
+
+    @Test
     fun flush4xxIsNotRetriedForever() {
         val app = RuntimeEnvironment.getApplication() as ICanHealthCloudUploaderTestApplication
         val context = app
@@ -380,11 +422,15 @@ class ICanHealthCloudUploaderTests {
         settings.enabled = true
         val queue = ICanHealthCloudQueue(context)
         queue.remove(queue.peek())
-        queue.enqueue(EgvUpload(serial = "SN1", timeMs = 1L, mgdl = 100, trend = 1))
-        queue.enqueue(EgvUpload(serial = "SN1", timeMs = 2L, mgdl = 110, trend = 1))
-        val uploader = ICanHealthCloudUploader(client, settings, queue)
+        queue.enqueueAll(
+            (1..61).map { EgvUpload(serial = "SN1", timeMs = it.toLong(), mgdl = 100 + it, trend = 1) },
+        )
+        val uploader = ICanHealthCloudUploader(client, settings, queue, sleep = {})
         val result = uploader.flush()
-        assertTrue(result is ICanHealthCloudUploader.FlushResult.Failed || result is ICanHealthCloudUploader.FlushResult.Success)
+        assertTrue(result is ICanHealthCloudUploader.FlushResult.Failed)
+        assertEquals(60, result.uploaded)
+        assertEquals(1, queue.size())
+        assertEquals(60L, settings.lastSyncMs)
     }
 
 

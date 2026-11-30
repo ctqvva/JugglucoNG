@@ -92,8 +92,21 @@ class ICanHealthCloudErrorTests {
     }
 
     @Test
+    fun messageUsesTheFirstNonBlankField() {
+        assertEquals(
+            "fallback",
+            ICanHealthCloudError.message("""{"code":500,"msg":null,"message":"fallback"}"""),
+        )
+        assertEquals(
+            "fallback2",
+            ICanHealthCloudError.message("""{"code":500,"msg":"","message":"fallback2"}"""),
+        )
+    }
+
+    @Test
     fun messageTruncatesALongBody() {
         assertEquals(160, ICanHealthCloudError.message("x".repeat(500)).length)
+        assertEquals(160, ICanHealthCloudError.message("""{"msg":"${"x".repeat(500)}"}""").length)
     }
 
     @Test

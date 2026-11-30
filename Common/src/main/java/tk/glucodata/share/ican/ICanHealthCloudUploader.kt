@@ -26,7 +26,8 @@ class ICanHealthCloudUploader(
         var reloginCount = 0
         var refreshed = false
         for ((serial, items) in all.groupBy { it.serial }) {
-            for (batch in items.chunked(BATCH_SIZE)) {
+            val ordered = items.sortedWith(compareByDescending<EgvUpload> { it.priority }.thenBy { it.timeMs })
+            for (batch in ordered.chunked(BATCH_SIZE)) {
                 var attempt = 0
                 while (true) {
                     synchronized(ICanHealthCloudSettings.sessionLock) {
@@ -85,12 +86,23 @@ class ICanHealthCloudUploader(
     }
 
     private fun relogin(session: ICanHealthCloudSettings.Session): ReloginOutcome {
-        val credentials = synchronized(ICanHealthCloudSettings.sessionLock) {
+        val (account, password, refreshToken) = synchronized(ICanHealthCloudSettings.sessionLock) {
             if (!settings.enabled || settings.session() != session) return ReloginOutcome.NotAvailable
-            settings.account to settings.password
+            Triple(settings.account, settings.password, settings.refreshToken)
         }
-        if (credentials.first.isBlank() || credentials.second.isBlank()) return ReloginOutcome.NotAvailable
-        val result = client.login(credentials.first, credentials.second)
+        // Prefer the refresh token: a readable token can renew the session even when the
+        // stored password is unavailable, and it does not re-hash the credentials.
+        if (refreshToken.isNotBlank()) {
+            when (val refreshed = client.refresh(refreshToken)) {
+                is ICanHealthCloudClient.LoginResult.Ok -> return storeRelogin(session, refreshed)
+                is ICanHealthCloudClient.LoginResult.Failed ->
+                    if (refreshed.kind == ICanHealthCloudError.Kind.TRANSIENT || refreshed.code <= 0) {
+                        return ReloginOutcome.Transient(refreshed.code, refreshed.message)
+                    }
+            }
+        }
+        if (account.isBlank() || password.isBlank()) return ReloginOutcome.NotAvailable
+        val result = client.login(account, password)
         if (result !is ICanHealthCloudClient.LoginResult.Ok) {
             // A temporary login outage must not wipe the stored session; the caller keeps
             // the (possibly still valid) token and retries later.
@@ -101,17 +113,22 @@ class ICanHealthCloudUploader(
             }
             return ReloginOutcome.Rejected
         }
-        return synchronized(ICanHealthCloudSettings.sessionLock) {
-            if (!settings.enabled || settings.session() != session) return ReloginOutcome.NotAvailable
-            // Automatic refresh may replace the token, never the patient owning the queued data.
-            if (result.model.userId.isNotBlank() && settings.userId.isNotBlank() &&
-                result.model.userId != settings.userId) return ReloginOutcome.NotAvailable
-            if (result.model.tenantId.isNotBlank() && settings.tenantId.isNotBlank() &&
-                result.model.tenantId != settings.tenantId) return ReloginOutcome.NotAvailable
-            settings.token = result.sessionId
-            if (result.model.refreshToken.isNotEmpty()) settings.refreshToken = result.model.refreshToken
-            ReloginOutcome.Renewed(settings.session())
-        }
+        return storeRelogin(session, result)
+    }
+
+    private fun storeRelogin(
+        session: ICanHealthCloudSettings.Session,
+        result: ICanHealthCloudClient.LoginResult.Ok,
+    ): ReloginOutcome = synchronized(ICanHealthCloudSettings.sessionLock) {
+        if (!settings.enabled || settings.session() != session) return ReloginOutcome.NotAvailable
+        // Automatic refresh may replace the token, never the patient owning the queued data.
+        if (result.model.userId.isNotBlank() && settings.userId.isNotBlank() &&
+            result.model.userId != settings.userId) return ReloginOutcome.NotAvailable
+        if (result.model.tenantId.isNotBlank() && settings.tenantId.isNotBlank() &&
+            result.model.tenantId != settings.tenantId) return ReloginOutcome.NotAvailable
+        settings.token = result.sessionId
+        if (result.model.refreshToken.isNotEmpty()) settings.refreshToken = result.model.refreshToken
+        ReloginOutcome.Renewed(settings.session())
     }
 
     sealed class FlushResult(
@@ -248,7 +265,9 @@ class ICanHealthCloudUploader(
                             val current = stateFor(appContext)
                             synchronized(ICanHealthCloudSettings.sessionLock) {
                                 if (!current.settings.enabled || current.settings.accountKey != accountKey) return@execute
-                                current.queue.enqueue(EgvUpload(sensorSerial, timeMs, mgdl, trendIndex))
+                                current.queue.enqueue(
+                                    EgvUpload(sensorSerial, timeMs, mgdl, trendIndex, priority = 1),
+                                )
                             }
                             requestFlush(appContext)
                         } catch (error: Throwable) {

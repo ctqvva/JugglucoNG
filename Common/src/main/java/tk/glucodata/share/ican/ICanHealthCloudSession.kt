@@ -18,7 +18,16 @@ internal object ICanHealthCloudSession {
         val password = settings.password
         if (account.isBlank() || password.isBlank()) return false
         val result = client.login(account, password)
-        if (result !is ICanHealthCloudClient.LoginResult.Ok) return false
+        if (result !is ICanHealthCloudClient.LoginResult.Ok) {
+            val transient = result is ICanHealthCloudClient.LoginResult.Failed &&
+                (result.kind == ICanHealthCloudError.Kind.TRANSIENT || result.code <= 0)
+            if (!transient) {
+                synchronized(ICanHealthCloudSettings.sessionLock) {
+                    if (settings.session() == start) settings.token = ""
+                }
+            }
+            return false
+        }
         return storeIfUnchanged(settings, start, result)
     }
 

@@ -39,16 +39,32 @@ class ICanHealthCloudSettings(
         }
 
     var token: String
-        get() = prefs.getString(KEY_TOKEN, "") ?: ""
+        get() = readSecret(KEY_TOKEN)
         set(value) {
-            prefs.edit().putString(KEY_TOKEN, value).apply()
+            writeSecret(KEY_TOKEN, value)
         }
 
     var refreshToken: String
-        get() = prefs.getString(KEY_REFRESH_TOKEN, "") ?: ""
+        get() = readSecret(KEY_REFRESH_TOKEN)
         set(value) {
-            prefs.edit().putString(KEY_REFRESH_TOKEN, value).apply()
+            writeSecret(KEY_REFRESH_TOKEN, value)
         }
+
+    private fun readSecret(key: String): String {
+        val raw = prefs.getString(key, "") ?: ""
+        if (raw.isEmpty()) return ""
+        if (!raw.startsWith(SECRET_PREFIX)) return raw
+        return passwordCipher.decrypt(raw.removePrefix(SECRET_PREFIX))
+    }
+
+    private fun writeSecret(key: String, value: String) {
+        if (value.isEmpty()) {
+            prefs.edit().remove(key).apply()
+        } else {
+            val encoded = runCatching { SECRET_PREFIX + passwordCipher.encrypt(value) }.getOrNull()
+            prefs.edit().putString(key, encoded ?: value).apply()
+        }
+    }
 
     var tenantId: String
         get() = prefs.getString(KEY_TENANT_ID, "") ?: ""
@@ -112,8 +128,8 @@ class ICanHealthCloudSettings(
             val backfillProgress = if (sameAccount) backfillProgressMs else 0L
             prefs.edit()
                 .putString(KEY_ACCOUNT, account.trim())
-                .putString(KEY_TOKEN, result.sessionId)
-                .putString(KEY_REFRESH_TOKEN, result.model.refreshToken)
+                .putString(KEY_TOKEN, SECRET_PREFIX + passwordCipher.encrypt(result.sessionId))
+                .putString(KEY_REFRESH_TOKEN, if (result.model.refreshToken.isEmpty()) "" else SECRET_PREFIX + passwordCipher.encrypt(result.model.refreshToken))
                 .putString(KEY_USER_ID, result.model.userId)
                 .putString(KEY_TENANT_ID, result.model.tenantId)
                 .putString(KEY_PASSWORD, encryptedPassword)
@@ -151,6 +167,7 @@ class ICanHealthCloudSettings(
         private const val KEY_LAST_SYNC_MS = "ican_cloud_last_sync_ms"
         private const val KEY_BACKFILL_PROGRESS_MS = "ican_cloud_backfill_progress_ms"
         private const val KEY_PASSWORD = "ican_cloud_password"
+        private const val SECRET_PREFIX = "v1:"
     }
 }
 

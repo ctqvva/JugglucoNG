@@ -350,6 +350,7 @@ data class EgvUpload(
     val timeMs: Long = 0L,
     val mgdl: Int = 0,
     val trend: Int = 0,
+    val priority: Int = 0,
 ) {
     companion object {
         fun fromJson(json: JSONObject?): EgvUpload {
@@ -359,6 +360,7 @@ data class EgvUpload(
                 timeMs = json.optLong("timeMs", 0L),
                 mgdl = json.optInt("mgdl", 0),
                 trend = json.optInt("trend", 0),
+                priority = json.optInt("priority", 0),
             )
         }
     }
@@ -368,5 +370,6 @@ data class EgvUpload(
         put("timeMs", timeMs)
         put("mgdl", mgdl)
         put("trend", trend)
+        put("priority", priority)
     }
 }

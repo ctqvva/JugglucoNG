@@ -66,6 +66,23 @@ class ICanHealthCloudSettingsTests {
     }
 
     @Test
+    fun tokenAndRefreshTokenUseTheConfiguredCipher() {
+        val app = RuntimeEnvironment.getApplication() as ICanHealthCloudSettingsTestApplication
+        val context = app
+        val prefs = context.getSharedPreferences("ican_cloud", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val settings = ICanHealthCloudSettings(context, passwordCipher = B64PasswordCipher())
+
+        settings.token = "access-token"
+        settings.refreshToken = "refresh-token"
+
+        assertTrue(prefs.getString("ican_cloud_token", "").orEmpty().let { it.isNotEmpty() && !it.contains("access-token") })
+        assertTrue(prefs.getString("ican_cloud_refresh_token", "").orEmpty().let { it.isNotEmpty() && !it.contains("refresh-token") })
+        assertEquals("access-token", settings.token)
+        assertEquals("refresh-token", settings.refreshToken)
+    }
+
+    @Test
     fun passwordStorageDelegatesToTheConfiguredCipher() {
         val app = RuntimeEnvironment.getApplication() as ICanHealthCloudSettingsTestApplication
         val context = app

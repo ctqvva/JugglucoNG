@@ -279,17 +279,39 @@ class ICanHealthCloudFollowerManagerTests {
     }
 
     @Test
-    fun removeCallsFollowerUpdateWithStatusDeleted() {
+    fun removeSendsDeletedStatusForTheFollower() {
         val context = RuntimeEnvironment.getApplication()
         val settings = ICanHealthCloudSettings(context)
         settings.token = "tok"
-        val transport = FakeTransport { url, body, headers ->
-            HttpResult(200, """{"code":0}""")
+        val key = ICanHealthCloudJson.getRandomString()
+        val transport = FakeTransport { _, _, _ -> HttpResult(200, """{"code":0}""") }
+        val manager = ICanHealthCloudFollowerManager(
+            ICanHealthCloudClient(transport, keyFactory = { key }), settings,
+        )
+
+        assertTrue(manager.remove("123"))
+
+        val call = transport.calls.first { it.first.contains("follower/update") }
+        val envelope = org.json.JSONObject(call.second)
+        val payload = org.json.JSONObject(ICanHealthCloudJson.aesDecrypt(key, envelope.getString("data")))
+        assertEquals("123", payload.getString("id"))
+        assertEquals("deleted", payload.getString("status"))
+    }
+
+    @Test
+    fun rejectedReloginClearsTheStaleToken() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = ICanHealthCloudSettings(context, passwordCipher = TestPlainCipher())
+        settings.token = "tok1"
+        settings.account = "acct"
+        settings.password = "pwd"
+        val transport = FakeTransport { url, _, _ ->
+            if (url.contains("oauth/token")) HttpResult(401, """{"code":401}""")
+            else HttpResult(404, "")
         }
-        val manager = ICanHealthCloudFollowerManager(ICanHealthCloudClient(transport), settings)
-        manager.remove("123")
-        val call = transport.calls.firstOrNull { it.first.contains("follower/update") }
-        assertTrue(call != null)
+
+        assertFalse(ICanHealthCloudSession.relogin(ICanHealthCloudClient(transport), settings, "tok1"))
+        assertEquals("", settings.token)
     }
 }
 

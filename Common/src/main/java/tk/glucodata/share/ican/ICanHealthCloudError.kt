@@ -86,9 +86,13 @@ sealed class ICanHealthCloudError {
 
         private fun messageOf(parsed: JSONObject?): String {
             if (parsed == null) return ""
-            val raw = parsed.opt("msg") ?: parsed.opt("message")
-            if (raw == null || raw == JSONObject.NULL) return ""
-            return raw.toString().trim()
+            for (key in listOf("msg", "message")) {
+                val raw = parsed.opt(key) ?: continue
+                if (raw == JSONObject.NULL) continue
+                val text = raw.toString().trim()
+                if (text.isNotEmpty()) return text
+            }
+            return ""
         }
 
         private fun jsonOf(body: String?): JSONObject? {
