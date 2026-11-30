@@ -16,7 +16,7 @@ internal object CareSensAirProtocol {
     private const val RECORD = 0xC5
     private const val APP_ID = "csair"
     private const val APP_ID_FRAME_BYTES = 35
-    private const val RECORD_BYTES = 84
+    const val RECORD_BYTES = 84
     private const val ADC_SAMPLE_COUNT = 30
     private const val AUTH_PROTOCOL_KEY = "tq1Tg265o4UFD8tfPvNqUCiYyCxkhdZV"
 
@@ -62,7 +62,6 @@ internal object CareSensAirProtocol {
     fun parseApplicationInfo(frame: ByteArray, software: CareSensAirVersion): ApplicationInfo? {
         if (!frame.hasHeader(APP, 1, 13)) return null
         val modern = software >= CareSensAirVersion.V1_5
-        if (modern && frame.size == 31) return null // Only one byte of the QC/key-check pair.
         val hasChecks = modern && frame.size >= 32
         val bytes = frame.littleEndian()
         return ApplicationInfo(
@@ -81,7 +80,6 @@ internal object CareSensAirProtocol {
         val modern = software >= CareSensAirVersion.V1_3
         val eapp = if (modern) bytes.getFloat(2) else bytes.u32(2) / 1.0e7f
         val vref = if (modern) bytes.getFloat(6) else bytes.u32(6) / 1.0e7f
-        if (!eapp.isFinite() || !vref.isFinite()) return null
         return StartInfo(eapp, vref, bytes.u32(10))
     }
 
@@ -89,7 +87,7 @@ internal object CareSensAirProtocol {
         if (frame.hasHeader(COUNT, 1, 4)) frame.littleEndian().u16(2) else null
 
     fun parseRecord(frame: ByteArray): RawRecord? {
-        if (frame.size != RECORD_BYTES || !frame.hasHeader(RECORD, 1)) return null
+        if (!frame.hasHeader(RECORD, 1, RECORD_BYTES)) return null
         val bytes = frame.littleEndian()
         return RawRecord(
             deviceError = bytes.get(2).toInt(),
@@ -143,28 +141,30 @@ internal object CareSensAirProtocol {
     }
 }
 
-/** Numeric comparison of dot-separated device version components. */
+/** Use numeric revisions when both sides have one, and the legacy comparison for other strings. */
 internal class CareSensAirVersion private constructor(
-    private val components: List<Int>,
+    private val text: String,
+    private val components: List<Int>?,
 ) : Comparable<CareSensAirVersion> {
     override fun compareTo(other: CareSensAirVersion): Int {
-        for (index in 0 until maxOf(components.size, other.components.size)) {
-            val difference = (components.getOrNull(index) ?: 0)
-                .compareTo(other.components.getOrNull(index) ?: 0)
+        val a = components ?: return text.compareTo(other.text)
+        val b = other.components ?: return text.compareTo(other.text)
+        for (index in 0 until maxOf(a.size, b.size)) {
+            val difference = (a.getOrNull(index) ?: 0).compareTo(b.getOrNull(index) ?: 0)
             if (difference != 0) return difference
         }
         return 0
     }
 
     companion object {
-        val V1_3 = CareSensAirVersion(listOf(1, 3))
-        val V1_4 = CareSensAirVersion(listOf(1, 4))
-        val V1_5 = CareSensAirVersion(listOf(1, 5))
+        val V1_3 = parse("1.3")
+        val V1_4 = parse("1.4")
+        val V1_5 = parse("1.5")
 
-        fun parse(value: String): CareSensAirVersion? {
-            if (value.any { it !in '0'..'9' && it != '.' }) return null
-            val components = value.split('.').map { it.toIntOrNull() ?: return null }
-            return CareSensAirVersion(components)
+        fun parse(value: String): CareSensAirVersion {
+            val parts = value.split('.').map(String::toIntOrNull)
+            val numeric = value.all { it in '0'..'9' || it == '.' } && parts.all { it != null }
+            return CareSensAirVersion(value, if (numeric) parts.filterNotNull() else null)
         }
     }
 }

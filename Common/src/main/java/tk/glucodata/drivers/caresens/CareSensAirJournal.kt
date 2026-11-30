@@ -11,7 +11,7 @@ import java.security.MessageDigest
 import java.util.zip.CRC32
 import tk.glucodata.drivers.caresens.calibration.CareSensAirVendorState
 
-/** Rebuilds from a checked migration checkpoint and/or a contiguous fsynced raw log. */
+/** Rebuilds from a checked migration checkpoint and/or the fsynced raw log in sequence order. */
 internal class CareSensAirJournal(private val directory: File, engineId: String, sensorId: String) {
     private val sessionBinding = sha256("$engineId\n$sensorId".toByteArray(Charsets.UTF_8))
     private val configFile = File(directory, "factory.v2")
@@ -24,8 +24,8 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         val chunkSizes: IntArray,
         val historyThrough: Int = 0,
         val checkpoint: ByteArray? = null,
+        val startSeconds: Long = packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET),
     ) {
-        val startSeconds: Long get() = packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
         // seq_prev in the imported vendor state is the raw cursor, without clock-fill offset.
         val initialCursor: Int get() = checkpoint?.littleEndian()?.u16(16) ?: 0
 
@@ -68,20 +68,25 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             CareSensAirVendorState.SIZE -> readBytes(bytes, size)
             else -> error("Invalid CareSens Air migration checkpoint")
         }
+        val config = if (bytes.remaining() == Long.SIZE_BYTES) {
+            Config(packed, wire, sizes, through, checkpoint, bytes.long)
+        } else Config(packed, wire, sizes, through, checkpoint)
         require(!bytes.hasRemaining())
-        return Config(packed, wire, sizes, through, checkpoint)
+        return config
     }
 
     fun saveConfig(config: Config) {
         check(!configFile.exists() && !records.exists())
+        val separateStart = config.startSeconds != config.packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
         val bytes = ByteBuffer.allocate(
             4 + HASH_BYTES + config.packed.size + 4 + config.wire.size + 4 + config.chunkSizes.size * 4 +
-                8 + (config.checkpoint?.size ?: 0),
+                8 + (config.checkpoint?.size ?: 0) + if (separateStart) Long.SIZE_BYTES else 0,
         ).putInt(CONFIG_MAGIC).put(sessionBinding)
             .put(config.packed).putInt(config.wire.size).put(config.wire).putInt(config.chunkSizes.size)
         config.chunkSizes.forEach { bytes.putInt(it) }
         bytes.putInt(config.historyThrough).putInt(config.checkpoint?.size ?: 0)
         config.checkpoint?.let { bytes.put(it) }
+        if (separateStart) bytes.putLong(config.startSeconds)
         val payload = bytes.array()
         writeAtomic(configFile, payload + sha256(payload))
     }
@@ -126,13 +131,23 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             require(configBinding(config).contentEquals(binding))
             val entries = (remaining / ENTRY_BYTES).toInt()
             val data = ByteArray(ENTRY_BYTES - 4)
-            for (sequence in config.initialCursor + 1..config.initialCursor + entries) {
+            var cursor = config.initialCursor
+            for (index in 0 until entries) {
+                val offset = file.filePointer
                 file.readFully(data)
-                require(file.readInt() == crc(data)) { "Corrupt CareSens Air record" }
+                if (file.readInt() != crc(data)) {
+                    require(index == entries - 1 && file.filePointer == file.length()) { "Corrupt CareSens Air record" }
+                    file.seek(offset)
+                    break
+                }
                 val bytes = ByteBuffer.wrap(data)
                 val entry = Entry(readBytes(bytes, FRAME_BYTES), bytes.long, bytes.long)
-                require(entry.record.sequence == sequence.toLong()) { "Non-contiguous CareSens Air journal" }
+                val sequence = entry.record.sequence
+                require(sequence in (cursor + 1L)..CareSensAirFactoryConfig.MAX_SEQUENCE &&
+                    (sequence == cursor + 1L || (cursor > 0 && (config.checkpoint != null || cursor >= config.historyThrough)))
+                ) { "Invalid CareSens Air journal sequence" }
                 consume(entry)
+                cursor = sequence.toInt()
             }
             if (file.filePointer != file.length()) {
                 // An interrupted append can leave a partial final record. The next request
@@ -140,12 +155,12 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
                 file.setLength(file.filePointer)
                 file.fd.sync()
             }
-            config.initialCursor + entries
+            cursor
         }
     }
 
     fun append(config: Config, expectedPrevious: Int, entry: Entry) {
-        check(entry.record.sequence == expectedPrevious + 1L)
+        check(entry.record.sequence > expectedPrevious)
         if (expectedPrevious == config.initialCursor && !records.exists()) {
             val temporary = File(directory, "records.tmp")
             FileOutputStream(temporary).use {
@@ -155,7 +170,13 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             Files.move(temporary.toPath(), records.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }
         RandomAccessFile(records, "rw").use { file ->
-            check(file.length() == HEADER_BYTES + (expectedPrevious - config.initialCursor).toLong() * ENTRY_BYTES)
+            val length = file.length()
+            check(length >= HEADER_BYTES && (length - HEADER_BYTES) % ENTRY_BYTES == 0L)
+            if (length == HEADER_BYTES.toLong()) check(expectedPrevious == config.initialCursor)
+            else {
+                file.seek(length - ENTRY_BYTES + 12)
+                check(Integer.reverseBytes(file.readInt()) == expectedPrevious)
+            }
             val data = ByteBuffer.allocate(ENTRY_BYTES - 4).put(entry.frame)
                 .putLong(entry.receivedSeconds).putLong(entry.timestampSeconds).array()
             file.seek(file.length())
@@ -165,10 +186,12 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         }
     }
 
-    private fun configBinding(config: Config): ByteArray = sha256(
-        sessionBinding + config.packed + ByteBuffer.allocate(Int.SIZE_BYTES).putInt(config.historyThrough).array() +
-            (config.checkpoint ?: ByteArray(0)),
-    )
+    private fun configBinding(config: Config): ByteArray {
+        val existing = sessionBinding + config.packed + ByteBuffer.allocate(Int.SIZE_BYTES).putInt(config.historyThrough).array() +
+            (config.checkpoint ?: ByteArray(0))
+        return sha256(if (config.startSeconds == config.packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)) existing
+            else existing + ByteBuffer.allocate(Long.SIZE_BYTES).putLong(config.startSeconds).array())
+    }
 
     private fun publicationBinding(config: Config, sequence: Int): ByteArray =
         sha256(configBinding(config) + ByteBuffer.allocate(Int.SIZE_BYTES).putInt(sequence).array())

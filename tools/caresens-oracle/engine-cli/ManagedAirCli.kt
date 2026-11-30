@@ -32,19 +32,34 @@ fun main() {
         fun restore(): CareSensAirSession {
             val stored = checkNotNull(journal.loadConfig())
             val engine = openCareSensAirEngine(stored)
+            val startNanos = System.nanoTime()
             return CareSensAirSession(journal, stored, CareSensAirEngine { seq, time, adc, temp ->
                 engine.process(seq, time, adc, temp).also { observed = it }
-            }).also { it.recover() }
+            }).also {
+                it.recover()
+                System.err.println("replay ${it.cursor - stored.initialCursor} raw sequence span in ${(System.nanoTime() - startNanos) / 1_000_000} ms")
+            }
         }
 
         var session = restore()
+        var batchCount = 0
+        var batchIndex = 0
         DataOutputStream(System.out.buffered()).use { out ->
             repeat(count) { i ->
-                if (i == restart) session = restore()
+                if (i == restart) {
+                    session = restore()
+                    batchCount = 0
+                    batchIndex = 0
+                }
                 val received = input.long
+                val announced = input.int
+                if (announced >= 0) {
+                    batchCount = announced
+                    batchIndex = 0
+                }
                 val frame = ByteArray(84).also { input.get(it) }
                 observed = null
-                val arrival = session.receive(frame, received) as CareSensAirSession.Arrival.Accepted
+                val arrival = session.receive(frame, received, batchCount, ++batchIndex, allowGap = true) as CareSensAirSession.Arrival.Accepted
                 val value = observed
                 out.writeInt(session.cursor)
                 out.writeBoolean(value != null)

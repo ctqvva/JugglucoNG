@@ -74,16 +74,12 @@ class CareSensAirInfoAssemblerTests {
         val payload = fixture().copyOf(434) + wireBytes("6cba")
         val inline = receive(payload, 157, 207).accept(END) as Result.Verified
         val terminal = receive(payload, 157, 205).accept(wireBytes("c2036cba")) as Result.Verified
+        assertArrayEquals(intArrayOf(72, 157, 207), inline.wireChunkSizes())
+        assertArrayEquals(intArrayOf(72, 157, 205), terminal.wireChunkSizes())
         for (result in listOf(inline, terminal)) {
             assertArrayEquals(payload, result.payloadWithChecksum())
             assertArrayEquals(intArrayOf(157, 205), result.continuationDataSizes())
-            val start = CareSensAirProtocol.StartInfo(0.10067f, 1.49594f, 0)
-            val packed = CareSensAirFactoryConfig.pack(result, start, 1_709_726_400L)
-            assertArrayEquals(payload.copyOfRange(72, 434), packed.copyOfRange(72, 434))
-            assertEquals(1800, packed.littleEndian().u16(53))
-            assertEquals(1.49594f, packed.littleEndian().getFloat(434), 0f)
-            assertEquals(0.10067f, packed.littleEndian().getFloat(438), 0f)
-            assertEquals(1_709_726_400L, packed.littleEndian().u32(442))
+
         }
     }
 
@@ -96,23 +92,17 @@ class CareSensAirInfoAssemblerTests {
         assertEquals(Result.Pending, assembler.accept(wireBytes("c202") + unpadded.copyOfRange(229, 434)))
         val transfer = assembler.accept(wireBytes("c203e17c")) as Result.Verified
         assertEquals(73, transfer.headerPayloadSize)
-        val start = CareSensAirProtocol.StartInfo(0.1f, 1.5f, 0)
-        assertArrayEquals(
-            unpadded.copyOfRange(72, 434),
-            CareSensAirFactoryConfig.pack(transfer, start, 1_709_726_400L).copyOfRange(72, 434),
-        )
+        assertArrayEquals(intArrayOf(73, 157, 205), transfer.wireChunkSizes())
     }
 
     @Test
-    fun rejectsNonFiniteHeaderEvenWithValidCrc() {
+    fun retainsNonFiniteMetadataForNativeFactoryDecoding() {
         val payload = fixture().apply {
             wireBytes("0000c07f").copyInto(this, destinationOffset = 1)
             wireBytes("d891").copyInto(this, destinationOffset = 724)
         }
-        assertEquals(
-            Result.Rejected(Failure.INVALID_HEADER),
-            receive(payload, 327, 327).accept(END),
-        )
+        val result = receive(payload, 327, 327).accept(END) as Result.Verified
+        assertEquals(Float.NaN, result.header.ycept)
     }
 
     @Test

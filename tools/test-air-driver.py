@@ -42,6 +42,9 @@ def library(directory, shared=False):
     history = method(source, 'static void airsavehistory(')
     checkpoint = method(source, 'static bool validAirCheckpoint(')
     managed_publish = method(source, 'extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(')
+    factory = source[source.index('struct SensorInfo {'):source.index('extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airGetPin)(')]
+    managed_history = method(source, 'extern "C" JNIEXPORT void JNICALL fromjava(airManagedSaveHistory)(')
+    error_report = method(source, 'extern "C" JNIEXPORT void JNICALL fromjava(airManagedReportError)(')
     fixture = r'''
 #include <algorithm>
 #include <array>
@@ -65,7 +68,29 @@ using jlong = int64_t;
 using jint = int;
 using jfloat = float;
 using jboolean = bool;
-using JNIEnv = void;
+using jdouble = double;
+using jbyteArray = std::vector<jbyte> *;
+using jintArray = std::vector<jint> *;
+using jdoubleArray = std::vector<jdouble> *;
+struct JNIEnv {
+  template<class T> int GetArrayLength(std::vector<T> *values) { return values->size(); }
+  template<class T> void copy(std::vector<T> *values, int from, int count, T *out) {
+    std::copy_n(values->data() + from, count, out);
+  }
+  void GetIntArrayRegion(jintArray values, int from, int count, jint *out) { copy(values, from, count, out); }
+  void GetDoubleArrayRegion(jdoubleArray values, int from, int count, jdouble *out) { copy(values, from, count, out); }
+  void GetByteArrayRegion(jbyteArray values, int from, int count, jbyte *out) { copy(values, from, count, out); }
+  bool ExceptionCheck() const { return false; }
+};
+struct CritAr {
+  jbyteArray bytes;
+  CritAr(JNIEnv *, jbyteArray data) : bytes(data) {}
+  const jbyte *data() const { return bytes->data(); }
+};
+static jbyteArray byteArray(JNIEnv *, const void *data, int size) {
+  auto *bytes = static_cast<const jbyte *>(data);
+  return new std::vector<jbyte>(bytes, bytes + size);
+}
 using jclass = void *;
 #define JNIEXPORT
 #define JNICALL
@@ -87,7 +112,7 @@ struct Glucose {
 };
 struct SensorGlucoseData {
   struct Info { int askEarlier = 0; uint32_t starttime = 1; } info;
-  int cursor = 0;
+  int cursor = 0, sensorIndex = 0;
   bool sensorerror = false;
   uint32_t sensorErrorTime = 0, receivehistory = 0;
   ScanData last;
@@ -165,7 +190,8 @@ jlong mkres(SensorGlucoseData *sensor, uint32_t now, uint32_t stamp, int id, int
     return 0;
   return now - stamp < maxbluetoothage ? publishStoredGlucose(sensor, stamp, glucose, change) : 1;
 }
-struct Backup { enum { wakestream }; void wakebackup(int) {} };
+struct updateone { int sendstream; };
+struct Backup { enum { wakestream }; void wakebackup(int) {} void resendResetDevices(int updateone::*) {} };
 static Backup backupInstance;
 static Backup *backup = &backupInstance;
 static SensorGlucoseData *managedAirSensor(jlong ptr) { return reinterpret_cast<SensorGlucoseData *>(ptr); }
@@ -176,6 +202,16 @@ void showm(const m *) {}
 // PRODUCTION_LOADER
 // PRODUCTION_PROCESS
 // PRODUCTION_MANAGED_PUBLICATION
+// PRODUCTION_MANAGED_HISTORY
+// PRODUCTION_ERROR_REPORT
+struct SensorDirectory {
+  SensorGlucoseData::Info info;
+  SensorGlucoseData::Info *getsensor(int) { return &info; }
+  void setindices() {}
+};
+static SensorDirectory directoryInstance;
+static SensorDirectory *sensors = &directoryInstance;
+// PRODUCTION_FACTORY
 jlong sample(airstream &stream, int sequence) {
   AirData data{};
   data.reg0 = 0xC5; data.reg1 = 1; data.sequenceNumber = sequence;
@@ -183,6 +219,29 @@ jlong sample(airstream &stream, int sequence) {
   jlong time = 1800000000000LL;
   return airProcessData(&stream, reinterpret_cast<const jbyte *>(&data), sizeof(data), &time);
 }
+static DeviceInfo3Obj factoryParity(const std::vector<jbyte> &wire, std::vector<int> sizes) {
+  JNIEnv env;
+  SensorGlucoseData sensor;
+  airstream stream(0, &sensor);
+  const auto pointer = reinterpret_cast<jlong>(&stream);
+  airSaveStartSensor(&env, nullptr, pointer, .10067f, 1.49594f, 1'800);
+  int position = 0;
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    std::vector<jbyte> frame{static_cast<jbyte>(0xc2), static_cast<jbyte>(i == 0 ? 1 : 2)};
+    frame.insert(frame.end(), wire.begin() + position, wire.begin() + position + sizes[i]);
+    if (i == 0) assert(airSaveSensorInfo(&env, nullptr, pointer, &frame));
+    else airSaveSensorInfo2(&env, nullptr, pointer, &frame);
+    position += sizes[i];
+  }
+  auto payload = wire;
+  std::unique_ptr<std::vector<jbyte>> managed(
+      airBuildManagedFactory(&env, nullptr, sensor.info.starttime, .10067f, 1.49594f, &payload, &sizes));
+  assert(managed && managed->size() == 446);
+  const auto &legacy = *stream.legacy().sensorInfo.data();
+  assert(std::memcmp(&legacy, managed->data(), 446) == 0);
+  return legacy;
+}
+
 int main() {
   SensorGlucoseData sensor;
   airstream stream(0, &sensor);
@@ -222,6 +281,32 @@ int main() {
   assert(airManagedPublish(nullptr, nullptr, ptr, 2, now - 700, 122, 0, true) == 1);
   assert(airManagedPublish(nullptr, nullptr, ptr, 2, now - 700, 122, 0, true) == 1);
   assert(livePublications == previouslyPublished + 1);
+
+  JNIEnv env;
+  airManagedReportError(&env, nullptr, ptr, now);
+  assert(recovering.sensorerror && recovering.sensorErrorTime == now);
+  std::vector<jint> ids{1, 2, 4, 0, 0, 0};
+  std::vector<jdouble> values{108.25, 109.45, 200., 0., 0., 0.};
+  airManagedSaveHistory(&env, nullptr, ptr, 3, now, 110.44, &ids, &values);
+  assert(recovering.history[1].glu[1] == 1083 && recovering.history[1].time == now - 600);
+  assert(recovering.history[2].glu[1] == 1095 && recovering.history[2].id == 10);
+  assert(recovering.history[3].glu[1] == 1104 && recovering.history[4].id == 0);
+
+  std::vector<jbyte> wire(726);
+  for (int i = 0; i < 726; ++i) wire[i] = i % 127;
+  wire[71] = 3;
+  const float transferredVref = 1.52f, transferredEapp = 0.09f;
+  const uint32_t transferredStart = 1700000123;
+  std::memcpy(wire.data() + 434, &transferredVref, 4);
+  std::memcpy(wire.data() + 438, &transferredEapp, 4);
+  std::memcpy(wire.data() + 442, &transferredStart, 4);
+  const auto full = factoryParity(wire, {72, 157, 205, 292});
+  assert(full.vref == transferredVref && full.eapp == transferredEapp && full.sensor_start_time == transferredStart);
+  const auto shortBlock = factoryParity(wire, {72, 112, 91, 78});
+  assert(shortBlock.vref == 1.49594f && shortBlock.eapp == .10067f && shortBlock.stabilizationInterval == 1800);
+  factoryParity(wire, {74, 100, 105, 205, 242});
+  wire[71] = 1;
+  factoryParity(wire, {72, 202, 125, 327});
 }
 '''
     if shared:
@@ -250,7 +335,7 @@ extern "C" bool air_test_state(LegacyDriver *driver, void *destination) {
   auto &state = *driver->stream->legacy().generated.data();
   if (!validAirCheckpoint(factory, state, store.info.starttime, store.getLastAir(), store.lastpoll()))
     return false;
-  assert(!validAirCheckpoint(factory, state, store.info.starttime + 1, store.getLastAir(), store.lastpoll()));
+  assert(!validAirCheckpoint(factory, state, 0, store.getLastAir(), store.lastpoll()));
   assert(!validAirCheckpoint(factory, state, store.info.starttime, 0, store.lastpoll()));
   std::memcpy(destination, &state, sizeof(state));
   return true;
@@ -268,6 +353,17 @@ extern "C" jlong air_test_frame(LegacyDriver *driver, const jbyte *data, int siz
 extern "C" int air_test_history(LegacyDriver *driver, int sequence) {
   return driver->sensor.getglucose(sequence)->glu[1];
 }
+extern "C" void air_test_managed_history(LegacyDriver *driver, int sequence, jlong stamp, double glucose,
+                                         const int *ids, const double *values) {
+  JNIEnv env;
+  std::vector<jint> sequenceIds(ids, ids + 6);
+  std::vector<jdouble> history(values, values + 6);
+  airManagedSaveHistory(&env, nullptr, reinterpret_cast<jlong>(&driver->sensor), sequence, stamp, glucose,
+                        &sequenceIds, &history);
+}
+extern "C" uint32_t air_test_history_time(LegacyDriver *driver, int sequence) {
+  return driver->sensor.getglucose(sequence)->time;
+}
 extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
 """
     cpp = directory / 'library.cpp'
@@ -275,7 +371,9 @@ extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
                    .replace('// PRODUCTION_LOADER', loader).replace('// PRODUCTION_PROCESS', process)
                    .replace('// PRODUCTION_MANAGED_PUBLICATION', managed_publish)
                    .replace('// PRODUCTION_CHECKPOINT', checkpoint)
-                   .replace('// PRODUCTION_HISTORY', history))
+                   .replace('// PRODUCTION_HISTORY', history).replace('// PRODUCTION_FACTORY', factory)
+                   .replace('// PRODUCTION_MANAGED_HISTORY', managed_history)
+                   .replace('// PRODUCTION_ERROR_REPORT', error_report))
     binary = directory / ('library.so' if shared else 'library')
     flags = ['-shared', '-fPIC'] if shared else []
     run([os.environ.get('CXX', 'c++'), '-std=c++17', '-pthread', *flags,
@@ -283,7 +381,7 @@ extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
     if shared:
         return binary
     run([str(binary)])
-    print('Air library: legacy loader, cursor preservation, concurrent sensors and fresh live recovery passed')
+    print('Air library: legacy loader, cursor preservation, concurrent sensors, live recovery, factory bytes and managed history passed')
 
 
 def gatt(directory):

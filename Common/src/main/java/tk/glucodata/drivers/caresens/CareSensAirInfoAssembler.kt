@@ -76,6 +76,7 @@ internal class CareSensAirInfoAssembler {
             if (inlineMatches) payload.copyOf(written) else payload.copyOf(written) + terminator.copyOfRange(2, 4),
             headerPayloadSize,
             sizes,
+            continuationSizes.toIntArray(),
         )
     }
 
@@ -93,9 +94,11 @@ internal class CareSensAirInfoAssembler {
             private val payload: ByteArray,
             val headerPayloadSize: Int,
             private val continuationSizes: IntArray,
+            private val wireSizes: IntArray,
         ) : Result {
             fun payloadWithChecksum(): ByteArray = payload.copyOf()
             fun continuationDataSizes(): IntArray = continuationSizes.copyOf()
+            fun wireChunkSizes(): IntArray = intArrayOf(headerPayloadSize) + wireSizes
         }
     }
 
@@ -174,11 +177,7 @@ internal class CareSensAirFactoryHeader private constructor(
                 minGlucose = bytes.getFloat(67),
                 libraryVersion = bytes.u8(71),
             )
-            return header.takeIf {
-                it.ycept.isFinite() && it.slope100.isFinite() && it.slope.isFinite() &&
-                    it.r2.isFinite() && it.t90.isFinite() && it.slopeRatio.isFinite() &&
-                    it.maxGlucose.isFinite() && it.minGlucose.isFinite()
-            }
+            return header
         }
     }
 }

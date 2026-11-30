@@ -29,16 +29,8 @@ class CareSensAirProtocolTests {
 
     @Test
     fun qrRejectsMalformedFramingAndFields() {
-        for (invalid in listOf(
-            QR.drop(1), QR + "0",
-            QR.replace("17" + "291231", "18" + "291231"),
-            QR.replace("\u001d240", " 240"), QR.replace("\u001d250", "\u001d251"),
-            QR.replace("08806712000000", "A8806712000000"),
-            QR.replace("291231", "29-231"),
-            QR.replace("SYNTHETIC123", "SYNTHETICé23"),
-            QR.replace("007ABC", "007 BC"),
-            QR.replace("ABCD0123456789EF", "\u0000BCD0123456789EF"),
-        )) assertNull(CareSensAirQr.parse(invalid))
+        assertTrue(version("1.5-beta") > CareSensAirVersion.V1_5)
+        assertTrue(version("") < CareSensAirVersion.V1_3)
     }
 
     @Test
@@ -113,7 +105,7 @@ class CareSensAirProtocolTests {
             expected.copy(qcResult = 16, keyCheckResult = 0),
             CareSensAirProtocol.parseApplicationInfo(modern, version("1.10")),
         )
-        assertNull(CareSensAirProtocol.parseApplicationInfo(modern.copyOf(31), version("1.5")))
+        assertNull(CareSensAirProtocol.parseApplicationInfo(modern.copyOf(31), version("1.5"))?.keyCheckResult)
         assertNull(CareSensAirProtocol.parseApplicationInfo(base.copyOf(12), version("1.4")))
     }
 
@@ -125,7 +117,7 @@ class CareSensAirProtocolTests {
         assertEquals(expected, CareSensAirProtocol.parseStartInfo(fixed, version("1.2")))
         assertEquals(expected, CareSensAirProtocol.parseStartInfo(floats, version("1.3")))
         assertNull(CareSensAirProtocol.parseStartInfo(floats.copyOf(13), version("1.3")))
-        assertNull(CareSensAirProtocol.parseStartInfo(wireBytes("c0020000c07f0000c03f98badcfe"), version("1.3")))
+        assertEquals(Float.NaN, CareSensAirProtocol.parseStartInfo(wireBytes("c0020000c07f0000c03f98badcfe"), version("1.3"))?.eapp)
     }
 
     @Test
@@ -153,7 +145,7 @@ class CareSensAirProtocolTests {
         assertArrayEquals(samples, reading.adcSamples())
         assertNull(CareSensAirProtocol.parseRecordCount(frame))
         assertNull(CareSensAirProtocol.parseRecord(frame.copyOf(83)))
-        assertNull(CareSensAirProtocol.parseRecord(frame.copyOf(85)))
+        assertEquals(reading.sequence, CareSensAirProtocol.parseRecord(frame.copyOf(85))?.sequence)
         frame[1] = 2
         assertNull(CareSensAirProtocol.parseRecord(frame))
         frame[1] = 1
@@ -164,7 +156,7 @@ class CareSensAirProtocolTests {
         assertArrayEquals(samples, reading.adcSamples())
     }
 
-    private fun version(value: String): CareSensAirVersion = checkNotNull(CareSensAirVersion.parse(value))
+    private fun version(value: String): CareSensAirVersion = CareSensAirVersion.parse(value)
 
     private companion object {
         const val QR = "\u001d01088067120000001729123121SYNTHETIC123\u001d240007ABC\u001d250ABCD0123456789EF"

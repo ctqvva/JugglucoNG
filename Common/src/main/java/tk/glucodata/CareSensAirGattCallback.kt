@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.os.Build
 import java.io.File
+import java.util.TreeMap
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArraySet
@@ -41,12 +42,16 @@ internal class CareSensAirGattCallback(
     private val directory: File,
     private val openEngine: ((CareSensAirJournal.Config) -> CareSensAirEngine)?,
     private val worker: ScheduledExecutorService = sharedWorker,
-    unavailableMessage: String = "CareSens Air managed storage unavailable",
+    private val reconnectTransport: (CareSensAirGattCallback) -> Unit = {
+        SensorBluetooth.blueone?.connectToActiveDevice(it, 0L)
+    },
 ) : SuperGattCallback(serial, pointer, SensorSourceResolver.SENSOR_KIND_CARESENS_AIR) {
     private enum class Stage {
         MTU, DISCOVERY, SERIAL, SOFTWARE, REGISTER_SUBSCRIBE, REGISTER_REPLY, BOND,
         DATA_SUBSCRIBE, CONTROL_SUBSCRIBE, AUTH_REPLY, START, FACTORY, CLOCK, RECORDS, CLOSED,
     }
+
+    private data class PendingRecord(val frame: ByteArray, val received: Long, val count: Int, val index: Int)
 
     private class Link(val gatt: BluetoothGatt) {
         var stage = Stage.MTU
@@ -62,8 +67,10 @@ internal class CareSensAirGattCallback(
         var existingTail = 0
         val factory = CareSensAirInfoAssembler()
         var askedCount = false
-        var remaining: Int? = null
-        var latest: CareSensAirSession.Computed? = null
+        var batchCount = 0
+        var batchIndex = 0
+        val seenSequences = mutableSetOf<Int>()
+        val ahead = TreeMap<Int, PendingRecord>()
         var historyStartSeconds = Long.MAX_VALUE
     }
 
@@ -75,14 +82,20 @@ internal class CareSensAirGattCallback(
     @Volatile private var pairingGatt: BluetoothGatt? = null
     private val rejectedAddresses = CopyOnWriteArraySet<String>()
     @Volatile private var blocked = openEngine == null
+    @Volatile private var storageFailure: String? = null
+    private var reconnectTask: ScheduledFuture<*>? = null
+    private var latest: CareSensAirSession.Computed? = null
+    private var lastRecordSeconds = 0L
+    private var gapFrom = -1
+    private var gapTo = -1
+    private var gapAttempts = 0
     private var failures = 0
-    private var lastPublishedMillis = 0L
     private var lastLivePublishedSequence = 0
 
     init {
         showtime = 6 * 60 * 1000L
         mActiveDeviceAddress = Natives.getDeviceAddress(dataptr, false)
-        if (blocked) handshake = unavailableMessage
+        if (blocked) handshake = "CareSens Air managed storage unavailable"
     }
 
     // A parked experimental identity still belongs to this collector.
@@ -160,10 +173,10 @@ internal class CareSensAirGattCallback(
                         reconnectAfterFailure()
                         return@execute
                     }
+                    reconnectTask?.cancel(false)
                     constatchange[0] = System.currentTimeMillis()
                     val next = Link(gatt)
                     link?.let {
-                        session = null
                         it.deadline?.cancel(false)
                         it.batchSettled?.cancel(false)
                     }
@@ -176,7 +189,6 @@ internal class CareSensAirGattCallback(
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     link?.deadline?.cancel(false)
                     link?.batchSettled?.cancel(false)
-                    session = null
                     link = null
                     pairingGatt = null
                     constatchange[1] = System.currentTimeMillis()
@@ -198,7 +210,7 @@ internal class CareSensAirGattCallback(
         val services = gatt.services
         characteristics = services.flatMap { it.characteristics }.associateBy { it.uuid }
         if (services.none { it.uuid == SERVICE } || !REQUIRED_CHARACTERISTICS.all(characteristics::containsKey)) {
-            rejectCandidate("CareSens Air required GATT service or characteristic missing")
+            fail("CareSens Air required GATT service or characteristic missing")
             return@event
         }
         read(SERIAL, Stage.SERIAL)
@@ -216,7 +228,12 @@ internal class CareSensAirGattCallback(
     private fun readInfo(gatt: BluetoothGatt, uuid: UUID, value: ByteArray, status: Int) = event(gatt) {
         if (stage == Stage.SERIAL && uuid == SERIAL) {
             require(status == BluetoothGatt.GATT_SUCCESS)
-            if (ascii(value) != expectedSerial) {
+            val identity = ascii(value)
+            if (identity.length != expectedSerial.length || identity.any { it !in '!'..'~' }) {
+                fail("CareSens Air transmitter serial unreadable")
+                return@event
+            }
+            if (identity != expectedSerial) {
                 rejectCandidate("CareSens Air transmitter serial mismatch")
                 return@event
             }
@@ -228,9 +245,9 @@ internal class CareSensAirGattCallback(
             read(SOFTWARE, Stage.SOFTWARE)
         } else if (stage == Stage.SOFTWARE && uuid == SOFTWARE) {
             require(status == BluetoothGatt.GATT_SUCCESS)
-            software = requireNotNull(CareSensAirVersion.parse(ascii(value)))
+            software = CareSensAirVersion.parse(ascii(value))
             if (software >= CareSensAirVersion.V1_5 && REGISTRATION !in characteristics) {
-                rejectCandidate("CareSens Air registration characteristic missing")
+                fail("CareSens Air registration characteristic missing")
                 return@event
             }
             if (!restore()) return@event
@@ -324,16 +341,14 @@ internal class CareSensAirGattCallback(
                     return
                 }
                 if (info.qcResult != null && info.qcResult !in setOf(0, 16)) {
-                    fail("CareSens Air transmitter QC failed")
-                    return
+                    Log.w(TAG, "CareSens Air transmitter QC flag: ${info.qcResult}")
                 }
-                syncClock = abs(nowSeconds() - info.deviceTimeSeconds) >= (info.adcInterval / 5000).coerceAtLeast(1)
+                syncClock = abs(nowSeconds() - info.deviceTimeSeconds) >= info.adcInterval / 5000
                 if (session == null) write(CONTROL, CareSensAirProtocol.requestStartInfo(), Stage.START)
                 else requestRecordsOrSync()
             }
             stage == Stage.START && frame.hasHeader(0xC0, 2) -> {
                 val info = requireNotNull(CareSensAirProtocol.parseStartInfo(frame, software))
-                require(info.elapsedSeconds <= CareSensAirFactoryConfig.MAX_SEQUENCE * CareSensAirFactoryConfig.RECORD_INTERVAL_SECONDS)
                 start = info
                 startSeconds = existingStart.takeIf { it > 0 } ?: (nowSeconds() - info.elapsedSeconds)
                 write(CONTROL, CareSensAirProtocol.requestFactoryInfo(), Stage.FACTORY)
@@ -342,16 +357,18 @@ internal class CareSensAirGattCallback(
                 CareSensAirInfoAssembler.Result.Pending -> arm(Stage.FACTORY)
                 is CareSensAirInfoAssembler.Result.Rejected -> fail("CareSens Air factory transfer: ${result.failure}")
                 is CareSensAirInfoAssembler.Result.Verified -> {
-                    val packed = CareSensAirFactoryConfig.pack(result, requireNotNull(start), startSeconds)
+                    val info = checkNotNull(start)
+                    val wire = result.payloadWithChecksum()
+                    val chunks = result.wireChunkSizes()
+                    val packed = checkNotNull(Natives.airBuildManagedFactory(startSeconds, info.eapp, info.vref, wire, chunks))
                     val config = CareSensAirJournal.Config(
                         packed,
-                        result.payloadWithChecksum(),
-                        intArrayOf(result.headerPayloadSize) + result.continuationDataSizes(),
-                        historyThrough = existingTail,
+                        wire, chunks, historyThrough = existingTail, startSeconds = startSeconds,
                     )
                     val engine = checkNotNull(openEngine)(config)
                     setNativeStart(config)
-                    journal.saveConfig(config)
+                    persist { journal.saveConfig(config) }
+                    storageFailure = null
                     session = CareSensAirSession(journal, config, engine)
                     requestRecordsOrSync()
                 }
@@ -363,50 +380,95 @@ internal class CareSensAirGattCallback(
     private fun Link.records(frame: ByteArray) {
         val count = CareSensAirProtocol.parseRecordCount(frame)
         if (count != null) {
-            batchSettled?.cancel(false)
-            require(count.toLong() <= CareSensAirFactoryConfig.MAX_SEQUENCE)
-            remaining = count
+            batchCount = count
+            batchIndex = 0
             if (!askedCount) {
                 askedCount = true
                 write(DATA, CareSensAirProtocol.requestRecordCount(), Stage.RECORDS)
             }
-            if (count == 0) settleBatch() else arm(Stage.RECORDS)
+            if (count == 0 || seenSequences.isNotEmpty()) settleBatch() else arm(Stage.RECORDS)
             return
         }
-        if (!frame.hasHeader(0xC5, 1)) return
-        batchSettled?.cancel(false)
-        when (val arrival = checkNotNull(session).receive(frame, nowSeconds())) {
-            CareSensAirSession.Arrival.Duplicate -> Unit
-            CareSensAirSession.Arrival.Gap -> {
-                fail("CareSens Air record gap; requesting from the last contiguous sequence")
-                return
-            }
-            CareSensAirSession.Arrival.Invalid -> {
-                fail("CareSens Air record or measurement time is invalid")
-                return
-            }
-            is CareSensAirSession.Arrival.Accepted -> {
-                // Only the newest reading in the completed batch may reach current/alerts.
-                flush(live = false)
-                latest = arrival.computed
-                if (latest == null) noteLiveFrameWithoutReading(System.currentTimeMillis())
+        val record = CareSensAirProtocol.parseRecord(frame) ?: return
+        if (record.sequence !in 1..CareSensAirFactoryConfig.MAX_SEQUENCE) return
+        val sequence = record.sequence.toInt()
+        val received = nowSeconds()
+        batchIndex++
+        if (seenSequences.add(sequence)) {
+            val activeSession = checkNotNull(session)
+            val pending = PendingRecord(frame, received, batchCount, batchIndex)
+            if (sequence == activeSession.cursor + 1) {
+                acceptRecord(pending)
+                drainAhead()
+            } else if (sequence > activeSession.cursor) {
+                ahead[sequence] = pending
             }
         }
-        val left = remaining?.minus(1)?.coerceAtLeast(0)
-        remaining = left
-        if (left == 0) settleBatch() else arm(Stage.RECORDS)
+        // The count is advisory. Quiescence also completes batches without a C4 reply
+        // and allows late/out-of-order frames to arrive before deciding that a gap is real.
+        settleBatch(if (batchCount > seenSequences.size) 3_000 else 1_000)
     }
 
-    private fun Link.settleBatch() {
+    private fun Link.drainAhead() {
+        val activeSession = checkNotNull(session)
+        while (true) {
+            val next = ahead.remove(activeSession.cursor + 1) ?: return
+            acceptRecord(next)
+        }
+    }
+
+    private fun Link.acceptRecord(record: PendingRecord, allowGap: Boolean = false) {
+        val arrival = persist {
+            checkNotNull(session).receive(record.frame, record.received, record.count, record.index, allowGap)
+        } as CareSensAirSession.Arrival.Accepted
+        flush(live = false)
+        latest = arrival.computed
+        val stamp = checkNotNull(CareSensAirProtocol.parseRecord(record.frame)).sensorTimestampSeconds
+        if (record.received - stamp in 0 until LIVE_REPLAY_WINDOW_SECONDS) lastRecordSeconds = stamp
+        else if (stamp < 31_532_400L && (record.count <= 1 || record.index >= record.count)) lastRecordSeconds = record.received
+        if (latest == null) {
+            noteLiveFrameWithoutReading(record.received * 1_000)
+            synchronized(this@CareSensAirGattCallback) {
+                if (current(gatt) && dataptr != 0L) Natives.airManagedReportError(dataptr, record.received)
+            }
+        }
+    }
+
+    private fun Link.settleBatch(delay: Long = 1_000) {
         arm(Stage.RECORDS)
-        batchSettled = after(1_000) {
+        batchSettled?.cancel(false)
+        batchSettled = after(delay) {
+            val activeSession = checkNotNull(session)
+            var skippedGap = false
+            while (ahead.isNotEmpty()) {
+                val first = ahead.firstEntry()
+                if (gapFrom == activeSession.cursor && gapTo == first.key) gapAttempts++
+                else {
+                    gapFrom = activeSession.cursor
+                    gapTo = first.key
+                    gapAttempts = 1
+                }
+                if (gapAttempts < GAP_ATTEMPTS || !activeSession.canResumeAfterGap) {
+                    flush(live = false)
+                    importRecentHistory()
+                    if (gapAttempts >= GAP_ATTEMPTS) {
+                        handshake = "CareSens Air needs earlier raw records before migration can continue"
+                        retire()
+                        scheduleReconnect(300_000)
+                    } else fail("CareSens Air record gap; retrying from the last received sequence")
+                    return@after
+                }
+                Log.w(TAG, "CareSens Air raw records ${activeSession.cursor + 1} through ${first.key - 1} unavailable")
+                acceptRecord(ahead.pollFirstEntry()!!.value, allowGap = true)
+                skippedGap = true
+                drainAhead()
+            }
             flush(live = true)
             importRecentHistory()
             failures = 0
-            handshake = "CareSens Air managed batch complete"
-            Log.i(TAG, "Managed batch complete at sequence ${session?.cursor}")
+            handshake = if (skippedGap) "CareSens Air resumed after missing records" else "CareSens Air managed batch complete"
             retire()
-            reconnect(60_000L, afterKnownReading = true)
+            scheduleReconnect(60_000L, followRecord = true)
         }
     }
 
@@ -414,6 +476,7 @@ internal class CareSensAirGattCallback(
         if (session != null) return true
         val restored: CareSensAirSession
         val history = try {
+            if (!directory.isDirectory && !directory.mkdirs()) error("Could not open managed storage")
             val saved = journal.loadConfig()
             val config = saved ?: findExistingCheckpoint() ?: return true
             restored = CareSensAirSession(journal, config, checkNotNull(openEngine)(config))
@@ -423,22 +486,30 @@ internal class CareSensAirGattCallback(
             if (saved == null) journal.saveConfig(config)
             lastLivePublishedSequence = maxOf(lastLivePublishedSequence, config.historyThrough, journal.lastLivePublished(config))
             session = restored
+            storageFailure = null
             history
         } catch (error: Exception) {
             if (!isActive()) return false
-            // State that cannot be replayed must not reset the engine and start again at an
-            // arbitrary sensor sequence. Keep the files for investigation/recovery.
-            Log.e(TAG, "Managed session restore failed: ${error.javaClass.simpleName}")
-            blocked = true
-            fail("CareSens Air saved session could not be restored")
+            storageFailed("CareSens Air saved session could not be restored", error)
             return false
         }
         val now = nowSeconds()
         val pending = restored.replayTail?.takeIf {
-            it.hasSensorTime && it.output.sequence > lastLivePublishedSequence &&
+            it.output.sequence > lastLivePublishedSequence &&
                 now - it.output.timestampSeconds in 0 until LIVE_REPLAY_WINDOW_SECONDS
         }
-        for (computed in history) publish(computed, live = computed === pending)
+        val nativeTail = synchronized(this@CareSensAirGattCallback) {
+            check(current(gatt) && dataptr != 0L)
+            Natives.airManagedExistingTail(dataptr)
+        }
+        for (computed in history) {
+            if (computed.output.sequence > nativeTail || computed === pending) {
+                publish(computed, live = computed === pending, historyAlreadyStored = computed.output.sequence <= nativeTail)
+            }
+        }
+        history.lastOrNull { it.output.sequence == nativeTail }?.let {
+            historyStartSeconds = minOf(historyStartSeconds, it.output.timestampSeconds)
+        }
         importRecentHistory()
         return true
     }
@@ -465,7 +536,7 @@ internal class CareSensAirGattCallback(
         latest = null
     }
 
-    private fun Link.publish(value: CareSensAirSession.Computed, live: Boolean) {
+    private fun Link.publish(value: CareSensAirSession.Computed, live: Boolean, historyAlreadyStored: Boolean = false) {
         val output = value.output
         val preservedTail = checkNotNull(session).config.historyThrough
         if (output.sequence <= preservedTail) return
@@ -473,25 +544,23 @@ internal class CareSensAirGattCallback(
         val rate = output.rate.takeIf { it.isFinite() && it <= 99.0 }?.toFloat() ?: Float.NaN
         val response = synchronized(this@CareSensAirGattCallback) {
             check(current(gatt) && dataptr != 0L)
-            val result = Natives.airManagedPublish(
-                dataptr, output.sequence, output.timestampSeconds, output.glucoseMgdl.roundToInt(),
-                rate, live && value.hasSensorTime && output.sequence > lastLivePublishedSequence,
-            )
-            if (result != 0L && output.historySequences.size == 6 && output.historyMgdl.size == 6) {
+            if (!historyAlreadyStored && output.historySequences.size == 6 && output.historyMgdl.size == 6) {
                 val ids = output.historySequences.map { if (it > preservedTail) it else 0 }.toIntArray()
                 Natives.airManagedSaveHistory(
                     dataptr, output.sequence, output.timestampSeconds, output.glucoseMgdl, ids, output.historyMgdl.toDoubleArray(),
                 )
             }
-            result
+            Natives.airManagedPublish(
+                dataptr, output.sequence, output.timestampSeconds, output.glucoseMgdl.roundToInt(),
+                rate, live && output.sequence > lastLivePublishedSequence,
+            )
         }
-        check(response != 0L) { "CareSens Air native history write failed" }
+        if (response == 0L) throw StorageFailure(IllegalStateException("native history write failed"))
         historyStartSeconds = minOf(historyStartSeconds, output.timestampSeconds)
         if (response != 1L && current(gatt)) {
             handleGlucoseResult(response, timeMillis)
-            lastPublishedMillis = timeMillis
             lastLivePublishedSequence = output.sequence
-            journal.markLivePublished(checkNotNull(session).config, output.sequence)
+            persist { journal.markLivePublished(checkNotNull(session).config, output.sequence) }
         }
     }
 
@@ -553,7 +622,7 @@ internal class CareSensAirGattCallback(
     private fun Link.subscribe(uuid: UUID, next: Stage) {
         val characteristic = characteristics.getValue(uuid)
         if (characteristic.getDescriptor(mCharacteristicConfigDescriptor) == null) {
-            rejectCandidate("CareSens Air notification descriptor missing")
+            fail("CareSens Air notification descriptor missing")
             return
         }
         arm(next)
@@ -611,11 +680,8 @@ internal class CareSensAirGattCallback(
         handshake = message
         wrotepass[1] = System.currentTimeMillis()
         Log.w(TAG, message)
-        // Rebuild from durable inputs on the next connection, including any append that
-        // succeeded immediately before an algorithm or native publication failure.
-        session = null
         retire()
-        if (candidateRejected) reconnect(5_000L) else reconnectAfterFailure()
+        if (candidateRejected) scheduleReconnect(5_000L) else reconnectAfterFailure()
     }
 
     private fun Link.retire() {
@@ -633,21 +699,39 @@ internal class CareSensAirGattCallback(
         if (failures == 3 && mBluetoothGatt == null) {
             clearCandidate()
         }
-        reconnect(5_000L shl (failures - 1))
+        scheduleReconnect(5_000L shl (failures - 1))
     }
 
-    private fun reconnect(delayMillis: Long, afterKnownReading: Boolean = false) {
+    private fun scheduleReconnect(delayMillis: Long, followRecord: Boolean = false) {
         if (blocked || stop) return
-        val previous = lastPublishedMillis
-        val untilNextReading = previous + 299_000L - System.currentTimeMillis()
-        val delay = if (afterKnownReading && untilNextReading > 0) untilNextReading else delayMillis
-        worker.schedule({
+        val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - System.currentTimeMillis()
+        val delay = if (followRecord && untilNextRecord > 0) untilNextRecord else delayMillis
+        reconnectTask?.cancel(false)
+        reconnectTask = worker.schedule({
             if (!blocked && !stop && mBluetoothGatt == null &&
                 !SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) {
-                SensorBluetooth.blueone?.connectToActiveDevice(this, 0L)
+                reconnectTransport(this)
             }
         }, delay, TimeUnit.MILLISECONDS)
     }
+
+    private class StorageFailure(cause: Exception) : RuntimeException(cause)
+
+    private inline fun <T> persist(action: () -> T): T = try {
+        action()
+    } catch (error: Exception) {
+        throw StorageFailure(error)
+    }
+
+    private fun Link.storageFailed(message: String, error: Exception) {
+        storageFailure = message
+        session = null
+        latest = null
+        Log.e(TAG, "$message (${error.javaClass.simpleName})")
+        fail(message)
+    }
+
+    override fun getinfo(): String = storageFailure ?: super.getinfo()
 
     private fun current(gatt: BluetoothGatt): Boolean = !stop && gatt === mBluetoothGatt
     private fun Link.isActive(): Boolean = link === this && current(gatt) && stage != Stage.CLOSED
@@ -662,6 +746,8 @@ internal class CareSensAirGattCallback(
     private fun Link.runSafely(action: () -> Unit) {
         try {
             action()
+        } catch (error: StorageFailure) {
+            if (isActive()) storageFailed("CareSens Air storage failed; will retry", error)
         } catch (error: Exception) {
             Log.e(TAG, "Managed session error at ${stage.name}: ${error.javaClass.simpleName}")
             if (isActive()) fail("CareSens Air failed during ${stage.name.lowercase()}")
@@ -670,6 +756,7 @@ internal class CareSensAirGattCallback(
 
     companion object {
         private const val TAG = "CareSensAirManaged"
+        private const val GAP_ATTEMPTS = 2
         private const val LIVE_REPLAY_WINDOW_SECONDS = 330L // maxbluetoothage in native settings.hpp
         private val sharedWorker = ScheduledThreadPoolExecutor(1) { task ->
             Thread(task, TAG).apply { isDaemon = true }
@@ -690,7 +777,7 @@ internal class CareSensAirGattCallback(
             val root = File(Applic.app.noBackupFilesDir, "caresens-air/$key")
             val directory = File(root, "kotlin-v1")
             if (!root.isDirectory && !BuildConfig.CARESENS_AIR_MANAGED) return null
-            val eligible = serial.length == 16 && (directory.isDirectory || directory.mkdirs())
+            val eligible = serial.length == 16
             if (!eligible) {
                 return CareSensAirGattCallback(serial, pointer, directory, openEngine = null)
             }

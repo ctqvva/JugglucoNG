@@ -29,6 +29,7 @@
 #include <atomic>
 #include <charconv>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <stdint.h>
@@ -427,91 +428,105 @@ struct SensorInfo {
   uint8_t mCLibraryVersion;
 } __attribute__((packed));
 
-extern "C" JNIEXPORT jboolean JNICALL fromjava(airSaveSensorInfo)(
-    JNIEnv *env, jclass cl, jlong dataptr, jbyteArray value) {
-  if (!value) {
-    LOGAR("airSaveSensorInfo value==null");
+// Shared by the legacy JNI handlers and the managed, CRC-verified transfer.
+static_assert(sizeof(SensorInfo) == 74 && sizeof(DeviceInfo3Obj) == 446);
+static bool applyAirFactoryHeader(DeviceInfo3Obj &factory, int &offset,
+                                  const uint8_t *payload, int size) {
+  if (size < 72)
     return false;
+  offset = 0;
+  if (payload[71] >= 2) {
+    std::memcpy(&factory, payload, 72);
+    factory.stabilizationInterval = 1800;
+    offset = 72;
   }
-  airstream *sdata = reinterpret_cast<airstream *>(dataptr);
-  SensorGlucoseData *sens = sdata->hist;
-  if (!sens) {
-    LOGAR("airSaveSensorInfo SensorGlucoseData==null");
-    return false;
-  }
-  const auto arlen = env->GetArrayLength(value);
-  if (arlen < (int)sizeof(SensorInfo)) {
-    LOGGER("airSaveSensorInfo size  value %d < %zd\n", arlen,
-           sizeof(SensorInfo));
-    return false;
-  }
-  const CritAr bluedata(env, value);
-  const SensorInfo *air = reinterpret_cast<const SensorInfo *>(bluedata.data());
-  if (air->reg[0] != 0xC2) {
-    LOGGER("airSaveSensorInfo first byte not 0xC2, but %d\n", air->reg[0]);
-    return false;
-  }
-  if (air->reg[1] != 1) {
-    LOGGER("airSaveSensorInfo second byte %d not 1\n", air->reg[1]);
-    return false;
-  }
-  if (air->mCLibraryVersion < 2) {
-    LOGAR("airSaveSensorInfo cLibraryVersion<2");
-    sdata->ininfo = 0;
-    return true;
-  }
-  LOGGER("airSaveSensorInfo lot %.10s minGlucose=%f maxGlucose=%f\n", air->lot,
-         (double)air->minGlucose, (double)air->maxGlucose);
-  auto *sensorinfo = sdata->legacy().sensorInfo.data();
-  memcpy(sensorinfo, bluedata.data() + 2, sizeof(SensorInfo) - 2);
-  sensorinfo->stabilizationInterval = 1800;
-  sdata->ininfo = 72;
   return true;
 }
-extern "C" JNIEXPORT jboolean JNICALL fromjava(airSaveSensorInfo2)(
-    JNIEnv *env, jclass cl, jlong dataptr, jbyteArray value) {
-  if (!value) {
-    LOGAR("airSaveSensorInfo2 value==null");
+
+static bool applyAirFactoryContinuation(DeviceInfo3Obj &factory, int &offset,
+                                        const uint8_t *payload, int size) {
+  const int limit = factory.cLibraryVersion >= 2 ? (offset == 72 ? 157 : 205) : (offset ? 125 : 202);
+  const int count = std::min({limit, size, static_cast<int>(sizeof(factory)) - offset});
+  if (count <= 0)
     return false;
-  }
-  airstream *sdata = reinterpret_cast<airstream *>(dataptr);
-  SensorGlucoseData *sens = sdata->hist;
-  if (!sens) {
-    LOGAR("airSaveSensorInfo2 SensorGlucoseData==null");
-    return false;
-  }
-  const auto arlen = env->GetArrayLength(value);
-  const CritAr bluedata(env, value);
-  const uint8_t *data = reinterpret_cast<const uint8_t *>(bluedata.data());
-  if (arlen < 2 || data[0] != 0xC2) {
-    LOGAR("airSaveSensorInfo2 first byte not 0xC2");
-    return false;
-  }
-  if (data[1] != 2) {
-    LOGGER("airSaveSensorInfo2 second byte %d not 2\n", data[1]);
-    return false;
-  }
-  auto *sensorinfo = sdata->legacy().sensorInfo.data();
-  const int ininfo = sdata->ininfo;
-  int cplen;
-  if (sensorinfo->cLibraryVersion >= 2) {
-    cplen = ininfo == 72 ? 157 : 205;
-  } else {
-    cplen = ininfo ? 125 : 202;
-  }
-  // The transmitter decides how much it sends; never copy past the packet
-  // or past the record.
-  cplen = std::min(cplen, arlen - 2);
-  cplen = std::min<int>(cplen, (int)sizeof(DeviceInfo3Obj) - ininfo);
-  if (cplen <= 0) {
-    LOGGER("airSaveSensorInfo2 ininfo=%d nothing to copy\n", ininfo);
-    return false;
-  }
-  LOGGER("airSaveSensorInfo2 ininfo=%d len=%d\n", ininfo, cplen);
-  memcpy(reinterpret_cast<uint8_t *>(sensorinfo) + ininfo, bluedata.data() + 2,
-         cplen);
-  sdata->ininfo += cplen;
+  std::memcpy(reinterpret_cast<uint8_t *>(&factory) + offset, payload, count);
+  offset += count;
   return true;
+}
+
+static void setAirFactoryStart(DeviceInfo3Obj &factory, uint32_t start, float eapp, float vref) {
+  factory.sensor_start_time = start;
+  factory.eapp = eapp;
+  factory.vref = vref;
+}
+
+static bool buildManagedAirFactory(DeviceInfo3Obj &factory, uint32_t start, float eapp, float vref,
+                                    const uint8_t *payload, int size, const int *chunks, int count) {
+  if (count <= 0 || chunks[0] < 72 || chunks[0] > size)
+    return false;
+  setAirFactoryStart(factory, start, eapp, vref);
+  int offset = 0;
+  if (!applyAirFactoryHeader(factory, offset, payload, chunks[0]))
+    return false;
+  for (int index = 1, pos = chunks[0]; index < count; ++index) {
+    const int length = chunks[index];
+    if (length < 0 || length > size - pos)
+      return false;
+    applyAirFactoryContinuation(factory, offset, payload + pos, length);
+    pos += length;
+  }
+  return true;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL fromjava(airSaveSensorInfo)(
+    JNIEnv *env, jclass, jlong dataptr, jbyteArray value) {
+  auto *stream = reinterpret_cast<airstream *>(dataptr);
+  if (!value || !stream->hist || env->GetArrayLength(value) < sizeof(SensorInfo))
+    return false;
+  const CritAr bytes(env, value);
+  const auto *data = reinterpret_cast<const uint8_t *>(bytes.data());
+  if (data[0] != 0xC2 || data[1] != 1)
+    return false;
+  if (data[73] < 2) {
+    stream->ininfo = 0;
+    return true;
+  }
+  return applyAirFactoryHeader(*stream->legacy().sensorInfo.data(), stream->ininfo,
+                               data + 2, sizeof(SensorInfo) - 2);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL fromjava(airSaveSensorInfo2)(
+    JNIEnv *env, jclass, jlong dataptr, jbyteArray value) {
+  auto *stream = reinterpret_cast<airstream *>(dataptr);
+  if (!value || !stream->hist)
+    return false;
+  const int size = env->GetArrayLength(value);
+  if (size < 2)
+    return false;
+  const CritAr bytes(env, value);
+  const auto *data = reinterpret_cast<const uint8_t *>(bytes.data());
+  if (data[0] != 0xC2 || data[1] != 2)
+    return false;
+  return applyAirFactoryContinuation(*stream->legacy().sensorInfo.data(), stream->ininfo, data + 2, size - 2);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airBuildManagedFactory)(
+    JNIEnv *env, jclass, jlong start, jfloat eapp, jfloat vref, jbyteArray wire, jintArray sizes) {
+  if (start <= 0 || start > UINT32_MAX || !wire || !sizes)
+    return nullptr;
+  const int count = env->GetArrayLength(sizes);
+  const int length = env->GetArrayLength(wire);
+  if (count <= 0 || count > 655 || length < 72 || length > 726)
+    return nullptr;
+  DeviceInfo3Obj factory{};
+  std::array<jint, 655> chunks;
+  env->GetIntArrayRegion(sizes, 0, count, chunks.data());
+  std::array<jbyte, 726> payload;
+  env->GetByteArrayRegion(wire, 0, length, payload.data());
+  if (env->ExceptionCheck() || !buildManagedAirFactory(factory, start, eapp, vref,
+        reinterpret_cast<const uint8_t *>(payload.data()), length, chunks.data(), count))
+    return nullptr;
+  return byteArray(env, &factory, sizeof(factory));
 }
 
 extern "C" JNIEXPORT void JNICALL fromjava(airSaveStartSensor)(
@@ -525,11 +540,9 @@ extern "C" JNIEXPORT void JNICALL fromjava(airSaveStartSensor)(
   }
   DeviceInfo3Obj *sensorinfo = sdata->legacy().sensorInfo.data();
   const uint32_t sensorstart = time(nullptr) - elapsedSecs;
-  sensorinfo->sensor_start_time = sensorstart;
+  setAirFactoryStart(*sensorinfo, sensorstart, eapp, vref);
   const uint32_t wasstart = sens->getinfo()->starttime;
   sens->getinfo()->starttime = sensorstart;
-  sensorinfo->eapp = eapp;
-  sensorinfo->vref = vref;
 #ifndef NOLOG
   time_t time = sensorstart;
   LOGGER("airSaveStartSensor eapp=%f vref=%f elapsedSeconds=%d starttime=%u %s",
@@ -591,8 +604,8 @@ static bool readAirFile(std::string_view directory, std::string_view name, T &ou
 static bool validAirCheckpoint(const DeviceInfo3Obj &factory, const air1_opcal4_arguments_t &state,
                                uint32_t start, int cursor, const ScanData *last) {
   const int finalSeq = state.seq_prev + state.cumul_sum;
-  return start && factory.sensor_start_time == start && state.sensor_start_time == start &&
-      factory.cgmDataInterval == 300 && state.idx > 0 && state.idx <= finalSeq &&
+  return start && (state.sensor_start_time == start ||
+      state.sensor_start_time == factory.sensor_start_time) && state.idx > 0 && state.idx <= finalSeq &&
       state.seq_prev > 0 && state.args_seq == state.seq_prev &&
       finalSeq <= maxdaysAir * 288 && state.accu_seq[864] == finalSeq &&
       state.prev_contact_err_algo_seq <= finalSeq && state.time_prev >= start &&
@@ -641,13 +654,21 @@ extern "C" JNIEXPORT jboolean JNICALL fromjava(airManagedSetStart)(
   return true;
 }
 
+extern "C" JNIEXPORT void JNICALL fromjava(airManagedReportError)(
+    JNIEnv *, jclass, jlong dataptr, jlong received) {
+  if (auto *sensor = managedAirSensor(dataptr); sensor && received > 0 && received <= UINT32_MAX) {
+    sensor->sensorerror = true;
+    sensor->sensorErrorTime = received;
+  }
+}
+
 // 0: failed, 1: stored as history or sequence already present, other: live glucose response.
 extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(
     JNIEnv *, jclass, jlong dataptr, jint sequence, jlong timestamp,
     jint glucose, jfloat rate, jboolean live) {
   auto *sensor = managedAirSensor(dataptr);
   if (!sensor || sequence <= 0 || sequence > maxdaysAir * 288 ||
-      timestamp < sensor->getinfo()->starttime || timestamp > UINT32_MAX ||
+      timestamp <= 0 || timestamp > UINT32_MAX ||
       glucose < 35 || glucose > 505)
     return 0;
   const int id = sequence * 5;
@@ -680,7 +701,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(airManagedSaveHistory)(
     jdouble glucose, jintArray ids, jdoubleArray values) {
   auto *sensor = managedAirSensor(dataptr);
   if (!sensor || sequence <= 0 || sequence > maxdaysAir * 288 ||
-      timestamp < sensor->getinfo()->starttime || timestamp > UINT32_MAX ||
+      timestamp <= 0 || timestamp > UINT32_MAX ||
       !(glucose > 35.0 && glucose < 505.0) || !ids || !values ||
       env->GetArrayLength(ids) != 6 || env->GetArrayLength(values) != 6)
     return;

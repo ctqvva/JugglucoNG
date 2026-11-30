@@ -1628,7 +1628,10 @@ public class Natives {
         public static native long airManagedExistingStart(long dataptr);
         public static native int airManagedExistingTail(long dataptr);
         public static native byte[] airManagedLegacyCheckpoint(long dataptr);
+        public static native byte[] airBuildManagedFactory(long start, float eapp, float vref,
+                                                            byte[] wire, int[] sizes);
 
+        public static native void airManagedReportError(long dataptr, long receivedSeconds);
         public static native boolean airManagedSetStart(long dataptr, long startSeconds);
 
         public static native long airManagedPublish(long dataptr, int sequence, long timestampSeconds,

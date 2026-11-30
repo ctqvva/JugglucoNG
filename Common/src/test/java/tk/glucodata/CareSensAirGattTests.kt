@@ -13,6 +13,8 @@ import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -49,7 +51,18 @@ import tk.glucodata.drivers.caresens.wireBytes
 )
 class CareSensAirGattTests {
     @get:Rule val folder = TemporaryFolder()
-    private val worker = ScheduledThreadPoolExecutor(1)
+    private val retryDelays = LinkedBlockingQueue<Long>()
+    private val reconnects = LinkedBlockingQueue<CareSensAirGattCallback>()
+    private val automaticPeer = AtomicReference<Peer?>()
+    private val worker = object : ScheduledThreadPoolExecutor(1) {
+        override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> {
+            val millis = unit.toMillis(delay)
+            val retry = millis in setOf(5_000L, 10_000L, 20_000L, 40_000L, 80_000L, 60_000L, 300_000L)
+                || millis in 290_000L..299_000L
+            if (retry) retryDelays.add(millis)
+            return super.schedule(command, if (retry && millis != 5_000L) 80 else millis, TimeUnit.MILLISECONDS)
+        }
+    }
     private lateinit var directory: File
     private lateinit var driver: CareSensAirGattCallback
     private lateinit var peer: Peer
@@ -62,6 +75,7 @@ class CareSensAirGattTests {
         CareSensNativeShadow.start = 0L
         CareSensNativeShadow.existingStart = 0L
         CareSensNativeShadow.existingTail = 0
+        CareSensNativeShadow.errors.clear()
         CareSensNativeShadow.checkpoint = null
         CareSensNativeShadow.legacyCursor = 0
         CareSensNativeShadow.legacyFactory.clear()
@@ -120,7 +134,7 @@ class CareSensAirGattTests {
         peer.reading(3)
         peer.expectEvent("close")
         assertEquals(
-            listOf(Triple(1, 101, true), Triple(1, 101, false), Triple(2, 102, false), Triple(3, 103, true)),
+            listOf(Triple(1, 101, true), Triple(2, 102, false), Triple(3, 103, true)),
             CareSensNativeShadow.writes.toList(),
         )
     }
@@ -182,7 +196,7 @@ class CareSensAirGattTests {
                 driver.free()
                 driver = newDriver()
                 drive(driver, 2)
-                assertEquals(listOf(1, 2, 1, 2, 3, 4), CareSensNativeShadow.writes.map { it.first })
+                assertEquals(listOf(1, 2, 3, 4), CareSensNativeShadow.writes.map { it.first })
             }
             return commands
         }
@@ -210,7 +224,7 @@ class CareSensAirGattTests {
 
         restartAtCursor(2)
         assertEquals(listOf(1_020L), CareSensLiveShadow.deliveries.toList())
-        assertEquals(Triple(2, 102, false), CareSensNativeShadow.writes.last())
+        assertEquals(Triple(2, 102, true), CareSensNativeShadow.writes.last())
     }
 
     @Test
@@ -242,7 +256,7 @@ class CareSensAirGattTests {
 
         restartAtCursor(2)
         assertTrue(CareSensLiveShadow.deliveries.isEmpty())
-        assertEquals(listOf(Triple(1, 101, false), Triple(1, 101, false)), CareSensNativeShadow.writes.toList())
+        assertEquals(listOf(Triple(1, 101, false)), CareSensNativeShadow.writes.toList())
     }
 
     @Test
@@ -274,7 +288,7 @@ class CareSensAirGattTests {
         assertEquals(listOf(Triple(3, 103, true)), CareSensNativeShadow.writes.toList())
 
         restartAtCursor(3)
-        assertEquals(listOf(Triple(3, 103, true), Triple(3, 103, false)), CareSensNativeShadow.writes.toList())
+        assertEquals(listOf(Triple(3, 103, true)), CareSensNativeShadow.writes.toList())
     }
 
     private fun restartAtCursor(cursor: Int) {
@@ -314,35 +328,26 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun excludesAllIncompatibleCandidatesWhileDiscoveringAnotherAddress() {
+    fun schedulesAutomaticRecoveryOnTheSameAddressAfterMissingService() {
         CareSensNativeShadow.address = ADDRESS
+        val recovered = Peer(bonded = true)
+        automaticPeer.set(recovered)
         peer = Peer(missing = "c4de9ee4")
         peer.connect(expected = "close")
-        assertNull(CareSensNativeShadow.address)
-        assertNull(driver.mActiveDeviceAddress)
-        assertFalse(driver.matchDeviceName("CSAir C123", ADDRESS))
-        driver.foundtime = 1L // A scan matched the cached address before the rejection.
-        driver.setDevice(peer.device)
-        assertNull(driver.mActiveBluetoothDevice)
-        assertEquals(0L, driver.foundtime)
+        assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
+        assertEquals(ADDRESS, CareSensNativeShadow.address)
 
-        val second = "AA:BB:CC:DD:EE:81"
-        peer = Peer(address = second, service = "c4dea000")
-        peer.connect(expected = "close")
-        assertFalse(driver.matchDeviceName("CSAir C123", second))
-        assertFalse(driver.matchDeviceName("CSAir C123", ADDRESS))
-
-        val good = "AA:BB:CC:DD:EE:82"
-        assertTrue(driver.matchDeviceName("CSAir C123", good))
-        peer = Peer(address = good)
-        peer.connect()
-        peer.verify("SYNTHETIC123")
-        drain()
-        assertEquals(good, CareSensNativeShadow.address)
+        // The simulated radio is started by the scheduled production reconnect, not by the test.
+        assertEquals(driver, reconnects.poll(8, TimeUnit.SECONDS))
+        recovered.completeDiscovery()
+        recovered.verify("SYNTHETIC123")
+        recovered.software()
+        recovered.subscribe("c4dec61c")
+        assertEquals(ADDRESS, CareSensNativeShadow.address)
     }
 
     @Test
-    fun modernSensorWithoutRegistrationIsRejectedButDiscoveryFailureCanRetry() {
+    fun missingRegistrationAndFailedDiscoveryLeaveTheVerifiedAddressEligible() {
         peer = Peer(missing = "c4dec61c")
         peer.connect(expected = "close", discoveryStatus = BluetoothGatt.GATT_FAILURE)
         assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
@@ -352,8 +357,73 @@ class CareSensAirGattTests {
         peer.verify("SYNTHETIC123")
         peer.software()
         peer.expectEvent("close")
-        assertFalse(driver.matchDeviceName("CSAir C123", ADDRESS))
-        assertNull(CareSensNativeShadow.address)
+        assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
+        assertEquals(ADDRESS, CareSensNativeShadow.address)
+    }
+
+    @Test
+    fun countDuplicateAndOutOfOrderFramesPreserveTheEstablishedSession() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.reading(1)
+        peer.reading(3)
+        peer.reading(3)
+        peer.reading(2)
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(1, 101, false), Triple(2, 102, false), Triple(3, 103, true)),
+            CareSensNativeShadow.writes.toList())
+
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.authenticate()
+        peer.expectWrite(CareSensAirProtocol.requestRecords(3))
+        peer.notify("c4de9b74", wireBytes("c4010100"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(4, deviceError = 1)
+        peer.expectEvent("close")
+        assertEquals(1, CareSensNativeShadow.errors.size)
+        assertTrue(retryDelays.any { it in 290_000L..299_000L })
+        assertEquals(3, CareSensNativeShadow.writes.size)
+    }
+
+    @Test
+    fun persistentEstablishedGapAdvancesAfterRetryButFreshMidWearDoesNot() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.reading(1)
+        peer.reading(4)
+        peer.expectEvent("close")
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.authenticate()
+        peer.expectWrite(CareSensAirProtocol.requestRecords(1))
+        peer.reading(4)
+        peer.expectEvent("close")
+        assertEquals(listOf(1, 4), CareSensNativeShadow.writes.map { it.first })
+        assertEquals(102, CareSensNativeShadow.writes.last().second)
+
+        driver.free()
+        directory = folder.newFolder()
+        driver = newDriver()
+        for (i in 0..1) {
+            peer = Peer(bonded = true)
+            peer.register(unused = i == 0)
+            if (i == 0) peer.startSensor()
+            else {
+                peer.authenticate()
+                peer.expectWrite(CareSensAirProtocol.requestRecords(0))
+            }
+            peer.reading(10)
+            peer.expectEvent("close")
+        }
+        assertEquals(300_000L, retryDelays.firstOrNull { it == 300_000L } ?: run { drain(); retryDelays.firstOrNull { it == 300_000L } })
+        assertEquals("CareSens Air needs earlier raw records before migration can continue", driver.handshake)
+        assertEquals(listOf(1, 4), CareSensNativeShadow.writes.map { it.first })
     }
 
     private fun newDriver() = CareSensAirGattCallback("2912SYNTHETIC123", 1L, directory, {
@@ -361,7 +431,10 @@ class CareSensAirGattTests {
         CareSensAirEngine { sequence, time, _, _ ->
             CareSensAirOutput(sequence, time, 100.0 + ++processed, 0.0, 0, 1)
         }
-    }, worker)
+    }, worker, reconnectTransport = {
+        reconnects.add(it)
+        automaticPeer.getAndSet(null)?.beginConnection()
+    })
 
     private fun drain() = worker.submit {}.get(5, TimeUnit.SECONDS)
 
@@ -392,9 +465,17 @@ class CareSensAirGattTests {
         }
 
         fun connect(expected: String = "read:c4de8544", discoveryStatus: Int = BluetoothGatt.GATT_SUCCESS) {
+            beginConnection()
+            completeDiscovery(expected, discoveryStatus)
+        }
+
+        fun beginConnection() {
             callback.setDevice(device)
             SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }.set(callback, gatt)
             callback.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        }
+
+        fun completeDiscovery(expected: String = "read:c4de8544", discoveryStatus: Int = BluetoothGatt.GATT_SUCCESS) {
             expectEvent("mtu")
             callback.onMtuChanged(gatt, 512, 0)
             expectEvent("discover")
@@ -580,6 +661,7 @@ class CareSensNativeShadow {
         var legacyStartCoefficients: Triple<Float, Float, Int>? = null
         val legacyFactory = mutableListOf<ByteArray>()
         val legacyRecords = mutableListOf<Int>()
+        val errors = LinkedBlockingQueue<Long>()
         val writes = LinkedBlockingQueue<Triple<Int, Int, Boolean>>()
 
         @JvmStatic @Implementation fun __staticInitializer__() {}
@@ -601,6 +683,10 @@ class CareSensNativeShadow {
             legacyRecords.add(legacyCursor)
             return 1L
         }
+        @JvmStatic @Implementation
+        fun airBuildManagedFactory(start: Long, eapp: Float, vref: Float, wire: ByteArray, chunks: IntArray): ByteArray =
+            ByteArray(446).apply { littleEndian().putInt(442, start.toInt()) }
+        @JvmStatic @Implementation fun airManagedReportError(pointer: Long, seconds: Long) { errors.add(seconds) }
         @JvmStatic @Implementation fun airManagedSaveHistory(pointer: Long, sequence: Int, timestamp: Long,
                                                              glucose: Double, ids: IntArray, values: DoubleArray) = Unit
         @JvmStatic @Implementation fun airManagedExistingStart(pointer: Long): Long = existingStart
@@ -612,6 +698,7 @@ class CareSensNativeShadow {
         }
         @JvmStatic @Implementation
         fun airManagedPublish(pointer: Long, sequence: Int, time: Long, glucose: Int, rate: Float, live: Boolean): Long {
+            existingTail = maxOf(existingTail, sequence)
             writes.add(Triple(sequence, glucose, live))
             return if (live) glucose * 10L else 1L
         }

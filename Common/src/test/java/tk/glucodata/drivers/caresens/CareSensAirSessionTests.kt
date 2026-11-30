@@ -47,7 +47,7 @@ class CareSensAirSessionTests {
     }
 
     @Test
-    fun interruptedAppendIsRetriedButCorruptCompleteRecordFailsClosed() {
+    fun tornAndBadChecksumTailsAreRetriedButInteriorCorruptionFailsClosed() {
         val directory = temporary.newFolder()
         val journal = CareSensAirJournal(directory, "engine-a", SENSOR)
         val config = config()
@@ -68,6 +68,13 @@ class CareSensAirSessionTests {
             file.seek(offset)
             file.write(damaged)
         }
+        val retried = reopened(journal)
+        assertEquals(listOf(first), retried.recover())
+        accepted(retried.receive(record(2), now))
+        RandomAccessFile(records, "rw").use { file ->
+            file.seek(36 + 24)
+            file.writeByte(12)
+        }
         assertThrows(IllegalArgumentException::class.java) { reopened(journal).recover() }
         assertThrows(IllegalArgumentException::class.java) {
             CareSensAirJournal(directory, "engine-b", SENSOR).loadConfig()
@@ -78,17 +85,33 @@ class CareSensAirSessionTests {
     }
 
     @Test
-    fun invalidClockRepairCanOnlyEnterHistory() {
+    fun passesLegacyBatchClockAndKeepsActualTransmitterTimes() {
         val journal = journal()
         val config = config()
         journal.saveConfig(config)
         val session = CareSensAirSession(journal, config, statefulEngine())
-        assertEquals(Arrival.Invalid, session.receive(record(1, timestamp = 0), start + 360))
-        assertEquals(0, session.cursor)
-        val reading = accepted(session.receive(record(1, timestamp = 0), now))
+        val reading = accepted(session.receive(record(1, timestamp = 0), now, batchCount = 3, batchIndex = 1))
         assertFalse(reading.hasSensorTime)
-        assertEquals(start + 300, reading.output.timestampSeconds)
-        assertEquals(listOf(reading), reopened(journal).recover())
+        assertEquals(now - 600, reading.output.timestampSeconds)
+        val farFuture = accepted(session.receive(record(2, timestamp = now + 7200), now))
+        assertEquals(now + 7200, farFuture.output.timestampSeconds)
+        assertEquals(listOf(reading, farFuture), reopened(journal).recover())
+    }
+
+    @Test
+    fun persistsEstablishedGapButRefusesAnUnknownMidWearStart() {
+        val journal = journal()
+        val config = config()
+        journal.saveConfig(config)
+        val session = CareSensAirSession(journal, config, statefulEngine())
+        assertEquals(Arrival.Gap, session.receive(record(7), now, allowGap = true))
+        val one = accepted(session.receive(record(1), now))
+        assertEquals(Arrival.Gap, session.receive(record(3), now))
+        val three = accepted(session.receive(record(3), now, allowGap = true))
+        assertEquals(Arrival.Duplicate, session.receive(record(2), now))
+        val restored = reopened(journal)
+        assertEquals(listOf(one, three), restored.recover())
+        assertEquals(3, restored.cursor)
     }
 
     private fun journal() = CareSensAirJournal(temporary.newFolder(), "engine-a", SENSOR)

@@ -26,7 +26,7 @@ internal fun interface CareSensAirEngine {
 }
 
 internal fun openCareSensAirEngine(config: CareSensAirJournal.Config): CareSensAirEngine {
-    val parameters = checkedAirParameters(config.packed)
+    val parameters = CareSensAirFactoryParameters.fromDeviceBlock(config.packed)
     val state = config.checkpoint?.let { CareSensAirVendorState.read(it, parameters) }
         ?: CareSensAirCalibrationState()
     return openCareSensAirEngine(parameters, state)
@@ -41,20 +41,13 @@ internal fun legacyAirConfig(
     val packedSize = CareSensAirFactoryConfig.PACKED_BYTES
     require(bytes.size == packedSize + CareSensAirVendorState.SIZE)
     val packed = bytes.copyOfRange(0, packedSize)
-    checkedAirParameters(packed)
+    val parameters = CareSensAirFactoryParameters.fromDeviceBlock(packed)
+    require(parameters.valid && parameters.slope100.isFinite() && parameters.vref.isFinite() && parameters.eapp.isFinite())
     val config = CareSensAirJournal.Config(packed, ByteArray(0), IntArray(0), historyThrough,
-        bytes.copyOfRange(packedSize, bytes.size))
-    require(config.startSeconds == expectedStart && expectedStart > 0)
+        bytes.copyOfRange(packedSize, bytes.size), expectedStart)
+    require(expectedStart > 0)
     config
 }.getOrNull()
-
-private fun checkedAirParameters(packed: ByteArray): CareSensAirFactoryParameters {
-    val parameters = CareSensAirFactoryParameters.fromDeviceBlock(packed)
-    require(parameters.valid && parameters.slope100.isFinite() && parameters.vref.isFinite() && parameters.eapp.isFinite()) {
-        "Unsupported CareSens Air factory parameters"
-    }
-    return parameters
-}
 
 internal fun openCareSensAirEngine(
     parameters: CareSensAirFactoryParameters,

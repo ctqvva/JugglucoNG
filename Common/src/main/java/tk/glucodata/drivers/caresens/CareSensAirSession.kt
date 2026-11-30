@@ -20,6 +20,11 @@ internal class CareSensAirSession(
     var replayTail: Computed? = null
         private set
     private var recovered = false
+    private var initialized = config.checkpoint != null
+
+    // A restored vendor checkpoint or an observed prefix establishes the engine. A
+    // checkpoint-less takeover must rebuild through the existing publication edge first.
+    val canResumeAfterGap: Boolean get() = initialized && (config.checkpoint != null || cursor >= config.historyThrough)
 
     /** Return results only after every journal entry has passed continuity and integrity checks. */
     fun recover(): List<Computed> = buildList {
@@ -31,23 +36,20 @@ internal class CareSensAirSession(
         recovered = true
     }
 
-    fun receive(frame: ByteArray, now: Long): Arrival {
+    fun receive(frame: ByteArray, now: Long, batchCount: Int = 0, batchIndex: Int = 0,
+                allowGap: Boolean = false): Arrival {
         val record = CareSensAirProtocol.parseRecord(frame) ?: return Arrival.Invalid
         if (record.sequence !in 1..CareSensAirFactoryConfig.MAX_SEQUENCE) return Arrival.Invalid
         if (record.sequence <= cursor) return Arrival.Duplicate
-        if (record.sequence != cursor + 1L) return Arrival.Gap
+        if (record.sequence != cursor + 1L && (!allowGap || !canResumeAfterGap)) return Arrival.Gap
 
-        val rawTime = record.sensorTimestampSeconds
-        val timestamp = if (plausible(rawTime, now)) rawTime else {
-            val estimated = config.startSeconds + record.sequence * CareSensAirFactoryConfig.RECORD_INTERVAL_SECONDS
-            val oldEnough = estimated <= now - HISTORY_ONLY_AGE_SECONDS
-            if (record.deviceError == 0 && (!oldEnough || !plausible(estimated, now))) return Arrival.Invalid
-            estimated
-        }
-        val entry = CareSensAirJournal.Entry(frame, now, timestamp)
+        // Match the legacy C4/C5 batch arithmetic, including the unsigned timestamp.
+        val timestamp = if (record.sensorTimestampSeconds >= LEGACY_CLOCK_SENTINEL) record.sensorTimestampSeconds
+            else (now - (if (batchCount > 1) (batchCount - batchIndex) * 300L else 0L)) and 0xFFFFFFFFL
+        val entry = CareSensAirJournal.Entry(frame.copyOf(CareSensAirProtocol.RECORD_BYTES), now, timestamp)
         journal.append(config, cursor, entry)
         val computed = compute(entry)
-        cursor++
+        cursor = record.sequence.toInt()
         return Arrival.Accepted(computed)
     }
 
@@ -58,18 +60,14 @@ internal class CareSensAirSession(
         val output = engine.process(
             record.sequence.toInt(), entry.timestampSeconds, record.adcSamples(), record.temperatureCelsius,
         )
+        if (output.stage != 2 && output.error and 64 == 0) initialized = true
         return output.takeIf {
             it.usable && it.sequence.toLong() in 1..CareSensAirFactoryConfig.MAX_SEQUENCE &&
-                plausible(it.timestampSeconds, entry.receivedSeconds)
+                it.timestampSeconds in LEGACY_CLOCK_SENTINEL..0xFFFFFFFFL
         }?.let { Computed(it, entry.hasSensorTimestamp, entry.receivedSeconds) }
     }
 
-    private fun plausible(timestamp: Long, received: Long): Boolean =
-        timestamp in config.startSeconds..(received + 60) &&
-            timestamp <= config.startSeconds + CareSensAirFactoryConfig.MAX_SEQUENCE *
-                CareSensAirFactoryConfig.RECORD_INTERVAL_SECONDS
-
     private companion object {
-        const val HISTORY_ONLY_AGE_SECONDS = 10 * 60L
+        const val LEGACY_CLOCK_SENTINEL = 31_532_400L
     }
 }
