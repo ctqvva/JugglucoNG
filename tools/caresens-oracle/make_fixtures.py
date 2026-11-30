@@ -128,6 +128,10 @@ DEVELOPMENT['err1-noise-window-after-gaps'] = dict(
     stress_at=600, stress_len=200, stress_mode='high3',
 )
 
+# Mixed holdout 610701: independent rate onset and oldest-glucose release.
+DEVELOPMENT['err2-delay-either-rate'] = {'seed': 594202418, 'readings': 4320, 'start': 1, 'slope100': 3.392545906440914, 'vref': 1.5475439061674128, 'eapp': 0.07493762507258175, 'lo': 70, 'hi': 230, 'knot_min': 30, 'noise': 12, 'temp_mode': 'vary', 'temp_lo': 3167, 'decay': 0.4, 'gap_permille': 0, 'gap_max': 2, 'jitter': 25, 'spike_permille': 0, 'clock_jump_at': 374, 'clock_jump': 240, 'dropout_permille': 1, 'dropout_min': 2, 'dropout_max': 12, 'knot_max': 150, 'temp_hi': 3767, 'stress_at': 571, 'stress_len': 40, 'stress_mode': 'sat', 'clock_jump2_at': 2113, 'clock_jump2': 240}
+DEVELOPMENT['err2-delay-oldest-glucose'] = {'seed': 914855816, 'readings': 2500, 'start': 30, 'slope100': 3.4200739362009944, 'vref': 1.514676921727771, 'eapp': 0.06887653715014272, 'lo': 70, 'hi': 230, 'knot_min': 60, 'noise': 110, 'temp_mode': 'step', 'temp_lo': 3196, 'decay': 0.6, 'gap_permille': 7, 'gap_max': 2, 'jitter': 7, 'spike_permille': 5, 'clock_jump_at': 418, 'clock_jump': 900, 'dropout_permille': 1, 'dropout_min': 2, 'dropout_max': 12, 'knot_max': 600, 'temp_hi': 3496, 'stress_at': 907, 'stress_len': 220, 'stress_mode': 'high3', 'clock_jump2_at': 1892, 'clock_jump2': 240}
+
 HOLDOUT = {
     'holdout-clock-fill-early-jitter': dict(seed=34028, readings=360, slope100=6.31, vref=1.46, eapp=0.057,
                                             lo=67, hi=220, knot_min=11, knot_max=52, noise=31, jitter=24,
@@ -209,6 +213,8 @@ IMPORT_FROM = {
     'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),
     'err4-sustained-loss-clock-fill': ('vendor-err4-sustained-loss.bin.gz', (34, 40, 41, 1305)),
     'holdout-err2-slope-delay': ('vendor-err2.bin.gz', (599, 605, 620, 810)),
+    'err2-delay-either-rate': ('vendor-err2-delay-onset.bin.gz', (574, 575)),
+    'err2-delay-oldest-glucose': ('vendor-err2-delay-release.bin.gz', (909, 910, 911)),
     'err1-noise-window-after-gaps': ('vendor-err1-noise-window.bin.gz', (698, 699, 712)),
 }
 

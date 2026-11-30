@@ -23,6 +23,8 @@ development err2-sat-plateau
 development clock-fill-before-relative-loss
 development err4-sustained-loss-clock-fill
 development err1-noise-window-after-gaps
+development err2-delay-either-rate
+development err2-delay-oldest-glucose
 holdout holdout-clock-fill-early-jitter
 holdout holdout-clock-fill-day-seven
 holdout holdout-life-other-lot1

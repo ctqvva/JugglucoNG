@@ -18,9 +18,8 @@ the black-box verification probe (`tools/caresens-oracle/research/err2_probe.py`
 
 Verified against `libCALCULATION.so` (SHA-256
 `0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf`) with zero mismatches in the original targeted and standard probes. The
-core bit-2 rule also agrees in the combined mixed holdouts. Those holdouts
-expose uncovered rapid-rise delay onset and release branches. The rules
-below describe the implemented model. See the
+core bit-2 rule also agrees in the combined mixed holdouts. The mixed-holdout rapid-rise onset and release branches are recovered below.
+The rules describe the implemented model. See the
 [combined audit](../acceptance-audit.md) for the counterexamples and
 current cutover requirements.
 
@@ -109,8 +108,9 @@ Let `slope100` be the float32 device parameter promoted to IEEE double.
     - **`delay_condi[0..2]`:** `c0 = p0 && p2`, `c1 = p1 && p2`,
       `c2 = (g_valid >= 3.2 * gluTm) || (prevFlag && g_valid >= 1.6 * gluCummax)`.
     - **`err2_delay_flag`:**
-      - If `!prevFlag`: sets `1` iff `c0 && c1 && c2` (capturing `revised_value = g_valid`).
-      - If `prevFlag`: clears to `0` iff any of the 6 recent `slope_sharp`
+      - If `!prevFlag`: sets `1` iff `(c0 || c1) && c2` (capturing `revised_value = g_valid`).
+      - If `prevFlag`: clears to `0` iff **pre-rotation**
+        `err2_delay_glucosevalue_prev[0]` is `NaN`, any of the 6 recent `slope_sharp`
         values is `NaN`, or all 6 are `< 0.0` AND all 6 recent valid glucoses
         are finite `>= 50.0` and `< 1.1 * revised_value`; else stays `1`.
 - **Cumulative maxima:** `delay_{roc,slope,glu}_cummax` update from
@@ -154,3 +154,55 @@ the pinned reference. On the integrated format-10 engine:
 - Full post-fix standard, fixture, clock-fill and stress results, plus
   the new mixed holdout limitations, are in the
   [combined audit](../acceptance-audit.md).
+
+
+## Mixed-holdout delay branch recovery (2026-11-30)
+
+Starting at integrated checkpoint `efc74a04f`, controlled one-call replays
+use the exact pre-record vendor state at 610701/35 input 575 and 610701/3
+input 911. `err2_probe.py --delay-branches` regenerates both checkpoints
+from their specs; no proprietary library or opaque research checkpoint is
+needed in the repository. Reference digest is pinned above.
+
+- **Onset:** 610701/35 input 575 has conditions `[0,1,1]` and activates.
+  Independently forcing all eight combinations confirms
+  `(c0 || c1) && c2`, including `[1,0,1]`. Repeating with oldest glucose
+  `NaN` gives the same onset truth table. Onset captures current rounded
+  glucose as the revised value.
+- **Release:** 610701/3 input 911 has finite positive recent slopes,
+  conditions `[1,1,1]`, an active previous flag and a `NaN` in oldest
+  pre-rotation glucose slot 0. Replacing only that slot with a finite
+  value keeps the flag active. With otherwise finite glucose history and
+  positive slope history, injecting one `NaN` at every position of all
+  three 575-entry histories isolates releases to glucose slot 0 and
+  slope slots 570–574. ROC history NaNs do not release it. Both source
+  checkpoints give the same results. The current slope remains part of
+  the established six-slope release test.
+- Values `-1`, `0`, `1`, `49`, `50`, and `1000` at glucose slot 0 permit
+  continuation: this is specifically a NaN test, not valid-glucose
+  gating. It applies only to continuation, before history rotation.
+- The 3,496 controlled checks include an independent Python model check
+  on each mutated checkpoint. The core detector and latch are unchanged.
+
+Rejected rules: all three onset conditions required; both rate conditions
+required; glucose condition alone sufficient; release based only on recent
+slopes; testing slot 1 after rotation instead of pre-rotation slot 0;
+requiring oldest glucose >=50; and applying the oldest-glucose release
+check to new onset. The previously recovered negative-slope/glucose
+release and 288-unflagged-entry cap remain in place.
+
+Natural-input regression fixtures `err2-delay-either-rate` and
+`err2-delay-oldest-glucose` preserve the complete original mixed specs.
+Vendor checkpoints immediately before/after both transitions test takeover;
+format-10 restart tests cover the same boundaries. No state layout change
+is required. No error-16 implementation or scoring exclusions are changed.
+
+Scoped verification (does not run the full combined acceptance audit):
+
+```sh
+python3 tools/caresens-oracle/research/err2_probe.py --delay-branches --mixed-holdouts
+python3 tools/caresens-oracle/make_fixtures.py \
+  --fixture err2-delay-either-rate --fixture err2-delay-oldest-glucose
+./gradlew --offline :Common:testMobileDebugUnitTest :Common:testWearDebugUnitTest \
+  --tests '*CareSensAirError2Test' --tests '*CareSensAirReferenceFixtureTest'
+```

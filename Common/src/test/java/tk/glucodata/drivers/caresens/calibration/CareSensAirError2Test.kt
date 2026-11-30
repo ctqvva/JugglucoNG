@@ -28,6 +28,57 @@ class CareSensAirError2Test {
 
     private fun contactRejectionAdc(): IntArray = IntArray(CareSensAirCalibration.SAMPLES) { if (it == 0) 30000 else 5000 }
 
+    private fun delayState(active: Boolean = false) = CareSensAirError2().apply {
+        delayRocPrev.fill(10000.0)
+        delaySlopePrev.fill(10000.0)
+        delayGluPrev.fill(100.0)
+        delayFlagPrev[574] = if (active) 1 else 0
+        for (i in timeHistory.indices) timeHistory[i] = 1709726400L + 300L * i
+    }
+
+    private fun delayStep(detector: CareSensAirError2): Boolean = detector.update(
+        sequence = 600, timeSeconds = 1709726400L + 1800L,
+        current5Min = 5.0, glucose = 500.0, acceptedCount = 600,
+        consecutive = true, slope100 = defaultParams.slope100,
+    )
+
+    @Test
+    fun delayOnsetNeedsEitherRateConditionAndGlucoseCondition() {
+        for (roc in listOf(false, true)) for (slope in listOf(false, true)) {
+            for (glucose in listOf(false, true)) for (oldestNaN in listOf(false, true)) {
+                val d = delayState().apply {
+                    delayPreCondiPrev[0] = roc
+                    delayPreCondiPrev[1] = slope
+                    delayPreCondiPrev[2] = true
+                    if (!glucose) delayGluPrev.fill(10000.0, 0, 564)
+                    if (oldestNaN) delayGluPrev[0] = Double.NaN
+                }
+                val expected = (roc || slope) && glucose
+                assertEquals("roc=$roc slope=$slope glucose=$glucose oldestNaN=$oldestNaN", expected, delayStep(d))
+                if (expected) assertEquals(500.0, d.delayRevisedValue, 0.0)
+            }
+        }
+    }
+
+    @Test
+    fun delayReleaseChecksOldestGlucoseBeforeRotationOnlyForAnActiveEpisode() {
+        for (slot in listOf(0, 1, 569, 570, 574)) {
+            val d = delayState(active = true).apply {
+                delayPreCondiPrev.fill(true)
+                delayGluPrev[slot] = Double.NaN
+            }
+            // One missing recent glucose still leaves >=4 points for a finite positive slope.
+            assertEquals("NaN in glucose slot $slot", slot != 0, delayStep(d))
+        }
+        for (oldest in listOf(-1.0, 0.0, 1.0, 49.0, 50.0)) {
+            val d = delayState(active = true).apply {
+                delayPreCondiPrev.fill(true)
+                delayGluPrev[0] = oldest
+            }
+            assertTrue("finite oldest glucose $oldest must not release", delayStep(d))
+        }
+    }
+
     @Test
     fun serializedByteCountMatchesConstant() {
         val bytes = ByteArrayOutputStream().also { out ->

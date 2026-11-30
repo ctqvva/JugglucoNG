@@ -221,6 +221,26 @@ class CareSensAirReferenceFixtureTest {
         checkTakeover("vendor-err2.bin.gz")
 
     @Test
+    fun rapidRiseDelayBranchesMatchAfterVendorTakeoverAndRestart() {
+        checkTakeover("vendor-err2-delay-onset.bin.gz")
+        checkTakeover("vendor-err2-delay-release.bin.gz")
+        checkRestart(load("err2-delay-either-rate")) { i -> i in 574..576 }
+        checkRestart(load("err2-delay-oldest-glucose")) { i -> i in 909..912 }
+        for ((name, activeAt, releasedAt) in listOf(
+            Triple("err2-delay-either-rate", 575, -1),
+            Triple("err2-delay-oldest-glucose", 910, 911),
+        )) {
+            val fixture = load(name)
+            val engine = CareSensAirCalibration(fixture.spec.parameters)
+            CareSensAirScenarios.generate(fixture.spec).forEachIndexed { i, record ->
+                engine.process(record)
+                if (i + 1 == activeAt) assertTrue("$name active at $activeAt", engine.state.error2.delayFlag)
+                if (i + 1 == releasedAt) assertTrue("$name released at $releasedAt", !engine.state.error2.delayFlag)
+            }
+        }
+    }
+
+    @Test
     fun restoresError2StateAcrossOnsetDelayFlagAndRecovery() {
         checkRestart(load("err2-high3-plateau"), verifyBeforeRestart = { state ->
             assertEquals(state.previousSequence >= 512, state.error2.latched)

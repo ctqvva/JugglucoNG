@@ -198,7 +198,7 @@ class Error2Model:
                 delay_condi = [c0, c1, c2]
 
                 if prev_flg == 0:
-                    if c0 and c1 and c2:
+                    if (c0 or c1) and c2:
                         delay_flag = 1
                         rev_val = g_valid
                     else:
@@ -206,7 +206,7 @@ class Error2Model:
                 else:
                     slp6 = list(self.delay_slope_prev[-5:]) + [slope_sharp]
                     glu6 = list(self.delay_glu_prev[-5:]) + [g_valid]
-                    if any(math.isnan(v) for v in slp6):
+                    if math.isnan(self.delay_glu_prev[0]) or any(math.isnan(v) for v in slp6):
                         delay_flag = 0
                     elif all(v < 0.0 for v in slp6) and all((not math.isnan(g)) and g < 1.1 * rev_val for g in glu6):
                         delay_flag = 0
@@ -702,6 +702,144 @@ def run_kotlin_holdout(seed: int = 104103, runs: int = 60):
     return int(bool(raw_mask_diff or dt_diff or withheld or suppressed or scored_fail))
 
 
+def mixed_case(seed, run):
+    # Reuse the audit's deterministic generator without running its combined audit.
+    from combined_acceptance import mixed_cases
+    return list(mixed_cases(seed, run + 1))[-1]
+
+
+def delay_checkpoint(run, input_number):
+    spec, _ = mixed_case(610701, run)
+    full = dict(df.scenarios.DEFAULTS, **spec)
+    device = co.default_device()
+    for key in ('slope100', 'vref', 'eapp'):
+        device[key][0] = full[key]
+    seq, time, adc, temp = df.scenarios.generate(**spec)
+    recs = co.records(seq, time, np.asarray(adc, dtype='u2'), temp)
+    _, _, _, state, _ = REF.run(device, recs[:input_number - 1])
+    return device, recs[input_number - 1:input_number], state
+
+
+def run_delay_branches():
+    """Isolate onset truth table and release history slots at the two audit failures.
+
+    Every call reuses an identical pre-call checkpoint and changes only the named
+    state fields. No vendor binary, disassembly, or opaque checkpoint is committed.
+    """
+    import itertools
+    assert REF.sha256 in co.KNOWN_REFERENCE, REF.sha256
+    checks = 0
+
+    def evaluate(device, record, state):
+        count, output, debug, _, _ = REF.run(device, record, state=state.copy())
+        assert int(count[0]) == 1
+        g = debug[0, 0]
+        # Also check the independent Python model on each perturbed checkpoint.
+        model = Error2Model.from_vendor_state(state[0], float(device['slope100'][0]))
+        pred = model.step_accepted(int(output[0, 0]['seq_number_final']),
+                                   int(output[0, 0]['measurement_time_standard']),
+                                   float(g['tran_inA_5min']), float(output[0, 0]['result_glucose']))
+        assert pred['err2_delay_flag'] == int(g['err2_delay_flag']), (pred, g)
+        assert float_close(pred['err2_delay_revised_value'], float(g['err2_delay_revised_value']))
+        return g
+
+    for run, input_number in ((35, 575), (3, 911)):
+        device, record, state = delay_checkpoint(run, input_number)
+        base = evaluate(device, record, state)
+        expected = 1 if run == 35 else 0
+        assert int(base['err2_delay_flag']) == expected
+        print(f'610701/{run} input {input_number}: conditions={base["err2_delay_condi"].tolist()}, '
+              f'flag={int(base["err2_delay_flag"])}')
+        checks += 1
+
+        # Force each condition independently through its own history/precondition.
+        # Current slope remains positive; historical means exclude the last 11 slots.
+        for c0, c1, c2 in itertools.product((0, 1), repeat=3):
+            for oldest_nan in (False, True):
+                s = state.copy()
+                s['err2_delay_flag_prev'][0, -1] = 0
+                s['err2_delay_pre_condi_prev'][0] = [c0, c1, 1]
+                s['err2_delay_roc_prev'][0] = 10000.0
+                s['err2_delay_slope_sharp_prev'][0] = 10000.0
+                s['err2_delay_glucosevalue_prev'][0] = 100.0 if c2 else 10000.0
+                if oldest_nan:
+                    s['err2_delay_glucosevalue_prev'][0, 0] = math.nan
+                g = evaluate(device, record, s)
+                assert g['err2_delay_condi'].tolist() == [c0, c1, c2]
+                assert int(g['err2_delay_flag']) == int((c0 or c1) and c2)
+                checks += 1
+
+        # Finite values below the valid-glucose floor still permit continuation.
+        for value in (-1.0, 0.0, 1.0, 49.0, 50.0, 1000.0):
+            s = state.copy()
+            s['err2_delay_flag_prev'][0, -1] = 1
+            s['err2_delay_glucosevalue_prev'][0] = 1000.0
+            s['err2_delay_slope_sharp_prev'][0] = 1.0
+            s['err2_delay_glucosevalue_prev'][0, 0] = value
+            assert int(evaluate(device, record, s)['err2_delay_flag']) == 1
+            checks += 1
+
+        # Exhaustive one-slot NaNs distinguish pre-rotation slot 0 from its
+        # neighbors, current/recent glucose validity, ROC and recent slope checks.
+        for field in ('err2_delay_glucosevalue_prev', 'err2_delay_slope_sharp_prev', 'err2_delay_roc_prev'):
+            for slot in range(575):
+                s = state.copy()
+                s['err2_delay_flag_prev'][0, -1] = 1
+                s['err2_delay_glucosevalue_prev'][0] = 1000.0
+                s['err2_delay_slope_sharp_prev'][0] = 1.0
+                s[field][0, slot] = math.nan
+                expected_release = ((field == 'err2_delay_glucosevalue_prev' and slot == 0) or
+                                    (field == 'err2_delay_slope_sharp_prev' and slot >= 570))
+                got = int(evaluate(device, record, s)['err2_delay_flag'])
+                assert got == int(not expected_release), (run, field, slot, got)
+                checks += 1
+    print(f'Delay branch perturbations: {checks:,} checks passed.')
+    return 0
+
+
+def run_mixed_holdouts():
+    """Task-03-only replay: raw bit 2, delay, type and trend, continuing after fills.
+
+    Report complete masks/publication gates without changing scoring exclusions or
+    attempting to fix the separately owned error-16 discrepancies.
+    """
+    from collections import Counter
+    from combined_acceptance import mixed_cases
+    assert REF.sha256 in co.KNOWN_REFERENCE, REF.sha256
+    jar = df.engine_jar()
+    failed = False
+    for seed in (610701, 610702):
+        summary = Counter()
+        for run, (spec, start) in enumerate(mixed_cases(seed, 60)):
+            actual, output, debug, count = df.replay(REF, jar, spec, start)
+            begin = start or 0
+            o, g, cnt = output[begin:], debug[begin:], count[begin:]
+            accepted = (cnt > 0) & (o['data_type'] != 2) & ((o['errcode'] & 64) == 0)
+            diffs = {
+                'bit2_diff': ((actual['error'] ^ o['errcode']) & 2) != 0,
+                'delay_diff': accepted & (((actual['signal_delay_flags'] >> 1) & 1) != g['err2_delay_flag']),
+                'type_diff': actual['type'] != o['data_type'],
+                'trend_diff': accepted & ~np.isclose(actual['trend'], o['trendrate'], rtol=0, atol=1e-7, equal_nan=True),
+            }
+            for field, where in diffs.items():
+                summary[field] += int(where.sum())
+                if where.any():
+                    failed = True
+                    i = int(np.flatnonzero(where)[0])
+                    print(f'{seed}/{run}: {field}={int(where.sum())}, first input {begin + i + 1}')
+            v_ok, e_ok = df.publication_eligibility(actual, o, cnt)
+            summary.update(runs=1, takeovers=int(start is not None), inputs=len(cnt),
+                           rejected=int((o['data_type'] == 2).sum()),
+                           fills=int((cnt > 1).sum()), synthesized=int(np.maximum(cnt.astype(int) - 1, 0).sum()),
+                           vendor_bit2=int(((o['errcode'] & 2) != 0).sum()),
+                           vendor_delay=int(g['err2_delay_flag'].sum()),
+                           raw_mask_diff=int((actual['error'] != o['errcode']).sum()),
+                           withheld=int((e_ok & ~v_ok).sum()), suppressed=int((v_ok & ~e_ok).sum()),
+                           inexact=int((accepted & (actual['exact'] != 1)).sum()))
+        print(f'Task 03 mixed {seed}: {dict(summary)}', flush=True)
+    return int(failed)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--stress', action='store_true')
@@ -709,11 +847,17 @@ def main():
     p.add_argument('--sweeps', action='store_true')
     p.add_argument('--perturbations', action='store_true')
     p.add_argument('--kotlin-holdout', action='store_true')
+    p.add_argument('--delay-branches', action='store_true')
+    p.add_argument('--mixed-holdouts', action='store_true')
     p.add_argument('--all', action='store_true')
     args = p.parse_args()
-    if not (args.stress or args.fixtures or args.sweeps or args.perturbations or args.kotlin_holdout or args.all):
+    if not (args.stress or args.fixtures or args.sweeps or args.perturbations or args.kotlin_holdout or args.delay_branches or args.mixed_holdouts or args.all):
         args.stress = True
     rc = 0
+    if args.delay_branches:
+        rc |= run_delay_branches()
+    if args.mixed_holdouts:
+        rc |= run_mixed_holdouts()
     if args.perturbations or args.all:
         rc |= run_perturbations()
     if args.stress or args.fixtures or args.sweeps or args.all:

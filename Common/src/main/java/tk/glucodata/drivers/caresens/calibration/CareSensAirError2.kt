@@ -38,7 +38,8 @@ import kotlin.math.sqrt
  *   value-inclusive trimmed means over the oldest 564 entries of the 575-record
  *   `err2_delay_*` histories where `flag == 0` (requiring `>= 288` unflagged
  *   entries), hysteresis on `pre_condi[0..2]` while `slope_sharp >= 0`, and
- *   release when any of the 6 recent `slope_sharp` values is NaN or all 6 are
+ *   onset when `(c0 || c1) && c2`, and release when the oldest pre-step glucose
+ *   history entry is NaN, any of the 6 recent `slope_sharp` values is NaN, or all 6 are
  *   `< 0` with all 6 recent valid glucoses `< 1.1 * delayRevisedValue`.
  */
 internal class CareSensAirError2 {
@@ -185,7 +186,7 @@ internal class CareSensAirError2 {
                 (prevFlag && !validGlucose.isNaN() && !delayGluCummax.isNaN() && validGlucose >= 1.6 * delayGluCummax)
 
             if (!prevFlag) {
-                if (c0 && c1 && c2) {
+                if ((c0 || c1) && c2) {
                     newDelayFlag = true
                     newRevVal = validGlucose
                 }
@@ -206,7 +207,10 @@ internal class CareSensAirError2 {
                         allGluBelow = false
                     }
                 }
-                newDelayFlag = !anySlopeNaN && !(allSlopeNeg && allGluBelow)
+                // The vendor also tests the oldest glucose entry BEFORE rotating the
+                // 575-record history. This only releases an existing episode; it does
+                // not prevent onset on this record. It is a NaN test, not a >=50 gate.
+                newDelayFlag = !delayGluPrev[0].isNaN() && !anySlopeNaN && !(allSlopeNeg && allGluBelow)
             }
         } else if (acceptedCount >= DELAY_HISTORY + 1) {
             newRevVal = Double.NaN
