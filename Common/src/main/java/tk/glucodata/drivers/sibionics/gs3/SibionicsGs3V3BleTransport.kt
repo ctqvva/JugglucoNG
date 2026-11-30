@@ -1,0 +1,226 @@
+package tk.glucodata.drivers.sibionics.gs3
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import tk.glucodata.Applic
+import tk.glucodata.SuperGattCallback
+import tk.glucodata.drivers.sibionics.SibionicsConstants
+
+@SuppressLint("MissingPermission")
+@Suppress("DEPRECATION")
+class SibionicsGs3V3BleTransport(
+    serial: String,
+) : SuperGattCallback(serial, 0L, SibionicsConstants.SENSOR_GEN), SibionicsGs3V3Transport {
+
+    private data class QueuedWrite(val bytes: ByteArray, val onWritten: (Boolean) -> Unit)
+
+    private val handlerThread = HandlerThread("SibionicsGs3V3-$serial").also { it.start() }
+    private val handler = Handler(handlerThread.looper)
+    private val lock = Any()
+
+    private val txQueue = ArrayDeque<QueuedWrite>()
+    private var currentWrite: QueuedWrite? = null
+    private var txInFlight = false
+    private var subscribed = false
+    private var writeChar: BluetoothGattCharacteristic? = null
+
+    @Volatile private var notificationCallback: ((ByteArray) -> Unit)? = null
+
+    override fun getService() = SibionicsConstants.SERVICE_FF30
+
+    override fun connect(address: String, onNotification: (ByteArray) -> Unit) {
+        notificationCallback = onNotification
+        handler.post {
+            synchronized(lock) {
+                txQueue.clear()
+                currentWrite = null
+                txInFlight = false
+                subscribed = false
+                writeChar = null
+            }
+            val context = Applic.app ?: return@post
+            val adapter = runCatching {
+                (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            }.getOrNull() ?: return@post
+            val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return@post
+            mActiveDeviceAddress = address
+            mActiveBluetoothDevice = device
+            val cb = this
+            mBluetoothGatt = device.connectGatt(Applic.app, cb.useAutoConnect(), cb, BluetoothDevice.TRANSPORT_LE)
+        }
+    }
+
+    override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        noteFirstGattCallback("onConnectionStateChange", gatt)
+        super.onConnectionStateChange(gatt, status, newState)
+        if (!acceptConnectionAttemptCallback(gatt, newState)) return
+        handler.post {
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> {
+                    synchronized(lock) {
+                        txQueue.clear()
+                        currentWrite = null
+                        txInFlight = false
+                        subscribed = false
+                        writeChar = null
+                    }
+                    runCatching { gatt.discoverServices() }
+                }
+                BluetoothProfile.STATE_DISCONNECTED -> failPendingWrites()
+            }
+        }
+    }
+
+    override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+        if (gatt !== mBluetoothGatt || stop || status != BluetoothGatt.GATT_SUCCESS) return
+        val service = gatt.getService(SibionicsConstants.SERVICE_FF30) ?: return
+        val notifyChar = service.getCharacteristic(SibionicsConstants.CHAR_NOTIFY_FF31) ?: return
+        val writeCharacteristic = service.getCharacteristic(SibionicsConstants.CHAR_WRITE_FF32) ?: return
+        synchronized(lock) { writeChar = writeCharacteristic }
+        handler.post { subscribe(gatt, notifyChar) }
+    }
+
+    private fun subscribe(gatt: BluetoothGatt, notifyChar: BluetoothGattCharacteristic) {
+        val descriptor = notifyChar.getDescriptor(SibionicsConstants.CCCD)
+        if (descriptor == null || !gatt.setCharacteristicNotification(notifyChar, true)) {
+            failPendingWrites()
+            return
+        }
+        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        val wrote = runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)
+        if (!wrote) failPendingWrites()
+    }
+
+    override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+        if (gatt !== mBluetoothGatt) return
+        if (descriptor.uuid != SibionicsConstants.CCCD ||
+            descriptor.characteristic?.uuid != SibionicsConstants.CHAR_NOTIFY_FF31
+        ) return
+        handler.post {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                synchronized(lock) { subscribed = true }
+                pump()
+            } else {
+                failPendingWrites()
+            }
+        }
+    }
+
+    override fun write(bytes: ByteArray, onWritten: (Boolean) -> Unit) {
+        val copy = bytes.copyOf()
+        handler.post {
+            val rejected = synchronized(lock) {
+                if (stop) true else {
+                    txQueue.addLast(QueuedWrite(copy, onWritten))
+                    false
+                }
+            }
+            if (rejected) onWritten(false) else pump()
+        }
+    }
+
+    /** Called on the transport handler; only one command write is ever in flight. */
+    private fun pump() {
+        val next = synchronized(lock) {
+            if (stop || txInFlight || !subscribed) null
+            else {
+                val gatt = mBluetoothGatt
+                val characteristic = writeChar
+                val item = txQueue.removeFirstOrNull()
+                if (gatt == null || characteristic == null || item == null) null
+                else {
+                    txInFlight = true
+                    currentWrite = item
+                    Triple(gatt, characteristic, item)
+                }
+            }
+        } ?: return
+        val (gatt, characteristic, item) = next
+        try {
+            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            characteristic.value = item.bytes
+            if (!gatt.writeCharacteristic(characteristic)) {
+                clearFailedWrite()
+                item.onWritten(false)
+                pump()
+            }
+        } catch (t: Throwable) {
+            clearFailedWrite()
+            item.onWritten(false)
+            pump()
+        }
+    }
+
+    private fun clearFailedWrite() {
+        synchronized(lock) {
+            txInFlight = false
+            currentWrite = null
+        }
+    }
+
+    override fun onCharacteristicWrite(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        status: Int,
+    ) {
+        if (gatt !== mBluetoothGatt) return
+        handler.post {
+            val completed = synchronized(lock) {
+                val item = currentWrite
+                currentWrite = null
+                txInFlight = false
+                item
+            }
+            completed?.onWritten(status == BluetoothGatt.GATT_SUCCESS)
+            pump()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        forwardNotification(gatt, characteristic.value ?: ByteArray(0))
+    }
+
+    override fun onCharacteristicChanged(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+    ) {
+        forwardNotification(gatt, value)
+    }
+
+    private fun forwardNotification(gatt: BluetoothGatt, value: ByteArray) {
+        if (gatt !== mBluetoothGatt) return
+        val callback = notificationCallback ?: return
+        val copy = value.copyOf()
+        handler.post { callback(copy) }
+    }
+
+    override fun disconnect() {
+        closeGattTransport()
+        handler.post { failPendingWrites() }
+    }
+
+    private fun failPendingWrites() {
+        val callbacks = synchronized(lock) {
+            val pending = mutableListOf<(Boolean) -> Unit>()
+            currentWrite?.let { pending.add(it.onWritten) }
+            txQueue.forEach { pending.add(it.onWritten) }
+            txQueue.clear()
+            currentWrite = null
+            txInFlight = false
+            subscribed = false
+            writeChar = null
+            pending
+        }
+        callbacks.forEach { callback -> runCatching { callback(false) } }
+    }
+}
