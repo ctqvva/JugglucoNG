@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="libresetalllabels">Primeiro especifique (no celular pareado), para cada rótulo, o que deve ser feito com ele.</string>
+    <!-- Nome do estilo do mostrador [CHAR LIMIT=20] -->
+    <string name="ambient_style_name">Estilo ambiente</string>
+    <string name="red_style_name">Estilo vermelho</string>
+    <string name="green_style_name">Estilo verde</string>
+    <string name="blue_style_name">Estilo azul</string>
+    <string name="gray_style_name">Estilo cinza</string>
+    <string name="yellow_style_name">Estilo amarelo</string>
+    <string name="white_style_name">Estilo branco</string>
+    <string name="title_activity_watch_face_config">Configuração</string>
+    <string name="talkhelp" />
+    <string name="wear_sensor_day_label">Dia</string>
+    <string name="wear_sensor_day_format">Dia %1$s</string>
+    <string name="wear_return_sensor_to_phone">Devolver o sensor ao celular</string>
+    <string name="wear_claim_watch_owns">O relógio está lendo o sensor</string>
+    <string name="wear_claim_waiting">Aguardando conexão com o sensor</string>
+    <string name="wear_calibration_on">Calibração ativada</string>
+    <string name="wear_calibration_off">Calibração desativada</string>
+    <string name="wear_calibration_clear">Limpar calibrações</string>
+    <string name="wear_calibration_delete">Excluir calibração</string>
+    <string name="wear_color_in_range">Colorir leituras no alvo</string>
+    <string name="wear_color_in_range_on">Todas as leituras coloridas</string>
+    <string name="wear_color_in_range_off">Só altas e baixas coloridas</string>
+    <string name="wear_journal_disabled">Ative o diário no celular para usá-lo aqui.</string>
+    <string name="wear_journal_insulin">Insulina</string>
+    <string name="wear_journal_carbs">Carboidratos</string>
+    <string name="wear_journal_add">Adicionar ao diário</string>
+    <string name="wear_reading_actions_title">Leitura</string>
+    <string name="wear_calibration_edit">Editar calibração</string>
+    <string name="wear_journal_delete">Excluir</string>
+    <!-- Ainda não confirmado pelo celular: salvo apenas no relógio (#502). -->
+    <string name="wear_journal_pending">Aguardando o celular</string>
+    <string name="wear_sensor_forget">Esquecer sensor</string>
+    <string name="wear_multi_sensor_complication">Valores de vários sensores</string>
+    <string name="wear_multi_sensor_arrow_complication">Valores de vários sensores + setas</string>
+    <!-- Calculado pelo diário, não pelo status do dispositivo enviado pelo celular (#500). -->
+    <string name="wear_journal_derived_title">IOB / COB do diário</string>
+    <string name="wear_journal_iob">IOB %1$s</string>
+    <string name="wear_journal_cob">COB %1$s</string>
+</resources>

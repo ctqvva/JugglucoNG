@@ -1,0 +1,72 @@
+<!-- Tradução PT-BR do wear/res/values/html.xml (gerado automaticamente no original).
+To modify, change the html files in https://github.com/j-kaltes/Jugglucohelp -->
+<resources>
+<string name="healthpermission" ></string>
+<string name="loghelp" ></string>
+<string name="displayhelp" ></string>
+<string name="ringtone" ></string>
+<string name="reminders" ></string>
+<string name="connectionoverview" ></string>
+<string name="addconnection" ></string>
+<string name="downloadinfo" ></string>
+<string name="introhelp" ></string>
+<string name="searchhelp" ></string>
+<string name="shortcuthelp" ></string>
+<string name="labelhelp" ></string>
+<string name="settinghelp" ></string>
+<string name="sensorhelp" ></string>
+<string name="watchhelp" ></string>
+<string name="getlib" ></string>
+<string name="newlabelhelp" ></string>
+<string name="battery" ></string>
+<string name="nutrients" ></string>
+<string name="mealhelp" ></string>
+<string name="colorhelp" ></string>
+<string name="stathelp" ></string>
+<string name="alarmhelp" ></string>
+<string name="flashpermission" ></string>
+<string name="camerapermission" ></string>
+<string name="watchinfo" ></string>
+<string name="wearosinfo" ></string>
+<string name="about" ></string>
+<string name="disturbhelp" ></string>
+<string name="floatingconfig" ></string>
+<string name="NightPost" ></string>
+<string name="newamount" ></string>
+<string name="exchangehelp" ></string>
+<string name="advancedAlarmshelp" ></string>
+<string name="schedulehelp" ></string>
+<string name="calibrationhelp" ></string>
+<string name="calibrationslist" ></string>
+<string name="IOBhelp" >Primeiro especifique o rótulo da insulina de ação rápida no celular, em menu esquerdo→Configurações→Exibição→IOB. Essa configuração é enviada ao relógio junto com as quantidades.</string>
+<string name="staticnum" >
+<![CDATA[
+<h1 align="center">Bloqueado</h1>
+<p><b>Menu do meio à esquerda→Espelho→”</b><em><b>O espelho envia as quantidades”</b></em> está ativado para impedir a inserção de quantidades neste app, porque elas seriam substituídas pelas quantidades recebidas pela conexão de espelho.</p>
+<p>Se este app não recebe quantidades de uma conexão de espelho, desative essa opção.</p>
+<p>Essa configuração também é alterada, no relógio e no celular, em menu esquerdo→Relógio→Configuração Wear OS→”Inserir quantidades no relógio”.</p>
+]]>
+</string>
+<string name="locationpermission" >
+<![CDATA[
+<h1>Permissão de localização</h1>
+<p>Dispositivos com Android 6 a 11 precisam da permissão de localização para encontrar dispositivos Bluetooth. Essa busca é necessária para <b>Sibionics</b> e <b>Dexcom</b>, e também é usada pelo Juggluco no Android 6, 7 e 7.1.</p>
+<p><br/></p>
+]]>
+</string>
+<string name="nearbypermission" >
+<![CDATA[
+<h1>Permissão de DISPOSITIVOS PRÓXIMOS</h1>
+<p>O Juggluco precisa da permissão de DISPOSITIVOS PRÓXIMOS para receber valores de glicose via Bluetooth dos sensores Freestyle Libre 2 e 3. Se o Juggluco receber esses valores de outro Juggluco rodando em outro celular ou relógio, essa permissão não é necessária.</p>
+<p>Com relógios, o Juggluco se conecta pelo app complementar do relógio, então o próprio Juggluco não precisa dessa permissão para se conectar a relógios.</p>
+]]>
+</string>
+<string name="notificationpermission" >
+<![CDATA[
+<h1>Notificações</h1>
+<p>A menos que o Juggluco seja usado com sensores Freestyle Libre 0, ele precisa ficar ativo em segundo plano para receber uma leitura de glicose a cada minuto, diretamente do sensor via Bluetooth ou por uma conexão de rede. Para evitar que apps sejam encerrados pelo Android, o Android exige que eles exibam uma notificação, para que o usuário saiba que o app está ativo em segundo plano. O texto “Para conectar ao sensor” ou “Para trocar dados” explica por que o Juggluco precisa ficar ativo em segundo plano.</p>
+<p>O Juggluco também usa a notificação para exibir o valor atual da glicose e uma seta indicando a direção da variação.</p>
+<p><br/><br/></p>
+]]>
+</string>
+</resources>
