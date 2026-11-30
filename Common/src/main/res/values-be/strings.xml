@@ -3340,6 +3340,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Адпраўляць запуск сенсара</string>
     <string name="nightscout_upload_sensor_start_desc">Адпраўляць падзею Sensor Start для кожнага сенсара (узрост, тып і серыйны нумар)</string>
     <string name="ican_calibration_marker">Каліброўка (F6)</string>
+    <string name="ican_calibration_status">Каліброўка</string>
+    <string name="ican_calibration_activated">Актывавана</string>
+    <string name="ican_calibration_not_activated">Не актывавана</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">стабільна</string>

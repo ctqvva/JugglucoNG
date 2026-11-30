@@ -3246,6 +3246,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Invia avvio sensore</string>
     <string name="nightscout_upload_sensor_start_desc">Invia un evento Sensor Start per ogni sensore (età, tipo e numero di serie)</string>
     <string name="ican_calibration_marker">Calibrazione (F6)</string>
+    <string name="ican_calibration_status">Calibrazione</string>
+    <string name="ican_calibration_activated">Attivata</string>
+    <string name="ican_calibration_not_activated">Non attivata</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabile</string>
