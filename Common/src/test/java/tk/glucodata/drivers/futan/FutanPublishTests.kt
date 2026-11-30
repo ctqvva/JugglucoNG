@@ -176,6 +176,21 @@ class FutanPublishTests {
     }
 
     @Test
+    fun rejectedRecordIsRetriedThenSkippedWithoutBlockingLaterOrders() {
+        val ordered = FutanOrderedRecords(99)
+        val rejected = ordered.offer(raw(order = 100)) ?: throw AssertionError("no record")
+        ordered.fail(rejected)
+        ordered.fail(rejected)
+        assertEquals(100, ordered.flush().single().record.order)
+
+        val blocked = FutanOrderedRecords(99)
+        val doomed = blocked.offer(raw(order = 100)) ?: throw AssertionError("no record")
+        repeat(FutanOrderedRecords.MAX_FAILURES) { blocked.fail(doomed) }
+        assertNull(blocked.offer(raw(order = 100)))
+        assertEquals(101, blocked.offer(raw(order = 101))?.record?.order)
+    }
+
+    @Test
     fun sinkUsesHistoryBatchWriterForRecoveredRecords() {
         val text = sourceOf("FutanPublish")
         assertTrue("history records must use the backfill batch writer", text.contains("storeSensorHistoryBatchAsync"))

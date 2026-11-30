@@ -51,7 +51,12 @@ object FutanPublish {
 }
 
 internal class FutanOrderedRecords(initialLastOrder: Int) {
+    companion object {
+        const val MAX_FAILURES = 3
+    }
+
     private val pending = TreeMap<Int, FutanRawRecord>()
+    private val failures = HashMap<Int, Int>()
     private var committed = initialLastOrder
 
     fun lastOrder(): Int = committed
@@ -84,12 +89,33 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
         return all
     }
 
+    fun fail(record: FutanRawRecord) {
+        val order = record.record.order
+        val count = (failures[order] ?: 0) + 1
+        failures[order] = count
+        if (count >= MAX_FAILURES) {
+            tk.glucodata.Log.e("FutanPublish", "skipping unpublishable order $order after $count failures")
+            pending.remove(order)
+            failures.remove(order)
+            if (order > committed) committed = order
+        } else {
+            val existing = pending[order]
+            if (existing == null || (existing.isHistory && !record.isHistory)) pending[order] = record
+        }
+    }
+
+    fun clearFailures(order: Int) {
+        failures.remove(order)
+    }
+
     fun commit(order: Int) {
         if (order > committed) committed = order
+        failures.remove(order)
     }
 
     fun rewind(order: Int) {
         if (order < committed) committed = order
+        failures.clear()
     }
 }
 
@@ -149,7 +175,9 @@ class FutanAppSink(
         synchronized(publishLock) {
             if (isStopped()) return false
             val ready = ordered.offer(record) ?: return false
-            return publish(ready)
+            val published = publish(ready)
+            if (published) ordered.clearFailures(ready.record.order) else ordered.fail(ready)
+            return published
         }
     }
 
@@ -160,7 +188,7 @@ class FutanAppSink(
             while (true) {
                 val next = ordered.nextPending() ?: break
                 if (!publish(next)) {
-                    ordered.offer(next)
+                    ordered.fail(next)
                     break
                 }
                 published += next
