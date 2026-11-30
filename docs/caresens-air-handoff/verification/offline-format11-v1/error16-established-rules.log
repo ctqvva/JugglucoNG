@@ -1,0 +1,11 @@
+clock-fill-boundaries: 0 differing rows, 2 filled inputs
+err1-td-equal-minute-times: 0 differing rows, 1 filled inputs
+err1-td-equal-minute-times-unlatched: 0 differing rows, 1 filled inputs
+clock-fill-before-relative-loss: 0 differing rows, 1 filled inputs
+err4-sustained-loss-clock-fill: 0 differing rows, 1 filled inputs
+err2-delay-either-rate: 0 differing rows, 2 filled inputs
+err2-delay-oldest-glucose: 0 differing rows, 2 filled inputs
+holdout-clock-fill-early-jitter: 0 differing rows, 2 filled inputs
+holdout-clock-fill-day-seven: 0 differing rows, 2 filled inputs
+Condition hits: [5517, 10868, 14461, 0, 0, 0, 0]
+Missed: [0, 0, 0]; extra: [0, 0, 0]

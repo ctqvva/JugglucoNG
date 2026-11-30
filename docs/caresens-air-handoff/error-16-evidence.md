@@ -1,5 +1,10 @@
 # CareSens Air error 16 evidence
 
+Current integration: format 11, error-16 commit `876a454b1` plus rapid-rise
+commits `c0164aa67` and `3281a42db`. The [combined audit](acceptance-audit.md)
+records the frozen acceptance corpus and results. Older experiments below
+are provenance, not instructions to expand the offline investigation.
+
 ## Isolating the condition histories
 
 `err16_state_probe.py` regenerates a named run from the existing seed-11
@@ -138,14 +143,15 @@ therefore cannot substitute for the revised current. The prototype can
 import its recent values on takeover. Advancing the history from fresh
 inputs requires the revision stage documented in [Task 07](tasks/07-error-128.md).
 
-## Kotlin prototype and boundary
+## Historical Kotlin prototype and boundary
 
-`err16_replay.py` builds a research-only Kotlin detector. It passes the
-ordinary five-minute current from the open engine, imports the vendor
-histories when given a takeover point, and compares every condition and
-the latch before filling. The application uses its existing detector
-set. Keep the bit-16 scoring mask unchanged until this replay achieves
-parity on the full fresh and takeover sweeps.
+The early `err16_replay.py` prototype passed ordinary five-minute current
+from the open engine, imported vendor histories on takeover, and compared
+conditions and latch before filling. Production integration supersedes
+that boundary: it uses revised current, runs autonomously after fills, and
+scores raw bit 16 and all seven exposed condition slots without exclusions.
+The commands below preserve the original experiment history; use the fixed
+acceptance runner for the current baseline.
 
 ```sh
 python3 err16_replay.py --runs 160

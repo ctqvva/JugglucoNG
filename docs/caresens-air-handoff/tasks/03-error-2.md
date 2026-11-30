@@ -6,7 +6,7 @@ Setup and conventions: `00-shared-infrastructure.md`. Background:
 ## Status
 
 Implemented in the open Kotlin engine (`CareSensAirError2.kt`,
-`CareSensAirCalibration.kt`, `CareSensAirCalibrationState.kt` format 10,
+`CareSensAirCalibration.kt`, `CareSensAirCalibrationState.kt` format 11 (error-2 payload added in format 10),
 `CareSensAirVendorState.read`), with `ERROR_HIGH` (bit 2) added to
 `modelledErrors` and `differential.py` `MODELLED`, new high-plateau and
 holdout fixtures (`err2-high3-plateau`, `err2-sat-plateau`,
@@ -194,8 +194,11 @@ release and 288-unflagged-entry cap remain in place.
 Natural-input regression fixtures `err2-delay-either-rate` and
 `err2-delay-oldest-glucose` preserve the complete original mixed specs.
 Vendor checkpoints immediately before/after both transitions test takeover;
-format-10 restart tests cover the same boundaries. No state layout change
-is required. No error-16 implementation or scoring exclusions are changed.
+format-10 restart tests cover the same boundaries. No additional state layout change
+is required by the rapid-rise fix. The final integrated baseline retains
+format 11 and the separate error-16 ISF mode histories. The Task 03 branch changed no error-16 implementation or scoring exclusions.
+The later integrated baseline includes error-16 commit `876a454b1`; see the
+[final combined audit](../acceptance-audit.md) for its results.
 
 Verification at implementation commit `c0164aa67`:
 
@@ -203,7 +206,7 @@ Verification at implementation commit `c0164aa67`:
   198 fill calls and 383 synthesized records. Zero raw bit-2, rapid-rise
   flag, data-type or trend mismatches; no inexact accepted measurements.
 - Vendor bit-2 counts: 29,469 / 31,429; rapid-rise counts: 2,843 / 3,892.
-  Full-mask publication counts remain unchanged: zero withheld/eligible
+  In this historical Task-03-only checkpoint, full-mask publication counts remained unchanged: zero withheld/eligible
   discrepancies and 167 / 37 vendor-eligible suppressions from the separate
   error-16 issue. This task's scoped probe reports those counts without
   altering the combined audit or its exclusions.
@@ -225,3 +228,16 @@ python3 tools/caresens-oracle/make_fixtures.py \
   :Common:testWearDebugUnitTest \
   --tests '*CareSensAirError2Test' --tests '*CareSensAirReferenceFixtureTest'
 ```
+
+
+## Final integrated offline baseline
+
+The format-11 integration at `fa73c591051398828fba82d7980f074734e39032`
+includes error-16 commit `876a454b1` and both rapid-rise commits. All 30
+established checks passed and baseline `caresens-air-format11-v1` is frozen.
+All three mixed seeds (610701, 610702, 610711) now have zero raw-mask,
+publication, type, delay-source, glucose or trend differences. In particular,
+seed 610711's former 789 rapid-rise flag and 191 trend discrepancies are
+resolved. The preceding Task-03-only results are historical; the
+[combined audit](../acceptance-audit.md) and its manifest are authoritative
+for the integrated result. Format 11 and ISF mode histories are preserved.

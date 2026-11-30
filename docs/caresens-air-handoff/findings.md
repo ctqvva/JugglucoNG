@@ -1,4 +1,4 @@
-# CareSens Air: research findings (status 2026-11-27)
+# CareSens Air: research findings (status 2026-11-30)
 
 This file lists everything learned about the vendor library
 (`libCALCULATION.so`, `air1_opcal4_algorithm`), for the parts the open engine
@@ -29,8 +29,10 @@ Confirmed:
   on and off. The error bit is a latch over those conditions.
 - **Latch, errors 1, 2 and 4** (e267, e268, e269). The bit is
   `cond || (previous bit && record consecutive (seq = previous + 1) && accepted)`.
-  - A rejected record reports 0 and clears the latch.
-  - A sequence gap clears it.
+  - A rejected record reports 0 for these bits and preserves accepted detector
+    state. A following accepted sequence gap clears the consecutive latch.
+  - A sequence gap clears it; error 2 also requires its active condition-0
+    history window to carry the recovery latch.
   - A time jump with a consecutive sequence keeps it.
   - State: `err1_result_prev` 24816, `err2_result_prev` 40088, `err4_result_prev` 48824.
 - **Latch, error 16.** Permanent once any `err16_condi` is 1 (`err16_result_prev` 117280). A rejected record reports 0 for that record only.
@@ -53,6 +55,11 @@ Confirmed:
 
 Confirmed:
 
+- **Format-11 integration:** the ISF mode reference, candidates, proportions
+  and loss histories are persisted and imported. Mode/minimum alternatives
+  and the mature flat-fit branch were recovered through `876a454b1`. The
+  current decision rules are in [error-16 evidence](error-16-evidence.md#isf-mode-and-mature-loss-conditions);
+  the [combined audit](acceptance-audit.md) is authoritative for acceptance.
 - **Inputs** (e213, e214, e220, e222 and the [source experiment](error-16-evidence.md#the-actual-isf-input)):
   - `W` = .19203786935092992, .16522460111444, .11844988518211, .0716100935714, .03473077453465, .01186996852659, .00419148479069, .01186996852659, .03473077453465, .0716100935714, .11844988518211, .16522460111444 (newest first, sum 1; `err16lib.py`).
   - `P` (`err16_CGM_plasma`) = round(Σ W·round(R)) over the last 12 accepted records.
@@ -184,8 +191,9 @@ Confirmed and implemented (`err2_probe.py`, `CareSensAirError2.kt`, `CareSensAir
 - **Device parameters:** Controlled perturbations confirmed all `err2_*` device fields are ignored even at exact threshold boundaries.
 - **Verification:** All 17 `err2_*` debug fields, bit 2, and the type-4
   check matched over 375,539 accepted outputs in `err2_probe.py`.
-  The Task 03 follow-up reproduces bit 2, rapid-rise flag, type and trend
-  in both mixed cohorts (358,619 measured inputs) after 3,496 controlled
+  The final format-11 integration reproduces raw masks, both publication
+  gates, all three delay sources, type, glucose and trend across all three
+  mixed cohorts (542,487 measured inputs), after 3,496 controlled
   onset/release perturbations. The formula above describes the implementation. [Combined audit](acceptance-audit.md)
 
 ## Error 1 (noise) and the noise break

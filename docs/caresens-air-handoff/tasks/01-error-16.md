@@ -11,7 +11,12 @@ The open engine now runs the validated detector with the revised-current
 stage from [Task 07](07-error-128.md). It shares the rounded-glucose and
 diabetes histories with [Task 05](05-data-type-4.md), whose valid-current
 filter resolved the observed post-day-seven plasma differences. The
-application continues to use the vendor result.
+application continues to use the vendor result. The format-11 follow-up
+through `876a454b1` adds ISF mode and mature loss-trend branches, state
+persistence and vendor import. Both rapid-rise fixes are integrated with
+it in the [combined acceptance baseline](../acceptance-audit.md).
+The historical goals below do not authorize new investigation beyond the
+[frozen offline scope](../README.md#offline-acceptance-scope).
 
 ## Goal
 

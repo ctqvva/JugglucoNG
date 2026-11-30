@@ -1,0 +1,4 @@
+All controlled perturbations passed (0 failures, 6 full edge-case replays exact).
+Checked 382,354 accepted outputs (vendor bit2=20,452, delay_flag=2,375)
+Mismatches by field: {}
+Kotlin high-signal holdout (60 runs, 60,435 inputs): vendor_bit2=7,736, vendor_err2_delay=1,528, raw_bit2_diff=0, raw_mask_diff=0, dt_diff=0, withheld=0, suppressed=0, scored_fail=0

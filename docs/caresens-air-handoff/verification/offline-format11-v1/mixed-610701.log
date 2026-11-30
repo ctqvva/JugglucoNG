@@ -1,0 +1,11 @@
+{'runs': 60, 'inputs': 170761, 'multi_output': 100, 'synthesized': 198, 'post_fill': 136654, 'inexact': 0, 'rejected': 948, 'high_delay': 2843, 'low_delay': 3378, 'noise_delay': 1, 'noise_delay_diff': 0, 'glucose_compared': 169813, 'glucose_diff': 0, 'error16_conditions': 12706, 'error16_condition_diff': 0, 'high_delay_diff': 0, 'low_delay_diff': 0, 'type_diff': 0, 'trend_diff': 0}
+First scored differences by stage: {}
+Vendor masks: {0: 95111, 1: 332, 2: 6536, 4: 23250, 5: 228, 6: 19326, 16: 18166, 20: 4205, 22: 3607}
+Raw differing (vendor, engine) masks: {}
+Bits: (1, 2, 4, 8, 16, 32, 64, 128)
+Vendor-only: [0, 0, 0, 0, 0, 0, 0, 0]
+Engine-only: [0, 0, 0, 0, 0, 0, 0, 0]
+Scored: [0, 0, 0, 0, 0, 0, 0, 0]
+withheld: 0, mask pairs {}
+suppressed: 0, mask pairs {}
+Maximum absolute glucose difference: 8.3224449554109015e-10 mg/dL

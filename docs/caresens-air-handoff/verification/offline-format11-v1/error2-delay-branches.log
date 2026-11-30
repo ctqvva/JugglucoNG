@@ -1,0 +1,3 @@
+610701/35 input 575: conditions=[0, 1, 1], flag=1
+610701/3 input 911: conditions=[1, 1, 1], flag=0
+Delay branch perturbations: 3,496 checks passed.

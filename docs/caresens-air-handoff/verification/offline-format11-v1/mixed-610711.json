@@ -1,0 +1,82 @@
+{
+  "reference_sha256": "0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf",
+  "summary": {
+    "runs": 60,
+    "inputs": 183868,
+    "multi_output": 99,
+    "synthesized": 200,
+    "post_fill": 150164,
+    "inexact": 0,
+    "rejected": 1135,
+    "high_delay": 3447,
+    "low_delay": 4014,
+    "noise_delay": 0,
+    "noise_delay_diff": 0,
+    "glucose_compared": 182733,
+    "glucose_diff": 0,
+    "error16_conditions": 10036,
+    "error16_condition_diff": 0,
+    "high_delay_diff": 0,
+    "low_delay_diff": 0,
+    "type_diff": 0,
+    "trend_diff": 0
+  },
+  "first_stages": {},
+  "vendor_masks": {
+    "0": 118473,
+    "1": 722,
+    "2": 10495,
+    "4": 21121,
+    "5": 791,
+    "6": 11174,
+    "16": 12538,
+    "18": 562,
+    "20": 2757,
+    "22": 5235
+  },
+  "raw_mask_differences": [],
+  "bits": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "vendor_only": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "engine_only": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "scored": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "withheld": 0,
+  "suppressed": 0,
+  "maximum_absolute_glucose_difference": 1.3073986337985843e-11,
+  "passed": true
+}

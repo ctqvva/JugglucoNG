@@ -26,8 +26,9 @@ library for app readings. Debug builds compare against the open engine.
 | Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | autonomous synthesis, final sequence and measured-record continuation verified |
 | Fingerstick calibration | not part of the engine; JugglucoNG never passes a calibration list |
 
-"Reproduced" means equal to the vendor output to floating-point rounding
-(about 1e-12 mg/dL), not "close". The vendor library stays in use until the
+"Reproduced" means matching the raw discrete outputs and the numerical
+tolerances recorded in the [combined audit](caresens-air-handoff/acceptance-audit.md);
+it does not claim bit-exact floating-point equality. The vendor library stays in use until the
 error checks are reproduced and the engine has run against real sensors.
 
 The vendor withholds readings while any error is active, sometimes until the
@@ -79,7 +80,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 36 scenarios with regenerated inputs, including four 15-day wears (both lot types,
+  for 38 scenarios with regenerated inputs, including four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -145,8 +146,13 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   difference points at the stage that causes it.
 
 The format-11 error-16 loss-trend fix and both rapid-rise delay branches
-are integrated. The established combined suite is being rerun before freezing
-the offline acceptance baseline. See the
+are integrated and pass the frozen offline acceptance baseline
+`caresens-air-format11-v1` at `fa73c591051398828fba82d7980f074734e39032`.
+The combined cohorts cover 2,787,798 measured inputs with zero raw-mask,
+bidirectional publication, data-type, delay-source, glucose or trend
+differences. Seed 610711's former 789 flag and 191 trend discrepancies are
+closed. All 30 established checks passed, including full mobile/Wear suites.
+Further synthetic investigation requires concrete evidence or a new request. See the
 [combined acceptance audit](caresens-air-handoff/acceptance-audit.md).
 
 The sample current (step 1) agrees with the

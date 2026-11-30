@@ -1,4 +1,4 @@
-# CareSens Air open engine: handoff for independent agents
+# CareSens Air open engine: offline baseline and handoff
 
 **Combined Tasks 02–04 and 08, format 11.** PR #1041, branch
 `t3/caresens-air-open-engine`.
@@ -7,12 +7,14 @@ The open Kotlin engine
 (`Common/src/main/java/tk/glucodata/drivers/caresens/calibration/`)
 reproduces the vendor's glucose, trend, history, contact rejection and
 error bits 1, 2, 4, 16, 32 and 64 in the established test suites.
-Equal means within floating-point rounding. It processes clock-gap fills
+Discrete fields must match exactly; numerical tolerances and measured errors
+are recorded in the combined audit. It processes clock-gap fills
 autonomously. The vendor library stays authoritative in the driver,
 and debug builds shadow-compare the two.
 
-What is missing is listed below. Each item has a self-contained specification
-in `tasks/`.
+The task files retain the evidence and historical investigation notes.
+The current acceptance scope and remaining release requirements are in the
+[combined audit](acceptance-audit.md).
 
 - `findings.md`: everything confirmed, rejected or untried, with the script behind each result.
 - `device-parameters.md`: task 00's per-field, per-bit device block survey.
@@ -48,9 +50,33 @@ in `tasks/`.
 
 The [combined audit](acceptance-audit.md) covers the integrated format-11
 engine, including ISF mode histories, both rapid-rise branch fixes and
-autonomous filling. The established suite is being rerun for the offline
-baseline. The vendor
-remains the source of app readings.
+autonomous filling. All 30 established checks pass on tested revision
+`fa73c591051398828fba82d7980f074734e39032`; baseline
+`caresens-air-format11-v1` is frozen. All three mixed seeds match raw masks,
+both publication gates, data type, all delay sources, glucose and trend.
+The vendor remains the source of app readings.
+
+## Offline acceptance scope
+
+The fixed suite is `tools/caresens-oracle/acceptance_baseline.py`, baseline
+`caresens-air-format11-v1`. It reuses the six established standard seeds,
+committed fixtures, stress transforms, four clock-fill seeds, targeted
+regressions and exactly 60 runs for each mixed seed 610701, 610702 and
+610711. No new random cohort or threshold search is added.
+
+The integrated suite passed and is frozen as the offline baseline.
+Further investigation needs a concrete failing input, captured vendor
+mismatch, physical-sensor evidence, or an explicit new request. Do not
+reopen emitted bits 8/128 or generate additional open-ended synthetic
+investigations just because they remain untriggered. Existing research
+scripts and historical task goals are evidence, not instructions to resume
+those investigations. The vendor remains authoritative.
+
+Reproduction and [immutable run evidence](verification/offline-format11-v1/manifest.json)
+are linked from the combined audit. The manifest pins the integration and
+source hashes; later report/handoff commits change no accepted engine code.
+Format 11 preserves the mode reference, candidates, proportions and both
+loss histories; format-10 readability does not restore those histories.
 
 ## Shared dependencies and how to avoid conflicts
 
