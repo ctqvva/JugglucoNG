@@ -298,6 +298,21 @@ class CareSensAirGattTests {
     }
 
     @Test
+    fun failedKeyCheckRetiresTheBondForNextConnection() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.authenticate(keyCheckResult = 0)
+        peer.expectEvent("close")
+        assertEquals(BluetoothDevice.BOND_NONE, peer.device.bondState)
+
+        val reconnect = Peer()
+        reconnect.register(unused = false)
+        drain()
+        assertTrue(driver.pairingRequest())
+        assertArrayEquals(PIN, Shadows.shadowOf(reconnect.device).pin)
+    }
+
+    @Test
     fun excludesAllIncompatibleCandidatesWhileDiscoveringAnotherAddress() {
         CareSensNativeShadow.address = ADDRESS
         peer = Peer(missing = "c4de9ee4")
@@ -417,17 +432,17 @@ class CareSensAirGattTests {
             read("c4de89ae", "1.5")
         }
 
-        fun authenticate() {
+        fun authenticate(keyCheckResult: Byte = 1) {
             subscribe("c4de9b74")
             subscribe("c4de9ee4")
             expectWrite(checkNotNull(CareSensAirProtocol.authentication(CareSensAirVersion.V1_5, "SYNTHETIC123")))
-            applicationInfo()
+            applicationInfo(keyCheckResult)
         }
 
-        fun applicationInfo() {
+        fun applicationInfo(keyCheckResult: Byte = 1) {
             val app = wireBytes("c001") + ByteArray(30)
             app.littleEndian().putInt(2, (System.currentTimeMillis() / 1_000).toInt()).putShort(11, 30_000)
-            app[31] = 1
+            app[31] = keyCheckResult
             notify("c4de9ee4", app)
         }
 

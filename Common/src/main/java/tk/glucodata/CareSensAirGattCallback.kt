@@ -309,13 +309,22 @@ internal class CareSensAirGattCallback(
                 synchronized(this@CareSensAirGattCallback) {
                     if (current(gatt) && dataptr != 0L) finishSensor()
                 }
+                removeVerifiedBond()
                 retire()
             }
-            frame.hasHeader(0xCD, 2) -> fail("CareSens Air transmitter reset")
+            frame.hasHeader(0xCD, 2) -> {
+                removeVerifiedBond()
+                fail("CareSens Air transmitter reset")
+            }
             stage == Stage.AUTH_REPLY && frame.hasHeader(0xC0, 1) -> {
                 val info = requireNotNull(CareSensAirProtocol.parseApplicationInfo(frame, software))
-                if (info.keyCheckResult == 0 || (info.qcResult != null && info.qcResult !in setOf(0, 16))) {
-                    fail("CareSens Air authentication or transmitter QC failed")
+                if (info.keyCheckResult == 0) {
+                    removeVerifiedBond()
+                    fail("CareSens Air authentication failed")
+                    return
+                }
+                if (info.qcResult != null && info.qcResult !in setOf(0, 16)) {
+                    fail("CareSens Air transmitter QC failed")
                     return
                 }
                 syncClock = abs(nowSeconds() - info.deviceTimeSeconds) >= (info.adcInterval / 5000).coerceAtLeast(1)
@@ -380,6 +389,7 @@ internal class CareSensAirGattCallback(
                 // Only the newest reading in the completed batch may reach current/alerts.
                 flush(live = false)
                 latest = arrival.computed
+                if (latest == null) noteLiveFrameWithoutReading(System.currentTimeMillis())
             }
         }
         val left = remaining?.minus(1)?.coerceAtLeast(0)
@@ -525,6 +535,18 @@ internal class CareSensAirGattCallback(
                     after(1_000) { check(gatt.device.createBond()) }
                 }
             }
+        }
+    }
+
+    private fun Link.removeVerifiedBond() {
+        if (!verified || !isActive()) return
+        val device = gatt.device
+        if (device.bondState != BluetoothDevice.BOND_BONDED) return
+        try {
+            // Android hides removeBond from the public SDK. Recovery can still retry if it is unavailable.
+            device.javaClass.getMethod("removeBond").invoke(device)
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not clear the CareSens Air transmitter bond: ${error.javaClass.simpleName}")
         }
     }
 
