@@ -1626,7 +1626,8 @@ private fun LanguagePickerDialog(onDismiss: () -> Unit) {
         "Italian" to "it",
         "Dutch" to "nl",
         "Polish" to "pl",
-        "Portuguese" to "pt",
+        "Portuguese (Portugal)" to "pt",
+        "Portuguese (Brazil)" to "pt-BR",
         "Russian" to "ru",
         "Swedish" to "sv",
         "Somali" to "so",
@@ -1667,7 +1668,7 @@ private fun LanguagePickerDialog(onDismiss: () -> Unit) {
                         ) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             if ((tag == null && AppCompatDelegate.getApplicationLocales().isEmpty) ||
-                                (tag != null && AppCompatDelegate.getApplicationLocales().toLanguageTags().contains(tag))) {
+                                (tag != null && AppCompatDelegate.getApplicationLocales().toLanguageTags().split(",").contains(tag))) {
                                 Icon(Symbols.CheckFilled, null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
