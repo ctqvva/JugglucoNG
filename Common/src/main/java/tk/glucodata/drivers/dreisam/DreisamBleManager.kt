@@ -13,11 +13,15 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelUuid
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import tk.glucodata.Applic
 import tk.glucodata.GlucoseReadingSource
+import tk.glucodata.HistorySyncAccess
+import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
 import tk.glucodata.R
 import tk.glucodata.SensorIdentity
@@ -42,7 +46,16 @@ class DreisamBleManager(
 
     private enum class Phase { IDLE, SCANNING, CONNECTING, SYNCING, FOLLOWING }
 
+    private enum class Reject(val reason: String) {
+        WRONG_SENSOR("dreisam_status_unsupported"),
+        SERVICES("dreisam_status_unsupported"),
+    }
+
+    private val sessionThread = HandlerThread("Dreisam-session-$serial").also { it.start() }
+    private val sessionHandler = Handler(sessionThread.looper)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val generation = AtomicInteger(0)
+
     @Volatile private var phase = Phase.IDLE
     @Volatile private var status = localized(R.string.dreisam_status_idle, "Dreisam idle")
     @Volatile private var gatt: BluetoothGatt? = null
@@ -53,11 +66,11 @@ class DreisamBleManager(
     @Volatile private var latestReadingMmol = Float.NaN
     @Volatile private var viewModeValue = 0
     @Volatile private var historyStartIndex = DreisamSessionPolicy.FIRST_INDEX
-    @Volatile private var historyTotalIndex = Int.MAX_VALUE
     @Volatile private var activationMs = 0L
+    @Volatile private var handshakeStarted = false
+    @Volatile private var verifiedSensor = false
     private val writeQueue = ArrayDeque<ByteArray>()
     @Volatile private var writePending = false
-    @Volatile private var handshakeStarted = false
 
     override var viewMode: Int
         get() = viewModeValue
@@ -122,45 +135,58 @@ class DreisamBleManager(
         )
 
     override fun connectDevice(delayMillis: Long): Boolean {
-        if (Applic.isWearable) return false
-        if (coefficients == null) {
-            setPhase(Phase.IDLE, localized(R.string.dreisam_status_code_needed, "Enter Dreisam code"))
-            return false
-        }
+        if (Applic.isWearable || coefficients == null) return false
         stop = false
-        mainHandler.postDelayed({ startScan() }, delayMillis.coerceAtLeast(0L))
+        generation.incrementAndGet()
+        val token = generation.get()
+        mainHandler.postDelayed({
+            if (token == generation.get() && !stop) startScan(token)
+        }, delayMillis.coerceAtLeast(0L))
         return true
     }
 
     override fun close() {
+        generation.incrementAndGet()
+        sessionHandler.removeCallbacksAndMessages(null)
+        mainHandler.removeCallbacksAndMessages(null)
         gatt?.close()
         gatt = null
+        sessionThread.quitSafely()
         super.close()
     }
 
     override fun softDisconnect() {
         stop = true
-        gatt?.disconnect()
+        generation.incrementAndGet()
+        sessionHandler.removeCallbacksAndMessages(null)
+        mainHandler.removeCallbacksAndMessages(null)
+        cancelScan()
+        closeGatt()
         setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
     }
 
     override fun softReconnect() {
         stop = false
-        startScan()
+        generation.incrementAndGet()
+        startScan(generation.get())
     }
 
     override fun terminateManagedSensor(wipeData: Boolean) {
-        stop = true
-        gatt?.close()
-        gatt = null
+        softDisconnect()
         if (wipeData) Applic.app?.let(DreisamRegistry::clear)
     }
 
-    override fun removeManagedPersistence(context: Context) = DreisamRegistry.clear(context)
+    override fun removeManagedPersistence(context: Context) = DreisamRegistry.removeActiveSensor(context)
 
     internal fun updateCode(value: String) {
         code = value.trim().uppercase()
         coefficients = DreisamCalibration.fromCode(code)
+    }
+
+    internal fun connectAfterSetup() {
+        stop = false
+        generation.incrementAndGet()
+        startScan(generation.get())
     }
 
     private fun localized(resId: Int, fallback: String): String = Applic.app?.getString(resId) ?: fallback
@@ -171,74 +197,134 @@ class DreisamBleManager(
         UiRefreshBus.requestStatusRefresh()
     }
 
-    private fun startScan() {
-        val context = Applic.app ?: return
+    private fun cancelScan() {
+        activeScanToken = 0
+        val scanner = BluetoothAdapter.getDefaultAdapter()?.bluetoothLeScanner ?: return
+        runCatching { scanner.stopScan(scanCallback) }
+    }
+
+    private fun closeGatt() {
+        val current = gatt ?: return
+        gatt = null
+        runCatching { current.close() }
+    }
+
+    private fun startScan(token: Int) {
+        activeScanToken = token
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
         val scanner = adapter.bluetoothLeScanner ?: return
         val filter = ScanFilter.Builder()
             .setServiceUuid(ParcelUuid(UUID.fromString(DreisamConstants.SERVICE_NOTIFY)))
             .build()
         setPhase(Phase.SCANNING, localized(R.string.dreisam_status_scanning, "Scanning Dreisam"))
-        scanner.startScan(listOf(filter), ScanSettings.Builder().build(), scanCallback)
-        mainHandler.postDelayed({ runCatching { scanner.stopScan(scanCallback) } }, 30_000L)
+        runCatching { scanner.startScan(listOf(filter), ScanSettings.Builder().build(), scanCallback) }
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val context = Applic.app ?: return
-            val scanner = BluetoothAdapter.getDefaultAdapter()?.bluetoothLeScanner ?: return
-            runCatching { scanner.stopScan(this) }
-            setPhase(Phase.CONNECTING, localized(R.string.dreisam_status_connecting, "Connecting Dreisam"))
-            gatt = result.device.connectGatt(context, false, gattCallback)
+            sessionHandler.post {
+                if (stop || activeScanToken == 0) return@post
+                cancelScan()
+                val context = Applic.app ?: return@post
+                verifiedSensor = false
+                setPhase(Phase.CONNECTING, localized(R.string.dreisam_status_connecting, "Connecting Dreisam"))
+                closeGatt()
+                gatt = result.device.connectGatt(context, false, gattCallback)
+            }
         }
     }
+
+    @Volatile private var activeScanToken = 0
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             this@DreisamBleManager.noteFirstGattCallback("onConnectionStateChange", gatt)
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                handshakeStarted = false
-                writeQueue.clear()
-                writePending = false
-                gatt.discoverServices()
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
+            sessionHandler.post {
+                if (stop || this@DreisamBleManager.gatt !== gatt) return@post
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    handshakeStarted = false
+                    writeQueue.clear()
+                    writePending = false
+                    gatt.discoverServices()
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    closeMatchingGatt(gatt)
+                    setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
+                }
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
-            val notifyService = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_NOTIFY))
-            val writeService = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_WRITE))
-            notifyCharacteristic = notifyService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_NOTIFY))
-            writeCharacteristic = writeService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_WRITE))
-            if (notifyCharacteristic == null || writeCharacteristic == null) {
-                setPhase(Phase.IDLE, localized(R.string.dreisam_status_unsupported, "Dreisam services not found"))
-                return
+            sessionHandler.post {
+                if (stop || this@DreisamBleManager.gatt !== gatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    reject(Reject.SERVICES, gatt)
+                    return@post
+                }
+                val notifyService = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_NOTIFY))
+                val writeService = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_WRITE))
+                notifyCharacteristic = notifyService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_NOTIFY))
+                writeCharacteristic = writeService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_WRITE))
+                if (notifyCharacteristic == null || writeCharacteristic == null) {
+                    reject(Reject.SERVICES, gatt)
+                    return@post
+                }
+                enableNotifications(gatt, notifyCharacteristic!!)
+                readSerial(gatt)
+                sessionHandler.postDelayed({ beginHandshake() }, 1_000L)
             }
-            enableNotifications(gatt, notifyCharacteristic!!)
-            readSerial(gatt)
-            mainHandler.postDelayed({ beginHandshake() }, 1_000L)
         }
 
         override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
-            val value = characteristic.getStringValue(0)
-            if (!value.isNullOrBlank()) {
-                Applic.app?.let { DreisamRegistry.saveSerial(it, value) }
+            sessionHandler.post {
+                if (stop || this@DreisamBleManager.gatt !== gatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    reject(Reject.SERVICES, gatt)
+                    return@post
+                }
+                val serial = characteristic.getStringValue(0)?.trim().orEmpty()
+                val saved = Applic.app?.let { DreisamRegistry.load(it).serial }.orEmpty()
+                if (saved.isNotBlank() && serial != saved) {
+                    reject(Reject.WRONG_SENSOR, gatt)
+                    return@post
+                }
+                if (serial.isNotBlank()) Applic.app?.let { DreisamRegistry.saveSerial(it, serial) }
+                verifiedSensor = true
+                beginHandshake()
             }
-            beginHandshake()
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            writePending = false
-            if (status == BluetoothGatt.GATT_SUCCESS) drainWriteQueue()
+            sessionHandler.post {
+                writePending = false
+                if (!stop && status == BluetoothGatt.GATT_SUCCESS) drainWriteQueue()
+            }
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            val frame = DreisamProtocol.parse(characteristic.value ?: return) ?: return
-            handleFrame(frame)
+            val value = characteristic.value ?: return
+            sessionHandler.post {
+                if (stop || !verifiedSensor || this@DreisamBleManager.gatt !== gatt) return@post
+                val frame = DreisamProtocol.parse(value) ?: return@post
+                handleFrame(frame)
+            }
         }
+    }
+
+    private fun reject(reason: Reject, gatt: BluetoothGatt) {
+        setPhase(Phase.IDLE, localized(resIdFor(reason), reason.reason))
+        closeMatchingGatt(gatt)
+    }
+
+    private fun resIdFor(reason: Reject): Int = when (reason) {
+        Reject.WRONG_SENSOR -> R.string.dreisam_status_wrong_sensor
+        Reject.SERVICES -> R.string.dreisam_status_unsupported
+    }
+
+    private fun closeMatchingGatt(gatt: BluetoothGatt) {
+        if (this.gatt === gatt) {
+            this.gatt = null
+        }
+        runCatching { gatt.close() }
     }
 
     private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -254,6 +340,7 @@ class DreisamBleManager(
         gatt.readCharacteristic(characteristic)
     }
 
+    @Synchronized
     private fun send(command: Byte, payload: ByteArray? = null) {
         val version = Applic.app?.let { DreisamRegistry.load(it).protocolVersion }
             ?: DreisamConstants.DEFAULT_PROTOCOL_VERSION
@@ -262,6 +349,7 @@ class DreisamBleManager(
         drainWriteQueue()
     }
 
+    @Synchronized
     private fun drainWriteQueue() {
         if (writePending) return
         val characteristic = writeCharacteristic ?: return
@@ -274,8 +362,9 @@ class DreisamBleManager(
         }
     }
 
+    @Synchronized
     private fun beginHandshake() {
-        if (handshakeStarted || writeCharacteristic == null) return
+        if (handshakeStarted || writeCharacteristic == null || !verifiedSensor) return
         handshakeStarted = true
         activationMs = Applic.app?.let { DreisamRegistry.activationMs(it) } ?: 0L
         historyStartIndex = DreisamSessionPolicy.normalizeIndex(Applic.app?.let { DreisamRegistry.lastHistoryIndex(it) } ?: 0)
@@ -286,11 +375,12 @@ class DreisamBleManager(
         val currentCoefficients = coefficients ?: return
         when (frame.command) {
             DreisamConstants.CMD_READ_TIME -> {
-                val deviceTimeSec = DreisamParser.deviceTimeSec(frame.toByteArrayWithFrame(frame.version))
+                val full = frame.toByteArrayWithFrame(frame.version)
+                val deviceTimeSec = DreisamParser.deviceTimeSec(full)
                 if (deviceTimeSec <= 0L) {
                     send(DreisamConstants.CMD_SET_TIME, legacyTimePayload())
                 } else {
-                    val runtime = DreisamParser.runtimeMinutes(frame.toByteArrayWithFrame(frame.version))
+                    val runtime = DreisamParser.runtimeMinutes(full)
                     val derived = deviceTimeSec * 1000L - runtime * 60_000L
                     if (derived > 0L) {
                         activationMs = derived
@@ -311,32 +401,30 @@ class DreisamBleManager(
                     currentCoefficients,
                     activationMs.takeIf { it > 0L },
                 )
-                if (page != null) {
-                    publish(page.readings.map(DreisamParser::bridgeReading))
-                    val next = DreisamSessionPolicy.nextRequest(page.startIndex, page.sampleCount, page.totalIndex)
-                    if (next != null) {
-                        historyStartIndex = next
-                        Applic.app?.let { DreisamRegistry.saveHistoryIndex(it, next) }
-                        requestHistoryPage()
-                    } else {
-                        Applic.app?.let {
-                            DreisamRegistry.saveHistoryIndex(it, page.startIndex + page.sampleCount - 1)
-                        }
-                        setPhase(Phase.FOLLOWING, localized(R.string.dreisam_status_following, "Following Dreisam"))
+                if (page == null) return
+                val saved = publish(page.readings.map(DreisamParser::bridgeReading), updateCurrent = false)
+                if (!saved) return
+                val next = DreisamSessionPolicy.nextRequest(page.startIndex, page.sampleCount, page.totalIndex)
+                if (next != null) {
+                    historyStartIndex = next
+                    Applic.app?.let { DreisamRegistry.saveHistoryIndex(it, next) }
+                    requestHistoryPage()
+                } else {
+                    Applic.app?.let {
+                        DreisamRegistry.saveHistoryIndex(it, page.startIndex + page.sampleCount - 1)
                     }
+                    setPhase(Phase.FOLLOWING, localized(R.string.dreisam_status_following, "Following Dreisam"))
                 }
             }
             DreisamConstants.CMD_HEARTBEAT -> {
                 val heartbeat = DreisamParser.heartbeat(frame.toByteArrayWithFrame(frame.version), currentCoefficients)
-                if (heartbeat != null) publish(listOf(DreisamParser.bridgeReading(heartbeat.reading)))
+                if (heartbeat != null) publish(listOf(DreisamParser.bridgeReading(heartbeat.reading)), updateCurrent = true)
             }
         }
     }
 
-    private fun DreisamFrame.toByteArrayWithFrame(version: Int): ByteArray {
-        val payloadOnly = payload
-        return DreisamProtocol.frame(command, payloadOnly, version)
-    }
+    private fun DreisamFrame.toByteArrayWithFrame(version: Int): ByteArray =
+        DreisamProtocol.frame(command, payload, version)
 
     private fun legacyTimePayload(): ByteArray {
         val calendar = java.util.Calendar.getInstance()
@@ -355,29 +443,56 @@ class DreisamBleManager(
         setPhase(Phase.SYNCING, localized(R.string.dreisam_status_syncing, "Syncing Dreisam"))
     }
 
-    private fun publish(readings: List<VirtualGlucoseSensorBridge.Reading>) {
+    private fun publish(
+        readings: List<VirtualGlucoseSensorBridge.Reading>,
+        updateCurrent: Boolean,
+    ): Boolean {
         val usable = readings.filter { it.glucoseMgdl.isFinite() && it.glucoseMgdl > 0f }
-        if (usable.isEmpty()) return
-        VirtualGlucoseSensorBridge.importHistory(
+        if (usable.isEmpty()) return true
+        val stored = VirtualGlucoseSensorBridge.importHistory(
             sensorSerial = SerialNumber,
             readings = usable,
             logLabel = "Dreisam",
-            mirrorToNative = true,
+            mirrorToNative = false,
             source = GlucoseReadingSource.DREISAM,
             nativeFamily = ManagedSensorUiFamily.DREISAM,
         )
-        val newest = usable.maxByOrNull { it.timestampMs } ?: return
-        VirtualGlucoseSensorBridge.publishCurrent(
+        if (stored == 0) return false
+        VirtualGlucoseSensorBridge.mirrorToNative(
             sensorSerial = SerialNumber,
-            reading = newest,
-            sensorGen = SENSOR_GEN,
+            readings = usable,
             logLabel = "Dreisam",
-            mirrorToNative = true,
-            source = GlucoseReadingSource.DREISAM,
             nativeFamily = ManagedSensorUiFamily.DREISAM,
         )
-        latestReadingTimeMs = newest.timestampMs
-        latestReadingMmol = newest.glucoseMgdl / DreisamConstants.MMOL_TO_MGDL
+        val newest = usable.maxByOrNull { it.timestampMs } ?: return true
+        HistorySyncAccess.storeCurrentReadingWithSourceAsync(
+            newest.timestampMs,
+            newest.storageGlucoseMgdl,
+            0f,
+            newest.rate.takeIf { it.isFinite() } ?: 0f,
+            SerialNumber,
+            GlucoseReadingSource.DREISAM,
+        )
+        val displayValue = if (Applic.unit == 1) {
+            newest.primaryGlucoseMgdl / DreisamConstants.MMOL_TO_MGDL
+        } else {
+            newest.primaryGlucoseMgdl
+        }
+        SuperGattCallback.processExternalCurrentReading(
+            SerialNumber,
+            LiveReadingLanes.stock(displayValue, Float.NaN),
+            newest.rate.takeIf { it.isFinite() } ?: 0f,
+            newest.timestampMs,
+            SENSOR_GEN,
+        )
+        UiRefreshBus.requestDataRefresh()
+        if (updateCurrent && newest.timestampMs > latestReadingTimeMs) {
+            latestReadingTimeMs = newest.timestampMs
+            latestReadingMmol = newest.primaryGlucoseMgdl / DreisamConstants.MMOL_TO_MGDL
+            completeManagedLiveReading(newest.timestampMs)
+        }
+        setPhase(Phase.FOLLOWING, localized(R.string.dreisam_status_following, "Following Dreisam"))
         Log.i(TAG, "Published ${usable.size} Dreisam readings")
+        return true
     }
 }

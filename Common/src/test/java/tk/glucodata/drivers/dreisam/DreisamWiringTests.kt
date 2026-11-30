@@ -32,10 +32,10 @@ class DreisamWiringTests {
 
     @Test
     fun sensorIdIsStableAndDoesNotContainTheCode() {
-        val first = DreisamRegistry.sensorIdFor("1AB001001", "SN-1")
-        assertEquals(first, DreisamRegistry.sensorIdFor("1ab001001", "SN-1"))
+        val first = DreisamRegistry.sensorIdFor("1AB001001")
+        assertEquals(first, DreisamRegistry.sensorIdFor("1ab001001"))
         assertTrue(first.startsWith(DreisamConstants.SENSOR_PREFIX))
         assertTrue(!first.contains("1AB001001", ignoreCase = true))
-        assertTrue(first != DreisamRegistry.sensorIdFor("1AB001001", "SN-2"))
+        assertTrue(first != DreisamRegistry.sensorIdFor("1AB001002"))
     }
 }

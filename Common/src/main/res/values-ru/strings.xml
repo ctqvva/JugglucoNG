@@ -3602,4 +3602,22 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_status_needs_cloud_bind">Нужна привязка в облаке</string>
     <string name="anytime_status_fetching_history">Загрузка истории %1$d/%2$d</string>
     <string name="language_available_title">Доступные языки</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam неактивен</string>
+    <string name="dreisam_status_scanning">Поиск передатчика Dreisam</string>
+    <string name="dreisam_status_connecting">Подключение к Dreisam</string>
+    <string name="dreisam_status_syncing">Синхронизация истории Dreisam</string>
+    <string name="dreisam_status_following">Отслеживание Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam на паузе</string>
+    <string name="dreisam_status_unsupported">Службы Dreisam не найдены</string>
+    <string name="dreisam_status_wrong_sensor">Подключённый передатчик не соответствует настроенному датчику</string>
+    <string name="dreisam_status_code_needed">Введите код датчика Dreisam</string>
+    <string name="dreisam_settings_title">Код датчика Dreisam</string>
+    <string name="dreisam_settings_desc">Прямое подключение передатчика Dreisam CGM</string>
+    <string name="dreisam_code_label">Код датчика из 9 символов</string>
+    <string name="dreisam_code_invalid">Введите корректный код из 9 символов</string>
+    <string name="dreisam_save">Сохранить и подключить</string>
+    <string name="dreisam_forget">Забыть датчик</string>
 </resources>

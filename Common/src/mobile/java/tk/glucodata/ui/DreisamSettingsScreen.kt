@@ -81,6 +81,7 @@ fun DreisamSettingsScreen(navController: NavController) {
                                 } else {
                                     DreisamRegistry.saveCode(context, code)
                                     DreisamRegistry.setEnabled(context, true)
+                                    DreisamRegistry.connectAfterSetup(context)
                                     navController.popBackStack()
                                 }
                             },

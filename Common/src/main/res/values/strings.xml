@@ -3087,6 +3087,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="dreisam_status_following">Following Dreisam</string>
     <string name="dreisam_status_paused">Dreisam paused</string>
     <string name="dreisam_status_unsupported">Dreisam services not found</string>
+    <string name="dreisam_status_wrong_sensor">Connected transmitter does not match the configured sensor</string>
     <string name="dreisam_status_code_needed">Enter the Dreisam sensor code</string>
     <string name="dreisam_settings_title">Dreisam sensor code</string>
     <string name="dreisam_settings_desc">Connect a Dreisam CGM transmitter directly</string>

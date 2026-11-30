@@ -1,6 +1,8 @@
 package tk.glucodata.drivers.dreisam
 
 import android.content.Context
+import tk.glucodata.Applic
+import tk.glucodata.Natives
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.SensorIdentity
 import tk.glucodata.drivers.ManagedSensorUiSignals
@@ -31,9 +33,9 @@ object DreisamRegistry {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun sensorIdFor(code: String, serial: String): String {
-        val material = (code.trim().uppercase(Locale.US) + "|" + serial.trim()).toByteArray(Charsets.UTF_8)
-        val digest = MessageDigest.getInstance("SHA-256").digest(material)
+    fun sensorIdFor(code: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(code.trim().uppercase(Locale.US).toByteArray(Charsets.UTF_8))
         return DreisamConstants.SENSOR_PREFIX + buildString(16) {
             for (byte in digest.take(8)) {
                 val value = byte.toInt() and 0xff
@@ -46,11 +48,10 @@ object DreisamRegistry {
     fun load(context: Context): DreisamConfig {
         val p = prefs(context)
         val code = p.getString(KEY_CODE, "").orEmpty()
-        val serial = p.getString(KEY_SERIAL, "").orEmpty()
         return DreisamConfig(
             code = code,
-            serial = serial,
-            sensorId = sensorIdFor(code, serial),
+            serial = p.getString(KEY_SERIAL, "").orEmpty(),
+            sensorId = sensorIdFor(code),
             protocolVersion = p.getInt(KEY_VERSION, DreisamConstants.DEFAULT_PROTOCOL_VERSION),
             algorithmKey = p.getString(KEY_ALGORITHM, "").orEmpty(),
             enabled = p.getBoolean(KEY_ENABLED, true),
@@ -59,10 +60,15 @@ object DreisamRegistry {
 
     fun saveCode(context: Context, code: String) {
         val normalized = code.trim().uppercase(Locale.US)
+        val existing = load(context)
+        if (existing.code.isNotBlank() && existing.code != normalized) {
+            removeActiveSensor(context)
+        } else {
+            SensorBluetooth.mygatts()
+                .filterIsInstance<DreisamBleManager>()
+                .forEach { it.updateCode(normalized) }
+        }
         prefs(context).edit().putString(KEY_CODE, normalized).apply()
-        SensorBluetooth.mygatts()
-            .filterIsInstance<DreisamBleManager>()
-            .forEach { it.updateCode(normalized) }
         SensorIdentity.invalidateCaches()
         ManagedSensorUiSignals.markDeviceListDirty()
     }
@@ -92,6 +98,8 @@ object DreisamRegistry {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        SensorIdentity.invalidateCaches()
+        ManagedSensorUiSignals.markDeviceListDirty()
     }
 
     fun clear(context: Context) {
@@ -119,6 +127,23 @@ object DreisamRegistry {
         val config = load(context)
         if (config.code.isBlank() || !matchesSensorId(config, sensorId)) return null
         return DreisamBleManager(sensorId, config.code, dataptr)
+    }
+
+    fun connectAfterSetup(context: Context) {
+        if (Applic.isWearable) return
+        val config = load(context)
+        if (config.code.isBlank() || !config.hasCalibration) return
+        val manager = synchronized(SensorBluetooth.gattcallbacks) {
+            SensorBluetooth.gattcallbacks.firstOrNull { callback ->
+                callback is DreisamBleManager && callback.matchesManagedSensorId(config.sensorId)
+            } as? DreisamBleManager ?: createRestoredCallback(context, config.sensorId, 0L)?.also { restored ->
+                SensorBluetooth.gattcallbacks.add(restored)
+                Natives.setmaxsensors(SensorBluetooth.gattcallbacks.size)
+            }
+        } ?: return
+        SensorBluetooth.ensureCurrentSensorSelection()
+        ManagedSensorUiSignals.markDeviceListDirty()
+        manager.connectAfterSetup()
     }
 
     fun persistedSensorIds(context: Context): List<String> {

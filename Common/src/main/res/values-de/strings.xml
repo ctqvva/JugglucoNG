@@ -3584,4 +3584,22 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="ottai_status_needs_cloud_bind">Cloud-Bindung nötig</string>
     <string name="anytime_status_fetching_history">Verlauf wird geladen %1$d/%2$d</string>
     <string name="language_available_title">Verfügbare Sprachen</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam inaktiv</string>
+    <string name="dreisam_status_scanning">Dreisam-Sender wird gesucht</string>
+    <string name="dreisam_status_connecting">Verbindung mit Dreisam wird hergestellt</string>
+    <string name="dreisam_status_syncing">Dreisam-Verlauf wird synchronisiert</string>
+    <string name="dreisam_status_following">Dreisam wird verfolgt</string>
+    <string name="dreisam_status_paused">Dreisam pausiert</string>
+    <string name="dreisam_status_unsupported">Dreisam-Dienste nicht gefunden</string>
+    <string name="dreisam_status_wrong_sensor">Der verbundene Sender passt nicht zum konfigurierten Sensor</string>
+    <string name="dreisam_status_code_needed">Dreisam-Sensorcode eingeben</string>
+    <string name="dreisam_settings_title">Dreisam-Sensorcode</string>
+    <string name="dreisam_settings_desc">Dreisam-CGM-Sender direkt verbinden</string>
+    <string name="dreisam_code_label">9-stelliger Sensorcode</string>
+    <string name="dreisam_code_invalid">Gültigen 9-stelligen Code eingeben</string>
+    <string name="dreisam_save">Speichern und verbinden</string>
+    <string name="dreisam_forget">Sensor vergessen</string>
 </resources>

@@ -61,7 +61,7 @@ object DreisamParser {
         val resolvedStart = DreisamSessionPolicy.normalizeIndex(startIndex)
         val anchorMs = activationMs ?: run {
             val deviceTimeMs = (parseDeviceTime(frame) ?: 0L)
-            deviceTimeMs - (resolvedStart + count - 1L) * DreisamConstants.READING_INTERVAL_MS
+            deviceTimeMs - (resolvedStart + count - 2L).coerceAtLeast(0L) * DreisamConstants.READING_INTERVAL_MS
         }
         val readings = mutableListOf<DreisamReading>()
         for (index in 0 until count) {

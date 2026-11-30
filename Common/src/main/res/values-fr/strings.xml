@@ -3480,4 +3480,22 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_status_needs_cloud_bind">Liaison cloud requise</string>
     <string name="anytime_status_fetching_history">Récupération de l’historique %1$d/%2$d</string>
     <string name="language_available_title">Langues disponibles</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam inactif</string>
+    <string name="dreisam_status_scanning">Recherche du transmetteur Dreisam</string>
+    <string name="dreisam_status_connecting">Connexion à Dreisam</string>
+    <string name="dreisam_status_syncing">Synchronisation de l’historique Dreisam</string>
+    <string name="dreisam_status_following">Suivi de Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam en pause</string>
+    <string name="dreisam_status_unsupported">Services Dreisam introuvables</string>
+    <string name="dreisam_status_wrong_sensor">Le transmetteur connecté ne correspond pas au capteur configuré</string>
+    <string name="dreisam_status_code_needed">Saisissez le code du capteur Dreisam</string>
+    <string name="dreisam_settings_title">Code du capteur Dreisam</string>
+    <string name="dreisam_settings_desc">Connecter directement un transmetteur Dreisam CGM</string>
+    <string name="dreisam_code_label">Code du capteur à 9 caractères</string>
+    <string name="dreisam_code_invalid">Saisissez un code valide de 9 caractères</string>
+    <string name="dreisam_save">Enregistrer et connecter</string>
+    <string name="dreisam_forget">Oublier le capteur</string>
 </resources>

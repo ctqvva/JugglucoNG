@@ -3635,4 +3635,22 @@
     <string name="lumiflex_connect_sensor">连接传感器以进行绑定</string>
     <string name="lumiflex_bind_sensor">绑定传感器</string>
     <string name="language_available_title">可用语言</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam 空闲</string>
+    <string name="dreisam_status_scanning">正在搜索 Dreisam 发射器</string>
+    <string name="dreisam_status_connecting">正在连接 Dreisam</string>
+    <string name="dreisam_status_syncing">正在同步 Dreisam 历史记录</string>
+    <string name="dreisam_status_following">正在跟踪 Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam 已暂停</string>
+    <string name="dreisam_status_unsupported">未找到 Dreisam 服务</string>
+    <string name="dreisam_status_wrong_sensor">连接的发射器与已配置的传感器不匹配</string>
+    <string name="dreisam_status_code_needed">请输入 Dreisam 传感器代码</string>
+    <string name="dreisam_settings_title">Dreisam 传感器代码</string>
+    <string name="dreisam_settings_desc">直接连接 Dreisam CGM 发射器</string>
+    <string name="dreisam_code_label">9 位传感器代码</string>
+    <string name="dreisam_code_invalid">请输入有效的 9 位代码</string>
+    <string name="dreisam_save">保存并连接</string>
+    <string name="dreisam_forget">忘记传感器</string>
 </resources>

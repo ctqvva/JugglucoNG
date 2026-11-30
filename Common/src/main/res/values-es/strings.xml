@@ -3739,4 +3739,22 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="ottai_status_needs_cloud_bind">Requiere vincular en la nube</string>
     <string name="anytime_status_fetching_history">Descargando historial %1$d/%2$d</string>
     <string name="language_available_title">Idiomas disponibles</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam inactivo</string>
+    <string name="dreisam_status_scanning">Buscando transmisor Dreisam</string>
+    <string name="dreisam_status_connecting">Conectando con Dreisam</string>
+    <string name="dreisam_status_syncing">Sincronizando historial de Dreisam</string>
+    <string name="dreisam_status_following">Siguiendo a Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam en pausa</string>
+    <string name="dreisam_status_unsupported">No se encontraron servicios Dreisam</string>
+    <string name="dreisam_status_wrong_sensor">El transmisor conectado no coincide con el sensor configurado</string>
+    <string name="dreisam_status_code_needed">Introduce el código del sensor Dreisam</string>
+    <string name="dreisam_settings_title">Código del sensor Dreisam</string>
+    <string name="dreisam_settings_desc">Conectar directamente un transmisor Dreisam CGM</string>
+    <string name="dreisam_code_label">Código de sensor de 9 caracteres</string>
+    <string name="dreisam_code_invalid">Introduce un código válido de 9 caracteres</string>
+    <string name="dreisam_save">Guardar y conectar</string>
+    <string name="dreisam_forget">Olvidar sensor</string>
 </resources>

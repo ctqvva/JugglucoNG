@@ -49,6 +49,29 @@ class DreisamParserTests {
     }
 
     @Test
+    fun fallbackAnchorPutsTheLastSampleAtThePacketTime() {
+        val payload = ByteArray(11 + 2 * 2)
+        payload[0] = 26
+        payload[1] = 11
+        payload[2] = 30
+        payload[3] = 12
+        payload[4] = 30
+        payload[5] = 0
+        DreisamProtocol.u16Bytes(70).copyInto(payload, 6)
+        DreisamProtocol.u16Bytes(5).copyInto(payload, 8)
+        payload[10] = 2
+        DreisamProtocol.u16Bytes(123).copyInto(payload, 11)
+        DreisamProtocol.u16Bytes(150).copyInto(payload, 13)
+        val frame = DreisamProtocol.frame(DreisamConstants.CMD_HISTORY, payload)
+        val page = DreisamParser.history(frame, coefficients, activationMs = null)
+        val calendar = java.util.Calendar.getInstance(java.util.Locale.US).apply {
+            clear()
+            set(2026, 10, 30, 12, 30, 0)
+        }
+        assertEquals(calendar.timeInMillis, page!!.readings.last().timestampMs)
+    }
+
+    @Test
     fun parsesLegacyShortHistoryWithoutExtraBytes() {
         val payload = ByteArray(11 + 2)
         payload[0] = 26

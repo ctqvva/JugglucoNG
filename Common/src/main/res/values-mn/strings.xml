@@ -3572,4 +3572,22 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="ottai_status_needs_cloud_bind">Үүлэн холболт шаардлагатай</string>
     <string name="anytime_status_fetching_history">Түүх татаж байна %1$d/%2$d</string>
     <string name="language_available_title">Боломжит хэлүүд</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam идэвхгүй</string>
+    <string name="dreisam_status_scanning">Dreisam дамжуулагч хайж байна</string>
+    <string name="dreisam_status_connecting">Dreisam-д холбогдож байна</string>
+    <string name="dreisam_status_syncing">Dreisam түүхийг синк хийж байна</string>
+    <string name="dreisam_status_following">Dreisam-г дагаж байна</string>
+    <string name="dreisam_status_paused">Dreisam түр зогссон</string>
+    <string name="dreisam_status_unsupported">Dreisam үйлчилгээ олдсонгүй</string>
+    <string name="dreisam_status_wrong_sensor">Холбогдсон дамжуулагч тохируулсан мэдрэгчтэй таарахгүй байна</string>
+    <string name="dreisam_status_code_needed">Dreisam мэдрэгчийн код оруулна уу</string>
+    <string name="dreisam_settings_title">Dreisam мэдрэгчийн код</string>
+    <string name="dreisam_settings_desc">Dreisam CGM дамжуулагчийг шууд холбох</string>
+    <string name="dreisam_code_label">9 тэмдэгт мэдрэгчийн код</string>
+    <string name="dreisam_code_invalid">Зөв 9 тэмдэгт код оруулна уу</string>
+    <string name="dreisam_save">Хадгалах ба холбох</string>
+    <string name="dreisam_forget">Мэдрэгчийг мартах</string>
 </resources>

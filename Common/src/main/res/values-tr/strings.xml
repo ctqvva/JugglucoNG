@@ -3500,4 +3500,22 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="ottai_status_needs_cloud_bind">Bulut bağlama gerekli</string>
     <string name="anytime_status_fetching_history">Geçmiş alınıyor %1$d/%2$d</string>
     <string name="language_available_title">Kullanılabilir diller</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam bekliyor</string>
+    <string name="dreisam_status_scanning">Dreisam vericisi aranıyor</string>
+    <string name="dreisam_status_connecting">Dreisam’a bağlanılıyor</string>
+    <string name="dreisam_status_syncing">Dreisam geçmişi eşitleniyor</string>
+    <string name="dreisam_status_following">Dreisam izleniyor</string>
+    <string name="dreisam_status_paused">Dreisam duraklatıldı</string>
+    <string name="dreisam_status_unsupported">Dreisam servisleri bulunamadı</string>
+    <string name="dreisam_status_wrong_sensor">Bağlı verici yapılandırılmış sensörle eşleşmiyor</string>
+    <string name="dreisam_status_code_needed">Dreisam sensör kodunu girin</string>
+    <string name="dreisam_settings_title">Dreisam sensör kodu</string>
+    <string name="dreisam_settings_desc">Dreisam CGM vericisini doğrudan bağla</string>
+    <string name="dreisam_code_label">9 karakterli sensör kodu</string>
+    <string name="dreisam_code_invalid">Geçerli 9 karakterli kod girin</string>
+    <string name="dreisam_save">Kaydet ve bağlan</string>
+    <string name="dreisam_forget">Sensörü unut</string>
 </resources>
