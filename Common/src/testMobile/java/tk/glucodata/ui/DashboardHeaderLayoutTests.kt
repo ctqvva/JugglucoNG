@@ -188,6 +188,6 @@ class DashboardHeaderLayoutTests {
 
     private companion object {
         const val SENSOR = "3MH01MABCDE"
-        const val HEADER_WIDTH_DP = 328
+        const val HEADER_WIDTH_DP = 344
     }
 }

@@ -76,7 +76,9 @@ Corner radii come from the M3 Expressive scale: **4, 8, 12, 16, 20, 28, 32, full
   a group of choices is `ConnectedButtonGroup`; both bring their own shapes and press morph.
 - **Statistics cards** use the one leaf shape, `StatsCardShape` (28 / 16).
 - **The dashboard hero** morphs its corners with the trend direction. That is the app's
-  signature shape and the one deliberate exception to the scale.
+  signature shape and the one deliberate exception to the scale. The reading card and the
+  sensor panel are buttons too: pressed, every corner tightens by 40%, so they squeeze like
+  the app's buttons while the trend shape stays readable.
 
 ---
 

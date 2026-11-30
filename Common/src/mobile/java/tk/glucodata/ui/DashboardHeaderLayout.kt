@@ -1,6 +1,21 @@
 package tk.glucodata.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.LayoutDirection
+import tk.glucodata.ui.util.ExpressiveMotion
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -11,7 +26,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -240,29 +254,29 @@ internal fun DashboardSensorPanel(
     shape: Shape,
     onClick: () -> Unit,
     onQuietWindowClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Shared with the header, which squeezes the panel's corners while it is pressed. */
+    interactionSource: MutableInteractionSource? = null
 ) {
+    // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
+    val animatedContainerColor by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = ExpressiveMotion.slowEffects(),
+        label = "SensorPanelContainer"
+    )
+    val animatedContentColor by animateColorAsState(
+        targetValue = contentColor,
+        animationSpec = ExpressiveMotion.slowEffects(),
+        label = "SensorPanelContent"
+    )
     Card(
         onClick = onClick,
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
-        shape = shape
+        colors = CardDefaults.cardColors(containerColor = animatedContainerColor, contentColor = animatedContentColor),
+        shape = shape,
+        interactionSource = interactionSource
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (progress > 0f) {
-                val fillColor = when {
-                    progress > 0.95f -> MaterialTheme.colorScheme.error
-                    progress > 0.80f -> MaterialTheme.colorScheme.tertiary
-                    else -> StatusPalette.sensorLifeFill
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress)
-                        .background(fillColor.copy(alpha = 0.25f))
-                )
-            }
-
+        Box(modifier = Modifier.fillMaxSize().sensorLifeFill(progress)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -285,7 +299,7 @@ internal fun DashboardSensorPanel(
                     SignalQualityAndReadingAgeRow(
                         noiseLevel = noiseLevel,
                         readingMillis = readingMillis,
-                        contentColor = contentColor,
+                        contentColor = animatedContentColor,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 4.dp)
@@ -298,7 +312,7 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = contentColor.copy(alpha = 0.7f)
+                        color = animatedContentColor.copy(alpha = 0.7f)
                     )
                 }
 
@@ -308,7 +322,7 @@ internal fun DashboardSensorPanel(
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.labelLarge,
-                            color = contentColor,
+                            color = animatedContentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.neverWidensParent()
@@ -321,7 +335,7 @@ internal fun DashboardSensorPanel(
                         Spacer(modifier = Modifier.height(4.dp))
                         SensorLifetimeLine(
                             text = lifetimeText,
-                            color = contentColor,
+                            color = animatedContentColor,
                             // The hourglass is the warning, so it always shows; the calendar
                             // is decoration and steps aside when the text needs its room.
                             iconIsDecorative = !showRemainingHours
@@ -330,13 +344,13 @@ internal fun DashboardSensorPanel(
                                 // Turns faster as the last hours run out.
                                 val duration = (500 + (1500 * (hoursRemaining / 24f))).toInt().coerceAtLeast(500)
                                 AnimatedHourglassIcon(
-                                    color = contentColor.copy(alpha = 0.8f),
+                                    color = animatedContentColor.copy(alpha = 0.8f),
                                     modifier = Modifier.size(SensorPanelIconSize),
                                     cycleDuration = duration
                                 )
                             } else {
                                 CustomCalendarIcon(
-                                    color = contentColor.copy(alpha = 0.6f),
+                                    color = animatedContentColor.copy(alpha = 0.6f),
                                     modifier = Modifier
                                         .size(SensorPanelIconSize)
                                         .padding(SensorPanelDrawnIconInset),
@@ -350,6 +364,52 @@ internal fun DashboardSensorPanel(
         }
     }
 }
+
+/**
+ * The share of the sensor's lifetime used, as a tint across the panel from its start edge.
+ * It grows and changes colour on the effects spring (a meter must not overshoot), and its
+ * leading edge is rounded like the cards around it rather than cut square through the text.
+ */
+@Composable
+private fun Modifier.sensorLifeFill(progress: Float): Modifier {
+    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.slowEffects(), label = "SensorLifeFill")
+    val color by animateColorAsState(
+        targetValue = when {
+            progress > 0.95f -> MaterialTheme.colorScheme.error
+            progress > 0.80f -> MaterialTheme.colorScheme.tertiary
+            else -> StatusPalette.sensorLifeFill
+        }.copy(alpha = SensorLifeFillAlpha),
+        animationSpec = ExpressiveMotion.slowEffects(),
+        label = "SensorLifeFillColor"
+    )
+    return drawBehind {
+        val width = size.width * fill.coerceIn(0f, 1f)
+        if (width <= 0f) return@drawBehind
+        // Never more rounding than the fill is wide; a full fill is square, the card clips it.
+        val edge = if (fill >= 1f) 0f else minOf(SensorLifeFillEdge.toPx(), width)
+        val corner = CornerRadius(edge, edge)
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val left = if (rtl) size.width - width else 0f
+        val path = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = left, top = 0f, right = left + width, bottom = size.height,
+                    topLeftCornerRadius = if (rtl) corner else CornerRadius.Zero,
+                    topRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
+                    bottomRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
+                    bottomLeftCornerRadius = if (rtl) corner else CornerRadius.Zero
+                )
+            )
+        }
+        // A sliver no wider than its rounded edge reads as a stripe along the card's curve,
+        // not as progress, so a fresh sensor's fill fades in while it grows to that width.
+        val presence = (width / (SensorLifeFillEdge.toPx() * 2f)).coerceIn(0f, 1f)
+        drawPath(path, color, alpha = presence)
+    }
+}
+
+private const val SensorLifeFillAlpha = 0.25f
+private val SensorLifeFillEdge = 16.dp
 
 private val SensorPanelPadding = 16.dp
 /**
@@ -439,13 +499,24 @@ private fun SensorLifetimeLine(
         modifier = modifier,
         content = {
             icon()
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // The panel's main fact, so it carries the panel's emphasis; a new day rolls in
+            // the way a new reading does in the card beside it.
+            AnimatedContent(
+                targetState = text,
+                transitionSpec = {
+                    (slideInVertically(ExpressiveMotion.defaultSpatial()) { -it / 2 } + fadeIn(ExpressiveMotion.defaultEffects()))
+                        .togetherWith(slideOutVertically(ExpressiveMotion.defaultSpatial()) { it / 2 } + fadeOut(ExpressiveMotion.fastEffects()))
+                },
+                label = "SensorLifetime"
+            ) { shown ->
+                Text(
+                    text = shown,
+                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)

@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.sp
 import tk.glucodata.ui.theme.displayLargeExpressive
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import tk.glucodata.ui.util.ExpressiveMotion
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
@@ -200,6 +204,25 @@ private fun trendCornerWeightsFromVelocity(velocity: Float): TrendCornerWeights 
 
 private fun directionalRadius(weight: Float, min: Dp, max: Dp): Dp = lerp(min, max, weight.coerceIn(0f, 1f))
 
+/** How much of each corner a pressed header card gives up: the trend shape stays, tighter. */
+private const val HeaderPressSqueeze = 0.4f
+
+private fun Dp.squeezed(squeeze: Float): Dp = (this * (1f - HeaderPressSqueeze * squeeze)).coerceAtLeast(0.dp)
+
+/**
+ * 0 at rest, 1 while pressed. In on the fast spatial spring, which overshoots a little, as a
+ * button's press does; out on the default one, so the card settles back rather than snaps.
+ */
+@Composable
+private fun rememberPressSqueeze(interactionSource: MutableInteractionSource): androidx.compose.runtime.State<Float> {
+    val pressed by interactionSource.collectIsPressedAsState()
+    return animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (pressed) ExpressiveMotion.fastSpatial() else ExpressiveMotion.defaultSpatial(),
+        label = "HeaderPressSqueeze"
+    )
+}
+
 private const val CalibrationDeleteSwipeThresholdFraction = 0.4f
 
 @Composable
@@ -307,10 +330,9 @@ fun DashboardCombinedHeader(
     val adaptiveMetrics = rememberAdaptiveWindowMetrics()
     val isLandscape = adaptiveMetrics.isLandscape
     val cornerWeights = remember(trendResult.velocity) { trendCornerWeightsFromVelocity(trendResult.velocity) }
-    val cornerAnimSpec = spring<Dp>(
-        dampingRatio = Spring.DampingRatioLowBouncy,
-        stiffness = Spring.StiffnessLow
-    )
+    // The trend shape moves on the slow spatial spring: a new reading settles the corners
+    // with a little give rather than snapping them.
+    val cornerAnimSpec = ExpressiveMotion.slowSpatial<Dp>()
 
     val heroTopStart by animateDpAsState(
         targetValue = directionalRadius(cornerWeights.topStart, 22.dp, 52.dp),
@@ -353,6 +375,13 @@ fun DashboardCombinedHeader(
         animationSpec = cornerAnimSpec,
         label = "SensorBottomStartRadius"
     )
+
+    // Both cards are buttons, and like the app's buttons they squeeze while pressed: every
+    // corner tightens by the same share, so the trend shape stays readable under the finger.
+    val heroInteraction = remember { MutableInteractionSource() }
+    val sensorInteraction = remember { MutableInteractionSource() }
+    val heroSqueeze by rememberPressSqueeze(heroInteraction)
+    val sensorSqueeze by rememberPressSqueeze(sensorInteraction)
 
     // 1. Resolve Values using shared logic (with calibration if active)
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
@@ -555,16 +584,16 @@ fun DashboardCombinedHeader(
     // one, and the reading card takes the sensor card's outer corners too.
     val showSensorCard = statusCopy?.isNoSensor != true
     val heroShape = RoundedCornerShape(
-        topStart = heroTopStart,
-        topEnd = if (showSensorCard) heroTopEnd else sensorTopEnd,
-        bottomEnd = if (showSensorCard) heroBottomEnd else sensorBottomEnd,
-        bottomStart = heroBottomStart
+        topStart = heroTopStart.squeezed(heroSqueeze),
+        topEnd = (if (showSensorCard) heroTopEnd else sensorTopEnd).squeezed(heroSqueeze),
+        bottomEnd = (if (showSensorCard) heroBottomEnd else sensorBottomEnd).squeezed(heroSqueeze),
+        bottomStart = heroBottomStart.squeezed(heroSqueeze)
     )
     val sensorShape = RoundedCornerShape(
-        topStart = sensorTopStart,
-        topEnd = sensorTopEnd,
-        bottomEnd = sensorBottomEnd,
-        bottomStart = sensorBottomStart
+        topStart = sensorTopStart.squeezed(sensorSqueeze),
+        topEnd = sensorTopEnd.squeezed(sensorSqueeze),
+        bottomEnd = sensorBottomEnd.squeezed(sensorSqueeze),
+        bottomStart = sensorBottomStart.squeezed(sensorSqueeze)
     )
 
     // Priority: the status when it matters, else the lifetime ("1 / 14").
@@ -610,6 +639,7 @@ fun DashboardCombinedHeader(
                 widthPx = heroShareWidthPx,
                 containerColor = glucoseContainerColor,
                 shape = heroShape,
+                interactionSource = heroInteraction,
                 onClick = onHeroClick,
                 onAddSensorClick = onAddSensorClick,
                 modifier = modifier
@@ -632,6 +662,7 @@ fun DashboardCombinedHeader(
                 containerColor = sensorContainerColor,
                 contentColor = sensorContentColor,
                 shape = sensorShape,
+                interactionSource = sensorInteraction,
                 onClick = onSensorCardClick,
                 onQuietWindowClick = onQuietWindowClick,
                 modifier = modifier
@@ -886,6 +917,7 @@ private fun DashboardHeroCard(
     widthPx: Int,
     containerColor: Color,
     shape: androidx.compose.ui.graphics.Shape,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     onAddSensorClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -906,7 +938,13 @@ private fun DashboardHeroCard(
             }
         }
 
-        else -> Card(onClick = onClick, modifier = modifier, colors = colors, shape = shape) {
+        else -> Card(
+            onClick = onClick,
+            modifier = modifier,
+            colors = colors,
+            shape = shape,
+            interactionSource = interactionSource
+        ) {
             when {
                 peers.paired != null -> HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
                 isLandscape -> HeroStackedReadingContent(layout, reading, peers, contentModifier)
