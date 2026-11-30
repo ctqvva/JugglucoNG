@@ -84,9 +84,6 @@ class CareSensAirGattTests {
         CareSensNativeShadow.existingTail = 0
         CareSensNativeShadow.errors.clear()
         CareSensNativeShadow.checkpoint = null
-        CareSensNativeShadow.legacyCursor = 0
-        CareSensNativeShadow.legacyFactory.clear()
-        CareSensNativeShadow.legacyRecords.clear()
         CareSensNativeShadow.writes.clear()
         CareSensNativeShadow.historyWrites.clear()
         CareSensLiveShadow.deliveries.clear()
@@ -149,69 +146,27 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun legacyAndManagedCallbacksSendTheSameWireCommandsAcrossActivationAndRestart() {
-        fun trace(legacy: Boolean): List<String> {
-            val commands = mutableListOf<String>()
-            fun drive(callback: SuperGattCallback, cursor: Int) {
-                val radio = Peer(bonded = true, callback = callback)
-                val extra = legacy && BuildConfig.doLog != 0
-                radio.connect(expected = if (extra) "read:c4de7e96" else "read:c4de8544")
-                if (extra) {
-                    radio.reply("c4de7e96", "i-SENS")
-                    radio.expectEvent("read:c4de83c8")
-                    radio.reply("c4de83c8", "CareSens Air")
-                    radio.expectEvent("read:c4de86a2")
-                    radio.reply("c4de86a2", "500.300.1.1")
-                    radio.expectEvent("read:c4de87e2")
-                    radio.reply("c4de87e2", "1")
-                    radio.expectEvent("read:c4de8af8")
-                    radio.reply("c4de8af8", "i-SENS")
-                    radio.expectEvent("read:c4de8544")
-                }
-                radio.verify("SYNTHETIC123")
-                radio.software()
-                fun write(channel: String, expected: ByteArray) {
-                    val bytes = radio.expectWrite(expected)
-                    commands += "$channel:${bytes.joinToString(",")}"
-                    radio.ackWrite(channel)
-                }
-                radio.subscribe("c4dec61c")
-                write("c4dec61c", CareSensAirProtocol.registerApp(cursor == 0))
-                radio.notify("c4dec61c", CareSensAirProtocol.registerApp(false))
-                radio.subscribe("c4de9b74")
-                radio.subscribe("c4de9ee4")
-                write("c4de9ee4", checkNotNull(CareSensAirProtocol.authentication(CareSensAirVersion.V1_5, "SYNTHETIC123")))
-                radio.applicationInfo()
-                if (cursor == 0) {
-                    write("c4de9ee4", CareSensAirProtocol.requestStartInfo())
-                    radio.startInfo()
-                    write("c4de9ee4", CareSensAirProtocol.requestFactoryInfo())
-                    radio.factory(full = true)
-                }
-                write("c4de9b74", CareSensAirProtocol.requestRecords(cursor.toLong()))
-                radio.notify("c4de9b74", wireBytes("c4010200"))
-                write("c4de9b74", CareSensAirProtocol.requestRecordCount())
-                radio.reading(cursor + 1)
-                radio.reading(cursor + 2)
-                if (!legacy) radio.expectEvent("close")
-            }
-            if (legacy) {
-                AirGattCallback("2912SYNTHETIC123", 1L).also { try { drive(it, 0) } finally { it.free() } }
-                assertEquals(listOf(1, 2), CareSensNativeShadow.legacyRecords.toList())
-                AirGattCallback("2912SYNTHETIC123", 1L).also { try { drive(it, 2) } finally { it.free() } }
-                assertEquals(listOf(1, 2, 3, 4), CareSensNativeShadow.legacyRecords.toList())
-            } else {
-                drive(driver, 0)
-                driver.free()
-                driver = newDriver()
-                drive(driver, 2)
-                assertEquals(listOf(1, 2, 3, 4), CareSensNativeShadow.writes.map { it.first })
-            }
-            return commands
+    fun wireCommandsAcrossActivationAndRestartMatchLegacyProtocol() {
+        fun receiveBatch(cursor: Int) {
+            peer.notify("c4de9b74", wireBytes("c4010200"))
+            peer.expectWrite(CareSensAirProtocol.requestRecordCount())
+            peer.reading(cursor + 1)
+            peer.reading(cursor + 2)
+            peer.expectEvent("close")
         }
-        assertEquals(trace(true), trace(false))
-        assertEquals(4, CareSensNativeShadow.legacyFactory.size)
-        assertEquals(Triple(0.10067f, 1.49594f, 1800), CareSensNativeShadow.legacyStartCoefficients)
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.authenticate()
+        peer.expectWrite(wireBytes("c00200000000"))
+        peer.startInfo()
+        peer.expectWrite(wireBytes("c201"))
+        peer.factory(full = true)
+        peer.expectWrite(wireBytes("c40100000000"))
+        receiveBatch(0)
+
+        restartAtCursor(2)
+        receiveBatch(2)
+        assertEquals(listOf(1, 2, 3, 4), CareSensNativeShadow.writes.map { it.first })
     }
 
     @Test
@@ -652,13 +607,12 @@ class CareSensAirGattTests {
         address: String = ADDRESS,
         missing: String? = null,
         service: String = "c4de9a20",
-        private val callback: SuperGattCallback = driver,
     ) {
+        private val callback = driver
         val device = ShadowBluetoothDevice.newInstance(address)
         private val gatt = ShadowBluetoothGatt.newInstance(device)
         private val radio = Shadow.extract<CareSensGattShadow>(gatt)
-        private val characteristics = listOf("c4de8544", "c4de89ae", "c4dec61c", "c4de9b74", "c4de9ee4",
-            "c4de7e96", "c4de83c8", "c4de86a2", "c4de87e2", "c4de8af8")
+        private val characteristics = listOf("c4de8544", "c4de89ae", "c4dec61c", "c4de9b74", "c4de9ee4")
             .filterNot { it == missing }.associateWith { name ->
                 BluetoothGattCharacteristic(uuid(name), BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0).also {
                     it.addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"), 0))
@@ -780,8 +734,6 @@ class CareSensAirGattTests {
             callback.onCharacteristicChanged(gatt, characteristic, bytes)
         }
 
-        fun ackWrite(channel: String) = callback.onCharacteristicWrite(gatt, characteristics.getValue(channel), 0)
-
         fun expectWrite(bytes: ByteArray): ByteArray =
             checkNotNull(radio.writes.poll(5, TimeUnit.SECONDS)) { "No GATT write for ${bytes.toList()}" }
                 .also { assertArrayEquals(bytes, it) }
@@ -792,15 +744,12 @@ class CareSensAirGattTests {
             assertEquals(name, radio.events.poll(5, TimeUnit.SECONDS))
         }
 
-        fun reply(channel: String, value: String) {
+        private fun read(channel: String, value: String) {
             val characteristic = characteristics.getValue(channel)
             val bytes = value.toByteArray(Charsets.US_ASCII)
             characteristic.value = bytes
-            if (callback is CareSensAirGattCallback) callback.onCharacteristicRead(gatt, characteristic, bytes, 0)
-            else callback.onCharacteristicRead(gatt, characteristic, 0)
+            callback.onCharacteristicRead(gatt, characteristic, bytes, 0)
         }
-
-        private fun read(channel: String, value: String) = reply(channel, value)
     }
 
     private companion object {
@@ -881,10 +830,6 @@ class CareSensNativeShadow {
         var existingStart = 0L
         var existingTail = 0
         var checkpoint: ByteArray? = null
-        var legacyCursor = 0
-        var legacyStartCoefficients: Triple<Float, Float, Int>? = null
-        val legacyFactory = mutableListOf<ByteArray>()
-        val legacyRecords = mutableListOf<Int>()
         val errors = LinkedBlockingQueue<Long>()
         val writes = LinkedBlockingQueue<Triple<Int, Int, Boolean>>()
         val historyWrites = LinkedBlockingQueue<Pair<Int, List<Int>>>()
@@ -893,21 +838,6 @@ class CareSensNativeShadow {
         @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, scanned: Boolean): String? = address
         @JvmStatic @Implementation fun setDeviceAddress(pointer: Long, value: String?) { address = value }
         @JvmStatic @Implementation fun airGetPin(pointer: Long): ByteArray = "123456".toByteArray()
-        @JvmStatic @Implementation fun airGetLast(pointer: Long): Int = legacyCursor
-        @JvmStatic @Implementation fun airSetOpenCalibrationShadow(active: Boolean) = Unit
-        @JvmStatic @Implementation fun airSaveStartSensor(pointer: Long, eapp: Float, vref: Float, elapsed: Int) {
-            legacyStartCoefficients = Triple(eapp, vref, elapsed)
-        }
-        @JvmStatic @Implementation fun airSaveSensorInfo(pointer: Long, value: ByteArray): Boolean =
-            legacyFactory.add(value.copyOf())
-        @JvmStatic @Implementation fun airSaveSensorInfo2(pointer: Long, value: ByteArray): Boolean =
-            legacyFactory.add(value.copyOf())
-        @JvmStatic @Implementation fun airProcessData(pointer: Long, value: ByteArray, time: LongArray): Long {
-            if (value[0] == 0xC4.toByte()) return 3L
-            legacyCursor = value.littleEndian().getInt(12)
-            legacyRecords.add(legacyCursor)
-            return 1L
-        }
         @JvmStatic @Implementation
         fun airBuildManagedFactory(start: Long, eapp: Float, vref: Float, wire: ByteArray, chunks: IntArray): ByteArray =
             ByteArray(446).apply { littleEndian().putInt(442, start.toInt()) }

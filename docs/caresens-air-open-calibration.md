@@ -154,11 +154,12 @@ nonzero-MAD equality decision affected by a few units of rounding. [Takeover reg
 
 Emitted bits 8 and 128 and error-16 conditions 3–6 were unobserved in the
 established empty-calibration corpus. Fingerstick-list behavior, new binary
-versions, alternate factory blocks, full physical wears and a vendor cutover
-require separate evidence. Physical validation should include a full-wear
-shadow trace, autonomous replay of captured input and the corresponding
-vendor outputs, and migration validation. The app continues to use the
-vendor reading source.
+versions, alternate factory blocks and full physical wears require separate
+evidence. Physical validation should include full-wear input capture, replay
+against the vendor reference, and migration validation. The [managed collector
+report](caresens-air-experimental.md) covers the production cutover and the
+remaining physical test cases.
+
 ## Source provenance
 
 The ABI comes from upstream Juggluco's `Common/src/main/cpp/air/air.hpp`.
@@ -166,7 +167,7 @@ The reconstruction used the declared input, output, debug and state records,
 with synthetic inputs, controlled state changes and differential comparisons.
 The Kotlin implementation uses measured rules and constants. Fixtures contain
 vendor outputs and checkpoint data for synthetic inputs. The vendor binary
-is supplied separately and the app's existing packaging remains in place.
+is supplied separately for optional host-side verification.
 
 No disassembled or decompiled algorithm code or tables were incorporated. An
 earlier review looked at function names and instruction counts in a listing

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Air's production loader/record and GATT methods with injected failures.
+"""Run archived CareSens legacy methods and current managed JNI with injected failures.
 
 This verifies retry and transport ownership, not the vendor glucose algorithm
 or Android pairing. Requires a host C++ compiler and a JDK.
@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+LEGACY = ROOT / 'tools/caresens-oracle/legacy'
 
 
 def method(source, signature, after=0):
@@ -32,17 +33,20 @@ def run(command):
 
 def library(directory, shared=False):
     source = (ROOT / 'Common/src/main/cpp/air/java.cpp').read_text()
-    stream = (ROOT / 'Common/src/main/cpp/streamdata.hpp').read_text()
-    layout = stream[stream.index('struct LegacyAirCalculation {'):
-                    stream.index('\n#endif', stream.index('struct airstream :'))]
-    batch = method(source, 'bool airstream::setNumberNew(')
-    loader = source[source.index('typedef unsigned char (*air1_opcal4_algorithm_t)'):
-                    source.index('bool airstream::setNumberNew(')]
-    process = method(source, 'static jlong airProcessData(', source.index('// Returns 0:'))
+    legacy = (LEGACY / 'air-driver.inc').read_text()
+    layout = (LEGACY / 'stream-layout.inc').read_text()
+    batch = method(legacy, 'bool airstream::setNumberNew(')
+    loader = legacy[legacy.index('typedef unsigned char (*air1_opcal4_algorithm_t)'):
+                    legacy.index('bool airstream::setNumberNew(')]
+    process = method(legacy, 'static jlong airProcessData(', legacy.index('// Returns 0:'))
     history = method(source, 'static void airsavehistory(')
     checkpoint = method(source, 'static bool validAirCheckpoint(')
     managed_publish = method(source, 'extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(')
-    factory = source[source.index('struct SensorInfo {'):source.index('extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airGetPin)(')]
+    factory = (
+        source[source.index('static bool applyAirFactoryHeader('):
+               source.index('extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airGetPin)(')]
+        + legacy[legacy.index('struct SensorInfo {'):]
+    )
     managed_history = method(source, 'extern "C" JNIEXPORT void JNICALL fromjava(airManagedSaveHistory)(')
     error_report = method(source, 'extern "C" JNIEXPORT void JNICALL fromjava(airManagedReportError)(')
     fixture = r'''
@@ -385,7 +389,7 @@ extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
 
 
 def gatt(directory):
-    air = (ROOT / 'Common/src/dex/java/tk/glucodata/AirGattCallback.java').read_text()
+    air = (LEGACY / 'AirGattCallback.java').read_text()
     base = (ROOT / 'Common/src/main/java/tk/glucodata/SuperGattCallback.java').read_text()
     base_methods = '\n'.join(method(base, signature) for signature in [
         'protected final synchronized boolean acceptConnectionAttemptCallback(',

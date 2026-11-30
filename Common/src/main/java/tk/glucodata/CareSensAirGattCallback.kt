@@ -33,7 +33,7 @@ import tk.glucodata.drivers.caresens.legacyAirConfig
 import tk.glucodata.drivers.caresens.openCareSensAirEngine
 
 /**
- * Experimental collector. Android scan, PIN storage and the native poll shell retain the normal
+ * Managed collector. Android scan, PIN storage and the native poll shell retain the normal
  * CareSens identity. The BLE state and calibration cursor are owned by the Kotlin worker.
  */
 @SuppressLint("MissingPermission")
@@ -41,7 +41,7 @@ internal class CareSensAirGattCallback(
     serial: String,
     pointer: Long,
     private val directory: File,
-    private val openEngine: ((CareSensAirJournal.Config) -> CareSensAirEngine)?,
+    private val openEngine: (CareSensAirJournal.Config) -> CareSensAirEngine,
     private val worker: ScheduledExecutorService = sharedWorker,
     private val reconnectTransport: (CareSensAirGattCallback) -> Unit = {
         SensorBluetooth.blueone?.connectToActiveDevice(it, 0L)
@@ -92,7 +92,6 @@ internal class CareSensAirGattCallback(
     @Volatile private var link: Link? = null
     @Volatile private var pairingGatt: BluetoothGatt? = null
     private val rejectedAddresses = CopyOnWriteArraySet<String>()
-    private val blocked = openEngine == null
     @Volatile private var storageFailure: String? = null
     @Volatile private var calculationFailure: String? = null
     @Volatile private var acquisitionStatus: String? = null
@@ -108,14 +107,10 @@ internal class CareSensAirGattCallback(
     init {
         showtime = 6 * 60 * 1000L
         mActiveDeviceAddress = Natives.getDeviceAddress(dataptr, false)
-        if (blocked) handshake = "CareSens Air managed storage unavailable"
     }
 
-    // A parked experimental identity still belongs to this collector.
-    // Report it as handled to avoid starting a scan repeatedly.
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
-        if (blocked) return true
         if (mActiveDeviceAddress in rejectedAddresses) clearCandidate()
         return super.connectDevice(delayMillis)
     }
@@ -125,7 +120,7 @@ internal class CareSensAirGattCallback(
     override fun getService(): UUID = SERVICE
 
     override fun matchDeviceName(nameDevice: String?, address: String?): Boolean =
-        !blocked && nameDevice?.startsWith("CSAir " + expectedSerial.takeLast(4)) == true &&
+        nameDevice?.startsWith("CSAir " + expectedSerial.takeLast(4)) == true &&
             address !in rejectedAddresses
 
     @Synchronized
@@ -573,7 +568,7 @@ internal class CareSensAirGattCallback(
 
     private fun openSession(config: CareSensAirJournal.Config): CareSensAirSession {
         val engine = try {
-            checkNotNull(openEngine)(config)
+            openEngine(config)
         } catch (error: Exception) {
             throw CareSensAirSession.CalculationFailure(error)
         }
@@ -770,12 +765,12 @@ internal class CareSensAirGattCallback(
     }
 
     private fun scheduleReconnect(delayMillis: Long, followRecord: Boolean = false) {
-        if (blocked || stop) return
+        if (stop) return
         val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - wallClockMillis()
         val delay = if (followRecord && untilNextRecord > 0) untilNextRecord else delayMillis
         reconnectTask?.cancel(false)
         reconnectTask = worker.schedule({
-            if (!blocked && !stop && mBluetoothGatt == null &&
+            if (!stop && mBluetoothGatt == null &&
                 !SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) {
                 reconnectTransport(this)
             }
@@ -852,17 +847,10 @@ internal class CareSensAirGattCallback(
         private val REQUIRED_CHARACTERISTICS = listOf(SERIAL, SOFTWARE, DATA, CONTROL)
 
         @JvmStatic
-        fun createIfSelected(serial: String, pointer: Long): CareSensAirGattCallback? {
-            if (!BuildConfig.DEBUG || pointer == 0L) return null
+        fun create(serial: String, pointer: Long): CareSensAirGattCallback {
             val key = MessageDigest.getInstance("SHA-256").digest(serial.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            val root = File(Applic.app.noBackupFilesDir, "caresens-air/$key")
-            val directory = File(root, "kotlin-v1")
-            if (!root.isDirectory && !BuildConfig.CARESENS_AIR_MANAGED) return null
-            val eligible = serial.length == 16
-            if (!eligible) {
-                return CareSensAirGattCallback(serial, pointer, directory, openEngine = null)
-            }
+            val directory = File(Applic.app.noBackupFilesDir, "caresens-air/$key/kotlin-v1")
             return CareSensAirGattCallback(serial, pointer, directory, ::openCareSensAirEngine)
         }
 

@@ -7,7 +7,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** Wire formats from AirGattCallback.java and the packed AirData structure in air.hpp. */
+/** Wire formats from the legacy GATT callback and the packed AirData structure in air.hpp. */
 internal object CareSensAirProtocol {
     private const val APP = 0xC0
     private const val FACTORY_INFO = 0xC2

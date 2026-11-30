@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare C5 wire replay through the legacy native and managed Kotlin collectors.
 
-The native harness uses the actual legacy packet processing and history
+The native harness uses the archived legacy packet processing and current native history
 routines with the pinned vendor algorithm and a host poll-store double.
 The managed CLI runs the actual Kotlin protocol parser, journal, session
 and calibration factory. Android GATT callbacks are tested separately.

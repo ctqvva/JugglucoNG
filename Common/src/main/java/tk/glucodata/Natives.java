@@ -1611,20 +1611,8 @@ public class Natives {
         public static native long accuProcessData(long dataptr, byte[] value, long mmsec);
 
         // CareSens Air (cpp/air/java.cpp)
-        public static native long airProcessData(long dataptr, byte[] value, long[] msecptr);
-
-        public static native int airGetLast(long dataptr);
-
-        public static native boolean airSaveSensorInfo(long dataptr, byte[] value);
-
-        public static native boolean airSaveSensorInfo2(long dataptr, byte[] value);
-
-        public static native void airSaveStartSensor(long dataptr, float eapp, float vref, int elapsedSecs);
-
         public static native byte[] airGetPin(long dataptr);
 
-        /** Debug builds: also run each record through the open engine and log differences. */
-        public static native void airSetOpenCalibrationShadow(boolean on);
         public static native long airManagedExistingStart(long dataptr);
         public static native int airManagedExistingTail(long dataptr);
         public static native byte[] airManagedLegacyCheckpoint(long dataptr);

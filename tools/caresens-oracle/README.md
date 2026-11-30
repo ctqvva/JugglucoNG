@@ -69,12 +69,13 @@ inputs, and the Android and host tests invoked as subprocesses.
   `test_differential` also use this oracle and differential layer.
 - `caresens_oracle.py` reads the app's `Common/src/main/cpp/air/air.hpp`,
   compiles `oracle_host.c` and loads the pinned reference. `differential.py`
-  compiles `engine-cli/EngineCli.kt` with the Kotlin calibration sources,
-  excluding the Android shadow adapter from the standalone CLI.
-- `tools/test-air-driver.py` compiles the native loader test from `air/java.cpp`
-  and `air.hpp`, and builds the Java callback test from `AirGattCallback.java`
-  and `SuperGattCallback.java`. The Gradle commands use the Android project,
-  calibration tests, and `Common/src/test/resources/caresens`.
+  compiles `engine-cli/EngineCli.kt` with the production Kotlin calibration sources.
+- `tools/test-air-driver.py` uses the legacy Java and native driver sources
+  preserved from `e87b3e36a` in `legacy/`, alongside the current shared factory,
+  history and checkpoint JNI from `air/java.cpp` and `air.hpp`. The Gradle
+  commands use the Android project, calibration tests, and
+  `Common/src/test/resources/caresens`. The archived driver and the optional
+  reference library are host tooling outside the APK sources.
 - `state_map.py`, `layout.py` and `state-offsets.txt` are retained for ABI
   documentation and regeneration. The frozen runs need no exploratory
   snapshots, pickles, CSVs or prototype Kotlin executables.

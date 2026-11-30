@@ -4,11 +4,6 @@ plugins {
     id 'com.google.devtools.ksp' version '2.3.11'
 }
 
-// The managed collector is opt-in for debug builds pending physical validation.
-def careSensAirStandalone = providers.gradleProperty('careSensAirStandalone').getOrElse('false') == 'true'
-def careSensAirManaged = careSensAirStandalone ||
-        providers.gradleProperty('careSensAirManaged').getOrElse('false') == 'true'
-
 // Optional private BloodControl inputs. Missing inputs keep ordinary/CI builds usable.
 // A configured build must supply all four; never print their values in diagnostics.
 def bloodControlNames = ['BC_AIDEX_BEARER_TOKEN', 'BC_AIDEX_ENVELOPE_AES_BASE64',
@@ -84,7 +79,6 @@ android {
     }
 
     defaultConfig {
-        buildConfigField 'boolean', 'CARESENS_AIR_MANAGED', 'false'
         bloodControlInputs.each { name, value ->
             buildConfigField 'String', name, groovy.json.JsonOutput.toJson(value)
         }
@@ -252,12 +246,11 @@ android {
         debug {
             manifestPlaceholders["requireWatch"] = "false"
             manifestPlaceholders["debuggable"] = "true"
-            applicationIdSuffix = careSensAirStandalone ? ".debug.caresens" : ".debug"
+            applicationIdSuffix = ".debug"
             versionNameSuffix = 'DEBUG'
 
             buildConfigField 'int', 'isReleaseID', '0'
             buildConfigField 'int', 'doLog', '1'
-            buildConfigField 'boolean', 'CARESENS_AIR_MANAGED', careSensAirManaged.toString()
 
             jniDebuggable = true
             debuggable = true
@@ -401,10 +394,6 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         def buildTypeTag = [release: '', releasedub: 'dub', releasedub2: 'dub2', debug: 'debug']
                 .get(variant.buildType, variant.buildType)
-        if (variant.buildType == 'debug' && careSensAirStandalone) {
-            variant.packaging.jniLibs.excludes.add('**/libCALCULATION.so')
-            buildTypeTag = 'caresens-standalone'
-        }
         def isWear = variant.productFlavors.any { flavor -> flavor.second == 'wear' }
         def parts = [isWear ? 'wear' : '', buildTypeTag].findAll { it }
         def suffix = parts ? '-' + parts.join('-') : ''
