@@ -3339,10 +3339,18 @@ public:
   uint32_t sensorErrorTime = 0;
   uint32_t sensorErrorStart = 0;
   uint32_t sensorErrorCode = 0;
+  uint32_t sensorErrorFrames = 0;
   uint32_t lastPacketTime = 0;
   bool persistentSensorError = false;
   bool replacesensor = false;
   bool dexcomWarmingUp = false;
+  // Libre 2 frames arrive, but there is no saved state to read them with until an NFC scan.
+  bool awaitsScan = false;
+
+  bool receivingPackets(uint32_t nu) const {
+    return lastPacketTime && nu >= lastPacketTime && (nu - lastPacketTime) < (10 * 60);
+  }
+  bool isScanNeeded(uint32_t nu) const { return awaitsScan && receivingPackets(nu); }
 
   /**
    * Start or refresh an error episode. Libre 2 errors are kept until a valid reading
@@ -3357,12 +3365,14 @@ public:
     if (!sensorerror || staleEpisode) {
       sensorErrorStart = nu;
       sensorErrorCode = code;
+      sensorErrorFrames = 0;
       replacesensor = false;
     } else if (code) {
       sensorErrorCode = code;
     }
     sensorerror = true;
     sensorErrorTime = nu;
+    ++sensorErrorFrames;
     persistentSensorError = true;
     if (sensorErrorStart && nu >= sensorErrorStart &&
         (nu - sensorErrorStart) >= 10 * 60) {
@@ -3375,14 +3385,20 @@ public:
     sensorErrorTime = 0;
     sensorErrorStart = 0;
     sensorErrorCode = 0;
+    sensorErrorFrames = 0;
     persistentSensorError = false;
     replacesensor = false;
     dexcomWarmingUp = false;
   }
 
+  // A lone frame without a value is a gap, not a sensor error: the error shows once three
+  // received frames in a row had none. Frames that never arrived do not count.
+  static constexpr uint32_t sensorErrorShowFrames = 3;
   bool hasSensorError(uint32_t nu) const {
     if (!sensorerror) return false;
     if (persistentSensorError) {
+      if (sensorErrorFrames < sensorErrorShowFrames)
+        return false;
       // Keep the error until a valid reading, but do not mask a link that stopped
       // delivering frames: after ten minutes without a packet, no connection is the
       // truthful state.

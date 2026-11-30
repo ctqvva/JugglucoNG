@@ -356,7 +356,7 @@
     <string name="notalldata">FIGYELMEZTETÉS: a “Fogadás innen” nincs beállítva, de egyes adattípusok nem kerülnek elküldésre.</string>
     <string name="libresetalllabels">Először minden címkéhez meg kell adni a kívánt műveletet.</string>
     <string name="photo">Fotó</string>
-    <string name="photomessage">Dexcom G7/ONE+ vagy Sibionics GS1 szenzor DataMatrix-kódjának, vagy a tükör QR-kódjának szkennelése.</string>
+    <string name="photomessage">Dexcom G7/ONE+/Flex vagy Sibionics GS1 szenzor DataMatrix-kódjának, vagy a tükör QR-kódjának szkennelése.</string>
     <string name="dexfuture">Előrejelzés (Dexcom)</string>
     <string name="initializing">Inicializálás</string>
     <string name="startjuggluco">Fut a Juggluco a telefonon?\n\nA WIFI és a Bluetooth be van kapcsolva?</string>
@@ -954,6 +954,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="status_connected">Csatlakoztatva</string>
     <string name="sensor_error">Szenzorhiba</string>
     <string name="sensor_replace">Cserélje a szenzort</string>
+    <string name="sensor_scan_needed">Olvassa be a szenzort</string>
     <string name="sensor_ended">A szenzor lejárt</string>
     <string name="sensor_warming_up">Bemelegedés</string>
     <string name="sensor_error_code">Szenzor hibakód</string>
@@ -1925,7 +1926,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Alapértelmezés szerint a HTTPS-alapú Glutec API-t használja. Csak egyéni szerver vagy sima HTTP használatához módosítandó.</string>
     <string name="mq_account_title">MQ / Glutec-fiók</string>
-    <string name="mq_account_desc">Az MQ-szenzorok közös fiókja. A gyártói visszaállításhoz, az opcionális Glutec-szinkronizáláshoz és az SMS-es fiókműveletekhez használatos.</string>
+    <string name="mq_account_desc">Az MQ-szenzorok közös fiókja. A gyártói visszaállításhoz és az opcionális Glutec-szinkronizáláshoz használatos.</string>
     <string name="mq_account_linked_desc">Az MQ-szenzorok által használt közös MQ / Glutec-fiók, API URL és opcionális szinkronizálás kezelése.</string>
     <string name="mq_account_sign_in_action">Bejelentkezés</string>
     <string name="mq_account_clear_action">Fiókadatok törlése</string>

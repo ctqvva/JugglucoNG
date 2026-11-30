@@ -380,7 +380,7 @@
    <string name="notalldata">DIGNIIN: "Ka hel" lama dejin, laakiin noocyada xogta qaarkood lama dirin.</string>
   <string name="libresetalllabels">Marka hore u sheeg calaamad kasta waxa lagu samaynayo.</string>
    <string name="photo">Sawir</string>
-   <string name="photomessage">Sawir shaxanka xogta Dexcom G7/ONE+ ama Sibionics GS1 ama muraayadda QR code.</string>
+   <string name="photomessage">Sawir shaxanka xogta Dexcom G7/ONE+/Flex ama Sibionics GS1 ama muraayadda QR code.</string>
    <string name="dexfuture">Saadaal (Dexcom)</string>
    <string name="initializing">Bilaabida</string> 
    <string name="startjuggluco">Juggluco ku shaqeeya telifoonka?\n\nWIFI iyo Bluetooth ma shaqeeyaa?</string> 
@@ -1009,6 +1009,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="status_connected">Ku xidhan</string>
     <string name="sensor_error">Khalad sensor</string>
     <string name="sensor_replace">Beddel sensor</string>
+    <string name="sensor_scan_needed">Iskaan garee sensor-ka</string>
     <string name="sensor_ended">Sensor-ku wuu dhamaaday</string>
     <string name="sensor_warming_up">Diirimaad</string>
     <string name="sensor_error_code">Lambarka khaladka sensor-ka</string>
@@ -1782,7 +1783,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Cilladaha HTTPS Glutec API U beddel kan kaliya serfarka gaarka ah ama HTTP cad.</string>
     <string name="mq_account_title">Akoonka MQ / Glutec</string>
-    <string name="mq_account_desc">La wadaagay dhammaan dareemayaasha MQ Loo isticmaalo soo celinta iibiyaha, isku xidhka Glutec ee ikhtiyaarka ah, iyo falalka akoontiga SMS</string>
+    <string name="mq_account_desc">Koonto ay wadaagaan dhammaan dareemayaasha MQ. Waxaa loo isticmaalaa soo celinta fadhiga adeeg-bixiyaha iyo isku xidhka Glutec ee ikhtiyaariga ah.</string>
     <string name="mq_account_linked_desc">Maamul koontada MQ/Glutec ee la wadaago, API URL, iyo isku xidhka ikhtiyaarka ah ee ay isticmaalaan dareemayaasha MQ.</string>
     <string name="mq_account_sign_in_action">Soo gal</string>
     <string name="mq_account_clear_action">Nadiifi xisaabta</string>
