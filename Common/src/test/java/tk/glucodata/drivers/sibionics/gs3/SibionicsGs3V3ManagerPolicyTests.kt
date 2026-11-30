@@ -57,4 +57,32 @@ class SibionicsGs3V3ManagerPolicyTests {
             true, true, SibionicsGs3V3Session.State.STREAMING,
         ))
     }
+
+    @Test
+    fun streamWatchdogExpiresOnlyIdleStreamingSessions() {
+        val staleMs = SibionicsGs3V3BleManager.STREAM_STALE_MS
+        assertTrue(SibionicsGs3V3ManagerPolicy.shouldExpireStream(
+            SibionicsGs3V3Session.State.STREAMING, staleMs, staleMs,
+        ))
+        assertTrue(SibionicsGs3V3ManagerPolicy.shouldExpireStream(
+            SibionicsGs3V3Session.State.STREAMING, staleMs + 1, staleMs,
+        ))
+        assertFalse(SibionicsGs3V3ManagerPolicy.shouldExpireStream(
+            SibionicsGs3V3Session.State.STREAMING, staleMs - 1, staleMs,
+        ))
+        assertFalse(SibionicsGs3V3ManagerPolicy.shouldExpireStream(
+            SibionicsGs3V3Session.State.STREAMING, 0, staleMs,
+        ))
+        listOf(
+            SibionicsGs3V3Session.State.NEW,
+            SibionicsGs3V3Session.State.AUTH,
+            SibionicsGs3V3Session.State.INFO,
+            SibionicsGs3V3Session.State.CLOCK,
+            SibionicsGs3V3Session.State.READY,
+            SibionicsGs3V3Session.State.ACTIVATE,
+            SibionicsGs3V3Session.State.FAILED,
+        ).forEach { state ->
+            assertFalse(SibionicsGs3V3ManagerPolicy.shouldExpireStream(state, staleMs * 2, staleMs))
+        }
+    }
 }

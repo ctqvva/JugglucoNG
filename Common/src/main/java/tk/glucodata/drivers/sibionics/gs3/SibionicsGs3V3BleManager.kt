@@ -22,6 +22,7 @@ class SibionicsGs3V3BleManager(
 ) {
     companion object {
         const val STEP_TIMEOUT_MS = 15_000L
+        const val STREAM_STALE_MS = 90_000L
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -33,10 +34,20 @@ class SibionicsGs3V3BleManager(
     private var lastIndex = SibionicsRegistry.loadLastIndex(appContext, sensorId)
     private var started = false
     private var closed = false
+    private var lastEventAtMs = System.currentTimeMillis()
 
     private val stepTimeoutRunnable = Runnable {
         if (SibionicsGs3V3ManagerPolicy.shouldRunStepTimeout(started, closed, state)) {
             link.onStepTimeout()
+        }
+    }
+
+    private val streamWatchdogRunnable = Runnable {
+        val idleMs = System.currentTimeMillis() - lastEventAtMs
+        if (SibionicsGs3V3ManagerPolicy.shouldExpireStream(state, idleMs, STREAM_STALE_MS)) {
+            terminate()
+        } else {
+            scheduleStreamWatchdog()
         }
     }
 
@@ -49,7 +60,9 @@ class SibionicsGs3V3BleManager(
         registrationKey,
         accountId,
         softwareRevision,
-    ) { System.currentTimeMillis() }
+        { System.currentTimeMillis() },
+        lastIndex,
+    )
 
     private val transport = SibionicsGs3V3BleTransport(serial)
     private val link = SibionicsGs3V3Link(
@@ -61,6 +74,7 @@ class SibionicsGs3V3BleManager(
     fun start() {
         if (started || closed) return
         started = true
+        lastEventAtMs = System.currentTimeMillis()
         transport.connect(address, link::onNotification)
         link.start()
         scheduleStepTimeout()
@@ -74,6 +88,7 @@ class SibionicsGs3V3BleManager(
         if (closed) return
         closed = true
         mainHandler.removeCallbacks(stepTimeoutRunnable)
+        mainHandler.removeCallbacks(streamWatchdogRunnable)
         SibionicsGs3V3ManagerPolicy.releaseTransport(transport)
         synchronized(indexLock) {
             storeExecutor.shutdown()
@@ -89,14 +104,24 @@ class SibionicsGs3V3BleManager(
         mainHandler.postDelayed(stepTimeoutRunnable, STEP_TIMEOUT_MS)
     }
 
+    private fun scheduleStreamWatchdog() {
+        mainHandler.removeCallbacks(streamWatchdogRunnable)
+        val idleMs = System.currentTimeMillis() - lastEventAtMs
+        mainHandler.postDelayed(streamWatchdogRunnable, maxOf(0L, STREAM_STALE_MS - idleMs))
+    }
+
     private fun onEvent(event: SibionicsGs3V3Link.Event) {
         if (closed) return
+        lastEventAtMs = System.currentTimeMillis()
+        mainHandler.removeCallbacks(stepTimeoutRunnable)
+        mainHandler.removeCallbacks(streamWatchdogRunnable)
         when (event) {
             is SibionicsGs3V3Link.Event.Page -> onPage(event.page)
             is SibionicsGs3V3Link.Event.Note -> Log.i(SibionicsConstants.TAG, event.text)
             is SibionicsGs3V3Link.Event.Failed -> {
                 Log.w(SibionicsConstants.TAG, event.reason)
                 terminate()
+                return
             }
             is SibionicsGs3V3Link.Event.HistoryEnded -> Log.i(SibionicsConstants.TAG, "history ended")
             is SibionicsGs3V3Link.Event.HistoryRefused -> Log.w(
@@ -104,13 +129,8 @@ class SibionicsGs3V3BleManager(
                 "history refused status=${event.status} detail=${event.detail}",
             )
         }
-        if (event is SibionicsGs3V3Link.Event.Page ||
-            event is SibionicsGs3V3Link.Event.HistoryEnded ||
-            event is SibionicsGs3V3Link.Event.HistoryRefused ||
-            event is SibionicsGs3V3Link.Event.Note
-        ) {
-            scheduleStepTimeout()
-        }
+        if (state == SibionicsGs3V3Session.State.STREAMING) scheduleStreamWatchdog()
+        else scheduleStepTimeout()
     }
 
     private fun onPage(page: SibionicsGs3V3Page.Page) {
@@ -154,6 +174,12 @@ internal object SibionicsGs3V3ManagerPolicy {
         closed: Boolean,
         state: SibionicsGs3V3Session.State,
     ): Boolean = started && !closed && state != SibionicsGs3V3Session.State.STREAMING
+
+    fun shouldExpireStream(
+        state: SibionicsGs3V3Session.State,
+        idleMs: Long,
+        staleMs: Long,
+    ): Boolean = state == SibionicsGs3V3Session.State.STREAMING && idleMs >= staleMs
 
     fun releaseTransport(transport: SibionicsGs3V3Transport) {
         transport.disconnect()

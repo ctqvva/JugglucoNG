@@ -10,7 +10,16 @@ class SibionicsGs3V3Session(
     private val accountId: ByteArray,
     private val softwareRevision: String,
     private val nowMs: () -> Long,
+    initialCursor: Int = 0,
 ) {
+
+    constructor(
+        mac: ByteArray,
+        registrationKey: ByteArray,
+        accountId: ByteArray,
+        softwareRevision: String,
+        nowMs: () -> Long,
+    ) : this(mac, registrationKey, accountId, softwareRevision, nowMs, 0)
 
     sealed class Action {
         data class Send(val label: String, val wire: ByteArray) : Action()
@@ -28,6 +37,8 @@ class SibionicsGs3V3Session(
     private val cipher = SibionicsGs3V3Cipher(mac)
     private var currentState = State.NEW
     private var activationTimestamp: Long? = null
+    private var cursor = initialCursor.coerceIn(0, 0xFFFF)
+    private var lastRequestedFirst: Int? = null
 
     val state: State get() = currentState
 
@@ -119,21 +130,26 @@ class SibionicsGs3V3Session(
     private fun onStreaming(plain: ByteArray): List<Action> {
         val ack = SibionicsGs3V3Reply.ack(plain)
         if (ack != null) {
-            if (ack.cmd == SibionicsGs3V3Constants.CMD_HISTORY) {
-                return listOf(
-                    if (ack.status == 0) Action.HistoryEnded(ack.detail)
-                    else Action.HistoryRefused(ack.detail),
-                )
-            }
-            return listOf(Action.Note("acknowledged"))
+            if (ack.cmd != SibionicsGs3V3Constants.CMD_HISTORY) return listOf(Action.Note("acknowledged"))
+            if (ack.status != 0) return listOf(Action.HistoryRefused(ack.detail))
+            val first = nextFirst()
+            val ended = Action.HistoryEnded(ack.detail)
+            if (first == lastRequestedFirst) return listOf(ended)
+            lastRequestedFirst = first
+            return listOf(ended, send("history", SibionicsGs3V3Commands.history(first)))
         }
         val page = SibionicsGs3V3Page.parse(plain) ?: return listOf(Action.Note("unrecognized notification"))
+        cursor = minOf(maxOf(cursor, page.startIndex + page.records.size - 1), 0xFFFF)
         return listOf(Action.Page(page))
     }
 
+    private fun nextFirst(): Int = if (cursor <= 0) 0 else minOf(cursor + 1, 0xFFFF)
+
     private fun enterStreaming(note: String): List<Action> {
         currentState = State.STREAMING
-        return listOf(Action.Note(note), send("history", SibionicsGs3V3Commands.history(0)))
+        val first = nextFirst()
+        lastRequestedFirst = first
+        return listOf(Action.Note(note), send("history", SibionicsGs3V3Commands.history(first)))
     }
 
     private fun send(label: String, frame: ByteArray): Action.Send =

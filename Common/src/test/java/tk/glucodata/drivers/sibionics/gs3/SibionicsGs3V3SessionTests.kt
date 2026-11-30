@@ -16,14 +16,17 @@ class SibionicsGs3V3SessionTests {
     private val nowSeconds = nowMs / 1000L
     private val cipher = SibionicsGs3V3Cipher(mac)
 
-    private fun session(revision: String = "1.1.6I_V3.4.0") =
-        SibionicsGs3V3Session(mac, registrationKey, accountId, revision) { nowMs }
+    private fun session(revision: String = "1.1.6I_V3.4.0", cursor: Int = 0) =
+        SibionicsGs3V3Session(mac, registrationKey, accountId, revision, { nowMs }, cursor)
 
     private fun le16(value: Int): ByteArray =
         byteArrayOf((value and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte())
 
     private fun le32(value: Long): ByteArray =
         ByteArray(4) { ((value shr (8 * it)) and 0xFF).toByte() }
+
+    private fun le16At(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
     private fun u32(bytes: ByteArray, offset: Int): Long =
         (bytes[offset].toLong() and 0xFF) or
@@ -58,13 +61,37 @@ class SibionicsGs3V3SessionTests {
     private fun isActivation(notification: ByteArray): Boolean =
         SibionicsGs3V3Frame.parse(plainOf(notification))?.cmd == SibionicsGs3V3Constants.CMD_ACTIVATE
 
-    private fun streamingSession(): SibionicsGs3V3Session {
-        val session = session()
+    private fun streamingSession(cursor: Int = 0): SibionicsGs3V3Session {
+        val session = session(cursor = cursor)
         session.start()
         session.onNotification(authAck())
         session.onNotification(clockReply(nowSeconds))
         assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
         return session
+    }
+
+    private fun historyPage(start: Int, count: Int): ByteArray =
+        wire(
+            SibionicsGs3V3Frame.build(
+                SibionicsGs3V3Constants.CMD_DATA_HISTORY,
+                byteArrayOf(count.toByte()) + le16(start) + ByteArray(16 * count) + le16(0),
+            ),
+        )
+
+    private fun historyAck(status: Int = 0, detail: Int = 0): ByteArray =
+        wire(
+            SibionicsGs3V3Frame.build(
+                SibionicsGs3V3Constants.CMD_HISTORY,
+                byteArrayOf(status.toByte(), detail.toByte()),
+            ),
+        )
+
+    private fun requestedFirst(actions: List<SibionicsGs3V3Session.Action>): Int {
+        val history = sends(actions).single { it.label == "history" }
+        val parsed = SibionicsGs3V3Frame.parse(plainOf(history.wire))
+        assertNotNull(parsed)
+        assertArrayEquals(byteArrayOf(0, 0), parsed!!.payload.copyOfRange(2, 4))
+        return le16At(parsed.payload, 0)
     }
 
     @Test
@@ -212,11 +239,10 @@ class SibionicsGs3V3SessionTests {
         assertEquals(100, page.page.startIndex)
         assertEquals(123, page.page.records.single().displayGlucoseRaw)
 
-        val ackActions = session.onNotification(
-            wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_HISTORY, byteArrayOf(0, 5))),
-        )
-        val ended = ackActions.single() as SibionicsGs3V3Session.Action.HistoryEnded
+        val ackActions = session.onNotification(historyAck(detail = 5))
+        val ended = ackActions.filterIsInstance<SibionicsGs3V3Session.Action.HistoryEnded>().single()
         assertEquals(5, ended.detail)
+        assertEquals(101, requestedFirst(ackActions))
         assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
     }
 
@@ -238,5 +264,58 @@ class SibionicsGs3V3SessionTests {
             wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_DATA_LIVE, byteArrayOf(0, 5))),
         )
         assertTrue(actions.single() is SibionicsGs3V3Session.Action.Note)
+    }
+
+    @Test
+    fun restoredCursorDrivesFirstHistoryRequest() {
+        val session = session(cursor = 42)
+        session.start()
+        session.onNotification(authAck())
+        val actions = session.onNotification(clockReply(nowSeconds))
+
+        assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
+        assertEquals(43, requestedFirst(actions))
+    }
+
+    @Test
+    fun restoredCursorAboveMaximumIsClamped() {
+        val session = session(cursor = 0x1_0000)
+        session.start()
+        session.onNotification(authAck())
+        val actions = session.onNotification(clockReply(nowSeconds))
+
+        assertEquals(0xFFFF, requestedFirst(actions))
+    }
+
+    @Test
+    fun pageAndHistoryAckRequestNextRange() {
+        val session = streamingSession(42)
+        val pageActions = session.onNotification(historyPage(43, 2))
+        assertEquals(43, pageActions.filterIsInstance<SibionicsGs3V3Session.Action.Page>().single().page.startIndex)
+
+        val ackActions = session.onNotification(historyAck())
+        assertTrue(ackActions.any { it is SibionicsGs3V3Session.Action.HistoryEnded })
+        assertEquals(45, requestedFirst(ackActions))
+    }
+
+    @Test
+    fun repeatedAckWithoutNewPageEndsHistoryWithoutAnotherRequest() {
+        val session = streamingSession(42)
+        session.onNotification(historyPage(43, 2))
+        assertEquals(45, requestedFirst(session.onNotification(historyAck())))
+
+        val actions = session.onNotification(historyAck())
+        assertTrue(actions.single() is SibionicsGs3V3Session.Action.HistoryEnded)
+        assertTrue(sends(actions).isEmpty())
+    }
+
+    @Test
+    fun refusedHistoryDoesNotRequestAnotherPage() {
+        val session = streamingSession(42)
+
+        val actions = session.onNotification(historyAck(status = 1, detail = 7))
+
+        assertTrue(actions.single() is SibionicsGs3V3Session.Action.HistoryRefused)
+        assertTrue(sends(actions).isEmpty())
     }
 }
