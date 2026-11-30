@@ -246,6 +246,10 @@ class ICanHealthBleManager(
     @Volatile private var awaitingCorrectCodeReadback = false
     @Volatile private var lastSensorInfoMarker: Int? = null
     @Volatile private var batteryPercent = -1
+    @Volatile private var vendorManufacturer = ""
+    @Volatile private var vendorHardwareRevision = ""
+    @Volatile private var vendorExtendedBlobHex = ""
+    private var vendorExtendedReadAttempted = false
     private var correctCodeRepairChain = false
     private val repairState = ICanHealthRepairState()
     private var repairExhaustedLogged = false
@@ -1851,6 +1855,27 @@ class ICanHealthBleManager(
                 }
             }
 
+            ICanHealthConstants.MANUFACTURER_NAME -> {
+                val manufacturer = parseDeviceInfoString(data)
+                if (manufacturer.isNotEmpty()) {
+                    vendorManufacturer = manufacturer
+                    Log.i(TAG, "manufacturer=$manufacturer")
+                }
+            }
+
+            ICanHealthConstants.HARDWARE_REVISION -> {
+                val hardware = parseDeviceInfoString(data)
+                if (hardware.isNotEmpty()) {
+                    vendorHardwareRevision = hardware
+                    Log.i(TAG, "hardwareRevision=$hardware")
+                }
+            }
+
+            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC -> {
+                vendorExtendedBlobHex = data.toHexString()
+                Log.i(TAG, "vendorConfig=${data.toHexString()} (${data.size} bytes)")
+            }
+
             ICanHealthConstants.CGM_FEATURE -> {
                 if (data.size >= 4) {
                     val features = (data[0].toInt() and 0xFF) or
@@ -3330,6 +3355,28 @@ class ICanHealthBleManager(
             ?.getCharacteristic(ICanHealthConstants.BATTERY_LEVEL)?.let {
                 enqueueOp(GattOp.Read(ICanHealthConstants.BATTERY_LEVEL, ICanHealthConstants.BATTERY_SERVICE))
             }
+        if (vendorManufacturer.isBlank()) {
+            disService?.getCharacteristic(ICanHealthConstants.MANUFACTURER_NAME)?.let {
+                enqueueOp(GattOp.Read(ICanHealthConstants.MANUFACTURER_NAME, ICanHealthConstants.DEVICE_INFO_SERVICE))
+            }
+        }
+        if (vendorHardwareRevision.isBlank()) {
+            disService?.getCharacteristic(ICanHealthConstants.HARDWARE_REVISION)?.let {
+                enqueueOp(GattOp.Read(ICanHealthConstants.HARDWARE_REVISION, ICanHealthConstants.DEVICE_INFO_SERVICE))
+            }
+        }
+        if (!vendorExtendedReadAttempted) {
+            mBluetoothGatt?.getService(ICanHealthConstants.VENDOR_CONFIG_SERVICE)
+                ?.getCharacteristic(ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC)?.let {
+                    vendorExtendedReadAttempted = true
+                    enqueueOp(
+                        GattOp.Read(
+                            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
+                            ICanHealthConstants.VENDOR_CONFIG_SERVICE,
+                        )
+                    )
+                }
+        }
         if (isAuthenticated) {
             charRacp?.let { enqueueOp(GattOp.EnableIndicate(ICanHealthConstants.RACP)) }
         }

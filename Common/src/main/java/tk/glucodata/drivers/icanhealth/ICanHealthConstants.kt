@@ -117,7 +117,12 @@ object ICanHealthConstants {
     val MANUFACTURER_NAME: UUID = UUID.fromString("00002a29-0000-1000-8000-00805f9b34fb")
     val SERIAL_NUMBER: UUID = UUID.fromString("00002a25-0000-1000-8000-00805f9b34fb")
     val FIRMWARE_REVISION: UUID = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
+    val HARDWARE_REVISION: UUID = UUID.fromString("00002a27-0000-1000-8000-00805f9b34fb")
     val SOFTWARE_REVISION: UUID = UUID.fromString("00002a28-0000-1000-8000-00805f9b34fb")
+
+    /** Undocumented readable vendor characteristic; logged only, not interpreted. */
+    val VENDOR_CONFIG_SERVICE: UUID = UUID.fromString("ec61a454-ed00-a5e8-b8f9-de9ec026ec51")
+    val VENDOR_CONFIG_CHARACTERISTIC: UUID = UUID.fromString("ec61a454-ed01-a5e8-b8f9-de9ec026ec51")
 
     /** Client Characteristic Configuration Descriptor */
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

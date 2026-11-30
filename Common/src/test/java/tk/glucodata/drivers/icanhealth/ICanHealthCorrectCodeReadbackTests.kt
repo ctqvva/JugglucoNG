@@ -93,6 +93,47 @@ class ICanHealthCorrectCodeReadbackTests {
         assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationActivated)
     }
 
+    @Test fun identityExtrasAndVendorBlobReadsAreStored() {
+        val dis = BluetoothGattService(
+            ICanHealthConstants.DEVICE_INFO_SERVICE,
+            BluetoothGattService.SERVICE_TYPE_PRIMARY,
+        )
+        val manufacturer = BluetoothGattCharacteristic(
+            ICanHealthConstants.MANUFACTURER_NAME,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        ).apply { value = "Sinocare".toByteArray() }
+        val hardware = BluetoothGattCharacteristic(
+            ICanHealthConstants.HARDWARE_REVISION,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        ).apply { value = "HW-1".toByteArray() }
+        dis.addCharacteristic(manufacturer)
+        dis.addCharacteristic(hardware)
+
+        val vendor = BluetoothGattService(
+            ICanHealthConstants.VENDOR_CONFIG_SERVICE,
+            BluetoothGattService.SERVICE_TYPE_PRIMARY,
+        )
+        val vendorBlob = BluetoothGattCharacteristic(
+            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        ).apply { value = byteArrayOf(0x01, 0x02, 0x7F) }
+        vendor.addCharacteristic(vendorBlob)
+
+        radio.addService(dis)
+        radio.addService(vendor)
+
+        manager.onCharacteristicRead(gatt, manufacturer, BluetoothGatt.GATT_SUCCESS)
+        manager.onCharacteristicRead(gatt, hardware, BluetoothGatt.GATT_SUCCESS)
+        manager.onCharacteristicRead(gatt, vendorBlob, BluetoothGatt.GATT_SUCCESS)
+
+        assertEquals("Sinocare", get("vendorManufacturer"))
+        assertEquals("HW-1", get("vendorHardwareRevision"))
+        assertEquals("01 02 7F", get("vendorExtendedBlobHex"))
+    }
+
     @Test fun batteryLevelReadIsExposedInSnapshot() {
         val battery = BluetoothGattCharacteristic(
             ICanHealthConstants.BATTERY_LEVEL,
@@ -383,10 +424,15 @@ class ICanHealthCorrectCodeReadbackTests {
 @Implements(value = BluetoothGatt::class, callThroughByDefault = false)
 class ICanCorrectCodeGatt {
     var service: BluetoothGattService? = null
+    val services = mutableListOf<BluetoothGattService>()
     val writes = mutableListOf<ByteArray>()
     var writeStarts = true
     var closed = false
-    @Implementation fun getService(uuid: UUID): BluetoothGattService? = service?.takeIf { it.uuid == uuid }
+    fun addService(service: BluetoothGattService) {
+        services.add(service)
+    }
+    @Implementation fun getService(uuid: UUID): BluetoothGattService? =
+        services.firstOrNull { it.uuid == uuid } ?: service?.takeIf { it.uuid == uuid }
     @Implementation fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
         writes.add(characteristic.value.copyOf())
         return writeStarts
