@@ -132,6 +132,7 @@ class ICanHealthCorrectCodeReadbackTests {
         assertEquals("Sinocare", get("vendorManufacturer"))
         assertEquals("HW-1", get("vendorHardwareRevision"))
         assertEquals("01 02 7F", get("vendorExtendedBlobHex"))
+        assertEquals(true, get("vendorExtendedReadAttempted"))
     }
 
     @Test fun batteryLevelReadIsExposedInSnapshot() {

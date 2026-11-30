@@ -1873,6 +1873,7 @@ class ICanHealthBleManager(
 
             ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC -> {
                 vendorExtendedBlobHex = data.toHexString()
+                vendorExtendedReadAttempted = true
                 Log.i(TAG, "vendorConfig=${data.toHexString()} (${data.size} bytes)")
             }
 
@@ -3368,7 +3369,6 @@ class ICanHealthBleManager(
         if (!vendorExtendedReadAttempted) {
             mBluetoothGatt?.getService(ICanHealthConstants.VENDOR_CONFIG_SERVICE)
                 ?.getCharacteristic(ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC)?.let {
-                    vendorExtendedReadAttempted = true
                     enqueueOp(
                         GattOp.Read(
                             ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
