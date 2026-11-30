@@ -490,11 +490,7 @@ object OttaiCloudClient {
         val data = resp.optJSONObject("data") ?: resp.optJSONObject("result") ?: return null
         val result = mobileLoginResult(data)
         if (result.ok) {
-            OttaiRegistry.saveApiBase(ctx, OttaiConstants.API_BASE)  // this account lives on the CN backend
-            OttaiRegistry.saveSessionProfile(ctx, profile)
-            OttaiRegistry.saveAccessToken(ctx, result.accessToken)
-            OttaiRegistry.saveGlucoseSecretKey(ctx, result.glucoseSecretKey)
-            OttaiRegistry.saveUserId(ctx, result.userId)
+            saveMobileSession(ctx, OttaiConstants.API_BASE, result, profile)
             Log.i(TAG, "CN login session profile=cn_phone")
         }
         return result
@@ -564,11 +560,7 @@ object OttaiCloudClient {
         result: LoginResult,
         profile: OttaiRegistry.SessionProfile = OttaiRegistry.SessionProfile.WATCH,
     ) {
-        OttaiRegistry.saveApiBase(ctx, base)  // subsequent validate/list/bind use this backend
-        OttaiRegistry.saveSessionProfile(ctx, profile)
-        OttaiRegistry.saveAccessToken(ctx, result.accessToken)
-        OttaiRegistry.saveGlucoseSecretKey(ctx, result.glucoseSecretKey)
-        OttaiRegistry.saveUserId(ctx, result.userId)
+        OttaiRegistry.saveCloudSession(ctx, base, profile, result)
     }
 
     internal enum class GlobalLoginAnswer { SIGNED_IN, REFUSED, NO_ANSWER }
@@ -666,12 +658,8 @@ object OttaiCloudClient {
      * that the app stops presenting the account as signed in.
      */
     fun clearSession(ctx: Context) {
-        OttaiRegistry.saveAccessToken(ctx, null)
-        OttaiRegistry.saveGlucoseSecretKey(ctx, null)
-        OttaiRegistry.saveUserId(ctx, null)
+        OttaiRegistry.saveCloudSession(ctx, OttaiConstants.API_BASE, null, null)
         OttaiRegistry.saveAccountLogin(ctx, null)
-        OttaiRegistry.saveSessionProfile(ctx, null)
-        OttaiRegistry.saveApiBase(ctx, OttaiConstants.API_BASE)  // reset to CN default
     }
 
     fun validateByMac(ctx: Context, mac: String): DeviceResp? =
@@ -801,26 +789,45 @@ object OttaiCloudClient {
 
     private val syaiBinding = SyaiBindingOperations()
 
-    fun finishPendingSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean =
+    internal fun finishPendingSyaiActivation(
+        ctx: Context,
+        id: String,
+        version: String,
+        pending: OttaiRegistry.PendingSyaiBind,
+        post: (String, JSONObject, Map<String, String>) -> CloudRequestResult = ::postActivationRequest,
+    ): Boolean =
         syaiBinding.finish(
-            pending = { OttaiRegistry.pendingSyaiBind(ctx, id) == startMs },
-            bind = { finishSyaiActivation(ctx, id, version, startMs) },
-            clear = { OttaiRegistry.clearPendingSyaiBind(ctx, id, startMs) },
+            pending = { OttaiRegistry.pendingSyaiBind(ctx, id) == pending },
+            bind = {
+                val session = OttaiRegistry.cloudSession(ctx)
+                pending.matches(session) && session.accessToken.isNotBlank() &&
+                    finishSyaiActivation(ctx, id, version, pending.startMs, session, post)
+            },
+            clear = { OttaiRegistry.clearPendingSyaiBind(ctx, id, pending) },
         )
 
-    private fun finishSyaiActivation(ctx: Context, id: String, version: String, startMs: Long): Boolean {
-        val api = OttaiConstants.API_BASE_SYAI
-        val mac = OttaiConstants.canonicalSensorId(id)
-        fun post(path: String, body: JSONObject): CloudRequestResult =
-            requestWithResult("POST", api + path, body.toString(),
-                headers(ctx, now(), api) + ("Content-Type" to "application/json;charset=UTF-8"))
+    private fun postActivationRequest(url: String, body: JSONObject, headers: Map<String, String>): CloudRequestResult =
+        requestWithResult("POST", url, body.toString(), headers + ("Content-Type" to "application/json;charset=UTF-8"))
 
-        fun mark(state: Int) = post(OttaiConstants.PREFIX + "/deviceBind/markDeviceStatus",
+    private fun finishSyaiActivation(
+        ctx: Context,
+        id: String,
+        version: String,
+        startMs: Long,
+        session: OttaiRegistry.CloudSession,
+        post: (String, JSONObject, Map<String, String>) -> CloudRequestResult,
+    ): Boolean {
+        val api = session.apiBase
+        val mac = OttaiConstants.canonicalSensorId(id)
+        fun send(path: String, body: JSONObject): CloudRequestResult =
+            post(api + path, body, headers(ctx, now(), api, session.accessToken, profileFor(api, session.profile)))
+
+        fun mark(state: Int) = send(OttaiConstants.PREFIX + "/deviceBind/markDeviceStatus",
             JSONObject().put("mac", mac).put("state", state).put("duration", 5))
 
         mark(1)
         return try {
-            val result = post(OttaiConstants.EP_BIND_V3, syaiActivationBindBody(mac, version, startMs))
+            val result = send(OttaiConstants.EP_BIND_V3, syaiActivationBindBody(mac, version, startMs))
             result.body != null && result.failure == null
         } finally {
             mark(0)
@@ -946,7 +953,7 @@ object OttaiCloudClient {
         // The phone app waits before releasing the temporary binding. More importantly, never
         // return the synthetic activeTime=now from this request as the sensor's historical start.
         runCatching { Thread.sleep(TEMPORARY_UNBIND_DELAY_MS) }
-        val released = runCatching { sendUnbind(ctx, canonical, base(ctx)).released }
+        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx)).released }
             .onFailure { Log.w(TAG, "unbind after material fetch failed: ${it.message}") }
             .getOrDefault(false)
         if (!released) Log.w(TAG, "temporary material binding cleanup was not confirmed")
@@ -963,15 +970,19 @@ object OttaiCloudClient {
     fun unbind(ctx: Context, mac: String): Boolean = unbindWithResult(ctx, mac).released
 
     fun unbindWithResult(ctx: Context, mac: String): UnbindResult {
-        val apiBase = base(ctx)
-        if (apiBase != OttaiConstants.API_BASE_SYAI) return sendUnbind(ctx, mac, apiBase)
+        val session = OttaiRegistry.cloudSession(ctx)
+        if (session.apiBase != OttaiConstants.API_BASE_SYAI) return sendUnbind(ctx, mac, session)
         return syaiBinding.unbind(
-            release = { sendUnbind(ctx, mac, apiBase) },
-            clear = { OttaiRegistry.savePendingSyaiBind(ctx, mac, 0L) },
+            release = { sendUnbind(ctx, mac, session) },
+            clear = {
+                OttaiRegistry.pendingSyaiBind(ctx, mac)?.takeIf { it.matches(session) }?.let {
+                    OttaiRegistry.clearPendingSyaiBind(ctx, mac, it)
+                }
+            },
         )
     }
 
-    private fun sendUnbind(ctx: Context, mac: String, apiBase: String): UnbindResult {
+    private fun sendUnbind(ctx: Context, mac: String, session: OttaiRegistry.CloudSession): UnbindResult {
         val canonical = OttaiConstants.canonicalSensorId(mac)
         if (canonical.isBlank()) return UnbindResult(false, CloudFailure("unbind requires mac"))
         val ts = now()
@@ -980,7 +991,8 @@ object OttaiCloudClient {
             put("deviceType", "cgm")
             put("unbindType", 0)
         }
-        val requestHeaders = headers(ctx, ts, apiBase)
+        val apiBase = session.apiBase
+        val requestHeaders = headers(ctx, ts, apiBase, session.accessToken, profileFor(apiBase, session.profile))
         return unbindResponseResult(
             httpPutJsonWithResult(apiBase + OttaiConstants.EP_UNBIND, body.toString(), requestHeaders),
         )

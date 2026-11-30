@@ -2673,11 +2673,11 @@ class OttaiBleManager(
             return
         }
         if (status == 3) {
-            val confirmedStart = SerialNumber?.let { id ->
+            val confirmedBind = SerialNumber?.let { id ->
                 Applic.app?.let { ctx -> OttaiRegistry.pendingSyaiBind(ctx, id) }
             }
-            if (confirmedStart != null && confirmedStart > 0L) handler.post {
-                confirmedSyaiBindStart = confirmedStart
+            if (confirmedBind != null) handler.post {
+                confirmedSyaiBind = confirmedBind
                 finishPendingSyaiBind()
             }
             commitStagedActivationLifetime(status)
@@ -4333,6 +4333,9 @@ class OttaiBleManager(
     }
 
     private fun beginActivationNegotiation() {
+        syaiActivationUserId = Applic.app?.let(OttaiRegistry::cloudSession)
+            ?.takeIf { it.apiBase == OttaiConstants.API_BASE_SYAI && it.accessToken.isNotBlank() }
+            ?.userId?.takeIf { it.isNotBlank() }
         val cloudExpireMs = materials.activeExpireTimeMs.takeIf { it > 0L }
             ?: OttaiConstants.DEFAULT_ACTIVE_EXPIRE_MS
         maxActiveCandidatesMs = OttaiConstants.activationMaxActiveCandidatesMs(cloudExpireMs)
@@ -4378,6 +4381,7 @@ class OttaiBleManager(
         if (!preserveStagedLifetime) clearStagedActivationLifetime()
         pendingActivation = false
         actStep = ActStep.NONE
+        syaiActivationUserId = null
     }
 
     private fun failActivation(reason: String) {
@@ -4415,9 +4419,10 @@ class OttaiBleManager(
         }
     }
 
+    private var syaiActivationUserId: String? = null
     private var syaiBindInFlight = false
 
-    private var confirmedSyaiBindStart = 0L
+    private var confirmedSyaiBind: OttaiRegistry.PendingSyaiBind? = null
     private var syaiRetryDelayMs = 30_000L
     private val syaiBindRetry = Runnable { finishPendingSyaiBind() }
 
@@ -4432,27 +4437,27 @@ class OttaiBleManager(
         if (stop || syaiBindInFlight) return
         val ctx = Applic.app ?: return
         val id = SerialNumber ?: return
-        val startMs = confirmedSyaiBindStart
-        if (startMs <= 0L || OttaiRegistry.pendingSyaiBind(ctx, id) != startMs ||
-            OttaiRegistry.loadApiBase(ctx) != OttaiConstants.API_BASE_SYAI ||
+        val pending = confirmedSyaiBind ?: return
+        if (OttaiRegistry.pendingSyaiBind(ctx, id) != pending ||
             OttaiRegistry.findRecord(ctx, id) == null) return
         val version = materials.deviceVersion.ifBlank {
             OttaiRegistry.loadLastValidatedDeviceVersion(ctx, id).orEmpty()
         }
-        if (version.isBlank() || !activeAuthSessionAvailable()) {
+        val session = OttaiRegistry.cloudSession(ctx)
+        if (version.isBlank() || !pending.matches(session) || session.accessToken.isBlank()) {
             scheduleSyaiBindRetry()
             return
         }
         syaiBindInFlight = true
         Thread {
-            val ok = runCatching { OttaiCloudClient.finishPendingSyaiActivation(ctx, id, version, startMs) }
+            val ok = runCatching { OttaiCloudClient.finishPendingSyaiActivation(ctx, id, version, pending) }
                 .getOrDefault(false)
             handler.post {
                 syaiBindInFlight = false
                 if (stop) return@post
-                if (ok || confirmedSyaiBindStart != startMs) {
+                if (ok || confirmedSyaiBind != pending) {
                     syaiRetryDelayMs = 30_000L
-                    if (confirmedSyaiBindStart != startMs) finishPendingSyaiBind()
+                    if (confirmedSyaiBind != pending) finishPendingSyaiBind()
                 } else {
                     scheduleSyaiBindRetry()
                 }
@@ -4462,6 +4467,7 @@ class OttaiBleManager(
 
     private fun markActivationCommandSent() {
         val now = System.currentTimeMillis()
+        val syaiUserId = syaiActivationUserId
         activationCommandSentAtMs = now
         activationCommandAcknowledged = true
         resetActivationNegotiation(preserveStagedLifetime = true)
@@ -4484,9 +4490,7 @@ class OttaiBleManager(
             OttaiRegistry.setActivationAttempted(ctx, id, true)
             OttaiRegistry.saveActiveTimeMs(ctx, id, 0L)
             OttaiRegistry.saveProvisionalActiveTime(ctx, id, now)
-            if (OttaiRegistry.loadApiBase(ctx) == OttaiConstants.API_BASE_SYAI) {
-                OttaiRegistry.savePendingSyaiBind(ctx, id, now)
-            }
+            OttaiRegistry.savePendingSyaiBind(ctx, id, syaiUserId?.let { OttaiRegistry.PendingSyaiBind(now, it) })
         }
         Log.i(TAG, "activation command sent; sensor accepted activation writes")
         // Confirm the activation took, and issue nothing else. Android allows one outstanding

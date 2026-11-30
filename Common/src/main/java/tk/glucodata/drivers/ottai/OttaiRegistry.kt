@@ -152,6 +152,38 @@ object OttaiRegistry {
         }.apply()
     }
 
+    internal class CloudSession(
+        val apiBase: String,
+        val profile: SessionProfile,
+        val userId: String,
+        val accessToken: String,
+    )
+
+    internal fun cloudSession(ctx: Context): CloudSession {
+        val values = prefs(ctx).all
+        return CloudSession(
+            normalizeApiBase(values[OttaiConstants.PREF_API_BASE] as? String),
+            parseSessionProfile(values[OttaiConstants.PREF_SESSION_PROFILE] as? String),
+            (values[OttaiConstants.PREF_USER_ID] as? String).orEmpty(),
+            (values[OttaiConstants.PREF_ACCESS_TOKEN] as? String).orEmpty(),
+        )
+    }
+
+    internal fun saveCloudSession(
+        ctx: Context,
+        apiBase: String,
+        profile: SessionProfile?,
+        login: OttaiCloudClient.LoginResult?,
+    ) {
+        prefs(ctx).edit()
+            .putString(OttaiConstants.PREF_API_BASE, apiBase)
+            .putString(OttaiConstants.PREF_SESSION_PROFILE, profile?.name)
+            .putString(OttaiConstants.PREF_ACCESS_TOKEN, login?.accessToken)
+            .putString(OttaiConstants.PREF_GLUCOSE_SECRET, login?.glucoseSecretKey)
+            .putString(OttaiConstants.PREF_USER_ID, login?.userId)
+            .apply()
+    }
+
     /** Device version the CN V3 validate call accepted for [sensorId]; bindV3 must repeat it. */
     @JvmStatic fun saveLastValidatedDeviceVersion(c: Context, sensorId: String, version: String) {
         val v = version.trim()
@@ -162,22 +194,30 @@ object OttaiRegistry {
     @JvmStatic fun loadLastValidatedDeviceVersion(c: Context, sensorId: String): String? =
         prefs(c).getString(lastValidatedVersionKey(sensorId), null)?.trim()?.ifEmpty { null }
 
-    private const val PENDING_SYAI_BIND = "ottai_pending_syai_bind_"
+    private const val PENDING_SYAI_BIND = "ottai_pending_syai_activation_"
 
-    fun pendingSyaiBind(ctx: Context, id: String): Long =
-        prefs(ctx).getLong(PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id), 0L)
+    internal data class PendingSyaiBind(val startMs: Long, val userId: String) {
+        fun matches(session: CloudSession): Boolean =
+            session.apiBase == OttaiConstants.API_BASE_SYAI && session.userId == userId
+    }
 
-    @Synchronized
-    fun clearPendingSyaiBind(ctx: Context, id: String, expectedStartMs: Long) {
-        if (pendingSyaiBind(ctx, id) == expectedStartMs) savePendingSyaiBind(ctx, id, 0L)
+    internal fun pendingSyaiBind(ctx: Context, id: String): PendingSyaiBind? {
+        val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
+        val stored = prefs(ctx).getString(key, null) ?: return null
+        val startMs = stored.substringBefore(':').toLongOrNull()?.takeIf { it > 0L } ?: return null
+        val userId = stored.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return null
+        return PendingSyaiBind(startMs, userId)
     }
 
     @Synchronized
-    fun savePendingSyaiBind(ctx: Context, id: String, startMs: Long) {
+    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind) {
+        if (pendingSyaiBind(ctx, id) == pending) savePendingSyaiBind(ctx, id, null)
+    }
+
+    @Synchronized
+    internal fun savePendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind?) {
         val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
-        prefs(ctx).edit().apply {
-            if (startMs > 0L) putLong(key, startMs) else remove(key)
-        }.apply()
+        prefs(ctx).edit().putString(key, pending?.let { "${it.startMs}:${it.userId}" }).apply()
     }
 
     private fun lastValidatedVersionKey(sensorId: String) = "ottai_v3_validated_version_$sensorId"
