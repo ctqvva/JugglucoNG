@@ -34,9 +34,12 @@ class SibionicsGs3V3BleManager(
     private var closed = false
 
     private val stepTimeoutRunnable = Runnable {
-        if (started && !closed) link.onStepTimeout()
+        if (started && !closed && state != SibionicsGs3V3Session.State.STREAMING) {
+            link.onStepTimeout()
+        }
     }
 
+    val state: SibionicsGs3V3Session.State get() = link.state
     val isClosed: Boolean get() = closed
     val isRunning: Boolean get() = started && !closed
 

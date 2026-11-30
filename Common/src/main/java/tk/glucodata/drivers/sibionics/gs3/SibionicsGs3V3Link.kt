@@ -20,6 +20,8 @@ class SibionicsGs3V3Link(
     private var writeInFlight = false
     private var failed = false
 
+    val state: SibionicsGs3V3Session.State get() = session.state
+
     fun start() = post { consume(session.start()) }
 
     fun onNotification(raw: ByteArray) = post { consume(session.onNotification(raw)) }
