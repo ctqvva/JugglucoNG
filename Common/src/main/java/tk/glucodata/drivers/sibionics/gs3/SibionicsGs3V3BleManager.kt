@@ -145,6 +145,13 @@ class SibionicsGs3V3BleManager(
                 System.currentTimeMillis(),
                 lastIndex,
             )
+            val skipped = page.records.size - batch.timestamps.size
+            if (skipped > 0) {
+                Log.w(
+                    SibionicsConstants.TAG,
+                    "skipped $skipped readings from page cmd=${page.cmd} start=${page.startIndex}",
+                )
+            }
             if (batch.timestamps.isEmpty()) return
             storeExecutor.execute {
                 val stored = runCatching {

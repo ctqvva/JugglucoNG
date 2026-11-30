@@ -22,6 +22,10 @@ class SibionicsGs3V3BleTransport(
 
     private data class QueuedWrite(val bytes: ByteArray, val onWritten: (Boolean) -> Unit)
 
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 15_000L
+    }
+
     private val handlerThread = HandlerThread("SibionicsGs3V3-$serial").also { it.start() }
     private val handler = Handler(handlerThread.looper)
     private val lock = Any()
@@ -33,7 +37,14 @@ class SibionicsGs3V3BleTransport(
     private var writeChar: BluetoothGattCharacteristic? = null
 
     @Volatile private var notificationCallback: ((ByteArray) -> Unit)? = null
+    @Volatile private var connected = false
     private var closed = false
+
+    private val connectDeadline = Runnable {
+        if (stop || closed || connected) return@Runnable
+        val gatt = mBluetoothGatt ?: return@Runnable
+        failConnection(gatt)
+    }
 
     override fun getService() = SibionicsConstants.SERVICE_FF30
 
@@ -58,6 +69,8 @@ class SibionicsGs3V3BleTransport(
             val cb = this
             if (stop) return@post
             mBluetoothGatt = device.connectGatt(Applic.app, cb.useAutoConnect(), cb, BluetoothDevice.TRANSPORT_LE)
+            handler.removeCallbacks(connectDeadline)
+            handler.postDelayed(connectDeadline, CONNECT_TIMEOUT_MS)
         }
     }
 
@@ -70,15 +83,23 @@ class SibionicsGs3V3BleTransport(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (status != BluetoothGatt.GATT_SUCCESS) {
+                        connected = false
+                        handler.removeCallbacks(connectDeadline)
                         failConnection(gatt)
                     } else {
+                        connected = true
+                        handler.removeCallbacks(connectDeadline)
                         // The queue is already reset for this attempt in connect(). The link starts
                         // its session before the GATT connects, so the auth frame can be queued here;
                         // clearing it would drop that write and leave the link's writeInFlight stuck.
                         runCatching { gatt.discoverServices() }
                     }
                 }
-                BluetoothProfile.STATE_DISCONNECTED -> failConnection(gatt)
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    connected = false
+                    handler.removeCallbacks(connectDeadline)
+                    failConnection(gatt)
+                }
             }
         }
     }
@@ -225,6 +246,8 @@ class SibionicsGs3V3BleTransport(
     }
 
     override fun disconnect() {
+        connected = false
+        handler.removeCallbacks(connectDeadline)
         stop = true
         closeGattTransport()
         handler.post { failPendingWrites() }
@@ -246,6 +269,8 @@ class SibionicsGs3V3BleTransport(
 
     /** Fail the writes for this connection and release its GATT handle, but never a stale one. */
     private fun failConnection(gatt: BluetoothGatt) {
+        connected = false
+        handler.removeCallbacks(connectDeadline)
         failPendingWrites()
         if (gatt === mBluetoothGatt) closeGattTransport()
     }
