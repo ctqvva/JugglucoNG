@@ -384,6 +384,24 @@ class ICanHealthCloudUploaderTests {
     }
 
     @Test
+    fun followerTokenRenewalDuringUploadDoesNotStopDelivery() {
+        val (settings, queue) = signedIn()
+        queue.enqueue(EgvUpload("SN1", 1L, 100, 1))
+        val transport = FakeTransport {
+            settings.token = "token-renewed"
+            HttpResult(200, """{"code":0}""")
+        }
+
+        val result = ICanHealthCloudUploader(
+            ICanHealthCloudClient(transport), settings, queue, sleep = {},
+        ).flush()
+
+        assertTrue(result is ICanHealthCloudUploader.FlushResult.Success)
+        assertEquals("token-renewed", settings.token)
+        assertEquals(0, queue.size())
+    }
+
+    @Test
     fun flush4xxIsNotRetriedForever() {
         val app = RuntimeEnvironment.getApplication() as ICanHealthCloudUploaderTestApplication
         val context = app

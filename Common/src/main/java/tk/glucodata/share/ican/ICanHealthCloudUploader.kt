@@ -18,7 +18,9 @@ class ICanHealthCloudUploader(
         if (session.token.isBlank()) return FlushResult.Unauthorized(0)
         if (!settings.enabled) return FlushResult.Disabled(0)
         val all = synchronized(ICanHealthCloudSettings.sessionLock) {
-            if (settings.session() != session) return FlushResult.Unauthorized(0)
+            val now = settings.session()
+            if (now.accountKey != session.accountKey) return FlushResult.Unauthorized(0)
+            session = now
             queue.peek()
         }
         var uploadedTotal = 0
@@ -32,11 +34,15 @@ class ICanHealthCloudUploader(
                 while (true) {
                     synchronized(ICanHealthCloudSettings.sessionLock) {
                         if (!settings.enabled) return FlushResult.Disabled(uploadedTotal)
-                        if (settings.session() != session) return FlushResult.Unauthorized(uploadedTotal)
+                        val now = settings.session()
+                        if (now.accountKey != session.accountKey) return FlushResult.Unauthorized(uploadedTotal)
+                        session = now
                     }
                     val result = client.uploadGlucose(session.token, serial, batch)
                     synchronized(ICanHealthCloudSettings.sessionLock) {
-                        if (settings.session() != session) return FlushResult.Unauthorized(uploadedTotal)
+                        val now = settings.session()
+                        if (now.accountKey != session.accountKey) return FlushResult.Unauthorized(uploadedTotal)
+                        session = now
                         if (result is UploadResult.Ok) {
                             queue.remove(batch)
                             uploadedTotal += batch.size
