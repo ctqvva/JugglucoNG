@@ -21,6 +21,10 @@ class SibionicsGs3V3BleManager(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastIndex = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, sensorId) } ?: 0
     private var started = false
+    private var closed = false
+
+    val isClosed: Boolean get() = closed
+    val isRunning: Boolean get() = started && !closed
 
     private val session = SibionicsGs3V3Session(
         mac,
@@ -37,14 +41,19 @@ class SibionicsGs3V3BleManager(
     ) { event -> mainHandler.post { onEvent(event) } }
 
     fun start() {
-        if (started) return
+        if (started || closed) return
         started = true
         transport.connect(address, link::onNotification)
         link.start()
     }
 
     fun stop() {
+        closed = true
         transport.disconnect()
+    }
+
+    fun onStepTimeout() {
+        mainHandler.post { link.onStepTimeout() }
     }
 
     private fun onEvent(event: SibionicsGs3V3Link.Event) {

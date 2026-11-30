@@ -92,9 +92,16 @@ class SibionicsGs3V3ReadingsTests {
 
     @Test
     fun nextIndexTracksHighestForwardedRecordNotLastPageRecord() {
-        val batch = batchOf(record(60), record(65, displayGlucoseRaw = 0xFF01), record(70))
+        val batch = batchOf(
+            record(60),
+            record(70),
+            record(75, displayGlucoseRaw = 0xFF01),
+            record(76),
+        )
 
         assertEquals(2, batch.timestamps.size)
+        assertEquals(activatedAtMs + 60L * 60_000L, batch.timestamps[0])
+        assertEquals(activatedAtMs + 70L * 60_000L, batch.timestamps[1])
         assertEquals(70, batch.nextIndex)
     }
 
