@@ -218,6 +218,12 @@ class DreisamBleManager(
             .build()
         setPhase(Phase.SCANNING, localized(R.string.dreisam_status_scanning, "Scanning Dreisam"))
         runCatching { scanner.startScan(listOf(filter), ScanSettings.Builder().build(), scanCallback) }
+        sessionHandler.postDelayed({
+            if (!stop && activeScanToken == token && phase == Phase.SCANNING) {
+                cancelScan()
+                setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
+            }
+        }, 30_000L)
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -268,9 +274,18 @@ class DreisamBleManager(
                     reject(Reject.SERVICES, gatt)
                     return@post
                 }
-                enableNotifications(gatt, notifyCharacteristic!!)
-                readSerial(gatt)
-                sessionHandler.postDelayed({ beginHandshake() }, 1_000L)
+                if (!enableNotifications(gatt, notifyCharacteristic!!)) reject(Reject.SERVICES, gatt)
+            }
+        }
+
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            sessionHandler.post {
+                if (stop || this@DreisamBleManager.gatt !== gatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    reject(Reject.SERVICES, gatt)
+                    return@post
+                }
+                if (!readSerial(gatt)) reject(Reject.SERVICES, gatt)
             }
         }
 
@@ -327,17 +342,18 @@ class DreisamBleManager(
         runCatching { gatt.close() }
     }
 
-    private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+    private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic): Boolean {
         val descriptor = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-        if (descriptor == null || !gatt.setCharacteristicNotification(characteristic, true)) return
+            ?: return false
+        if (!gatt.setCharacteristicNotification(characteristic, true)) return false
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        gatt.writeDescriptor(descriptor)
+        return runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)
     }
 
-    private fun readSerial(gatt: BluetoothGatt) {
-        val service = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_DEVICE_INFO)) ?: return
-        val characteristic = service.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_SERIAL)) ?: return
-        gatt.readCharacteristic(characteristic)
+    private fun readSerial(gatt: BluetoothGatt): Boolean {
+        val service = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_DEVICE_INFO)) ?: return false
+        val characteristic = service.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_SERIAL)) ?: return false
+        return runCatching { gatt.readCharacteristic(characteristic) }.getOrDefault(false)
     }
 
     @Synchronized
