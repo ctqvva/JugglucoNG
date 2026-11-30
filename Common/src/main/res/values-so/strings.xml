@@ -3587,6 +3587,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="food_move_up">Kor u dhaqaaji</string>
     <string name="food_move_down">Hoos u dhaqaaji</string>
     <string name="spanish">Isbaanish</string>
+    <string name="portuguese_portugal">Bortuqiis (Bortuqaal)</string>
+    <string name="portuguese_brazil">Bortuqiis (Baraasiil)</string>
     <string name="floating_layout_reading">Akhris</string>
     <string name="floating_layout_secondary">Qiimaha labaad</string>
     <string name="floating_layout_delta">Delta</string>

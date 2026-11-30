@@ -3431,6 +3431,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="food_move_down">Aşağı taşı</string>
     <string name="scan_sensor_qr">Sensör QR kodunu tara</string>
     <string name="spanish">İspanyolca</string>
+    <string name="portuguese_portugal">Portekizce (Portekiz)</string>
+    <string name="portuguese_brazil">Portekizce (Brezilya)</string>
     <string name="floating_layout_reading">Okuma</string>
     <string name="floating_layout_secondary">İkincil değer</string>
     <string name="floating_layout_delta">Delta</string>

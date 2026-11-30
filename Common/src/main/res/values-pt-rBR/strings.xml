@@ -3363,6 +3363,8 @@
     <string name="food_move_down">Mover para baixo</string>
     <string name="scan_sensor_qr">Escanear o código QR do sensor</string>
     <string name="spanish">Espanhol</string>
+    <string name="portuguese_portugal">Português (Portugal)</string>
+    <string name="portuguese_brazil">Português (Brasil)</string>
     <!-- Strings adicionadas na revisão PT-BR (ausentes na tradução original) -->
     <string name="heartrate">Frequência cardíaca</string>
     <string name="aaps_broadcast">Glucodata</string>

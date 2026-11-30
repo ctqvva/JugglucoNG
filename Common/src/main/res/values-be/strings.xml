@@ -3494,6 +3494,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Перамясціць вышэй</string>
     <string name="food_move_down">Перамясціць ніжэй</string>
     <string name="spanish">Іспанская</string>
+    <string name="portuguese_portugal">Партугальская (Партугалія)</string>
+    <string name="portuguese_brazil">Партугальская (Бразілія)</string>
     <string name="floating_layout_reading">Паказанне</string>
     <string name="floating_layout_secondary">Дадатковае значэнне</string>
     <string name="floating_layout_delta">Дэльта</string>

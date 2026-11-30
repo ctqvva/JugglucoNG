@@ -3471,6 +3471,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="food_move_up">Mozgatás fel</string>
     <string name="food_move_down">Mozgatás le</string>
     <string name="spanish">Spanyol</string>
+    <string name="portuguese_portugal">Portugál (Portugália)</string>
+    <string name="portuguese_brazil">Portugál (Brazília)</string>
     <string name="floating_layout_reading">Mérés</string>
     <string name="floating_layout_secondary">Másodlagos érték</string>
     <string name="floating_layout_delta">Változás</string>

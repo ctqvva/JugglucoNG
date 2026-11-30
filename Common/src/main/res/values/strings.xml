@@ -3727,6 +3727,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Move up</string>
     <string name="food_move_down">Move down</string>
     <string name="spanish">Spanish</string>
+    <string name="portuguese_portugal">Portuguese (Portugal)</string>
+    <string name="portuguese_brazil">Portuguese (Brazil)</string>
     <string name="floating_layout_reading">Reading</string>
     <string name="floating_layout_secondary">Secondary value</string>
     <string name="floating_layout_delta">Delta</string>

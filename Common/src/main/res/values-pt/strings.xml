@@ -3406,6 +3406,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Mover para baixo</string>
     <string name="scan_sensor_qr">Digitalizar o código QR do sensor</string>
     <string name="spanish">Espanhol</string>
+    <string name="portuguese_portugal">Português (Portugal)</string>
+    <string name="portuguese_brazil">Português (Brasil)</string>
     <string name="floating_layout_reading">Leitura</string>
     <string name="floating_layout_secondary">Valor secundário</string>
     <string name="floating_layout_delta">Delta</string>
