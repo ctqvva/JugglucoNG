@@ -232,15 +232,16 @@ class SibionicsGs3V3BleTransport(
 
     // Single-use: after close() the inherited stop flag keeps this instance from reconnecting.
     override fun close() {
-        stop = true
-        disconnect()
         val shouldQuit = synchronized(lock) {
             if (closed) false else {
                 closed = true
                 true
             }
         }
-        if (shouldQuit) handlerThread.quitSafely()
+        if (!shouldQuit) return
+        stop = true
+        disconnect()
+        handlerThread.quitSafely()
     }
 
     /** Fail the writes for this connection and release its GATT handle, but never a stale one. */

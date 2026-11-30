@@ -10,7 +10,7 @@ import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import java.util.concurrent.Executors
 
 class SibionicsGs3V3BleManager(
-    private val context: Context,
+    context: Context,
     private val sensorId: String,
     private val address: String,
     private val serial: String,
@@ -28,13 +28,14 @@ class SibionicsGs3V3BleManager(
     private val storeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SibionicsGs3V3-store")
     }
+    private val appContext: Context = context.applicationContext
     private val indexLock = Any()
-    private var lastIndex = SibionicsRegistry.loadLastIndex(context, sensorId)
+    private var lastIndex = SibionicsRegistry.loadLastIndex(appContext, sensorId)
     private var started = false
     private var closed = false
 
     private val stepTimeoutRunnable = Runnable {
-        if (started && !closed && state != SibionicsGs3V3Session.State.STREAMING) {
+        if (SibionicsGs3V3ManagerPolicy.shouldRunStepTimeout(started, closed, state)) {
             link.onStepTimeout()
         }
     }
@@ -69,8 +70,7 @@ class SibionicsGs3V3BleManager(
         if (closed) return
         closed = true
         mainHandler.removeCallbacks(stepTimeoutRunnable)
-        transport.disconnect()
-        transport.close()
+        SibionicsGs3V3ManagerPolicy.releaseTransport(transport)
         synchronized(indexLock) {
             storeExecutor.shutdown()
         }
@@ -130,13 +130,26 @@ class SibionicsGs3V3BleManager(
                 if (stored) {
                     mainHandler.post {
                         synchronized(indexLock) {
-                            if (closed) return@synchronized
                             lastIndex = maxOf(lastIndex, batch.nextIndex)
-                            SibionicsRegistry.saveLastIndex(context, sensorId, lastIndex)
+                            SibionicsRegistry.saveLastIndex(appContext, sensorId, lastIndex)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// Pure seams for the manager's main-thread lifecycle decisions, kept unit-testable without Robolectric.
+internal object SibionicsGs3V3ManagerPolicy {
+    fun shouldRunStepTimeout(
+        started: Boolean,
+        closed: Boolean,
+        state: SibionicsGs3V3Session.State,
+    ): Boolean = started && !closed && state != SibionicsGs3V3Session.State.STREAMING
+
+    fun releaseTransport(transport: SibionicsGs3V3Transport) {
+        transport.disconnect()
+        transport.close()
     }
 }
