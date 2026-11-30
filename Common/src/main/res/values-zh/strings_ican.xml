@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ican_cloud_unavailable_title">无法连接 iCan 校准服务器</string>
+    <string name="ican_cloud_unavailable_channel">iCan 校准云状态</string>
+    <string name="ican_calibration_pending">无法获取该传感器的专属校准参数（无网络或厂商云服务不可达）。传感器将继续使用当前校准参数；在成功联网并重新连接传感器前，读数可能不够准确。</string>
+</resources>

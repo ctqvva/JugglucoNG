@@ -54,13 +54,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.NavController
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -78,6 +78,7 @@ import tk.glucodata.RestrictedMode
 import tk.glucodata.RestrictedModePin
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.util.findActivity
+import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
 import tk.glucodata.ui.symbols.Symbols
 
 /**
@@ -239,7 +240,7 @@ internal fun RestrictedPinSetupScreen(navController: NavController) {
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val mismatch = stringResource(R.string.restricted_pin_mismatch)
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -252,7 +253,7 @@ internal fun RestrictedPinSetupScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -333,7 +334,7 @@ private fun PinPad(
     }
     val lockedOut = lockedOutUntil > now
     val keysEnabled = !lockedOut
-    val keySize = if (LocalConfiguration.current.screenHeightDp < 600) CompactKeySize else KeySize
+    val keySize = if (rememberAdaptiveWindowMetrics().heightDp < 600) CompactKeySize else KeySize
     val message = when {
         lockedOut -> stringResource(
             R.string.restricted_pin_locked_out,

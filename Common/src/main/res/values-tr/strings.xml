@@ -360,7 +360,7 @@
    <string name="notalldata">UYARI: “Alıcı” işaretlenmemiş, bazı veri türleri gönderilmiyor.</string>
   <string name="libresetalllabels">Öncelikle her etiket için ne yapılması gerektiğini belirtin.</string>
    <string name="photo">Fotoğraf</string>
-   <string name="photomessage">Dexcom G7 veya Sibionics (Çin) sensörünün veri matrisini (karekodunu) tarayın.</string>
+   <string name="photomessage">Dexcom G7/ONE+/Flex veya Sibionics (Çin) sensörünün veri matrisini (karekodunu) tarayın.</string>
    <string name="dexfuture">Tahmin (Dexcom)</string>
    <string name="initializing">Başlatılıyor</string> 
    <string name="startjuggluco">Juggluco telefonda çalışıyor mu?\n\nWIFI ve Bluetooth etkin mi?</string> 
@@ -655,6 +655,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="status_connected">Bağlı</string>
     <string name="sensor_error">Sensör hatası</string>
     <string name="sensor_replace">Sensörü değiştirin</string>
+    <string name="sensor_scan_needed">Sensörü tarayın</string>
     <string name="sensor_ended">Sensör sona erdi</string>
     <string name="sensor_warming_up">Isınıyor</string>
     <string name="sensor_error_code">Sensör hata kodu</string>
@@ -1580,7 +1581,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Varsayilan olarak Glutec HTTPS API kullanilir. Bunu yalnizca ozel bir sunucu veya duz HTTP icin degistirin.</string>
     <string name="mq_account_title">MQ / Glutec hesabı</string>
-    <string name="mq_account_desc">MQ sensorleri arasinda paylasilir. Uretici oturumunu geri yuklemek, istege bagli Glutec esitlemesi ve SMS hesap islemleri icin kullanilir.</string>
+    <string name="mq_account_desc">MQ sensörleri arasında paylaşılır. Üretici oturumunu geri yüklemek ve isteğe bağlı Glutec eşitlemesi için kullanılır.</string>
     <string name="mq_account_linked_desc">MQ sensorleri tarafindan kullanilan paylasilan MQ / Glutec hesabini, API URL\'sini ve istege bagli esitlemeyi yonetin.</string>
     <string name="mq_account_sign_in_action">Giris yap</string>
     <string name="mq_account_clear_action">Hesabi temizle</string>

@@ -361,7 +361,7 @@
    <string name="notalldata">OSTRZEŻENIE: Opcja &quot;Odbieraj&quot; nie jest włączona bez wysyłania wszystkich danych.</string>
 <string name="libresetalllabels">Opcję &quot;Wysyłaj wartości&quot; można zaznaczyć dopiero po określeniu, co należy zrobić z każdą etykietą.</string>
    <string name="photo">Zeskanuj kod</string>
-   <string name="photomessage">Zeskanuj kod QR sensora Dexcom G7 lub chińskiego sensora Sibionics.</string>
+   <string name="photomessage">Zeskanuj kod QR sensora Dexcom G7/ONE+/Flex lub chińskiego sensora Sibionics.</string>
    <string name="dexfuture">Przewidywanie (Dexcom)</string>
    <string name="initializing">Uruchomienie</string> 
    <string name="startjuggluco">Juggluco uruchomione na telefonie?\n\nWIFI i Bluetooth włączone?</string> 
@@ -678,6 +678,7 @@
     <string name="status_connected">Połączono</string>
     <string name="sensor_error">Błąd czujnika</string>
     <string name="sensor_replace">Wymień czujnik</string>
+    <string name="sensor_scan_needed">Zeskanuj czujnik</string>
     <string name="sensor_ended">Czujnik zakończył pracę</string>
     <string name="sensor_warming_up">Nagrzewanie</string>
     <string name="sensor_error_code">Kod błędu czujnika</string>
@@ -1587,7 +1588,7 @@
     <string name="mq_api_url_label">Adres URL API</string>
     <string name="mq_api_url_desc">Domyślnie używane jest HTTPS API Glutec. Zmieniaj to tylko dla własnego serwera albo zwykłego HTTP.</string>
     <string name="mq_account_title">Konto MQ / Glutec</string>
-    <string name="mq_account_desc">Wspólne dla czujników MQ. Używane do przywracania sesji producenta, opcjonalnej synchronizacji Glutec i akcji konta przez SMS.</string>
+    <string name="mq_account_desc">Wspólne dla czujników MQ. Używane do przywracania sesji producenta i opcjonalnej synchronizacji z Glutec.</string>
     <string name="mq_account_linked_desc">Zarządzaj wspólnym kontem MQ / Glutec, adresem API i opcjonalną synchronizacją używaną przez czujniki MQ.</string>
     <string name="mq_account_sign_in_action">Zaloguj się</string>
     <string name="mq_account_clear_action">Wyczyść konto</string>

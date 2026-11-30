@@ -1362,10 +1362,7 @@ class OttaiBleManager(
         scheduleLivePoll()
     }
 
-    // Whether the sensor was out of range or the band was busy is not decidable from anything the
-    // app records today: there is no RSSI anywhere in the 2026-08-01 trace. Reads are only issued
-    // while streaming, and a read that cannot start is not retried — this is instrumentation, and
-    // a missing sample costs nothing.
+    // Optional telemetry while streaming. A missed read waits for the next scheduled poll.
     private val rssiPollRunnable = Runnable {
         if (stop) return@Runnable
         val gatt = mBluetoothGatt
@@ -1373,11 +1370,10 @@ class OttaiBleManager(
             scheduleRssiPoll()
             return@Runnable
         }
-        val started = runCatching { gatt.readRemoteRssi() }.getOrDefault(false)
         // Mark the attempt, not the answer: a read that never comes back must still not be
         // retried before the next slot, or a jammed link turns this into a busy loop.
         lastRssiReadAtMs = System.currentTimeMillis()
-        if (!started) logi(TAG) { "rssi read could not start" }
+        queueRssiRead(gatt)
         scheduleRssiPoll()
     }
 
@@ -2677,6 +2673,13 @@ class OttaiBleManager(
             return
         }
         if (status == 3) {
+            val confirmedBind = SerialNumber?.let { id ->
+                Applic.app?.let { ctx -> OttaiRegistry.pendingSyaiBind(ctx, id) }
+            }
+            if (confirmedBind != null) handler.post {
+                confirmedSyaiBind = confirmedBind
+                finishPendingSyaiBind()
+            }
             commitStagedActivationLifetime(status)
             if (activateRequestedFor?.let { matchesManagedSensorId(it) } == true) {
                 activateRequestedFor = null
@@ -4330,6 +4333,9 @@ class OttaiBleManager(
     }
 
     private fun beginActivationNegotiation() {
+        syaiActivationUserId = Applic.app?.let(OttaiRegistry::cloudSession)
+            ?.takeIf { it.apiBase == OttaiConstants.API_BASE_SYAI && it.accessToken.isNotBlank() }
+            ?.userId?.takeIf { it.isNotBlank() }
         val cloudExpireMs = materials.activeExpireTimeMs.takeIf { it > 0L }
             ?: OttaiConstants.DEFAULT_ACTIVE_EXPIRE_MS
         maxActiveCandidatesMs = OttaiConstants.activationMaxActiveCandidatesMs(cloudExpireMs)
@@ -4375,6 +4381,7 @@ class OttaiBleManager(
         if (!preserveStagedLifetime) clearStagedActivationLifetime()
         pendingActivation = false
         actStep = ActStep.NONE
+        syaiActivationUserId = null
     }
 
     private fun failActivation(reason: String) {
@@ -4412,8 +4419,55 @@ class OttaiBleManager(
         }
     }
 
+    private var syaiActivationUserId: String? = null
+    private var syaiBindInFlight = false
+
+    private var confirmedSyaiBind: OttaiRegistry.PendingSyaiBind? = null
+    private var syaiRetryDelayMs = 30_000L
+    private val syaiBindRetry = Runnable { finishPendingSyaiBind() }
+
+    private fun scheduleSyaiBindRetry() {
+        handler.removeCallbacks(syaiBindRetry)
+        handler.postDelayed(syaiBindRetry, syaiRetryDelayMs)
+        syaiRetryDelayMs = (syaiRetryDelayMs * 2).coerceAtMost(15 * 60_000L)
+    }
+
+    private fun finishPendingSyaiBind() {
+        handler.removeCallbacks(syaiBindRetry)
+        if (stop || syaiBindInFlight) return
+        val ctx = Applic.app ?: return
+        val id = SerialNumber ?: return
+        val pending = confirmedSyaiBind ?: return
+        if (OttaiRegistry.pendingSyaiBind(ctx, id) != pending ||
+            OttaiRegistry.findRecord(ctx, id) == null) return
+        val version = materials.deviceVersion.ifBlank {
+            OttaiRegistry.loadLastValidatedDeviceVersion(ctx, id).orEmpty()
+        }
+        val session = OttaiRegistry.cloudSession(ctx)
+        if (version.isBlank() || !pending.matches(session) || session.accessToken.isBlank()) {
+            scheduleSyaiBindRetry()
+            return
+        }
+        syaiBindInFlight = true
+        Thread {
+            val ok = runCatching { OttaiCloudClient.finishPendingSyaiActivation(ctx, id, version, pending) }
+                .getOrDefault(false)
+            handler.post {
+                syaiBindInFlight = false
+                if (stop) return@post
+                if (ok || confirmedSyaiBind != pending) {
+                    syaiRetryDelayMs = 30_000L
+                    if (confirmedSyaiBind != pending) finishPendingSyaiBind()
+                } else {
+                    scheduleSyaiBindRetry()
+                }
+            }
+        }.start()
+    }
+
     private fun markActivationCommandSent() {
         val now = System.currentTimeMillis()
+        val syaiUserId = syaiActivationUserId
         activationCommandSentAtMs = now
         activationCommandAcknowledged = true
         resetActivationNegotiation(preserveStagedLifetime = true)
@@ -4436,6 +4490,7 @@ class OttaiBleManager(
             OttaiRegistry.setActivationAttempted(ctx, id, true)
             OttaiRegistry.saveActiveTimeMs(ctx, id, 0L)
             OttaiRegistry.saveProvisionalActiveTime(ctx, id, now)
+            OttaiRegistry.savePendingSyaiBind(ctx, id, syaiUserId?.let { OttaiRegistry.PendingSyaiBind(now, it) })
         }
         Log.i(TAG, "activation command sent; sensor accepted activation writes")
         // Confirm the activation took, and issue nothing else. Android allows one outstanding
@@ -5223,6 +5278,9 @@ class OttaiBleManager(
 
     /** [rssiPollRunnable] already reads the level on its own schedule. */
     override fun requestRssi() = Unit
+
+    override fun isRssiLinkConnected(gatt: BluetoothGatt): Boolean =
+        phase == Phase.STREAMING && super.isRssiLinkConnected(gatt)
 
     override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
         super.onReadRemoteRssi(gatt, rssi, status)

@@ -4,11 +4,7 @@ package tk.glucodata.ui
 
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,19 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,12 +36,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
@@ -59,8 +48,9 @@ import tk.glucodata.R
 import tk.glucodata.drivers.mq.MQAuthCredentials
 import tk.glucodata.drivers.mq.MQCloudClient
 import tk.glucodata.drivers.mq.MQRegistry
-import tk.glucodata.drivers.mq.MQVerifyCodeAction
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
@@ -87,31 +77,22 @@ fun MQAccountSettingsContent(
     var phone by rememberSaveable { mutableStateOf(initialAccountState.phone) }
     var password by rememberSaveable { mutableStateOf(initialAccountState.password) }
     var apiBaseUrl by rememberSaveable { mutableStateOf(initialAccountState.apiBaseUrl) }
-    var verificationCode by rememberSaveable { mutableStateOf("") }
     var cloudSyncEnabled by rememberSaveable {
         mutableStateOf(MQRegistry.isCloudSyncEnabled(context))
     }
     var authToken by rememberSaveable { mutableStateOf(initialAccountState.authToken.orEmpty()) }
     var statusText by rememberSaveable { mutableStateOf("") }
     var busyAction by remember { mutableStateOf<String?>(null) }
-    var smsExpanded by rememberSaveable { mutableStateOf(false) }
     val followerEnabled = MQRegistry.isFollowerEnabled(context)
     val followerAccount = remember { MQRegistry.loadFollowerAccount(context) }
 
     val hasCredentials = phone.isNotBlank() && password.isNotBlank()
-    val hasVerificationCode = verificationCode.isNotBlank()
     val hasAuthToken = authToken.isNotBlank()
     val isBusy = busyAction != null
 
     val signInLabel = stringResource(R.string.mq_account_sign_in_action)
     val checkSessionLabel = stringResource(R.string.mq_account_check_session_action)
     val signOutLabel = stringResource(R.string.mq_account_sign_out_action)
-    val requestLoginCodeLabel = stringResource(R.string.mq_request_login_code_action)
-    val requestSignupCodeLabel = stringResource(R.string.mq_request_signup_code_action)
-    val requestResetCodeLabel = stringResource(R.string.mq_request_reset_code_action)
-    val signInWithCodeLabel = stringResource(R.string.mq_account_sign_in_with_code_action)
-    val createAccountLabel = stringResource(R.string.mq_account_register_action)
-    val resetPasswordLabel = stringResource(R.string.mq_account_reset_password_action)
 
     fun persistAccountState() {
         MQRegistry.saveAccountState(
@@ -142,7 +123,7 @@ fun MQAccountSettingsContent(
         onDispose { persistAccountState() }
     }
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -155,7 +136,7 @@ fun MQAccountSettingsContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -318,171 +299,6 @@ fun MQAccountSettingsContent(
                 onClick = onNavigateToFollower,
                 modifier = Modifier.fillMaxWidth(),
             )
-
-            // ---- Advanced: SMS sign-in & recovery (collapsible) ----
-            SectionLabel(
-                text = stringResource(R.string.mq_account_section_advanced),
-                topPadding = 8.dp,
-            )
-
-            CollapsibleCard(
-                title = stringResource(R.string.mq_sms_section_title),
-                subtitle = stringResource(R.string.mq_sms_recovery_subtitle),
-                expanded = smsExpanded,
-                onToggle = { smsExpanded = !smsExpanded },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = verificationCode,
-                        onValueChange = { verificationCode = it.filter { c -> c.isLetterOrDigit() } },
-                        label = { Text(stringResource(R.string.mq_sms_code_label)) },
-                        supportingText = { Text(stringResource(R.string.mq_sms_code_desc)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    AdaptiveButtonRow(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    runCloudAction(requestLoginCodeLabel) {
-                                        val result = withContext(Dispatchers.IO) {
-                                            MQCloudClient.requestVerifyCode(
-                                                context = context,
-                                                phone = phone.trim(),
-                                                action = MQVerifyCodeAction.LOGIN,
-                                            )
-                                        }
-                                        setResultMessage(result.message, R.string.mq_request_login_code_action)
-                                    }
-                                }
-                            },
-                            enabled = phone.isNotBlank() && !isBusy,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) { Text(requestLoginCodeLabel) }
-
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    runCloudAction(requestSignupCodeLabel) {
-                                        val result = withContext(Dispatchers.IO) {
-                                            MQCloudClient.requestVerifyCode(
-                                                context = context,
-                                                phone = phone.trim(),
-                                                action = MQVerifyCodeAction.REGISTER,
-                                            )
-                                        }
-                                        setResultMessage(result.message, R.string.mq_request_signup_code_action)
-                                    }
-                                }
-                            },
-                            enabled = phone.isNotBlank() && !isBusy,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) { Text(requestSignupCodeLabel) }
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                runCloudAction(requestResetCodeLabel) {
-                                    val result = withContext(Dispatchers.IO) {
-                                        MQCloudClient.requestVerifyCode(
-                                            context = context,
-                                            phone = phone.trim(),
-                                            action = MQVerifyCodeAction.RESET_PASSWORD,
-                                        )
-                                    }
-                                    setResultMessage(result.message, R.string.mq_request_reset_code_action)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = phone.isNotBlank() && !isBusy,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding,
-                    ) { Text(requestResetCodeLabel) }
-
-                    FilledTonalButton(
-                        onClick = {
-                            scope.launch {
-                                runCloudAction(signInWithCodeLabel) {
-                                    val result = withContext(Dispatchers.IO) {
-                                        MQCloudClient.signInWithCode(
-                                            context = context,
-                                            phone = phone.trim(),
-                                            captcha = verificationCode.trim(),
-                                        )
-                                    }
-                                    if (result.success) {
-                                        MQRegistry.saveAuthToken(context, result.token)
-                                        authToken = result.token.orEmpty()
-                                    }
-                                    setResultMessage(result.message, R.string.mq_account_sign_in_with_code_action)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = phone.isNotBlank() && hasVerificationCode && !isBusy,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding,
-                    ) { Text(signInWithCodeLabel) }
-
-                    AdaptiveButtonRow(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    runCloudAction(createAccountLabel) {
-                                        val result = withContext(Dispatchers.IO) {
-                                            MQCloudClient.registerByCode(
-                                                context = context,
-                                                phone = phone.trim(),
-                                                captcha = verificationCode.trim(),
-                                                password = password,
-                                            )
-                                        }
-                                        if (result.success) {
-                                            MQRegistry.saveAuthToken(context, result.token)
-                                            authToken = result.token.orEmpty()
-                                        }
-                                        setResultMessage(result.message, R.string.mq_account_register_action)
-                                    }
-                                }
-                            },
-                            enabled = phone.isNotBlank() && hasVerificationCode && password.isNotBlank() && !isBusy,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) { Text(createAccountLabel) }
-
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    runCloudAction(resetPasswordLabel) {
-                                        val result = withContext(Dispatchers.IO) {
-                                            MQCloudClient.resetPasswordByCode(
-                                                context = context,
-                                                phone = phone.trim(),
-                                                captcha = verificationCode.trim(),
-                                                newPassword = password,
-                                            )
-                                        }
-                                        setResultMessage(result.message, R.string.mq_account_reset_password_action)
-                                    }
-                                }
-                            },
-                            enabled = phone.isNotBlank() && hasVerificationCode && password.isNotBlank() && !isBusy,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) { Text(resetPasswordLabel) }
-                    }
-                }
-            }
         }
     }
 }
@@ -598,65 +414,3 @@ private data class StatusVisuals(
     val container: androidx.compose.ui.graphics.Color,
     val content: androidx.compose.ui.graphics.Color,
 )
-
-@Composable
-private fun CollapsibleCard(
-    title: String,
-    subtitle: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        label = "collapsibleArrow",
-    )
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Box(modifier = Modifier.rotate(rotation)) {
-                    Icon(
-                        imageVector = Symbols.ExpandMoreFilled,
-                        contentDescription = if (expanded) {
-                            stringResource(R.string.mq_sms_hide_action)
-                        } else {
-                            stringResource(R.string.mq_sms_show_action)
-                        },
-                    )
-                }
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 16.dp),
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}

@@ -567,6 +567,7 @@
     <string name="dexcom_sensor_desc">G7, ONE+, Flex</string>
     <string name="dexcom_15_day_models">%1$s (G7 / Flex)</string>
     <string name="scan_dexcom">Skanna Dexcom</string>
+    <string name="photomessage">Skanna Data Matrix-koden på en Dexcom G7/ONE+/Flex- eller Sibionics GS1-sensor, eller QR-koden för spegling.</string>
     <string name="dexcom_scan_instruction">Skanna datamatrix-koden på Dexcom-sensorn</string>
     <string name="dexcom_bluetooth_slot">Bluetooth-plats</string>
     <string name="dexcom_slot_receiver_short">Pump</string>
@@ -603,6 +604,7 @@
     <string name="status_connected">Ansluten</string>
     <string name="sensor_error">Sensorfel</string>
     <string name="sensor_replace">Byt sensor</string>
+    <string name="sensor_scan_needed">Skanna sensorn</string>
     <string name="sensor_ended">Sensorn har avslutats</string>
     <string name="sensor_warming_up">Värms upp</string>
     <string name="sensor_error_code">Sensorfelkod</string>
@@ -1552,7 +1554,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Anvander HTTPS-API:n fran Glutec som standard. Andra detta bara for en egen server eller vanlig HTTP.</string>
     <string name="mq_account_title">MQ / Glutec-konto</string>
-    <string name="mq_account_desc">Delas mellan MQ-sensorer. Anvands for aterstallning av leverantorssession, valfri Glutec-synk och SMS-kontoatgarder.</string>
+    <string name="mq_account_desc">Delas mellan MQ-sensorer. Används för återställning av leverantörssession och valfri Glutec-synk.</string>
     <string name="mq_account_linked_desc">Hantera det delade MQ / Glutec-kontot, API-URL:en och den valfria synken som anvands av MQ-sensorer.</string>
     <string name="mq_account_sign_in_action">Logga in</string>
     <string name="mq_account_clear_action">Rensa konto</string>
