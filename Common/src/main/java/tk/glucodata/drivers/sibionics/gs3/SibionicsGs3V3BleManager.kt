@@ -43,6 +43,7 @@ class SibionicsGs3V3BleManager(
     }
 
     private val streamWatchdogRunnable = Runnable {
+        if (closed || state != SibionicsGs3V3Session.State.STREAMING) return@Runnable
         val idleMs = System.currentTimeMillis() - lastEventAtMs
         if (SibionicsGs3V3ManagerPolicy.shouldExpireStream(state, idleMs, STREAM_STALE_MS)) {
             terminate()

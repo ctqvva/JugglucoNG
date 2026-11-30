@@ -70,13 +70,16 @@ class SibionicsGs3V3SessionTests {
         return session
     }
 
-    private fun historyPage(start: Int, count: Int): ByteArray =
+    private fun dataPage(cmd: Int, start: Int, count: Int): ByteArray =
         wire(
             SibionicsGs3V3Frame.build(
-                SibionicsGs3V3Constants.CMD_DATA_HISTORY,
+                cmd,
                 byteArrayOf(count.toByte()) + le16(start) + ByteArray(16 * count) + le16(0),
             ),
         )
+
+    private fun historyPage(start: Int, count: Int): ByteArray =
+        dataPage(SibionicsGs3V3Constants.CMD_DATA_HISTORY, start, count)
 
     private fun historyAck(status: Int = 0, detail: Int = 0): ByteArray =
         wire(
@@ -234,7 +237,9 @@ class SibionicsGs3V3SessionTests {
         record[6] = 123
         record[7] = 0
         val pagePayload = byteArrayOf(1) + le16(100) + record + le16(0)
-        val pageActions = session.onNotification(wire(SibionicsGs3V3Frame.build(0x32, pagePayload)))
+        val pageActions = session.onNotification(
+            wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_DATA_HISTORY, pagePayload)),
+        )
         val page = pageActions.filterIsInstance<SibionicsGs3V3Session.Action.Page>().single()
         assertEquals(100, page.page.startIndex)
         assertEquals(123, page.page.records.single().displayGlucoseRaw)
@@ -307,6 +312,27 @@ class SibionicsGs3V3SessionTests {
         val actions = session.onNotification(historyAck())
         assertTrue(actions.single() is SibionicsGs3V3Session.Action.HistoryEnded)
         assertTrue(sends(actions).isEmpty())
+    }
+
+    @Test
+    fun livePageDoesNotAdvanceHistoryCursor() {
+        val session = streamingSession(42)
+        val liveActions = session.onNotification(
+            dataPage(SibionicsGs3V3Constants.CMD_DATA_LIVE, 200, 1),
+        )
+        assertEquals(200, liveActions.filterIsInstance<SibionicsGs3V3Session.Action.Page>().single().page.startIndex)
+
+        session.onNotification(historyPage(43, 2))
+        assertEquals(45, requestedFirst(session.onNotification(historyAck())))
+    }
+
+    @Test
+    fun cachedPageDoesNotAdvanceHistoryCursor() {
+        val session = streamingSession(42)
+        session.onNotification(dataPage(SibionicsGs3V3Constants.CMD_DATA_CACHED, 200, 1))
+
+        session.onNotification(historyPage(43, 2))
+        assertEquals(45, requestedFirst(session.onNotification(historyAck())))
     }
 
     @Test

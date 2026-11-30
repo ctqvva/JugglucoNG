@@ -139,7 +139,9 @@ class SibionicsGs3V3Session(
             return listOf(ended, send("history", SibionicsGs3V3Commands.history(first)))
         }
         val page = SibionicsGs3V3Page.parse(plain) ?: return listOf(Action.Note("unrecognized notification"))
-        cursor = minOf(maxOf(cursor, page.startIndex + page.records.size - 1), 0xFFFF)
+        if (page.cmd == SibionicsGs3V3Constants.CMD_DATA_HISTORY) {
+            cursor = minOf(maxOf(cursor, page.startIndex + page.records.size - 1), 0xFFFF)
+        }
         return listOf(Action.Page(page))
     }
 
