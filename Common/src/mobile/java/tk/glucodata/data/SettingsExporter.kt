@@ -34,6 +34,7 @@ object SettingsExporter {
      */
     internal val SECRET_PREFERENCE_FILES = setOf(
         "lumiflex_cloud", "ican_cloud", "dexcom_share", tk.glucodata.RestrictedMode.PREFS_NAME,
+        tk.glucodata.drivers.futan.FutanPersistence.PREFS_NAME,
     )
 
     internal fun isSecretPreferenceFile(name: String): Boolean =

@@ -12,7 +12,7 @@ object FutanPersistence {
         val mgdl: Float,
     )
 
-    private const val PREFS_NAME = "tk.glucodata_futan_prefs"
+    const val PREFS_NAME = "tk.glucodata_futan_prefs"
     private const val KEY_SN = "futan_sn"
     private const val KEY_AUTH_KEY = "futan_auth_key_hex"
     private const val KEY_BT_ADDRESS = "futan_bt_address"

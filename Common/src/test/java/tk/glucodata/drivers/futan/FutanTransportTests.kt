@@ -92,4 +92,11 @@ class FutanTransportTests {
         assertTrue("pending records must be drained off the GATT callback", post >= 0 && flush > post)
         assertTrue(source.indexOf("resetTransport()", disconnect) < flush)
     }
+
+    @Test
+    fun silentConnectionAttemptsHaveADeadline() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue(source.contains("override fun connectionAttemptTimeoutMillis()"))
+        assertTrue(source.contains("super.connectDevice"))
+    }
 }

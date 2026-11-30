@@ -27,6 +27,7 @@ class FutanBleManager(
         private const val TAG = "FutanBLE"
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_FAILED_ATTEMPTS = 5
+        private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
         private val NAME_PREFIXES = listOf("CB", "CC", "SB", "SC")
         private val NOTIFY_UUIDS = listOf(
             FutanProtocol.SETTINGS_NOTIFY_UUID,
@@ -86,6 +87,8 @@ class FutanBleManager(
         sensorId?.trim()?.equals(SerialNumber, ignoreCase = true) == true
 
     override fun getService(): UUID? = null
+
+    protected override fun connectionAttemptTimeoutMillis(): Long = CONNECT_ATTEMPT_TIMEOUT_MS
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean =
         !deviceName.isNullOrBlank() && NAME_PREFIXES.any { deviceName.startsWith(it, ignoreCase = true) }
