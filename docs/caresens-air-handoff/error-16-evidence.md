@@ -64,6 +64,58 @@ state at a half-step of 5e−11 away from the decimal threshold. Conditions
 nonempty lists remains uncharacterized. The direct rule comparison uses
 vendor statistic histories, so its result covers the decision rules.
 
+### ISF mode and mature loss conditions
+
+The mixed holdouts after Task 03 exposed a missing input to condition 0
+at 610701/16 input 1722, 610701/53 input 2014 and 610702/53 input 1831.
+At 610702/58 input 2206 the first difference is condition **2**. Its
+alternative path uses the same missing history. The probe replays every
+input from an unchanged vendor checkpoint, then changes only the
+relevant pre-record fields and reads each condition separately from bit
+16. Raising the prior latch alone preserves bit 16 with all conditions
+clear. Raising the mode or minimum loss alone can activate a condition
+with the prior latch clear.
+
+The most frequent ISF bin comes from the same final-sequence window as
+the minimum and mean trends. Round finite ISFs to the nearest multiple
+of 10, with ties away from zero, then choose the lowest bin among bins
+with equal counts. The mode proportion is the winning count divided by
+the finite sample count, expressed as a percentage. The reference uses
+the same running maximum and three-day freeze as the minimum trend.
+
+The mature profiles 0–2 require the following losses on every one of
+the newest 24 accepted records, including the current record. An
+additional trend is required if each of those records has a rounded
+mode proportion above 10%. A proportion at or below 10%, or a NaN,
+permits the mean-only path. Values at the loss thresholds pass after
+rounding to ten decimal places.
+
+| Condition | Required mean loss | Additional loss with a prevalent mode |
+|---|---|---|
+| 0 | At least 50 ISF points and 50% | Mode at least 50 points and 50%, or minimum at least 50 points and 40% |
+| 2 | At least 35 ISF points and 35% | Mode at least 25 points and 25%, or minimum at least 20 points and 20% |
+
+Condition 2 keeps its existing time and steady-rate gates. Condition 1
+and the early, pre-reference condition-0 branch retain their existing
+rules. A later positive example at 610701/16 input 1752 loses condition 0
+when a mode drop is perturbed just above its threshold, while condition 2
+still raises bit 16. At independent holdout 610711/11 input 4293, profiles
+5 and 6 can also use a flat long minimum fit for mature condition 0.
+All 24 rounded slopes must have magnitude strictly below 6 and all
+rounded R² values must exceed 0.9. The other gates, including steady
+rate above 5, still apply.
+
+Format 11 saves the mode reference, candidates, proportion and loss
+histories. Vendor-state import derives them from the existing offset map.
+Format 10 remains readable. An active format-10 or older checkpoint needs
+a vendor checkpoint or a replay from sensor start for exact mode-aware
+continuation.
+
+```sh
+python3 tools/caresens-oracle/research/err16_loss_trends_probe.py
+python3 tools/caresens-oracle/research/err16_loss_trends_probe.py --write-fixture
+```
+
 ## The actual ISF input
 
 ```sh

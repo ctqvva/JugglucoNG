@@ -1,5 +1,7 @@
 """Audit every measured output, including raw masks and both publication gates."""
 import argparse
+import json
+from pathlib import Path
 from collections import Counter, defaultdict
 import random
 
@@ -71,6 +73,7 @@ def main():
     parser.add_argument('--clock-fill', action='store_true')
     parser.add_argument('--mixed', action='store_true', help='generate mixed stress and clock-fill holdouts')
     parser.add_argument('--runs', type=int)
+    parser.add_argument('--json', type=Path, help='write the complete acceptance summary as JSON')
     parser.add_argument('--run', type=int, help='single run index within a seeded suite')
     args = parser.parse_args()
     if REF.sha256 not in co.KNOWN_REFERENCE:
@@ -82,6 +85,7 @@ def main():
     extra = missing.copy()
     scored = missing.copy()
     glucose = defaultdict(list)
+    maximum_glucose_difference = 0.0
     for name, start, (actual, output, debug, count) in scenarios(args, jar):
         begin = start or 0
         band = slice(begin, None)
@@ -90,12 +94,24 @@ def main():
         result = df.compare_records(actual, o, g, count, df.MODELLED, continue_after_fill=True)
         accepted = (count > 0) & (o['data_type'] != 2) & ((o['errcode'] & 64) == 0)
         delay_diffs = actual['signal_delay_flags'] ^ (g['err4_delay_flag'] | (g['err2_delay_flag'] << 1))
+        conditions16 = g['err16_condi'] @ (1 << np.arange(7))
+        condition16_diffs = accepted & (conditions16 != actual['error16_conditions'])
+        exact = accepted & (actual['exact'] == 1)
+        glucose_diffs = exact & ~np.isclose(actual['glucose'], o['result_glucose'], rtol=0, atol=1e-7, equal_nan=True)
+        finite_glucose = exact & np.isfinite(actual['glucose']) & np.isfinite(o['result_glucose'])
+        if finite_glucose.any():
+            maximum_glucose_difference = max(maximum_glucose_difference, float(np.max(np.abs(
+                actual['glucose'][finite_glucose] - o['result_glucose'][finite_glucose]))))
         summary.update(runs=1, inputs=len(count), multi_output=result.after_fill,
                        synthesized=int(np.maximum(count.astype(int) - 1, 0).sum()),
                        post_fill=result.post_fill, inexact=result.inexact,
                        rejected=int((o['data_type'] == 2).sum()),
                        high_delay=int(g['err2_delay_flag'].sum()), low_delay=int(g['err4_delay_flag'].sum()),
                        noise_delay=int(g['err1_random_noise_temp_break'].sum()),
+                       noise_delay_diff=int((accepted & (actual['noise_break'] != g['err1_random_noise_temp_break'])).sum()),
+                       glucose_compared=int(exact.sum()), glucose_diff=int(glucose_diffs.sum()),
+                       error16_conditions=int(np.count_nonzero(accepted & (conditions16 != 0))),
+                       error16_condition_diff=int(condition16_diffs.sum()),
                        high_delay_diff=int((accepted & ((delay_diffs & 2) != 0)).sum()),
                        low_delay_diff=int((accepted & ((delay_diffs & 1) != 0)).sum()),
                        type_diff=int((actual['type'] != o['data_type']).sum()),
@@ -110,6 +126,11 @@ def main():
         scored += result.scored_mismatches
         mismatched = v != a
         key_counts(raw, v, a, mismatched)
+        if condition16_diffs.any():
+            i = np.flatnonzero(condition16_diffs)[0]
+            print(f'{name} first error-16 trigger difference: input {i + begin + 1}, '
+                  f'sequence {o["seq_number_final"][i]}, condition masks '
+                  f'({conditions16[i]}, {actual["error16_conditions"][i]})')
         if mismatched.any():
             i = np.flatnonzero(mismatched)[0]
             print(f'{name} first raw mask difference: input {i + begin + 1}, '
@@ -150,7 +171,20 @@ def main():
         values = glucose[label]
         span = f', eligible glucose {min(values):.6f}–{max(values):.6f}' if values else ''
         print(f'{label}: {sum(tally.values())}, mask pairs {dict(sorted(tally.items()))}{span}')
-    return int(bool(first_stages or raw or withheld or suppressed or summary['inexact']))
+    failures = ('inexact', 'error16_condition_diff', 'noise_delay_diff', 'high_delay_diff',
+                'low_delay_diff', 'type_diff', 'glucose_diff', 'trend_diff')
+    failed = bool(first_stages or raw or withheld or suppressed or any(summary[key] for key in failures))
+    print(f'Maximum absolute glucose difference: {maximum_glucose_difference:.17g} mg/dL')
+    if args.json:
+        args.json.write_text(json.dumps(dict(
+            reference_sha256=REF.sha256, summary=dict(summary), first_stages=dict(first_stages),
+            vendor_masks=dict(sorted(vendor_masks.items())),
+            raw_mask_differences=[dict(vendor=v, engine=e, count=n) for (v, e), n in sorted(raw.items())],
+            bits=df.BITS, vendor_only=missing.tolist(), engine_only=extra.tolist(), scored=scored.tolist(),
+            withheld=sum(withheld.values()), suppressed=sum(suppressed.values()),
+            maximum_absolute_glucose_difference=maximum_glucose_difference, passed=not failed,
+        ), indent=2) + '\n')
+    return int(failed)
 
 
 if __name__ == '__main__':

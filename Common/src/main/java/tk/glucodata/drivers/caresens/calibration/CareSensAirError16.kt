@@ -26,10 +26,13 @@ internal class CareSensAirError16 {
     private val minimumTrend = history(DAYS_3 + 1)
     private val meanTrend = history(DAYS_3 + 1)
     private val minimumReference = RunningReference(0.0, maximum = true)
+    private val modeReference = RunningReference(0.0, maximum = true)
     private val meanReference = RunningReference(5.0, maximum = true)
     private val earlyMeanReference = RunningReference(5.0, maximum = true, freeze = false)
     private val steadyReference = RunningReference(2.0, maximum = false)
     private val minimumDrop = Change()
+    private val modeDrop = Change()
+    private val modeProportion = history(PERSISTENCE)
     private val meanDrop = Change()
     private val earlyMeanDrop = Change()
     private val steadyChange = Change()
@@ -115,6 +118,8 @@ internal class CareSensAirError16 {
         val inWindow = sequences[sequences.size - 692] != 0 && sequence - sequences[sequences.size - 692] <= DAYS_3
         var minTrend = minimumTrend.last()
         var centerTrend = meanTrend.last()
+        var mode = Double.NaN
+        var proportion = modeProportion.last()
         if (inWindow) {
             var valid = 0
             for (i in isf.indices) {
@@ -126,11 +131,27 @@ internal class CareSensAirError16 {
                 java.util.Arrays.sort(signalBuffer, 0, valid)
                 minTrend = signalBuffer[rank(valid, 10)]
                 centerTrend = centralMean(signalBuffer, valid)
+                var i = 0
+                var largest = 0
+                while (i < valid) {
+                    val bin = modeBin(signalBuffer[i])
+                    val start = i++
+                    while (i < valid && modeBin(signalBuffer[i]) == bin) i++
+                    val count = i - start
+                    // The lowest bin wins a tie in the sorted ISF window.
+                    if (count > largest) {
+                        largest = count
+                        mode = bin
+                    }
+                }
+                proportion = largest.toDouble() / valid * 100.0
             } else {
                 minTrend = Double.NaN
                 centerTrend = Double.NaN
+                proportion = Double.NaN
             }
         }
+        modeProportion.push(proportion)
         minimumTrend.push(minTrend)
         meanTrend.push(centerTrend)
         val minimumStart = if (inWindow) firstTrendPoint(minimumTrend, sequence) else sequences.size
@@ -139,17 +160,21 @@ internal class CareSensAirError16 {
         longMinimumFit.update(minimumTrend, sequences, minimumStart, 73, 12, 12)
         meanFit.update(meanTrend, sequences, meanStart, 24, 12, 24)
         minimumReference.update(minTrend, inWindow && sequence >= 865, sequence, sequences, signalBuffer)
+        modeReference.update(mode, inWindow && sequence >= 865, sequence, sequences, signalBuffer)
         meanReference.update(centerTrend, inWindow && sequence >= 865, sequence, sequences, signalBuffer)
         earlyMeanReference.update(centerTrend, inWindow, sequence, sequences, signalBuffer)
         earlyMeanDrop.push(centerTrend, earlyMeanReference.value)
         if (inWindow && sequence >= 865) {
             minimumDrop.push(minTrend, minimumReference.value)
+            modeDrop.push(mode, modeReference.value)
             meanDrop.push(centerTrend, meanReference.value)
         } else if (inWindow) {
             minimumDrop.pushChange(0.0, 0.0)
+            modeDrop.pushChange(0.0, 0.0)
             meanDrop.pushChange(0.0, 0.0)
         } else {
             minimumDrop.hold()
+            modeDrop.hold()
             meanDrop.hold()
         }
 
@@ -177,18 +202,26 @@ internal class CareSensAirError16 {
         val loss = minimumDrop.atLeast(50) && meanDrop.atLeast(40)
         val rateCriterion = near && minimumDrop.atLeast(20) && meanDrop.atLeast(20) &&
             (rise || steady.all { it > 60 })
+        val prevalentMode = modeProportion.all { it > 10.0 + ROUNDING_HALF_STEP }
         val condition0 = when (profile) {
+            in 0..2 -> meanDrop.roundedAtLeast(50) &&
+                (!prevalentMode || modeDrop.roundedAtLeast(50) || minimumDrop.roundedAtLeast(50, 40))
             3, 4 -> loss
-            5, 6 -> near && loss && steady.all { it > 5 } && longMinimumFit.falling(10.0, LONG_SLOPE_HALF_STEP)
+            5, 6 -> near && loss && steady.all { it > 5 } &&
+                (longMinimumFit.falling(10.0, ROUNDING_HALF_STEP) ||
+                    (longMinimumFit.slope.all { abs(it) < 6.0 - ROUNDING_HALF_STEP } &&
+                        longMinimumFit.rSquared.all { it >= 0.9 + ROUNDING_HALF_STEP }))
             else -> meanDrop.atLeast(50)
         }
         val condition1 = profile in 0..2 &&
             ((meanDrop.difference.all { it <= -50 } && meanFit.falling(5.0)) ||
                 (minimumDrop.difference.all { it <= -50 } && shortMinimumFit.falling(15.0)))
         val condition2 = when (profile) {
+            in 0..2 -> near && rise && meanDrop.roundedAtLeast(35) &&
+                (!prevalentMode || modeDrop.roundedAtLeast(25) || minimumDrop.roundedAtLeast(20))
             3, 4 -> rateCriterion
-            5, 6 -> rateCriterion && (longMinimumFit.falling(7.0, LONG_SLOPE_HALF_STEP) ||
-                    (longMinimumFit.slope.all { abs(it) < 4.0 - LONG_SLOPE_HALF_STEP } &&
+            5, 6 -> rateCriterion && (longMinimumFit.falling(7.0, ROUNDING_HALF_STEP) ||
+                    (longMinimumFit.slope.all { abs(it) < 4.0 - ROUNDING_HALF_STEP } &&
                         longMinimumFit.rSquared.all { it > 0.9 }))
             else -> near && rise && meanDrop.atLeast(35)
         }
@@ -211,6 +244,11 @@ internal class CareSensAirError16 {
         }
         fun atLeast(drop: Int): Boolean =
             difference.all { it <= -drop } && percent.all { it <= -drop }
+
+        // Inclusive boundaries on values rounded to ten decimal places.
+        fun roundedAtLeast(absoluteDrop: Int, percentDrop: Int = absoluteDrop): Boolean =
+            difference.all { it <= ROUNDING_HALF_STEP - absoluteDrop } &&
+                percent.all { it <= ROUNDING_HALF_STEP - percentDrop }
 
         fun writeStatistics(output: ByteBuffer) {
             output.putDouble(difference.last())
@@ -361,6 +399,24 @@ internal class CareSensAirError16 {
         }
     }
 
+    fun writeMode(output: DataOutputStream) {
+        output.writeInt(modeReference.count)
+        output.writeDouble(modeReference.value)
+        modeReference.candidates.forEach(output::writeDouble)
+        modeProportion.forEach(output::writeDouble)
+        modeDrop.difference.forEach(output::writeDouble)
+        modeDrop.percent.forEach(output::writeDouble)
+    }
+
+    fun readMode(input: DataInputStream) {
+        modeReference.count = input.readInt()
+        modeReference.value = input.readDouble()
+        for (i in modeReference.candidates.indices) modeReference.candidates[i] = input.readDouble()
+        for (i in modeProportion.indices) modeProportion[i] = input.readDouble()
+        for (i in modeDrop.difference.indices) modeDrop.difference[i] = input.readDouble()
+        for (i in modeDrop.percent.indices) modeDrop.percent[i] = input.readDouble()
+    }
+
     private fun references() = listOf(steadyReference, minimumReference, meanReference, earlyMeanReference)
 
     private fun savedHistories() = listOf(
@@ -400,6 +456,12 @@ internal class CareSensAirError16 {
         read(minimumDrop.percent, 79664, 36) // err16_CGM_ISF_trend_min_ratio
         minimumReference.value = block.getDouble(79952) // err16_CGM_ISF_trend_min_max
         read(minimumReference.candidates, 79960, 865) // err16_CGM_ISF_trend_min_max_temp
+        modeReference.count = block.getDouble(86896).toInt() // err16_CGM_ISF_trend_mode_n
+        read(modeProportion, 86920, 36) // err16_CGM_ISF_trend_mode_proportion
+        read(modeDrop.difference, 87208, 36) // err16_CGM_ISF_trend_mode_diff
+        read(modeDrop.percent, 87496, 36) // err16_CGM_ISF_trend_mode_ratio
+        modeReference.value = block.getDouble(87784) // err16_CGM_ISF_trend_mode_max
+        read(modeReference.candidates, 87792, 865) // err16_CGM_ISF_trend_mode_max_temp
         meanReference.count = block.getDouble(94736).toInt() // err16_CGM_ISF_trend_mean_n
         read(meanTrend, 94760, 865) // err16_CGM_ISF_trend_mean_value_arr
         read(meanFit.slope, 101680, 36) // err16_CGM_ISF_trend_mean_slope
@@ -419,7 +481,8 @@ internal class CareSensAirError16 {
         const val STAT_COUNT = 35
         private const val DAYS_3 = 864
         private const val PERSISTENCE = 24
-        private const val LONG_SLOPE_HALF_STEP = 5e-11
+        const val MODE_SERIALIZED_BYTES = Int.SIZE_BYTES + (1 + DAYS_3 + 1 + 3 * PERSISTENCE) * Double.SIZE_BYTES
+        private const val ROUNDING_HALF_STEP = 5e-11
         private val weights = doubleArrayOf(
             0.19203786935092992, 0.16522460111444, 0.11844988518211, 0.0716100935714, 0.03473077453465,
             0.01186996852659, 0.00419148479069, 0.01186996852659, 0.03473077453465, 0.0716100935714,
@@ -427,6 +490,8 @@ internal class CareSensAirError16 {
         )
 
         private fun history(size: Int) = DoubleArray(size) { Double.NaN }
+
+        private fun modeBin(isf: Double) = CareSensAirDelayFlag.roundAwayFromZero(isf / 10.0) * 10.0
 
         private fun DoubleArray.push(value: Double) {
             copyInto(this, startIndex = 1)

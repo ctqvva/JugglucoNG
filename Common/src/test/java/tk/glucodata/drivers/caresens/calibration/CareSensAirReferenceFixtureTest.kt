@@ -122,6 +122,43 @@ class CareSensAirReferenceFixtureTest {
     }
 
     @Test
+    fun lossTrendsGateError16BeforeThePermanentLatch() {
+        val resource = "/caresens/vendor-err16-loss-trends.bin.gz"
+        val bytes = GZIPInputStream(javaClass.getResourceAsStream(resource)!!).use { it.readBytes() }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        fun readLabel() = ByteArray(data.get().toInt() and 0xff).also { data.get(it) }.decodeToString()
+        repeat(data.int) {
+            val inputLabel = readLabel()
+            val parameters = CareSensAirFactoryParameters(data.float, data.float, data.float)
+            val variants = data.get().toInt() and 0xff
+            val vendor = ByteArray(CareSensAirVendorState.SIZE).also { data.get(it) }
+            val record = CareSensAirCalibration.Record(
+                data.short.toInt() and 0xffff,
+                data.int.toLong() and 0xffffffffL,
+                IntArray(30) { data.short.toInt() and 0xffff },
+                data.double,
+            )
+            repeat(variants) {
+                val label = "$inputLabel ${readLabel()}"
+                val conditions = data.get().toInt()
+                val latched = data.get().toInt() == 1
+                val checkpoint = vendor.copyOf()
+                repeat(data.short.toInt() and 0xffff) { checkpoint[data.int] = data.get() }
+                val imported = CareSensAirVendorState.read(checkpoint, parameters)
+                val restored = CareSensAirCalibrationState.fromBytes(imported.toBytes())!!
+                for (state in listOf(imported, restored)) {
+                    val result = CareSensAirCalibration(parameters, state).process(record)
+                    assertTrue(label, result.exact)
+                    assertEquals("$label conditions", conditions, state.error16.conditions)
+                    assertEquals("$label latch", latched, state.error16.latched)
+                    assertEquals("$label emitted bit 16", latched, result.errorCode and CareSensAirCalibration.ERROR_SENSITIVITY != 0)
+                }
+            }
+        }
+        assertEquals(0, data.remaining())
+    }
+
+    @Test
     fun restoresRelativeLossHistoryAndContinuesTheLatch() {
         val fixture = load("late-start-relative-loss")
         checkRestart(fixture, verifyBeforeRestart = { state ->
@@ -433,7 +470,8 @@ class CareSensAirReferenceFixtureTest {
         val current = engine.state.toBytes()
         val bytes = current.copyOf(
             current.size - (5 + 5 + 24 + 4) * Double.SIZE_BYTES - Int.SIZE_BYTES - 1 -
-                CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
+                CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES -
+                CareSensAirError2.SERIALIZED_BYTES - CareSensAirError16.MODE_SERIALIZED_BYTES,
         )
         ByteBuffer.wrap(bytes).putInt(4)
         val restored = CareSensAirCalibrationState.fromBytes(bytes)!!
@@ -453,7 +491,8 @@ class CareSensAirReferenceFixtureTest {
         val state = engine.state.toBytes()
         val bytes = state.copyOf(
             state.size - 4 * Double.SIZE_BYTES - CareSensAirError1.SERIALIZED_BYTES -
-                CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
+                CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES -
+                CareSensAirError16.MODE_SERIALIZED_BYTES,
         )
         ByteBuffer.wrap(bytes).putInt(6)
         val restored = CareSensAirCalibration(parameters, CareSensAirCalibrationState.fromBytes(bytes)!!)
@@ -470,7 +509,8 @@ class CareSensAirReferenceFixtureTest {
         records.take(1900).forEach { engine.process(it) }
         val bytes = engine.state.toBytes()
         val legacy = bytes.copyOf(bytes.size - CareSensAirError1.SERIALIZED_BYTES -
-            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES)
+            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES -
+            CareSensAirError16.MODE_SERIALIZED_BYTES)
         ByteBuffer.wrap(legacy).putInt(7)
         val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
         assertArrayEquals(engine.state.previousFillMeans, restored.previousFillMeans, 0.0)
@@ -488,7 +528,8 @@ class CareSensAirReferenceFixtureTest {
         records.take(34).forEach { engine.process(it) }
         val checkpoint = engine.state.toBytes()
         val legacy = checkpoint.copyOf(checkpoint.size -
-            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES)
+            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES -
+            CareSensAirError16.MODE_SERIALIZED_BYTES)
         ByteBuffer.wrap(legacy).putInt(8)
         val restored = CareSensAirCalibration(fixture.spec.parameters, CareSensAirCalibrationState.fromBytes(legacy)!!)
         assertEquals(0, restored.process(records[34]).errorCode)
@@ -496,7 +537,8 @@ class CareSensAirReferenceFixtureTest {
 
         val latched = engine.state.toBytes()
         val legacyLatched = latched.copyOf(latched.size -
-            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES)
+            CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES -
+            CareSensAirError16.MODE_SERIALIZED_BYTES)
         ByteBuffer.wrap(legacyLatched).putInt(8)
         assertTrue(CareSensAirCalibrationState.fromBytes(legacyLatched)!!.lowError)
     }
@@ -509,7 +551,10 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(parameters)
         records.take(520).forEach { engine.process(it) }
         val bytes = engine.state.toBytes()
-        val legacy = bytes.copyOf(bytes.size - CareSensAirError2.SERIALIZED_BYTES)
+        val format10 = bytes.copyOf(bytes.size - CareSensAirError16.MODE_SERIALIZED_BYTES)
+        ByteBuffer.wrap(format10).putInt(10)
+        assertTrue(CareSensAirCalibrationState.fromBytes(format10)!!.error2.latched)
+        val legacy = format10.copyOf(format10.size - CareSensAirError2.SERIALIZED_BYTES)
         ByteBuffer.wrap(legacy).putInt(9)
         val restored = CareSensAirCalibrationState.fromBytes(legacy)!!
         assertTrue(engine.state.error2.latched)
@@ -524,8 +569,9 @@ class CareSensAirReferenceFixtureTest {
         val engine = CareSensAirCalibration(fixture.spec.parameters)
         records.take(40).forEach { engine.process(it) }
         val current = engine.state.toBytes()
-        assertEquals(10, ByteBuffer.wrap(current).getInt())
-        val error2Start = current.size - CareSensAirError2.SERIALIZED_BYTES
+        assertEquals(11, ByteBuffer.wrap(current).getInt())
+        val modeStart = current.size - CareSensAirError16.MODE_SERIALIZED_BYTES
+        val error2Start = modeStart - CareSensAirError2.SERIALIZED_BYTES
         val pr = current.copyOf(error2Start)
         ByteBuffer.wrap(pr).putInt(9)
         val restored = CareSensAirCalibrationState.fromBytes(pr)!!
@@ -534,7 +580,7 @@ class CareSensAirReferenceFixtureTest {
         assertEquals(4 or 8 or 16, restored.relativeCurrentLoss.conditions)
 
         val error4Start = error2Start - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES
-        val experimental = current.copyOf(error4Start) + current.copyOfRange(error2Start, current.size)
+        val experimental = current.copyOf(error4Start) + current.copyOfRange(error2Start, modeStart)
         ByteBuffer.wrap(experimental).putInt(9)
         assertEquals(null, CareSensAirCalibrationState.fromBytes(experimental))
     }

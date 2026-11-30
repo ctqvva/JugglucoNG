@@ -1,6 +1,6 @@
 # CareSens Air open engine: handoff for independent agents
 
-**Combined Tasks 02–04 and 08, format 10.** PR #1041, branch
+**Combined Tasks 02–04 and 08, format 11.** PR #1041, branch
 `t3/caresens-air-open-engine`.
 
 The open Kotlin engine
@@ -46,10 +46,10 @@ in `tasks/`.
 
 ## Final combined acceptance audit
 
-The [combined audit](acceptance-audit.md) covers the format-10 engine,
-including Tasks 02–04 and autonomous filling. The mixed holdouts expose
-error-16 gaps; the scoped Task 03 follow-up closes the rapid-rise delay
-gaps. It records the synthetic results and remaining requirements for removing the library. The vendor
+The [combined audit](acceptance-audit.md) covers the integrated format-11
+engine, including ISF mode histories, both rapid-rise branch fixes and
+autonomous filling. The established suite is being rerun for the offline
+baseline. The vendor
 remains the source of app readings.
 
 ## Shared dependencies and how to avoid conflicts
@@ -89,9 +89,9 @@ Both keep `err4_inA` / condition 0 as they are.
 
 **6. Legacy-checkpoint migration.** An exact mid-wear handoff from a
 checkpoint missing detector or fill histories requires authoritative
-vendor state or replay from sensor start. Format 10 appends error-2
-state to the PR's format-9 layout. It rejects the incompatible
-experimental Task 03 format-9 payload.
+vendor state or replay from sensor start. Format 11 adds the error-16 mode history after the format-10 error-2
+state. The PR's format-9 layout is readable. The incompatible
+experimental Task 03 format-9 payload is rejected.
 See the [Task 08 migration requirement](tasks/08-record-filling.md#legacy-checkpoint-migration).
 
 **7. Clock-gap recovery uses the existing single-result API.** The engine
@@ -133,7 +133,7 @@ suppresses for physical reasons.
 | Sensor-contact rejection (type 2) | exact | done |
 | Lost signal (4) | all five conditions implemented and the eight holdout publication gaps closed | validate latch persistence in real-sensor shadow runs. [Combined audit](acceptance-audit.md) |
 | Transmitter clock faults (32) | exact | done |
-| Sensitivity loss / end of life (16) | reproduced for empty calibration lists | resolve the false suppressions in mixed holdouts and validate physical wears. [Combined audit](acceptance-audit.md) |
+| Sensitivity loss / end of life (16) | reproduced for empty calibration lists | mixed holdouts match both publication gates. Validate physical wears. [Combined audit](acceptance-audit.md) |
 | Noise (1) | reproduced (`CareSensAirError1.kt`: ordinary noise, adaptive thresholds, temporary break TD, and latch) | implemented and verified in synthetic sweeps (0 publication discrepancies, 0 bit-1 mismatches); real-sensor shadow evidence remains required |
 | Sustained excessive signal (2) | implemented, including the latch that withholds in-range recovery readings | validate in real-sensor shadow runs |
 | Trend suppression (type 4) | low-signal delay, rapid-rise delay, and noise break all feed the trend FIFO | mixed-holdout delay gaps closed by Task 03 follow-up; validate physical wears |

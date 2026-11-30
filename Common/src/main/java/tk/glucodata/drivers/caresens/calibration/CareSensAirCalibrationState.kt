@@ -180,12 +180,13 @@ class CareSensAirCalibrationState {
             error1.write(o)
             relativeCurrentLoss.writeExtended(o)
             error2.write(o)
+            error16.writeMode(o)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        const val VERSION = 10
+        const val VERSION = 11
 
         /** Restores [toBytes]; null for another format version or a damaged copy. */
         fun fromBytes(data: ByteArray): CareSensAirCalibrationState? = runCatching {
@@ -266,6 +267,9 @@ class CareSensAirCalibrationState {
                 }
                 if (version >= 10) {
                     s.error2.read(i)
+                }
+                if (version >= 11) {
+                    s.error16.readMode(i)
                 }
                 if (i.read() != -1) return null
             }
