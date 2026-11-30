@@ -39,7 +39,7 @@ def bind(directory, ref):
     pointer = ct.c_void_p
     for name, returns, args in (
         ('open', pointer, (pointer, CALL)), ('restart', None, (pointer,)),
-        ('state', None, (pointer, pointer)), ('close', None, (pointer,)),
+        ('state', ct.c_bool, (pointer, pointer)), ('close', None, (pointer,)),
         ('frame', ct.c_int64, (pointer, pointer, ct.c_int, ct.c_int64, pointer, ct.POINTER(ct.c_int))),
         ('history', ct.c_int, (pointer, ct.c_int)),
     ):
@@ -80,7 +80,7 @@ def legacy(lib, algorithm, device, frames, restart, take):
             if i == restart:
                 lib.air_test_restart(handle)
             if i == take:
-                lib.air_test_state(handle, state.ctypes.data)
+                assert lib.air_test_state(handle, state.ctypes.data), 'production migration guard rejected legacy state'
                 history_through = max(stored, default=0)
             count = ct.c_int()
             result = lib.air_test_frame(handle, frame, len(frame), received,

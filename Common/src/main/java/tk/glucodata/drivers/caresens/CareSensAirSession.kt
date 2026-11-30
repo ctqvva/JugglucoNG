@@ -17,12 +17,17 @@ internal class CareSensAirSession(
 
     var cursor = config.initialCursor
         private set
+    var replayTail: Computed? = null
+        private set
     private var recovered = false
 
     /** Return results only after every journal entry has passed continuity and integrity checks. */
     fun recover(): List<Computed> = buildList {
         check(!recovered && cursor == config.initialCursor)
-        cursor = journal.replay(config) { entry -> compute(entry)?.let { add(it) } }
+        cursor = journal.replay(config) { entry ->
+            replayTail = compute(entry)
+            replayTail?.let { add(it) }
+        }
         recovered = true
     }
 

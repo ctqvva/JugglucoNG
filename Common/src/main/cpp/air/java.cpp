@@ -588,6 +588,19 @@ static bool readAirFile(std::string_view directory, std::string_view name, T &ou
       input.peek() == std::char_traits<char>::eof();
 }
 
+static bool validAirCheckpoint(const DeviceInfo3Obj &factory, const air1_opcal4_arguments_t &state,
+                               uint32_t start, int cursor, const ScanData *last) {
+  const int finalSeq = state.seq_prev + state.cumul_sum;
+  return start && factory.sensor_start_time == start && state.sensor_start_time == start &&
+      factory.cgmDataInterval == 300 && state.idx > 0 && state.idx <= finalSeq &&
+      state.seq_prev > 0 && state.args_seq == state.seq_prev &&
+      finalSeq <= maxdaysAir * 288 && state.accu_seq[864] == finalSeq &&
+      state.prev_contact_err_algo_seq <= finalSeq && state.time_prev >= start &&
+      state.time_prev - start <= maxdaysAir * 86400 &&
+      (cursor == finalSeq || cursor == state.seq_prev) &&
+      (!last || (last->getid() <= finalSeq * 5 && last->gettime() <= state.time_prev));
+}
+
 // Read existing mappings without creating, resetting, or invoking the vendor engine.
 extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airManagedLegacyCheckpoint)(
     JNIEnv *env, jclass, jlong dataptr) {
@@ -600,18 +613,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airManagedLegacyCheckpoint)(
   if (!readAirFile(dir, sensorInfoStr, factory) ||
       !readAirFile(dir, generatedStr, *state))
     return nullptr;
-  const int finalSeq = state->seq_prev + state->cumul_sum;
-  const auto start = sensor->getinfo()->starttime;
-  const int cursor = sensor->getLastAir();
-  const auto *last = sensor->lastpoll();
-  if (!start || factory.sensor_start_time != start || state->sensor_start_time != start ||
-      factory.cgmDataInterval != 300 || state->idx == 0 || state->idx > finalSeq ||
-      state->seq_prev == 0 || state->args_seq != state->seq_prev ||
-      finalSeq > maxdaysAir * 288 || state->accu_seq[864] != finalSeq ||
-      state->prev_contact_err_algo_seq > finalSeq || state->time_prev < start ||
-      state->time_prev - start > maxdaysAir * 86400 ||
-      (cursor != finalSeq && cursor != state->seq_prev) ||
-      (last && (last->getid() > finalSeq * 5 || last->gettime() > state->time_prev)))
+  if (!validAirCheckpoint(factory, *state, sensor->getinfo()->starttime,
+                          sensor->getLastAir(), sensor->lastpoll()))
     return nullptr;
   static_assert(sizeof(factory) == 446 && sizeof(*state) == 117312);
   const auto result = env->NewByteArray(sizeof(factory) + sizeof(*state));

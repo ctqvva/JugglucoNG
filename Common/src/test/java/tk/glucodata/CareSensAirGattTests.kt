@@ -228,6 +228,54 @@ class CareSensAirGattTests {
         assertTrue(CareSensLiveShadow.deliveries.isEmpty())
     }
 
+    @Test
+    fun aWithheldBatchTailPreventsRestartFromPublishingAnEarlierFreshReading() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(1)
+        peer.reading(2, deviceError = 1)
+        drain()
+
+        restartAtCursor(2)
+        assertTrue(CareSensLiveShadow.deliveries.isEmpty())
+        assertEquals(listOf(Triple(1, 101, false), Triple(1, 101, false)), CareSensNativeShadow.writes.toList())
+    }
+
+    @Test
+    fun migrationWithoutCheckpointReplaysFromOneAndKeepsExistingReadings() {
+        val start = System.currentTimeMillis() / 1_000 - 1_800
+        CareSensNativeShadow.existingStart = start
+        CareSensNativeShadow.existingTail = 2
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010400"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(1)
+        peer.reading(1)
+        peer.reading(3) // An incomplete replay must reconnect at 1, with neither publication nor history changes.
+        peer.expectEvent("close")
+        assertEquals(start, CareSensNativeShadow.start)
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.authenticate()
+        peer.expectWrite(CareSensAirProtocol.requestRecords(1))
+        peer.notify("c4de9b74", wireBytes("c4010200"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(2)
+        peer.reading(3)
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(3, 103, true)), CareSensNativeShadow.writes.toList())
+
+        restartAtCursor(3)
+        assertEquals(listOf(Triple(3, 103, true), Triple(3, 103, false)), CareSensNativeShadow.writes.toList())
+    }
+
     private fun restartAtCursor(cursor: Int) {
         driver.free()
         driver = newDriver()
@@ -410,9 +458,9 @@ class CareSensAirGattTests {
             }
         }
 
-        fun reading(sequence: Int, timestamp: Long = System.currentTimeMillis() / 1_000) {
+        fun reading(sequence: Int, timestamp: Long = System.currentTimeMillis() / 1_000, deviceError: Byte = 0) {
             val raw = ByteArray(84)
-            raw.littleEndian().put(0, 0xC5.toByte()).put(1, 1)
+            raw.littleEndian().put(0, 0xC5.toByte()).put(1, 1).put(2, deviceError)
                 .putInt(12, sequence).putInt(16, timestamp.toInt())
                 .putShort(22, 3_700)
             notify("c4de9b74", raw)

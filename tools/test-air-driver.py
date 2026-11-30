@@ -40,6 +40,7 @@ def library(directory, shared=False):
                     source.index('bool airstream::setNumberNew(')]
     process = method(source, 'static jlong airProcessData(', source.index('// Returns 0:'))
     history = method(source, 'static void airsavehistory(')
+    checkpoint = method(source, 'static bool validAirCheckpoint(')
     managed_publish = method(source, 'extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(')
     fixture = r'''
 #include <algorithm>
@@ -170,6 +171,7 @@ static Backup *backup = &backupInstance;
 static SensorGlucoseData *managedAirSensor(jlong ptr) { return reinterpret_cast<SensorGlucoseData *>(ptr); }
 int rate2changeindex(float) { return 3; }
 // PRODUCTION_HISTORY
+// PRODUCTION_CHECKPOINT
 void showm(const m *) {}
 // PRODUCTION_LOADER
 // PRODUCTION_PROCESS
@@ -242,8 +244,16 @@ extern "C" void air_test_restart(LegacyDriver *driver) {
   *next->legacy().generated.data() = *driver->stream->legacy().generated.data();
   driver->stream = std::move(next);
 }
-extern "C" void air_test_state(LegacyDriver *driver, void *destination) {
-  std::memcpy(destination, driver->stream->legacy().generated.data(), sizeof(air1_opcal4_arguments_t));
+extern "C" bool air_test_state(LegacyDriver *driver, void *destination) {
+  auto &store = driver->sensor;
+  auto &factory = *driver->stream->legacy().sensorInfo.data();
+  auto &state = *driver->stream->legacy().generated.data();
+  if (!validAirCheckpoint(factory, state, store.info.starttime, store.getLastAir(), store.lastpoll()))
+    return false;
+  assert(!validAirCheckpoint(factory, state, store.info.starttime + 1, store.getLastAir(), store.lastpoll()));
+  assert(!validAirCheckpoint(factory, state, store.info.starttime, 0, store.lastpoll()));
+  std::memcpy(destination, &state, sizeof(state));
+  return true;
 }
 extern "C" jlong air_test_frame(LegacyDriver *driver, const jbyte *data, int size,
                                jlong received, air1_opcal4_output_t *output, int *count) {
@@ -264,6 +274,7 @@ extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
     cpp.write_text(fixture.replace('// PRODUCTION_LAYOUT', layout).replace('// PRODUCTION_BATCH', batch)
                    .replace('// PRODUCTION_LOADER', loader).replace('// PRODUCTION_PROCESS', process)
                    .replace('// PRODUCTION_MANAGED_PUBLICATION', managed_publish)
+                   .replace('// PRODUCTION_CHECKPOINT', checkpoint)
                    .replace('// PRODUCTION_HISTORY', history))
     binary = directory / ('library.so' if shared else 'library')
     flags = ['-shared', '-fPIC'] if shared else []

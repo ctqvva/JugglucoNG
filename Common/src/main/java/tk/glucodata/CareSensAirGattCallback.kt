@@ -402,10 +402,11 @@ internal class CareSensAirGattCallback(
 
     private fun Link.restore(): Boolean {
         if (session != null) return true
+        val restored: CareSensAirSession
         val history = try {
             val saved = journal.loadConfig()
             val config = saved ?: findExistingCheckpoint() ?: return true
-            val restored = CareSensAirSession(journal, config, checkNotNull(openEngine)(config))
+            restored = CareSensAirSession(journal, config, checkNotNull(openEngine)(config))
             val history = restored.recover()
             if (!isActive()) return false
             setNativeStart(config)
@@ -423,7 +424,7 @@ internal class CareSensAirGattCallback(
             return false
         }
         val now = nowSeconds()
-        val pending = history.lastOrNull {
+        val pending = restored.replayTail?.takeIf {
             it.hasSensorTime && it.output.sequence > lastLivePublishedSequence &&
                 now - it.output.timestampSeconds in 0 until LIVE_REPLAY_WINDOW_SECONDS
         }
