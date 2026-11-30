@@ -99,19 +99,40 @@ class CareSensAirSessionTests {
     }
 
     @Test
-    fun persistsEstablishedGapButRefusesAnUnknownMidWearStart() {
+    fun lateStartAndSubsequentGapSurviveReplayWithTheirOriginalSequenceNumbers() {
         val journal = journal()
         val config = config()
         journal.saveConfig(config)
         val session = CareSensAirSession(journal, config, statefulEngine())
-        assertEquals(Arrival.Gap, session.receive(record(7), now, allowGap = true))
-        val one = accepted(session.receive(record(1), now))
-        assertEquals(Arrival.Gap, session.receive(record(3), now))
-        val three = accepted(session.receive(record(3), now, allowGap = true))
-        assertEquals(Arrival.Duplicate, session.receive(record(2), now))
+        assertEquals(Arrival.Gap, session.receive(record(7), now))
+        val seven = accepted(session.receive(record(7), now, allowGap = true))
+        assertEquals(Arrival.Gap, session.receive(record(9), now))
+        val nine = accepted(session.receive(record(9), now, allowGap = true))
+        assertEquals(Arrival.Duplicate, session.receive(record(8), now))
         val restored = reopened(journal)
-        assertEquals(listOf(one, three), restored.recover())
-        assertEquals(3, restored.cursor)
+        assertEquals(listOf(seven, nine), restored.recover())
+        assertEquals(9, restored.cursor)
+        assertEquals(1..6, restored.firstMissingRange)
+    }
+
+    @Test
+    fun quarantineKeepsTwoCopiesAndLeavesUnrelatedDirectoriesAlone() {
+        val parent = temporary.newFolder()
+        val unrelated = File(parent, "active.corrupt-other").apply { mkdir() }
+        val active = File(parent, "active")
+        val journal = CareSensAirJournal(active, "engine-a", SENSOR)
+        repeat(3) { index ->
+            active.mkdir()
+            File(active, "marker").writeText(index.toString())
+            journal.quarantine()
+            val archives = parent.listFiles()!!.filter { File(it, "marker").exists() }
+            archives.single { File(it, "marker").readText() == index.toString() }.setLastModified(index * 1_000L + 1)
+        }
+        assertEquals(setOf("1", "2"), parent.listFiles()!!.mapNotNull {
+            File(it, "marker").takeIf(File::isFile)?.readText()
+        }.toSet())
+        assertEquals(true, unrelated.exists())
+        assertEquals(true, journal.hasQuarantine())
     }
 
     @Test
@@ -128,7 +149,7 @@ class CareSensAirSessionTests {
         }
         val (safe, records) = oldJournal(start + 300)
         assertEquals(1, reopened(safe).recover().size)
-        RandomAccessFile(records, "r").use { assertEquals(0x43535232, it.readInt()) }
+        RandomAccessFile(records, "r").use { assertEquals(0x43535233, it.readInt()) }
         val (guessed, _) = oldJournal(start + 1_200)
         assertThrows(CareSensAirJournal.CorruptJournal::class.java) { reopened(guessed).recover() }
     }
@@ -139,7 +160,7 @@ class CareSensAirSessionTests {
         val config = config()
         journal.saveConfig(config)
         val broken = CareSensAirSession(journal, config, CareSensAirEngine { _, _, _, _ -> error("calculation") })
-        assertThrows(IllegalStateException::class.java) { broken.receive(record(1), now) }
+        assertThrows(CareSensAirSession.CalculationFailure::class.java) { broken.receive(record(1), now) }
         val recovered = reopened(journal)
         assertEquals(0, recovered.recover().size)
         assertEquals(101.0, accepted(recovered.receive(record(1), now)).output.glucoseMgdl, 0.0)

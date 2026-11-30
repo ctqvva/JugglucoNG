@@ -37,6 +37,7 @@ internal fun legacyAirConfig(
     bytes: ByteArray,
     expectedStart: Long,
     historyThrough: Int,
+    origin: CareSensAirJournal.Origin = CareSensAirJournal.Origin.MIGRATION,
 ): CareSensAirJournal.Config? = runCatching {
     val packedSize = CareSensAirFactoryConfig.PACKED_BYTES
     require(bytes.size == packedSize + CareSensAirVendorState.SIZE)
@@ -44,7 +45,7 @@ internal fun legacyAirConfig(
     val parameters = CareSensAirFactoryParameters.fromDeviceBlock(packed)
     require(parameters.valid && parameters.slope100.isFinite() && parameters.vref.isFinite() && parameters.eapp.isFinite())
     val config = CareSensAirJournal.Config(packed, ByteArray(0), IntArray(0), historyThrough,
-        bytes.copyOfRange(packedSize, bytes.size), expectedStart)
+        bytes.copyOfRange(packedSize, bytes.size), expectedStart, origin)
     require(expectedStart > 0)
     config
 }.getOrNull()

@@ -66,6 +66,7 @@ class CareSensAirGattTests {
         }
     }
     private var engineOpens = 0
+    @Volatile private var failingSequence: Int? = null
     private lateinit var directory: File
     private lateinit var driver: CareSensAirGattCallback
     private lateinit var peer: Peer
@@ -84,6 +85,7 @@ class CareSensAirGattTests {
         CareSensNativeShadow.legacyFactory.clear()
         CareSensNativeShadow.legacyRecords.clear()
         CareSensNativeShadow.writes.clear()
+        CareSensNativeShadow.historyWrites.clear()
         CareSensLiveShadow.deliveries.clear()
         CareSensRoomShadow.windows.clear()
         directory = folder.newFolder()
@@ -298,6 +300,10 @@ class CareSensAirGattTests {
     private fun restartAtCursor(cursor: Int) {
         driver.free()
         driver = newDriver()
+        connectAtCursor(cursor)
+    }
+
+    private fun connectAtCursor(cursor: Int) {
         peer = Peer(bonded = true)
         peer.register(unused = false)
         peer.authenticate()
@@ -410,7 +416,7 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun persistentEstablishedGapAdvancesAfterRetryButFreshMidWearDoesNot() {
+    fun persistentEstablishedGapAdvancesAfterRetry() {
         peer = Peer(bonded = true)
         peer.register(unused = true)
         peer.startSensor()
@@ -426,24 +432,74 @@ class CareSensAirGattTests {
         assertEquals(listOf(1, 4), CareSensNativeShadow.writes.map { it.first })
         assertEquals(102, CareSensNativeShadow.writes.last().second)
 
-        driver.free()
-        directory = folder.newFolder()
-        driver = newDriver()
-        for (i in 0..1) {
-            peer = Peer(bonded = true)
-            peer.register(unused = i == 0)
-            if (i == 0) peer.startSensor()
-            else {
-                peer.authenticate()
-                peer.expectWrite(CareSensAirProtocol.requestRecords(0))
-            }
-            peer.reading(10)
-            peer.expectEvent("close")
-        }
-        drain()
-        assertTrue(retryDelays.contains(300_000L))
-        assertEquals("CareSens Air needs earlier raw records before migration can continue", driver.handshake)
-        assertEquals(listOf(1, 4), CareSensNativeShadow.writes.map { it.first })
+        assertTrue(driver.getinfo().contains("first missing records 2–3"))
+    }
+
+    @Test
+    fun freshMidWearEnrollmentStartsAfterBoundedRetriesWithMovingRetention() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.reading(10)
+        peer.expectEvent("close")
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        connectAtCursor(0)
+        peer.reading(12)
+        peer.reading(11)
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(11, 101, false), Triple(12, 102, true)), CareSensNativeShadow.writes.toList())
+        assertTrue(driver.getinfo().contains("enrollment (first missing records 1–10)"))
+
+        restartAtCursor(12)
+        peer.reading(13)
+        peer.expectEvent("close")
+        assertEquals(Triple(13, 103, true), CareSensNativeShadow.writes.last())
+        assertTrue(driver.getinfo().contains("enrollment (first missing records 1–10)"))
+    }
+
+    @Test
+    fun migrationWithInvalidCheckpointAndTruncatedHistoryPreservesPublishedReadings() {
+        CareSensNativeShadow.existingStart = System.currentTimeMillis() / 1_000 - 9_000
+        CareSensNativeShadow.existingTail = 11
+        CareSensNativeShadow.checkpoint = ByteArray(446)
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.startSensor()
+        peer.reading(10)
+        peer.expectEvent("close")
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        connectAtCursor(0)
+        listOf(12, 11, 10).forEach { peer.reading(it) }
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(12, 103, true)), CareSensNativeShadow.writes.toList())
+        assertEquals(listOf(12 to List(6) { 0 }), CareSensNativeShadow.historyWrites.toList())
+        assertTrue(driver.getinfo().contains("migration (first missing records 1–9)"))
+
+        restartAtCursor(12)
+        assertTrue(driver.getinfo().contains("migration (first missing records 1–9)"))
+        assertEquals(1, CareSensNativeShadow.writes.size)
+        assertEquals(1, CareSensNativeShadow.historyWrites.size)
+    }
+
+    @Test
+    fun aReportedSequenceResetKeepsTheCursorAndPublishedHistory() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.reading(1)
+        peer.expectEvent("close")
+
+        connectAtCursor(1)
+        peer.notify("c4de9ee4", wireBytes("cd02"))
+        peer.expectEvent("close")
+        assertTrue(driver.getinfo().contains("reported a sequence reset"))
+        connectAtCursor(1)
+        peer.reading(1)
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(1, 101, true)), CareSensNativeShadow.writes.toList())
+        assertTrue(driver.getinfo().contains("reported a sequence reset"))
     }
 
     @Test
@@ -475,7 +531,9 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun corruptStorageIsVisibleAndAutomaticRecoveryReopensTheSensor() {
+    fun corruptJournalRetriesAndLateRecoveryPreservesPublishedHistory() {
+        CareSensNativeShadow.existingStart = System.currentTimeMillis() / 1_000 - 9_000
+        CareSensNativeShadow.existingTail = 9
         File(directory, "factory.v2").writeBytes(byteArrayOf(1))
         val recovered = Peer(bonded = true)
         automaticPeer.set(recovered)
@@ -492,20 +550,52 @@ class CareSensAirGattTests {
         recovered.verify("SYNTHETIC123")
         recovered.software()
         recovered.subscribe("c4dec61c")
-        recovered.expectWrite(CareSensAirProtocol.registerApp(true))
+        recovered.expectWrite(CareSensAirProtocol.registerApp(false))
         recovered.notify("c4dec61c", CareSensAirProtocol.registerApp(false))
         recovered.startSensor()
-        recovered.reading(1)
+        recovered.reading(9)
         recovered.expectEvent("close")
-        assertEquals(listOf(Triple(1, 101, true)), CareSensNativeShadow.writes.toList())
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        connectAtCursor(0)
+        peer.reading(9)
+        peer.reading(10)
+        peer.expectEvent("close")
+        assertEquals(listOf(Triple(10, 102, true)), CareSensNativeShadow.writes.toList())
+        assertEquals(listOf(10 to List(6) { 0 }), CareSensNativeShadow.historyWrites.toList())
         assertFalse(driver.getinfo().contains("damaged journal"))
+        assertTrue(driver.getinfo().contains("journal recovery (first missing records 1–8)"))
+        restartAtCursor(10)
+        assertTrue(driver.getinfo().contains("journal recovery (first missing records 1–8)"))
+    }
+
+    @Test
+    fun calculationFailureReportsTheCauseAndRetriesTheSameRecord() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        failingSequence = 1
+        peer.reading(1)
+        peer.expectEvent("close")
+        assertTrue(driver.getinfo().contains("calculation failed"))
+        assertFalse(driver.getinfo().contains("storage failed"))
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        failingSequence = null
+        connectAtCursor(0)
+        peer.reading(1)
+        peer.expectEvent("close")
+        assertFalse(driver.getinfo().contains("calculation failed"))
+        assertEquals(listOf(Triple(1, 101, true)), CareSensNativeShadow.writes.toList())
     }
 
     private fun newDriver() = CareSensAirGattCallback("2912SYNTHETIC123", 1L, directory, {
         engineOpens++
         var processed = 0
         CareSensAirEngine { sequence, time, _, _ ->
-            CareSensAirOutput(sequence, time, 100.0 + ++processed, 0.0, 0, 1)
+            check(sequence != failingSequence) { "synthetic calculation failure" }
+            CareSensAirOutput(sequence, time, 100.0 + ++processed, 0.0, 0, 1,
+                List(6) { if (it == 0) sequence - 1 else 0 }, List(6) { 101.0 })
         }
     }, worker, reconnectTransport = {
         reconnects.add(it)
@@ -754,6 +844,7 @@ class CareSensNativeShadow {
         val legacyRecords = mutableListOf<Int>()
         val errors = LinkedBlockingQueue<Long>()
         val writes = LinkedBlockingQueue<Triple<Int, Int, Boolean>>()
+        val historyWrites = LinkedBlockingQueue<Pair<Int, List<Int>>>()
 
         @JvmStatic @Implementation fun __staticInitializer__() {}
         @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, scanned: Boolean): String? = address
@@ -779,7 +870,9 @@ class CareSensNativeShadow {
             ByteArray(446).apply { littleEndian().putInt(442, start.toInt()) }
         @JvmStatic @Implementation fun airManagedReportError(pointer: Long, seconds: Long) { errors.add(seconds) }
         @JvmStatic @Implementation fun airManagedSaveHistory(pointer: Long, sequence: Int, timestamp: Long,
-                                                             glucose: Double, ids: IntArray, values: DoubleArray) = Unit
+                                                             glucose: Double, ids: IntArray, values: DoubleArray) {
+            historyWrites.add(sequence to ids.toList())
+        }
         @JvmStatic @Implementation fun airManagedExistingStart(pointer: Long): Long = existingStart
         @JvmStatic @Implementation fun airManagedExistingTail(pointer: Long): Int = existingTail
         @JvmStatic @Implementation fun airManagedLegacyCheckpoint(pointer: Long): ByteArray? = checkpoint

@@ -219,5 +219,24 @@ def main():
 
 
 
+        # Use the legacy C5 path with an empty vendor state, not an uninterrupted wear
+        # or a seeded takeover. Match the same retained suffix in the managed journal.
+        for spec_name, history_edge in (('holdout-late-takeover-lows', 0),
+                                        ('late-start-relative-loss', 1550)):
+            spec = corpus[spec_name]
+            frame = records(spec, ())[:500]
+            restart = 275
+            device = co.default_device()
+            for key in ('slope100', 'vref', 'eapp'):
+                device[key][0] = spec.get(key, scenarios.DEFAULTS[key])
+            device['sensor_start_time'][0] = scenarios.BASE_TIME
+            want, flags, _, _, stored, _ = legacy(lib, algorithm, device, frame, restart, -1)
+            have, _ = managed(jar, device, frame, restart, None, history_edge)
+            compare(spec_name, have, want, flags, frame)
+            verify_managed_history(lib, algorithm, device, have, stored)
+            print(f'{spec_name}: {len(frame)} cold late-start inputs beginning at {spec["start"]}, '
+                  f'{int(flags[:, 1].sum())} eligible; persisted restart matches', flush=True)
+
+
 if __name__ == '__main__':
     main()

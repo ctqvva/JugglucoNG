@@ -7,8 +7,10 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.CRC32
 import tk.glucodata.drivers.caresens.calibration.CareSensAirVendorState
 
@@ -21,6 +23,8 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
 
     class CorruptJournal(message: String) : IOException(message)
 
+    enum class Origin { ENROLLMENT, MIGRATION, JOURNAL_RECOVERY }
+
     class Config(
         val packed: ByteArray,
         val wire: ByteArray,
@@ -28,6 +32,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         val historyThrough: Int = 0,
         val checkpoint: ByteArray? = null,
         val startSeconds: Long = packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET),
+        val origin: Origin = defaultOrigin(historyThrough, checkpoint),
     ) {
         // seq_prev in the imported vendor state is the raw cursor, without clock-fill offset.
         val initialCursor: Int get() = checkpoint?.littleEndian()?.u16(16) ?: 0
@@ -74,25 +79,29 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             CareSensAirVendorState.SIZE -> readBytes(bytes, size)
             else -> error("Invalid CareSens Air migration checkpoint")
         }
-        val config = if (bytes.remaining() == Long.SIZE_BYTES) {
-            Config(packed, wire, sizes, through, checkpoint, bytes.long)
-        } else Config(packed, wire, sizes, through, checkpoint)
+        // CSF2 originally ended here, with a native start override only when needed.
+        val start = if (bytes.remaining() >= Long.SIZE_BYTES) bytes.long
+            else packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
+        val origin = if (bytes.hasRemaining()) Origin.entries[bytes.get().toInt()] else defaultOrigin(through, checkpoint)
         require(!bytes.hasRemaining())
-        return config
+        return Config(packed, wire, sizes, through, checkpoint, start, origin)
     }
 
     fun saveConfig(config: Config) {
         check(!configFile.exists() && !records.exists())
         val separateStart = config.startSeconds != config.packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
+        val separateOrigin = config.origin != defaultOrigin(config.historyThrough, config.checkpoint)
         val bytes = ByteBuffer.allocate(
             4 + HASH_BYTES + config.packed.size + 4 + config.wire.size + 4 + config.chunkSizes.size * 4 +
-                8 + (config.checkpoint?.size ?: 0) + if (separateStart) Long.SIZE_BYTES else 0,
+                8 + (config.checkpoint?.size ?: 0) + (if (separateStart) Long.SIZE_BYTES else 0) +
+                (if (separateOrigin) 1 else 0),
         ).putInt(CONFIG_MAGIC).put(sessionBinding)
             .put(config.packed).putInt(config.wire.size).put(config.wire).putInt(config.chunkSizes.size)
         config.chunkSizes.forEach { bytes.putInt(it) }
         bytes.putInt(config.historyThrough).putInt(config.checkpoint?.size ?: 0)
         config.checkpoint?.let { bytes.put(it) }
         if (separateStart) bytes.putLong(config.startSeconds)
+        if (separateOrigin) bytes.put(config.origin.ordinal.toByte())
         val payload = bytes.array()
         writeAtomic(configFile, payload + sha256(payload))
     }
@@ -115,10 +124,26 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         writeAtomic(livePublication, bytes)
     }
 
-    /** Preserve a demonstrably corrupt journal for diagnosis and release its active path. */
+    /** Keep the two most recent quarantines for this sensor. Prune before moving the active journal. */
     fun quarantine() {
-        val saved = File(directory.parentFile, "${directory.name}.corrupt-${java.util.UUID.randomUUID()}")
+        for (archive in quarantines().sortedByDescending { it.lastModified() }.drop(QUARANTINE_LIMIT - 1)) {
+            Files.walk(archive.toPath()).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+            }
+        }
+        val saved = File(directory.parentFile, "${directory.name}.corrupt-${UUID.randomUUID()}")
         Files.move(directory.toPath(), saved.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        saved.setLastModified(System.currentTimeMillis())
+    }
+
+    fun hasQuarantine(): Boolean = quarantines().isNotEmpty()
+
+    private fun quarantines(): List<File> {
+        val prefix = "${directory.name}.corrupt-"
+        return directory.parentFile?.listFiles()?.filter { file ->
+            file.name.startsWith(prefix) && QUARANTINE_ID.matches(file.name.removePrefix(prefix)) &&
+                Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)
+        }.orEmpty()
     }
 
     private fun writeAtomic(file: File, bytes: ByteArray) {
@@ -137,7 +162,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             val maxEntries = CareSensAirFactoryConfig.MAX_SEQUENCE - config.initialCursor
             integrity(remaining in 0..(maxEntries * ENTRY_BYTES + ENTRY_BYTES - 1), "Invalid CareSens Air journal size")
             val magic = file.readInt()
-            require(magic == RECORD_MAGIC || magic == PREVIOUS_RECORD_MAGIC)
+            require(magic == RECORD_MAGIC || magic == CONTIGUOUS_RECORD_MAGIC || magic == LEGACY_CLOCK_RECORD_MAGIC)
             val binding = ByteArray(HASH_BYTES).also { file.readFully(it) }
             require(configBinding(config).contentEquals(binding))
             val entries = (remaining / ENTRY_BYTES).toInt()
@@ -155,11 +180,12 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
                 val entry = Entry(readBytes(bytes, FRAME_BYTES), bytes.long, bytes.long)
                 // The old collector guessed some non-sentinel sample times without the C4
                 // batch context. Those entries cannot establish exact calibration state.
-                integrity(magic == RECORD_MAGIC || entry.record.deviceError != 0 || entry.hasSensorTimestamp,
+                integrity(magic != LEGACY_CLOCK_RECORD_MAGIC || entry.record.deviceError != 0 || entry.hasSensorTimestamp,
                     "CareSens Air journal contains legacy guessed timestamps")
                 val sequence = entry.record.sequence
                 require(sequence in (cursor + 1L)..CareSensAirFactoryConfig.MAX_SEQUENCE &&
-                    (sequence == cursor + 1L || (cursor > 0 && (config.checkpoint != null || cursor >= config.historyThrough)))
+                    (magic == RECORD_MAGIC || sequence == cursor + 1L ||
+                        (cursor > 0 && (config.checkpoint != null || cursor >= config.historyThrough)))
                 ) { "Invalid CareSens Air journal sequence" }
                 consume(entry)
                 cursor = sequence.toInt()
@@ -170,7 +196,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
                 file.setLength(file.filePointer)
                 file.fd.sync()
             }
-            if (magic == PREVIOUS_RECORD_MAGIC) {
+            if (magic != RECORD_MAGIC) {
                 file.seek(0)
                 file.writeInt(RECORD_MAGIC)
                 file.fd.sync()
@@ -218,12 +244,18 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
 
     private companion object {
         const val CONFIG_MAGIC = 0x43534632 // CSF2
-        const val PREVIOUS_RECORD_MAGIC = 0x43535231 // CSR1
-        const val RECORD_MAGIC = 0x43535232 // CSR2
+        const val LEGACY_CLOCK_RECORD_MAGIC = 0x43535231 // CSR1
+        const val CONTIGUOUS_RECORD_MAGIC = 0x43535232 // CSR2, limits where gaps may occur
+        const val RECORD_MAGIC = 0x43535233 // CSR3, permits bounded late initialization
+        const val QUARANTINE_LIMIT = 2
+        val QUARANTINE_ID = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
         const val HASH_BYTES = 32
         const val HEADER_BYTES = 4 + HASH_BYTES
         const val FRAME_BYTES = CareSensAirProtocol.RECORD_BYTES
         const val ENTRY_BYTES = FRAME_BYTES + 8 + 8 + 4
+
+        fun defaultOrigin(historyThrough: Int, checkpoint: ByteArray?) =
+            if (historyThrough > 0 || checkpoint != null) Origin.MIGRATION else Origin.ENROLLMENT
 
         fun integrity(valid: Boolean, message: String) {
             if (!valid) throw CorruptJournal(message)

@@ -8,6 +8,8 @@ internal class CareSensAirSession(
     val config: CareSensAirJournal.Config,
     private val engine: CareSensAirEngine,
 ) {
+    class CalculationFailure(cause: Exception) : IllegalStateException(cause)
+
     data class Computed(val output: CareSensAirOutput, val hasSensorTime: Boolean, val receivedSeconds: Long)
 
     sealed interface Arrival {
@@ -24,18 +26,16 @@ internal class CareSensAirSession(
     var lastSensorTimestamp = 0L
         private set
     private var recovered = false
-    private var initialized = config.checkpoint != null
-
-    // A restored vendor checkpoint or an observed prefix establishes the engine. A
-    // checkpoint-less takeover must rebuild through the existing publication edge first.
-    val canResumeAfterGap: Boolean get() = initialized && (config.checkpoint != null || cursor >= config.historyThrough)
+    var firstMissingRange: IntRange? = null
+        private set
 
     /** Return results only after every journal entry has passed continuity and integrity checks. */
     fun recover(): List<Computed> = buildList {
         check(!recovered && cursor == config.initialCursor)
-        cursor = journal.replay(config) { entry ->
+        journal.replay(config) { entry ->
             replayTail = compute(entry)
             replayTail?.let { add(it) }
+            advance(entry.record.sequence.toInt())
         }
         recovered = true
     }
@@ -45,7 +45,7 @@ internal class CareSensAirSession(
         val record = CareSensAirProtocol.parseRecord(frame) ?: return Arrival.Invalid
         if (record.sequence !in 1..CareSensAirFactoryConfig.MAX_SEQUENCE) return Arrival.Invalid
         if (record.sequence <= cursor) return Arrival.Duplicate
-        if (record.sequence != cursor + 1L && (!allowGap || !canResumeAfterGap)) return Arrival.Gap
+        if (record.sequence != cursor + 1L && !allowGap) return Arrival.Gap
 
         // Match the legacy C4/C5 batch arithmetic, including the unsigned timestamp.
         val timestamp = if (record.sensorTimestampSeconds >= CARESENS_LEGACY_CLOCK_SENTINEL) record.sensorTimestampSeconds
@@ -55,8 +55,15 @@ internal class CareSensAirSession(
         // The caller drops the in-memory engine if either calculation or append fails.
         val computed = compute(entry)
         journal.append(config, cursor, entry)
-        cursor = record.sequence.toInt()
+        advance(record.sequence.toInt())
         return Arrival.Accepted(computed)
+    }
+
+    private fun advance(sequence: Int) {
+        if (firstMissingRange == null && sequence > cursor + 1) {
+            firstMissingRange = (cursor + 1) until sequence
+        }
+        cursor = sequence
     }
 
     private fun compute(entry: CareSensAirJournal.Entry): Computed? {
@@ -64,15 +71,14 @@ internal class CareSensAirSession(
         if (record.sensorTimestampSeconds >= CARESENS_LEGACY_CLOCK_SENTINEL) lastSensorTimestamp = record.sensorTimestampSeconds
         // Native Air never feeds a transmitter error packet into the algorithm.
         if (record.deviceError != 0) return null
-        val output = engine.process(
-            record.sequence.toInt(), entry.timestampSeconds, record.adcSamples(), record.temperatureCelsius,
-        )
-        if (output.stage != 2 && output.error and 64 == 0) initialized = true
+        val output = try {
+            engine.process(record.sequence.toInt(), entry.timestampSeconds, record.adcSamples(), record.temperatureCelsius)
+        } catch (error: Exception) {
+            throw CalculationFailure(error)
+        }
         return output.takeIf {
             it.usable && it.sequence.toLong() in 1..CareSensAirFactoryConfig.MAX_SEQUENCE &&
                 it.timestampSeconds in CARESENS_LEGACY_CLOCK_SENTINEL..0xFFFFFFFFL
         }?.let { Computed(it, entry.hasSensorTimestamp, entry.receivedSeconds) }
     }
-
-
 }
