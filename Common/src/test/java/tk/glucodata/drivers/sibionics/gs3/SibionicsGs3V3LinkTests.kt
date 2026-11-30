@@ -87,6 +87,14 @@ class SibionicsGs3V3LinkTests {
     }
 
     @Test
+    fun transportCloseHasNoOpDefault() {
+        transport.close()
+        link.start()
+
+        assertEquals(1, transport.writes.size)
+    }
+
+    @Test
     fun startSendsAuthThroughTransport() {
         link.start()
 

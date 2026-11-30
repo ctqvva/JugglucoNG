@@ -1,8 +1,8 @@
 package tk.glucodata.drivers.sibionics.gs3
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import tk.glucodata.Applic
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 import tk.glucodata.drivers.sibionics.SibionicsConstants
@@ -10,6 +10,7 @@ import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import java.util.concurrent.Executors
 
 class SibionicsGs3V3BleManager(
+    private val context: Context,
     private val sensorId: String,
     private val address: String,
     private val serial: String,
@@ -19,13 +20,22 @@ class SibionicsGs3V3BleManager(
     softwareRevision: String,
     private val activatedAtMs: Long,
 ) {
+    companion object {
+        const val STEP_TIMEOUT_MS = 15_000L
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val storeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SibionicsGs3V3-store")
     }
-    private var lastIndex = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, sensorId) } ?: 0
+    private val indexLock = Any()
+    private var lastIndex = SibionicsRegistry.loadLastIndex(context, sensorId)
     private var started = false
     private var closed = false
+
+    private val stepTimeoutRunnable = Runnable {
+        if (started && !closed) link.onStepTimeout()
+    }
 
     val isClosed: Boolean get() = closed
     val isRunning: Boolean get() = started && !closed
@@ -49,16 +59,27 @@ class SibionicsGs3V3BleManager(
         started = true
         transport.connect(address, link::onNotification)
         link.start()
+        scheduleStepTimeout()
     }
 
     fun stop() {
+        if (closed) return
         closed = true
+        mainHandler.removeCallbacks(stepTimeoutRunnable)
         transport.disconnect()
-        storeExecutor.shutdown()
+        transport.close()
+        synchronized(indexLock) {
+            storeExecutor.shutdown()
+        }
     }
 
     fun onStepTimeout() {
-        mainHandler.post { link.onStepTimeout() }
+        mainHandler.post(stepTimeoutRunnable)
+    }
+
+    private fun scheduleStepTimeout() {
+        mainHandler.removeCallbacks(stepTimeoutRunnable)
+        mainHandler.postDelayed(stepTimeoutRunnable, STEP_TIMEOUT_MS)
     }
 
     private fun onEvent(event: SibionicsGs3V3Link.Event) {
@@ -73,31 +94,44 @@ class SibionicsGs3V3BleManager(
                 "history refused status=${event.status} detail=${event.detail}",
             )
         }
+        if (event is SibionicsGs3V3Link.Event.Page ||
+            event is SibionicsGs3V3Link.Event.HistoryEnded ||
+            event is SibionicsGs3V3Link.Event.HistoryRefused ||
+            event is SibionicsGs3V3Link.Event.Note
+        ) {
+            scheduleStepTimeout()
+        }
     }
 
     private fun onPage(page: SibionicsGs3V3Page.Page) {
         // Conversion and the index snapshot stay on the event thread; only the blocking
         // store runs on the single store thread, so pages cannot be persisted out of order.
-        val batch = SibionicsGs3V3Readings.fromPage(
-            page,
-            activatedAtMs,
-            System.currentTimeMillis(),
-            lastIndex,
-        )
-        if (batch.timestamps.isEmpty()) return
-        storeExecutor.execute {
-            val stored = runCatching {
-                HistorySyncAccess.storeSensorHistoryBatchBlocking(
-                    serial,
-                    batch.timestamps,
-                    batch.valuesMgdl,
-                    batch.rawMgdl,
-                )
-            }.getOrDefault(false)
-            if (stored) {
-                mainHandler.post {
-                    lastIndex = maxOf(lastIndex, batch.nextIndex)
-                    Applic.app?.let { SibionicsRegistry.saveLastIndex(it, sensorId, lastIndex) }
+        synchronized(indexLock) {
+            if (closed) return
+            val batch = SibionicsGs3V3Readings.fromPage(
+                page,
+                activatedAtMs,
+                System.currentTimeMillis(),
+                lastIndex,
+            )
+            if (batch.timestamps.isEmpty()) return
+            storeExecutor.execute {
+                val stored = runCatching {
+                    HistorySyncAccess.storeSensorHistoryBatchBlocking(
+                        serial,
+                        batch.timestamps,
+                        batch.valuesMgdl,
+                        batch.rawMgdl,
+                    )
+                }.getOrDefault(false)
+                if (stored) {
+                    mainHandler.post {
+                        synchronized(indexLock) {
+                            if (closed) return@synchronized
+                            lastIndex = maxOf(lastIndex, batch.nextIndex)
+                            SibionicsRegistry.saveLastIndex(context, sensorId, lastIndex)
+                        }
+                    }
                 }
             }
         }

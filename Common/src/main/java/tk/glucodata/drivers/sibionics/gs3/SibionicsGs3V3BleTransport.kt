@@ -33,6 +33,7 @@ class SibionicsGs3V3BleTransport(
     private var writeChar: BluetoothGattCharacteristic? = null
 
     @Volatile private var notificationCallback: ((ByteArray) -> Unit)? = null
+    private var closed = false
 
     override fun getService() = SibionicsConstants.SERVICE_FF30
 
@@ -68,10 +69,14 @@ class SibionicsGs3V3BleTransport(
             if (stop) return@post
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    // The queue is already reset for this attempt in connect(). The link starts
-                    // its session before the GATT connects, so the auth frame can be queued here;
-                    // clearing it would drop that write and leave the link's writeInFlight stuck.
-                    runCatching { gatt.discoverServices() }
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        failConnection(gatt)
+                    } else {
+                        // The queue is already reset for this attempt in connect(). The link starts
+                        // its session before the GATT connects, so the auth frame can be queued here;
+                        // clearing it would drop that write and leave the link's writeInFlight stuck.
+                        runCatching { gatt.discoverServices() }
+                    }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> failConnection(gatt)
             }
@@ -223,6 +228,19 @@ class SibionicsGs3V3BleTransport(
         stop = true
         closeGattTransport()
         handler.post { failPendingWrites() }
+    }
+
+    // Single-use: after close() the inherited stop flag keeps this instance from reconnecting.
+    override fun close() {
+        stop = true
+        disconnect()
+        val shouldQuit = synchronized(lock) {
+            if (closed) false else {
+                closed = true
+                true
+            }
+        }
+        if (shouldQuit) handlerThread.quitSafely()
     }
 
     /** Fail the writes for this connection and release its GATT handle, but never a stale one. */
