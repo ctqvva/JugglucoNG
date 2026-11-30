@@ -38,6 +38,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothDevice
 import org.robolectric.shadows.ShadowBluetoothGatt
 import tk.glucodata.drivers.caresens.CareSensAirEngine
+import tk.glucodata.drivers.caresens.CareSensAirFactoryConfig
 import tk.glucodata.drivers.caresens.CareSensAirJournal
 import tk.glucodata.drivers.caresens.CareSensAirOutput
 import tk.glucodata.drivers.caresens.CareSensAirProtocol
@@ -544,7 +545,21 @@ class CareSensAirGattTests {
     fun corruptRecordBindingRecoversWithoutReplacingPublishedHistory() =
         verifyJournalRecovery { damageRecordHeader(Int.SIZE_BYTES.toLong()) }
 
+    @Test
+    fun outOfRangeRecordWithValidChecksumRecoversWithoutReplacingPublishedHistory() =
+        verifyJournalRecovery { writeRecordJournal((CareSensAirFactoryConfig.MAX_SEQUENCE + 1).toInt()) }
+
     private fun damageRecordHeader(offset: Long) {
+        writeRecordJournal(1)
+        RandomAccessFile(File(directory, "records.v1"), "rw").use { file ->
+            file.seek(offset)
+            val value = file.readUnsignedByte()
+            file.seek(offset)
+            file.writeByte(value xor 1)
+        }
+    }
+
+    private fun writeRecordJournal(sequence: Int) {
         val start = CareSensNativeShadow.existingStart
         val packed = ByteArray(446).apply { littleEndian().putInt(442, start.toInt()) }
         val config = CareSensAirJournal.Config(packed, ByteArray(0), IntArray(0), historyThrough = 9)
@@ -554,15 +569,9 @@ class CareSensAirGattTests {
         val frame = ByteArray(84).apply {
             this[0] = 0xC5.toByte()
             this[1] = 1
-            littleEndian().putInt(12, 1).putInt(16, timestamp.toInt())
+            littleEndian().putInt(12, sequence).putInt(16, timestamp.toInt())
         }
         journal.append(config, 0, CareSensAirJournal.Entry(frame, timestamp, timestamp))
-        RandomAccessFile(File(directory, "records.v1"), "rw").use { file ->
-            file.seek(offset)
-            val value = file.readUnsignedByte()
-            file.seek(offset)
-            file.writeByte(value xor 1)
-        }
     }
 
     private fun verifyJournalRecovery(damage: () -> Unit) {

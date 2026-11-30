@@ -76,10 +76,10 @@ class CareSensAirSessionTests {
             file.writeByte(12)
         }
         assertThrows(CareSensAirJournal.CorruptJournal::class.java) { reopened(journal).recover() }
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(CareSensAirJournal.CorruptJournal::class.java) {
             CareSensAirJournal(directory, "engine-b", SENSOR).loadConfig()
         }
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(CareSensAirJournal.CorruptJournal::class.java) {
             CareSensAirJournal(directory, "engine-a", "different").loadConfig()
         }
     }

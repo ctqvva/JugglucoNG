@@ -5,9 +5,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
@@ -55,21 +57,33 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
     }
 
     fun loadConfig(): Config? {
-        if (!configFile.exists()) {
+        val size = try {
+            Files.size(configFile.toPath())
+        } catch (_: NoSuchFileException) {
             integrity(!records.exists(), "CareSens Air factory configuration is missing")
             return null
         }
-        integrity(configFile.length() in (4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8)
-            ..(4600L + CareSensAirVendorState.SIZE + 8), "Invalid CareSens Air factory size")
+        val validSize = (4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8)
+            ..(4600L + CareSensAirVendorState.SIZE + 8)
+        integrity(size in validSize, "Invalid CareSens Air factory size")
         val all = configFile.readBytes()
+        integrity(all.size.toLong() in validSize, "Invalid CareSens Air factory size")
         val payload = all.copyOfRange(0, all.size - HASH_BYTES)
         integrity(sha256(payload).contentEquals(all.copyOfRange(payload.size, all.size)),
             "Corrupt CareSens Air factory configuration")
-        val bytes = ByteBuffer.wrap(payload)
-        require(bytes.int == CONFIG_MAGIC)
-        require(readBytes(bytes, HASH_BYTES).contentEquals(sessionBinding)) {
-            "CareSens Air journal belongs to another sensor or engine"
+        return try {
+            decodeConfig(ByteBuffer.wrap(payload))
+        } catch (_: BufferUnderflowException) {
+            throw CorruptJournal("Truncated CareSens Air factory configuration")
+        } catch (_: IllegalArgumentException) {
+            throw CorruptJournal("Invalid CareSens Air factory configuration")
         }
+    }
+
+    private fun decodeConfig(bytes: ByteBuffer): Config {
+        integrity(bytes.int == CONFIG_MAGIC, "Invalid CareSens Air factory magic")
+        integrity(readBytes(bytes, HASH_BYTES).contentEquals(sessionBinding),
+            "CareSens Air journal belongs to another sensor or engine")
         val packed = readBytes(bytes, CareSensAirFactoryConfig.PACKED_BYTES)
         val wire = readBytes(bytes, bytes.int.also { require(it in 0..726) })
         val sizes = IntArray(bytes.int.also { require(it in 0..655) }) { bytes.int }
@@ -77,13 +91,15 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         val checkpoint = when (val size = bytes.int) {
             0 -> null
             CareSensAirVendorState.SIZE -> readBytes(bytes, size)
-            else -> error("Invalid CareSens Air migration checkpoint")
+            else -> throw CorruptJournal("Invalid CareSens Air migration checkpoint size")
         }
         // CSF2 originally ended here, with a native start override only when needed.
         val start = if (bytes.remaining() >= Long.SIZE_BYTES) bytes.long
             else packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
-        val origin = if (bytes.hasRemaining()) Origin.entries[bytes.get().toInt()] else defaultOrigin(through, checkpoint)
-        require(!bytes.hasRemaining())
+        val origin = if (bytes.hasRemaining()) {
+            Origin.entries.getOrNull(bytes.get().toInt()) ?: throw CorruptJournal("Invalid CareSens Air journal origin")
+        } else defaultOrigin(through, checkpoint)
+        integrity(!bytes.hasRemaining() && start in 1..0xFFFFFFFFL, "Invalid CareSens Air factory trailer")
         return Config(packed, wire, sizes, through, checkpoint, start, origin)
     }
 
@@ -178,16 +194,18 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
                     break
                 }
                 val bytes = ByteBuffer.wrap(data)
-                val entry = Entry(readBytes(bytes, FRAME_BYTES), bytes.long, bytes.long)
+                val frame = readBytes(bytes, FRAME_BYTES)
+                val record = CareSensAirProtocol.parseRecord(frame) ?: throw CorruptJournal("Invalid CareSens Air journal frame")
+                val entry = Entry(frame, bytes.long, bytes.long, record)
                 // The old collector guessed some non-sentinel sample times without the C4
                 // batch context. Those entries cannot establish exact calibration state.
                 integrity(magic != LEGACY_CLOCK_RECORD_MAGIC || entry.record.deviceError != 0 || entry.hasSensorTimestamp,
                     "CareSens Air journal contains legacy guessed timestamps")
                 val sequence = entry.record.sequence
-                require(sequence in (cursor + 1L)..CareSensAirFactoryConfig.MAX_SEQUENCE &&
+                integrity(sequence in (cursor + 1L)..CareSensAirFactoryConfig.MAX_SEQUENCE &&
                     (magic == RECORD_MAGIC || sequence == cursor + 1L ||
-                        (cursor > 0 && (config.checkpoint != null || cursor >= config.historyThrough)))
-                ) { "Invalid CareSens Air journal sequence" }
+                        (cursor > 0 && (config.checkpoint != null || cursor >= config.historyThrough))),
+                    "Invalid CareSens Air journal sequence")
                 consume(entry)
                 cursor = sequence.toInt()
             }
