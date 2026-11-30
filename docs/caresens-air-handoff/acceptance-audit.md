@@ -3,8 +3,10 @@
 PR #1041 integrates Task 03 through `522cc7a0a` with Task 04 through
 `fe5c6fb50`. The combined engine closes the high-signal publication gap
 from the earlier audit and the error-1 regression from Task 03. The
-established suites pass. The new mixed holdouts expose rapid-rise delay
-and error-16 differences that block replacing the vendor engine. App
+established suites pass. At integrated checkpoint `efc74a04f`, the new mixed
+holdouts expose rapid-rise delay and error-16 differences that block replacing the vendor engine. The
+scoped Task 03 follow-up below closes the delay differences; this document
+does not claim a new full combined acceptance audit. App
 readings still come from `libCALCULATION.so`.
 
 ## Processing and state
@@ -101,8 +103,7 @@ and 341 measured trend differences. At 610701/35 input 575 the vendor
 raises the flag with delay conditions `[0,1,1]`. At 610701/3 input 911 it
 clears an already active flag despite finite recent slopes. These
 examples identify uncovered cases in onset and release, respectively.
-The existing rapid-rise formula stays in place pending recovery of the
-additional branches.
+The scoped Task 03 follow-up below recovers these two branches.
 
 | First false bit-16 output | Final sequence | Vendor → engine mask | Vendor-eligible inputs suppressed |
 |---|---:|---|---:|
@@ -119,6 +120,44 @@ of the latch. The inspected ISF statistics matched. Changing the stored
 diabetes profile did not resolve the condition discrepancy. The audit
 returns a failure status for these cohorts and preserves the same
 comparison rules.
+
+## Scoped Task 03 follow-up (2026-11-30)
+
+Only the rapid-rise onset and release branches changed from `efc74a04f`.
+Onset requires `(c0 || c1) && c2`. An existing episode also releases when
+`err2_delay_glucosevalue_prev[0]` is `NaN` **before rotation**; this test
+does not prevent a new onset. The established recent-slope release and
+unflagged-history cap are retained. The core bit-2 detector, state layout,
+other detectors, vendor authority and comparison exclusions are unchanged.
+[Controlled evidence and rejected alternatives](tasks/03-error-2.md#mixed-holdout-delay-branch-recovery-2026-11-30)
+
+`err2_probe.py --delay-branches` passed 3,496 checkpoint perturbations.
+`err2_probe.py --mixed-holdouts` replays both complete cohorts with
+Task-03-specific checks and separately reports complete-mask publication
+results; it does not invoke `combined_acceptance.py` or change its scoring.
+
+| Cohort | Measured inputs | Vendor bit-2 outputs | Vendor rapid-rise flags | Bit-2 / rapid-rise / type / trend differences |
+|---|---:|---:|---:|---|
+| 610701, 60 runs | 170,761 | 29,469 | 2,843 | 0 / 0 / 0 / 0 |
+| 610702, 60 runs | 187,858 | 31,429 | 3,892 | 0 / 0 / 0 / 0 |
+
+These replays include 40 vendor-state takeovers, 198 fill calls, 383
+synthesized records and 2,135 rejections, continuing autonomously after
+fills. All accepted measured outputs remain marked exact. Complete-mask
+and publication differences remain at the integrated checkpoint's counts:
+176 raw mask differences / 167 suppressed readings for 610701, and 107 /
+37 for 610702; neither cohort has vendor-withheld/engine-eligible readings.
+Error 16 remains separately owned and unresolved in this branch.
+
+The natural regression fixtures preserve the exact original mixed specs;
+takeover and format-10 restart checks straddle both transitions. The existing
+error-2 perturbations passed six full edge-case replays; stress checks matched
+all error-2 fields over 73,120 accepted outputs (14,464 bit-2 outputs and
+1,955 rapid-rise flags). Seven oracle unit tests also passed. The mobile
+unit suite passed 6,369 tests (one skipped); the two targeted Wear classes
+passed all 37 tests. These include both new natural fixtures, vendor-state
+takeover and format-10 restart at both transitions. No full
+combined acceptance audit or physical wear was performed for this follow-up.
 
 ## Shadow comparator and release requirements
 
@@ -138,7 +177,7 @@ The offline mobile and Wear unit suites, seven oracle unit tests, and
 host native library loader and GATT tests passed.
 
 Before removing the library, resolve or independently validate protection
-for the mixed error-16 suppressions and rapid-rise trend differences,
+for the mixed error-16 suppressions,
 then repeat the bidirectional audit. Validate supported factory blocks
 and full physical wears, including an autonomous replay against captured
 inputs and vendor outputs, and verify the migration route. The current

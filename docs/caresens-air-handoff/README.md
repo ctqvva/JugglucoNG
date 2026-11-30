@@ -48,8 +48,8 @@ in `tasks/`.
 
 The [combined audit](acceptance-audit.md) covers the format-10 engine,
 including Tasks 02–04 and autonomous filling. The mixed holdouts expose
-remaining error-16 and rapid-rise delay gaps. It records the synthetic
-results and remaining requirements for removing the library. The vendor
+error-16 gaps; the scoped Task 03 follow-up closes the rapid-rise delay
+gaps. It records the synthetic results and remaining requirements for removing the library. The vendor
 remains the source of app readings.
 
 ## Shared dependencies and how to avoid conflicts
@@ -136,7 +136,7 @@ suppresses for physical reasons.
 | Sensitivity loss / end of life (16) | reproduced for empty calibration lists | resolve the false suppressions in mixed holdouts and validate physical wears. [Combined audit](acceptance-audit.md) |
 | Noise (1) | reproduced (`CareSensAirError1.kt`: ordinary noise, adaptive thresholds, temporary break TD, and latch) | implemented and verified in synthetic sweeps (0 publication discrepancies, 0 bit-1 mismatches); real-sensor shadow evidence remains required |
 | Sustained excessive signal (2) | implemented, including the latch that withholds in-range recovery readings | validate in real-sensor shadow runs |
-| Trend suppression (type 4) | low-signal delay, rapid-rise delay, and noise break all feed the trend FIFO | resolve the rapid-rise delay gaps in mixed holdouts and validate physical wears |
+| Trend suppression (type 4) | low-signal delay, rapid-rise delay, and noise break all feed the trend FIFO | mixed-holdout delay gaps closed by Task 03 follow-up; validate physical wears |
 | Takeover of running sensors | vendor-state takeover sweeps pass | require a compatible checkpoint or authoritative replay when switching mid-wear, including for older open checkpoints. Otherwise switch at the next sensor start. |
 | Real-sensor evidence | none | **required.** A tester's debug-build shadow log over a full wear (logcat tag `CareSensAirOpen`), including the device block the transmitter sent. |
 

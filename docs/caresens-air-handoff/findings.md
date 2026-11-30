@@ -180,13 +180,13 @@ Confirmed and implemented (`err2_probe.py`, `CareSensAirError2.kt`, `CareSensAir
   - **Condition 0:** active when `seq >= 289 && acceptedCount >= 20 && consec11` and a foretime entry exists at `accu_seq <= seq - 20`. Requires all 12 recent `tran_inA_5min >= 2 * foretime[refIdx]` (compared at `1e-10` rounding), all 12 recent rounded glucoses `>= 800`, and `crt_cv < 10.0`.
   - **Condition 1:** active even before `seq 289` when `acceptedCount >= 6` and the last 5 accepted sequences are consecutive (`consec5`). Over entries in the last 6 accepted records with `seq - accu_seq <= 5`, requires `tran_inA_5min >= 10 * slope100 + 2` and rounded glucose `>= 1400`.
   - **Latch (`err2_result_prev`):** carries across consecutive accepted records only when inside the active condition-0 window (`seq >= 289 && acceptedCount >= 20 && consec11 && refIdx >= 0`). Rejected records emit bit 2 = `0` and leave all 13 `err2_*` state fields untouched; a subsequent accepted record reusing the rejected sequence number preserves the latch.
-- **Delay sub-system (`err2_delay_*`):** from `acceptedCount >= 6`, computes `roc` (`dt <= 600` s) and 6-point OLS `slope_sharp` (`span <= 3600` s, `>= 4` valid glucoses `>= 50`). From `acceptedCount >= 576`, requires `>= 288` unflagged (`0`) entries in `err2_delay_flag_prev[0..563]` (capping any continuous delay episode at 288 records), computes 5%–95% value-inclusive trimmed means of `abs` over unflagged entries in `[0..563]`, applies `slope_sharp >= 0` hysteresis on `pre_condi[0..2]` (`roc >= 28*rocTm`, `slope >= 18*slpTm`, `slope >= 5.0`), sets `err2_delay_flag` when `c0 && c1 && (g >= 3.2*gluTm)`, and releases when any of the 6 recent slopes is `NaN` or all 6 are `< 0` with all 6 recent valid glucoses `< 1.1 * revised_value`. Feeds `data_type == 4` and `err_delay_arr[7]`.
+- **Delay sub-system (`err2_delay_*`):** from `acceptedCount >= 6`, computes `roc` (`dt <= 600` s) and 6-point OLS `slope_sharp` (`span <= 3600` s, `>= 4` valid glucoses `>= 50`). From `acceptedCount >= 576`, requires `>= 288` unflagged (`0`) entries in `err2_delay_flag_prev[0..563]` (capping any continuous delay episode at 288 records), computes 5%–95% value-inclusive trimmed means of `abs` over unflagged entries in `[0..563]`, applies `slope_sharp >= 0` hysteresis on `pre_condi[0..2]` (`roc >= 28*rocTm`, `slope >= 18*slpTm`, `slope >= 5.0`), sets `err2_delay_flag` when `(c0 || c1) && c2` (with the glucose condition defined in Task 03), and releases when pre-rotation glucose history slot 0 is `NaN`, any of the 6 recent slopes is `NaN`, or all 6 are `< 0` with all 6 recent valid glucoses `< 1.1 * revised_value`. Feeds `data_type == 4` and `err_delay_arr[7]`.
 - **Device parameters:** Controlled perturbations confirmed all `err2_*` device fields are ignored even at exact threshold boundaries.
 - **Verification:** All 17 `err2_*` debug fields, bit 2, and the type-4
   check matched over 375,539 accepted outputs in `err2_probe.py`.
-  The independent mixed holdouts still agree on bit 2 and expose
-  uncovered rapid-rise onset and release cases. The formula above
-  describes the implementation. [Combined audit](acceptance-audit.md)
+  The Task 03 follow-up reproduces bit 2, rapid-rise flag, type and trend
+  in both mixed cohorts (358,619 measured inputs) after 3,496 controlled
+  onset/release perturbations. The formula above describes the implementation. [Combined audit](acceptance-audit.md)
 
 ## Error 1 (noise) and the noise break
 

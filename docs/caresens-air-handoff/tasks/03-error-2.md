@@ -197,12 +197,31 @@ Vendor checkpoints immediately before/after both transitions test takeover;
 format-10 restart tests cover the same boundaries. No state layout change
 is required. No error-16 implementation or scoring exclusions are changed.
 
+Verification at implementation commit `c0164aa67`:
+
+- Mixed seeds 610701/610702: 120 runs, 358,619 measured inputs, 40 takeovers,
+  198 fill calls and 383 synthesized records. Zero raw bit-2, rapid-rise
+  flag, data-type or trend mismatches; no inexact accepted measurements.
+- Vendor bit-2 counts: 29,469 / 31,429; rapid-rise counts: 2,843 / 3,892.
+  Full-mask publication counts remain unchanged: zero withheld/eligible
+  discrepancies and 167 / 37 vendor-eligible suppressions from the separate
+  error-16 issue. This task's scoped probe reports those counts without
+  altering the combined audit or its exclusions.
+- Existing error-2 stress checks: 73,120 accepted outputs, 14,464 vendor
+  bit-2 outputs, 1,955 rapid-rise flags, no field mismatches. Six existing
+  full edge-case replays also passed.
+- Mobile unit suite: 6,369 tests, one skipped, no failures. Wear targeted
+  error-2 and reference-fixture classes: 37 tests, no failures or skips.
+  Seven Python oracle unit tests passed.
+
 Scoped verification (does not run the full combined acceptance audit):
 
 ```sh
 python3 tools/caresens-oracle/research/err2_probe.py --delay-branches --mixed-holdouts
 python3 tools/caresens-oracle/make_fixtures.py \
   --fixture err2-delay-either-rate --fixture err2-delay-oldest-glucose
-./gradlew --offline :Common:testMobileDebugUnitTest :Common:testWearDebugUnitTest \
+./gradlew --offline :Common:testMobileDebugUnitTest \
+  --tests '*CareSensAirError2Test' --tests '*CareSensAirReferenceFixtureTest' \
+  :Common:testWearDebugUnitTest \
   --tests '*CareSensAirError2Test' --tests '*CareSensAirReferenceFixtureTest'
 ```

@@ -60,7 +60,7 @@ The details, rejected hypotheses and scripts are in
   [Task 01 evidence](caresens-air-handoff/error-16-evidence.md).
 - **Error 2** fires in high-signal stress cases. The engine also reproduces
   the latch through in-range recovery. It models the independent rapid-rise
-  delay, with additional onset and release cases found in mixed holdouts. [Task 03 specification](caresens-air-handoff/tasks/03-error-2.md)
+  delay, including the additional onset and oldest-glucose release branches isolated in mixed holdouts. [Task 03 specification](caresens-air-handoff/tasks/03-error-2.md)
 - **Error 1** (noise) combines two sub-detectors from [Task 02](caresens-air-handoff/tasks/02-error-1.md):
   an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE with
   adaptive thresholds in a 48-sequence window, plus a 24-sequence severe-noise branch excluding
@@ -144,7 +144,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   difference points at the stage that causes it.
 
 The mixed high-signal, noise and clock-fill holdouts found false error-16
-suppressions and rapid-rise delay differences. See the
+suppressions. The scoped Task 03 follow-up closes the mixed rapid-rise delay differences. See the
 [combined acceptance audit](caresens-air-handoff/acceptance-audit.md).
 
 The sample current (step 1) agrees with the
