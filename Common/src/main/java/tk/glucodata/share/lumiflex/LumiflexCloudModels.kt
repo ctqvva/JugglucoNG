@@ -74,6 +74,30 @@ data class CgmRecord(
     }
 }
 
+/** Live value for the vendor follower view; arrow codes are -3..3, with -99 for unknown. */
+data class LumiflexTrend(
+    val trendId: String,
+    val timeMs: Long,
+    val trend: Int,
+    val trendValue: Int,
+) {
+    companion object {
+        internal fun fromRecord(record: CgmRecord): LumiflexTrend {
+            val rate = record.trend.toFloat()
+            val trend = when {
+                rate >= 3f -> 3
+                rate >= 2f -> 2
+                rate >= 1f -> 1
+                rate > -1f -> 0
+                rate > -2f -> -1
+                rate > -3f -> -2
+                else -> -3
+            }
+            return LumiflexTrend("t-" + record.frontRecordId(), record.timeMs, trend, record.trend)
+        }
+    }
+}
+
 data class LoginModel(
     val token: String = "",
     val userId: String = "",

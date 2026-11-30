@@ -113,6 +113,6 @@ offers: *Switch display*, *Regular reminders*, *Urgent low*, *Extreme high*.
 
 ## Known limitations
 
-- No live-value/trend push in v1 — the follower view is fed by the uploaded records.
+- The live value/trend is pushed to `/userTrend/saveOrUpdateUserTrend` on each fresh reading (at most once every five minutes); the official follower renders its big number from that trend, while the chart comes from the uploaded records. Whether the vendor's follower alarms also need provider settings uploaded is not established by static analysis.
 - The vendor contract can change with an app update; the channel is isolated behind its own
   constants and can be switched off.

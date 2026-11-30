@@ -69,7 +69,9 @@ class LumiflexCloudUploader(
         val localSensors = bindingSensors().filter { it.complete }
         if (usable.isEmpty() && localSensors.isEmpty()) return FlushResult.Success(0)
 
+        val nowMs = System.currentTimeMillis()
         var uploaded = 0
+        var newestFresh: CgmRecord? = null
         var missingSensor = false
         var sensorIdBySerial = when (val devices = sensorIds(session.token)) {
             is LumiflexCloudClient.DeviceList.Ok -> devices.sensorIdBySerial
@@ -167,7 +169,27 @@ class LumiflexCloudUploader(
                 }
                 uploaded += batch.size
                 settings.recordSync(session, LumiflexCloudSettings.SyncState.SYNCING, queue.size(), uploaded = batch.size)
+                val candidate = batch.maxByOrNull { it.timeMs }
+                val current = newestFresh
+                if (candidate != null && nowMs - candidate.timeMs in 0..10 * 60_000L &&
+                    (current == null || candidate.timeMs > current.timeMs)
+                ) {
+                    newestFresh = candidate
+                }
                 index = end
+            }
+        }
+        newestFresh?.let { newest ->
+            if (nowMs - settings.lastTrendMs >= 5 * 60_000L && settings.isCurrent(session)) {
+                when (val pushed = client.saveTrend(session.token, session.userId, LumiflexTrend.fromRecord(newest))) {
+                    is LumiflexCloudClient.SyncResult.Ok -> settings.recordTrend(session, newest.timeMs)
+                    is LumiflexCloudClient.SyncResult.Failed -> {
+                        if (pushed.kind == LumiflexCloudError.Kind.UNAUTHORIZED) {
+                            settings.invalidateSession(session)
+                            return FlushResult.Unauthorized(uploaded)
+                        }
+                    }
+                }
             }
         }
         return if (missingSensor) FlushResult.WaitingForSensor(uploaded) else FlushResult.Success(uploaded)
