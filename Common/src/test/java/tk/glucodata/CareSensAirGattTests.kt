@@ -44,7 +44,8 @@ import tk.glucodata.drivers.caresens.wireBytes
 @Config(
     sdk = [34],
     application = CareSensTestApplication::class,
-    shadows = [CareSensNativeShadow::class, CareSensGattShadow::class, CareSensLiveShadow::class],
+    shadows = [CareSensNativeShadow::class, CareSensGattShadow::class, CareSensLiveShadow::class,
+        CareSensDeviceShadow::class],
 )
 class CareSensAirGattTests {
     @get:Rule val folder = TemporaryFolder()
@@ -517,6 +518,16 @@ class CareSensAirGattTests {
 
 class CareSensTestApplication : Applic() {
     override fun onCreate() {}
+}
+
+@Implements(BluetoothDevice::class)
+class CareSensDeviceShadow : ShadowBluetoothDevice() {
+    @Implementation
+    override fun removeBond(): Boolean {
+        // Robolectric's default shadow clears the createBond flag only.
+        setBondState(BluetoothDevice.BOND_NONE)
+        return true
+    }
 }
 
 @Implements(SuperGattCallback::class)
