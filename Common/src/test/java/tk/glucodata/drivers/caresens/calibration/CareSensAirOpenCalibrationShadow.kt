@@ -23,6 +23,12 @@ object CareSensAirOpenCalibrationShadow {
         val detail: String,
     )
 
+    private fun close(actual: Double, expected: Double): Boolean =
+        actual == expected || (actual.isNaN() && expected.isNaN()) ||
+            (actual.isFinite() && expected.isFinite() && abs(actual - expected) <= 1e-6)
+
+    private fun eligible(error: Int, glucose: Double) = error == 0 && glucose > 35.0 && glucose < 505.0
+
     fun compare(device: ByteArray, vendorState: ByteArray, input: ByteArray, outputs: ByteArray, count: Int): Comparison {
         if (count !in 1..4 || outputs.size < count * OUTPUT_SIZE) {
             return Comparison(false, false, "invalid or missing vendor outputs (count=$count, bytes=${outputs.size})")
