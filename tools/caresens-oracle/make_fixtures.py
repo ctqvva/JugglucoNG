@@ -98,6 +98,14 @@ DEVELOPMENT = {
         lo=70, hi=420, knot_min=60, knot_max=120, noise=5, temp_mode='step',
         temp_lo=3495, temp_hi=4095, decay=0.9, gap_permille=0, gap_max=12, jitter=45,
         spike_permille=0, clock_jump_at=1448, clock_jump=780, dropout_permille=10, dropout_min=3, dropout_max=6),
+    # Stress transforms high3 and sat: error-2 condition 0 (input 512) and condition 1 (input 506)
+    # with vendor-withheld in-range recovery.
+    'err2-high3-plateau': dict(seed=21, readings=1500, start=1, lo=80, hi=200,
+                               knot_min=30, knot_max=120, noise=12,
+                               stress_at=500, stress_len=200, stress_mode='high3'),
+    'err2-sat-plateau': dict(seed=21, readings=1500, start=1, lo=80, hi=200,
+                             knot_min=30, knot_max=120, noise=12,
+                             stress_at=500, stress_len=200, stress_mode='sat'),
 }
 DEVELOPMENT['clock-fill-before-relative-loss'] = dict(DEVELOPMENT['late-start-relative-loss'],
                                                      clock_jump_at=22, clock_jump=600)
@@ -109,6 +117,15 @@ DEVELOPMENT['err4-sustained-loss-clock-fill'] = dict(
     knot_min=3, knot_max=6, noise=100, temp_mode='vary', temp_lo=3241, temp_hi=3841,
     decay=1, gap_permille=40, gap_max=1, jitter=0, spike_permille=20,
     clock_jump_at=1305, clock_jump=1079, dropout_permille=10, dropout_min=3, dropout_max=20,
+)
+# Task 03 Kotlin holdout run 24. Gaps leave too few SSE excesses inside
+# the final-sequence window to restart the ordinary noise latch.
+DEVELOPMENT['err1-noise-window-after-gaps'] = dict(
+    seed=379152905, readings=1200, start=1, slope100=7.917443756222601,
+    vref=1.472556933355573, eapp=0.05733687894151207, lo=70, hi=210,
+    knot_min=30, knot_max=120, noise=5, temp_mode='const', temp_lo=3416, temp_hi=3531,
+    gap_permille=15, gap_max=3, spike_permille=0,
+    stress_at=600, stress_len=200, stress_mode='high3',
 )
 
 HOLDOUT = {
@@ -135,6 +152,10 @@ HOLDOUT = {
     'holdout-dropouts-late': dict(seed=9007, start=500, readings=1500, slope100=6.1, vref=1.47, eapp=0.06, noise=50,
                                   dropout_permille=6, dropout_min=2, dropout_max=40, gap_permille=15, gap_max=2,
                                   spike_permille=5),
+    'holdout-err2-slope-delay': dict(seed=104103, readings=1500, start=1, slope100=5.2, vref=1.47, eapp=0.06,
+                                     lo=80, hi=200, knot_min=30, knot_max=120, noise=12,
+                                     gap_permille=4, gap_max=2,
+                                     stress_at=600, stress_len=200, stress_mode='high3'),
 }
 
 RECORD = struct.Struct('<BHHBffff')
@@ -166,6 +187,14 @@ def write(ref, name, spec):
         path_shadow = os.path.join(OUT, 'vendor-shadow-fill-outputs.bin')
         with open(path_shadow, 'wb') as f:
             f.write(out[80].tobytes())
+    if name == 'holdout-err2-slope-delay':
+        # The matching pre-record checkpoints ship in vendor-err2.bin.gz.
+        assert count[605] == count[810] == 1 and dbg[605, 0]['err2_delay_flag']
+        assert not dbg[605, 0]['err4_delay_flag'] and not dbg[605, 0]['err1_random_noise_temp_break']
+        assert out[810, 0]['errcode'] == 2 and 35 < out[810, 0]['result_glucose'] < 505
+        path_shadow = os.path.join(OUT, 'vendor-shadow-err2-output.bin.gz')
+        with gzip.GzipFile(path_shadow, 'wb', mtime=0) as f:
+            f.write(out[[605, 810], 0].tobytes())
     errors = sorted(set(int(e) for e in out[np.arange(len(seq)), np.maximum(count, 1) - 1]['errcode']))
     print('%-34s %5d records, error codes %s, %d bytes' % (name, len(seq), errors, os.path.getsize(path)))
 
@@ -179,6 +208,8 @@ IMPORT_FROM = {
     'holdout-clock-fill-day-seven': ('holdout-clock-fill-day-seven-states.bin.gz', (96, 131)),
     'err1-temporary-break': ('vendor-err1-td.bin.gz', (1170, 1900)),
     'err4-sustained-loss-clock-fill': ('vendor-err4-sustained-loss.bin.gz', (34, 40, 41, 1305)),
+    'holdout-err2-slope-delay': ('vendor-err2.bin.gz', (599, 605, 620, 810)),
+    'err1-noise-window-after-gaps': ('vendor-err1-noise-window.bin.gz', (698, 699, 712)),
 }
 
 

@@ -110,6 +110,14 @@ def generate(**spec):
         if p['spike_permille'] and rng.below(1000) < p['spike_permille']:
             j = rng.below(2)
             row[j] = min(65535, math.floor(row[j] * 1.6))
+        stress_at = p.get('stress_at', -1)
+        stress_len = p.get('stress_len', 0)
+        if stress_at >= 0 and stress_at <= r < stress_at + stress_len:
+            mode = p.get('stress_mode', '')
+            if mode == 'high3':
+                row = [min(65535, v * 3) for v in row]
+            elif mode == 'sat':
+                row = [40950] * 30
         t = BASE_TIME + 300 * seq
         if p['jitter']:
             t += rng.between(-p['jitter'], p['jitter'])

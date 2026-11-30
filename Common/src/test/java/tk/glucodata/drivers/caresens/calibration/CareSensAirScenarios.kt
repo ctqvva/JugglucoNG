@@ -29,6 +29,9 @@ object CareSensAirScenarios {
         val clockJumpAt = i("clock_jump_at"); val clockJump = l("clock_jump")
         val clockJump2At = (v["clock_jump2_at"] as? Number)?.toInt() ?: -1
         val clockJump2 = (v["clock_jump2"] as? Number)?.toLong() ?: 0L
+        val stressAt = (v["stress_at"] as? Number)?.toInt() ?: -1
+        val stressLen = (v["stress_len"] as? Number)?.toInt() ?: 0
+        val stressMode = v["stress_mode"] as? String ?: ""
         val parameters get() = CareSensAirFactoryParameters(slope100, vref, eapp)
     }
 
@@ -96,6 +99,12 @@ object CareSensAirScenarios {
             if (p.spikePermille != 0 && rng.below(1000) < p.spikePermille) {
                 val j = rng.below(2)
                 row[j] = min(65535.0, floor(row[j] * 1.6)).toInt()
+            }
+            if (p.stressAt >= 0 && r in p.stressAt until p.stressAt + p.stressLen) {
+                when (p.stressMode) {
+                    "high3" -> for (j in 0 until 30) row[j] = min(65535, row[j] * 3)
+                    "sat" -> row.fill(40950)
+                }
             }
             var t = BASE_TIME + 300L * seq
             if (p.jitter != 0) t += rng.between(-p.jitter, p.jitter)

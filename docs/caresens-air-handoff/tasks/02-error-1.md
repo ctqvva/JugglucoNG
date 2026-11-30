@@ -61,10 +61,12 @@ On rejected records (`data_type == 2`), all `err1_*` state is left untouched and
   - **`err1_random_noise_temp_break`:** `all(sse4h[-4:] >= 2.0)` (exact boundary:
     `1.9999999 -> 0`, `2.0000000 -> 1`). Feeds `data_type == 4` and `err_delay_arr[7]`.
   - **`err1_result`:** `err1_result_prev || BranchA || BranchB`:
-    - **Branch A:** `!isnan(ths) && count(sse4h[-48:] > ths) >= n1(ths)`,
+    - **Branch A:** `!isnan(ths) && count(sse > max(ths, 0.001)) >= n1(ths)`
+      over accepted inputs in `[seq - 47, seq]`,
       with `n1 = 43` (`ths < 0.05`), `40` (`0.05 <= ths < 0.1`), `37` (`0.1 <= ths < 0.5`),
-      `34` (`ths >= 0.5`), strict `sse > ths`.
-    - **Branch B:** `count(sse4h[-24:] > 3.0 && cb1h[-24:] == 0) >= 12`, strict `sse > 3.0`.
+      `34` (`ths >= 0.5`).
+    - **Branch B:** `count(sse > 3.0 && contactBad == 0) >= 12` over accepted
+      inputs in `[seq - 23, seq]`.
   - **`err1_result_prev`:** updated to `err1_result`.
 - **Non-consecutive accepted record (`seq >= 24`, gap):**
   - `sse = 0`, `diff = 0`, `cb = 0`, `rntb = 0`, `err1_result = 0`, and **`err1_result_prev = 0`** (clears latch).
@@ -99,6 +101,15 @@ All 20 intermediate and output TD fields (`m2`, `m3`, `t1`, `t2`, `t3`, `t6`, `t
 | Latch / `resTD` | `cnt >= 5 -> tb = 0, cond = (0, 1), anyTD = 1`; else if `all(past_range == 1) -> tb = 0, cond = (0, 0)`; else if `cnt == 4 -> tb = 1, cond = (prev_tb == 0 ? 1 : 0, 0), sumTD += cond[0]`; else if `prev_tb == 1 -> tb = 1, cond = (0, 0)`; else `tb = 0, cond = (0, 0)`. Shift `tb` into `past_range[36]`. `resTD = (sumTD >= 2 \|\| anyTD != 0)`. |
 
 ## Verification results
+
+Task 03 Kotlin holdout run 24 (scenario seed 379152905) exposed the
+accepted-record window bug. On one-based input 700 the old rule counted
+45 SSE excesses in the accepted tail. Only 42 were inside the vendor's
+final-sequence window, below the required 43. The old latch falsely
+emitted bit 1 on inputs 700–724 and suppressed the 14 in-range readings
+at inputs 711–724. The regression fixture covers fresh replay, restart
+and vendor takeover. The probe moves a qualifying sample across each
+window boundary and verifies the strict comparison at the 0.001 floor.
 
 | Verification | Scope | Result |
 |---|---|---|

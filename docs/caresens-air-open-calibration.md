@@ -17,11 +17,12 @@ library for app readings. Debug builds compare against the open engine.
 | History smoothing (the six values the app writes back), trend | reproduced |
 | Contact rejection (data type 2), parameter error 64, timing error 32 | reproduced |
 | Error 1 (noise), temporary break (TD), and noise break | reproduced (`CareSensAirError1.kt`: ordinary noise with adaptive thresholds, 180-minute TD detector, latch, and `err1_random_noise_temp_break`) |
+| Error 2 (sustained high signal) | both conditions, recovery latch and rapid-rise delay reproduced |
 | Error 4 (signal lost) | all five conditions and their shared latch reproduced |
 | Error 16 (sensitivity loss), conditions and latch | reproduced for empty calibration lists, including revised current |
 | Taking over a running sensor from the vendor library's state block | reproduced in both mixed takeover sweeps, including dropouts and error 1 |
-| Error checks 2, 8, 128 | **not reproduced**; the engine never raises them |
-| Low-signal flag (data type 4) | delay-flag (`D0`–`D4`, rapid-drop gate), `err1_random_noise_temp_break`, 7-record trend suppression (`err_delay_arr`), and `[0.5, 50.0]` nA reference/init-current filter reproduced |
+| Emitted errors 8 and 128 | unobserved in testing |
+| Trend delay (data type 4) | raw low-signal delay, rapid-rise delay, and noise break feed the seven-record trend FIFO |
 | Recovery after clock-gap filling (consecutive sequence, 480–1379 s) | autonomous synthesis, final sequence and measured-record continuation verified |
 | Fingerstick calibration | not part of the engine; JugglucoNG never passes a calibration list |
 
@@ -57,12 +58,12 @@ The details, rejected hypotheses and scripts are in
   delay tests. Revised current and error 16 use the pre-record profile.
   The delay tests use the updated profile. See the
   [Task 01 evidence](caresens-air-handoff/error-16-evidence.md).
-- **Error 2** fires in high-signal stress cases and persists into in-range
-  recovery. It needs a protection that covers recovery as well as onset.
-  [Combined acceptance audit](caresens-air-handoff/acceptance-audit.md)
+- **Error 2** fires in high-signal stress cases. The engine also reproduces
+  the latch through in-range recovery. It models the independent rapid-rise
+  delay, with additional onset and release cases found in mixed holdouts. [Task 03 specification](caresens-air-handoff/tasks/03-error-2.md)
 - **Error 1** (noise) combines two sub-detectors from [Task 02](caresens-air-handoff/tasks/02-error-1.md):
   an ordinary noise detector (`seq >= 24`, piecewise-linear 10 s SSE with
-  adaptive thresholds over 48 qualifying records, plus a 24-record severe-noise branch excluding
+  adaptive thresholds in a 48-sequence window, plus a 24-sequence severe-noise branch excluding
   contact-bad drops) whose consecutive latch clears on sequence gaps, and a 180-minute
   temporary-break (TD) trio detector (`acceptedCount >= 864`) with a 36-record latch.
   Its short-window random-noise temporary break (`all(sse4h[-4:] >= 2.0)`) feeds data
@@ -78,7 +79,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 `tools/caresens-oracle`. It is supplied locally and never committed.
 
 - **Fixtures** (`Common/src/test/resources/caresens`): vendor outputs
-  for 32 scenarios with regenerated inputs, including four 15-day wears (both lot types,
+  for 36 scenarios with regenerated inputs, including four 15-day wears (both lot types,
   varying temperature, sensitivity loss), sustained lows and highs, fast
   swings, temperature steps, gaps with clock jitter, contact spikes, a clock
   jump, start in the middle of a wear, warm-up, invalid factory values, signal
@@ -97,12 +98,15 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   Format 7 adds the accepted input used for the next fill.
   Format 8 persists the error-1 buffers, adaptive thresholds, and TD state.
   Format 9 adds the histories for error-4 conditions 2–4.
-  Formats 2–8 remain readable. Exact mid-wear migration from older state
+  Format 10 appends the error-2 histories and latch. Formats 2–9 from
+  the PR branch remain readable. The experimental Task 03 format 9
+  has a different layout and is rejected. Exact mid-wear migration
   requires a compatible vendor checkpoint or replay from sensor start.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
   values over the whole accepted range, noise, glucose shapes, temperature
   modes, gaps, jitter, clock jumps, spikes, sensitivity loss and start
-  sequence and signal dropouts. Latest sweeps with Task 02 integrated (`MODELLED = 1 | 4 | 16 | 32 | 64`):
+  sequence and signal dropouts. The default verdict covers bits 1, 2, 4,
+  16, 32 and 64. [Combined audit](caresens-air-handoff/acceptance-audit.md)
   - **Fresh runs**, seeds 101 and 202 (300 runs each, 1,099,980 inputs): **0 of 600 differ** (including seed 202 run 16, record 484), **0** usable records not claimed exact, **0** raw bit-1 mismatches (906 vendor bit-1 outputs).
   - **Runs taking over vendor state** at a random record, seeds 7 and 8 (150 runs each, 329,550 inputs): **0 of 300 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (2,736 vendor bit-1 outputs).
   - **Independent holdout sweeps**, fresh seed 303 (100 runs, 168,220 inputs) and takeover seed 9 (50 runs, 50,171 inputs): **0 of 150 differ**, **0** usable records not claimed exact, **0** raw bit-1 mismatches (63 vendor bit-1 outputs).
@@ -117,7 +121,7 @@ The reference is the arm64 `libCALCULATION.so` the app ships
 
   The updated [task 00 sweep](caresens-air-handoff/tasks/00-shared-infrastructure.md)
   reports all eight bits and vendor-withheld, engine-publication-eligible
-  inputs, including those withheld by bit 16. Bits 1, 4, 16, 32 and 64 affect
+  inputs, including those withheld by bit 16. Bits 1, 2, 4, 16, 32 and 64 affect
   the default bit verdict. Inexact
   records remain in the bit and publication counts, but are excluded from
   exact numerical checks. On multi-output calls, the sweep compares the
@@ -139,7 +143,11 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   factory glucose, rescaled glucose, history and trend separately, so a
   difference points at the stage that causes it.
 
-Remaining known differences: the sample current (step 1) agrees with the
+The mixed high-signal, noise and clock-fill holdouts found false error-16
+suppressions and rapid-rise delay differences. See the
+[combined acceptance audit](caresens-air-handoff/acceptance-audit.md).
+
+The sample current (step 1) agrees with the
 reference to a few units in the last place (±4 ulp over 13 500 samples), not
 bit for bit; the operation order the vendor uses was not found. Identical ADC
 values still give identical currents, so the spike limiter's equality tests

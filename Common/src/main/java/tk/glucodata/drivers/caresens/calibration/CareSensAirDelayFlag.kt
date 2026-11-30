@@ -44,7 +44,7 @@ internal object CareSensAirDelayFlag {
         current5Min: Double,
         glucose: Double,
         slope100: Float,
-        noiseBreak: Boolean,
+        otherDelay: Boolean,
     ): Boolean {
         val roundedGlucose = roundAwayFromZero(glucose)
         val priorSeq = state.delaySequence
@@ -138,7 +138,7 @@ internal object CareSensAirDelayFlag {
         state.previousDelayFlag = delayFlag
         state.delayPreviousRawMax = rawMax
 
-        val dataType4 = delayFlag || noiseBreak
+        val dataType4 = delayFlag || otherDelay
         System.arraycopy(state.delayTrendFlags, 1, state.delayTrendFlags, 0, 6)
         state.delayTrendFlags[6] = dataType4
         return delayFlag

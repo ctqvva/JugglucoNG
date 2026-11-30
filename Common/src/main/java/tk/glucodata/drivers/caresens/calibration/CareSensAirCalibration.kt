@@ -54,7 +54,7 @@ class CareSensAirCalibration(
         /** mg/dL per minute, or [NO_TREND]. */
         val trend: Double,
         val errorCode: Int,
-        /** 0 normal, 2 rejected record (sensor contact), 4 low-signal delay flag. */
+        /** 0 normal, 2 rejected record (sensor contact), 4 trend-withholding delay. */
         val dataType: Int,
         /** Sequence numbers and smoothed values of the six newest history entries. */
         val historySequence: IntArray,
@@ -239,14 +239,24 @@ class CareSensAirCalibration(
             acceptedCount = s.count + 1,
             consecutive = consecutive,
             slope100 = parameters.slope100,
+            priorSequences = s.error16.sequences,
         )
-        val effectiveNoiseBreak = computedNoiseBreak || noiseBreak
-        val delayFlag = CareSensAirDelayFlag.update(
-            s, seq, rawMax, current5Min, glucose, parameters.slope100, effectiveNoiseBreak,
+        val highSignalDelay = s.error2.update(
+            sequence = seq,
+            timeSeconds = record.timeSeconds,
+            current5Min = current5Min,
+            glucose = glucose,
+            acceptedCount = s.count + 1,
+            consecutive = consecutive,
+            slope100 = parameters.slope100,
         )
-        CareSensAirError4.finishRecord(s, consecutive, delayFlag)
+        val otherDelay = computedNoiseBreak || noiseBreak || highSignalDelay
+        val lowSignalDelay = CareSensAirDelayFlag.update(
+            s, seq, rawMax, current5Min, glucose, parameters.slope100, otherDelay,
+        )
+        CareSensAirError4.finishRecord(s, consecutive, lowSignalDelay)
         s.error16.update(seq, record.timeSeconds, revisedCurrent, parameters.slope100, preRecordProfile)
-        val dataType = if (delayFlag || effectiveNoiseBreak) DATA_TYPE_LOW_SIGNAL else 0
+        val dataType = if (lowSignalDelay || otherDelay) DATA_TYPE_LOW_SIGNAL else 0
 
         // History: ten newest values, the six behind the newest re-smoothed.
         System.arraycopy(s.history, 1, s.history, 0, 9)
@@ -275,6 +285,7 @@ class CareSensAirCalibration(
 
     private fun detectorErrors(s: CareSensAirCalibrationState, accepted: Boolean): Int =
         (if (accepted && s.error1.activeError) ERROR_NOISE else 0) or
+            (if (accepted && s.error2.latched) ERROR_HIGH else 0) or
             (if (s.timingError) ERROR_TIMING else 0) or
             (if (accepted && s.lowError) ERROR_LOW else 0) or
             (if (accepted && s.error16.latched) ERROR_SENSITIVITY else 0)
@@ -475,6 +486,7 @@ class CareSensAirCalibration(
         private const val SPIKE_FLOOR = 0.0036
         const val NO_TREND = 100.0
         const val ERROR_NOISE = 1
+        const val ERROR_HIGH = 2
         const val ERROR_LOW = 4
         const val ERROR_SENSITIVITY = 16
         const val ERROR_TIMING = 32

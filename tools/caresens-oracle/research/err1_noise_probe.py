@@ -95,7 +95,7 @@ if PARENT not in sys.path:
 import numpy as np
 from err16_replay import sweep_case
 from err16_state_probe import Replay
-from sc import REF, co, scenarios
+from sc import REF, co, mf, scenarios
 import stress
 
 
@@ -244,8 +244,12 @@ def verify_part_b_run(tag, out, dbg, st):
 
             rntb = 1 if np.all(sse4h[-4:] >= 2.0) else 0
             n1 = part_b_n1_threshold(ths) if not np.isnan(ths) else 43
-            cond_a = (not np.isnan(ths)) and int(np.sum(sse4h[-48:] > ths)) >= n1
-            cond_b = int(np.sum((sse4h[-24:] > 3.0) & (cb1h[-24:] == 0))) >= 12
+            recent = s['accu_seq'][-48:].astype(int)
+            age = seq - recent
+            cond_a = int(np.sum((recent > 0) & (age >= 0) & (age < 48) &
+                                (sse4h[-48:] > np.maximum(ths, 0.001)))) >= n1
+            cond_b = int(np.sum((recent[-24:] > 0) & (age[-24:] >= 0) & (age[-24:] < 24) &
+                                (sse4h[-24:] > 3.0) & (cb1h[-24:] == 0))) >= 12
             res = 1 if (res_prev or cond_a or cond_b) else 0
             res_prev = res
         elif seq >= 24:
@@ -607,8 +611,37 @@ def verify_td_run(tag, seed, run_idx, takeover):
 # Controlled black-box perturbation assertions
 # ---------------------------------------------------------------------------
 
+def verify_post_gap_noise_windows():
+    spec = mf.DEVELOPMENT['err1-noise-window-after-gaps']
+    dev, inputs, _, _, _, states = run_spec(spec)
+    replay = Replay(dev, states[698:699], inputs[699:700])
+    history, threshold = 'err1_i_sse_d_mean4h', 'err1_th_sse_d_mean'
+    sequence = int(inputs[699]['seq_number'])
+    dense = replay.state['accu_seq'][0].copy()
+    dense[-50:] = np.arange(sequence - 50, sequence)
+
+    def result(*changes):
+        return bool(replay.step((('err1_result_prev', Ellipsis, 0), *changes))[1]['err1_result'])
+
+    assert not result()
+    assert result(('accu_seq', Ellipsis, dense))
+    for window, required, limit, sse in ((48, 43, 0.03, 0.2), (24, 12, 10.0, 4.0)):
+        values = np.zeros(100)
+        values[-(required - 1):] = sse
+        values[1 - window] = sse
+        aged = dense.copy()
+        aged[-50:2 - window] -= 1
+        changes = ((history, Ellipsis, values), (threshold, Ellipsis, limit))
+        assert result(*changes, ('accu_seq', Ellipsis, dense))
+        assert not result(*changes, ('accu_seq', Ellipsis, aged))
+    for sse, want in ((0.001, False), (0.0010000000001, True)):
+        assert result((history, Ellipsis, sse), (threshold, Ellipsis, 0.0)) == want
+    print('  [PASS] Post-gap Branch A/B sequence windows and strict 0.001 SSE floor')
+
+
 def run_perturbation_assertions():
     print("=== Controlled black-box perturbation assertions ===")
+    verify_post_gap_noise_windows()
     sp202, _ = sweep_case(202, 16, False)
     dev202, inp202, _, out202, dbg202, st202 = run_spec(sp202)
 

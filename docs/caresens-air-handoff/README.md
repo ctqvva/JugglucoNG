@@ -1,12 +1,12 @@
 # CareSens Air open engine: handoff for independent agents
 
-**Implementation through `f33d77632`.** PR #1041, branch
+**Combined Tasks 02–04 and 08, format 10.** PR #1041, branch
 `t3/caresens-air-open-engine`.
 
 The open Kotlin engine
 (`Common/src/main/java/tk/glucodata/drivers/caresens/calibration/`)
 reproduces the vendor's glucose, trend, history, contact rejection and
-errors 4 (conditions 0 and 1), 16, 32 and 64 in the verified cases.
+error bits 1, 2, 4, 16, 32 and 64 in the established test suites.
 Equal means within floating-point rounding. It processes clock-gap fills
 autonomously. The vendor library stays authoritative in the driver,
 and debug builds shadow-compare the two.
@@ -36,9 +36,9 @@ in `tasks/`.
 | 00 | [Shared infrastructure](tasks/00-shared-infrastructure.md): device-parameter survey, per-bit sweep, engine conventions | all | complete; bits 8 and 128 unexercised | — |
 | 01 | [Error 16](tasks/01-error-16.md), sensitivity / end of life | 16 | implemented in the open engine for empty calibration lists | 00, revised-current stage in 07, shared profile in 05 |
 | 02 | [Error 1](tasks/02-error-1.md), noise, plus the noise break | 1, type 4 input | implemented and verified (`CareSensAirError1.kt`); 0 publication discrepancies, 0 bit-1 mismatches across 1,050 sweeps + clock-fill + stress | 00 A (`err1_*`), 00 C |
-| 03 | [Error 2](tasks/03-error-2.md), sustained high | 2 | partly known | 00 A (`err2_*`), 00 C |
+| 03 | [Error 2](tasks/03-error-2.md), sustained high | 2, type 4 input | both conditions, the recovery latch and rapid-rise delay implemented | 00 A (`err2_*`), 00 C |
 | 04 | [Error 4 conditions 1–4](tasks/04-error-4-conditions.md) | 4 | all five conditions and the latch implemented | 00 C, 05 (raw delay flag) |
-| 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | delay-flag, trend-withholding, valid-current reference filter, and Task 02 `noiseBreak` implemented (`CareSensAirDelayFlag.kt`, `CareSensAirError1.kt`) | 02 (noise break), 00 C |
+| 05 | [Data type 4](tasks/05-data-type-4.md) and the error 4 delay tests | type 4, sensitivity reference | raw low-signal delay, trend withholding and valid-current reference filter implemented | 02 (noise break), 03 (rapid-rise delay), 00 C |
 | 06 | [Error 8](tasks/06-error-8.md) | 8 | never triggered | 00 A (`err345_*`) |
 | 07 | [Error 128](tasks/07-error-128.md) | 128 | revised-current stage integrated; emitted bit never triggered | 00 A (`cal_noise`, `errcode_version`) |
 | 08 | [Clock-gap filling and recovery](tasks/08-record-filling.md) after a 480–1379 s step | final sequences and post-fill calibration | complete through `f33d77632`. Verified without vendor-state injection | 00 B |
@@ -46,10 +46,11 @@ in `tasks/`.
 
 ## Final combined acceptance audit
 
-Task 02 is integrated, including the noise-break input used by Task 05.
-The [combined audit](acceptance-audit.md) records the error-4 closure,
-the remaining error-2 publication gap, and the requirements for removing
-the library. The vendor remains the source of app readings.
+The [combined audit](acceptance-audit.md) covers the format-10 engine,
+including Tasks 02–04 and autonomous filling. The mixed holdouts expose
+remaining error-16 and rapid-rise delay gaps. It records the synthetic
+results and remaining requirements for removing the library. The vendor
+remains the source of app readings.
 
 ## Shared dependencies and how to avoid conflicts
 
@@ -80,17 +81,17 @@ Errors 16 and 32 latch permanently.
 
 Both keep `err4_inA` / condition 0 as they are.
 
-**5. Data type 4 takes one input from task 02.**
+**5. Data type 4 has three inputs.**
 
-- The noise break (`err1_random_noise_temp_break`) is decoded only in task 02.
-- Task 05 consumes it through one per-record boolean.
-- Until task 02 lands, task 05 keeps the noise half inexact.
+- The noise break from Task 02, the rapid-rise delay from Task 03 and the
+  raw low-signal delay from Task 05 feed the same trend FIFO.
+- Error-4 condition 4 uses only the raw low-signal delay and its history.
 
 **6. Legacy-checkpoint migration.** An exact mid-wear handoff from a
-format 2–6 checkpoint requires importing authoritative vendor state at
-the handoff boundary and saving it in format 7. The earlier formats
-lack the preceding input for an immediate fill. A checkpoint with
-unresolved fill history also requires a fresh authoritative import.
+checkpoint missing detector or fill histories requires authoritative
+vendor state or replay from sensor start. Format 10 appends error-2
+state to the PR's format-9 layout. It rejects the incompatible
+experimental Task 03 format-9 payload.
 See the [Task 08 migration requirement](tasks/08-record-filling.md#legacy-checkpoint-migration).
 
 **7. Clock-gap recovery uses the existing single-result API.** The engine
@@ -132,10 +133,10 @@ suppresses for physical reasons.
 | Sensor-contact rejection (type 2) | exact | done |
 | Lost signal (4) | all five conditions implemented and the eight holdout publication gaps closed | validate latch persistence in real-sensor shadow runs. [Combined audit](acceptance-audit.md) |
 | Transmitter clock faults (32) | exact | done |
-| Sensitivity loss / end of life (16) | reproduced for empty calibration lists | implemented and checked in synthetic replays; real-sensor shadow evidence remains required. |
+| Sensitivity loss / end of life (16) | reproduced for empty calibration lists | resolve the false suppressions in mixed holdouts and validate physical wears. [Combined audit](acceptance-audit.md) |
 | Noise (1) | reproduced (`CareSensAirError1.kt`: ordinary noise, adaptive thresholds, temporary break TD, and latch) | implemented and verified in synthetic sweeps (0 publication discrepancies, 0 bit-1 mismatches); real-sensor shadow evidence remains required |
-| Sustained excessive signal (2) | unimplemented, with in-range recovery readings withheld by the vendor | preserve protection through recovery, including in-range readings |
-| Low-signal trend suppression (type 4) | delay-flag, `[0.5, 50.0]` nA reference filter, and Task 02 `err1_random_noise_temp_break` exact | done (resolves seed 202/16 input 484 trend and all 73.9 mg/dL post-day-7 reference shifts) |
+| Sustained excessive signal (2) | implemented, including the latch that withholds in-range recovery readings | validate in real-sensor shadow runs |
+| Trend suppression (type 4) | low-signal delay, rapid-rise delay, and noise break all feed the trend FIFO | resolve the rapid-rise delay gaps in mixed holdouts and validate physical wears |
 | Takeover of running sensors | vendor-state takeover sweeps pass | require a compatible checkpoint or authoritative replay when switching mid-wear, including for older open checkpoints. Otherwise switch at the next sensor start. |
 | Real-sensor evidence | none | **required.** A tester's debug-build shadow log over a full wear (logcat tag `CareSensAirOpen`), including the device block the transmitter sent. |
 

@@ -18,8 +18,11 @@ development err1-noise-break
 development err1-temporary-break
 development err1-td-equal-minute-times
 development err1-td-equal-minute-times-unlatched
+development err2-high3-plateau
+development err2-sat-plateau
 development clock-fill-before-relative-loss
 development err4-sustained-loss-clock-fill
+development err1-noise-window-after-gaps
 holdout holdout-clock-fill-early-jitter
 holdout holdout-clock-fill-day-seven
 holdout holdout-life-other-lot1
@@ -30,3 +33,4 @@ holdout holdout-gaps-spikes
 holdout holdout-late-takeover-lows
 holdout holdout-invalid-vref
 holdout holdout-dropouts-late
+holdout holdout-err2-slope-delay

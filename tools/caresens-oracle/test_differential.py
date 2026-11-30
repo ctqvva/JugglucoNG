@@ -18,14 +18,14 @@ class ComparisonTest(unittest.TestCase):
 
     def test_bit4_is_scored_from_any_condition_and_on_filled_calls(self):
         engine, vendor, debug = self.inputs(3)
-        vendor['errcode'] = [2, 4, 1 | 4 | 16 | 32]
+        vendor['errcode'] = [8, 4, 1 | 2 | 4 | 16 | 32]
         debug['err4_condi'][1, 4] = 1
         result = df.compare_records(engine, vendor, debug, np.array([1, 2, 1]), df.MODELLED,
                                     continue_after_fill=True)
         self.assertEqual(('modelled errors', 1), result.first)
-        self.assertEqual([1, 1, 2, 0, 1, 1, 0, 0], result.mismatches.tolist())
-        self.assertEqual([1, 0, 2, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
-        result = df.compare_records(engine, vendor, debug, np.ones(3), 2)
+        self.assertEqual([1, 1, 2, 1, 1, 1, 0, 0], result.mismatches.tolist())
+        self.assertEqual([1, 1, 2, 0, 1, 1, 0, 0], result.scored_mismatches.tolist())
+        result = df.compare_records(engine, vendor, debug, np.ones(3), 8)
         self.assertEqual(('modelled errors', 0), result.first)
 
     def test_error4_checks_individual_conditions_when_the_latch_agrees(self):

@@ -35,7 +35,7 @@ Task 08 extended it beyond fills and verifies subsequent measured inputs
 with `--recover-after-fill`. Historical publication audits keep the
 pre-fill cohort. The table shows vendor set counts, raw mismatch
 counts and scored mismatch counts. `--modelled` accepts a decimal or
-hexadecimal mask. The default is 1, 4, 16, 32 and 64. The verdict covers
+hexadecimal mask. The default is 1, 2, 4, 16, 32 and 64. The verdict covers
 scored bits, output sequence and type, and numerical checks. After the
 completion of [Task 04](04-error-4-conditions.md), it also checks all five
 error-4 conditions directly and scores the raw bit without an episode exclusion.

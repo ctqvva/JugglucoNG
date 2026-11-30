@@ -42,9 +42,10 @@ RESULT = np.dtype([('seq', '<i4'), ('glucose', '<f8'), ('trend', '<f8'), ('error
                    ('initial_sum', '<f8'), ('initial_count', '<i4'), ('reference_sum', '<f8'), ('reference_count', '<i4'),
                    ('accepted_count', '<i4'), ('fill_offset', '<i4'), ('absolute_loss', '<i4'),
                    ('delay_conditions', '<i4'), ('error16_conditions', '<i4'), ('timing_seq', '<i4'),
-                   ('noise_result', '<i4'), ('noise_td', '<i4'), ('noise_break', '<i4'), ('loss_conditions', '<i4')])
+                   ('noise_result', '<i4'), ('noise_td', '<i4'), ('noise_break', '<i4'), ('loss_conditions', '<i4'),
+                   ('signal_delay_flags', '<i4'), ('high_conditions', '<i4')])
 SHADOW = 'CareSensAirOpenCalibrationShadow.kt'  # needs Android; not part of the CLI
-MODELLED = 1 | 4 | 16 | 32 | 64  # error bits the engine reproduces
+MODELLED = 1 | 2 | 4 | 16 | 32 | 64  # error bits the engine reproduces
 BITS = (1, 2, 4, 8, 16, 32, 64, 128)
 
 
@@ -192,6 +193,10 @@ def compare_records(k, o, g, count, modelled, *, continue_after_fill=False):
         ('modelled errors', scored.any(axis=1), compared),
         ('error-4 conditions', k['loss_conditions'] != g['err4_condi'] @ (1 << np.arange(5)),
          compared & (modelled & 4 != 0)),
+        ('error-2 conditions', k['high_conditions'] != g['err2_condi'] @ np.array([1, 2]),
+         usable & (modelled & 2 != 0)),
+        ('signal delay flags', k['signal_delay_flags'] != (g['err4_delay_flag'] | (g['err2_delay_flag'] << 1)),
+         usable),
         ('sequence', k['seq'] != o['seq_number_final'], compared),
         ('ordinary noise', k['noise_result'] != g['err1_result'], usable),
         ('temporary noise', k['noise_td'] != g['err1_result_TD'], usable),

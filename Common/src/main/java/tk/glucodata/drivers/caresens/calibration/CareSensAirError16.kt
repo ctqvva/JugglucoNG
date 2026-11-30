@@ -16,7 +16,8 @@ import kotlin.math.abs
 
 /** Error 16 for the empty calibration list. See docs/caresens-air-handoff/error-16-evidence.md. */
 internal class CareSensAirError16 {
-    private val sequences = IntArray(DAYS_3 + 1)
+    // Accepted sequences, newest last. Read by error 1 before this record is appended.
+    val sequences = IntArray(DAYS_3 + 1)
     private val current = history(12)
     private val isf = history(DAYS_3 + 1)
     private val minutes = history(7)

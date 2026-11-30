@@ -163,7 +163,7 @@ Rejected (D tests): D0 = 5min < 1.1, D1 = 5min < 1.5, and the assumption `err4_d
 
 Confirmed and implemented (`err4_delay_probe.py`, `CareSensAirDelayFlag.kt`, `CareSensAirCalibration.kt`; 0 mismatches across 1,231 runs / 2,374,726 accepted records):
 
-- **Definition** (`e248`, `err4_delay_probe.py`, `err1_noise_probe.py`): `data_type 4 = err1_random_noise_temp_break || err4_delay_flag`. `CareSensAirCalibration.process(record, noiseBreak = false)` computes `err1_random_noise_temp_break` autonomously via `CareSensAirError1` and ORs it with the optional `noiseBreak` hook for backward compatibility.
+- **Definition** (`e248`, `err4_delay_probe.py`, `err1_noise_probe.py`, `err2_probe.py`): `data_type 4 = err1_random_noise_temp_break || err2_delay_flag || err4_delay_flag`. `CareSensAirCalibration.process(record, noiseBreak = false)` computes `err1_random_noise_temp_break` via `CareSensAirError1` and `err2_delay_flag` via `CareSensAirError2` autonomously, ORing them with `err4_delay_flag` and the optional `noiseBreak` hook.
 - **Trend.** `err_delay_arr[7]` (offset `17132`) is a 7-record FIFO of `data_type == 4` on accepted records, aligned with history slots 3–9. Any `1` in `err_delay_arr[0..6]` withholds `trend` (`100.0`).
 - **Sensitivity reference and initial high-pass mean** (disproves `e277.py`'s type-4 pair hypothesis): both `sum_curr_for_mdc` / `sum_curr_cnt_for_mdc` (`seq 865..2016`) and `sum_curr_for_init_value` / `sum_curr_cnt_for_init_value` (`seq 5..24`) filter strictly by `0.5 <= corrected_re_current <= 50.0` nA, independent of `data_type == 4`, `slope100`, and `lot_type`.
 - **Glucose accuracy impact (`err4_delay_probe.py --glucose-impact`):** before applying the `[0.5, 50.0]` filter, 71/1,071 runs (81,536/755,272 post-day-7 records, 10.8 %) had glucose discrepancies up to −73.91 mg/dL (seed 202 run 214; seed 202 run 127 had 2,310/2,310 post-day-7 records shifted by up to −0.309 mg/dL from 3 skipped records). After the fix, 0/1,071 runs and 0/755,272 post-day-7 records differ (`> 1e-7 mg/dL`).
@@ -173,15 +173,20 @@ Rejected: `e277.py`'s hypothesis that `sum_curr_for_mdc` skips consecutive `data
 
 ## Error 2 (high signal)
 
-Partly known (e290, e291, `stress.py` transforms `high3`, `sat`):
+Confirmed and implemented (`err2_probe.py`, `CareSensAirError2.kt`, `CareSensAirCalibrationState.kt` format 10). See [Task 03](tasks/03-error-2.md).
 
-- `err2_condi[0]` turns on at about the 11th record of a high plateau.
-- `crt_glu[0]` is glucose > ~800: 819 fired, 729 did not.
-- `crt_cv` is the CV% of 5min over 12 records, below ~10.
-- `crt_current[0]` depends on slope100: at slope100 7 it never turned on up to 60 nA. Unresolved.
-- The state holds 575-entry `err2_delay_*` histories (roc, slope_sharp, glucose) and cummax values.
-
-Not explored: perturbing the `err2_*` device parameters. Defaults: start_seq 289, seq {20, 11, 6}, glu 800, cv {10, 0.05, 10}, cummax 2, multi 10, ycept 2, alpha 2.
+- **Core conditions (`err2_condi[0..1]`):**
+  - `err2_crt_cv` and `err2_cummax` are active when `seq >= 289`, `acceptedCount >= 20`, and the last 11 accepted sequences are consecutive (`consec11`); otherwise `err2_cummax` resets to `NaN`. `err2_crt_cv` is the 12-record sample CV% (`ddof=1`) of `tran_inA_5min`, and `err2_cummax` tracks `max(current5Min)` whenever `crt_cv < 10.0 && current5Min >= slope100`. Every accepted record appends `err2_cummax` to `err2_cummax_foretime[100]`.
+  - **Condition 0:** active when `seq >= 289 && acceptedCount >= 20 && consec11` and a foretime entry exists at `accu_seq <= seq - 20`. Requires all 12 recent `tran_inA_5min >= 2 * foretime[refIdx]` (compared at `1e-10` rounding), all 12 recent rounded glucoses `>= 800`, and `crt_cv < 10.0`.
+  - **Condition 1:** active even before `seq 289` when `acceptedCount >= 6` and the last 5 accepted sequences are consecutive (`consec5`). Over entries in the last 6 accepted records with `seq - accu_seq <= 5`, requires `tran_inA_5min >= 10 * slope100 + 2` and rounded glucose `>= 1400`.
+  - **Latch (`err2_result_prev`):** carries across consecutive accepted records only when inside the active condition-0 window (`seq >= 289 && acceptedCount >= 20 && consec11 && refIdx >= 0`). Rejected records emit bit 2 = `0` and leave all 13 `err2_*` state fields untouched; a subsequent accepted record reusing the rejected sequence number preserves the latch.
+- **Delay sub-system (`err2_delay_*`):** from `acceptedCount >= 6`, computes `roc` (`dt <= 600` s) and 6-point OLS `slope_sharp` (`span <= 3600` s, `>= 4` valid glucoses `>= 50`). From `acceptedCount >= 576`, requires `>= 288` unflagged (`0`) entries in `err2_delay_flag_prev[0..563]` (capping any continuous delay episode at 288 records), computes 5%–95% value-inclusive trimmed means of `abs` over unflagged entries in `[0..563]`, applies `slope_sharp >= 0` hysteresis on `pre_condi[0..2]` (`roc >= 28*rocTm`, `slope >= 18*slpTm`, `slope >= 5.0`), sets `err2_delay_flag` when `c0 && c1 && (g >= 3.2*gluTm)`, and releases when any of the 6 recent slopes is `NaN` or all 6 are `< 0` with all 6 recent valid glucoses `< 1.1 * revised_value`. Feeds `data_type == 4` and `err_delay_arr[7]`.
+- **Device parameters:** Controlled perturbations confirmed all `err2_*` device fields are ignored even at exact threshold boundaries.
+- **Verification:** All 17 `err2_*` debug fields, bit 2, and the type-4
+  check matched over 375,539 accepted outputs in `err2_probe.py`.
+  The independent mixed holdouts still agree on bit 2 and expose
+  uncovered rapid-rise onset and release cases. The formula above
+  describes the implementation. [Combined audit](acceptance-audit.md)
 
 ## Error 1 (noise) and the noise break
 
@@ -192,7 +197,7 @@ Confirmed and implemented (`err1_noise_probe.py`, `CareSensAirError1.kt`, `CareS
   - On consecutive accepted records, `err1_i_sse_d_mean` is the mean squared error over the 30 raw 10 s currents against 6-step piecewise-linear interpolation of `[err1_prev_last_1min_curr, minuteCurrents[0..4]]`; `err1_is_contact_bad` is `(currents[1] - minute[0] < -0.5) && all(currents[k] - currents[k-1] > -0.5 for k in 2..29)`.
   - 288-record adaptive thresholds (`err1_th_sse_d_mean*`, `err1_th_diff*`) compute `10 × mean` over consecutive windows and track `min(prev, curr)`.
   - `err1_random_noise_temp_break` is `all(err1_i_sse_d_mean4h[-4:] >= 2.0)` (exact boundary `1.9999999 -> 0`, `2.0000000 -> 1`). Feeds `data_type == 4` and `err_delay_arr[7]`, resolving seed `202/16` input 484 trend.
-  - `err1_result = err1_result_prev || BranchA || BranchB`: Branch A counts `sse > thSse` in 48 records against `n1 = {43, 40, 37, 34}` at `{0.05, 0.1, 0.5}`; Branch B counts `sse > 3.0 && !contactBad` in 24 records `>= 12`. Cleared on sequence gaps; preserved across rejected records (which emit bit 1 = `0`).
+  - `err1_result = err1_result_prev || BranchA || BranchB`: Branch A counts `sse > max(thSse, 0.001)` in 48 final sequence numbers against `n1 = {43, 40, 37, 34}` at `{0.05, 0.1, 0.5}`; Branch B counts `sse > 3.0 && !contactBad` in 24 final sequence numbers `>= 12`. A sequence gap clears the latch. Rejected records preserve the latch and emit bit 1 = `0`.
 - **Part A (180-minute temporary-break detector `err1_result_TD`):**
   - Active when `acceptedCount >= 864`, 36 consecutive `accu_seq`, `time1Min[0] > 0`, `span <= 11400` s, and no duplicate `time1Min`.
   - Runs stages `m1`–`m3` (peak finding, `+-2` shift, `w = int(mean(SG)/10)`, `thr2 = 0.02 * mean(SG)`, `thr3 = 0.002 * mean(SG)`), `t1`–`t10` (trio formation, weak-pair merge, `t4`/`t5` peak extension, `t6` `v == p1` drop + previous-trio extension, `t7` asymmetry `(x + y - xy)/(1 - xy) < 0.10968708067307`, `t8` shared-peak extension `<= 1205` s with deeper valley, `t9` `<= 1201` s, `t10` drops `>= 0.2 * slope100`), `cnt` rising-edge overlap deduplication, and the 36-record `past_range` / `sumTD >= 2 || anyTD` latch.

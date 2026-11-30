@@ -26,6 +26,8 @@ class CareSensAirError1Test {
         return CareSensAirCalibration.Record(seq, timeSeconds, adc, 35.0)
     }
 
+    private fun priorSequences(seq: Int) = IntArray(48) { seq - 48 + it }
+
     @Test
     fun randomNoiseTempBreakFiresOnFourSlotsAndFeedsDataType4AndTrend() {
         val engine = CareSensAirCalibration(parameters)
@@ -85,7 +87,7 @@ class CareSensAirError1Test {
                 e1.sse4h[k] = boundary + 0.5
             }
             e1.thSse = boundary - 1e-6
-            e1.update(currents, minute, blended, times, 10.0, 50, 50, consecutive = true, slope100 = 5.0f)
+            e1.update(currents, minute, blended, times, 10.0, 50, 50, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(50))
             assertFalse("below $boundary needs more than $countAtBoundary slots", e1.resultPartB)
 
             // Restore slots and test exact boundary.
@@ -94,7 +96,7 @@ class CareSensAirError1Test {
                 e1.sse4h[k] = boundary + 0.5
             }
             e1.thSse = boundary
-            e1.update(currents, minute, blended, times, 10.0, 51, 51, consecutive = true, slope100 = 5.0f)
+            e1.update(currents, minute, blended, times, 10.0, 51, 51, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(51))
             assertTrue("at $boundary, $countAtBoundary slots must trigger Branch A", e1.resultPartB)
         }
 
@@ -103,7 +105,7 @@ class CareSensAirError1Test {
         e1.sse4h.fill(0.0)
         for (k in CareSensAirError1.HISTORY_100 - 45 until CareSensAirError1.HISTORY_100) e1.sse4h[k] = 0.08
         e1.thSse = 0.08
-        e1.update(currents, minute, blended, times, 10.0, 52, 52, consecutive = true, slope100 = 5.0f)
+        e1.update(currents, minute, blended, times, 10.0, 52, 52, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(52))
         assertFalse("sse == thSse must not trigger Branch A", e1.resultPartB)
     }
 
@@ -125,7 +127,7 @@ class CareSensAirError1Test {
         for (k in CareSensAirError1.HISTORY_100 - 11 until CareSensAirError1.HISTORY_100) e1.sse4h[k] = 4.0
         // Single steep drop at sample 1 (currents[1] - minute[0] = -10.0 < -0.5), flat afterward => contactBad = true.
         val contactBadCurrents = DoubleArray(30) { if (it == 0) 10.0 else 0.0 }
-        e1.update(contactBadCurrents, minute, blended, times, 10.0, 60, 60, consecutive = true, slope100 = 5.0f)
+        e1.update(contactBadCurrents, minute, blended, times, 10.0, 60, 60, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(60))
         assertTrue("expected err1_is_contact_bad == true", e1.contactBad1h[CareSensAirError1.HISTORY_100 - 1])
         assertFalse("contact-bad record must not count toward Branch B", e1.resultPartB)
 
@@ -134,18 +136,18 @@ class CareSensAirError1Test {
         e1.contactBad1h.fill(false)
         for (k in CareSensAirError1.HISTORY_100 - 11 until CareSensAirError1.HISTORY_100) e1.sse4h[k] = 4.0
         val severeNoise = DoubleArray(30) { if (it % 2 == 0) 13.0 else 7.0 }
-        e1.update(severeNoise, minute, blended, times, 10.0, 61, 61, consecutive = true, slope100 = 5.0f)
+        e1.update(severeNoise, minute, blended, times, 10.0, 61, 61, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(61))
         assertFalse(e1.contactBad1h[CareSensAirError1.HISTORY_100 - 1])
         assertTrue("12 severe non-contact-bad slots must trigger Branch B", e1.resultPartB)
         assertTrue(e1.resultPrev)
 
         // Quiet consecutive record stays latched via resultPrev.
         val quiet = DoubleArray(30) { 10.0 }
-        e1.update(quiet, minute, blended, times, 10.0, 62, 62, consecutive = true, slope100 = 5.0f)
+        e1.update(quiet, minute, blended, times, 10.0, 62, 62, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(62))
         assertTrue("Part B latch must hold on consecutive record", e1.resultPartB)
 
         // Sequence gap clears resultPrev and emits false.
-        e1.update(quiet, minute, blended, times, 10.0, 64, 63, consecutive = false, slope100 = 5.0f)
+        e1.update(quiet, minute, blended, times, 10.0, 64, 63, consecutive = false, slope100 = 5.0f, priorSequences = priorSequences(64))
         assertFalse("sequence gap must clear Part B latch", e1.resultPartB)
         assertFalse(e1.resultPrev)
     }
@@ -185,7 +187,7 @@ class CareSensAirError1Test {
         e1.thSse = 100.0
         e1.isFirst0 = true
 
-        e1.update(currents, minute, blended, sampleTime, 10.0, 936, acceptedCount = 900, consecutive = true, slope100 = 5.0f)
+        e1.update(currents, minute, blended, sampleTime, 10.0, 936, acceptedCount = 900, consecutive = true, slope100 = 5.0f, priorSequences = priorSequences(936))
         assertTrue("5 deep trios must latch TD anyCond", e1.tdAnyCond)
         assertTrue("TD must emit error 1", e1.resultTd)
         assertTrue(e1.activeError)
@@ -193,13 +195,13 @@ class CareSensAirError1Test {
 
         // Closing the TD gate via a sequence gap suppresses resultTd on that record while keeping tdAnyCond latched.
         val sampleTimeGap = LongArray(30) { tNew + 600L - 50L + 10L * it }
-        e1.update(currents, minute, blended, sampleTimeGap, 10.0, 938, acceptedCount = 901, consecutive = false, slope100 = 5.0f)
+        e1.update(currents, minute, blended, sampleTimeGap, 10.0, 938, acceptedCount = 901, consecutive = false, slope100 = 5.0f, priorSequences = priorSequences(938))
         assertFalse("closed TD gate must emit resultTd == false", e1.resultTd)
         assertTrue("tdAnyCond must remain latched across closed gate", e1.tdAnyCond)
     }
 
     @Test
-    fun versionSevenRestoresCleanlyAndVersionEightRoundTripsError1State() {
+    fun versionSevenRestoresCleanlyAndCurrentFormatRoundTripsError1State() {
         val state = CareSensAirCalibrationState().apply {
             count = 950
             previousSequence = 950
@@ -240,7 +242,8 @@ class CareSensAirError1Test {
 
         // Strip error1 payload and mark as version 7: must deserialize cleanly with default error1 state.
         val v7Bytes = currentBytes.copyOf(
-            currentBytes.size - CareSensAirError1.SERIALIZED_BYTES - CareSensAirRelativeCurrentLoss.EXTENDED_BYTES,
+            currentBytes.size - CareSensAirError1.SERIALIZED_BYTES -
+                CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
         )
         ByteBuffer.wrap(v7Bytes).putInt(7)
         val restoredV7 = CareSensAirCalibrationState.fromBytes(v7Bytes)

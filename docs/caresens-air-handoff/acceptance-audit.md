@@ -1,128 +1,165 @@
 # CareSens Air combined acceptance audit
 
-Task 02 (`945cef9d2`) is integrated with Task 08. The standard sweeps
-pass, including the previously withheld noise records. Task 04 has since
-closed the error-4 holdout gap. The error-2 stress gap from the combined
-audit still blocks cutover. App readings continue to use `libCALCULATION.so`.
+PR #1041 integrates Task 03 through `522cc7a0a` with Task 04 through
+`fe5c6fb50`. The combined engine closes the high-signal publication gap
+from the earlier audit and the error-1 regression from Task 03. The
+established suites pass. The new mixed holdouts expose rapid-rise delay
+and error-16 differences that block replacing the vendor engine. App
+readings still come from `libCALCULATION.so`.
 
-## Verified behavior
+## Processing and state
 
-- **Processing order.** Revised current reads the previous accepted rounded
-  glucose history and pre-record diabetes profile. Error 1 gets the current
-  raw, minute and blended currents after Kalman, before the delay/trend
-  FIFO. Its random-noise break feeds the same type-4 and trend gate as the
-  low-signal tests. The delay stage updates the shared rounded-glucose and
-  profile histories. Error 4 begins with the pre-record histories and
-  finishes with the current raw delay flag before updating its latch.
-  Error 16 consumes the current revised value and the
-  saved pre-record profile. Rejected records skip those accepted histories
-  and emit no bit 1. Synthesized records take the accepted pipeline, with
-  their own sample times and final sequences. Raw timing advances on
-  measured inputs, including contact rejections.
-- **Noise and detector state.** The committed black-box perturbations and
-  the 16 ordinary-noise and 20 TD probe fields passed. The ordinary-noise
-  latch survives rejection and clears on the next accepted sequence
-  discontinuity. TD holds its cumulative count/flag across closed windows.
-  When consecutive, in-window minute timestamps are equal, the vendor skips
-  new trios but can emit its existing TD latch. The {10808/12, 20808/21}
-  regressions confirm both cases around format-8 restart. The stress audit
-  also corrected the early branch of error-16 condition 0 from sequence 1728
-  to 865. A targeted probe verified the 864/865 boundary and the inclusive
-  loss threshold. [Task 02](tasks/02-error-1.md) · [Error 16 evidence](error-16-evidence.md)
-- **Restart and migration.** Format 8 added the adaptive thresholds,
-  noise histories, ordinary latch, TD histories and cumulative latch,
-  alongside the previous accepted raw means, temperature and fill offset.
-  Format 9 adds the histories for error-4 conditions 2–4.
-  Transient flags are recomputed for the next accepted record. Kotlin
-  tests compare results and final serialized bytes across restarts and
-  exercise vendor-state imports before and during noise, contact dropouts,
-  relative or sustained current loss and fills. Formats 2–8 can be read.
-  Format 8 preserves the error-4 latch and condition-1 history. It lacks the
-  longer history for conditions 2–4. Format 7 has fill inputs and lacks
-  the error-1 state. Formats 2–6 also lack the prior
-  raw means and temperature needed for an immediate fill, which can mark
-  continuation inexact. Mid-wear migration needs a compatible vendor
-  checkpoint, an authoritative replay from sensor start, or continued
-  vendor use until the next sensor.
+- Revised current reads the previous accepted rounded-glucose history and
+  pre-record diabetes profile. Error 1 and error 2 evaluate the current
+  record after Kalman and before the delay/trend stage. The noise break,
+  high-signal rapid-rise delay and raw low-signal delay independently set
+  the type-4 bit and feed the shared trend FIFO. Error-4 condition 4 sees
+  only the current raw low-signal delay, with its separate raw flag
+  history. The error-4 start step reads the pre-record histories, and its
+  finish step updates the latch. Error 16 consumes revised current and
+  the saved pre-record profile.
+- Rejected records leave the accepted detector histories intact and emit
+  neither bit 1 nor bit 2. A subsequent accepted sequence discontinuity
+  clears the ordinary noise latch and breaks the error-2 recovery latch.
+  TD keeps its cumulative count/flag across closed windows. In-window
+  equal minute timestamps skip new trios and can still emit the existing
+  TD latch. Synthesized records use their own times and final sequences
+  and take the regular accepted pipeline. Measured rejections still
+  advance the raw timing bookkeeping.
+- Format 10 appends error-2 state after the PR's format-9 error-4 history.
+  The version-9 reader requires the PR layout's exact remaining length,
+  so the incompatible, unreleased Task 03 version 9 is rejected. Formats
+  2–9 from the PR are readable. Checkpoints before format 10 lack the
+  error-2 continuation state, before 9 lack the longer error-4 histories,
+  before 8 lack error-1 state, and before 7 lack prior raw means and
+  temperature needed for an immediate autonomous fill. Legacy format
+  readability does not establish exact continuation. Mid-wear migration
+  requires a compatible vendor checkpoint or an authoritative replay from
+  sensor start. Switching at the next sensor start also avoids this gap.
+- The restart tests compare outputs and final serialized bytes. Vendor
+  imports cover active high-signal latches, rapid-rise delay, dropout,
+  relative and sustained loss, and fills. They include direct checks for
+  both format-9 payloads. The four-output fill shadow test remains in
+  place. Packed vendor responses also check high-signal-only type 4 and
+  an otherwise publishable recovery reading withheld by bit 2.
 
-## Differential results
+The seed-379152905 error-1 regression showed that the 48- and 24-step
+noise windows follow final sequence after a gap. Counting accepted
+records instead reused stale noise samples. Controlled perturbations
+confirmed the window boundaries and the 0.001 SSE threshold floor. The
+old engine emitted false bit 1 at one-based inputs 700–724, suppressing
+14 in-range readings at inputs 711–724. The new regression verifies
+fresh, format-10 restart and vendor-state takeover against the pinned
+reference. [Task 02](tasks/02-error-1.md)
 
-The oracle uses the shipped arm64 reference, SHA-256
+## Final differential results
+
+Reference SHA-256
 `0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf`.
-Comparison covers the newest measured result from each call, including
-calls with fills and later results. It checks the full data type,
-ordinary noise, TD and the noise-break flag separately. The native
-publication gate requires a result, zero mask and glucose strictly
-between 35 and 505 mg/dL. These counts precede app storage checks for
-duplicate IDs and timestamps.
+The audit compares the newest measured output for each input, checks
+type 4 and its three sources separately, and continues after fills. Raw
+mask counts include every measured output, and all six implemented bits
+(1, 2, 4, 16, 32, 64) are scored without detector-specific exclusions.
+The publication comparison requires an output, zero error mask and
+glucose strictly between 35 and 505 mg/dL. It precedes the app's duplicate
+ID and timestamp checks.
 
-| Corpus | Measured inputs | Raw mask discrepancies (vendor → engine) | Vendor withheld, engine eligible | Vendor eligible, engine suppressed |
+| Corpus | Measured inputs | Raw mask differences (vendor → engine) | Vendor withheld, engine eligible | Vendor eligible, engine suppressed |
 |---|---:|---|---:|---:|
-| Standard fresh and vendor-state takeover, 1,050 runs | 1,647,921 | 0 | 0 | 0 |
-| Development and holdout fixtures, 32 runs | 69,750 | 0 | 0 | 0 |
+| Standard fresh and takeover, 1,050 runs | 1,647,921 | 0 | 0 | 0 |
+| Development and holdout fixtures, 36 runs | 75,450 | 0 | 0 | 0 |
 | Autonomous clock-fill, four sweeps, 280 runs | 488,120 | 0 | 0 | 0 |
-| 18 stress transforms, prior combined audit | 27,000 | 1,898 (`2 → 0`), 86 (`18 → 16`) | 1,512 | 0 |
+| High-signal and noise stress, 18 transforms | 27,000 | 0 | 0 | 0 |
+| Task 03 high-signal holdout, 60 runs | 60,435 | 0 | 0 | 0 |
+| New mixed holdout 610701, 60 runs | 170,761 | 176 (`0 → 16`) | 0 | 167 |
+| New mixed holdout 610702, 60 runs | 187,858 | 37 (`0 → 16`), 70 (`4 → 20`) | 0 | 37 |
 
-In the clock-fill sweeps 246 calls synthesized 433 internal records, and
-215,107 subsequent measured outputs were compared. The dedicated
-autonomous state replay checked initial and reference sensitivity
-accumulators, timing/fill bookkeeping, accepted counts and modeled
-error-4, delay and error-16 conditions after filling. The fixture set
-includes repeated filling, day-seven transitions, restarts and takeover.
-There were zero inexact measured records and zero scored differences in
-the table. The nonzero raw differences remain visible in both the raw
-count and publication audit.
+The established clock sweeps checked 246 fill calls, 433 synthesized
+records and 215,107 later measured outputs. The dedicated autonomous
+state replay verified initial and reference sensitivity accumulators,
+timing, fill bookkeeping, accepted counts and detector conditions after
+filling without vendor-state injection. The suites reported zero
+inexact measured results. Task 03's post-fix probe passed six black-box
+edge-case replays and compared 17 debug fields, bit 2 and data type over
+375,539 accepted outputs (16,686 bit-2 outputs, 2,112 rapid-rise delays).
+Its separate Kotlin holdout reproduced all 7,736 bit-2 outputs and 1,528
+rapid-rise delays. The 1,512 unsafe high-signal publication decisions
+from the earlier stress audit are gone. Task 04's eight former
+publication discrepancies at 20808/24 also remain closed, with
+unconditional scoring of raw bit 4 and its five conditions.
 
-Task 04 closed all 11 raw mask differences in 20808/24, including the
-eight publication discrepancies at inputs 42–49. The earlier sweep
-exclusion hid 78,458 standard inputs from bit-4 scoring. An interim
-episode-scoped exclusion covered the 11 differing holdout records.
-Both exclusions have been removed. The default comparison checks each
-error-4 condition and the raw bit on every measured output. The
-[Task 04 report](tasks/04-error-4-conditions.md) records the additional
-targeted takeover, plateau and independent holdout checks.
+### New mixed holdouts
 
-## Remaining reliability requirements
+Both seeds combine high signals, noise, dropout bursts, sequence gaps,
+clock jumps and late sensitivity loss. Forty of the 120 runs begin the
+Kotlin replay at a vendor-state checkpoint near the high-signal episode.
+The cohorts exercised 198 fill calls, 383 synthesized records, 288,180
+later measured outputs and 2,135 rejected inputs. In these runs, bits 1,
+2, 4, 32 and 64 matched. The rapid-rise flag differed on 2,028 outputs
+independently of the bit-2 latch. There were 2,023 data-type differences
+and 341 measured trend differences. At 610701/35 input 575 the vendor
+raises the flag with delay conditions `[0,1,1]`. At 610701/3 input 911 it
+clears an already active flag despite finite recent slopes. These
+examples identify uncovered cases in onset and release, respectively.
+The existing rapid-rise formula stays in place pending recovery of the
+additional branches.
 
-| Condition | Evidence and consequence |
-|---|---|
-| **Error 2** | `high3` at input 512 and `sat` at input 506 start the vendor latch. It stays set into glucose recovery: 800 and 712 otherwise eligible outputs remain after the error-16 fix, spanning 75.38–220.05 mg/dL. The 86 overlapping `0x12` outputs are now withheld by the engine's error 16. An out-of-range filter is insufficient. Implement or independently validate an equivalent protection for the recovery interval before cutover. |
-| **Emitted errors 8 and 128** | Neither emitted in this audit or the existing temperature, duplicate sequence, rollover and clock stress probes. That does not establish reachability on transmitter-supplied device blocks. Bit 128's revised-current stage is already implemented and materially affects error 16. |
+| First false bit-16 output | Final sequence | Vendor → engine mask | Vendor-eligible inputs suppressed |
+|---|---:|---|---:|
+| 610701/16, input 1722 | 2032 | `0 → 16` | 30 |
+| 610701/53, input 2014 | 2018 | `0 → 16` | 137 |
+| 610702/53, input 1831 | 2133 | `0 → 16` | 37 |
+| 610702/58, input 2206 | 2282 | `4 → 20` | 0 |
 
-Before removing the library, close the remaining error-2 publication gap
-and repeat the bidirectional audit, validate the supported factory blocks
-with physical sensors across complete wears, and validate a migration
-route or switch at the next sensor start. Also run an autonomous replay
-against captured sensor inputs and vendor outputs. Historical fill
-publication and bit-exact floating-point arithmetic are optional for the
-measured-reading milestone. Fingerstick-list parity is outside the
-current driver path, which passes an empty list.
+The 204 wrongly suppressed readings span 94.30–141.06 mg/dL. Seventy
+further bit-16 differences overlap bit 4, so the vendor already withholds
+them. Nine further `0 → 16` differences fall outside the publication
+range. The first divergence is the open error-16 condition 0, upstream
+of the latch. The inspected ISF statistics matched. Changing the stored
+diabetes profile did not resolve the condition discrepancy. The audit
+returns a failure status for these cohorts and preserves the same
+comparison rules.
 
-## Debug shadow
+## Shadow comparator and release requirements
 
-The comparator now checks the actual output count and the newest
-measured output on multi-output calls. It reports raw masks, both
-publication gates, sequence, data type, glucose, trend and the six
-history entries. It distinguishes finite values, NaN and infinities.
-Inexact or unavailable measurements are counted separately. The
-per-sensor native lock already protects each driver's input/state/output
-buffers. Native enablement is sampled once per call, JNI bindings have
-thread-safe initialization, and the log counters are synchronized across
-sensors. The shadow imports a fresh vendor checkpoint per call. The
-synthetic output prefix and autonomous wear-long behavior are covered by
-offline replay. The Android arm64 NDK syntax check and host native
-loader/GATT tests passed. No physical sensor or on-device timing
-measurement was available for the audit.
+The debug shadow imports pre-call vendor state and compares the returned
+count and newest measured result. It checks raw masks, publication
+gates, sequence, type, glucose, trend and six history values. Packed
+fixtures exercise a four-output fill, a high-signal delay and an
+in-range bit-2 recovery, including mismatched counts, values, type and
+publication. Finite values, NaN and infinities are distinguished.
+Inexact or unavailable measurements are counted separately. The native
+driver's per-sensor lock protects the buffers, the JNI bindings are
+initialized thread-safely, and summary counters are synchronized
+across sensors. Autonomous continuation and synthesized inputs are
+covered by offline replay.
+
+The offline mobile and Wear unit suites, seven oracle unit tests, and
+host native library loader and GATT tests passed.
+
+Before removing the library, resolve or independently validate protection
+for the mixed error-16 suppressions and rapid-rise trend differences,
+then repeat the bidirectional audit. Validate supported factory blocks
+and full physical wears, including an autonomous replay against captured
+inputs and vendor outputs, and verify the migration route. The current
+results are synthetic or host test results. No physical sensor was
+tested. Emitted bits 8 and 128 were unobserved. This audit did not
+investigate their reachability further. The upstream revised-current
+stage is already implemented and feeds error 16. Publishing synthesized
+historical readings and bit-exact floating-point results are optional
+for the measured-reading milestone. Fingerstick-list parity remains
+outside the current driver path.
 
 ## Reproduction
 
-Use the reference setup in [Task 00](tasks/00-shared-infrastructure.md).
+Use the pinned reference setup in [Task 00](tasks/00-shared-infrastructure.md).
 
 ```sh
 oracle=tools/caresens-oracle
 for suite in 101 202 303 7 8 9 fixtures stress; do
     python3 "$oracle/research/combined_acceptance.py" "$suite"
 done
+python3 "$oracle/research/err2_probe.py" --all
 python3 "$oracle/research/combined_acceptance.py" 101 --clock-fill --runs 100
 for seed in 10808 20808 340281; do
     python3 "$oracle/research/combined_acceptance.py" "$seed" --clock-fill --runs 60
@@ -132,6 +169,9 @@ python3 "$oracle/research/combined_acceptance.py" 20808 --clock-fill --run 24
 python3 "$oracle/research/autonomous_fill_replay.py"
 python3 "$oracle/research/err1_noise_probe.py" --all
 python3 "$oracle/research/err16_history_probe.py" --early-stress-boundary
+for seed in 610701 610702; do
+    python3 "$oracle/research/combined_acceptance.py" "$seed" --mixed --runs 60
+done
 python3 -m unittest discover -s "$oracle"
 python3 tools/test-air-driver.py library
 python3 tools/test-air-driver.py gatt

@@ -78,6 +78,7 @@ internal class CareSensAirError1 {
         acceptedCount: Int,
         consecutive: Boolean,
         slope100: Float,
+        priorSequences: IntArray,
     ): Boolean {
         // Update trailing 36 accepted sequences and 180-minute rolling buffers.
         System.arraycopy(accuSeq, 1, accuSeq, 0, TD_RANGE - 1)
@@ -94,7 +95,7 @@ internal class CareSensAirError1 {
         }
 
         // Part B: ordinary noise and random-noise temporary break.
-        updatePartB(currents, minuteCurrents, current5Min, seq, consecutive)
+        updatePartB(currents, minuteCurrents, current5Min, seq, consecutive, priorSequences)
         prevLast1MinCurr = minuteCurrents[4]
         prevTranInA5Min = current5Min
 
@@ -110,6 +111,7 @@ internal class CareSensAirError1 {
         current5Min: Double,
         seq: Int,
         consecutive: Boolean,
+        priorSequences: IntArray,
     ) {
         if (seq < WARMUP_SEQ) {
             randomNoiseTempBreak = false
@@ -213,7 +215,13 @@ internal class CareSensAirError1 {
         }
         randomNoiseTempBreak = rntb
 
-        // Branch A: 48-record adaptive threshold excess count >= n1(thSse).
+        fun inWindow(offset: Int, length: Int): Boolean {
+            if (offset == 0) return true
+            val prior = priorSequences[priorSequences.size - offset]
+            return prior > 0 && seq - prior in 0 until length
+        }
+
+        // Branch A: count excesses over the last 48 final sequence numbers.
         var condA = false
         if (!thSse.isNaN()) {
             val n1 = when {
@@ -223,16 +231,18 @@ internal class CareSensAirError1 {
                 else -> 34
             }
             var above = 0
-            for (k in HISTORY_100 - 48 until HISTORY_100) {
-                if (sse4h[k] > thSse) above++
+            val threshold = maxOf(thSse, 0.001)
+            for (offset in 0 until 48) {
+                if (inWindow(offset, 48) && sse4h[sse4h.lastIndex - offset] > threshold) above++
             }
             condA = above >= n1
         }
 
-        // Branch B: 24-record severe-noise count (sse > 3.0 && !contactBad) >= 12.
+        // Branch B: severe non-contact noise over the last 24 final sequence numbers.
         var severe = 0
-        for (k in HISTORY_100 - 24 until HISTORY_100) {
-            if (sse4h[k] > BRANCH_B_SSE && !contactBad1h[k]) severe++
+        for (offset in 0 until 24) {
+            val k = sse4h.lastIndex - offset
+            if (inWindow(offset, 24) && sse4h[k] > BRANCH_B_SSE && !contactBad1h[k]) severe++
         }
         val condB = severe >= BRANCH_B_COUNT
 
