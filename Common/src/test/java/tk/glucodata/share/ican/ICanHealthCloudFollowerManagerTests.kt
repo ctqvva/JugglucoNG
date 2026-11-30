@@ -97,6 +97,56 @@ class ICanHealthCloudFollowerManagerTests {
     }
 
     @Test
+    fun reloginDoesNotChangeQueueOwnerWhenTheServerSuppliesMissingIds() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = ICanHealthCloudSettings(context, passwordCipher = TestPlainCipher())
+        settings.token = "tok1"
+        settings.account = "acct"
+        settings.password = "pwd"
+        settings.userId = ""
+        settings.tenantId = ""
+        settings.backfillProgressMs = 1000L
+        val ownerKey = settings.accountKey
+        val queue = ICanHealthCloudQueue(context)
+        queue.clear()
+        queue.enqueue(EgvUpload(serial = "SN1", timeMs = 5L, mgdl = 110, trend = 1))
+
+        val key = ICanHealthCloudJson.getRandomString()
+        var saveCalls = 0
+        val transport = FakeTransport { url, _, _ ->
+            when {
+                url.contains("oauth/token") ->
+                    HttpResult(200, """{"access_token":"tok2","user_id":"42","tenant_id":"t"}""")
+                url.contains("follower/save") -> {
+                    if (saveCalls++ == 0) {
+                        HttpResult(401, """{"code":401,"msg":"Not Authorized"}""")
+                    } else {
+                        HttpResult(
+                            200,
+                            ICanHealthCloudJson.aesEncrypt(
+                                key,
+                                """{"code":200,"success":true,"data":{"id":"7","email":"a@b.com","status":"invited"}}""",
+                            ),
+                        )
+                    }
+                }
+                else -> HttpResult(404, "")
+            }
+        }
+        val manager = ICanHealthCloudFollowerManager(
+            ICanHealthCloudClient(transport, keyFactory = { key }),
+            settings,
+        )
+
+        assertEquals("7", manager.invite("a@b.com", "", "", "")?.id)
+        assertEquals(ownerKey, settings.accountKey)
+        assertEquals("", settings.userId)
+        assertEquals("", settings.tenantId)
+        assertEquals(1, ICanHealthCloudQueue(context).peek().size)
+        assertEquals(1000L, settings.backfillProgressMs)
+    }
+
+    @Test
     fun inviteRetriesAbortedWhenAccountSwitchedDuringRelogin() {
         val context = RuntimeEnvironment.getApplication()
         val settings = ICanHealthCloudSettings(context, passwordCipher = TestPlainCipher())

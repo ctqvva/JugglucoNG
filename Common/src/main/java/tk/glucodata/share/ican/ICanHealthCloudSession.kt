@@ -35,8 +35,6 @@ internal object ICanHealthCloudSession {
         if (settings.session() != start) return false
         settings.token = result.sessionId
         if (result.model.refreshToken.isNotEmpty()) settings.refreshToken = result.model.refreshToken
-        if (result.model.userId.isNotEmpty()) settings.userId = result.model.userId
-        if (result.model.tenantId.isNotEmpty()) settings.tenantId = result.model.tenantId
         true
     }
 }

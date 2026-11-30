@@ -36,8 +36,8 @@ class ICanHealthCloudFollowerManager(
      * the request once with the fresh token.
      */
     private fun <T> withSessionRetry(block: (String) -> T): T {
-        // Relogin may legitimately enrich tenantId/userId, so fence on the account itself:
-        // it changes only when another account actually signed in.
+        // A silent refresh changes only the token; the account string identifies the patient
+        // and changes only when another account actually signed in.
         val account = settings.account.trim()
         val token = settings.token
         try {

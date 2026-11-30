@@ -1066,6 +1066,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         }
 
     /**
+     * Every owner sensor's stored rows from [fromMs] on, grouped by sensor and then by minute.
+     * Imported and ownerless rows are excluded: they must never be uploaded as a device reading.
+     */
+    suspend fun storedReadingsByMinuteBySensorSince(fromMs: Long = 0L): Map<String, Map<Long, HistoryReading>> =
+        withContext(Dispatchers.IO) {
+            val bySensor = HashMap<String, HashMap<Long, HistoryReading>>()
+            dao.getReadingsSince(fromMs).forEach { row ->
+                if (isImportedHistorySerial(row.sensorSerial)) return@forEach
+                bySensor.getOrPut(row.sensorSerial) { HashMap() }[ReadingDisplay.minuteOf(row.timestamp)] = row
+            }
+            bySensor
+        }
+
+    /**
      * Drops Auto records drawn from a Libre history row that a re-sync has taken
      * off the Auto line; see [RecordedDisplayVoiding.displacedHistoryMinutes].
      * Runs inside [replaceSensorBuckets]' transaction: a failure rolls the

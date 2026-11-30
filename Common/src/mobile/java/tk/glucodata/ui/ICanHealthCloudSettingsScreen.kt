@@ -87,29 +87,28 @@ private fun startIcanBackfill(context: android.content.Context, expectedAccountK
             val settings = ICanHealthCloudSettings(context)
             if (!settings.enabled || settings.token.isBlank()) return@runCatching
             val since = settings.backfillProgressMs.takeIf { it > 0L } ?: return@runCatching
-            val serial = tk.glucodata.SensorIdentity.resolveMainSensor() ?: return@runCatching
-            val roomSerial = tk.glucodata.SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
-            val readings = tk.glucodata.data.HistoryRepository(context)
-                .storedReadingsByMinuteForSensor(roomSerial, since).values
-            val rows = readings.map {
-                tk.glucodata.XdripBackfill.Row(
-                    it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt,
-                )
-            }
-            val rateByTime = rows.associateBy({ it.timeMs }, { it.rate })
-            val displayed = tk.glucodata.XdripBackfill.displayedRows(roomSerial, rows)
-            val uploads = displayed.map {
-                EgvUpload(
-                    roomSerial, it.timeMs, it.mgdl, icanBackfillTrendIndex(rateByTime[it.timeMs]),
-                )
+            val bySensor = tk.glucodata.data.HistoryRepository(context)
+                .storedReadingsByMinuteBySensorSince(since)
+            val uploads = ArrayList<EgvUpload>()
+            val historyRows = ArrayList<ICanHealthCloudUploader.Row>()
+            for ((roomSerial, readingsByMinute) in bySensor) {
+                val rows = readingsByMinute.values.map {
+                    tk.glucodata.XdripBackfill.Row(
+                        it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt,
+                    )
+                }
+                val rateByTime = rows.associateBy({ it.timeMs }, { it.rate })
+                val displayed = tk.glucodata.XdripBackfill.displayedRows(roomSerial, rows)
+                for (it in displayed) {
+                    if (it.mgdl <= 0) continue
+                    val trend = icanBackfillTrendIndex(rateByTime[it.timeMs])
+                    uploads += EgvUpload(roomSerial, it.timeMs, it.mgdl, trend)
+                    historyRows += ICanHealthCloudUploader.Row(roomSerial, it.timeMs, it.mgdl, trend)
+                }
             }
             ICanHealthCloudUploader.onHistoryStored(
-                roomSerial,
-                displayed.map {
-                    ICanHealthCloudUploader.Row(
-                        roomSerial, it.timeMs, it.mgdl, icanBackfillTrendIndex(rateByTime[it.timeMs]),
-                    )
-                },
+                historyRows.firstOrNull()?.serial ?: return@runCatching,
+                historyRows,
                 expectedAccountKey = expectedAccountKey,
             )
             ICanHealthCloudUploader.durableBackfillRows(
