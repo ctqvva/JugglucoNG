@@ -180,14 +180,21 @@ class LumiflexCloudUploader(
             }
         }
         newestFresh?.let { newest ->
-            if (nowMs - settings.lastTrendMs >= 5 * 60_000L && settings.isCurrent(session)) {
+            val pushMs = System.currentTimeMillis()
+            if (pushMs - newest.timeMs in 0..10 * 60_000L &&
+                pushMs - settings.lastTrendMs >= 5 * 60_000L && settings.isCurrent(session)
+            ) {
                 when (val pushed = client.saveTrend(session.token, session.userId, LumiflexTrend.fromRecord(newest))) {
-                    is LumiflexCloudClient.SyncResult.Ok -> settings.recordTrend(session, newest.timeMs)
+                    is LumiflexCloudClient.SyncResult.Ok -> settings.recordTrend(session, pushMs)
                     is LumiflexCloudClient.SyncResult.Failed -> {
                         if (pushed.kind == LumiflexCloudError.Kind.UNAUTHORIZED) {
                             settings.invalidateSession(session)
                             return FlushResult.Unauthorized(uploaded)
                         }
+                        // The record left the queue on a successful history upload; put the newest
+                        // one back so the next worker run retries the trend instead of losing it.
+                        settings.withCurrentSession(session) { queue.enqueue(newest, session.account) }
+                        return FlushResult.Failed(uploaded, pushed.code, pushed.message, pushed.kind)
                     }
                 }
             }
