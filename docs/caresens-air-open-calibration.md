@@ -98,8 +98,9 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   Format 7 adds the accepted input used for the next fill.
   Format 8 persists the error-1 buffers, adaptive thresholds, and TD state.
   Format 9 adds the histories for error-4 conditions 2–4.
-  Format 10 appends the error-2 histories and latch. Formats 2–9 from
-  the PR branch remain readable. The experimental Task 03 format 9
+  Format 10 appends the error-2 histories and latch. Format 11 adds the
+  error-16 mode history and its reference. Formats 2–10 from the PR
+  branch remain readable. The experimental Task 03 format 9
   has a different layout and is rejected. Exact mid-wear migration
   requires a compatible vendor checkpoint or replay from sensor start.
 - **Randomised sweep** (`tools/caresens-oracle/differential.py`): random factory
@@ -143,8 +144,8 @@ The reference is the arm64 `libCALCULATION.so` the app ships
   factory glucose, rescaled glucose, history and trend separately, so a
   difference points at the stage that causes it.
 
-The mixed high-signal, noise and clock-fill holdouts found false error-16
-suppressions and rapid-rise delay differences. See the
+The mixed high-signal, noise and clock-fill holdouts match error-16
+conditions, latch and publication. Rapid-rise delay differences remain. See the
 [combined acceptance audit](caresens-air-handoff/acceptance-audit.md).
 
 The sample current (step 1) agrees with the

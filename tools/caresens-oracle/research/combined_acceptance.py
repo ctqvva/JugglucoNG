@@ -90,12 +90,16 @@ def main():
         result = df.compare_records(actual, o, g, count, df.MODELLED, continue_after_fill=True)
         accepted = (count > 0) & (o['data_type'] != 2) & ((o['errcode'] & 64) == 0)
         delay_diffs = actual['signal_delay_flags'] ^ (g['err4_delay_flag'] | (g['err2_delay_flag'] << 1))
+        conditions16 = g['err16_condi'] @ (1 << np.arange(7))
+        condition16_diffs = accepted & (conditions16 != actual['error16_conditions'])
         summary.update(runs=1, inputs=len(count), multi_output=result.after_fill,
                        synthesized=int(np.maximum(count.astype(int) - 1, 0).sum()),
                        post_fill=result.post_fill, inexact=result.inexact,
                        rejected=int((o['data_type'] == 2).sum()),
                        high_delay=int(g['err2_delay_flag'].sum()), low_delay=int(g['err4_delay_flag'].sum()),
                        noise_delay=int(g['err1_random_noise_temp_break'].sum()),
+                       error16_conditions=int(np.count_nonzero(accepted & (conditions16 != 0))),
+                       error16_condition_diff=int(condition16_diffs.sum()),
                        high_delay_diff=int((accepted & ((delay_diffs & 2) != 0)).sum()),
                        low_delay_diff=int((accepted & ((delay_diffs & 1) != 0)).sum()),
                        type_diff=int((actual['type'] != o['data_type']).sum()),
@@ -110,6 +114,11 @@ def main():
         scored += result.scored_mismatches
         mismatched = v != a
         key_counts(raw, v, a, mismatched)
+        if condition16_diffs.any():
+            i = np.flatnonzero(condition16_diffs)[0]
+            print(f'{name} first error-16 trigger difference: input {i + begin + 1}, '
+                  f'sequence {o["seq_number_final"][i]}, condition masks '
+                  f'({conditions16[i]}, {actual["error16_conditions"][i]})')
         if mismatched.any():
             i = np.flatnonzero(mismatched)[0]
             print(f'{name} first raw mask difference: input {i + begin + 1}, '
@@ -150,7 +159,8 @@ def main():
         values = glucose[label]
         span = f', eligible glucose {min(values):.6f}–{max(values):.6f}' if values else ''
         print(f'{label}: {sum(tally.values())}, mask pairs {dict(sorted(tally.items()))}{span}')
-    return int(bool(first_stages or raw or withheld or suppressed or summary['inexact']))
+    return int(bool(first_stages or raw or withheld or suppressed or summary['inexact']
+                    or summary['error16_condition_diff']))
 
 
 if __name__ == '__main__':

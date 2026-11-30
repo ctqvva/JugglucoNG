@@ -3,8 +3,8 @@
 PR #1041 integrates Task 03 through `522cc7a0a` with Task 04 through
 `fe5c6fb50`. The combined engine closes the high-signal publication gap
 from the earlier audit and the error-1 regression from Task 03. The
-established suites pass. The new mixed holdouts expose rapid-rise delay
-and error-16 differences that block replacing the vendor engine. App
+format-11 follow-up closes the mixed-holdout error-16 differences.
+Rapid-rise delay parity and physical validation remain open. App
 readings still come from `libCALCULATION.so`.
 
 ## Processing and state
@@ -26,10 +26,12 @@ readings still come from `libCALCULATION.so`.
   TD latch. Synthesized records use their own times and final sequences
   and take the regular accepted pipeline. Measured rejections still
   advance the raw timing bookkeeping.
-- Format 10 appends error-2 state after the PR's format-9 error-4 history.
+- Format 11 appends the error-16 mode history and its reference state.
+  Format 10 added error-2 state after the PR's format-9 error-4 history.
   The version-9 reader requires the PR layout's exact remaining length,
   so the incompatible, unreleased Task 03 version 9 is rejected. Formats
-  2–9 from the PR are readable. Checkpoints before format 10 lack the
+  2–10 from the PR are readable. Format 10 lacks the mode history needed
+  for exact continuation. Checkpoints before format 10 also lack the
   error-2 continuation state, before 9 lack the longer error-4 histories,
   before 8 lack error-1 state, and before 7 lack prior raw means and
   temperature needed for an immediate autonomous fill. Legacy format
@@ -49,15 +51,16 @@ records instead reused stale noise samples. Controlled perturbations
 confirmed the window boundaries and the 0.001 SSE threshold floor. The
 old engine emitted false bit 1 at one-based inputs 700–724, suppressing
 14 in-range readings at inputs 711–724. The new regression verifies
-fresh, format-10 restart and vendor-state takeover against the pinned
+fresh replay, restart and vendor-state takeover against the pinned
 reference. [Task 02](tasks/02-error-1.md)
 
 ## Final differential results
 
 Reference SHA-256
 `0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf`.
-The audit compares the newest measured output for each input, checks
-type 4 and its three sources separately, and continues after fills. Raw
+The audit compares the newest measured output for each input and
+continues after fills. It checks type 4 and its three inputs separately,
+and checks the error-16 trigger mask independently of the latch. Raw
 mask counts include every measured output, and all six implemented bits
 (1, 2, 4, 16, 32, 64) are scored without detector-specific exclusions.
 The publication comparison requires an output, zero error mask and
@@ -71,8 +74,9 @@ ID and timestamp checks.
 | Autonomous clock-fill, four sweeps, 280 runs | 488,120 | 0 | 0 | 0 |
 | High-signal and noise stress, 18 transforms | 27,000 | 0 | 0 | 0 |
 | Task 03 high-signal holdout, 60 runs | 60,435 | 0 | 0 | 0 |
-| New mixed holdout 610701, 60 runs | 170,761 | 176 (`0 → 16`) | 0 | 167 |
-| New mixed holdout 610702, 60 runs | 187,858 | 37 (`0 → 16`), 70 (`4 → 20`) | 0 | 37 |
+| Mixed holdout 610701, 60 runs | 170,761 | 0 | 0 | 0 |
+| Mixed holdout 610702, 60 runs | 187,858 | 0 | 0 | 0 |
+| Independent mixed holdout 610711, 60 runs | 183,868 | 0 | 0 | 0 |
 
 The established clock sweeps checked 246 fill calls, 433 synthesized
 records and 215,107 later measured outputs. The dedicated autonomous
@@ -88,37 +92,40 @@ from the earlier stress audit are gone. Task 04's eight former
 publication discrepancies at 20808/24 also remain closed, with
 unconditional scoring of raw bit 4 and its five conditions.
 
-### New mixed holdouts
+### Mixed holdouts
 
-Both seeds combine high signals, noise, dropout bursts, sequence gaps,
-clock jumps and late sensitivity loss. Forty of the 120 runs begin the
-Kotlin replay at a vendor-state checkpoint near the high-signal episode.
-The cohorts exercised 198 fill calls, 383 synthesized records, 288,180
-later measured outputs and 2,135 rejected inputs. In these runs, bits 1,
-2, 4, 32 and 64 matched. The rapid-rise flag differed on 2,028 outputs
-independently of the bit-2 latch. There were 2,023 data-type differences
-and 341 measured trend differences. At 610701/35 input 575 the vendor
-raises the flag with delay conditions `[0,1,1]`. At 610701/3 input 911 it
-clears an already active flag despite finite recent slopes. These
-examples identify uncovered cases in onset and release, respectively.
-The existing rapid-rise formula stays in place pending recovery of the
-additional branches.
+The mixed runs combine high signals, noise, dropout bursts, sequence
+gaps, clock jumps and late sensitivity loss. Sixty of the 180 runs
+begin the Kotlin replay at a vendor-state checkpoint near the
+high-signal episode. The cohorts exercised 297 fill calls, 583
+synthesized records and 438,344 later measured outputs. The error-16
+trigger mask matched on every accepted measured output, including
+35,664 outputs where at least one condition was active. All 77,735
+vendor bit-16 outputs matched, with zero additional bit-16 outputs and
+zero publication discrepancies in either direction.
 
-| First false bit-16 output | Final sequence | Vendor → engine mask | Vendor-eligible inputs suppressed |
-|---|---:|---|---:|
-| 610701/16, input 1722 | 2032 | `0 → 16` | 30 |
-| 610701/53, input 2014 | 2018 | `0 → 16` | 137 |
-| 610702/53, input 1831 | 2133 | `0 → 16` | 37 |
-| 610702/58, input 2206 | 2282 | `4 → 20` | 0 |
+| Historical first false bit-16 output at `efc74a04f` | Final sequence | First divergent condition | Former vendor-eligible outputs suppressed |
+|---|---:|---:|---:|
+| 610701/16, input 1722 | 2032 | 0 | 30 |
+| 610701/53, input 2014 | 2018 | 0 | 137 |
+| 610702/53, input 1831 | 2133 | 0 | 37 |
+| 610702/58, input 2206 | 2282 | 2 | 0 |
 
-The 204 wrongly suppressed readings span 94.30–141.06 mg/dL. Seventy
-further bit-16 differences overlap bit 4, so the vendor already withholds
-them. Nine further `0 → 16` differences fall outside the publication
-range. The first divergence is the open error-16 condition 0, upstream
-of the latch. The inspected ISF statistics matched. Changing the stored
-diabetes profile did not resolve the condition discrepancy. The audit
-returns a failure status for these cohorts and preserves the same
-comparison rules.
+All 204 false suppressions and all 283 raw bit-16 differences are
+closed. The original trigger became active prematurely when the mode
+of the recent ISFs was sufficiently prevalent and neither the mode
+nor the minimum trend had fallen enough. A minimum-only gate would
+have missed real vendor failures later in the same runs. Controlled
+pre-record perturbations verified the alternative mode path, the
+minimum path, the 24-record window, and the rounding boundaries.
+The fourth case uses condition 2 and the same mode history. The
+independent seed also exercised the flat long-minimum fit path in
+condition 0 for the higher diabetes profiles. [Error 16 evidence](error-16-evidence.md#isf-mode-and-mature-loss-conditions)
+
+The two original mixed seeds still have 2,028 rapid-rise flag and 341
+trend differences. The new seed has 789 flag and 191 trend differences.
+The audit still reports these differences and exits with a failure
+status for the mixed cohorts.
 
 ## Shadow comparator and release requirements
 
@@ -138,8 +145,7 @@ The offline mobile and Wear unit suites, seven oracle unit tests, and
 host native library loader and GATT tests passed.
 
 Before removing the library, resolve or independently validate protection
-for the mixed error-16 suppressions and rapid-rise trend differences,
-then repeat the bidirectional audit. Validate supported factory blocks
+for the rapid-rise trend differences, then repeat the bidirectional audit. Validate supported factory blocks
 and full physical wears, including an autonomous replay against captured
 inputs and vendor outputs, and verify the migration route. The current
 results are synthetic or host test results. No physical sensor was
@@ -169,7 +175,9 @@ python3 "$oracle/research/combined_acceptance.py" 20808 --clock-fill --run 24
 python3 "$oracle/research/autonomous_fill_replay.py"
 python3 "$oracle/research/err1_noise_probe.py" --all
 python3 "$oracle/research/err16_history_probe.py" --early-stress-boundary
-for seed in 610701 610702; do
+python3 "$oracle/research/err16_loss_trends_probe.py"
+python3 "$oracle/research/err16_rules.py" --fixtures
+for seed in 610701 610702 610711; do
     python3 "$oracle/research/combined_acceptance.py" "$seed" --mixed --runs 60
 done
 python3 -m unittest discover -s "$oracle"

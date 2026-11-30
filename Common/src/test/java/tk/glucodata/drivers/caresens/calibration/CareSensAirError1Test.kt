@@ -240,10 +240,11 @@ class CareSensAirError1Test {
         assertTrue(roundTripped.error1.tdAnyCond)
         assertEquals(950, roundTripped.error1.accuSeq[35])
 
-        // Strip error1 payload and mark as version 7: must deserialize cleanly with default error1 state.
+        // Strip all extensions since version 7 to exercise its old layout.
         val v7Bytes = currentBytes.copyOf(
             currentBytes.size - CareSensAirError1.SERIALIZED_BYTES -
-                CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES,
+                CareSensAirRelativeCurrentLoss.EXTENDED_BYTES - CareSensAirError2.SERIALIZED_BYTES -
+                CareSensAirError16.MODE_SERIALIZED_BYTES,
         )
         ByteBuffer.wrap(v7Bytes).putInt(7)
         val restoredV7 = CareSensAirCalibrationState.fromBytes(v7Bytes)

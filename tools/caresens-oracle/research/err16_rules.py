@@ -8,7 +8,7 @@ from err16_state_probe import EARLY_PROFILE, PREFIX
 from sc import REF, co, mf, np, runspec
 
 
-LONG_SLOPE_HALF_STEP = 5e-11
+ROUNDING_HALF_STEP = 5e-11
 
 
 def predict(states, profile):
@@ -16,12 +16,15 @@ def predict(states, profile):
     lo = lambda name: field(name)[:, -24:].min(axis=1)
     hi = lambda name: field(name)[:, -24:].max(axis=1)
 
-    def drop(name, threshold, suffix=''):
-        return (hi(name + '_diff' + suffix) <= -threshold) & (hi(name + '_ratio' + suffix) <= -threshold)
+    def drop(name, threshold, suffix='', *, percent=None, rounded=False):
+        ratio_threshold = threshold if percent is None else percent
+        margin = ROUNDING_HALF_STEP if rounded else 0
+        return ((hi(name + '_diff' + suffix) <= margin - threshold)
+                & (hi(name + '_ratio' + suffix) <= margin - ratio_threshold))
 
     def fall(name, suffix, slope):
         # Long-trend slope comparisons round at the 1e-10 boundary.
-        margin = LONG_SLOPE_HALF_STEP if suffix == '2' else 0
+        margin = ROUNDING_HALF_STEP if suffix == '2' else 0
         return (hi(name + '_slope' + suffix) <= -slope - margin if margin else
                 hi(name + '_slope' + suffix) < -slope) & (lo(name + '_rsq' + suffix) > 0.8)
 
@@ -36,24 +39,33 @@ def predict(states, profile):
     consecutive = sequence[:, -1] - sequence[:, -24] == 23
 
     major_loss = drop('trend_min', 50) & drop('trend_mean', 40)
+    mode_is_stable = lo('trend_mode_proportion') > 10 + ROUNDING_HALF_STEP
+    low0 = (~mode_is_stable | drop('trend_mode', 50, rounded=True)
+            | drop('trend_min', 50, percent=40, rounded=True))
+    low2 = (~mode_is_stable | drop('trend_mode', 25, rounded=True) | drop('trend_min', 20, rounded=True))
+    def flat(slope, min_rsq, *, rounded=False):
+        return ((hi('trend_min_slope2') < slope - ROUNDING_HALF_STEP)
+                & (lo('trend_min_slope2') > -slope + ROUNDING_HALF_STEP)
+                & ((lo('trend_min_rsq2') >= min_rsq + ROUNDING_HALF_STEP) if rounded
+                   else (lo('trend_min_rsq2') > min_rsq)))
+
     condition0 = ready & (
-        ((diabetes_low | (profile == 100)) & drop('trend_mean', 50))
+        ((profile == 100) & drop('trend_mean', 50))
+        | (diabetes_low & low0 & drop('trend_mean', 50, rounded=True))
         | (moderate & major_loss)
-        | (strong & major_loss & fall('trend_min', '2', 10) & (steady > 5) & near)
+        | (strong & major_loss & (fall('trend_min', '2', 10) | flat(6, .9, rounded=True)) & (steady > 5) & near)
     )
     condition1 = ready & diabetes_low & (
         ((hi('trend_mean_diff') <= -50) & fall('trend_mean', '', 5))
         | ((hi('trend_min_diff') <= -50) & fall('trend_min', '1', 15))
     )
-    flat = ((hi('trend_min_slope2') < 4 - LONG_SLOPE_HALF_STEP)
-            & (lo('trend_min_slope2') > -4 + LONG_SLOPE_HALF_STEP)
-            & (lo('trend_min_rsq2') > 0.9))
     contraction = drop('trend_min', 20) & drop('trend_mean', 20)
     middle = contraction & ((steady > 60) | rise)
     condition2 = ready & near & (
-        ((diabetes_low | (profile == 100)) & drop('trend_mean', 35) & rise)
+        ((profile == 100) & drop('trend_mean', 35) & rise)
+        | (diabetes_low & low2 & drop('trend_mean', 35, rounded=True) & rise)
         | (moderate & middle)
-        | (strong & middle & (fall('trend_min', '2', 7) | flat))
+        | (strong & middle & (fall('trend_min', '2', 7) | flat(4, .9)))
     )
     early = (sequence[:, -1] >= 865) & ~ready & drop('trend_mean', 70, '_early')
     return np.column_stack([condition0 | early, condition1, condition2]) & consecutive[:, None]
