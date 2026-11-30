@@ -9,16 +9,32 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.zip.CRC32
+import tk.glucodata.drivers.caresens.calibration.CareSensAirVendorState
 
-/** The model state is reconstructed from a small, fsynced raw log from sequence one. */
+/** Rebuilds from a checked migration checkpoint and/or a contiguous fsynced raw log. */
 internal class CareSensAirJournal(private val directory: File, engineId: String, sensorId: String) {
     private val sessionBinding = sha256("$engineId\n$sensorId".toByteArray(Charsets.UTF_8))
-    private val configFile = File(directory, "factory.v1")
+    private val configFile = File(directory, "factory.v2")
     private val records = File(directory, "records.v1")
     private val livePublication = File(directory, "live.v1")
 
-    class Config(val packed: ByteArray, val wire: ByteArray, val chunkSizes: IntArray) {
+    class Config(
+        val packed: ByteArray,
+        val wire: ByteArray,
+        val chunkSizes: IntArray,
+        val historyThrough: Int = 0,
+        val checkpoint: ByteArray? = null,
+    ) {
         val startSeconds: Long get() = packed.littleEndian().u32(CareSensAirFactoryConfig.START_OFFSET)
+        // seq_prev in the imported vendor state is the raw cursor, without clock-fill offset.
+        val initialCursor: Int get() = checkpoint?.littleEndian()?.u16(16) ?: 0
+
+        init {
+            require(packed.size == CareSensAirFactoryConfig.PACKED_BYTES)
+            require(checkpoint == null || checkpoint.size == CareSensAirVendorState.SIZE)
+            require(historyThrough.toLong() in 0..CareSensAirFactoryConfig.MAX_SEQUENCE)
+            require(checkpoint == null || initialCursor.toLong() in 1..CareSensAirFactoryConfig.MAX_SEQUENCE)
+        }
     }
 
     class Entry(val frame: ByteArray, val receivedSeconds: Long, val timestampSeconds: Long) {
@@ -31,7 +47,8 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             check(!records.exists()) { "CareSens Air factory configuration is missing" }
             return null
         }
-        require(configFile.length() in (4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8)..4600L)
+        require(configFile.length() in (4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8)
+            ..(4600L + CareSensAirVendorState.SIZE + 8))
         val all = configFile.readBytes()
         val payload = all.copyOfRange(0, all.size - HASH_BYTES)
         require(sha256(payload).contentEquals(all.copyOfRange(payload.size, all.size))) {
@@ -45,17 +62,26 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         val packed = readBytes(bytes, CareSensAirFactoryConfig.PACKED_BYTES)
         val wire = readBytes(bytes, bytes.int.also { require(it in 0..726) })
         val sizes = IntArray(bytes.int.also { require(it in 0..655) }) { bytes.int }
+        val through = bytes.int
+        val checkpoint = when (val size = bytes.int) {
+            0 -> null
+            CareSensAirVendorState.SIZE -> readBytes(bytes, size)
+            else -> error("Invalid CareSens Air migration checkpoint")
+        }
         require(!bytes.hasRemaining())
-        return Config(packed, wire, sizes)
+        return Config(packed, wire, sizes, through, checkpoint)
     }
 
     fun saveConfig(config: Config) {
         check(!configFile.exists() && !records.exists())
         val bytes = ByteBuffer.allocate(
-            4 + HASH_BYTES + config.packed.size + 4 + config.wire.size + 4 + config.chunkSizes.size * 4,
+            4 + HASH_BYTES + config.packed.size + 4 + config.wire.size + 4 + config.chunkSizes.size * 4 +
+                8 + (config.checkpoint?.size ?: 0),
         ).putInt(CONFIG_MAGIC).put(sessionBinding)
             .put(config.packed).putInt(config.wire.size).put(config.wire).putInt(config.chunkSizes.size)
         config.chunkSizes.forEach { bytes.putInt(it) }
+        bytes.putInt(config.historyThrough).putInt(config.checkpoint?.size ?: 0)
+        config.checkpoint?.let { bytes.put(it) }
         val payload = bytes.array()
         writeAtomic(configFile, payload + sha256(payload))
     }
@@ -88,10 +114,11 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
     }
 
     fun replay(config: Config, consume: (Entry) -> Unit): Int {
-        if (!records.exists()) return 0
+        if (!records.exists()) return config.initialCursor
         return RandomAccessFile(records, "rw").use { file ->
             val remaining = file.length() - HEADER_BYTES
-            require(remaining in 0..(CareSensAirFactoryConfig.MAX_SEQUENCE * ENTRY_BYTES + ENTRY_BYTES - 1)) {
+            val maxEntries = CareSensAirFactoryConfig.MAX_SEQUENCE - config.initialCursor
+            require(remaining in 0..(maxEntries * ENTRY_BYTES + ENTRY_BYTES - 1)) {
                 "Invalid CareSens Air journal size"
             }
             require(file.readInt() == RECORD_MAGIC)
@@ -99,7 +126,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             require(configBinding(config).contentEquals(binding))
             val entries = (remaining / ENTRY_BYTES).toInt()
             val data = ByteArray(ENTRY_BYTES - 4)
-            for (sequence in 1..entries) {
+            for (sequence in config.initialCursor + 1..config.initialCursor + entries) {
                 file.readFully(data)
                 require(file.readInt() == crc(data)) { "Corrupt CareSens Air record" }
                 val bytes = ByteBuffer.wrap(data)
@@ -113,13 +140,13 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
                 file.setLength(file.filePointer)
                 file.fd.sync()
             }
-            entries
+            config.initialCursor + entries
         }
     }
 
     fun append(config: Config, expectedPrevious: Int, entry: Entry) {
         check(entry.record.sequence == expectedPrevious + 1L)
-        if (expectedPrevious == 0 && !records.exists()) {
+        if (expectedPrevious == config.initialCursor && !records.exists()) {
             val temporary = File(directory, "records.tmp")
             FileOutputStream(temporary).use {
                 it.write(ByteBuffer.allocate(HEADER_BYTES).putInt(RECORD_MAGIC).put(configBinding(config)).array())
@@ -128,7 +155,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             Files.move(temporary.toPath(), records.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }
         RandomAccessFile(records, "rw").use { file ->
-            check(file.length() == HEADER_BYTES + expectedPrevious.toLong() * ENTRY_BYTES)
+            check(file.length() == HEADER_BYTES + (expectedPrevious - config.initialCursor).toLong() * ENTRY_BYTES)
             val data = ByteBuffer.allocate(ENTRY_BYTES - 4).put(entry.frame)
                 .putLong(entry.receivedSeconds).putLong(entry.timestampSeconds).array()
             file.seek(file.length())
@@ -138,13 +165,16 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         }
     }
 
-    private fun configBinding(config: Config): ByteArray = sha256(sessionBinding + config.packed)
+    private fun configBinding(config: Config): ByteArray = sha256(
+        sessionBinding + config.packed + ByteBuffer.allocate(Int.SIZE_BYTES).putInt(config.historyThrough).array() +
+            (config.checkpoint ?: ByteArray(0)),
+    )
 
     private fun publicationBinding(config: Config, sequence: Int): ByteArray =
         sha256(configBinding(config) + ByteBuffer.allocate(Int.SIZE_BYTES).putInt(sequence).array())
 
     private companion object {
-        const val CONFIG_MAGIC = 0x43534631 // CSF1
+        const val CONFIG_MAGIC = 0x43534632 // CSF2
         const val RECORD_MAGIC = 0x43535231 // CSR1
         const val HASH_BYTES = 32
         const val HEADER_BYTES = 4 + HASH_BYTES

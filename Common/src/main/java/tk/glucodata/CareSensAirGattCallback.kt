@@ -26,11 +26,12 @@ import tk.glucodata.drivers.caresens.CareSensAirJournal
 import tk.glucodata.drivers.caresens.CareSensAirProtocol
 import tk.glucodata.drivers.caresens.CareSensAirSession
 import tk.glucodata.drivers.caresens.CareSensAirVersion
-import tk.glucodata.drivers.caresens.careSensAirEngineFactory
 import tk.glucodata.drivers.caresens.hasHeader
+import tk.glucodata.drivers.caresens.legacyAirConfig
+import tk.glucodata.drivers.caresens.openCareSensAirEngine
 
 /**
- * Private-test collector. Android scan, PIN storage and the native poll shell retain the normal
+ * Experimental collector. Android scan, PIN storage and the native poll shell retain the normal
  * CareSens identity. The BLE state and calibration cursor are owned by the Kotlin worker.
  */
 @SuppressLint("MissingPermission")
@@ -38,9 +39,9 @@ internal class CareSensAirGattCallback(
     serial: String,
     pointer: Long,
     private val directory: File,
-    private val openEngine: ((ByteArray) -> CareSensAirEngine)?,
+    private val openEngine: ((CareSensAirJournal.Config) -> CareSensAirEngine)?,
     private val worker: ScheduledExecutorService = sharedWorker,
-    unavailableMessage: String = "CareSens Air private engine unavailable",
+    unavailableMessage: String = "CareSens Air managed storage unavailable",
 ) : SuperGattCallback(serial, pointer, SensorSourceResolver.SENSOR_KIND_CARESENS_AIR) {
     private enum class Stage {
         MTU, DISCOVERY, SERIAL, SOFTWARE, REGISTER_SUBSCRIBE, REGISTER_REPLY, BOND,
@@ -57,6 +58,8 @@ internal class CareSensAirGattCallback(
         var syncClock = false
         var start: CareSensAirProtocol.StartInfo? = null
         var startSeconds = 0L
+        var existingStart = 0L
+        var existingTail = 0
         val factory = CareSensAirInfoAssembler()
         var askedCount = false
         var remaining: Int? = null
@@ -66,7 +69,7 @@ internal class CareSensAirGattCallback(
 
     private val expectedSerial = serial.takeLast(12)
     private val registration = File(directory, "registered")
-    private val journal = CareSensAirJournal(directory, BuildConfig.CARESENS_AIR_ENGINE_ID, serial)
+    private val journal = CareSensAirJournal(directory, "kotlin-calibration-v1", serial)
     private var session: CareSensAirSession? = null
     @Volatile private var link: Link? = null
     @Volatile private var pairingGatt: BluetoothGatt? = null
@@ -82,7 +85,7 @@ internal class CareSensAirGattCallback(
         if (blocked) handshake = unavailableMessage
     }
 
-    // A parked experimental identity is still owned here when the private JAR is absent.
+    // A parked experimental identity still belongs to this collector.
     // Report it as handled to avoid starting a scan repeatedly.
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
@@ -243,7 +246,8 @@ internal class CareSensAirGattCallback(
             stage == Stage.REGISTER_SUBSCRIBE && uuid == REGISTRATION -> {
                 require(status == BluetoothGatt.GATT_SUCCESS)
                 after(100) {
-                    write(REGISTRATION, CareSensAirProtocol.registerApp(!registration.exists() && session == null), Stage.REGISTER_REPLY)
+                    val unused = !registration.exists() && session == null && existingStart == 0L
+                    write(REGISTRATION, CareSensAirProtocol.registerApp(unused), Stage.REGISTER_REPLY)
                 }
             }
             stage == Stage.DATA_SUBSCRIBE && uuid == DATA -> {
@@ -322,7 +326,7 @@ internal class CareSensAirGattCallback(
                 val info = requireNotNull(CareSensAirProtocol.parseStartInfo(frame, software))
                 require(info.elapsedSeconds <= CareSensAirFactoryConfig.MAX_SEQUENCE * CareSensAirFactoryConfig.RECORD_INTERVAL_SECONDS)
                 start = info
-                startSeconds = nowSeconds() - info.elapsedSeconds
+                startSeconds = existingStart.takeIf { it > 0 } ?: (nowSeconds() - info.elapsedSeconds)
                 write(CONTROL, CareSensAirProtocol.requestFactoryInfo(), Stage.FACTORY)
             }
             stage == Stage.FACTORY && frame.size >= 2 && (frame[0].toInt() and 0xFF) == 0xC2 -> when (val result = factory.accept(frame)) {
@@ -334,10 +338,11 @@ internal class CareSensAirGattCallback(
                         packed,
                         result.payloadWithChecksum(),
                         intArrayOf(result.headerPayloadSize) + result.continuationDataSizes(),
+                        historyThrough = existingTail,
                     )
-                    val engine = checkNotNull(openEngine)(packed)
-                    journal.saveConfig(config)
+                    val engine = checkNotNull(openEngine)(config)
                     setNativeStart(config)
+                    journal.saveConfig(config)
                     session = CareSensAirSession(journal, config, engine)
                     requestRecordsOrSync()
                 }
@@ -398,19 +403,21 @@ internal class CareSensAirGattCallback(
     private fun Link.restore(): Boolean {
         if (session != null) return true
         val history = try {
-            val config = journal.loadConfig() ?: return true
-            val restored = CareSensAirSession(journal, config, checkNotNull(openEngine)(config.packed))
+            val saved = journal.loadConfig()
+            val config = saved ?: findExistingCheckpoint() ?: return true
+            val restored = CareSensAirSession(journal, config, checkNotNull(openEngine)(config))
             val history = restored.recover()
             if (!isActive()) return false
-            lastLivePublishedSequence = maxOf(lastLivePublishedSequence, journal.lastLivePublished(config))
             setNativeStart(config)
+            if (saved == null) journal.saveConfig(config)
+            lastLivePublishedSequence = maxOf(lastLivePublishedSequence, config.historyThrough, journal.lastLivePublished(config))
             session = restored
             history
         } catch (error: Exception) {
             if (!isActive()) return false
             // State that cannot be replayed must not reset the engine and start again at an
             // arbitrary sensor sequence. Keep the files for investigation/recovery.
-            Log.e(TAG, "Private session restore failed: ${error.javaClass.simpleName}")
+            Log.e(TAG, "Managed session restore failed: ${error.javaClass.simpleName}")
             blocked = true
             fail("CareSens Air saved session could not be restored")
             return false
@@ -424,6 +431,15 @@ internal class CareSensAirGattCallback(
         importRecentHistory()
         return true
     }
+
+    private fun Link.findExistingCheckpoint(): CareSensAirJournal.Config? =
+        synchronized(this@CareSensAirGattCallback) {
+            check(current(gatt) && dataptr != 0L)
+            existingStart = Natives.airManagedExistingStart(dataptr)
+            existingTail = Natives.airManagedExistingTail(dataptr)
+            if (existingStart <= 0L) return@synchronized null
+            Natives.airManagedLegacyCheckpoint(dataptr)?.let { legacyAirConfig(it, existingStart, existingTail) }
+        }
 
     private fun Link.setNativeStart(config: CareSensAirJournal.Config) {
         synchronized(this@CareSensAirGattCallback) {
@@ -440,14 +456,23 @@ internal class CareSensAirGattCallback(
 
     private fun Link.publish(value: CareSensAirSession.Computed, live: Boolean) {
         val output = value.output
+        val preservedTail = checkNotNull(session).config.historyThrough
+        if (output.sequence <= preservedTail) return
         val timeMillis = output.timestampSeconds * 1_000
-        val rate = output.rate.takeIf { it.isFinite() && abs(it) < 99.0 }?.toFloat() ?: Float.NaN
+        val rate = output.rate.takeIf { it.isFinite() && it <= 99.0 }?.toFloat() ?: Float.NaN
         val response = synchronized(this@CareSensAirGattCallback) {
             check(current(gatt) && dataptr != 0L)
-            Natives.airManagedPublish(
+            val result = Natives.airManagedPublish(
                 dataptr, output.sequence, output.timestampSeconds, output.glucoseMgdl.roundToInt(),
                 rate, live && value.hasSensorTime && output.sequence > lastLivePublishedSequence,
             )
+            if (result != 0L && output.historySequences.size == 6 && output.historyMgdl.size == 6) {
+                val ids = output.historySequences.map { if (it > preservedTail) it else 0 }.toIntArray()
+                Natives.airManagedSaveHistory(
+                    dataptr, output.sequence, output.timestampSeconds, output.glucoseMgdl, ids, output.historyMgdl.toDoubleArray(),
+                )
+            }
+            result
         }
         check(response != 0L) { "CareSens Air native history write failed" }
         historyStartSeconds = minOf(historyStartSeconds, output.timestampSeconds)
@@ -639,23 +664,14 @@ internal class CareSensAirGattCallback(
             if (!BuildConfig.DEBUG || pointer == 0L) return null
             val key = MessageDigest.getInstance("SHA-256").digest(serial.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            val directory = File(Applic.app.noBackupFilesDir, "caresens-air/$key")
-            if (!directory.isDirectory && !BuildConfig.CARESENS_AIR_MANAGED) return null
-            val engine = careSensAirEngineFactory()
-            if (serial.length != 16 || !directory.isDirectory) {
-                val eligible = serial.length == 16 && BuildConfig.CARESENS_AIR_MANAGED && engine != null &&
-                    Natives.airCanStartManaged(pointer) && Natives.getDeviceAddress(pointer, false) == null
-                // The directory pins the sensor to its journal across restarts and same-package updates.
-                if (!eligible || (!directory.mkdirs() && !directory.isDirectory)) {
-                    if (!BuildConfig.CARESENS_AIR_STANDALONE) return null
-                    return CareSensAirGattCallback(
-                        serial, pointer, directory, openEngine = null,
-                        unavailableMessage = if (engine == null) "CareSens Air private engine unavailable"
-                        else "CareSens Air standalone build requires a new sensor",
-                    )
-                }
+            val root = File(Applic.app.noBackupFilesDir, "caresens-air/$key")
+            val directory = File(root, "kotlin-v1")
+            if (!root.isDirectory && !BuildConfig.CARESENS_AIR_MANAGED) return null
+            val eligible = serial.length == 16 && (directory.isDirectory || directory.mkdirs())
+            if (!eligible) {
+                return CareSensAirGattCallback(serial, pointer, directory, openEngine = null)
             }
-            return CareSensAirGattCallback(serial, pointer, directory, engine)
+            return CareSensAirGattCallback(serial, pointer, directory, ::openCareSensAirEngine)
         }
 
         private fun uuid(prefix: String) = UUID.fromString("$prefix-5a9d-11e9-8647-d663bd873d93")

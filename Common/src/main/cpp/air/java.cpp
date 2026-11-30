@@ -29,6 +29,7 @@
 #include <atomic>
 #include <charconv>
 #include <cmath>
+#include <fstream>
 #include <mutex>
 #include <stdint.h>
 #include <jni.h>
@@ -269,6 +270,8 @@ static jlong airProcessData(airstream *sdata, const jbyte *indata, int arlen,
     LOGAR("airProcessData SensorGlucoseData==null");
     return 1LL;
   }
+  if (arlen < 2)
+    return 1LL;
   const AirData *air = reinterpret_cast<const AirData *>(indata);
   if (air->reg1 != 1) {
     LOGGER("airProcessData second byte %d not 1\n", air->reg1);
@@ -277,6 +280,8 @@ static jlong airProcessData(airstream *sdata, const jbyte *indata, int arlen,
   const jlong msec = timeres[0];
   const uint32_t nowsec = msec / 1000LL;
   if (air->reg0 == 0xC4) {
+    if (arlen < 4)
+      return 1LL;
     const int newrecords = air->numRecords;
     sdata->setNumberNew(newrecords);
     if (!newrecords) {
@@ -562,10 +567,59 @@ static SensorGlucoseData *managedAirSensor(jlong dataptr) {
   return stream && stream->libreversion == careSensAirKind ? stream->hist : nullptr;
 }
 
-extern "C" JNIEXPORT jboolean JNICALL fromjava(airCanStartManaged)(
+extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedExistingStart)(
     JNIEnv *, jclass, jlong dataptr) {
   const auto *sensor = managedAirSensor(dataptr);
-  return sensor && sensor->getLastAir() == 0 && sensor->pollcount() == 0;
+  return sensor && (sensor->getLastAir() > 0 || sensor->pollcount() > 0)
+      ? sensor->getinfo()->starttime : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL fromjava(airManagedExistingTail)(
+    JNIEnv *, jclass, jlong dataptr) {
+  const auto *sensor = managedAirSensor(dataptr);
+  const auto *last = sensor ? sensor->lastpoll() : nullptr;
+  return last ? last->getid() / 5 : 0;
+}
+
+template <typename T>
+static bool readAirFile(std::string_view directory, std::string_view name, T &out) {
+  std::ifstream input(std::string(directory) + "/" + std::string(name), std::ios::binary);
+  return bool(input.read(reinterpret_cast<char *>(&out), sizeof(out))) &&
+      input.peek() == std::char_traits<char>::eof();
+}
+
+// Read existing mappings without creating, resetting, or invoking the vendor engine.
+extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airManagedLegacyCheckpoint)(
+    JNIEnv *env, jclass, jlong dataptr) {
+  const auto *sensor = managedAirSensor(dataptr);
+  if (!sensor || sensor->getLastAir() <= 0)
+    return nullptr;
+  DeviceInfo3Obj factory;
+  auto state = std::make_unique<air1_opcal4_arguments_t>();
+  const auto dir = sensor->getsensordir();
+  if (!readAirFile(dir, sensorInfoStr, factory) ||
+      !readAirFile(dir, generatedStr, *state))
+    return nullptr;
+  const int finalSeq = state->seq_prev + state->cumul_sum;
+  const auto start = sensor->getinfo()->starttime;
+  const int cursor = sensor->getLastAir();
+  const auto *last = sensor->lastpoll();
+  if (!start || factory.sensor_start_time != start || state->sensor_start_time != start ||
+      factory.cgmDataInterval != 300 || state->idx == 0 || state->idx > finalSeq ||
+      state->seq_prev == 0 || state->args_seq != state->seq_prev ||
+      finalSeq > maxdaysAir * 288 || state->accu_seq[864] != finalSeq ||
+      state->prev_contact_err_algo_seq > finalSeq || state->time_prev < start ||
+      state->time_prev - start > maxdaysAir * 86400 ||
+      (cursor != finalSeq && cursor != state->seq_prev) ||
+      (last && (last->getid() > finalSeq * 5 || last->gettime() > state->time_prev)))
+    return nullptr;
+  static_assert(sizeof(factory) == 446 && sizeof(*state) == 117312);
+  const auto result = env->NewByteArray(sizeof(factory) + sizeof(*state));
+  if (result) {
+    env->SetByteArrayRegion(result, 0, sizeof(factory), reinterpret_cast<const jbyte *>(&factory));
+    env->SetByteArrayRegion(result, sizeof(factory), sizeof(*state), reinterpret_cast<const jbyte *>(state.get()));
+  }
+  return result;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL fromjava(airManagedSetStart)(
@@ -616,6 +670,34 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(
   sensor->receivehistory = now;
   backup->wakebackup(Backup::wakestream);
   return 1;
+}
+
+extern "C" JNIEXPORT void JNICALL fromjava(airManagedSaveHistory)(
+    JNIEnv *env, jclass, jlong dataptr, jint sequence, jlong timestamp,
+    jdouble glucose, jintArray ids, jdoubleArray values) {
+  auto *sensor = managedAirSensor(dataptr);
+  if (!sensor || sequence <= 0 || sequence > maxdaysAir * 288 ||
+      timestamp < sensor->getinfo()->starttime || timestamp > UINT32_MAX ||
+      !(glucose > 35.0 && glucose < 505.0) || !ids || !values ||
+      env->GetArrayLength(ids) != 6 || env->GetArrayLength(values) != 6)
+    return;
+  jint historyIds[6]{};
+  air1_opcal4_output_t output{};
+  double history[6]{};
+  env->GetIntArrayRegion(ids, 0, 6, historyIds);
+  env->GetDoubleArrayRegion(values, 0, 6, history);
+  if (env->ExceptionCheck())
+    return;
+  output.seq_number_final = sequence;
+  output.measurement_time_standard = timestamp;
+  output.result_glucose = glucose;
+  for (int i = 0; i < 6; ++i) {
+    if (historyIds[i] > 0 && historyIds[i] < sequence && std::isfinite(history[i])) {
+      output.smooth_seq[i] = historyIds[i];
+      output.smooth_result_glucose[i] = history[i];
+    }
+  }
+  airsavehistory(sensor, output);
 }
 
 #endif

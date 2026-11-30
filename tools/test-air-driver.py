@@ -30,7 +30,7 @@ def run(command):
     subprocess.run(command, check=True, timeout=45)
 
 
-def library(directory):
+def library(directory, shared=False):
     source = (ROOT / 'Common/src/main/cpp/air/java.cpp').read_text()
     stream = (ROOT / 'Common/src/main/cpp/streamdata.hpp').read_text()
     layout = stream[stream.index('struct LegacyAirCalculation {'):
@@ -39,10 +39,13 @@ def library(directory):
     loader = source[source.index('typedef unsigned char (*air1_opcal4_algorithm_t)'):
                     source.index('bool airstream::setNumberNew(')]
     process = method(source, 'static jlong airProcessData(', source.index('// Returns 0:'))
+    history = method(source, 'static void airsavehistory(')
     managed_publish = method(source, 'extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(')
     fixture = r'''
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstring>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -76,12 +79,26 @@ struct ScanData {
   int getmgdL() const { return glucose; }
   float getchange() const { return rate; }
 };
+struct Glucose {
+  uint32_t time = 0;
+  int id = 0;
+  int glu[2]{};
+};
 struct SensorGlucoseData {
   struct Info { int askEarlier = 0; uint32_t starttime = 1; } info;
   int cursor = 0;
   bool sensorerror = false;
   uint32_t sensorErrorTime = 0, receivehistory = 0;
   ScanData last;
+  std::array<Glucose, maxdaysAir * 288 + 1> history{};
+  int startHistory = 0, endHistory = 0;
+  int maxpos() const { return history.size(); }
+  Glucose *getglucose(int id) { return &history.at(id); }
+  int getstarthistory() const { return startHistory; }
+  void setstarthistory(int value) { startHistory = value; }
+  int getScanendhistory() const { return endHistory; }
+  void setendhistory(int value) { endHistory = value; }
+  void backhistory(int) {}
   Info *getinfo() { return &info; }
   int getLastAir() const { return cursor; }
   void setLastAir(int n) { cursor = n; }
@@ -142,16 +159,17 @@ jlong publishStoredGlucose(SensorGlucoseData *, uint32_t, int glucose, float) {
   ++livePublications;
   return glucose * 10;
 }
-jlong mkres(SensorGlucoseData *sensor, uint32_t, uint32_t stamp, int id, int glucose, int trend, float change) {
-  return sensor->savestreamonly(stamp, id, glucose, trend, change)
-      ? publishStoredGlucose(sensor, stamp, glucose, change) : 0;
+jlong mkres(SensorGlucoseData *sensor, uint32_t now, uint32_t stamp, int id, int glucose, int trend, float change) {
+  if (!sensor->savestreamonly(stamp, id, glucose, trend, change))
+    return 0;
+  return now - stamp < maxbluetoothage ? publishStoredGlucose(sensor, stamp, glucose, change) : 1;
 }
 struct Backup { enum { wakestream }; void wakebackup(int) {} };
 static Backup backupInstance;
 static Backup *backup = &backupInstance;
 static SensorGlucoseData *managedAirSensor(jlong ptr) { return reinterpret_cast<SensorGlucoseData *>(ptr); }
 int rate2changeindex(float) { return 3; }
-void airsavehistory(SensorGlucoseData *, const air1_opcal4_output_t &) {}
+// PRODUCTION_HISTORY
 void showm(const m *) {}
 // PRODUCTION_LOADER
 // PRODUCTION_PROCESS
@@ -204,13 +222,55 @@ int main() {
   assert(livePublications == previouslyPublished + 1);
 }
 '''
+    if shared:
+        fixture += r"""
+struct LegacyDriver {
+  SensorGlucoseData sensor;
+  std::unique_ptr<airstream> stream = std::make_unique<airstream>(0, &sensor);
+};
+extern "C" LegacyDriver *air_test_open(const void *factory, air1_opcal4_algorithm_t reference) {
+  auto *driver = new LegacyDriver;
+  air1_opcal4_algorithm = reference;
+  std::memcpy(driver->stream->legacy().sensorInfo.data(), factory, sizeof(DeviceInfo3Obj));
+  driver->sensor.info.starttime = driver->stream->legacy().sensorInfo.data()->sensor_start_time;
+  airShadow = true;
+  return driver;
+}
+extern "C" void air_test_restart(LegacyDriver *driver) {
+  auto next = std::make_unique<airstream>(0, &driver->sensor);
+  *next->legacy().sensorInfo.data() = *driver->stream->legacy().sensorInfo.data();
+  *next->legacy().generated.data() = *driver->stream->legacy().generated.data();
+  driver->stream = std::move(next);
+}
+extern "C" void air_test_state(LegacyDriver *driver, void *destination) {
+  std::memcpy(destination, driver->stream->legacy().generated.data(), sizeof(air1_opcal4_arguments_t));
+}
+extern "C" jlong air_test_frame(LegacyDriver *driver, const jbyte *data, int size,
+                               jlong received, air1_opcal4_output_t *output, int *count) {
+  auto *stream = driver->stream.get();
+  stream->shadowCount = 0;
+  jlong time = received * 1000;
+  const auto result = airProcessData(stream, data, size, &time);
+  *count = stream->shadowCount;
+  if (*count > 0) *output = stream->output[*count - 1];
+  return result;
+}
+extern "C" int air_test_history(LegacyDriver *driver, int sequence) {
+  return driver->sensor.getglucose(sequence)->glu[1];
+}
+extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
+"""
     cpp = directory / 'library.cpp'
     cpp.write_text(fixture.replace('// PRODUCTION_LAYOUT', layout).replace('// PRODUCTION_BATCH', batch)
                    .replace('// PRODUCTION_LOADER', loader).replace('// PRODUCTION_PROCESS', process)
-                   .replace('// PRODUCTION_MANAGED_PUBLICATION', managed_publish))
-    binary = directory / 'library'
-    run([os.environ.get('CXX', 'c++'), '-std=c++17', '-pthread',
+                   .replace('// PRODUCTION_MANAGED_PUBLICATION', managed_publish)
+                   .replace('// PRODUCTION_HISTORY', history))
+    binary = directory / ('library.so' if shared else 'library')
+    flags = ['-shared', '-fPIC'] if shared else []
+    run([os.environ.get('CXX', 'c++'), '-std=c++17', '-pthread', *flags,
          '-I', str(ROOT / 'Common/src/main/cpp/air'), str(cpp), '-o', str(binary)])
+    if shared:
+        return binary
     run([str(binary)])
     print('Air library: legacy loader, cursor preservation, concurrent sensors and fresh live recovery passed')
 

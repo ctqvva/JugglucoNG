@@ -1625,12 +1625,16 @@ public class Natives {
 
         /** Debug builds: also run each record through the open engine and log differences. */
         public static native void airSetOpenCalibrationShadow(boolean on);
-        public static native boolean airCanStartManaged(long dataptr);
+        public static native long airManagedExistingStart(long dataptr);
+        public static native int airManagedExistingTail(long dataptr);
+        public static native byte[] airManagedLegacyCheckpoint(long dataptr);
 
         public static native boolean airManagedSetStart(long dataptr, long startSeconds);
 
         public static native long airManagedPublish(long dataptr, int sequence, long timestampSeconds,
                                                     int glucoseMgdl, float rate, boolean live);
+        public static native void airManagedSaveHistory(long dataptr, int sequence, long timestampSeconds,
+                                                        double glucoseMgdl, int[] ids, double[] values);
 
         /**
          * Pass as {@code trendByte} when the AiDex frame carried no trend field — the direct F003

@@ -15,13 +15,15 @@ internal class CareSensAirSession(
         data class Accepted(val computed: Computed?) : Arrival
     }
 
-    var cursor = 0
+    var cursor = config.initialCursor
         private set
+    private var recovered = false
 
     /** Return results only after every journal entry has passed continuity and integrity checks. */
     fun recover(): List<Computed> = buildList {
-        check(cursor == 0)
+        check(!recovered && cursor == config.initialCursor)
         cursor = journal.replay(config) { entry -> compute(entry)?.let { add(it) } }
+        recovered = true
     }
 
     fun receive(frame: ByteArray, now: Long): Arrival {
