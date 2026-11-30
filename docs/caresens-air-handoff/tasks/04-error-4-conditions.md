@@ -4,8 +4,7 @@ Conditions 0–4 are implemented in `CareSensAirError4.kt` and share the
 error-4 latch. The measured-output differential checks each condition and
 the emitted bit separately.
 
-Setup and conventions: `00-shared-infrastructure.md`. Background:
-`../findings.md`, section "Error 4".
+See the [oracle setup](00-shared-infrastructure.md) and [frozen acceptance report](../acceptance-audit.md).
 
 The delay tests D0–D4 (`err4_delay_condi`) belong to Task 05. Both tasks
 use the same accepted sequence history. Task 04 owns `err4_min_prev`,
@@ -35,7 +34,7 @@ records carry it after the triggering condition clears. Rejection clears
 the latch and leaves the accepted history in place. A sequence gap clears
 the latch unless a condition triggers again.
 
-The [publication audit](../publication-audit.md) identified the six
+The [archived publication audit](https://github.com/ctqvva/JugglucoNG/blob/34a35f29fe611ad95df63e95e45eefacbcc71ba9/docs/caresens-air-handoff/publication-audit.md) identified the six
 original onsets. On seed 101 run 278, input 25 at sequence 1524 reads the
 24th prior minimum. Clearing only that slot stops the trigger. Restoring
 only that slot to a high value restores it. On seed 8 run 95, sequences
@@ -155,10 +154,9 @@ python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --targets
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --fixtures
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --seed 101 --seed 202 --seed 7 --seed 8 --seed 303 --seed 9
 python3 tools/caresens-oracle/research/err4_relative_loss_probe.py --seed 104103 --seed 104104
-python3 tools/caresens-oracle/research/err4_remaining_probe.py --perturbations --suite targets --suite plateaus
-python3 tools/caresens-oracle/research/err4_remaining_probe.py --suite 404862 --clock-fill
-python3 tools/caresens-oracle/research/err4_remaining_probe.py --suite 404863 --clock-fill --takeover
 python3 tools/caresens-oracle/research/combined_acceptance.py 20808 --clock-fill --run 24
 python3 tools/caresens-oracle/make_fixtures.py --fixture err4-sustained-loss-clock-fill
 ./gradlew :Common:testMobileDebugUnitTest :Common:testWearDebugUnitTest
 ```
+
+The full conditions 2–4 perturbation sweep is in the [archived probe](https://github.com/ctqvva/JugglucoNG/blob/34a35f29fe611ad95df63e95e45eefacbcc71ba9/tools/caresens-oracle/research/err4_remaining_probe.py). The frozen suite reruns the 20808/24 regression and checks every error-4 condition.

@@ -4,8 +4,7 @@ Error 1 is the noise detector. Its by-product, `err1_random_noise_temp_break`,
 is half of data type 4 (task 05). This task owns both. Task 05 consumes the
 noise break and does not decode it separately.
 
-Setup and conventions: `00-shared-infrastructure.md`. Background:
-`../findings.md`, section "Error 1".
+See the [oracle setup](00-shared-infrastructure.md) and [frozen acceptance report](../acceptance-audit.md).
 
 ## Status: implemented and verified (0 discrepancies)
 

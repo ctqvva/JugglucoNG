@@ -1,7 +1,6 @@
 # Task 03: error 2 (sustained high signal)
 
-Setup and conventions: `00-shared-infrastructure.md`. Background:
-`../findings.md`, section "Error 2".
+See the [oracle setup](00-shared-infrastructure.md) and [frozen acceptance report](../acceptance-audit.md).
 
 ## Status
 
@@ -136,26 +135,6 @@ Let `slope100` be the float32 device parameter promoted to IEEE double.
 | `err2_cummax_foretime[100]` | 39288 |
 | `err2_result_prev` | 40088 |
 
-## Verification & reproduction
-
-Run `python3 tools/caresens-oracle/research/err2_probe.py --all` with
-the pinned reference. On the integrated format-10 engine:
-
-- Six controlled edge-case replays passed. The 17-field debug, bit-2 and
-  data-type checks matched across 375,539 accepted outputs, including
-  16,686 bit-2 outputs and 2,112 rapid-rise delay outputs.
-- The randomized Kotlin high-signal holdout matched across 60 runs and
-  60,435 inputs, including 7,736 bit-2 outputs and 1,528 rapid-rise
-  delays. Both publication gates matched.
-- The former error-1 discrepancy in holdout run 24 (scenario seed
-  `379152905`) was fixed in the integrated engine. See
-  [Task 02](02-error-1.md) for the sequence-window rule and the fresh,
-  restart and takeover regression.
-- Full post-fix standard, fixture, clock-fill and stress results, plus
-  the new mixed holdout limitations, are in the
-  [combined audit](../acceptance-audit.md).
-
-
 ## Mixed-holdout delay branch recovery (2026-11-30)
 
 Starting at integrated checkpoint `efc74a04f`, controlled one-call replays
@@ -191,31 +170,12 @@ requiring oldest glucose >=50; and applying the oldest-glucose release
 check to new onset. The previously recovered negative-slope/glucose
 release and 288-unflagged-entry cap remain in place.
 
-Natural-input regression fixtures `err2-delay-either-rate` and
-`err2-delay-oldest-glucose` preserve the complete original mixed specs.
-Vendor checkpoints immediately before/after both transitions test takeover;
-format-10 restart tests cover the same boundaries. No additional state layout change
-is required by the rapid-rise fix. The final integrated baseline retains
-format 11 and the separate error-16 ISF mode histories. The Task 03 branch changed no error-16 implementation or scoring exclusions.
-The later integrated baseline includes error-16 commit `876a454b1`; see the
-[final combined audit](../acceptance-audit.md) for its results.
-
-Verification at implementation commit `c0164aa67`:
-
-- Mixed seeds 610701/610702: 120 runs, 358,619 measured inputs, 40 takeovers,
-  198 fill calls and 383 synthesized records. Zero raw bit-2, rapid-rise
-  flag, data-type or trend mismatches; no inexact accepted measurements.
-- Vendor bit-2 counts: 29,469 / 31,429; rapid-rise counts: 2,843 / 3,892.
-  In this historical Task-03-only checkpoint, full-mask publication counts remained unchanged: zero withheld/eligible
-  discrepancies and 167 / 37 vendor-eligible suppressions from the separate
-  error-16 issue. This task's scoped probe reports those counts without
-  altering the combined audit or its exclusions.
-- Existing error-2 stress checks: 73,120 accepted outputs, 14,464 vendor
-  bit-2 outputs, 1,955 rapid-rise flags, no field mismatches. Six existing
-  full edge-case replays also passed.
-- Mobile unit suite: 6,369 tests, one skipped, no failures. Wear targeted
-  error-2 and reference-fixture classes: 37 tests, no failures or skips.
-  Seven Python oracle unit tests passed.
+Natural-input fixture specs `err2-delay-either-rate` and
+`err2-delay-oldest-glucose` preserve the full original mixed cases. Their
+vendor checkpoints straddle both transitions and the format-11 restart
+regression compares state bytes at the end of the trace. See the
+[combined audit](../acceptance-audit.md) for the integrated result across
+all three mixed cohorts, including seed 610711.
 
 Scoped verification (does not run the full combined acceptance audit):
 
@@ -228,16 +188,3 @@ python3 tools/caresens-oracle/make_fixtures.py \
   :Common:testWearDebugUnitTest \
   --tests '*CareSensAirError2Test' --tests '*CareSensAirReferenceFixtureTest'
 ```
-
-
-## Final integrated offline baseline
-
-The format-11 integration at `fa73c591051398828fba82d7980f074734e39032`
-includes error-16 commit `876a454b1` and both rapid-rise commits. All 30
-established checks passed and baseline `caresens-air-format11-v1` is frozen.
-All three mixed seeds (610701, 610702, 610711) now have zero raw-mask,
-publication, type, delay-source, glucose or trend differences. In particular,
-seed 610711's former 789 rapid-rise flag and 191 trend discrepancies are
-resolved. The preceding Task-03-only results are historical; the
-[combined audit](../acceptance-audit.md) and its manifest are authoritative
-for the integrated result. Format 11 and ISF mode histories are preserved.

@@ -6,7 +6,7 @@ injection. The [combined acceptance audit](../acceptance-audit.md)
 rechecked autonomous filling after Task 02 integration.
 
 Setup and conventions: `00-shared-infrastructure.md`. Background:
-`../findings.md`, section "Record filling".
+the [archived record-filling findings](https://github.com/ctqvva/JugglucoNG/blob/34a35f29fe611ad95df63e95e45eefacbcc71ba9/docs/caresens-air-handoff/findings.md#record-filling).
 
 ## Output geometry
 
@@ -94,7 +94,7 @@ them, that output and the subsequent continuation are inexact.
 
 Before relying on the open engine for an exact mid-wear handoff from
 formats 2–6, import the authoritative vendor state at the handoff
-boundary and persist the resulting format-7 checkpoint. The importer
+boundary and persist the resulting format-11 checkpoint. The importer
 reconstructs the fill inputs from `adc_prev` and `temp_prev` and
 restores the offset from `cumul_sum`. Apply the same requirement to any
 checkpoint with unresolved fill history. With no authoritative checkpoint
@@ -143,61 +143,20 @@ observed in these runs.
 ## Reproduce
 
 ```sh
-python3 tools/caresens-oracle/research/record_filling_probe.py
-python3 tools/caresens-oracle/research/autonomous_fill_probe.py --engine
 python3 tools/caresens-oracle/make_fixtures.py --fixture holdout-clock-fill-early-jitter
 python3 tools/caresens-oracle/research/autonomous_fill_replay.py
-python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 10808 --runs 40
+python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 10808 --runs 60
 python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 20808 --runs 60
 python3 tools/caresens-oracle/research/autonomous_fill_replay.py --seed 340281 --runs 60
 python3 -m unittest discover -s tools/caresens-oracle -p test_differential.py
 ```
 
 The probes require the pinned reference in
-[Task 00](00-shared-infrastructure.md). The standard differential
-compares the last output of each multi-output call. It uses the existing
-bit exclusions and fails for inexact continuation.
+[Task 00](00-shared-infrastructure.md). The frozen audit checks the newest measured output, all raw masks and both
+publication directions. It fails on inexact accepted continuation.
 
-## Existing interpolation research
+## Evidence
 
-The [autonomous fill probe](../../../tools/caresens-oracle/research/autonomous_fill_probe.py)
-recovers a compact cubic from the four block responses. For each raw
-input, samples more than two sample standard deviations from the
-whole-record mean are replaced with that mean before obtaining the
-10-sample block means. The three previous block means and first current
-block mean then enter linearly.
-
-Let `a,b,c` be the previous means, `d` the current mean, `L = gap − 200`,
-and `u = sampleOffset + 50`, with offsets measured from the previous
-record's end. The measured slope at the third support is
-`(L * ((a − c) − 6.4 * (b − c)) + (69800/L) * (d − c)) / (440*L + 69800)`.
-For `B = u²(3L − u)/(2L³)`, the interpolated ADC is
-`c + (d − c)*B + slope*(u − L*B)`. The output adds 0.5, truncates
-toward zero and keeps the low 16 bits.
-
-A single inserted record uses ten-second samples when its
-interval is at least 300 s. For shorter intervals, its fractional
-sample offsets divide the interval into 30 equal steps. When several
-records are inserted, the first grid starts after
-`max(0, firstInterval − 290)` and divides the remaining interval into
-30 steps. Later grids use fixed ten-second steps. The stored timestamps
-round to whole seconds. Temperature is linear in the inserted record's
-end time, stored to hundredths of a degree.
-
-The controlled basis fit spans every gap. An independent waveform
-corpus matched all 1,944,000 synthesized integer ADCs, 64,800
-temperatures and every stored sample timestamp that the state retains.
-The production Kotlin synthesizer matched the oracle directly on all
-32,400 independent waveform pairs.
-Half-integer ADCs and half-hundredth temperatures were checked at every
-gap as separate rounding cases.
-
-The historical probe scripts below remain useful for the original
-measurements.
-
-The [findings](../findings.md#record-filling) and `research/e89.py` through
-`e104.py` cover the interpolant. The four input features are three
-previous 10-sample means and the first current 10-sample mean. The
-responses in `fillB.npy` reject natural, not-a-knot and clamped splines,
-Lagrange cubics, PCHIP and Akima. The fit has a gap-dependent slope and
-zero curvature at the right endpoint.
+The [archived interpolation experiments](https://github.com/ctqvva/JugglucoNG/blob/34a35f29fe611ad95df63e95e45eefacbcc71ba9/docs/caresens-air-handoff/tasks/08-record-filling.md#existing-interpolation-research)
+record the sample geometry and boundary tests. The frozen runner verifies
+measured continuation and key state fields through the fill calls.

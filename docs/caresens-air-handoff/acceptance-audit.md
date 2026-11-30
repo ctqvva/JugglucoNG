@@ -1,62 +1,20 @@
 # CareSens Air frozen offline acceptance baseline
 
-The integrated format-11 engine combines error-16 commit `876a454b1` and
-rapid-rise commits `c0164aa67` / `3281a42db` in merge `5c8cf363d`.
-The tested engine and audit revision is `fa73c591051398828fba82d7980f074734e39032` (use the full SHA in
-[the manifest](verification/offline-format11-v1/manifest.json)). Subsequent
-report/handoff commits change no engine, audit, regression or corpus files;
-the manifest fingerprints those files independently of documentation.
+The frozen corpus `caresens-air-format11-v1` was sealed in the integrated
+format-11 research revision `34a35f29f`. The
+[archive tag](https://github.com/ctqvva/JugglucoNG/tree/34a35f29fe611ad95df63e95e45eefacbcc71ba9)
+preserves that tree and its complete command logs and research data. The
+merge preparation retained the same runner, corpus, production code and
+fixture payloads and passed all 30 checks at `dfc42a1ba386a824008e9b5acae3651800cbfd15`.
+All 16 combined JSON cohort summaries, including the separate 20808/24
+replay, match the archived results field for field.
+The vendor remains the app's reading source.
 
-All 30 established checks passed. Baseline `caresens-air-format11-v1` is
-**frozen** as the offline acceptance baseline on 2026-11-30. The app still uses
-`libCALCULATION.so`; the vendor remains authoritative.
-
-## Processing and state
-
-- Revised current reads the previous accepted rounded-glucose history and
-  pre-record diabetes profile. Error 1 and error 2 evaluate the current
-  record after Kalman and before the delay/trend stage. The noise break,
-  high-signal rapid-rise delay and raw low-signal delay independently set
-  the type-4 bit and feed the shared trend FIFO. Error-4 condition 4 sees
-  only the current raw low-signal delay, with its separate raw flag
-  history. The error-4 start step reads the pre-record histories, and its
-  finish step updates the latch. Error 16 consumes revised current and
-  the saved pre-record profile.
-- Rejected records leave the accepted detector histories intact and emit
-  neither bit 1 nor bit 2. A subsequent accepted sequence discontinuity
-  clears the ordinary noise latch and breaks the error-2 recovery latch.
-  TD keeps its cumulative count/flag across closed windows. In-window
-  equal minute timestamps skip new trios and can still emit the existing
-  TD latch. Synthesized records use their own times and final sequences
-  and take the regular accepted pipeline. Measured rejections still
-  advance the raw timing bookkeeping.
-- Format 11 appends the error-16 mode history and its reference state.
-  Format 10 added error-2 state after the PR's format-9 error-4 history.
-  The version-9 reader requires the PR layout's exact remaining length,
-  so the incompatible, unreleased Task 03 version 9 is rejected. Formats
-  2–10 from the PR are readable. Format 10 lacks the mode history needed
-  for exact continuation. Checkpoints before format 10 also lack the
-  error-2 continuation state, before 9 lack the longer error-4 histories,
-  before 8 lack error-1 state, and before 7 lack prior raw means and
-  temperature needed for an immediate autonomous fill. Legacy format
-  readability does not establish exact continuation. Mid-wear migration
-  requires a compatible vendor checkpoint or an authoritative replay from
-  sensor start. Switching at the next sensor start also avoids this gap.
-- The restart tests compare outputs and final serialized bytes. Vendor
-  imports cover active high-signal latches, rapid-rise delay, dropout,
-  relative and sustained loss, and fills. They include direct checks for
-  both format-9 payloads. The four-output fill shadow test remains in
-  place. Packed vendor responses also check high-signal-only type 4 and
-  an otherwise publishable recovery reading withheld by bit 2.
-
-The seed-379152905 error-1 regression showed that the 48- and 24-step
-noise windows follow final sequence after a gap. Counting accepted
-records instead reused stale noise samples. Controlled perturbations
-confirmed the window boundaries and the 0.001 SSE threshold floor. The
-old engine emitted false bit 1 at one-based inputs 700–724, suppressing
-14 in-range readings at inputs 711–724. The new regression verifies
-fresh replay, restart and vendor-state takeover against the pinned
-reference. [Task 02](tasks/02-error-1.md)
+The [calculation specification](../caresens-air-open-calibration.md) gives
+pipeline order and recovered rules. [State format 11](state-format.md)
+explains version compatibility, restart and authoritative migration. The
+[oracle setup](../../tools/caresens-oracle/README.md) includes the full
+transitive dependency map.
 
 ## Final combined results
 
@@ -78,7 +36,7 @@ measurement fails the acceptance run.
 Publication eligibility is evaluated independently in both directions:
 output present, zero error mask and glucose strictly between 35 and 505
 mg/dL, before app duplicate-ID and timestamp checks. Type 4 still contributes
-to trend withholding; it does not by itself reject publication.
+to trend withholding independently of the publication gate.
 
 | Corpus | Runs | Measured inputs | Raw mask differences | Vendor withheld / engine eligible | Vendor eligible / engine suppressed |
 |---|---:|---:|---:|---:|---:|
@@ -99,8 +57,13 @@ separately repeated 20808/24 regression and the supporting detector probes.
 Across the table, 2,773,316 accepted valid-factory glucose
 outputs were compared. Maximum absolute glucose error was
 `8.3224449554109015e-10` mg/dL, below
-the `1e-7` mg/dL absolute glucose/trend tolerance. Minute and corrected
-current tolerances are `1e-9` nA; discrete outputs must match exactly.
+the `1e-7` mg/dL absolute glucose tolerance. Trend uses `1e-7` mg/dL/min,
+and minute and corrected currents use `1e-9` nA. Discrete outputs must match exactly.
+The committed fixture payloads store single-precision expected values. The
+fixture comparator accepts finite values within `1e-4 × max(1, |actual|)`,
+matching NaNs, and matching infinities of the same sign. The regression
+exercises every pairing of a finite value, NaN, +∞ and −∞, plus finite
+values inside and outside the tolerance.
 
 The four clock-fill sweeps cover 246 fill calls, 433 synthesized records
 and 215,107 subsequent measured inputs. The separate autonomous state
@@ -163,13 +126,18 @@ All supporting commands exited successfully:
 - All four dedicated autonomous fill-state replay commands and the
   separately repeated 20808/24 combined regression pass.
 - Seven Python oracle unit tests and both native loader/GATT tests pass.
-- Full mobile unit suite: 6,370 tests, one skipped, zero failures/errors.
-  Full Wear suite: 4,574 tests, nine skipped, zero failures/errors.
+- Full mobile unit suite: 6,371 tests, 1 skipped, zero failures/errors.
+  Full Wear suite: 4,575 tests, 9 skipped, zero failures/errors.
+  The non-finite fixture regression passed in both variants.
   These cover format-11 persistence, both version-9 layouts, ISF mode
   histories, vendor-state takeover and rapid-rise transition restarts.
 
-Exact commands, exit statuses, logs and hashes are in the manifest.
-`unit-results.json` records the JUnit counts and CareSens class summaries.
+The [run record](verification/merge-preparation.json) contains the exact
+command arguments, tested revision, source and log hashes, per-cohort
+results, and the mobile and Wear unit test totals. The runner emits text
+logs and a manifest on every replay. This run used an arm64 Mac, Python
+3.9.6 with NumPy 2.0.2, JBR 17.0.14, and Gradle 9.8.0 with Android SDK
+37.1 and build tools 37.0.0.
 
 ## Shadow comparator and release requirements
 
@@ -185,22 +153,18 @@ initialized thread-safely, and summary counters are synchronized
 across sensors. Autonomous continuation and synthesized inputs are
 covered by offline replay.
 
-Before replacing the vendor library, validate supported factory blocks and
-full physical wears, including shadow evidence, autonomous replay against
-captured inputs/vendor outputs and the migration route. These are synthetic
-or host results; no physical sensor was tested. Offline acceptance does not
-establish those release requirements. Publishing synthesized historical
-readings and bit-exact floating-point values remain outside this measured
-reading milestone; fingerstick-list parity is outside the current driver path.
+The results cover synthetic and host tests. A future vendor cutover
+requires full physical wears, shadow evidence, autonomous replay against
+captured inputs and vendor outputs, supported factory blocks and migration
+validation. The measured-reading milestone covers the newest output, with
+floating-point tolerances and an empty calibration list.
 
 ## Frozen scope and reproduction
 
-The established suite is frozen after all 30 checks passed. Preserve the
-fixed seeds, specs, run counts, scoring and reference digest in
-`tools/caresens-oracle/acceptance_baseline.py`. New investigation requires a
-concrete failing input, captured vendor mismatch, physical-sensor evidence
-or an explicit new request. Do not start open-ended synthetic investigations
-or reopen untriggered bits 8/128 solely because they remain unobserved.
+The frozen baseline fixes the seeds, specs, run counts, scoring and reference
+digest in `tools/caresens-oracle/acceptance_baseline.py`. A concrete failing
+input, captured vendor mismatch, physical-sensor evidence or a new request
+defines the scope of any future investigation.
 
 Use the pinned setup in [Task 00](tasks/00-shared-infrastructure.md), then:
 
@@ -210,10 +174,7 @@ python3 tools/caresens-oracle/acceptance_baseline.py \
 ```
 
 The output directory must be new. The runner executes the fixed 30 commands,
-compiles the common engine CLI once, and records logs, combined JSON summaries,
-source fingerprints, reference digest, revision and exit statuses. It never
-adds random cohorts. The committed [manifest](verification/offline-format11-v1/manifest.json)
-and adjacent logs/JSON are the evidence for this integration. An interrupted
-attempt retained 27 successful checks; only its three unfinished checks were
-resumed after verifying completed log hashes and source files against the
-tested revision. The manifest identifies those interrupted logs separately.
+compiles the common engine CLI once, and records logs, cohort JSON, source
+fingerprints, reference digest, revision and exit statuses. The accepted
+research run's [original manifest](https://github.com/ctqvva/JugglucoNG/blob/34a35f29fe611ad95df63e95e45eefacbcc71ba9/docs/caresens-air-handoff/verification/offline-format11-v1/manifest.json)
+records the earlier execution and its interrupted attempts.
