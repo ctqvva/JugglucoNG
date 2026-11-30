@@ -7,6 +7,14 @@ Both `arm64-v8a` and `armeabi-v7a` were inspected with NDK 29
 `llvm-readelf -d`, `llvm-nm -D --defined-only`, and `llvm-strings`.
 The load-path audit was rechecked after rebasing onto `609a6b680`.
 
+## CareSens Air vendor library (PR #985)
+
+The managed Kotlin collector replaces the vendor execution path in Mobile and
+Wear. Both ARM copies of `libCALCULATION.so` are retired. The inventory has eight
+active inputs and 26 retired paths. The Android app still reads compatible legacy
+checkpoints for migration. The vendor library is available as an optional input
+to the host oracle. [CareSens Air managed collector](caresens-air-experimental.md)
+
 ## Libre 1/2 vendor library (PR #937)
 
 Libre 1 and 2 no longer use a vendor library. Gen2 NFC/BLE authentication and

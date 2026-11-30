@@ -1,9 +1,9 @@
 # CareSens Air calibration
 
 The Kotlin engine reconstructs the observed behavior of i-SENS'
-`air1_opcal4_algorithm`. The Android driver publishes the vendor library's
-measured result. Debug builds run the Kotlin engine on a copy of the
-pre-call vendor state and log differences under `CareSensAirOpen`.
+`air1_opcal4_algorithm`. The managed Android collector uses this engine
+for measurements and can import compatible vendor checkpoints. Host
+verification uses the pinned vendor library as the reference.
 
 ## Calculation architecture
 
@@ -12,8 +12,8 @@ final sequence, and checks contact before processing current. A measured
 contact rejection can advance timing independently of the accepted history.
 If a consecutive input arrives across a fillable clock gap, the engine
 synthesizes up to three intermediate records, applies the accepted pipeline
-to each, then returns the measured result. The native driver allocates room
-for all four vendor outputs and selects the newest. [Clock-gap specification](caresens-air-handoff/tasks/08-record-filling.md)
+to each, then returns the measured result. The archived native driver
+selects the newest of up to four vendor outputs. [Clock-gap specification](caresens-air-handoff/tasks/08-record-filling.md)
 
 The accepted pipeline converts ADC samples to current, limits spikes, smooths
 and reduces to minute and five-minute currents. It applies sensitivity,

@@ -101,6 +101,16 @@ class CareSensAirGattTests {
     }
 
     @Test
+    fun normalSensorSelectionCreatesManagedCollectorWithoutAJournal() {
+        val selected = SensorBluetooth().getGattCallback(driver.SerialNumber, 1L)
+        try {
+            assertTrue(selected is CareSensAirGattCallback)
+        } finally {
+            selected.free()
+        }
+    }
+
+    @Test
     fun activationPairsAndPublishesAndRestartRequestsOnlyMissingRecords() {
         peer.connect()
         peer.verify("SYNTHETIC123")
@@ -541,6 +551,9 @@ class CareSensAirGattTests {
         peer.software()
         peer.expectEvent("close")
         assertTrue(driver.getinfo().contains("damaged journal"))
+        assertTrue(SensorTraceRing.snapshot().any {
+            it.contains("E/CareSensAirManaged CareSens Air isolated a damaged journal")
+        })
         assertTrue(directory.parentFile!!.listFiles()!!.any { it.name.startsWith("${directory.name}.corrupt-") })
 
         assertEquals(driver, reconnects.poll(8, TimeUnit.SECONDS))
@@ -835,6 +848,8 @@ class CareSensNativeShadow {
         val historyWrites = LinkedBlockingQueue<Pair<Int, List<Int>>>()
 
         @JvmStatic @Implementation fun __staticInitializer__() {}
+        @JvmStatic @Implementation fun getLibreVersion(pointer: Long): Int =
+            SensorSourceResolver.SENSOR_KIND_CARESENS_AIR
         @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, scanned: Boolean): String? = address
         @JvmStatic @Implementation fun setDeviceAddress(pointer: Long, value: String?) { address = value }
         @JvmStatic @Implementation fun airGetPin(pointer: Long): ByteArray = "123456".toByteArray()

@@ -2,6 +2,8 @@ package tk.glucodata.drivers.caresens
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +84,20 @@ class CareSensAirSessionTests {
         assertThrows(CareSensAirJournal.CorruptJournal::class.java) {
             CareSensAirJournal(directory, "engine-a", "different").loadConfig()
         }
+    }
+
+    @Test
+    fun malformedConfigurationWithValidChecksumIsCorruption() {
+        val directory = temporary.newFolder()
+        val journal = CareSensAirJournal(directory, "engine-a", SENSOR)
+        journal.saveConfig(config())
+        val file = File(directory, "factory.v2")
+        val payload = file.readBytes().dropLast(32).toByteArray()
+        val wireSizeOffset = Int.SIZE_BYTES + 32 + CareSensAirFactoryConfig.PACKED_BYTES
+        ByteBuffer.wrap(payload).putInt(wireSizeOffset, -1)
+        file.writeBytes(payload + MessageDigest.getInstance("SHA-256").digest(payload))
+
+        assertThrows(CareSensAirJournal.CorruptJournal::class.java) { journal.loadConfig() }
     }
 
     @Test

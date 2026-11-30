@@ -60,11 +60,16 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
         val size = try {
             Files.size(configFile.toPath())
         } catch (_: NoSuchFileException) {
-            integrity(!records.exists(), "CareSens Air factory configuration is missing")
-            return null
+            try {
+                Files.size(records.toPath())
+            } catch (_: NoSuchFileException) {
+                return null
+            }
+            throw CorruptJournal("CareSens Air factory configuration is missing")
         }
-        val validSize = (4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8)
-            ..(4600L + CareSensAirVendorState.SIZE + 8)
+        val minSize = 4L + HASH_BYTES * 2 + CareSensAirFactoryConfig.PACKED_BYTES + 8
+        val maxSize = 4600L + CareSensAirVendorState.SIZE + 8
+        val validSize = minSize..maxSize
         integrity(size in validSize, "Invalid CareSens Air factory size")
         val all = configFile.readBytes()
         integrity(all.size.toLong() in validSize, "Invalid CareSens Air factory size")
@@ -123,10 +128,13 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
     }
 
     fun lastLivePublished(config: Config): Int {
-        if (!livePublication.exists()) return 0
+        if (Files.notExists(livePublication.toPath())) return 0
         // Experimental journals written before this watermark was added also start at zero.
-        if (livePublication.length() != (Int.SIZE_BYTES + HASH_BYTES).toLong()) return 0
-        val bytes = ByteBuffer.wrap(livePublication.readBytes())
+        val size = Int.SIZE_BYTES + HASH_BYTES
+        if (Files.size(livePublication.toPath()) != size.toLong()) return 0
+        val persisted = livePublication.readBytes()
+        if (persisted.size != size) return 0
+        val bytes = ByteBuffer.wrap(persisted)
         val sequence = bytes.int
         return sequence.takeIf {
             it.toLong() in 1..CareSensAirFactoryConfig.MAX_SEQUENCE &&
@@ -172,7 +180,7 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
     }
 
     fun replay(config: Config, consume: (Entry) -> Unit): Int {
-        if (!records.exists()) return config.initialCursor
+        if (Files.notExists(records.toPath())) return config.initialCursor
         return RandomAccessFile(records, "rw").use { file ->
             val remaining = file.length() - HEADER_BYTES
             val maxEntries = CareSensAirFactoryConfig.MAX_SEQUENCE - config.initialCursor
