@@ -261,6 +261,18 @@ fun OutboundApiSettingsScreen(navController: NavController) {
                 }
             }
 
+            item("dreisam_entry") {
+                SectionLabel(stringResource(R.string.dreisam_title), topPadding = 12.dp)
+                SettingsItem(
+                    title = stringResource(R.string.dreisam_settings_title),
+                    subtitle = stringResource(R.string.dreisam_settings_desc),
+                    icon = Symbols.CloudDownloadFilled,
+                    iconTint = MaterialTheme.colorScheme.tertiary,
+                    position = CardPosition.SINGLE,
+                    onClick = { navController.navigate("settings/dreisam") }
+                )
+            }
+
             item("api_source_entry") {
                 SectionLabel(stringResource(R.string.api_source_title), topPadding = 12.dp)
                 SettingsItem(

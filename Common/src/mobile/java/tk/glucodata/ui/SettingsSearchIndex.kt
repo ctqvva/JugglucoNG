@@ -669,6 +669,8 @@ internal object SettingsSearchIndex {
             terms = listOf("HTTPS", "TLS", "certificate"), anchor = row(R.string.usessl)),
         SettingsSearchEntry(R.string.outbound_api_title, SHARING, Symbols.WebhookFilled, T, route("settings/outbound-api"),
             keywords = listOf(R.string.outbound_api_desc), terms = listOf("Telegram", "Slack", "webhook", "SMS")),
+        SettingsSearchEntry(R.string.dreisam_settings_title, SHARING, Symbols.CloudDownloadFilled, T,
+            route("settings/dreisam"), keywords = listOf(R.string.dreisam_settings_desc), terms = listOf("CGM", "sensor code")),
 
         // Devices
         SettingsSearchEntry(R.string.watches, DEVICES, Symbols.WatchFilled, P, route("settings/watch"),

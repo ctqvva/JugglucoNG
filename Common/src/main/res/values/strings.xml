@@ -3063,6 +3063,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_vendor_yuwell">Yuwell</string>
     <string name="sensor_vendor_ottai">Ottai</string>
     <string name="sensor_vendor_medtrum">Medtrum</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
     <string name="sensor_vendor_isens" translatable="false">i-SENS</string>
     <string name="sensor_type_libre_2">Libre 2</string>
     <string name="sensor_type_libre_3">Libre 3</string>
@@ -3077,6 +3078,22 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_type_anytime">Anytime</string>
     <string name="sensor_type_ottai">Ottai CGM</string>
     <string name="sensor_type_nightscout">Nightscout</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam idle</string>
+    <string name="dreisam_status_scanning">Scanning for Dreisam transmitter</string>
+    <string name="dreisam_status_connecting">Connecting to Dreisam</string>
+    <string name="dreisam_status_syncing">Syncing Dreisam history</string>
+    <string name="dreisam_status_following">Following Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam paused</string>
+    <string name="dreisam_status_unsupported">Dreisam services not found</string>
+    <string name="dreisam_status_code_needed">Enter the Dreisam sensor code</string>
+    <string name="dreisam_settings_title">Dreisam sensor code</string>
+    <string name="dreisam_settings_desc">Connect a Dreisam CGM transmitter directly</string>
+    <string name="dreisam_code_label">9-character sensor code</string>
+    <string name="dreisam_code_invalid">Enter a valid 9-character code</string>
+    <string name="dreisam_save">Save and connect</string>
+    <string name="dreisam_forget">Forget sensor</string>
     <string name="sensor_pause_streaming">Pause sensor</string>
     <string name="sensor_resume_streaming">Resume sensor</string>
     <string name="sensor_color_title">Sensor colour</string>

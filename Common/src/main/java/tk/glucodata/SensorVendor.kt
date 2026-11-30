@@ -18,6 +18,7 @@ enum class SensorVendor(
     ISENS(R.string.sensor_vendor_isens),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM(R.string.sensor_vendor_medtrum),
+    DREISAM(R.string.sensor_vendor_dreisam),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -34,6 +35,7 @@ enum class SensorVendor(
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM
             ManagedSensorUiFamily.LIBRE3 -> ABBOTT
+            ManagedSensorUiFamily.DREISAM -> DREISAM
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 
@@ -95,6 +97,7 @@ fun sensorBadge(
         SensorVendor.ISENS -> SensorBadge("CARE", model)
         SensorVendor.NIGHTSCOUT -> SensorBadge("NIGHT", "SCOUT")
         SensorVendor.MEDTRUM -> SensorBadge("MT", model)
+        SensorVendor.DREISAM -> SensorBadge("DREI", "SAM")
         SensorVendor.UNKNOWN -> SensorBadge("", "")
     }
     val brand = vendorBrand.trim().uppercase()
@@ -154,6 +157,7 @@ enum class SensorTypeName(
     OTTAI_CGM(R.string.sensor_type_ottai),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM_EASYSENSE(R.string.medtrum_sensor),
+    DREISAM(R.string.sensor_type_dreisam),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -177,6 +181,7 @@ enum class SensorTypeName(
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM_EASYSENSE
             ManagedSensorUiFamily.LIBRE3 -> LIBRE_3
+            ManagedSensorUiFamily.DREISAM -> DREISAM
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 

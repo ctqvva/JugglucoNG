@@ -7,6 +7,7 @@ import tk.glucodata.SensorIdentity
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.api.ApiGlucoseSourceIdentityAdapter
+import tk.glucodata.drivers.dreisam.DreisamIdentityAdapter
 import tk.glucodata.drivers.anytime.AnytimeManagedSensorIdentityAdapter
 import tk.glucodata.drivers.icanhealth.ICanHealthManagedSensorIdentityAdapter
 import tk.glucodata.drivers.libre3.Libre3IdentityAdapter
@@ -29,6 +30,7 @@ object ManagedSensorIdentityRegistry {
         OttaiManagedSensorIdentityAdapter,
         SibionicsManagedSensorIdentityAdapter,
         NightscoutFollowerIdentityAdapter,
+        DreisamIdentityAdapter,
         tk.glucodata.share.lumiflex.LumiflexFollowerRegistry,
         ApiGlucoseSourceIdentityAdapter,
     )
