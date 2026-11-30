@@ -235,7 +235,13 @@ class DreisamBleManager(
                 verifiedSensor = false
                 setPhase(Phase.CONNECTING, localized(R.string.dreisam_status_connecting, "Connecting Dreisam"))
                 closeGatt()
-                gatt = result.device.connectGatt(context, false, gattCallback)
+                val connected = result.device.connectGatt(context, false, gattCallback)
+                gatt = connected
+                if (connected != null) {
+                    scheduleConnectionTimeout(connected)
+                } else {
+                    setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
+                }
             }
         }
     }
@@ -304,6 +310,7 @@ class DreisamBleManager(
                 }
                 if (serial.isNotBlank()) Applic.app?.let { DreisamRegistry.saveSerial(it, serial) }
                 verifiedSensor = true
+                setPhase(Phase.SYNCING, localized(R.string.dreisam_status_syncing, "Syncing Dreisam"))
                 beginHandshake()
             }
         }
@@ -333,6 +340,15 @@ class DreisamBleManager(
     private fun resIdFor(reason: Reject): Int = when (reason) {
         Reject.WRONG_SENSOR -> R.string.dreisam_status_wrong_sensor
         Reject.SERVICES -> R.string.dreisam_status_unsupported
+    }
+
+    private fun scheduleConnectionTimeout(handle: BluetoothGatt) {
+        sessionHandler.postDelayed({
+            if (!stop && phase == Phase.CONNECTING && this.gatt === handle) {
+                closeMatchingGatt(handle)
+                setPhase(Phase.IDLE, localized(R.string.dreisam_status_paused, "Dreisam paused"))
+            }
+        }, 15_000L)
     }
 
     private fun closeMatchingGatt(gatt: BluetoothGatt) {
