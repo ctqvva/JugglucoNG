@@ -32,12 +32,15 @@ class SibionicsGs3V3LinkTests {
 
     private val events = ArrayList<SibionicsGs3V3Link.Event>()
     private val transport = FakeTransport()
-    private val session = SibionicsGs3V3Session(
+
+    private fun newSession() = SibionicsGs3V3Session(
         mac,
         registrationKey,
         accountId,
         "1.1.6I_V3.4.0",
     ) { nowSeconds * 1000L }
+
+    private val session = newSession()
     private val link = SibionicsGs3V3Link(session, transport, { it.run() }) { events.add(it) }
 
     private fun wire(plain: ByteArray): ByteArray = cipher.apply(plain)
@@ -165,5 +168,54 @@ class SibionicsGs3V3LinkTests {
             SibionicsGs3V3Constants.CMD_INFO,
             SibionicsGs3V3Frame.parse(plainOf(transport.writes[1]))!!.cmd,
         )
+    }
+
+    @Test
+    fun sessionEntryPointsWaitForPostedRunnable() {
+        val queued = ArrayList<Runnable>()
+        val deferredSession = newSession()
+        val deferredTransport = FakeTransport()
+        val deferred = SibionicsGs3V3Link(deferredSession, deferredTransport, { queued.add(it) }) { }
+
+        deferred.start()
+        assertEquals(SibionicsGs3V3Session.State.NEW, deferredSession.state)
+        assertEquals(0, deferredTransport.writes.size)
+        assertEquals(1, queued.size)
+        queued.removeAt(0).run()
+        assertEquals(SibionicsGs3V3Session.State.AUTH, deferredSession.state)
+        assertEquals(1, deferredTransport.writes.size)
+        deferredTransport.ackWrite()
+
+        deferred.onNotification(authAck())
+        assertEquals(SibionicsGs3V3Session.State.AUTH, deferredSession.state)
+        assertEquals(1, deferredTransport.writes.size)
+        assertEquals(1, queued.size)
+        queued.removeAt(0).run()
+        assertEquals(SibionicsGs3V3Session.State.INFO, deferredSession.state)
+        assertEquals(2, deferredTransport.writes.size)
+        deferredTransport.ackWrite()
+
+        deferred.onStepTimeout()
+        assertEquals(SibionicsGs3V3Session.State.INFO, deferredSession.state)
+        assertEquals(2, deferredTransport.writes.size)
+        assertEquals(1, queued.size)
+        queued.removeAt(0).run()
+        assertEquals(SibionicsGs3V3Session.State.STREAMING, deferredSession.state)
+        assertEquals(3, deferredTransport.writes.size)
+    }
+
+    @Test
+    fun failedActionDiscardsQueuedWritesOnLaterWriteCompletion() {
+        link.start()
+        transport.deliver(authAck())
+        assertEquals(1, transport.writes.size)
+
+        transport.deliver(byteArrayOf(0, 0))
+        assertEquals(1, events.filterIsInstance<SibionicsGs3V3Link.Event.Failed>().size)
+
+        transport.ackWrite(true)
+
+        assertEquals(1, transport.writes.size)
+        assertEquals(1, events.filterIsInstance<SibionicsGs3V3Link.Event.Failed>().size)
     }
 }

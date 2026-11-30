@@ -7,6 +7,7 @@ import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
+import java.util.concurrent.Executors
 
 class SibionicsGs3V3BleManager(
     private val sensorId: String,
@@ -19,6 +20,9 @@ class SibionicsGs3V3BleManager(
     private val activatedAtMs: Long,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val storeExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SibionicsGs3V3-store")
+    }
     private var lastIndex = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, sensorId) } ?: 0
     private var started = false
     private var closed = false
@@ -50,6 +54,7 @@ class SibionicsGs3V3BleManager(
     fun stop() {
         closed = true
         transport.disconnect()
+        storeExecutor.shutdown()
     }
 
     fun onStepTimeout() {
@@ -57,6 +62,7 @@ class SibionicsGs3V3BleManager(
     }
 
     private fun onEvent(event: SibionicsGs3V3Link.Event) {
+        if (closed) return
         when (event) {
             is SibionicsGs3V3Link.Event.Page -> onPage(event.page)
             is SibionicsGs3V3Link.Event.Note -> Log.i(SibionicsConstants.TAG, event.text)
@@ -70,6 +76,8 @@ class SibionicsGs3V3BleManager(
     }
 
     private fun onPage(page: SibionicsGs3V3Page.Page) {
+        // Conversion and the index snapshot stay on the event thread; only the blocking
+        // store runs on the single store thread, so pages cannot be persisted out of order.
         val batch = SibionicsGs3V3Readings.fromPage(
             page,
             activatedAtMs,
@@ -77,14 +85,21 @@ class SibionicsGs3V3BleManager(
             lastIndex,
         )
         if (batch.timestamps.isEmpty()) return
-        val stored = HistorySyncAccess.storeSensorHistoryBatchAsync(
-            serial,
-            batch.timestamps,
-            batch.valuesMgdl,
-            batch.rawMgdl,
-        )
-        if (!stored) return
-        lastIndex = batch.nextIndex
-        Applic.app?.let { SibionicsRegistry.saveLastIndex(it, sensorId, lastIndex) }
+        storeExecutor.execute {
+            val stored = runCatching {
+                HistorySyncAccess.storeSensorHistoryBatchBlocking(
+                    serial,
+                    batch.timestamps,
+                    batch.valuesMgdl,
+                    batch.rawMgdl,
+                )
+            }.getOrDefault(false)
+            if (stored) {
+                mainHandler.post {
+                    lastIndex = maxOf(lastIndex, batch.nextIndex)
+                    Applic.app?.let { SibionicsRegistry.saveLastIndex(it, sensorId, lastIndex) }
+                }
+            }
+        }
     }
 }

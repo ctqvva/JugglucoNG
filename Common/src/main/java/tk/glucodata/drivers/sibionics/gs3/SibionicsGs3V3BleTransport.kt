@@ -39,6 +39,7 @@ class SibionicsGs3V3BleTransport(
     override fun connect(address: String, onNotification: (ByteArray) -> Unit) {
         notificationCallback = onNotification
         handler.post {
+            if (stop) return@post
             synchronized(lock) {
                 txQueue.clear()
                 currentWrite = null
@@ -54,6 +55,7 @@ class SibionicsGs3V3BleTransport(
             mActiveDeviceAddress = address
             mActiveBluetoothDevice = device
             val cb = this
+            if (stop) return@post
             mBluetoothGatt = device.connectGatt(Applic.app, cb.useAutoConnect(), cb, BluetoothDevice.TRANSPORT_LE)
         }
     }
@@ -63,27 +65,40 @@ class SibionicsGs3V3BleTransport(
         super.onConnectionStateChange(gatt, status, newState)
         if (!acceptConnectionAttemptCallback(gatt, newState)) return
         handler.post {
+            if (stop) return@post
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    synchronized(lock) {
-                        txQueue.clear()
-                        currentWrite = null
-                        txInFlight = false
-                        subscribed = false
-                        writeChar = null
-                    }
+                    // The queue is already reset for this attempt in connect(). The link starts
+                    // its session before the GATT connects, so the auth frame can be queued here;
+                    // clearing it would drop that write and leave the link's writeInFlight stuck.
                     runCatching { gatt.discoverServices() }
                 }
-                BluetoothProfile.STATE_DISCONNECTED -> failPendingWrites()
+                BluetoothProfile.STATE_DISCONNECTED -> failConnection(gatt)
             }
         }
     }
 
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-        if (gatt !== mBluetoothGatt || stop || status != BluetoothGatt.GATT_SUCCESS) return
-        val service = gatt.getService(SibionicsConstants.SERVICE_FF30) ?: return
-        val notifyChar = service.getCharacteristic(SibionicsConstants.CHAR_NOTIFY_FF31) ?: return
-        val writeCharacteristic = service.getCharacteristic(SibionicsConstants.CHAR_WRITE_FF32) ?: return
+        if (gatt !== mBluetoothGatt || stop) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            failConnection(gatt)
+            return
+        }
+        val service = gatt.getService(SibionicsConstants.SERVICE_FF30)
+        if (service == null) {
+            failConnection(gatt)
+            return
+        }
+        val notifyChar = service.getCharacteristic(SibionicsConstants.CHAR_NOTIFY_FF31)
+        if (notifyChar == null) {
+            failConnection(gatt)
+            return
+        }
+        val writeCharacteristic = service.getCharacteristic(SibionicsConstants.CHAR_WRITE_FF32)
+        if (writeCharacteristic == null) {
+            failConnection(gatt)
+            return
+        }
         synchronized(lock) { writeChar = writeCharacteristic }
         handler.post { subscribe(gatt, notifyChar) }
     }
@@ -91,12 +106,12 @@ class SibionicsGs3V3BleTransport(
     private fun subscribe(gatt: BluetoothGatt, notifyChar: BluetoothGattCharacteristic) {
         val descriptor = notifyChar.getDescriptor(SibionicsConstants.CCCD)
         if (descriptor == null || !gatt.setCharacteristicNotification(notifyChar, true)) {
-            failPendingWrites()
+            failConnection(gatt)
             return
         }
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         val wrote = runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)
-        if (!wrote) failPendingWrites()
+        if (!wrote) failConnection(gatt)
     }
 
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
@@ -109,7 +124,7 @@ class SibionicsGs3V3BleTransport(
                 synchronized(lock) { subscribed = true }
                 pump()
             } else {
-                failPendingWrites()
+                failConnection(gatt)
             }
         }
     }
@@ -205,8 +220,15 @@ class SibionicsGs3V3BleTransport(
     }
 
     override fun disconnect() {
+        stop = true
         closeGattTransport()
         handler.post { failPendingWrites() }
+    }
+
+    /** Fail the writes for this connection and release its GATT handle, but never a stale one. */
+    private fun failConnection(gatt: BluetoothGatt) {
+        failPendingWrites()
+        if (gatt === mBluetoothGatt) closeGattTransport()
     }
 
     private fun failPendingWrites() {

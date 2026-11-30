@@ -18,32 +18,38 @@ class SibionicsGs3V3Link(
     private val lock = Any()
     private val pending = ArrayDeque<SibionicsGs3V3Session.Action.Send>()
     private var writeInFlight = false
+    private var failed = false
 
-    fun start() = publish(session.start())
+    fun start() = post { consume(session.start()) }
 
-    fun onNotification(raw: ByteArray) = publish(session.onNotification(raw))
+    fun onNotification(raw: ByteArray) = post { consume(session.onNotification(raw)) }
 
-    fun onStepTimeout() = publish(session.onStepTimeout())
+    fun onStepTimeout() = post { consume(session.onStepTimeout()) }
 
     fun onWriteResult(ok: Boolean) {
         synchronized(lock) {
+            if (failed) return
             writeInFlight = false
-            if (!ok) pending.clear()
         }
         if (!ok) {
-            onEvent(Event.Failed("write failed"))
+            if (markFailed()) onEvent(Event.Failed("write failed"))
             return
         }
         drain()
     }
 
-    private fun publish(actions: List<SibionicsGs3V3Session.Action>) {
-        post(Runnable { consume(actions) })
+    private fun markFailed(): Boolean = synchronized(lock) {
+        if (failed) false else {
+            failed = true
+            pending.clear()
+            true
+        }
     }
 
     private fun consume(actions: List<SibionicsGs3V3Session.Action>) {
         synchronized(lock) {
             for (action in actions) {
+                if (failed) break
                 when (action) {
                     is SibionicsGs3V3Session.Action.Send -> pending.addLast(action)
                     is SibionicsGs3V3Session.Action.Note -> onEvent(Event.Note(action.text))
@@ -51,7 +57,8 @@ class SibionicsGs3V3Link(
                     is SibionicsGs3V3Session.Action.HistoryEnded -> onEvent(Event.HistoryEnded)
                     is SibionicsGs3V3Session.Action.HistoryRefused ->
                         onEvent(Event.HistoryRefused(REFUSED_STATUS, action.detail))
-                    is SibionicsGs3V3Session.Action.Failed -> onEvent(Event.Failed(action.reason))
+                    is SibionicsGs3V3Session.Action.Failed ->
+                        if (markFailed()) onEvent(Event.Failed(action.reason))
                 }
             }
         }
@@ -60,7 +67,7 @@ class SibionicsGs3V3Link(
 
     private fun drain() {
         val send = synchronized(lock) {
-            if (writeInFlight || pending.isEmpty()) return
+            if (failed || writeInFlight || pending.isEmpty()) return
             writeInFlight = true
             pending.removeFirst()
         }
