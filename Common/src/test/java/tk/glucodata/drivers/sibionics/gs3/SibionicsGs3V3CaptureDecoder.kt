@@ -64,15 +64,17 @@ object SibionicsGs3V3CaptureDecoder {
             )
 
             SibionicsGs3V3Constants.CMD_ACTIVATE -> {
-                val activation = if (payload.size == 6 && payload[1] == 0.toByte()) {
+                val activation = if (payload.size >= 6 && payload[1] == 0.toByte()) {
                     SibionicsGs3V3Reply.activationAck(plain)
                 } else {
                     null
                 }
-                val detail = if (activation != null) {
-                    "status=${activation.status} timestamp=${activation.timestamp} account=${sliceHex(payload, 4, 16)}"
-                } else {
+                val detail = if (payload.size == 16) {
                     "unix=${u32(payload, 0)} account=${sliceHex(payload, 4, 16)}"
+                } else if (activation != null) {
+                    "status=${activation.status} timestamp=${activation.timestamp}"
+                } else {
+                    "cmd=${hexCmd(cmd)} payload=${payload.hex()}"
                 }
                 Decoded(line, direction, cmd, "activation", detail)
             }

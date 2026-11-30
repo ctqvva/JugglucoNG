@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.sibionics.gs3
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -84,6 +85,19 @@ class SibionicsGs3V3CaptureDecoderTests {
 
         assertTrue(decoded[1].detail.contains("unix=1794704891"))
         assertTrue(decoded[1].detail.contains("account=${hex(accountId)}"))
+    }
+
+    @Test
+    fun activationReplyWithTrailingBytesShowsStatusAndEchoedTimestamp() {
+        val payload = byteArrayOf(1, 0, 0xFB.toByte(), 0x05, 0xF9.toByte(), 0x6A.toByte(), 0x3C, 0x22)
+        val reply = SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_ACTIVATE, payload)
+        val decoded = SibionicsGs3V3CaptureDecoder.decodeLines(listOf("sensor: ${hex(wire(reply))}"), macHex)
+
+        assertEquals(1, decoded.size)
+        assertEquals("activation", decoded[0].kind)
+        assertTrue(decoded[0].detail.contains("status=1"))
+        assertTrue(decoded[0].detail.contains("timestamp=1794704891"))
+        assertFalse(decoded[0].detail.contains("unix="))
     }
 
     @Test
