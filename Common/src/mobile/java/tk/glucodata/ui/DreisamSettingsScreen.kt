@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -73,6 +74,7 @@ fun DreisamSettingsScreen(navController: NavController) {
                         )
                         if (invalid) Text(stringResource(R.string.dreisam_code_invalid), color = MaterialTheme.colorScheme.error)
                         Button(
+                            shapes = ButtonDefaults.shapes(),
                             onClick = {
                                 if (DreisamCalibration.fromCode(code) == null) {
                                     invalid = true
@@ -85,6 +87,7 @@ fun DreisamSettingsScreen(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.dreisam_save)) }
                         TextButton(
+                            shapes = ButtonDefaults.shapes(),
                             onClick = {
                                 DreisamRegistry.removeActiveSensor(context)
                                 code = ""
