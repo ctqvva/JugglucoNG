@@ -684,7 +684,8 @@ fun DashboardCombinedHeader(
                 heroNeedPx = heroLayout.contentNeedPx,
                 heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
                 onPanelCrowded = { sensorPanelCrowded = it },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                pressBias = { sensorSqueeze - heroSqueeze }
             ) {
                 heroCard(Modifier)
                 if (showSensorCard) {

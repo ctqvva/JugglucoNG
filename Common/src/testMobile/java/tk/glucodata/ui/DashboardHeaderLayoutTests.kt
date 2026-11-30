@@ -10,11 +10,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,7 +118,51 @@ class DashboardHeaderLayoutTests {
         assertEquals(true, crowded)
     }
 
-    private fun header(showReadingAge: Boolean) {
+    @Test fun pressedCardBorrowsOnlySpareWidthAndKeepsTheRowHeight() {
+        var pressBias by mutableStateOf(0f)
+        var panelNeed by mutableStateOf(80)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                HeroSensorSplit(
+                    heroNeedPx = 201,
+                    heroRoomyNeedPx = 201,
+                    onPanelCrowded = {},
+                    modifier = Modifier.width(304.dp),
+                    pressBias = { pressBias }
+                ) {
+                    Box(Modifier.height(80.dp).testTag("hero"))
+                    Box(Modifier.width(panelNeed.dp).height(50.dp).testTag("panel"))
+                }
+            }
+        }
+
+        fun assertSplit(heroWidth: Float, sensorWidth: Float) {
+            val hero = compose.onNodeWithTag("hero").fetchSemanticsNode().boundsInRoot
+            val sensor = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+            assertEquals(heroWidth, hero.width, 0f)
+            assertEquals(sensorWidth, sensor.width, 0f)
+            assertEquals(4f, sensor.left - hero.right, 0f)
+            assertEquals(80f, hero.height, 0f)
+            assertEquals(hero.height, sensor.height, 0f)
+        }
+
+        assertSplit(210f, 90f)
+        compose.runOnIdle { pressBias = 1f }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = -1f }
+        assertSplit(220f, 80f)
+        compose.runOnIdle { pressBias = 0f }
+        assertSplit(210f, 90f)
+
+        compose.runOnIdle { panelNeed = 120 }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = -1f }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = 1f }
+        assertSplit(201f, 99f)
+    }
+
+    private fun header(showReadingAge: Boolean, direction: LayoutDirection = LayoutDirection.Ltr) {
         val now = System.currentTimeMillis()
         val at = now - 20_000L
         val history = (0 until 16).map { i ->
@@ -132,7 +182,10 @@ class DashboardHeaderLayoutTests {
         )
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
-                CompositionLocalProvider(LocalDensity provides Density(2f)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(2f),
+                    LocalLayoutDirection provides direction
+                ) {
                     Box(Modifier.width(HEADER_WIDTH_DP.dp)) {
                         DashboardCombinedHeader(
                             currentGlucose = "7,8",
@@ -184,6 +237,16 @@ class DashboardHeaderLayoutTests {
         header(showReadingAge = false)
         // The name starts at the panel's padding; the lifetime starts an icon and a gap further in.
         assertEquals(left("3MH01") + (14 + 8) * 2f, left("5 / 15"), 0f)
+    }
+
+    @Test fun lifetimeKeepsCurrentDayFirstInRtl() {
+        header(showReadingAge = false, direction = LayoutDirection.Rtl)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("5 / 15", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val lifetime = layouts.single()
+        assertEquals(ResolvedTextDirection.Ltr, lifetime.getParagraphDirection(0))
+        assertTrue(lifetime.getBoundingBox(0).left < lifetime.getBoundingBox(4).left)
     }
 
     private companion object {

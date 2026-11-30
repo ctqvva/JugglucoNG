@@ -3,24 +3,18 @@ package tk.glucodata.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.unit.LayoutDirection
-import tk.glucodata.ui.util.ExpressiveMotion
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,17 +29,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -54,6 +50,12 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
@@ -64,6 +66,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import tk.glucodata.CloneTransport
+import tk.glucodata.R
+import tk.glucodata.ui.util.ExpressiveMotion
 
 /** Space between the reading card and the sensor panel. */
 internal val HeroSensorGap = 4.dp
@@ -131,6 +135,8 @@ internal fun isSensorPanelCrowded(availablePx: Int, preferredPx: Int, heroRoomyN
  *   with the row to itself, or null when it has no tighter one. The answer to "is the
  *   panel crowded" is taken against this, never against the arrangement on screen, so
  *   it cannot flip back and forth.
+ * @param pressBias Read during measurement. Positive while the sensor panel is pressed,
+ *   negative while the reading card is pressed, and zero at rest.
  * @param content the reading card, then optionally the sensor panel.
  */
 @Composable
@@ -139,14 +145,15 @@ internal fun HeroSensorSplit(
     heroRoomyNeedPx: Int?,
     onPanelCrowded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    pressBias: () -> Float = { 0f },
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val need by rememberUpdatedState(heroNeedPx)
     val roomyNeed by rememberUpdatedState(heroRoomyNeedPx)
     val reportCrowded by rememberUpdatedState(onPanelCrowded)
-    // One policy for the life of the row: the need is read while measuring, so a new
-    // reading costs a layout pass and the header's other animations cost none.
+    val bias by rememberUpdatedState(pressBias)
+    // Keep a single policy and read the measured needs and press animation in layout.
     val policy = remember(scope) {
         val panelWidth = AnimatedPanelWidth(scope)
         MeasurePolicy { measurables, constraints ->
@@ -173,11 +180,20 @@ internal fun HeroSensorSplit(
             )
             // The move is animated, but the reading is never squeezed while it runs: when
             // the value grows a digit the panel gives the width back at once.
-            val sensorWidth = panelWidth.widthFor(target, totalWidth)
+            val restingSensorWidth = panelWidth.widthFor(target, totalWidth)
                 .coerceIn(base, maxOf(base, available - (heroNeed ?: available)))
+            val restingHeroWidth = available - restingSensorWidth
+            val sensorWidth = restingSensorWidth + pressedSplitShiftPx(
+                bias = bias(),
+                restingSensorPx = restingSensorWidth,
+                sensorSparePx = restingSensorWidth - preferred,
+                heroSparePx = heroNeed?.let { restingHeroWidth - it } ?: 0,
+                sensorLimitPx = (available * SENSOR_MAX_SHARE).roundToInt()
+            )
             val heroWidth = available - sensorWidth
+            // Pressing a card moves the seam without shifting the dashboard below it.
             val height = constraints.constrainHeight(
-                maxOf(hero.minIntrinsicHeight(heroWidth), sensor.minIntrinsicHeight(sensorWidth))
+                maxOf(hero.minIntrinsicHeight(restingHeroWidth), sensor.minIntrinsicHeight(restingSensorWidth))
             )
             val heroPlaceable = hero.measure(Constraints.fixed(heroWidth, height))
             val sensorPlaceable = sensor.measure(Constraints.fixed(sensorWidth, height))
@@ -188,6 +204,24 @@ internal fun HeroSensorSplit(
         }
     }
     Layout(content = content, modifier = modifier, measurePolicy = policy)
+}
+
+/** How far a pressed card widens into its neighbour, as a share of the panel's width. */
+private const val PRESSED_WIDEN_SHARE = 0.15f
+
+/** A press can borrow from either card's spare width, up to 15% of the sensor panel. */
+private fun pressedSplitShiftPx(
+    bias: Float,
+    restingSensorPx: Int,
+    sensorSparePx: Int,
+    heroSparePx: Int,
+    sensorLimitPx: Int
+): Int {
+    val shift = (restingSensorPx * PRESSED_WIDEN_SHARE * bias.coerceIn(-1f, 1f)).roundToInt()
+    return shift.coerceIn(
+        -sensorSparePx.coerceAtLeast(0),
+        minOf(heroSparePx, sensorLimitPx - restingSensorPx).coerceAtLeast(0)
+    )
 }
 
 /** The panel's width on its way to a new target. The first width, and a new row width, snap. */
@@ -230,8 +264,7 @@ private object NeverWidensParent : LayoutModifier {
 
 /**
  * The sensor panel beside the reading: signal quality and reading age, the sensor's name,
- * and its lifetime (or its status when that matters more), over a fill showing how much
- * of the lifetime is used.
+ * and its lifetime (or its status when that matters more), with a meter for lifetime used.
  */
 @Composable
 internal fun DashboardSensorPanel(
@@ -276,7 +309,7 @@ internal fun DashboardSensorPanel(
         shape = shape,
         interactionSource = interactionSource
     ) {
-        Box(modifier = Modifier.fillMaxSize().sensorLifeFill(progress)) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -330,7 +363,11 @@ internal fun DashboardSensorPanel(
                     }
                 } else {
                     val showRemainingHours = hoursRemaining in 0L..24L
-                    val lifetimeText = if (showRemainingHours) "$hoursRemaining" + "h" else daysText
+                    val lifetimeText = if (showRemainingHours) {
+                        stringResource(R.string.sensor_age_hours_compact, hoursRemaining)
+                    } else {
+                        daysText
+                    }
                     if (lifetimeText.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         SensorLifetimeLine(
@@ -360,56 +397,42 @@ internal fun DashboardSensorPanel(
                         }
                     }
                 }
+                if (progress > 0f || daysText.isNotEmpty() || hoursRemaining in 0L..24L) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SensorWearMeter(progress, animatedContentColor)
+                }
             }
         }
     }
 }
 
-/**
- * The share of the sensor's lifetime used, as a tint across the panel from its start edge.
- * It grows and changes colour on the effects spring (a meter must not overshoot), and its
- * leading edge is rounded like the cards around it rather than cut square through the text.
- */
 @Composable
-private fun Modifier.sensorLifeFill(progress: Float): Modifier {
-    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.slowEffects(), label = "SensorLifeFill")
+private fun SensorWearMeter(progress: Float, contentColor: Color) {
+    val used by animateFloatAsState(
+        targetValue = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f,
+        animationSpec = ExpressiveMotion.slowEffects(),
+        label = "SensorWear"
+    )
     val color by animateColorAsState(
         targetValue = when {
             progress > 0.95f -> MaterialTheme.colorScheme.error
             progress > 0.80f -> MaterialTheme.colorScheme.tertiary
-            else -> StatusPalette.sensorLifeFill
-        }.copy(alpha = SensorLifeFillAlpha),
+            else -> lerp(StatusPalette.sensorLifeFill, contentColor, 0.3f)
+        },
         animationSpec = ExpressiveMotion.slowEffects(),
-        label = "SensorLifeFillColor"
+        label = "SensorWearColor"
     )
-    return drawBehind {
-        val width = size.width * fill.coerceIn(0f, 1f)
-        if (width <= 0f) return@drawBehind
-        // Never more rounding than the fill is wide; a full fill is square, the card clips it.
-        val edge = if (fill >= 1f) 0f else minOf(SensorLifeFillEdge.toPx(), width)
-        val corner = CornerRadius(edge, edge)
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val left = if (rtl) size.width - width else 0f
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = left, top = 0f, right = left + width, bottom = size.height,
-                    topLeftCornerRadius = if (rtl) corner else CornerRadius.Zero,
-                    topRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
-                    bottomRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
-                    bottomLeftCornerRadius = if (rtl) corner else CornerRadius.Zero
-                )
-            )
-        }
-        // A sliver no wider than its rounded edge reads as a stripe along the card's curve,
-        // not as progress, so a fresh sensor's fill fades in while it grows to that width.
-        val presence = (width / (SensorLifeFillEdge.toPx() * 2f)).coerceIn(0f, 1f)
-        drawPath(path, color, alpha = presence)
-    }
+    val label = stringResource(R.string.sensor_age)
+    LinearWavyProgressIndicator(
+        progress = { used },
+        modifier = Modifier.neverWidensParent().fillMaxWidth().semantics { contentDescription = label },
+        color = color,
+        trackColor = contentColor.copy(alpha = 0.2f),
+        stopSize = 0.dp,
+        wavelength = 24.dp,
+        waveSpeed = 0.dp
+    )
 }
-
-private const val SensorLifeFillAlpha = 0.25f
-private val SensorLifeFillEdge = 16.dp
 
 private val SensorPanelPadding = 16.dp
 /**
@@ -509,9 +532,26 @@ private fun SensorLifetimeLine(
                 },
                 label = "SensorLifetime"
             ) { shown ->
+                // Keep the entire label as one string for bidi layout and accessibility.
+                val countEnd = shown.indexOfFirst { !it.isDigit() }
+                val hasLeadingCount = countEnd > 0 || (countEnd == -1 && shown.isNotEmpty())
+                val suffixSize = MaterialTheme.typography.labelLarge.fontSize
+                val label = remember(shown, countEnd, suffixSize) {
+                    buildAnnotatedString {
+                        append(shown)
+                        if (countEnd > 0) addStyle(SpanStyle(fontSize = suffixSize), countEnd, shown.length)
+                    }
+                }
                 Text(
-                    text = shown,
-                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                    text = label,
+                    style = if (hasLeadingCount) {
+                        MaterialTheme.typography.titleLargeEmphasized
+                    } else {
+                        MaterialTheme.typography.titleMediumEmphasized
+                    }.copy(
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.ContentOrLtr
+                    ),
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
