@@ -9,6 +9,7 @@ Ordinary Mobile and Wear builds use the managed collector. The proprietary calcu
 Build the normal release APKs from the checkout root with the Android SDK, NDK and JDK configured.
 
 ```sh
+scripts/restore-build-inputs.sh
 ./gradlew --offline :Common:assembleMobileRelease :Common:assembleWearRelease
 ```
 
@@ -39,6 +40,10 @@ A retained legacy history edge suppresses both poll publication and smoothing re
 - A newer clock accompanying only already-consumed sequences is reported as a possible transmitter reset. The collector keeps its durable data until it can establish the recording epoch. A transmitter end notification allows the current batch to drain and does not finish the native sensor on its own. The live publication watermark suppresses completed replays. A process death after delivery and before that watermark can repeat a delivery.
 
 ## Offline verification
+
+At the production cutover, restoration from the checksum-pinned 1.2.3-Alpha APK supplied all eight active JNI inputs and skipped both CareSens libraries. The ordinary Mobile and Wear release builds succeeded. APK inspection confirmed the normal non-debuggable package, all eight pinned library hashes and `libg.so` in both ARM ABIs. The APKs retained the managed diagnostics and checkpoint import JNI, with no legacy Java collector, `libCALCULATION.so` entry or native dependency on it.
+
+On cutover revision `709ba0908`, Mobile and Wear each passed 108 focused tests with no skips. Both host driver harnesses and all 104 distribution tests passed. Replaying the pinned vendor matched 7,794 wire inputs, 5,283 checkpoint continuations and 1,000 cold late-start inputs. The three frozen mixed runs for seeds 610701, 610702 and 610711 reproduced their archived JSON summaries byte for byte. Seed 610711 again reported zero rapid-rise flag and trend differences. The full 30-check acceptance result below is the earlier frozen run.
 
 The [oracle setup](../tools/caresens-oracle/README.md#setup-and-reproduction) describes the local arm64 reference binary and Python, NumPy, Kotlin and JDK setup. The reference SHA-256 is `0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf`. It is used by the host verification only.
 
