@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -56,8 +57,34 @@ class CareSensAirReferenceFixtureTest {
     }
 
     private fun close(what: String, expected: Float, actual: Double) {
+        if (expected.toDouble() == actual) return
         if (expected.isNaN() && actual.isNaN()) return
-        if (Math.abs(expected - actual) > 1e-4 * Math.max(1.0, Math.abs(actual))) fail("$what: reference $expected, engine $actual")
+        if (!expected.isFinite() || !actual.isFinite() ||
+            Math.abs(expected - actual) > 1e-4 * Math.max(1.0, Math.abs(actual))
+        ) {
+            fail("$what: reference $expected, engine $actual")
+        }
+    }
+
+    @Test
+    fun fixtureComparisonRequiresMatchingNonFiniteValues() {
+        val values = listOf(123.0f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)
+        for (expected in values) {
+            for (actual in values) {
+                val label = "reference $expected, engine $actual"
+                if (expected.compareTo(actual) == 0) {
+                    close(label, expected, actual.toDouble())
+                } else {
+                    assertThrows(label, AssertionError::class.java) {
+                        close(label, expected, actual.toDouble())
+                    }
+                }
+            }
+        }
+        close("within fixture tolerance", 123.0f, 123.001)
+        assertThrows(AssertionError::class.java) {
+            close("outside fixture tolerance", 123.0f, 123.1)
+        }
     }
 
     /** Error checks the engine reproduces; the others are listed in the documentation. */

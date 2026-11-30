@@ -1,29 +1,83 @@
-# CareSens Air differential oracle
+# CareSens Air oracle and acceptance suite
 
-Compares the open calibration engine
-(`Common/src/main/java/tk/glucodata/drivers/caresens/calibration`) with i-SENS'
-`libCALCULATION.so`. See `docs/caresens-air-open-calibration.md`.
+The oracle calls the reference library through the app's `air.hpp` interface
+and compares it with the Kotlin engine. See the
+[calculation specification](../../docs/caresens-air-open-calibration.md) and
+[acceptance report](../../docs/caresens-air-handoff/acceptance-audit.md).
 
-The vendor library is not part of the repository. Point
-`CARESENS_REFERENCE_LIB` at a local arm64-v8a copy (the one
-`scripts/restore-build-inputs.sh` installs). `oracle_host.c` loads it into an
-arm64 macOS or Linux process; no Android device or emulator is needed.
+## Setup and reproduction
 
-| File | Purpose |
+Use an arm64 host, Python 3.9 or later with NumPy, a C/C++ compiler, `kotlinc`,
+JDK 17 on `PATH`, and the repository's Android SDK and Gradle dependencies
+already cached for the offline JVM test run. Run from the repository root at a
+committed revision. Supply the arm64 Android `libCALCULATION.so` locally. The
+runner verifies SHA-256
+`0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf`
+before calling it. The first execution builds the host shim and the engine CLI
+in temporary storage. `KOTLINC` and `JAVA` can override the CLI executables.
+
+```sh
+export CARESENS_REFERENCE_LIB=/absolute/path/arm64-v8a/libCALCULATION.so
+export JAVA_HOME=/absolute/path/to/jdk-17
+export ANDROID_HOME=/absolute/path/to/android-sdk
+export PATH="$JAVA_HOME/bin:$PATH"
+python3 -c 'import numpy; print(numpy.__version__)'
+python3 tools/caresens-oracle/acceptance_baseline.py \
+  --output /absolute/path/to/new-results-directory --jobs 3
+```
+
+The runner writes exact commands, source hashes, exit statuses, log hashes,
+and per-cohort JSON. Use a new output directory for each run. The corpus and
+verdict are fixed by `cases()` and `combined_acceptance.py`, including both
+publication directions and all three sources of type 4. The
+[acceptance report](../../docs/caresens-air-handoff/acceptance-audit.md) lists
+counts, tolerances, and the limits of a passing run.
+
+To regenerate a fixture using the pinned binary, supply its name explicitly.
+The generator records the reference hash and the digest of packed inputs.
+The Kotlin fixture tests independently regenerate and hash those inputs.
+
+```sh
+python3 tools/caresens-oracle/make_fixtures.py --fixture err2-delay-either-rate
+python3 tools/caresens-oracle/research/err16_loss_trends_probe.py --write-fixture
+```
+
+## Dependency map
+
+The roots are the 30 commands from `acceptance_baseline.py` and its CLI
+preflight. The map includes imports inside functions, generated or compiled
+inputs, and the Android and host tests invoked as subprocesses.
+
+| Root under `research/` | Local dependencies |
 |---|---|
-| `oracle_host.c` | minimal loader for the arm64 Android library |
-| `caresens_oracle.py` | struct layouts from `air/air.hpp`, ctypes wrapper |
-| `scenarios.py` | deterministic record generator, mirrored by `CareSensAirScenarios.kt` |
-| `make_fixtures.py` | writes reference fixtures; `--fixture NAME` writes just that fixture and updates the index |
-| `differential.py` | randomised or named fixture sweep with per-bit mismatches, publication-gate differences and first failing stage |
-| `engine-cli/EngineCli.kt` | command-line driver for the engine, used by `differential.py` |
-| `research/` | experiment scripts, small datasets and the vendor state offset map behind the error-check findings; see `research/README.md` and `docs/caresens-air-handoff/` |
+| `combined_acceptance.py` | `sc`, `differential`, `publication_audit.SUITES`, `stress` |
+| `autonomous_fill_replay.py` | `sc`, `differential` |
+| `err2_probe.py` | `sc`, `differential`, `stress`, and `combined_acceptance.mixed_cases` for the branch probes |
+| `err1_noise_probe.py` | `sc`, `stress`, `sweep_cases`, `err16_state_probe.Replay` |
+| `err16_history_probe.py` | `sc`, `stress`, `sweep_cases`, `err16lib`, `err16_state_probe`, `err16_statistics` |
+| `err16_loss_trends_probe.py` | `sc`, `combined_acceptance`, `err16_state_probe`, `err4_relative_loss_probe` |
+| `err16_rules.py` | `sc`, `sweep_cases`, `err16lib`, `err16_state_probe` |
 
-Regenerating fixtures with a different library build changes their expected
-values; `make_fixtures.py` warns when the library's sha256 is not the known one.
+- `err4_relative_loss_probe` uses `sweep_cases`, `err16_state_probe`, `sc`,
+  `differential` and `publication_audit`. `err16_statistics` uses `Replay`
+  and `sc`. `err16_state_probe` uses `err16lib` and `sc`. `stress` uses `sc`.
+- `sweep_cases` uses `differential` and `sc`. The case selection and first-match
+  helpers came from the archived prototype runner. They use the same seed and
+  takeover draw order as the accepted suite.
+- `sc` loads `caresens_oracle`, `scenarios` and `make_fixtures`.
+  `differential` uses those same modules. `publication_audit` and
+  `test_differential` also use this oracle and differential layer.
+- `caresens_oracle.py` reads the app's `Common/src/main/cpp/air/air.hpp`,
+  compiles `oracle_host.c` and loads the pinned reference. `differential.py`
+  compiles `engine-cli/EngineCli.kt` with the Kotlin calibration sources,
+  excluding the Android shadow adapter from the standalone CLI.
+- `tools/test-air-driver.py` compiles the native loader test from `air/java.cpp`
+  and `air.hpp`, and builds the Java callback test from `AirGattCallback.java`
+  and `SuperGattCallback.java`. The Gradle commands use the Android project,
+  calibration tests, and `Common/src/test/resources/caresens`.
+- `state_map.py`, `layout.py` and `state-offsets.txt` are retained for ABI
+  documentation and regeneration. The frozen runs need no exploratory
+  snapshots, pickles, CSVs or prototype Kotlin executables.
 
-Use Python 3.9 or later with NumPy. The sweep needs `kotlinc` and Java on
-`PATH`, or `KOTLINC` and either `JAVA` or `JAVA_HOME`. The default scored
-error mask is 4, 32 and 64. For example, `--modelled 0x74` also scores bit
-16. The [task 00 notes](../../docs/caresens-air-handoff/tasks/00-shared-infrastructure.md)
-describe the comparison boundaries and how to add a detector.
+The permanent archive is
+[`research/caresens-air-34a35f29f`](https://github.com/ctqvva/JugglucoNG/tree/34a35f29fe611ad95df63e95e45eefacbcc71ba9).

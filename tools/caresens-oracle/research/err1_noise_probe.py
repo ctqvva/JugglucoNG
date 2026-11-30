@@ -93,7 +93,7 @@ if PARENT not in sys.path:
     sys.path.insert(0, PARENT)
 
 import numpy as np
-from err16_replay import sweep_case
+from sweep_cases import sweep_case
 from err16_state_probe import Replay
 from sc import REF, co, mf, scenarios
 import stress

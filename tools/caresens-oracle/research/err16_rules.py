@@ -3,7 +3,7 @@ import argparse
 import itertools
 
 from err16lib import decay_specs
-from err16_replay import first, sweep_cases
+from sweep_cases import first, sweep_cases
 from err16_state_probe import EARLY_PROFILE, PREFIX
 from sc import REF, co, mf, np, runspec
 

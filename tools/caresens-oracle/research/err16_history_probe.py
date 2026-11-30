@@ -2,7 +2,7 @@
 import argparse
 
 from err16lib import W
-from err16_replay import sweep_case
+from sweep_cases import sweep_case
 from err16_state_probe import PREFIX, Replay
 from err16_statistics import percentile_bounds
 from sc import REF, co, np, runspec

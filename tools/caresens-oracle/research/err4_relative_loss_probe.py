@@ -5,7 +5,7 @@ from itertools import islice
 
 from sc import REF, co, mf, np, scenarios
 import differential as df
-from err16_replay import sweep_case, sweep_cases
+from sweep_cases import sweep_case, sweep_cases
 from err16_state_probe import Replay
 from publication_audit import SUITES
 
