@@ -3416,4 +3416,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
 </resources>

@@ -1095,8 +1095,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_sensor" translatable="false">Ottai / Syai</string>
     <string name="ottai_sensor_desc" translatable="false">M8, X1</string>
     <string name="medtrum_sensor" translatable="false">Medtrum TouchCare</string>
-    <string name="sensor_vendor_futan" translatable="false">Futan</string>
-    <string name="sensor_type_futan" translatable="false">Futan CGM</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
     <string name="medtrum_sensor_models" translatable="false">S9 MD3660</string>
     <string name="medtrum_sensor_desc">Enter the serial number printed on the transmitter (hexadecimal)</string>
     <string name="medtrum_setup_saved_title">Sensor saved</string>

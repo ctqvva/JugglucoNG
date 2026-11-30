@@ -3401,4 +3401,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Gli elementi sopra stanno prima della fotocamera, gli altri dopo</string>
     <string name="floating_layout_hidden">Nascosto</string>
     <string name="floating_layout_order_desc">Trascina una maniglia per spostare un elemento</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
 </resources>

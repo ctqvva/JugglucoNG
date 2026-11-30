@@ -3478,4 +3478,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="floating_layout_camera_desc">A fölötte lévő elemek a kamera elé, a többi mögé kerül</string>
     <string name="floating_layout_hidden">Rejtett</string>
     <string name="floating_layout_order_desc">Húzzon egy fogantyút az elem áthelyezéséhez</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
 </resources>

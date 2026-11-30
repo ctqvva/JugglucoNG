@@ -191,6 +191,13 @@ class FutanPublishTests {
     }
 
     @Test
+    fun onlyTheIncomingRecordMarksAReadingAccepted() {
+        assertFalse(FutanOrderedRecords.acceptsIncoming(101, 100, published = true))
+        assertFalse(FutanOrderedRecords.acceptsIncoming(101, 101, published = false))
+        assertTrue(FutanOrderedRecords.acceptsIncoming(101, 101, published = true))
+    }
+
+    @Test
     fun sinkUsesHistoryBatchWriterForRecoveredRecords() {
         val text = sourceOf("FutanPublish")
         assertTrue("history records must use the backfill batch writer", text.contains("storeSensorHistoryBatchAsync"))

@@ -53,6 +53,9 @@ object FutanPublish {
 internal class FutanOrderedRecords(initialLastOrder: Int) {
     companion object {
         const val MAX_FAILURES = 3
+
+        fun acceptsIncoming(incomingOrder: Int, publishedOrder: Int, published: Boolean): Boolean =
+            published && publishedOrder == incomingOrder
     }
 
     private val pending = TreeMap<Int, FutanRawRecord>()
@@ -174,10 +177,11 @@ class FutanAppSink(
     override fun onRecord(record: FutanRawRecord): Boolean {
         synchronized(publishLock) {
             if (isStopped()) return false
+            val incomingOrder = record.record.order
             val ready = ordered.offer(record) ?: return false
             val published = publish(ready)
             if (published) ordered.clearFailures(ready.record.order) else ordered.fail(ready)
-            return published
+            return FutanOrderedRecords.acceptsIncoming(incomingOrder, ready.record.order, published)
         }
     }
 

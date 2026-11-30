@@ -3522,4 +3522,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="floating_layout_camera_desc">Elemente darüber stehen vor der Kamera, die übrigen danach</string>
     <string name="floating_layout_hidden">Ausgeblendet</string>
     <string name="floating_layout_order_desc">Zum Verschieben einen Griff ziehen</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
 </resources>
