@@ -197,6 +197,18 @@ class SibionicsGs3V3RecordTests {
     }
 
     @Test
+    fun fullHistoryBeforeWearIsForwardedAfterWear() {
+        val nowMs = SibionicsGs3V3Constants.WEAR_MS + 60_000L
+        val lastOnGridBeforeWear = SibionicsGs3V3Record.decode(
+            recordBytes(display = 100), 14 * 24 * 60 - 5,
+        )!!
+        assertTrue(SibionicsGs3V3Forwarding.shouldForward(lastOnGridBeforeWear, 0L, nowMs))
+
+        val atWear = SibionicsGs3V3Record.decode(recordBytes(display = 100), 14 * 24 * 60)!!
+        assertFalse(SibionicsGs3V3Forwarding.shouldForward(atWear, 0L, nowMs))
+    }
+
+    @Test
     fun pastWearIsNotForwarded() {
         val pastWear = SibionicsGs3V3Record.decode(
             recordBytes(display = 100), 14 * 24 * 60 + 1,

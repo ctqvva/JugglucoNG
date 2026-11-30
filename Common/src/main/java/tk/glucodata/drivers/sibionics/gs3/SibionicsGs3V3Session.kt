@@ -15,6 +15,8 @@ class SibionicsGs3V3Session(
     sealed class Action {
         data class Send(val label: String, val wire: ByteArray) : Action()
         data class Note(val text: String) : Action()
+        data class HistoryEnded(val detail: Int) : Action()
+        data class HistoryRefused(val detail: Int) : Action()
         data class Page(val page: SibionicsGs3V3Page.Page) : Action()
         data class Failed(val reason: String) : Action()
     }
@@ -115,8 +117,15 @@ class SibionicsGs3V3Session(
     }
 
     private fun onStreaming(plain: ByteArray): List<Action> {
-        if (SibionicsGs3V3Reply.ack(plain) != null) {
-            return listOf(Action.Note("history acknowledged"))
+        val ack = SibionicsGs3V3Reply.ack(plain)
+        if (ack != null) {
+            if (ack.cmd == SibionicsGs3V3Constants.CMD_HISTORY) {
+                return listOf(
+                    if (ack.status == 0) Action.HistoryEnded(ack.detail)
+                    else Action.HistoryRefused(ack.detail),
+                )
+            }
+            return listOf(Action.Note("acknowledged"))
         }
         val page = SibionicsGs3V3Page.parse(plain) ?: return listOf(Action.Note("unrecognized notification"))
         return listOf(Action.Page(page))

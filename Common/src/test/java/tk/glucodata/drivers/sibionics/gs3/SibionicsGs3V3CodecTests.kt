@@ -20,6 +20,15 @@ class SibionicsGs3V3CodecTests {
         assertArrayEquals(byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte(), 0xFF.toByte()) + ByteArray(10), cipher.iv)
     }
 
+    @Test
+    fun mutatingExposedIvDoesNotChangeCiphertext() {
+        val frame = ByteArray(38) { (it * 19 + 3).toByte() }
+        val cipher = SibionicsGs3V3Cipher(mac)
+        val expected = cipher.apply(frame)
+        cipher.iv[0] = (cipher.iv[0].toInt() xor 0xFF).toByte()
+        assertArrayEquals(expected, cipher.apply(frame))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun cipherRequiresSixByteMac() {
         SibionicsGs3V3Cipher(mac.copyOf(5))

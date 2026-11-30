@@ -27,7 +27,9 @@ object SibionicsGs3V3Reply {
     // A leading 0x03 sub-opcode is stripped only on the 17+ byte form; a 16-byte payload is unprefixed.
     // SibionicsKit BLE/SibionicsSession.swift:367-386.
     fun clock(plain: ByteArray): Clock? {
-        val payload = SibionicsGs3V3Frame.parse(plain)?.payload ?: return null
+        val frame = SibionicsGs3V3Frame.parse(plain) ?: return null
+        if (frame.cmd != SibionicsGs3V3Constants.CMD_INFO && frame.cmd != 0xF1) return null
+        val payload = frame.payload
         val data = if (payload.size >= 17 && payload[0] == 0x03.toByte()) {
             payload.copyOfRange(1, payload.size)
         } else {
@@ -45,7 +47,9 @@ object SibionicsGs3V3Reply {
 
     // status u8 | 0x00 | timestamp u32le; trailing bytes are ignored; SibionicsKit BLE/SibionicsSession.swift:287-302.
     fun activationAck(plain: ByteArray): ActivationAck? {
-        val payload = SibionicsGs3V3Frame.parse(plain)?.payload ?: return null
+        val frame = SibionicsGs3V3Frame.parse(plain) ?: return null
+        if (frame.cmd != SibionicsGs3V3Constants.CMD_ACTIVATE) return null
+        val payload = frame.payload
         if (payload.size < 6) return null
         return ActivationAck(u8(payload[0]), u32(payload, 2))
     }

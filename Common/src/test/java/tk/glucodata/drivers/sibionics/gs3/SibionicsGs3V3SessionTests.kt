@@ -201,7 +201,7 @@ class SibionicsGs3V3SessionTests {
     }
 
     @Test
-    fun streamingNotificationEmitsPageAndAckNote() {
+    fun streamingNotificationEmitsPageAndHistoryEnd() {
         val session = streamingSession()
         val record = ByteArray(16)
         record[6] = 123
@@ -211,9 +211,32 @@ class SibionicsGs3V3SessionTests {
         val page = pageActions.filterIsInstance<SibionicsGs3V3Session.Action.Page>().single()
         assertEquals(100, page.page.startIndex)
         assertEquals(123, page.page.records.single().displayGlucoseRaw)
+
         val ackActions = session.onNotification(
             wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_HISTORY, byteArrayOf(0, 5))),
         )
-        assertTrue(ackActions.any { it is SibionicsGs3V3Session.Action.Note })
+        val ended = ackActions.single() as SibionicsGs3V3Session.Action.HistoryEnded
+        assertEquals(5, ended.detail)
+        assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
+    }
+
+    @Test
+    fun nonzeroHistoryAckEmitsHistoryRefused() {
+        val session = streamingSession()
+        val actions = session.onNotification(
+            wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_HISTORY, byteArrayOf(1, 0))),
+        )
+        val refused = actions.single() as SibionicsGs3V3Session.Action.HistoryRefused
+        assertEquals(0, refused.detail)
+        assertEquals(SibionicsGs3V3Session.State.STREAMING, session.state)
+    }
+
+    @Test
+    fun otherAcksRemainNotes() {
+        val session = streamingSession()
+        val actions = session.onNotification(
+            wire(SibionicsGs3V3Frame.build(SibionicsGs3V3Constants.CMD_DATA_LIVE, byteArrayOf(0, 5))),
+        )
+        assertTrue(actions.single() is SibionicsGs3V3Session.Action.Note)
     }
 }

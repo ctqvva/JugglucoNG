@@ -138,4 +138,19 @@ class SibionicsGs3V3CommandsTests {
     fun shortReplyIsNotAnAck() {
         assertNull(SibionicsGs3V3Reply.ack(byteArrayOf(4, 0x39, 0, 5)))
     }
+
+    @Test
+    fun clockPayloadUnderWrongOpcodeIsRejected() {
+        val payload = le16(7) + le32(0x6AF905FBL) + le32(0x6AF905FCL) + le32(0x6AF905FDL) + le16(4)
+        assertNotNull(SibionicsGs3V3Reply.clock(SibionicsGs3V3Frame.build(0xF0, payload)))
+        assertNotNull(SibionicsGs3V3Reply.clock(SibionicsGs3V3Frame.build(0xF1, payload)))
+        assertNull(SibionicsGs3V3Reply.clock(SibionicsGs3V3Frame.build(0x35, payload)))
+    }
+
+    @Test
+    fun activationPayloadUnderWrongOpcodeIsRejected() {
+        val payload = byteArrayOf(1, 0) + le32(0x6AF905FBL)
+        assertNotNull(SibionicsGs3V3Reply.activationAck(SibionicsGs3V3Frame.build(0x35, payload)))
+        assertNull(SibionicsGs3V3Reply.activationAck(SibionicsGs3V3Frame.build(0xF0, payload)))
+    }
 }
