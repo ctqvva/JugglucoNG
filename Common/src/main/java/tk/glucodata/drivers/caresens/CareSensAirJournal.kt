@@ -162,9 +162,10 @@ internal class CareSensAirJournal(private val directory: File, engineId: String,
             val maxEntries = CareSensAirFactoryConfig.MAX_SEQUENCE - config.initialCursor
             integrity(remaining in 0..(maxEntries * ENTRY_BYTES + ENTRY_BYTES - 1), "Invalid CareSens Air journal size")
             val magic = file.readInt()
-            require(magic == RECORD_MAGIC || magic == CONTIGUOUS_RECORD_MAGIC || magic == LEGACY_CLOCK_RECORD_MAGIC)
+            integrity(magic == RECORD_MAGIC || magic == CONTIGUOUS_RECORD_MAGIC || magic == LEGACY_CLOCK_RECORD_MAGIC,
+                "Invalid CareSens Air record journal magic")
             val binding = ByteArray(HASH_BYTES).also { file.readFully(it) }
-            require(configBinding(config).contentEquals(binding))
+            integrity(configBinding(config).contentEquals(binding), "Invalid CareSens Air record journal binding")
             val entries = (remaining / ENTRY_BYTES).toInt()
             val data = ByteArray(ENTRY_BYTES - 4)
             var cursor = config.initialCursor

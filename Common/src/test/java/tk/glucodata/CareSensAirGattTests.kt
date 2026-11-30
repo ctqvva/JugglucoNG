@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.os.SystemClock
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -37,6 +38,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothDevice
 import org.robolectric.shadows.ShadowBluetoothGatt
 import tk.glucodata.drivers.caresens.CareSensAirEngine
+import tk.glucodata.drivers.caresens.CareSensAirJournal
 import tk.glucodata.drivers.caresens.CareSensAirOutput
 import tk.glucodata.drivers.caresens.CareSensAirProtocol
 import tk.glucodata.drivers.caresens.CareSensAirVersion
@@ -531,10 +533,42 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun corruptJournalRetriesAndLateRecoveryPreservesPublishedHistory() {
+    fun corruptJournalRetriesAndLateRecoveryPreservesPublishedHistory() =
+        verifyJournalRecovery { File(directory, "factory.v2").writeBytes(byteArrayOf(1)) }
+
+    @Test
+    fun corruptRecordMagicRecoversWithoutReplacingPublishedHistory() =
+        verifyJournalRecovery { damageRecordHeader(0) }
+
+    @Test
+    fun corruptRecordBindingRecoversWithoutReplacingPublishedHistory() =
+        verifyJournalRecovery { damageRecordHeader(Int.SIZE_BYTES.toLong()) }
+
+    private fun damageRecordHeader(offset: Long) {
+        val start = CareSensNativeShadow.existingStart
+        val packed = ByteArray(446).apply { littleEndian().putInt(442, start.toInt()) }
+        val config = CareSensAirJournal.Config(packed, ByteArray(0), IntArray(0), historyThrough = 9)
+        val journal = CareSensAirJournal(directory, "kotlin-calibration-v1", driver.SerialNumber)
+        journal.saveConfig(config)
+        val timestamp = start + 300
+        val frame = ByteArray(84).apply {
+            this[0] = 0xC5.toByte()
+            this[1] = 1
+            littleEndian().putInt(12, 1).putInt(16, timestamp.toInt())
+        }
+        journal.append(config, 0, CareSensAirJournal.Entry(frame, timestamp, timestamp))
+        RandomAccessFile(File(directory, "records.v1"), "rw").use { file ->
+            file.seek(offset)
+            val value = file.readUnsignedByte()
+            file.seek(offset)
+            file.writeByte(value xor 1)
+        }
+    }
+
+    private fun verifyJournalRecovery(damage: () -> Unit) {
         CareSensNativeShadow.existingStart = System.currentTimeMillis() / 1_000 - 9_000
         CareSensNativeShadow.existingTail = 9
-        File(directory, "factory.v2").writeBytes(byteArrayOf(1))
+        damage()
         val recovered = Peer(bonded = true)
         automaticPeer.set(recovered)
         peer = Peer(bonded = true)
