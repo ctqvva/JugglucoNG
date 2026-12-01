@@ -97,6 +97,21 @@ class ICanHealthWearHistoryTests {
         assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
     }
 
+    @Test fun storedNativeReadingsExposeAnInteriorGapAfterRestart() {
+        val tail = 480
+        val observedAt = System.currentTimeMillis()
+        val anchor = observedAt - observedAt % 1_000L
+        ICanWearHistoryNatives.rows += listOf(anchor / 1_000L - 540L, anchor / 1_000L)
+        set("persistedCoveredSequence", tail)
+        set("persistedCoveredTimestampMs", anchor)
+        set("currentSequenceNumber", tail)
+        set("currentSequenceObservedAtMs", observedAt)
+        set("sessionStartEpochMs", anchor - tail * 60_000L)
+        val request = manager.javaClass.getDeclaredMethod("resolveAutomaticGlucoseHistoryStartSequence")
+            .apply { isAccessible = true }.invoke(manager)
+        assertEquals(tail - 6, request)
+    }
+
     @Test fun aPendingTimezoneRepairLeavesTheReadingsAroundTheBatchAlone() {
         prefs().edit().remove(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX + sensor).commit()
         set("historyTzRepairLoadedSensorId", null)

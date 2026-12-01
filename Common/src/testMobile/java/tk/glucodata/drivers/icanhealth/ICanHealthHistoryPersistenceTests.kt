@@ -389,6 +389,26 @@ class ICanHealthHistoryPersistenceTests {
         assertTrue(rows.keys.none { it > System.currentTimeMillis() })
     }
 
+    @Test fun failedLegacyRepairKeepsItsCooldownAfterTheManagerIsRecreated() {
+        prefs().edit().putInt(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX + sensor, -1).commit()
+        val timestamp = installEdge(runningSequence, 0)
+        rows[timestamp] = 100f
+        call("requestHistoryBackfill")
+        assertEquals(listOf(3), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_FAILED)
+
+        manager.destroy()
+        manager = ICanHealthBleManager(sensor, 0L)
+        handler = get("handler") as Handler
+        shadowOf(handler.looper).pause()
+        connect()
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", timestamp - runningSequence * 60_000L)
+        call("requestHistoryBackfill")
+        assertTrue(call("historyTimezoneRepairPending") as Boolean)
+        assertTrue(radio().historyStarts().isEmpty())
+    }
+
     private fun installEdge(sequence: Int, sensorIsAheadByMinutes: Int): Long {
         val observed = System.currentTimeMillis()
         val timestamp = observed - sensorIsAheadByMinutes * 60_000L

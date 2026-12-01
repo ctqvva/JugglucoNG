@@ -266,12 +266,13 @@ class ICanHealthBleManager(
     @Volatile private var historyCoverageChecked = false
     @Volatile private var storedHistoryTailSequence = -1
     @Volatile private var historyRetryAtMs = 0L
-    @Volatile private var historyRepairRetryAtMs = 0L
     @Volatile private var historyRepairTransfer = false
     @Volatile private var historyTimedOutThisConnection = false
     @Volatile private var historyStartedAtMs = 0L
     @Volatile private var historyRequestedThroughSequence = -1
     @Volatile private var historyDecodedRecordCount = 0
+    private var historyPayloadCount = 0
+    private var historyUndecodedPayloadCount = 0
     @Volatile private var historyTzRepairLoadedSensorId: String? = null
     @Volatile private var historyTzRepairPending = false
     @Volatile private var persistedHistoryTailTimestampMs = 0L
@@ -2345,7 +2346,6 @@ class ICanHealthBleManager(
                 historyCoverageChecked = false
                 storedHistoryTailSequence = -1
                 historyRetryAtMs = 0L
-                historyRepairRetryAtMs = 0L
                 lastHandledLiveSequence = -1
                 lastHandledLiveTimestampMs = 0L
                 persistedHistoryTailTimestampMs = 0L
@@ -2430,6 +2430,8 @@ class ICanHealthBleManager(
                     return
                 }
                 if (historyBackfillRequested) {
+                    historyPayloadCount++
+                    historyUndecodedPayloadCount++
                     logUnhandledHistoryPayload("unparsed 2AA7 payload", data)
                 }
                 return
@@ -2450,6 +2452,7 @@ class ICanHealthBleManager(
         val liveSequence = !targetedRecovery && !(glucoseTransfer && canUseHistoryPastEndedStatusCap()) &&
             isLiveSequence(reading.sequenceNumber, historySampleTimeMs ?: nowMs, nowMs, anchoredCurrentSequence)
         if (glucoseTransfer && !liveSequence) {
+            historyPayloadCount++
             trackHistoryTransferProgress(reading.sequenceNumber)
             if (historySampleTimeMs == null) {
                 logSkippedUnanchoredHistory(reading.sequenceNumber, "2AA7 glucose")
@@ -2539,13 +2542,14 @@ class ICanHealthBleManager(
             warmupMinutes = warmupMinutes(),
         ) ?: return false
 
+        historyPayloadCount++
         trackHistoryTransferProgress(record.sequenceNumber)
         return when (record.subtype) {
             ICanHealthConstants.SN_HISTORY_SUBTYPE_GLUCOSE -> {
                 val glucoseMgdl = record.glucoseMgdl ?: return false
                 if (glucoseMgdl !in ICanHealthConstants.MIN_VALID_GLUCOSE_MGDL..ICanHealthConstants.MAX_VALID_GLUCOSE_MGDL) {
                     Log.w(TAG, "Discarding encrypted history glucose ${glucoseMgdl} mg/dL seq=${record.sequenceNumber}")
-                    return false
+                    return true
                 }
                 val nowMs = System.currentTimeMillis()
                 val sampleTimeMs = resolveHistoryTimestampMs(record.sequenceNumber, nowMs)
@@ -2582,8 +2586,10 @@ class ICanHealthBleManager(
             Log.d(TAG, "SN notification type=${snType ?: -1} len=${data.size} ignored")
             return
         }
+        historyPayloadCount++
         val challenge = lastAuthChallenge
         if (challenge == null || challenge.size != 4) {
+            historyUndecodedPayloadCount++
             sawUnsupportedSnHistoryBatch = true
             Log.w(TAG, "RACP returned SN history batch without a retained auth challenge; cannot decrypt")
             return
@@ -2597,6 +2603,7 @@ class ICanHealthBleManager(
             readingIntervalMinutes = readingIntervalMinutes(),
         )
         if (batch == null) {
+            historyUndecodedPayloadCount++
             sawUnsupportedSnHistoryBatch = true
             Log.w(TAG, "Failed to parse SN history batch type=${snType ?: -1} len=${data.size}")
             logUnhandledHistoryPayload("unparsed SN history batch type=${snType ?: -1}", data)
@@ -3630,18 +3637,32 @@ class ICanHealthBleManager(
             incoming == 0 -> HISTORY_EMPTY_COOLDOWN_MS
             else -> HISTORY_PROGRESS_COOLDOWN_MS
         }
-        if (repair) historyRepairRetryAtMs = now + HISTORY_REPAIR_COOLDOWN_MS
-        else historyRetryAtMs = now + cooldown
+        if (!repair) historyRetryAtMs = now + cooldown
         shouldRequestAuthenticatedHistoryBackfill = true
-        val remaining = synchronized(missingHistory) {
-            if (missingHistory.isEmpty()) "none" else
-                "${missingHistory.size} slot(s) between ${missingHistory.firstKey()} and ${missingHistory.lastKey()}"
-        }
         Log.i(TAG, "iCan history $outcome seq=$pendingGlucoseHistoryStartSequence durationMs=${now - historyStartedAtMs} " +
+            "payloads=$historyPayloadCount undecodedPayloads=$historyUndecodedPayloadCount " +
             "decoded=$received unique=$decoded discarded=${(received - incoming).coerceAtLeast(0)} " +
             "eligible=$incoming stored=$glucoseHistoryImportedRecordCount waitingForStorage=$awaitingStorage " +
-            "remaining=$remaining retryInS=${(if (repair) HISTORY_REPAIR_COOLDOWN_MS else cooldown) / 1000L}")
+            "remaining=${missingHistorySummary()} retryInS=${(if (repair) HISTORY_REPAIR_COOLDOWN_MS else cooldown) / 1000L}")
         if (importRecords) scheduleHistoryCheck(if (repair) now else historyRetryAtMs)
+    }
+
+    private fun missingHistorySummary(): String = synchronized(missingHistory) {
+        if (missingHistory.isEmpty()) return@synchronized "none"
+        val ranges = ArrayList<String>(4)
+        val interval = readingIntervalMinutes()
+        var start = missingHistory.firstKey()
+        var end = start
+        for (next in missingHistory.tailMap(start, false).keys) {
+            if (next != end + interval) {
+                ranges += if (start == end) "$start" else "$start-$end"
+                if (ranges.size == 4) break
+                start = next
+            }
+            end = next
+        }
+        if (ranges.size < 4) ranges += if (start == end) "$start" else "$start-$end"
+        "${missingHistory.size} slot(s) starting at ${ranges.joinToString()}"
     }
 
     private fun interruptHistoryTransfer(reason: String) {
@@ -3674,6 +3695,9 @@ class ICanHealthBleManager(
                 savedCount += storedRecords.size
                 glucoseHistoryImportedRecordCount += storedRecords.size
                 if (storedRecords.isNotEmpty()) historyCoverageChecked = false
+                if (batch.isRetry) {
+                    Log.i(TAG, "iCan local history retry settled ${batch.records.size} record(s), stored=${storedRecords.size}")
+                }
             },
         )
         if (savedCount > 0) {
@@ -3789,9 +3813,17 @@ class ICanHealthBleManager(
             shouldRequestAuthenticatedHistoryBackfill = false
             return
         }
-        if (startSequence == null && now < historyRepairRetryAtMs) {
-            scheduleHistoryCheck(historyRepairRetryAtMs)
-            return
+        if (startSequence == null) {
+            val delay = legacyRepairRetryDelayMs()
+            if (delay > 0L) {
+                scheduleHistoryCheck(now + delay)
+                return
+            }
+            Applic.app?.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+                ?.edit()?.putLong(
+                    ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX + SerialNumber,
+                    System.currentTimeMillis(),
+                )?.commit()
         }
         historyRepairTransfer = startSequence == null
         pendingGlucoseHistoryStartSequence = startSequence ?: readingIntervalMinutes()
@@ -4247,6 +4279,15 @@ class ICanHealthBleManager(
         if (earlyRows?.isNotEmpty() == true) confirmLegacyTimezoneRepair("stored readings predate the observed session")
     }
 
+    private fun legacyRepairRetryDelayMs(): Long {
+        val attemptedAt = Applic.app?.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+            ?.getLong(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX + SerialNumber, 0L)
+            ?: 0L
+        if (attemptedAt <= 0L) return 0L
+        return HISTORY_REPAIR_COOLDOWN_MS -
+            (System.currentTimeMillis() - attemptedAt).coerceIn(0L, HISTORY_REPAIR_COOLDOWN_MS)
+    }
+
     private fun markHistoryTimezoneRepairApplied() {
         val sensorId = SerialNumber.takeIf {
             it.isNotBlank() && !ICanHealthConstants.isProvisionalSensorId(it)
@@ -4260,6 +4301,7 @@ class ICanHealthBleManager(
                 "${ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX}$sensorId",
                 ICanHealthConstants.HISTORY_TIMEZONE_REPAIR_GENERATION
             )
+            .remove(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX + sensorId)
             .commit()
         Log.i(TAG, "Timezone repair complete for $sensorId")
     }
@@ -5426,6 +5468,8 @@ class ICanHealthBleManager(
             decodedHistorySequences.clear()
             lastHistoryProgressElapsedMs = 0L
             historyDecodedRecordCount = 0
+            historyPayloadCount = 0
+            historyUndecodedPayloadCount = 0
         }
     }
 

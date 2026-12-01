@@ -1017,6 +1017,9 @@ object ICanHealthConstants {
     /** Per-sensor repair state. Missing means unconfirmed; -1 means skew was detected. */
     const val PREF_HISTORY_TZ_REPAIR_PREFIX = "icanhealth_history_tz_repair_"
 
+    /** Wall-clock time of a full legacy pull, retained across callback recreation and process death. */
+    const val PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX = "icanhealth_history_tz_attempt_"
+
     /**
      * Preference key prefix holding the vendor `parameterCode` (correctCode) JSON fetched from
      * the vendor iot cloud, keyed by the short box serial. Written and read by
