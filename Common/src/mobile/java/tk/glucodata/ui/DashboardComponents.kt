@@ -595,7 +595,7 @@ internal fun DashboardCombinedHeader(
     )
     val sensorJoin by animateFloatAsState(
         targetValue = if (sensorControlsExpanded == true) 1f else 0f,
-        animationSpec = ExpressiveMotion.defaultSpatial(),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "SensorCardJoin"
     )
     val bottomCornerScale = 1f - sensorJoin.coerceIn(0f, 1f)

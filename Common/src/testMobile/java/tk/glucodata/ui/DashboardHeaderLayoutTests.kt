@@ -247,7 +247,10 @@ class DashboardHeaderLayoutTests {
                         }
                         if (testControls) {
                             DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, { expanded = false }) {
-                                Text("Sensor controls")
+                                Column {
+                                    Text("Sensor controls")
+                                    Text("Another sensor")
+                                }
                             }
                         }
                     }
@@ -280,14 +283,18 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun nameIsVerticallyCenteredWithStartAlignedDetail() {
+    @Test fun sensorRowsShareTheVerticalSpaceAndKeepTheirLeadingAlignment() {
         header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
+        val age = compose.onNodeWithText("s", substring = true, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(panel.center.y, name.center.y, 1f)
+        val lifetime = compose.onNodeWithText("5 / 15", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(age.top - panel.top, panel.bottom - lifetime.bottom, 2f)
+        assertEquals(name.top - age.bottom, lifetime.top - name.bottom, 2f)
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
-        assertEquals(name.left + iconAndGap, left("5 / 15"), 1f)
+        assertEquals(name.left + iconAndGap, lifetime.left, 1f)
     }
 
     @Test fun earlyLifetimeFillKeepsItsNormalTint() {
@@ -385,6 +392,20 @@ class DashboardHeaderLayoutTests {
         compose.onRoot().performTouchInput { click(Offset(10f, chartTop + 40f)) }
         controls.assertDoesNotExist()
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
+    }
+
+    @Test fun openingKeepsTheBottomControlWhole() {
+        header(showReadingAge = false, paired = true, testControls = true)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText(SENSOR).performClick()
+        compose.mainClock.advanceTimeBy(64)
+        val bottom = compose.onNodeWithText("Another sensor", useUnmergedTree = true)
+        val during = bottom.fetchSemanticsNode().boundsInRoot
+
+        compose.mainClock.autoAdvance = true
+        val settled = bottom.fetchSemanticsNode().boundsInRoot
+        assertTrue(during.height > 0f)
+        assertEquals(settled.height * (during.width / settled.width), during.height, 1f)
     }
 
     @Test fun signalAndOptionalAgeBothFitAtLargeFontInANarrowPanel() {

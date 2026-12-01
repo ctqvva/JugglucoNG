@@ -43,8 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.LookaheadScope
@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.calvin.reorderable.ReorderableColumn
-import kotlin.math.roundToInt
 import tk.glucodata.MultiSensorSelection
 import tk.glucodata.R
 import tk.glucodata.RestrictedMode
@@ -91,17 +90,17 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val progress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = ExpressiveMotion.defaultSpatial(),
-        label = "SensorCardExpansion"
+    val scale by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0.94f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "SensorControlsScale"
     )
-    val contentAlpha by animateFloatAsState(
+    val opacity by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = if (expanded) ExpressiveMotion.slowEffects() else ExpressiveMotion.fastEffects(),
-        label = "SensorControlsAlpha"
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "SensorControlsOpacity"
     )
-    if (!expanded && progress <= 0f) return
+    if (!expanded && opacity <= 0f) return
 
     val geometry = anchor() ?: return
     val root = origin()
@@ -119,7 +118,10 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         }
         val panelX = if (fromLeft) left else right - widthPx
         val availableHeight = with(density) { (constraints.maxHeight - top).coerceAtLeast(0).toDp() }
-        val reveal = progress.coerceIn(0f, 1f)
+        // The pivot sits on the card's lower edge. The row group is laid out once
+        // at its final size and moves with the surface.
+        val pivot = ((bounds.center.x - root.x - panelX).toFloat() / widthPx.coerceAtLeast(1))
+            .coerceIn(0f, 1f)
         val shape = remember(density, geometry, shoulder, fromLeft) {
             with(density) { connectedControlsShape(geometry, shoulder.toPx(), 16.dp.toPx(), fromLeft) }
         }
@@ -134,14 +136,14 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         Box(
             Modifier.absoluteOffset { IntOffset(panelX, top) }
                 .width(with(density) { widthPx.toDp() })
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(pivot, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = opacity
+                }
                 .clip(shape)
                 .background(geometry.containerColor)
-                .layout { measurable, constraints ->
-                    // Keep the row layout at its resting size so text and controls don't
-                    // reflow as the card edge reveals them.
-                    val body = measurable.measure(constraints)
-                    layout(body.width, (body.height * reveal).roundToInt()) { body.place(0, 0) }
-                }
                 .heightIn(max = availableHeight)
                 .pointerInput(Unit) { detectTapGestures {} }
         ) {
@@ -150,7 +152,6 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
                     Modifier.fillMaxWidth()
                         .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
                         .verticalScroll(rememberScrollState())
-                        .graphicsLayer { alpha = contentAlpha }
                 ) { content() }
             }
         }
