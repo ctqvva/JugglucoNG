@@ -15,7 +15,7 @@ class RestrictedModeRoutesTests {
     private val open = RestrictedModeConfig(enabled = true, allowJournal = true, allowCalibration = true)
 
     @Test fun everydayScreensStayOpen() {
-        for (route in listOf(null, "dashboard", "stats", "sensors", "history", "settings", "settings/cgm-readiness")) {
+        for (route in listOf(null, "dashboard", "stats", "sensors", "history", "settings", "settings/cgm-readiness", "settings/language")) {
             assertTrue(route.toString(), RestrictedModeRoutes.isOpenWhileLocked(route, closed))
         }
     }

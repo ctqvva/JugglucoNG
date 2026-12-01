@@ -3422,6 +3422,34 @@
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
+    <string name="font_weight_light">细体</string>
+    <string name="font_weight_regular">常规</string>
+    <string name="font_weight_medium">中等</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">稳健加权最小二乘</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">按新近程度加权的线性拟合，带斜率保护</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">xDrip 中位斜率</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">成对斜率的中位数拟合（Theil-Sen 方法），不受离群值影响</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">时间加权稳健回归</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">带时间衰减的 Huber 加权回归</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">弹性时间加权点插值</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">锚点间局部插值，并融合整体趋势</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">自适应集成（推荐）</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">融合稳健、弹性和中位斜率三种预测</string>
+    <string name="sensor_status_idle">空闲</string>
+    <string name="sensor_status_paused">已暂停</string>
+    <string name="sensor_status_searching">正在搜索</string>
+    <string name="sensor_status_connecting">正在连接</string>
+    <string name="sensor_status_discovering">正在发现</string>
+    <string name="sensor_status_discovering_services">正在发现服务</string>
+    <string name="sensor_status_subscribing">正在订阅</string>
+    <string name="sensor_status_authenticating">正在认证</string>
+    <string name="sensor_status_handshaking">正在握手</string>
+    <string name="sensor_status_syncing_time">正在同步时间</string>
+    <string name="sensor_status_waiting_for_data">正在等待数据</string>
+    <string name="sensor_status_error">错误</string>
+    <string name="sensor_status_streaming_awaiting_data">数据流已建立（等待数据）</string>
+    <string name="ottai_status_needs_cloud_bind">需要云端绑定</string>
+    <string name="anytime_status_fetching_history">正在获取历史记录 %1$d/%2$d</string>
 
     <!-- Completed Simplified Chinese translations -->
     <string name="aaps_broadcast">Glucodata</string>
@@ -3580,4 +3608,5 @@
     <string name="lumiflex_email_mode">邮箱</string>
     <string name="lumiflex_connect_sensor">连接传感器以进行绑定</string>
     <string name="lumiflex_bind_sensor">绑定传感器</string>
+    <string name="language_available_title">可用语言</string>
 </resources>
