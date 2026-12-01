@@ -283,7 +283,7 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun sensorRowsShareTheVerticalSpaceAndKeepTheirLeadingAlignment() {
+    @Test fun sensorRowsStayBalancedAroundTheEmphasizedDayCount() {
         header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
         val age = compose.onNodeWithText("s", substring = true, useUnmergedTree = true)
@@ -291,7 +291,8 @@ class DashboardHeaderLayoutTests {
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val lifetime = compose.onNodeWithText("5 / 15", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(age.top - panel.top, panel.bottom - lifetime.bottom, 2f)
-        assertEquals(name.top - age.bottom, lifetime.top - name.bottom, 2f)
+        // The small name offset compensates for the numeral's extra visible leading.
+        assertEquals(8f, (name.top - age.bottom) - (lifetime.top - name.bottom), 2f)
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
         assertEquals(name.left + iconAndGap, lifetime.left, 1f)

@@ -14,7 +14,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.LayoutDirection
 import tk.glucodata.ui.util.ExpressiveMotion
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +58,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -317,18 +316,13 @@ internal fun DashboardSensorPanel(
         }
     } else Modifier
     if (onControlsAnchor != null) {
-        val density = LocalDensity.current
         SideEffect {
             anchor?.let { bounds ->
-                val measuredSize = Size(bounds.width.toFloat(), bounds.height.toFloat())
-                val startCornerPx = shape.bottomStart.toPx(measuredSize, density)
-                val endCornerPx = shape.bottomEnd.toPx(measuredSize, density)
                 onControlsAnchor(
                     DashboardSensorControlsAnchor(
                         bounds = bounds,
                         extendTowardEnd = controlsTowardEnd,
-                        innerCornerPx = if (controlsTowardEnd) endCornerPx else startCornerPx,
-                        outerCornerPx = if (controlsTowardEnd) startCornerPx else endCornerPx,
+                        shape = shape,
                         containerColor = animatedContainerColor,
                         contentColor = animatedContentColor
                     )
@@ -346,6 +340,9 @@ internal fun DashboardSensorPanel(
         interactionSource = interactionSource
     ) {
         Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
+            val showReadouts = noiseLevel > 0f || readingMillis != null
+            val showRemainingHours = hoursRemaining in 0L..24L
+            val showDayCount = statusText == null && !showRemainingHours && daysText.isNotEmpty()
             Column(
                 modifier = Modifier.fillMaxSize()
                     .padding(horizontal = SensorPanelPadding, vertical = 12.dp),
@@ -361,7 +358,7 @@ internal fun DashboardSensorPanel(
 
                 // Signal quality (start) and how old the newest reading is (end). The
                 // counter is opt-in via Display → Dashboard readouts.
-                if (noiseLevel > 0f || readingMillis != null) {
+                if (showReadouts) {
                     SignalQualityAndReadingAgeRow(
                         noiseLevel = noiseLevel,
                         readingMillis = readingMillis,
@@ -376,7 +373,9 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f)
+                        color = animatedContentColor.copy(alpha = 0.7f),
+                        // The large numeral leaves more visible leading than the signal row.
+                        modifier = Modifier.offset(y = if (showReadouts && showDayCount) 2.dp else 0.dp)
                     )
                 }
 
@@ -391,7 +390,6 @@ internal fun DashboardSensorPanel(
                         )
                     }
                 } else {
-                    val showRemainingHours = hoursRemaining in 0L..24L
                     val lifetimeText = if (showRemainingHours) "$hoursRemaining" + "h" else daysText
                     if (lifetimeText.isNotEmpty()) {
                         SensorLifetimeLine(

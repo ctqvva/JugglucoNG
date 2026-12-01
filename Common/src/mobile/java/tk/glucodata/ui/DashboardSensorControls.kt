@@ -4,7 +4,6 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,8 +42,15 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
@@ -60,6 +67,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.calvin.reorderable.ReorderableColumn
@@ -75,8 +83,7 @@ import tk.glucodata.ui.viewmodel.SensorViewModel
 internal data class DashboardSensorControlsAnchor(
     val bounds: IntRect,
     val extendTowardEnd: Boolean,
-    val innerCornerPx: Float,
-    val outerCornerPx: Float,
+    val shape: RoundedCornerShape,
     val containerColor: Color,
     val contentColor: Color
 )
@@ -90,17 +97,12 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val scale by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0.94f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "SensorControlsScale"
-    )
-    val opacity by animateFloatAsState(
+    val expansion = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "SensorControlsOpacity"
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "SensorCardExpansion"
     )
-    if (!expanded && opacity <= 0f) return
+    if (!expanded && expansion.value <= 0f) return
 
     val geometry = anchor() ?: return
     val root = origin()
@@ -118,12 +120,14 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         }
         val panelX = if (fromLeft) left else right - widthPx
         val availableHeight = with(density) { (constraints.maxHeight - top).coerceAtLeast(0).toDp() }
-        // The pivot sits on the card's lower edge. The row group is laid out once
-        // at its final size and moves with the surface.
-        val pivot = ((bounds.center.x - root.x - panelX).toFloat() / widthPx.coerceAtLeast(1))
-            .coerceIn(0f, 1f)
-        val shape = remember(density, geometry, shoulder, fromLeft) {
-            with(density) { connectedControlsShape(geometry, shoulder.toPx(), 16.dp.toPx(), fromLeft) }
+        val controlsShape = remember(bounds.width, fromLeft, density) {
+            GenericShape { size, _ ->
+                if (size.height > 0f) {
+                    with(density) {
+                        sensorCardOutline(size, bounds.width.toFloat(), 1f, 0f, 0f, shoulder.toPx(), 16.dp.toPx(), fromLeft)
+                    }
+                }
+            }
         }
         if (expanded) {
             val closeLabel = stringResource(R.string.close)
@@ -136,20 +140,49 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         Box(
             Modifier.absoluteOffset { IntOffset(panelX, top) }
                 .width(with(density) { widthPx.toDp() })
-                .graphicsLayer {
-                    transformOrigin = TransformOrigin(pivot, 0f)
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = opacity
+                .drawWithCache {
+                    val header = Size(bounds.width.toFloat(), bounds.height.toFloat())
+                    val collapsedOutline = geometry.shape.createOutline(header, layoutDirection, this)
+                    val collapsedPath = Path().apply {
+                        addOutline(collapsedOutline)
+                        translate(Offset((left - panelX).toFloat(), -header.height))
+                    }
+                    val corners = (collapsedOutline as? Outline.Rounded)?.roundRect
+                    val leftRadius = corners?.bottomLeftCornerRadius?.x ?: 0f
+                    val rightRadius = corners?.bottomRightCornerRadius?.x ?: 0f
+                    val innerRadius = if (fromLeft) rightRadius else leftRadius
+                    val outerRadius = if (fromLeft) leftRadius else rightRadius
+                    val shoulderPx = shoulder.toPx()
+                    val radiusPx = 16.dp.toPx()
+                    val outline = Path()
+                    onDrawBehind {
+                        val fraction = expansion.value.coerceIn(0f, 1f)
+                        if (fraction > 0f && size.height > 0f) {
+                            outline.sensorCardOutline(
+                                size, header.width, fraction, innerRadius, outerRadius, shoulderPx, radiusPx, fromLeft
+                            )
+                            // The live header underneath already draws the collapsed portion,
+                            // including the progress fill and the sensor readouts.
+                            clipPath(collapsedPath, ClipOp.Difference) {
+                                drawPath(outline, geometry.containerColor)
+                            }
+                        }
+                    }
                 }
-                .clip(shape)
-                .background(geometry.containerColor)
+                .clip(controlsShape)
                 .heightIn(max = availableHeight)
                 .pointerInput(Unit) { detectTapGestures {} }
         ) {
             CompositionLocalProvider(LocalContentColor provides geometry.contentColor) {
                 Box(
                     Modifier.fillMaxWidth()
+                        .graphicsLayer {
+                            // Bring in the whole control group once its surface can hold it.
+                            val rise = shoulder.toPx()
+                            val remaining = size.height * (1f - expansion.value.coerceIn(0f, 1f))
+                            translationY = -remaining.coerceAtMost(rise)
+                            alpha = (1f - remaining / rise).coerceIn(0f, 1f)
+                        }
                         .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
                         .verticalScroll(rememberScrollState())
                 ) { content() }
@@ -158,36 +191,56 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     }
 }
 
-/** The extension grows out of the flat part of the header edge, including while its corners relax. */
-private fun connectedControlsShape(
-    anchor: DashboardSensorControlsAnchor,
+/** Extends the card's lower outline before widening its shoulder below the glucose card. */
+private fun Path.sensorCardOutline(
+    size: Size,
+    headerWidth: Float,
+    fraction: Float,
+    innerRadius: Float,
+    outerRadius: Float,
     clearance: Float,
-    radiusPx: Float,
+    corner: Float,
     fromLeft: Boolean
-) = GenericShape { size, _ ->
-    val width = size.width
-    val height = size.height
-    val stem = (width - anchor.bounds.width).coerceAtLeast(0f)
-    val topLeft = stem + anchor.innerCornerPx
-    val topRight = width - anchor.outerCornerPx
-    val shoulder = minOf(clearance, height / 3f)
-    val radius = minOf(radiusPx, width / 2f, (height - shoulder) / 2f)
-    val outside = minOf(radius, topLeft / 2f)
-    val inside = minOf(shoulder, topLeft - outside)
-    val outerJoin = minOf(shoulder, anchor.outerCornerPx)
-    fun x(value: Float) = if (fromLeft) width - value else value
+) {
+    val right = size.width
+    val bottom = size.height * fraction
+    val stem = (right - headerWidth).coerceAtLeast(0f)
+    val shoulderStart = minOf(maxOf(innerRadius, corner) + clearance, size.height / 3f)
+    val spread = ((bottom - shoulderStart) / (size.height - shoulderStart)).coerceIn(0f, 1f)
+    val wing = stem * spread
+    val left = stem - wing
+    val shoulder = minOf(clearance, bottom / 3f, wing)
+    val inside = minOf(shoulder, wing / 2f)
+    val outside = minOf(corner, wing - inside, (bottom - shoulder) / 3f)
+    val top = -maxOf(innerRadius, outerRadius)
+    val leftCorner = lerp(innerRadius, corner, fraction)
+        .coerceAtMost(if (wing > 0f) bottom - shoulder - outside else headerWidth / 2f)
+    val rightCorner = lerp(outerRadius, corner, fraction).coerceAtMost(headerWidth / 2f)
+    // Control point distance for a cubic approximation of a quarter circle.
+    val arc = 0.5522848f
+    fun x(value: Float) = if (fromLeft) right - value else value
 
-    moveTo(x(topLeft), 0f)
-    lineTo(x(topRight), 0f)
-    quadraticTo(x(topRight), outerJoin, x(width), outerJoin)
-    lineTo(x(width), height - radius)
-    quadraticTo(x(width), height, x(width - radius), height)
-    lineTo(x(radius), height)
-    quadraticTo(x(0f), height, x(0f), height - radius)
-    lineTo(x(0f), shoulder + outside)
-    quadraticTo(x(0f), shoulder, x(outside), shoulder)
-    lineTo(x(topLeft - inside), shoulder)
-    quadraticTo(x(topLeft), shoulder, x(topLeft), shoulder - inside)
+    rewind()
+    moveTo(x(stem), top)
+    lineTo(x(right), top)
+    lineTo(x(right), bottom - rightCorner)
+    cubicTo(
+        x(right), bottom - rightCorner * (1f - arc),
+        x(right - rightCorner * (1f - arc)), bottom,
+        x(right - rightCorner), bottom
+    )
+    lineTo(x(left + leftCorner), bottom)
+    cubicTo(
+        x(left + leftCorner * (1f - arc)), bottom,
+        x(left), bottom - leftCorner * (1f - arc),
+        x(left), bottom - leftCorner
+    )
+    if (wing > 0f) {
+        lineTo(x(left), shoulder + outside)
+        quadraticTo(x(left), shoulder, x(left + outside), shoulder)
+        lineTo(x(stem - inside), shoulder)
+        quadraticTo(x(stem), shoulder, x(stem), shoulder - inside)
+    }
     close()
 }
 

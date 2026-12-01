@@ -593,17 +593,11 @@ internal fun DashboardCombinedHeader(
         bottomEnd = (if (showSensorCard) heroBottomEnd else sensorBottomEnd).squeezed(heroSqueeze),
         bottomStart = heroBottomStart.squeezed(heroSqueeze)
     )
-    val sensorJoin by animateFloatAsState(
-        targetValue = if (sensorControlsExpanded == true) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "SensorCardJoin"
-    )
-    val bottomCornerScale = 1f - sensorJoin.coerceIn(0f, 1f)
     val sensorShape = RoundedCornerShape(
         topStart = sensorTopStart.squeezed(sensorSqueeze),
         topEnd = sensorTopEnd.squeezed(sensorSqueeze),
-        bottomEnd = sensorBottomEnd.squeezed(sensorSqueeze) * bottomCornerScale,
-        bottomStart = sensorBottomStart.squeezed(sensorSqueeze) * bottomCornerScale
+        bottomEnd = sensorBottomEnd.squeezed(sensorSqueeze),
+        bottomStart = sensorBottomStart.squeezed(sensorSqueeze)
     )
 
     // Priority: the status when it matters, else the lifetime ("1 / 14").
