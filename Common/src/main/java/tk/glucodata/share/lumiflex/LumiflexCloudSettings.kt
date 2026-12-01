@@ -36,6 +36,10 @@ class LumiflexCloudSettings(context: Context) {
     val providerName: String get() = prefs.getString("follow_name", "").orEmpty()
     val uploadEnabled: Boolean get() = enabled && !followMode
     val lastReceivedMs: Long get() = prefs.getLong("follow_last_reading_ms", 0L)
+    val lastTrendMs: Long get() = prefs.getLong(KEY_LAST_TREND_MS, 0L)
+    fun recordTrend(session: Session, timestampMs: Long) {
+        withCurrentSession(session) { prefs.edit().putLong(KEY_LAST_TREND_MS, timestampMs).apply() }
+    }
     val selectionPending: Boolean get() = prefs.getBoolean("follow_selection_pending", true)
     fun selectionApplied(session: Session) {
         withCurrentSession(session) { prefs.edit().putBoolean("follow_selection_pending", false).apply() }
@@ -53,7 +57,7 @@ class LumiflexCloudSettings(context: Context) {
             .putLong(KEY_SESSION_GENERATION, nextGeneration())
             .putString("sync_state", SyncState.IDLE.name).putInt("pending", 0)
             .putString("sync_message", "").putLong(KEY_LAST_SYNC_MS, 0L)
-            .putLong("follow_last_reading_ms", 0L).apply()
+            .putLong(KEY_LAST_TREND_MS, 0L).putLong("follow_last_reading_ms", 0L).apply()
     }
 
     var account: String
@@ -94,10 +98,6 @@ class LumiflexCloudSettings(context: Context) {
     var passwordSetupRequired: Boolean
         get() = prefs.getBoolean("password_setup_required", false)
         set(value) = prefs.edit().putBoolean("password_setup_required", value).apply()
-
-    var nextSmsAllowedMs: Long
-        get() = prefs.getLong("next_sms_allowed_ms", 0)
-        set(value) = prefs.edit().putLong("next_sms_allowed_ms", value).apply()
 
     fun syncStatus(): SyncStatus = SyncStatus(
         state = runCatching { SyncState.valueOf(prefs.getString("sync_state", "IDLE")!!) }.getOrDefault(SyncState.IDLE),
@@ -154,6 +154,7 @@ class LumiflexCloudSettings(context: Context) {
                 .putString("sync_message", "")
                 .putBoolean("sync_retrying", false)
                 .putLong(KEY_LAST_SYNC_MS, if (accountChanged) 0L else lastSyncMs)
+                .putLong(KEY_LAST_TREND_MS, if (accountChanged) 0L else lastTrendMs)
                 .putInt("pending", if (accountChanged) 0 else syncStatus().pending)
                 .putStringSet("bound_sensors", if (accountChanged) emptySet() else syncStatus().boundSensors.toSet())
                 .putLong("follow_last_reading_ms", if (accountChanged) 0L else lastReceivedMs)
@@ -173,6 +174,7 @@ class LumiflexCloudSettings(context: Context) {
             prefs.edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_USER_ID)
+                .putLong(KEY_LAST_TREND_MS, 0L)
                 .putLong(KEY_SESSION_GENERATION, nextGeneration())
                 .putBoolean("session_expired", false)
                 .putString("sync_state", SyncState.IDLE.name)
@@ -199,6 +201,7 @@ class LumiflexCloudSettings(context: Context) {
         private const val KEY_TOKEN = "lumiflex_cloud_token"
         private const val KEY_USER_ID = "lumiflex_cloud_user_id"
         private const val KEY_LAST_SYNC_MS = "lumiflex_cloud_last_sync_ms"
+        private const val KEY_LAST_TREND_MS = "lumiflex_cloud_last_trend_ms"
         private const val KEY_SESSION_GENERATION = "lumiflex_cloud_session_generation"
 
         @JvmStatic

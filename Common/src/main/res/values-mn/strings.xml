@@ -1,6 +1,6 @@
 <resources>
     <string name="language">mn</string>
-    <string name="languagename">Монгол хэл</string>
+    <string name="languagename">Хэл</string>
     <string name="app_name">JugglucoNG</string>
     <string name="ok">OK</string>
     <string name="cancel">Цуцлах</string>
@@ -364,7 +364,7 @@
     <string name="notalldata">АНХААРУУЛГА: “Хүлээн авах эх үүсвэр” тохируулаагүй байна, гэхдээ зарим өгөгдлийн төрлүүд илгээгдээгүй байна.</string>
     <string name="libresetalllabels">Эхлээд шошго бүрээр юу хийхийг зааж өгнө үү.</string>
     <string name="photo">Зураг</string>
-    <string name="photomessage">Dexcom G7/ONE+ эсвэл Sibionics GS1 мэдрэгчийн дата матрицыг эсвэл mirror QR кодыг уншуулна уу.</string>
+    <string name="photomessage">Dexcom G7/ONE+/Flex эсвэл Sibionics GS1 мэдрэгчийн дата матрицыг эсвэл mirror QR кодыг уншуулна уу.</string>
     <string name="dexfuture">Таамаглах (Dexcom)</string>
     <string name="initializing">Эхлүүлж байна</string>
     <string name="startjuggluco">Juggluco утсан дээр ажиллаж байна уу?\n\nWIFI болон Bluetooth идэвхжсэн үү?</string>
@@ -933,6 +933,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="status_connected">Холбогдсон</string>
     <string name="sensor_error">Мэдрэгчийн алдаа</string>
     <string name="sensor_replace">Мэдрэгчийг солих</string>
+    <string name="sensor_scan_needed">Мэдрэгчийг уншуулах</string>
     <string name="sensor_ended">Мэдрэгч дууссан</string>
     <string name="sensor_warming_up">Халааж байна</string>
     <string name="sensor_error_code">Мэдрэгчийн алдааны код</string>
@@ -1556,7 +1557,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Defaults to the HTTPS Glutec API. Change this only for a custom server or plain HTTP.</string>
     <string name="mq_account_title">MQ / Glutec бүртгэл</string>
-    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore, optional Glutec sync, and SMS account actions.</string>
+    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore and optional Glutec sync.</string>
     <string name="mq_account_linked_desc">Manage the shared MQ / Glutec account, API URL, and optional sync used by MQ sensors.</string>
     <string name="mq_account_sign_in_action">Sign in</string>
     <string name="mq_account_clear_action">Clear account</string>
@@ -3356,6 +3357,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="nightscout_upload_sensor_start">Мэдрэгч эхэлснийг илгээх</string>
     <string name="nightscout_upload_sensor_start_desc">Мэдрэгч бүрийн Sensor Start үйл явдлыг илгээх (нас, төрөл, серийн дугаар)</string>
     <string name="ican_calibration_marker">Каллибраци (F6)</string>
+    <string name="ican_calibration_status">Каллибраци</string>
+    <string name="ican_calibration_installed">Суулгасан</string>
+    <string name="ican_calibration_not_installed">Суулгаагүй</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">тогтвортой</string>
@@ -3504,6 +3508,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="food_move_up">Дээш зөөх</string>
     <string name="food_move_down">Доош зөөх</string>
     <string name="spanish">Испани</string>
+    <string name="portuguese_portugal">Португал (Португал)</string>
+    <string name="portuguese_brazil">Португал (Бразил)</string>
     <string name="floating_layout_reading">Үзүүлэлт</string>
     <string name="floating_layout_secondary">Хоёрдогч утга</string>
     <string name="floating_layout_delta">Дельта</string>
@@ -3566,4 +3572,33 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="voice_bt_announce_delay_value">%1$d сек</string>
     <string name="voice_bt_media_stream_title">Медиа аудиогоор гаргах</string>
     <string name="voice_bt_media_stream_desc">Мэдэгдэл дуугүй үед ч сонсогдохын тулд машины медиа сувгаар тоглуулах</string>
+    <string name="font_weight_light">Нимгэн</string>
+    <string name="font_weight_regular">Энгийн</string>
+    <string name="font_weight_medium">Дунд</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">Хязгаартай жигнэсэн OLS</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Шинэ утгад илүү жин өгсөн, налуугийн хязгаартай шугаман тохируулга</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">xDrip медиан налуу</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Хос цэгийн налуугийн медиан (Тейл-Сений арга), хэт утгад тэсвэртэй</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Хугацаагаар жигнэсэн тогтвортой регресс</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Хугацааны бууралттай Хюберийн жигнэсэн регресс</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Хугацаагаар жигнэсэн уян цэгийн интерполяц</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Тулгуур цэгүүдийн хоорондох орон нутгийн интерполяцыг ерөнхий чиг хандлагатай хослуулна</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Дасан зохицох чуулга (зөвлөмж)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Тогтвортой, уян болон медиан налуугийн таамгийг хослуулна</string>
+    <string name="sensor_status_idle">Идэвхгүй</string>
+    <string name="sensor_status_paused">Түр зогссон</string>
+    <string name="sensor_status_searching">Хайж байна</string>
+    <string name="sensor_status_connecting">Холбогдож байна</string>
+    <string name="sensor_status_discovering">Илрүүлж байна</string>
+    <string name="sensor_status_discovering_services">Үйлчилгээг илрүүлж байна</string>
+    <string name="sensor_status_subscribing">Бүртгүүлж байна</string>
+    <string name="sensor_status_authenticating">Баталгаажуулж байна</string>
+    <string name="sensor_status_handshaking">Тохиролцож байна</string>
+    <string name="sensor_status_syncing_time">Цаг тааруулж байна</string>
+    <string name="sensor_status_waiting_for_data">Өгөгдөл хүлээж байна</string>
+    <string name="sensor_status_error">Алдаа</string>
+    <string name="sensor_status_streaming_awaiting_data">Дамжуулж байна (өгөгдөл хүлээж байна)</string>
+    <string name="ottai_status_needs_cloud_bind">Үүлэн холболт шаардлагатай</string>
+    <string name="anytime_status_fetching_history">Түүх татаж байна %1$d/%2$d</string>
+    <string name="language_available_title">Боломжит хэлүүд</string>
 </resources>

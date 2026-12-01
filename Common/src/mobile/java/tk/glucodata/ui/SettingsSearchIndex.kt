@@ -14,7 +14,7 @@ import tk.glucodata.ui.symbols.Symbols
 
 /** Something on the Settings tab itself that opens a dialog or sheet rather than a screen. */
 internal enum class SettingsSearchAction {
-    THEME, LANGUAGE, UNIT, KEEP_DISPLAYED_VALUES, BACKUPS, EXPORT, IMPORT,
+    THEME, UNIT, KEEP_DISPLAYED_VALUES, BACKUPS, EXPORT, IMPORT,
     RESTART, CLEAR_HISTORY, FACTORY_RESET,
 }
 
@@ -311,7 +311,7 @@ internal object SettingsSearchIndex {
         // General (first group, no label)
         SettingsSearchEntry(R.string.theme_title, TOP, Symbols.DarkModeFilled, P, action(SettingsSearchAction.THEME),
             keywords = listOf(R.string.theme_light, R.string.theme_dark)),
-        SettingsSearchEntry(R.string.languagename, TOP, Symbols.LanguageFilled, P, action(SettingsSearchAction.LANGUAGE)),
+        SettingsSearchEntry(R.string.languagename, TOP, Symbols.LanguageFilled, P, route(LANGUAGE_SETTINGS_ROUTE)),
         SettingsSearchEntry(R.string.settings_unit_title, TOP, Symbols.StraightenFilled, P, action(SettingsSearchAction.UNIT),
             terms = listOf("mg/dL", "mmol/L")),
         SettingsSearchEntry(R.string.app_updates_title, TOP, Symbols.SystemUpdateFilled, P, route("settings/app-updates")),

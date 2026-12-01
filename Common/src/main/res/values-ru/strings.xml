@@ -354,7 +354,7 @@
     <string name="select_unit">Выберите единицу</string>
     <string name="select_theme">Выберите тему</string>
     <string name="select_language">Выберите язык</string>
-    <string name="system_default">Системные настройки</string>
+    <string name="system_default">Как в системе</string>
 
     <!-- Debug Settings Strings -->
     <string name="debug_logs_title">Журналы отладки</string>
@@ -665,6 +665,7 @@
     <string name="dexcom_sensor_desc">G7, ONE+, Flex</string>
     <string name="dexcom_15_day_models">%1$s (G7 / Flex)</string>
     <string name="scan_dexcom">Сканировать Dexcom</string>
+    <string name="photomessage">Отсканируйте код Data Matrix датчика Dexcom G7/ONE+/Flex или Sibionics GS1 либо QR-код зеркала.</string>
     <string name="dexcom_scan_instruction">Сканируйте datamatrix код на сенсоре Dexcom</string>
     <string name="dexcom_bluetooth_slot">Слот Bluetooth</string>
     <string name="dexcom_slot_receiver_short">Помпа</string>
@@ -704,6 +705,7 @@
     <string name="status_connected">Подключено</string>
     <string name="sensor_error">Ошибка датчика</string>
     <string name="sensor_replace">Замените датчик</string>
+    <string name="sensor_scan_needed">Отсканируйте датчик</string>
     <string name="sensor_ended">Датчик завершил работу</string>
     <string name="sensor_warming_up">Идёт прогрев</string>
     <string name="sensor_error_code">Код ошибки датчика</string>
@@ -1597,7 +1599,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">По умолчанию используется HTTPS API Glutec. Меняйте это только для своего сервера или обычного HTTP.</string>
     <string name="mq_account_title">Аккаунт MQ / Glutec</string>
-    <string name="mq_account_desc">Общий для всех датчиков MQ. Используется для восстановления сессии производителя, необязательной синхронизации с Glutec и SMS-действий с аккаунтом.</string>
+    <string name="mq_account_desc">Общий для всех датчиков MQ. Используется для восстановления сессии производителя и необязательной синхронизации с Glutec.</string>
     <string name="mq_account_linked_desc">Управляйте общим аккаунтом MQ / Glutec, API URL и необязательной синхронизацией для датчиков MQ.</string>
     <string name="mq_account_sign_in_action">Войти</string>
     <string name="mq_account_clear_action">Очистить аккаунт</string>
@@ -3320,6 +3322,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Отправлять запуск сенсора</string>
     <string name="nightscout_upload_sensor_start_desc">Отправлять событие Sensor Start для каждого сенсора (возраст, тип и серийный номер)</string>
     <string name="ican_calibration_marker">Калибровка (F6)</string>
+    <string name="ican_calibration_status">Калибровка</string>
+    <string name="ican_calibration_installed">Установлена</string>
+    <string name="ican_calibration_not_installed">Не установлена</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">стабильно</string>
@@ -3533,6 +3538,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Переместить ниже</string>
     <string name="scan_sensor_qr">Отсканируйте QR-код датчика</string>
     <string name="spanish">Испанский</string>
+    <string name="portuguese_portugal">Португальский (Португалия)</string>
+    <string name="portuguese_brazil">Португальский (Бразилия)</string>
     <string name="floating_layout_reading">Показание</string>
     <string name="floating_layout_secondary">Дополнительное значение</string>
     <string name="floating_layout_delta">Дельта</string>
@@ -3595,4 +3602,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d с</string>
     <string name="voice_bt_media_stream_title">Выводить через медиапоток</string>
     <string name="voice_bt_media_stream_desc">Воспроизводить через медиазвук автомагнитолы, чтобы беззвучный режим уведомлений не мешал</string>
+    <string name="font_weight_light">Светлый</string>
+    <string name="font_weight_regular">Обычный</string>
+    <string name="font_weight_medium">Средний</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">Взвешенный МНК с ограничениями</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Линейная аппроксимация с весом по давности и ограничением наклона</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">Медианный наклон xDrip</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Медиана наклонов по парам точек (метод Тейла — Сена), устойчива к выбросам</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Устойчивая регрессия с весом по времени</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Взвешенная регрессия по Хьюберу с затуханием во времени</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Эластичная интерполяция по точкам с весом по времени</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Локальная интерполяция между опорными точками с учётом общего тренда</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Адаптивный ансамбль (рекомендуется)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Объединяет устойчивый, эластичный и медианный прогнозы</string>
+    <string name="sensor_status_idle">Неактивно</string>
+    <string name="sensor_status_paused">Приостановлено</string>
+    <string name="sensor_status_searching">Поиск</string>
+    <string name="sensor_status_connecting">Подключение</string>
+    <string name="sensor_status_discovering">Обнаружение</string>
+    <string name="sensor_status_discovering_services">Обнаружение служб</string>
+    <string name="sensor_status_subscribing">Подписка</string>
+    <string name="sensor_status_authenticating">Аутентификация</string>
+    <string name="sensor_status_handshaking">Согласование</string>
+    <string name="sensor_status_syncing_time">Синхронизация времени</string>
+    <string name="sensor_status_waiting_for_data">Ожидание данных</string>
+    <string name="sensor_status_error">Ошибка</string>
+    <string name="sensor_status_streaming_awaiting_data">Поток (ожидание данных)</string>
+    <string name="ottai_status_needs_cloud_bind">Нужна привязка в облаке</string>
+    <string name="anytime_status_fetching_history">Загрузка истории %1$d/%2$d</string>
+    <string name="language_available_title">Доступные языки</string>
 </resources>

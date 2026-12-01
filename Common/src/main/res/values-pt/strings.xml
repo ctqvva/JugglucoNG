@@ -467,6 +467,7 @@
     <string name="dexcom_sensor_desc">G7, ONE+, Flex</string>
     <string name="dexcom_15_day_models">%1$s (G7 / Flex)</string>
     <string name="scan_dexcom">Escanear Dexcom</string>
+    <string name="photomessage">Escaneie o código Data Matrix de um sensor Dexcom G7/ONE+/Flex ou Sibionics GS1, ou o código QR do espelhamento.</string>
     <string name="dexcom_scan_instruction">Escaneie o datamatrix no seu sensor Dexcom</string>
     <string name="dexcom_bluetooth_slot">Slot Bluetooth</string>
     <string name="dexcom_slot_receiver_short">Bomba</string>
@@ -503,6 +504,7 @@
     <string name="status_connected">Conectado</string>
     <string name="sensor_error">Erro do sensor</string>
     <string name="sensor_replace">Substituir o sensor</string>
+    <string name="sensor_scan_needed">Escanear o sensor</string>
     <string name="sensor_ended">Sensor terminado</string>
     <string name="sensor_warming_up">Aquecendo</string>
     <string name="sensor_error_code">Código de erro do sensor</string>
@@ -616,7 +618,7 @@
     <string name="auto">Auto</string>
     <string name="auto_raw">Auto+Raw</string>
     <string name="auto_reset_days">%1$d dias</string>
-    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_title">Reposição automática</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Send data from this phone to another phone on your home network.
 Pressing OK will generate a connection on this phone and display a QR code that can be scanned by another Android device. Scanning the QR code with left menu→Photo on the other phone will generate a connection, by which it will receive all data from this phone.</string>
@@ -668,14 +670,14 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="deletelabel">Delete label?</string>
     <string name="deletereminder">Delete reminder?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
-    <string name="disconnect">Disconnect</string>
+    <string name="disabled_status">Desativado</string>
+    <string name="disconnect">Desligar</string>
     <string name="disconnect_sensor_aidex_desc">O sensor será removido deste dispositivo. O histórico continuará disponível.</string>
     <string name="unbind_sensor">Desvincular sensor</string>
     <string name="unbind_sensor_desc">Libere o emparelhamento para que outro dispositivo possa se conectar.</string>
-    <string name="disconnect_sensor_desc">This will permanently stop the sensor session.</string>
+    <string name="disconnect_sensor_desc">Isto termina definitivamente a sessão do sensor.</string>
     <string name="disconnect_sensor_failed">Não foi possível remover o sensor. Ele continua ativo. Tente novamente.</string>
-    <string name="disconnect_sensor_title">Disconnect Sensor?</string>
+    <string name="disconnect_sensor_title">Desligar o sensor?</string>
     <string name="doses">" doses "</string>
     <string name="dosesprior">Only add doses from after:</string>
     <string name="dosis">" dose "</string>
@@ -684,7 +686,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="emailaddresstoolong">E-Mail address too long</string>
     <string name="emailaddresstooshort">E-Mail address too short</string>
     <string name="enable_bluetooth">Enable Bluetooth</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Ativado</string>
     <string name="endstime">" ends at this time"</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
@@ -870,15 +872,15 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="raw_auto">Raw+Auto</string>
     <string name="ready_for_use">Sensor ready for use</string>
     <string name="ready_in">" ready in "</string>
-    <string name="reconnect">Reconnect</string>
+    <string name="reconnect">Religar</string>
     <string name="ican_reset_bluetooth_binding">Repor a associação Bluetooth (dados mantidos)</string>
-    <string name="reconnect_sensor_desc">This will reset the connection and attempt to reconnect.</string>
-    <string name="reconnect_sensor_title">Reconnect Sensor?</string>
+    <string name="reconnect_sensor_desc">Isto repõe a ligação e tenta ligar novamente.</string>
+    <string name="reconnect_sensor_title">Religar o sensor?</string>
     <string name="remove_sensor_desc">Isso removerá permanentemente o sensor, limpará as chaves de emparelhamento e interromperá a sessão. O sensor deve ser emparelhado novamente para ser usado novamente.</string>
     <string name="resendwarning">All data will be sent again which takes time and can have consequences for Libreview and Kerfstok</string>
-    <string name="reset_sensor">Reset sensor</string>
-    <string name="reset_sensor_desc">This will reset the Sibionics 2 sensor. Continue?</string>
-    <string name="reset_sensor_title">Reset sensor?</string>
+    <string name="reset_sensor">Repor sensor</string>
+    <string name="reset_sensor_desc">Isto repõe o sensor Sibionics 2. Continuar?</string>
+    <string name="reset_sensor_title">Repor o sensor?</string>
     <string name="resetmessage">Clears transmitter memory. Should be pressed before using a new sensor in an already used transmitter.</string>
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Digitalizar Accu-Chek</string>
@@ -891,9 +893,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_address">Address</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
-    <string name="sensor_started">Started</string>
+    <string name="sensor_started">Iniciado</string>
     <string name="sensornotstreamed">Nothing yet</string>
-    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title">Sensores</string>
     <string name="sensorstreamed"></string>
     <string name="senthosts">Juggluco sends to maximal 6 hosts</string>
     <string name="separate">Separate</string>
@@ -982,7 +984,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="verylowglucosealarm">Very low glucose alarm</string>
     <string name="webserver">Web server</string>
     <string name="wentwrong">Something went wrong</string>
-    <string name="wipe_data">Wipe sensor data</string>
+    <string name="wipe_data">Apagar dados do sensor</string>
     <string name="withoutsaving">Leave without saving?</string>
     <string name="writedown">Write down!</string>
     <string name="wrongformat">"Wrong format "</string>
@@ -1553,7 +1555,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL da API</string>
     <string name="mq_api_url_desc">Por predefinicao usa a API HTTPS da Glutec. Altere isto apenas para um servidor personalizado ou HTTP simples.</string>
     <string name="mq_account_title">Conta MQ / Glutec</string>
-    <string name="mq_account_desc">Partilhada entre sensores MQ. Usada para restaurar a sessao do fornecedor, sincronizacao opcional com Glutec e acoes da conta por SMS.</string>
+    <string name="mq_account_desc">Partilhada entre sensores MQ. Usada para restaurar a sessão do fornecedor e para a sincronização opcional com Glutec.</string>
     <string name="mq_account_linked_desc">Gerir a conta MQ / Glutec partilhada, o URL da API e a sincronizacao opcional usada pelos sensores MQ.</string>
     <string name="mq_account_sign_in_action">Iniciar sessao</string>
     <string name="mq_account_clear_action">Limpar conta</string>
@@ -3257,6 +3259,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Enviar início do sensor</string>
     <string name="nightscout_upload_sensor_start_desc">Enviar um evento Sensor Start por sensor (idade, tipo e número de série)</string>
     <string name="ican_calibration_marker">Calibração (F6)</string>
+    <string name="ican_calibration_status">Calibração</string>
+    <string name="ican_calibration_installed">Instalada</string>
+    <string name="ican_calibration_not_installed">Não instalada</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">estável</string>
@@ -3406,6 +3411,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Mover para baixo</string>
     <string name="scan_sensor_qr">Digitalizar o código QR do sensor</string>
     <string name="spanish">Espanhol</string>
+    <string name="portuguese_portugal">Português (Portugal)</string>
+    <string name="portuguese_brazil">Português (Brasil)</string>
     <string name="floating_layout_reading">Leitura</string>
     <string name="floating_layout_secondary">Valor secundário</string>
     <string name="floating_layout_delta">Delta</string>
@@ -3468,4 +3475,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d s</string>
     <string name="voice_bt_media_stream_title">Usar áudio de mídia</string>
     <string name="voice_bt_media_stream_desc">Reproduzir pelo áudio de mídia do carro para que notificações silenciadas não bloqueiem</string>
+    <string name="font_weight_light">Leve</string>
+    <string name="font_weight_regular">Normal</string>
+    <string name="font_weight_medium">Média</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">MMQ ponderado com salvaguardas</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Ajuste linear ponderado pela recência, com limites de inclinação</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">Inclinação mediana do xDrip</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Mediana das inclinações entre pares (estilo Theil-Sen), robusta a valores atípicos</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Regressão robusta ponderada no tempo</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Regressão ponderada do tipo Huber com decaimento temporal</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Interpolação elástica ponderada no tempo</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Interpolação local entre pontos de ancoragem combinada com a tendência global</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Conjunto adaptativo (recomendado)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Combina previsões robusta, elástica e de inclinação mediana</string>
+    <string name="sensor_status_idle">Inativo</string>
+    <string name="sensor_status_paused">Em pausa</string>
+    <string name="sensor_status_searching">Procurando</string>
+    <string name="sensor_status_connecting">Conectando</string>
+    <string name="sensor_status_discovering">Detectando</string>
+    <string name="sensor_status_discovering_services">Detectando serviços</string>
+    <string name="sensor_status_subscribing">Subscrevendo</string>
+    <string name="sensor_status_authenticating">Autenticando</string>
+    <string name="sensor_status_handshaking">Negociando</string>
+    <string name="sensor_status_syncing_time">Sincronizando a hora</string>
+    <string name="sensor_status_waiting_for_data">Aguardando dados</string>
+    <string name="sensor_status_error">Erro</string>
+    <string name="sensor_status_streaming_awaiting_data">Transmitindo (aguardando dados)</string>
+    <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
+    <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
+    <string name="language_available_title">Idiomas disponíveis</string>
 </resources>

@@ -337,7 +337,7 @@ class NotificationForwardingSettingsTests {
         val locales = resDir.listFiles { f -> f.isDirectory && f.name.startsWith("values-") }!!
             .map { File(it, "strings.xml") }.filter { it.isFile }
         assertEquals(
-            setOf("be", "de", "es", "fr", "hu", "it", "mn", "nl", "pl", "pt", "ru", "so", "sv", "tr", "uk", "zh"),
+            setOf("be", "de", "es", "fr", "hu", "it", "mn", "nl", "pl", "pt", "pt-rBR", "ru", "so", "sv", "tr", "uk", "zh"),
             locales.map { it.parentFile.name.removePrefix("values-") }.toSet()
         )
         for (file in locales) {

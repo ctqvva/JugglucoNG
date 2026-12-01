@@ -88,6 +88,8 @@ data class ManagedSensorUiSnapshot(
     /** Vendor has an on-demand self-test that measures the raw electrode current. */
     val supportsSelfTest: Boolean = false,
     val sensorDetailTelemetry: String = "",
+    /** Factory calibration installed on the sensor; null when not yet reported. */
+    val factoryCalibrationInstalled: Boolean? = null,
     val isVendorPaired: Boolean = false,
     val vendorCalibrations: List<ManagedSensorCalibrationRecord> = emptyList(),
     val isVendorConnected: Boolean = false,

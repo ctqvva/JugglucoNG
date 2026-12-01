@@ -1,6 +1,6 @@
 <resources>
     <string name="language">be</string>
-    <string name="languagename">мова</string>
+    <string name="languagename">Мова</string>
     <string name="app_name">JugglucoNG</string>
 
     <string name="ok">OK</string>
@@ -547,7 +547,7 @@
     <string name="select_unit">Выберыце адзінку</string>
     <string name="select_theme">Выберыце тэму</string>
     <string name="select_language">Выберыце мову</string>
-    <string name="system_default">Сістэмныя налады</string>
+    <string name="system_default">Як у сістэме</string>
     <string name="debug_logs_title">Журналы адладкі</string>
     <string name="trace_log">Trace.log</string>
     <string name="logcat">Logcat</string>
@@ -593,6 +593,7 @@
     <string name="status_connected">Падлучана</string>
     <string name="sensor_error">Памылка датчыка</string>
     <string name="sensor_replace">Замяніць датчык</string>
+    <string name="sensor_scan_needed">Адскануйце датчык</string>
     <string name="sensor_ended">Датчык завершаны</string>
     <string name="sensor_warming_up">Ідзе прагрэў</string>
     <string name="sensor_error_code">Код памылкі датчыка</string>
@@ -703,7 +704,7 @@
     <string name="auto">Auto</string>
     <string name="auto_raw">Auto+Raw</string>
     <string name="auto_reset_days">%1$d дзён</string>
-    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_title">Аўтаскід</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Send data from this phone to another phone on your home network.
 Pressing OK will generate a connection on this phone and display a QR code that can be scanned by another Android device. Scanning the QR code with left menu→Photo on the other phone will generate a connection, by which it will receive all data from this phone.</string>
@@ -748,15 +749,15 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="debug_logs">Debug Logs</string>
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
-    <string name="disconnect">Disconnect</string>
+    <string name="disabled_status">Адключана</string>
+    <string name="disconnect">Адключыць</string>
     <string name="disconnect_sensor_aidex_desc">Датчык будзе выдалены з гэтай прылады. Яго гісторыя застанецца даступнай.</string>
     <string name="unbind_sensor">Адвязаць датчык</string>
     <string name="unbind_sensor_desc">Скасаваць спалучэнне, каб датчык можна было падключыць да іншай прылады.</string>
-    <string name="disconnect_sensor_desc">This will permanently stop the sensor session.</string>
+    <string name="disconnect_sensor_desc">Гэта назаўсёды спыніць сеанс датчыка.</string>
     <string name="disconnect_sensor_failed">Не ўдалося выдаліць датчык. Ён застаецца актыўным. Паспрабуйце яшчэ раз.</string>
-    <string name="disconnect_sensor_title">Disconnect Sensor?</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="disconnect_sensor_title">Адключыць датчык?</string>
+    <string name="enabled_status">Уключана</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
     <string name="exclude">Exclude</string>
@@ -904,14 +905,14 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="range_all">УСЕ</string>
     <string name="raw">Raw</string>
     <string name="raw_auto">Raw+Auto</string>
-    <string name="reconnect">Reconnect</string>
+    <string name="reconnect">Перападключыць</string>
     <string name="ican_reset_bluetooth_binding">Скінуць прывязку Bluetooth (даныя захаваюцца)</string>
-    <string name="reconnect_sensor_desc">This will reset the connection and attempt to reconnect.</string>
-    <string name="reconnect_sensor_title">Reconnect Sensor?</string>
+    <string name="reconnect_sensor_desc">Гэта скіне злучэнне і паспрабуе падключыцца зноў.</string>
+    <string name="reconnect_sensor_title">Перападключыць датчык?</string>
     <string name="remove_sensor_desc">Гэта прывядзе да канчатковага выдалення датчыка, выдалення клавіш спалучэння і спынення сеанса. Для паўторнага выкарыстання датчык павінен быць паўторна спалучаны.</string>
-    <string name="reset_sensor">Reset sensor</string>
-    <string name="reset_sensor_desc">This will reset the Sibionics 2 sensor. Continue?</string>
-    <string name="reset_sensor_title">Reset sensor?</string>
+    <string name="reset_sensor">Скінуць датчык</string>
+    <string name="reset_sensor_desc">Гэта скіне датчык Sibionics 2. Працягнуць?</string>
+    <string name="reset_sensor_title">Скінуць датчык?</string>
     <string name="resetmessage">Clears transmitter memory. Should be pressed before using a new sensor in an already used transmitter.</string>
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Сканаванне Accu-Chek</string>
@@ -920,9 +921,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_address">Address</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
-    <string name="sensor_started">Started</string>
+    <string name="sensor_started">Запушчаны</string>
     <string name="sensornotstreamed">Nothing yet</string>
-    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title">Датчыкі</string>
     <string name="sensorstreamed"></string>
     <string name="show_password">Паказаць пароль</string>
     <string name="sibionics2">Sibionics 2</string>
@@ -983,7 +984,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="veryhighglucosealarm">Very high glucose alarm</string>
     <string name="verylowglucose">" Very LOW glucose!"</string>
     <string name="verylowglucosealarm">Very low glucose alarm</string>
-    <string name="wipe_data">Wipe sensor data</string>
+    <string name="wipe_data">Сцерці даныя датчыка</string>
     <string name="writedown">Write down!</string>
     <string name="xdrip_report_as_libre2_title">Ідэнтыфікаваць як Libre 2</string>
     <string name="xdrip_report_as_libre2_desc">Дазваляе AAPS уключыць SMB always з гэтым датчыкам. Уключайце, толькі калі давяраеце яго паказанням</string>
@@ -1580,7 +1581,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_libre_nfc_caveat">Сэнсары Libre спачатку актывуюцца праз NFC тэлефона. Пасля актывацыі гэты гадзіннік можа ўзяць працу на сябе.</string>
     <string name="overwrite">Перазапісаць?</string>
     <string name="passive_only">Толькі пасіўны</string>
-    <string name="photomessage">Адсканіруйце матрыцу даных датчыка Dexcom G7/ONE+ або Sibionics GS1 ці QR-код люстэрка.</string>
+    <string name="photomessage">Адсканіруйце матрыцу даных датчыка Dexcom G7/ONE+/Flex або Sibionics GS1 ці QR-код люстэрка.</string>
     <string name="receive_from">Атрымаць ад</string>
     <string name="refreshing">Абнаўленне…</string>
     <string name="remaining">%1$s засталося</string>
@@ -1629,7 +1630,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Па змаўчанні выкарыстоўваецца HTTPS API Glutec. Змяняйце толькі для ўласнага сервера або звычайнага HTTP.</string>
     <string name="mq_account_title">Акаўнт MQ / Glutec</string>
-    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы, неабавязковай сінхранізацыі з Glutec і SMS-дзеянняў з акаўнтам.</string>
+    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы і неабавязковай сінхранізацыі з Glutec.</string>
     <string name="mq_account_linked_desc">Кіруйце агульным акаўнтам MQ / Glutec, API URL і неабавязковай сінхранізацыяй для MQ-сэнсараў.</string>
     <string name="mq_account_sign_in_action">Увайсці</string>
     <string name="mq_account_clear_action">Ачысціць акаўнт</string>
@@ -3341,6 +3342,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Адпраўляць запуск сенсара</string>
     <string name="nightscout_upload_sensor_start_desc">Адпраўляць падзею Sensor Start для кожнага сенсара (узрост, тып і серыйны нумар)</string>
     <string name="ican_calibration_marker">Каліброўка (F6)</string>
+    <string name="ican_calibration_status">Каліброўка</string>
+    <string name="ican_calibration_installed">Усталявана</string>
+    <string name="ican_calibration_not_installed">Не ўсталявана</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">стабільна</string>
@@ -3495,6 +3499,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Перамясціць вышэй</string>
     <string name="food_move_down">Перамясціць ніжэй</string>
     <string name="spanish">Іспанская</string>
+    <string name="portuguese_portugal">Партугальская (Партугалія)</string>
+    <string name="portuguese_brazil">Партугальская (Бразілія)</string>
     <string name="floating_layout_reading">Паказанне</string>
     <string name="floating_layout_secondary">Дадатковае значэнне</string>
     <string name="floating_layout_delta">Дэльта</string>
@@ -3557,4 +3563,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d с</string>
     <string name="voice_bt_media_stream_title">Выводзіць праз медыяпаток</string>
     <string name="voice_bt_media_stream_desc">Прайграваць праз медыяаўдыё аўто, каб бязгучныя апавяшчэнні не блакіравалі голас</string>
+    <string name="font_weight_light">Светлы</string>
+    <string name="font_weight_regular">Звычайны</string>
+    <string name="font_weight_medium">Сярэдні</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">Узважаны МНК з абмежаваннямі</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Лінейная апраксімацыя з вагой па даўнасці і абмежаваннем нахілу</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">Медыянны нахіл xDrip</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Медыяна нахілаў па парах кропак (метад Тэйла — Сена), устойлівая да выкідаў</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Устойлівая рэгрэсія з вагой па часе</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Узважаная рэгрэсія па Х’юберу з затуханнем у часе</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Эластычная інтэрпаляцыя па кропках з вагой па часе</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Лакальная інтэрпаляцыя паміж апорнымі кропкамі з улікам агульнага трэнду</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Адаптыўны ансамбль (рэкамендуецца)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Аб’ядноўвае ўстойлівы, эластычны і медыянны прагнозы</string>
+    <string name="sensor_status_idle">Неактыўна</string>
+    <string name="sensor_status_paused">Прыпынена</string>
+    <string name="sensor_status_searching">Пошук</string>
+    <string name="sensor_status_connecting">Падключэнне</string>
+    <string name="sensor_status_discovering">Выяўленне</string>
+    <string name="sensor_status_discovering_services">Выяўленне службаў</string>
+    <string name="sensor_status_subscribing">Падпіска</string>
+    <string name="sensor_status_authenticating">Аўтэнтыфікацыя</string>
+    <string name="sensor_status_handshaking">Узгадненне</string>
+    <string name="sensor_status_syncing_time">Сінхранізацыя часу</string>
+    <string name="sensor_status_waiting_for_data">Чаканне даных</string>
+    <string name="sensor_status_error">Памылка</string>
+    <string name="sensor_status_streaming_awaiting_data">Паток (чаканне даных)</string>
+    <string name="ottai_status_needs_cloud_bind">Патрэбна прывязка ў воблаку</string>
+    <string name="anytime_status_fetching_history">Загрузка гісторыі %1$d/%2$d</string>
+    <string name="language_available_title">Даступныя мовы</string>
 </resources>

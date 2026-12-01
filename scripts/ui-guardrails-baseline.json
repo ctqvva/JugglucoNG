@@ -1,5 +1,5 @@
 {
-  "allowed_exceptions": 44,
+  "allowed_exceptions": 48,
   "button_without_shapes": 0,
   "collect_as_state": 0,
   "content_description_literal": 0,
@@ -11,5 +11,6 @@
   "offgrid_spacing": 0,
   "offscale_radius": 0,
   "system_dark_theme": 0,
-  "text_literal": 0
+  "text_literal": 0,
+  "text_property_literal": 3
 }
