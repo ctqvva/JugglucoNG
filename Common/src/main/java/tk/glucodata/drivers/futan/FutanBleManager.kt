@@ -31,6 +31,8 @@ class FutanBleManager(
         // Bluetooth's 20-byte default payload cannot carry one live frame or one
         // history record, so the link asks for a bigger packet before it is used.
         private const val TARGET_MTU = 247
+        // Some devices never answer a successful requestMtu, so the wait is bounded.
+        private const val MTU_CALLBACK_FALLBACK_MS = 2_500L
         private val NAME_PREFIXES = listOf("CB", "CC", "SB", "SC")
         private val NOTIFY_UUIDS = listOf(
             FutanProtocol.SETTINGS_NOTIFY_UUID,
@@ -54,6 +56,8 @@ class FutanBleManager(
     private var authWrite: BluetoothGattCharacteristic? = null
     private var session: FutanSession? = null
     private var notifyIndex = 0
+    private var notificationsStarted = false
+    private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
     private var linkUp = false
     private var paused = false
     private var batteryPercent = -1
@@ -188,10 +192,29 @@ class FutanBleManager(
             runCatching { gatt.disconnect() }
             return
         }
-        if (!gatt.requestMtu(TARGET_MTU)) {
-            Log.w(TAG, "requestMtu refused — continuing with the default packet size")
-        }
+        notificationsStarted = false
         notifyIndex = 0
+        // MTU negotiation and descriptor writes cannot share the GATT at once: the
+        // first descriptor goes out once the size is known, or when it never comes.
+        if (!runCatching { gatt.requestMtu(TARGET_MTU) }.getOrDefault(false)) {
+            Log.w(TAG, "requestMtu refused — continuing with the default packet size")
+            startNotifications(gatt)
+        } else {
+            handler.postDelayed(mtuFallbackRunnable, MTU_CALLBACK_FALLBACK_MS)
+        }
+    }
+
+    override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+        if (stopped || mBluetoothGatt !== gatt) return
+        Log.i(TAG, "MTU $mtu negotiated (status $status)")
+        startNotifications(gatt)
+    }
+
+    /** Called once per connection: from the MTU callback, or from its timeout, never twice. */
+    private fun startNotifications(gatt: BluetoothGatt) {
+        if (notificationsStarted) return
+        notificationsStarted = true
+        handler.removeCallbacks(mtuFallbackRunnable)
         enableNextNotification(gatt)
     }
 
@@ -358,6 +381,7 @@ class FutanBleManager(
         historyWrite = null
         authWrite = null
         notifyIndex = 0
+        notificationsStarted = false
         handler.removeCallbacksAndMessages(null)
         synchronized(txLock) {
             txQueue.clear()

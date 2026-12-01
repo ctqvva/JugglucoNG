@@ -104,6 +104,21 @@ class FutanTransportTests {
     }
 
     @Test
+    fun notificationSetupWaitsForThePacketSizeToBeKnown() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue("the negotiated size must arrive as a callback", source.contains("override fun onMtuChanged("))
+        val discovered = source.indexOf("override fun onServicesDiscovered")
+        val nextMethod = source.indexOf("override fun ", discovered + 10)
+        val request = source.indexOf("requestMtu", discovered)
+        val notify = source.indexOf("enableNextNotification(gatt)", request)
+        assertTrue("MTU must be requested from discovery", request >= 0 && request < nextMethod)
+        assertTrue(
+            "enabling notifications must not share the discovery call with the MTU request",
+            notify == -1 || notify > nextMethod,
+        )
+    }
+
+    @Test
     fun anOldWriteCompletionNeverAdvancesTheNewLink() {
         val source = sourceOf("FutanBleManager")
         val write = source.indexOf("override fun onCharacteristicWrite(")
