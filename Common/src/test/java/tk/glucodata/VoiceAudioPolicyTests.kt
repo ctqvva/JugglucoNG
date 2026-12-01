@@ -614,4 +614,91 @@ class VoiceAudioPolicyTests {
             ),
         )
     }
+
+    @Test
+    fun callsOnlyHfpDevice_triggersSelectedDevicesButNotAnyBluetoothAudioMode() {
+        val toyota = VoiceAudioPolicy.SavedDevice(
+            id = "mac:AA:BB:CC:DD:20:3D",
+            address = "AA:BB:CC:DD:20:3D",
+            name = "Toyota Touch 2 with Go",
+            isCar = true,
+        )
+        val hfpOnlyToyota = VoiceAudioPolicy.ConnectedDevice(
+            address = "AA:BB:CC:DD:20:3D",
+            name = "Toyota Touch 2 with Go",
+            isBluetoothAudio = true,
+            isCarAudio = true,
+            hasMediaAudio = false,
+        )
+        val unselectedHfp = VoiceAudioPolicy.ConnectedDevice(
+            address = "11:22:33:44:55:99",
+            name = "Other HFP Kit",
+            isBluetoothAudio = true,
+            isCarAudio = false,
+            hasMediaAudio = false,
+        )
+
+        // Any Bluetooth audio mode retains the media-output requirement.
+        val anyConfig = VoiceAudioPolicy.Config(
+            enabled = true,
+            scope = VoiceAudioPolicy.Scope.ANY_BLUETOOTH_AUDIO,
+            includeCarMode = false,
+        )
+        assertFalse(
+            "Calls-only HFP device must NOT activate Any Bluetooth audio mode",
+            VoiceAudioPolicy.evaluateMatch(anyConfig, listOf(hfpOnlyToyota, unselectedHfp), inCarMode = false).matched,
+        )
+
+        // Selected devices mode accepts an explicitly selected HFP-only device and ignores unselected HFP devices.
+        val selectedConfig = VoiceAudioPolicy.Config(
+            enabled = true,
+            scope = VoiceAudioPolicy.Scope.SELECTED_DEVICES,
+            includeCarMode = false,
+            savedDevices = listOf(toyota),
+        )
+        assertFalse(
+            "Unselected HFP-only device must not match Selected devices",
+            VoiceAudioPolicy.evaluateMatch(selectedConfig, listOf(unselectedHfp), inCarMode = false).matched,
+        )
+        val selectedMatch = VoiceAudioPolicy.evaluateMatch(
+            selectedConfig,
+            listOf(unselectedHfp, hfpOnlyToyota),
+            inCarMode = false,
+        )
+        assertTrue("Selected HFP-only car must activate", selectedMatch.matched)
+        assertEquals("dev:mac:AA:BB:CC:DD:20:3D", selectedMatch.triggerKey)
+        assertEquals("Toyota Touch 2 with Go", selectedMatch.displayLabel)
+        assertTrue(selectedMatch.viaCarMode)
+
+        // Merging A2DP + HFP for the same MAC promotes hasMediaAudio to true while keeping a single row.
+        val a2dpToyota = hfpOnlyToyota.copy(hasMediaAudio = true)
+        val merged = VoiceAudioPolicy.deduplicateConnectedDevices(listOf(hfpOnlyToyota, a2dpToyota))
+        assertEquals(1, merged.size)
+        assertTrue("A2DP + HFP for same MAC must resolve as media-capable", merged[0].hasMediaAudio)
+        assertTrue(
+            "Once A2DP is active, Any Bluetooth audio mode activates",
+            VoiceAudioPolicy.evaluateMatch(anyConfig, merged, inCarMode = false).matched,
+        )
+    }
+
+    @Test
+    fun deduplicateConnectedDevices_neverMergesAmbiguousNameOutputIntoMacAddressedDevice() {
+        val macCarA = VoiceAudioPolicy.ConnectedDevice(
+            address = "AA:BB:CC:DD:EE:01",
+            name = "Car Multimedia",
+            isCarAudio = true,
+            hasMediaAudio = false,
+        )
+        val ambiguousMediaCar = VoiceAudioPolicy.ConnectedDevice(
+            address = null,
+            name = "Car Multimedia",
+            isCarAudio = true,
+            ambiguousName = true,
+            hasMediaAudio = true,
+        )
+        val deduped = VoiceAudioPolicy.deduplicateConnectedDevices(listOf(ambiguousMediaCar, macCarA))
+        assertEquals("Ambiguous name-only device must never merge with a distinct MAC-addressed device", 2, deduped.size)
+        assertTrue(deduped.any { it.address == null && it.ambiguousName && it.hasMediaAudio })
+        assertTrue(deduped.any { it.address == "AA:BB:CC:DD:EE:01" && !it.ambiguousName && !it.hasMediaAudio })
+    }
 }

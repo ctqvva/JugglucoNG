@@ -3447,6 +3447,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">已配对的蓝牙音频</string>
     <string name="voice_bt_section_saved">已保存的设备</string>
     <string name="voice_bt_device_connected">已连接</string>
+    <string name="voice_bt_device_connected_calls_only">已连接（仅通话）</string>
     <string name="voice_bt_device_paired">已配对</string>
     <string name="voice_bt_device_not_paired">未配对</string>
     <string name="voice_bt_permission_desc">授予蓝牙权限后，即使未连接车机或耳机也能从已配对列表中选择。</string>

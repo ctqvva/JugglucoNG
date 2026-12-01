@@ -3503,6 +3503,7 @@
     <string name="voice_bt_section_paired">Sparowane audio Bluetooth</string>
     <string name="voice_bt_section_saved">Zapisane urządzenia</string>
     <string name="voice_bt_device_connected">Połączono</string>
+    <string name="voice_bt_device_connected_calls_only">Połączono (tylko połączenia)</string>
     <string name="voice_bt_device_paired">Sparowano</string>
     <string name="voice_bt_device_not_paired">Niesparowane</string>
     <string name="voice_bt_permission_desc">Zezwól na dostęp do Bluetooth, aby wybierać sparowane auta i słuchawki także bez połączenia.</string>

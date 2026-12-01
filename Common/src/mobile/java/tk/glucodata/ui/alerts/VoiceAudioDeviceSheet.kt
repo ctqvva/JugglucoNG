@@ -149,8 +149,9 @@ internal fun VoiceAudioDeviceSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (deviceList.connected.isNotEmpty()) {
-                    val names = deviceList.connected.joinToString(" · ") { it.name }
+                val activeMediaConnected = deviceList.connected.filter { it.hasMediaAudio }
+                if (activeMediaConnected.isNotEmpty()) {
+                    val names = activeMediaConnected.joinToString(" · ") { it.name }
                     val isPaused = snapshot.activeMatch.matched && snapshot.sessionMuted
                     Text(
                         text = stringResource(
@@ -331,6 +332,8 @@ private fun SelectableAudioDeviceRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val baseStatus = when {
+        device.isConnected && !device.hasMediaAudio ->
+            stringResource(R.string.voice_bt_device_connected_calls_only)
         device.isConnected -> stringResource(R.string.voice_bt_device_connected)
         device.isPaired -> stringResource(R.string.voice_bt_device_paired)
         else -> stringResource(R.string.voice_bt_device_not_paired)
@@ -377,7 +380,7 @@ private fun SelectableAudioDeviceRow(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -412,7 +415,8 @@ internal fun formatBtDevicesSummary(context: Context, state: VoiceAudioTrigger.S
         if (config.includeCarMode) add(context.getString(R.string.voice_bt_car_mode_label))
     }
     if (names.isEmpty()) {
-        val connectedFirst = state.connectedDevices.firstOrNull()?.name
+        val connectedFirst = (state.connectedDevices.firstOrNull { it.hasMediaAudio }
+            ?: state.connectedDevices.firstOrNull())?.name
         return if (connectedFirst != null) {
             context.getString(R.string.voice_bt_devices_connected_hint, connectedFirst)
         } else {

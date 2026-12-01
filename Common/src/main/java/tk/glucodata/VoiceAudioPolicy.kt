@@ -41,7 +41,7 @@ object VoiceAudioPolicy {
         val transport: Transport = Transport.UNKNOWN,
     )
 
-    /** A currently connected audio output observed from the system. */
+    /** A currently connected Bluetooth device observed from the system. */
     data class ConnectedDevice(
         val address: String?,
         val name: String,
@@ -51,6 +51,13 @@ object VoiceAudioPolicy {
         val ambiguousName: Boolean = false,
         val transport: Transport = Transport.UNKNOWN,
         val alternateAddresses: List<String> = emptyList(),
+        /**
+         * True when the device currently exposes a media-capable Bluetooth audio output
+         * (A2DP, LE Audio, Hearing Aid). False for calls-only (HFP/SCO) connections, which
+         * can trigger explicitly selected devices (announcing through the phone speaker)
+         * without activating "Any Bluetooth audio" mode.
+         */
+        val hasMediaAudio: Boolean = true,
     )
 
     /** Persisted user configuration for Bluetooth & car audio voice announcements. */
@@ -369,16 +376,23 @@ object VoiceAudioPolicy {
                 if (existingMacs.any { it in deviceMacs }) {
                     true
                 } else {
-                    areSimultaneousSameHeadset(
-                        addressA = existing.address,
-                        nameA = existing.name,
-                        transportA = existing.transport,
-                        isCarA = existing.isCarAudio,
-                        addressB = mac,
-                        nameB = device.name,
-                        transportB = device.transport,
-                        isCarB = device.isCarAudio,
-                    )
+                    val crossesAmbiguousBoundary =
+                        (existing.ambiguousName && deviceMacs.isNotEmpty()) ||
+                            (device.ambiguousName && existingMacs.isNotEmpty())
+                    if (crossesAmbiguousBoundary) {
+                        false
+                    } else {
+                        areSimultaneousSameHeadset(
+                            addressA = existing.address,
+                            nameA = existing.name,
+                            transportA = existing.transport,
+                            isCarA = existing.isCarAudio,
+                            addressB = mac,
+                            nameB = device.name,
+                            transportB = device.transport,
+                            isCarB = device.isCarAudio,
+                        )
+                    }
                 }
             }
             if (existingIndex < 0) {
@@ -419,6 +433,7 @@ object VoiceAudioPolicy {
                     ambiguousName = if (primaryMac != null) false else (existing.ambiguousName || device.ambiguousName),
                     transport = mergedTransport,
                     alternateAddresses = allAlts,
+                    hasMediaAudio = existing.hasMediaAudio || device.hasMediaAudio,
                 )
             }
         }
@@ -437,21 +452,24 @@ object VoiceAudioPolicy {
         val btDevices = deduplicateConnectedDevices(connectedDevices)
         when (config.scope) {
             Scope.ANY_BLUETOOTH_AUDIO -> {
-                val carCandidate = btDevices.firstOrNull { it.isCarAudio }
+                // Any Bluetooth audio mode requires an active media-capable output so calls-only
+                // devices (smartwatches, hands-free kits with Media Audio disabled) never auto-trigger.
+                val mediaBtDevices = btDevices.filter { it.hasMediaAudio }
+                val carCandidate = mediaBtDevices.firstOrNull { it.isCarAudio }
                 val sticky = if (previousMatch.matched &&
                     previousMatch.triggerKey?.startsWith("any_bt:") == true &&
                     (previousMatch.viaCarMode || carCandidate == null)
                 ) {
                     val prevId = previousMatch.triggerKey.removePrefix("any_bt:")
                     val prevName = normalizeName(previousMatch.displayLabel)
-                    btDevices.firstOrNull { dev ->
+                    mediaBtDevices.firstOrNull { dev ->
                         deviceId(dev.address, dev.name) == prevId ||
                             (prevName.isNotEmpty() && normalizeName(dev.name) == prevName)
                     }
                 } else {
                     null
                 }
-                val chosen = sticky ?: carCandidate ?: btDevices.firstOrNull()
+                val chosen = sticky ?: carCandidate ?: mediaBtDevices.firstOrNull()
                 if (chosen != null) {
                     val key = "any_bt:" + deviceId(chosen.address, chosen.name)
                     return ActiveMatch(
@@ -470,7 +488,8 @@ object VoiceAudioPolicy {
                         matchedPairs.add(saved to connected)
                     }
                 }
-                val carCandidate = matchedPairs.firstOrNull { (saved, conn) -> saved.isCar || conn.isCarAudio }
+                val carCandidate = matchedPairs.firstOrNull { (saved, conn) -> (saved.isCar || conn.isCarAudio) && conn.hasMediaAudio }
+                    ?: matchedPairs.firstOrNull { (saved, conn) -> saved.isCar || conn.isCarAudio }
                 val sticky = if (previousMatch.matched &&
                     previousMatch.triggerKey?.startsWith("dev:") == true &&
                     (previousMatch.viaCarMode || carCandidate == null)
@@ -480,7 +499,10 @@ object VoiceAudioPolicy {
                 } else {
                     null
                 }
-                val chosen = sticky ?: carCandidate ?: matchedPairs.firstOrNull()
+                val chosen = sticky
+                    ?: carCandidate
+                    ?: matchedPairs.firstOrNull { (_, conn) -> conn.hasMediaAudio }
+                    ?: matchedPairs.firstOrNull()
                 if (chosen != null) {
                     val (saved, connected) = chosen
                     val label = connected.name.ifBlank { saved.name.trim() }.ifBlank { null }
@@ -557,6 +579,7 @@ object VoiceAudioPolicy {
         bondedHints: List<BondedHint>,
         looksLikeCarName: (String) -> Boolean,
         transport: Transport = Transport.UNKNOWN,
+        hasMediaAudio: Boolean = true,
     ): EnrichmentResult {
         var mac = normalizeAddress(rawAddress)
         var name = rawName?.trim().orEmpty()
@@ -616,6 +639,7 @@ object VoiceAudioPolicy {
                 ambiguousName = ambiguousName,
                 transport = resolvedTransport,
                 alternateAddresses = altAddresses.toList(),
+                hasMediaAudio = hasMediaAudio,
             ),
             source = source,
         )
@@ -628,6 +652,7 @@ object VoiceAudioPolicy {
         bondedHints: List<BondedHint>,
         looksLikeCarName: (String) -> Boolean,
         transport: Transport = Transport.UNKNOWN,
+        hasMediaAudio: Boolean = true,
     ): ConnectedDevice? = enrichConnectedAudioOutputDetailed(
         rawAddress = rawAddress,
         rawName = rawName,
@@ -635,6 +660,7 @@ object VoiceAudioPolicy {
         bondedHints = bondedHints,
         looksLikeCarName = looksLikeCarName,
         transport = transport,
+        hasMediaAudio = hasMediaAudio,
     ).device
 
     /**

@@ -1046,12 +1046,29 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setEnabled(app, true)
         VoiceAudioTrigger.refreshBondedCacheNow(app)
 
-        // HFP proxy connected with NO media output in AudioManager (call-only) -> must NOT activate.
+        // Unselected same-name car on HFP proxy with NO media output -> must NOT activate (strict identity matching).
         shadowOf(audio).setOutputDevices(listOf(fakeBtDevice("", "Car Multimedia", AudioDeviceInfo.TYPE_BLUETOOTH_SCO)))
-        VoiceAudioTrigger.reconcileConnectedProfileDevices(app, android.bluetooth.BluetoothProfile.HEADSET, listOf(selectedCar))
-        assertFalse("Call-only HFP/SCO must never trigger speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        VoiceAudioTrigger.reconcileConnectedProfileDevices(app, android.bluetooth.BluetoothProfile.HEADSET, listOf(otherCar))
+        assertFalse("Unselected same-name HFP car must never trigger speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
-        // Active A2DP media output with omitted MAC + live A2DP proxy reconciliation (no prior broadcasts) -> activates!
+        // Explicitly selected bonded car on HFP proxy -> activates as calls-only in Selected devices mode!
+        VoiceAudioTrigger.reconcileConnectedProfileDevices(app, android.bluetooth.BluetoothProfile.HEADSET, listOf(selectedCar))
+        assertTrue(
+            "Explicitly selected bonded HFP-only car must activate in Selected devices mode",
+            VoiceAudioTrigger.isAutoReadingSpeechActive(app),
+        )
+        val callsOnlyPicker = VoiceAudioTrigger.listSelectableDevices(app, includeAllPaired = false)
+        val callsOnlyRow = callsOnlyPicker.connected.single { it.address == selectedMac }
+        assertTrue(callsOnlyRow.isConnected)
+        assertFalse("HFP-only car must expose calls-only status (hasMediaAudio = false)", callsOnlyRow.hasMediaAudio)
+
+        // Switching to Any Bluetooth audio mode still requires a media output -> HFP-only must NOT trigger!
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.ANY_BLUETOOTH_AUDIO)
+        assertFalse("Calls-only HFP/SCO must NOT trigger Any Bluetooth audio mode", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+
+        // Back to Selected devices with HFP cleared: active A2DP media output with omitted MAC + live A2DP proxy reconciliation -> activates as media-capable!
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.SELECTED_DEVICES)
+        VoiceAudioTrigger.reconcileConnectedProfileDevices(app, android.bluetooth.BluetoothProfile.HEADSET, emptyList())
         shadowOf(audio).setOutputDevices(listOf(fakeBtDevice("", "Car Multimedia", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)))
         VoiceAudioTrigger.refreshState(app, "before_proxy")
         VoiceAudioTrigger.reconcileConnectedProfileDevices(app, android.bluetooth.BluetoothProfile.A2DP, listOf(selectedCar))
@@ -1059,6 +1076,8 @@ class VoiceAudioTriggerTests {
             "Reconciling live A2DP proxy devices must identify an already-connected car without historical broadcasts",
             VoiceAudioTrigger.isAutoReadingSpeechActive(app),
         )
+        val mediaPicker = VoiceAudioTrigger.listSelectableDevices(app, includeAllPaired = false)
+        assertTrue(mediaPicker.connected.single { it.address == selectedMac }.hasMediaAudio)
     }
 
     @Test
@@ -1348,6 +1367,209 @@ class VoiceAudioTriggerTests {
         )
         assertFalse("Published stateFlow must deactivate on scheduled grace expiry", VoiceAudioTrigger.state.value.autoActive)
         assertFalse("Auto speech must deactivate on scheduled grace expiry", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+    }
+
+    @Test
+    fun stevenDecember1Trace_selectedBondedHfpOnlyToyotaActivatesAndSpeaksOverMediaWithoutSco() {
+        // Reproduces Steven's Dec 1 trace (juggluco-trace-20261201-120747.log.txt):
+        // - enabled=true, scope=selected, includeCar=false
+        // - saved=[TK-HS006(**D4:B3), Toyota Touch 2 with Go(**20:3D)]
+        // - Another unselected HFP device stays connected throughout (hfp=1 -> hfp=2 -> hfp=1)
+        // - Toyota connects over HFP only (isCar=false in BT class, Media Audio disabled) followed by SCO audioCallback
+        // - Announcements play via standard media stream (phone speaker when no A2DP output exists, no SCO playback)
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        val shadowAdapter = shadowOf(adapter)
+        shadowAdapter.setEnabled(true)
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+
+        val headphonesMac = "AA:BB:CC:DD:D4:B3"
+        val toyotaMac = "AA:BB:CC:DD:20:3D"
+        val otherHfpMac = "11:22:33:44:55:01"
+
+        val headphones = adapter.getRemoteDevice(headphonesMac)
+        val toyota = adapter.getRemoteDevice(toyotaMac)
+        val otherHfp = adapter.getRemoteDevice(otherHfpMac)
+        shadowOf(headphones).setName("TK-HS006")
+        shadowOf(headphones).setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        shadowOf(toyota).setName("Toyota Touch 2 with Go")
+        shadowOf(toyota).setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        shadowOf(otherHfp).setName("Desk Handsfree")
+        shadowOf(otherHfp).setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        shadowAdapter.setBondedDevices(setOf(headphones, toyota, otherHfp))
+
+        // Close SpeakSchedule to verify the HFP-only Toyota is still recognized as a driving session via its name.
+        val nowCal = java.util.Calendar.getInstance()
+        val nowMins = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+        val farStart = (nowMins + 720) % 1440
+        SpeakSchedule.setStartMinutes(app, farStart)
+        SpeakSchedule.setEndMinutes(app, (farStart + 1) % 1440)
+        SpeakSchedule.setEnabled(app, true)
+        assertFalse(SpeakSchedule.isWithinSchedule(app))
+
+        VoiceAudioTrigger.toggleSavedDevice(
+            app,
+            VoiceAudioPolicy.SavedDevice(
+                id = "mac:$headphonesMac",
+                address = headphonesMac,
+                name = "TK-HS006",
+                isCar = false,
+            ),
+        )
+        VoiceAudioTrigger.toggleSavedDevice(
+            app,
+            VoiceAudioPolicy.SavedDevice(
+                id = "mac:$toyotaMac",
+                address = toyotaMac,
+                name = "Toyota Touch 2 with Go",
+                isCar = true,
+            ),
+        )
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.SELECTED_DEVICES)
+        VoiceAudioTrigger.setIncludeCarMode(app, false)
+        VoiceAudioTrigger.setUseMediaStream(app, true)
+        VoiceAudioTrigger.setAnnounceOnConnect(app, false)
+        VoiceAudioTrigger.setEnabled(app, true)
+        VoiceAudioTrigger.refreshBondedCacheNow(app)
+
+        // Baseline: unselected HFP device connected (hfp=1, a2dp=0, raw=[none]) -> must stay inactive.
+        VoiceAudioTrigger.updateProfileCache(
+            app,
+            android.bluetooth.BluetoothProfile.HEADSET,
+            otherHfp,
+            android.bluetooth.BluetoothProfile.STATE_CONNECTED,
+        )
+        VoiceAudioTrigger.refreshState(app, "baseline_unselected_hfp")
+        assertFalse("Unselected HFP device must not activate speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        assertNull(SuperGattCallback.talker)
+
+        // Trace step 1: btBroadcast profile=HFP state=CONNECTED dev=Toyota Touch 2 with Go(**20:3D) isCar=false (raw=[none], hfp=2).
+        VoiceAudioTrigger.updateProfileCache(
+            app,
+            android.bluetooth.BluetoothProfile.HEADSET,
+            toyota,
+            android.bluetooth.BluetoothProfile.STATE_CONNECTED,
+        )
+        VoiceAudioTrigger.refreshState(app, "bt_hfp_connected")
+        assertTrue("Selected bonded HFP-only Toyota must activate immediately", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        val matchAfterHfp = VoiceAudioTrigger.currentMatch(app)
+        assertEquals("dev:mac:$toyotaMac", matchAfterHfp.triggerKey)
+        assertEquals("Toyota Touch 2 with Go", matchAfterHfp.displayLabel)
+        assertTrue("Toyota Touch 2 with Go must be treated as a car driving session", matchAfterHfp.viaCarMode)
+        assertNotNull("Talker must warm up when selected HFP-only car connects", SuperGattCallback.talker)
+
+        // Trace step 2: audioCallback added=[SCO:Toyota Touch 2 with Go(**20:3D)].
+        shadowOf(audio).setOutputDevices(
+            listOf(fakeBtDevice(toyotaMac, "Toyota Touch 2 with Go", AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        )
+        VoiceAudioTrigger.refreshState(app, "audio_added")
+        assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        val toyotaStateEntries = VoiceAudioTrigger.state.value.connectedDevices.filter { it.address == toyotaMac }
+        assertEquals("HFP + SCO for the same car must deduplicate to a single entry", 1, toyotaStateEntries.size)
+        assertFalse("Calls-only car must report hasMediaAudio = false", toyotaStateEntries.single().hasMediaAudio)
+
+        // Picker exposes Toyota under Connected now with calls-only status (hasMediaAudio = false).
+        val picker = VoiceAudioTrigger.listSelectableDevices(app, includeAllPaired = false)
+        val toyotaPickerRow = picker.connected.single { it.address == toyotaMac }
+        assertTrue(toyotaPickerRow.isConnected)
+        assertTrue(toyotaPickerRow.isSelected)
+        assertTrue(toyotaPickerRow.isCar)
+        assertFalse("Device picker must expose calls-only connection status", toyotaPickerRow.hasMediaAudio)
+
+        // Speech routes through standard USAGE_MEDIA (phone speaker since no A2DP sink exists — never SCO / USAGE_VOICE_COMMUNICATION).
+        val talker = SuperGattCallback.talker!!
+        talker.engineReady = true
+        Talker.nexttime = 0L
+        VoiceTriggerTestEngine.reset()
+        talker.selspeak("6.4, stable", 12_000L)
+        assertEquals(1, VoiceTriggerTestEngine.speakCount)
+        assertEquals(AudioAttributes.USAGE_MEDIA, VoiceTriggerTestEngine.attributesAtSpeak!!.usage)
+
+        // Switching to Any Bluetooth audio mode with the exact same calls-only car must NOT stay active.
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.ANY_BLUETOOTH_AUDIO)
+        assertFalse(
+            "Any Bluetooth audio mode must still require media audio output",
+            VoiceAudioTrigger.isAutoReadingSpeechActive(app),
+        )
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.SELECTED_DEVICES)
+        assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+
+        // Trace step 3: btBroadcast profile=HFP state=DISCONNECTED dev=Toyota Touch 2 with Go(**20:3D) + audioCallback removed=[SCO:...].
+        shadowOf(audio).setOutputDevices(emptyList())
+        VoiceAudioTrigger.updateProfileCache(
+            app,
+            android.bluetooth.BluetoothProfile.HEADSET,
+            toyota,
+            android.bluetooth.BluetoothProfile.STATE_DISCONNECTED,
+        )
+        VoiceAudioTrigger.refreshState(app, "bt_hfp_disconnected")
+        assertFalse(
+            "Disconnecting Toyota while unselected HFP device remains connected (hfp=1) must deactivate immediately",
+            VoiceAudioTrigger.isAutoReadingSpeechActive(app),
+        )
+        assertNull("Idle Talker must tear down on disconnect", SuperGattCallback.talker)
+        val pickerAfterDisconnect = VoiceAudioTrigger.listSelectableDevices(app, includeAllPaired = false)
+        assertTrue(pickerAfterDisconnect.connected.none { it.address == toyotaMac })
+        assertTrue(pickerAfterDisconnect.paired.any { it.address == toyotaMac && !it.isConnected && it.isSelected })
+    }
+
+    @Test
+    fun unbondedOrAmbiguousScoOnlyDevice_neverTriggersSelectedDevicesMode() {
+        val btManager = app.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+        val adapter = btManager.adapter
+        val shadowAdapter = shadowOf(adapter)
+        shadowAdapter.setEnabled(true)
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+
+        val carAMac = "AA:BB:CC:DD:EE:31"
+        val carBMac = "AA:BB:CC:DD:EE:32"
+        val unbondedMac = "AA:BB:CC:DD:EE:99"
+
+        VoiceAudioTrigger.toggleSavedDevice(
+            app,
+            VoiceAudioPolicy.SavedDevice(
+                id = "mac:$carAMac",
+                address = carAMac,
+                name = "Car Multimedia",
+                isCar = true,
+            ),
+        )
+        VoiceAudioTrigger.toggleSavedDevice(
+            app,
+            VoiceAudioPolicy.SavedDevice(
+                id = "mac:$unbondedMac",
+                address = unbondedMac,
+                name = "Unbonded Car",
+                isCar = true,
+            ),
+        )
+        VoiceAudioTrigger.setScope(app, VoiceAudioPolicy.Scope.SELECTED_DEVICES)
+        VoiceAudioTrigger.setIncludeCarMode(app, false)
+        VoiceAudioTrigger.setAnnounceOnConnect(app, false)
+        VoiceAudioTrigger.setEnabled(app, true)
+
+        // 1) Unbonded SCO device must NOT trigger even if its MAC matches a saved entry.
+        val carA = adapter.getRemoteDevice(carAMac)
+        val carB = adapter.getRemoteDevice(carBMac)
+        shadowOf(carA).setName("Car Multimedia")
+        shadowOf(carA).setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        shadowOf(carB).setName("Car Multimedia")
+        shadowOf(carB).setBondState(android.bluetooth.BluetoothDevice.BOND_BONDED)
+        shadowAdapter.setBondedDevices(setOf(carA, carB))
+        VoiceAudioTrigger.refreshBondedCacheNow(app)
+
+        shadowOf(audio).setOutputDevices(
+            listOf(fakeBtDevice(unbondedMac, "Unbonded Car", AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        )
+        VoiceAudioTrigger.refreshState(app, "unbonded_sco")
+        assertFalse("Unbonded SCO-only device must never trigger speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+
+        // 2) Ambiguous same-name SCO output with omitted MAC and no HFP profile identity must fail closed.
+        shadowOf(audio).setOutputDevices(
+            listOf(fakeBtDevice("", "Car Multimedia", AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        )
+        VoiceAudioTrigger.refreshState(app, "ambiguous_sco")
+        assertFalse("Ambiguous same-name SCO output without MAC must fail closed", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
     }
 }
 

@@ -3570,6 +3570,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Сопряжённое Bluetooth-аудио</string>
     <string name="voice_bt_section_saved">Сохранённые устройства</string>
     <string name="voice_bt_device_connected">Подключено</string>
+    <string name="voice_bt_device_connected_calls_only">Подключено (только звонки)</string>
     <string name="voice_bt_device_paired">Сопряжено</string>
     <string name="voice_bt_device_not_paired">Не сопряжено</string>
     <string name="voice_bt_permission_desc">Разрешите доступ к Bluetooth, чтобы выбирать сопряжённые авто и наушники даже без подключения.</string>

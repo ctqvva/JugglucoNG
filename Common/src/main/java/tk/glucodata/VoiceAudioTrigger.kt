@@ -97,6 +97,7 @@ object VoiceAudioTrigger {
         val isPaired: Boolean,
         val isSelected: Boolean,
         val alternateAddresses: List<String> = emptyList(),
+        val hasMediaAudio: Boolean = true,
     )
 
     data class DeviceListResult(
@@ -1284,6 +1285,8 @@ object VoiceAudioTrigger {
                     name = name,
                     isBluetoothAudio = true,
                     isCarAudio = isCarBluetoothClass(device.bluetoothClass),
+                    transport = transportForBluetoothDevice(device),
+                    hasMediaAudio = profile == BluetoothProfile.A2DP,
                 )
             } catch (_: Throwable) {
             }
@@ -1384,6 +1387,8 @@ object VoiceAudioTrigger {
                             name = name,
                             isBluetoothAudio = true,
                             isCarAudio = isCar,
+                            transport = transportForBluetoothDevice(device),
+                            hasMediaAudio = profile == BluetoothProfile.A2DP,
                         )
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
@@ -2035,12 +2040,15 @@ object VoiceAudioTrigger {
                 transport = it.transport,
             )
         }
+        val bondedMacs = bondedMetas.map { it.address }.toSet()
         val wearableMacs = bondedMetas.filter { it.isWearable }.map { it.address }.toSet()
         val (a2dpProfiles, hfpProfiles) = synchronized(lock) {
             a2dpConnectedDevices.values.toList() to hfpConnectedDevices.values.toList()
         }
+        val hfpProfileMacs = hfpProfiles.mapNotNull { VoiceAudioPolicy.normalizeAddress(it.address) }.toSet()
 
         val mediaOutputs = ArrayList<AudioDeviceInfo>()
+        val scoOutputs = ArrayList<AudioDeviceInfo>()
         val scoProfiles = ArrayList<VoiceAudioPolicy.ConnectedDevice>()
         val rawExternalOutputs = ArrayList<String>()
         try {
@@ -2053,6 +2061,7 @@ object VoiceAudioTrigger {
                 when {
                     isMediaBluetoothAudioOutputType(info.type) -> mediaOutputs.add(info)
                     isScoBluetoothOutputType(info.type) -> {
+                        scoOutputs.add(info)
                         val rawAddr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.address else null
                         val rawName = info.productName?.toString()
                         val mac = VoiceAudioPolicy.normalizeAddress(rawAddr)
@@ -2064,6 +2073,7 @@ object VoiceAudioTrigger {
                                     name = name,
                                     isBluetoothAudio = true,
                                     isCarAudio = VoiceAudioPolicy.looksLikeCarName(name),
+                                    hasMediaAudio = false,
                                 )
                             )
                         }
@@ -2075,10 +2085,12 @@ object VoiceAudioTrigger {
             Log.stack(LOG_ID, "queryConnectedAudioDevices", t)
         }
 
-        // A2DP, HFP, and SCO profile identities may enrich an active media output, but never trigger alone.
+        // A2DP, HFP, and SCO profile identities enrich active media outputs; bonded HFP/SCO
+        // connections are also included with hasMediaAudio=false so explicitly selected calls-only
+        // devices can trigger phone-speaker announcements without enabling Any Bluetooth audio mode.
         val enrichmentProfiles = a2dpProfiles + hfpProfiles + scoProfiles
-        val raw = ArrayList<VoiceAudioPolicy.ConnectedDevice>(mediaOutputs.size)
-        val enrichmentNotes = ArrayList<String>(mediaOutputs.size)
+        val raw = ArrayList<VoiceAudioPolicy.ConnectedDevice>(mediaOutputs.size + hfpProfiles.size + scoOutputs.size)
+        val enrichmentNotes = ArrayList<String>(mediaOutputs.size + hfpProfiles.size)
         val filteredNotes = ArrayList<String>()
         for (info in mediaOutputs) {
             val rawAddr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.address else null
@@ -2090,6 +2102,7 @@ object VoiceAudioTrigger {
                 bondedHints = bondedHints,
                 looksLikeCarName = VoiceAudioPolicy::looksLikeCarName,
                 transport = transportForAudioOutputType(info.type),
+                hasMediaAudio = true,
             )
             val enriched = detail.device
             if (enriched == null) {
@@ -2101,6 +2114,65 @@ object VoiceAudioTrigger {
                 enrichmentNotes.add(
                     "${formatIdentity(enriched.name, enriched.address)}[${detail.source},car=${enriched.isCarAudio},amb=${enriched.ambiguousName}]"
                 )
+            }
+        }
+
+        // Bonded HFP-connected devices (verified BOND_BONDED when cached via broadcasts/proxy).
+        for (hfp in hfpProfiles) {
+            val detail = VoiceAudioPolicy.enrichConnectedAudioOutputDetailed(
+                rawAddress = hfp.address,
+                rawName = hfp.name,
+                profileConnected = emptyList(),
+                bondedHints = bondedHints,
+                looksLikeCarName = VoiceAudioPolicy::looksLikeCarName,
+                transport = hfp.transport,
+                hasMediaAudio = false,
+            )
+            val enriched = detail.device
+            if (enriched == null) {
+                filteredNotes.add("HFP:empty")
+            } else if (enriched.address != null && enriched.address in wearableMacs) {
+                filteredNotes.add("HFP:${formatIdentity(enriched.name, enriched.address)}:wearable")
+            } else {
+                raw.add(enriched)
+                enrichmentNotes.add(
+                    "${formatIdentity(enriched.name, enriched.address)}[hfp:${detail.source},car=${enriched.isCarAudio},media=false,amb=${enriched.ambiguousName}]"
+                )
+            }
+        }
+
+        // Bonded SCO outputs observed by AudioManager before HFP proxy/broadcast sync completes.
+        for (info in scoOutputs) {
+            val rawAddr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.address else null
+            val rawName = info.productName?.toString()
+            val detail = VoiceAudioPolicy.enrichConnectedAudioOutputDetailed(
+                rawAddress = rawAddr,
+                rawName = rawName,
+                profileConnected = hfpProfiles + a2dpProfiles,
+                bondedHints = bondedHints,
+                looksLikeCarName = VoiceAudioPolicy::looksLikeCarName,
+                transport = VoiceAudioPolicy.Transport.CLASSIC_OR_DUAL,
+                hasMediaAudio = false,
+            )
+            val enriched = detail.device
+            if (enriched == null) {
+                filteredNotes.add("SCO:empty")
+            } else {
+                val mac = enriched.address
+                if (mac != null && mac in hfpProfileMacs) {
+                    continue
+                }
+                val isConfirmedBonded = mac != null && mac in bondedMacs
+                if (!isConfirmedBonded) {
+                    filteredNotes.add("SCO:${formatIdentity(enriched.name, mac)}:unbonded")
+                } else if (mac in wearableMacs) {
+                    filteredNotes.add("SCO:${formatIdentity(enriched.name, mac)}:wearable")
+                } else {
+                    raw.add(enriched)
+                    enrichmentNotes.add(
+                        "${formatIdentity(enriched.name, mac)}[sco:${detail.source},car=${enriched.isCarAudio},media=false,amb=${enriched.ambiguousName}]"
+                    )
+                }
             }
         }
 
@@ -2182,8 +2254,10 @@ object VoiceAudioTrigger {
         match: VoiceAudioPolicy.ActiveMatch,
     ): String {
         if (!config.enabled || match.matched) return ""
-        if (connected.isEmpty()) return "no_media_bt_outputs"
-        if (config.scope != VoiceAudioPolicy.Scope.SELECTED_DEVICES) return ""
+        if (connected.isEmpty()) return "no_bt_outputs"
+        if (config.scope == VoiceAudioPolicy.Scope.ANY_BLUETOOTH_AUDIO) {
+            return if (connected.none { it.hasMediaAudio }) "calls_only_in_any_mode" else ""
+        }
         if (config.savedDevices.isEmpty()) return "no_saved_devices"
         val notes = ArrayList<String>()
         for (conn in connected) {
@@ -2279,6 +2353,7 @@ object VoiceAudioTrigger {
                 isPaired = bondedMetas.any { it.address in allMacs },
                 isSelected = saved != null,
                 alternateAddresses = mergedAlts,
+                hasMediaAudio = conn.hasMediaAudio,
             )
         }.sortedWith(compareByDescending<SelectableDevice> { it.isCar }.thenBy { it.name.lowercase(Locale.ROOT) })
 

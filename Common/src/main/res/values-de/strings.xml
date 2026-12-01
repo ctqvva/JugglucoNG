@@ -3553,6 +3553,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="voice_bt_section_paired">Gekoppeltes Bluetooth-Audio</string>
     <string name="voice_bt_section_saved">Gespeicherte Geräte</string>
     <string name="voice_bt_device_connected">Verbunden</string>
+    <string name="voice_bt_device_connected_calls_only">Verbunden (nur Anrufe)</string>
     <string name="voice_bt_device_paired">Gekoppelt</string>
     <string name="voice_bt_device_not_paired">Nicht gekoppelt</string>
     <string name="voice_bt_permission_desc">Bluetooth-Zugriff erlauben, um gekoppelte Autos und Headsets auch ohne Verbindung auszuwählen.</string>

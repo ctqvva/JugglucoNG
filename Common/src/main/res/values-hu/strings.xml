@@ -3509,6 +3509,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="voice_bt_section_paired">Párosított Bluetooth-hang</string>
     <string name="voice_bt_section_saved">Mentett eszközök</string>
     <string name="voice_bt_device_connected">Csatlakoztatva</string>
+    <string name="voice_bt_device_connected_calls_only">Csatlakoztatva (csak hívások)</string>
     <string name="voice_bt_device_paired">Párosítva</string>
     <string name="voice_bt_device_not_paired">Nincs párosítva</string>
     <string name="voice_bt_permission_desc">Engedélyezze a Bluetooth-hozzáférést, hogy leválasztva is választhasson párosított autók és fülhallgatók közül.</string>

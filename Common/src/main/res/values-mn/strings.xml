@@ -3541,6 +3541,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="voice_bt_section_paired">Хосолсон Bluetooth аудио</string>
     <string name="voice_bt_section_saved">Хадгалсан төхөөрөмжүүд</string>
     <string name="voice_bt_device_connected">Холбогдсон</string>
+    <string name="voice_bt_device_connected_calls_only">Холбогдсон (зөвхөн дуудлага)</string>
     <string name="voice_bt_device_paired">Хосолсон</string>
     <string name="voice_bt_device_not_paired">Хослоогүй</string>
     <string name="voice_bt_permission_desc">Холбогдоогүй үед ч хосолсон машин, чихэвчээ сонгохын тулд Bluetooth зөвшөөрөл олгоно уу.</string>

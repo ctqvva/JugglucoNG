@@ -3443,6 +3443,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Áudio Bluetooth pareado</string>
     <string name="voice_bt_section_saved">Dispositivos salvos</string>
     <string name="voice_bt_device_connected">Conectado</string>
+    <string name="voice_bt_device_connected_calls_only">Conectado (apenas chamadas)</string>
     <string name="voice_bt_device_paired">Pareado</string>
     <string name="voice_bt_device_not_paired">Não pareado</string>
     <string name="voice_bt_permission_desc">Permita o acesso ao Bluetooth para escolher carros e fones pareados mesmo desconectados.</string>

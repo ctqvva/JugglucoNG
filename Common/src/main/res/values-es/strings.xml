@@ -3708,6 +3708,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="voice_bt_section_paired">Audio Bluetooth emparejado</string>
     <string name="voice_bt_section_saved">Dispositivos guardados</string>
     <string name="voice_bt_device_connected">Conectado</string>
+    <string name="voice_bt_device_connected_calls_only">Conectado (solo llamadas)</string>
     <string name="voice_bt_device_paired">Emparejado</string>
     <string name="voice_bt_device_not_paired">No emparejado</string>
     <string name="voice_bt_permission_desc">Permite el acceso a Bluetooth para elegir coches y auriculares emparejados incluso desconectados.</string>

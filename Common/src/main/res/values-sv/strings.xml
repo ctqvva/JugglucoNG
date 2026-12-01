@@ -3441,6 +3441,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Parkopplat Bluetooth-ljud</string>
     <string name="voice_bt_section_saved">Sparade enheter</string>
     <string name="voice_bt_device_connected">Ansluten</string>
+    <string name="voice_bt_device_connected_calls_only">Ansluten (endast samtal)</string>
     <string name="voice_bt_device_paired">Parkopplad</string>
     <string name="voice_bt_device_not_paired">Inte parkopplad</string>
     <string name="voice_bt_permission_desc">Tillåt Bluetooth-åtkomst för att välja parkopplade bilar och headset även när de är frånkopplade.</string>

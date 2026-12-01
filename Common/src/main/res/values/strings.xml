@@ -3703,6 +3703,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Paired Bluetooth audio</string>
     <string name="voice_bt_section_saved">Saved devices</string>
     <string name="voice_bt_device_connected">Connected</string>
+    <string name="voice_bt_device_connected_calls_only">Connected (calls only)</string>
     <string name="voice_bt_device_paired">Paired</string>
     <string name="voice_bt_device_not_paired">Not paired</string>
     <string name="voice_bt_permission_desc">Allow Bluetooth access to pick from paired cars and headsets even when disconnected.</string>

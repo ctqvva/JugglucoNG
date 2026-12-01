@@ -3537,6 +3537,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Спарене Bluetooth-аудіо</string>
     <string name="voice_bt_section_saved">Збережені пристрої</string>
     <string name="voice_bt_device_connected">Підключено</string>
+    <string name="voice_bt_device_connected_calls_only">Підключено (лише дзвінки)</string>
     <string name="voice_bt_device_paired">Спарено</string>
     <string name="voice_bt_device_not_paired">Не спарено</string>
     <string name="voice_bt_permission_desc">Надайте доступ до Bluetooth, щоб вибирати спарені авто та навушники навіть без підключення.</string>

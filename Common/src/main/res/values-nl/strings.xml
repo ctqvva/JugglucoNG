@@ -3484,6 +3484,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="voice_bt_section_paired">Gekoppelde Bluetooth-audio</string>
     <string name="voice_bt_section_saved">Opgeslagen apparaten</string>
     <string name="voice_bt_device_connected">Verbonden</string>
+    <string name="voice_bt_device_connected_calls_only">Verbonden (alleen oproepen)</string>
     <string name="voice_bt_device_paired">Gekoppeld</string>
     <string name="voice_bt_device_not_paired">Niet gekoppeld</string>
     <string name="voice_bt_permission_desc">Geef Bluetooth-toegang om gekoppelde auto\'s en headsets ook zonder verbinding te kiezen.</string>

@@ -3469,6 +3469,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="voice_bt_section_paired">Eşleştirilmiş Bluetooth sesi</string>
     <string name="voice_bt_section_saved">Kayıtlı cihazlar</string>
     <string name="voice_bt_device_connected">Bağlı</string>
+    <string name="voice_bt_device_connected_calls_only">Bağlı (yalnızca aramalar)</string>
     <string name="voice_bt_device_paired">Eşleştirilmiş</string>
     <string name="voice_bt_device_not_paired">Eşleştirilmemiş</string>
     <string name="voice_bt_permission_desc">Bağlı değilken bile eşleştirilmiş araç ve kulaklıkları seçmek için Bluetooth izni verin.</string>

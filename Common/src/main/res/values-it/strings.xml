@@ -3432,6 +3432,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Audio Bluetooth associato</string>
     <string name="voice_bt_section_saved">Dispositivi salvati</string>
     <string name="voice_bt_device_connected">Connesso</string>
+    <string name="voice_bt_device_connected_calls_only">Connesso (solo chiamate)</string>
     <string name="voice_bt_device_paired">Associato</string>
     <string name="voice_bt_device_not_paired">Non associato</string>
     <string name="voice_bt_permission_desc">Consenti l\'accesso Bluetooth per scegliere auto e auricolari associati anche quando sono disconnessi.</string>

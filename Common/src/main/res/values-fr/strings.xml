@@ -3448,6 +3448,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_section_paired">Audio Bluetooth appairé</string>
     <string name="voice_bt_section_saved">Appareils enregistrés</string>
     <string name="voice_bt_device_connected">Connecté</string>
+    <string name="voice_bt_device_connected_calls_only">Connecté (appels uniquement)</string>
     <string name="voice_bt_device_paired">Appairé</string>
     <string name="voice_bt_device_not_paired">Non appairé</string>
     <string name="voice_bt_permission_desc">Autorisez l\'accès Bluetooth pour choisir des voitures ou casques appairés même déconnectés.</string>
