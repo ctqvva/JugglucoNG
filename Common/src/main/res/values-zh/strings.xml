@@ -3264,8 +3264,8 @@
     <string name="nightscout_upload_sensor_start_desc">为每个传感器发送 Sensor Start 事件（使用时长、类型和序列号）</string>
     <string name="ican_calibration_marker">校准 (F6)</string>
     <string name="ican_calibration_status">校准</string>
-    <string name="ican_calibration_activated">已激活</string>
-    <string name="ican_calibration_not_activated">未激活</string>
+    <string name="ican_calibration_installed">已安装</string>
+    <string name="ican_calibration_not_installed">未安装</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">平稳</string>

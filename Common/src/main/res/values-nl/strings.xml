@@ -3298,8 +3298,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="nightscout_upload_sensor_start_desc">Verzend per sensor een Sensor Start-gebeurtenis (leeftijd, type en serienummer)</string>
     <string name="ican_calibration_marker">Kalibratie (F6)</string>
     <string name="ican_calibration_status">Kalibratie</string>
-    <string name="ican_calibration_activated">Geactiveerd</string>
-    <string name="ican_calibration_not_activated">Niet geactiveerd</string>
+    <string name="ican_calibration_installed">Geïnstalleerd</string>
+    <string name="ican_calibration_not_installed">Niet geïnstalleerd</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabiel</string>

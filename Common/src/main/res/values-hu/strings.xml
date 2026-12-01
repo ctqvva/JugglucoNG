@@ -3324,8 +3324,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="nightscout_upload_sensor_start_desc">Sensor Start esemény küldése szenzoronként (életkor, típus és sorozatszám)</string>
     <string name="ican_calibration_marker">Kalibráció (F6)</string>
     <string name="ican_calibration_status">Kalibráció</string>
-    <string name="ican_calibration_activated">Aktiválva</string>
-    <string name="ican_calibration_not_activated">Nincs aktiválva</string>
+    <string name="ican_calibration_installed">Telepítve</string>
+    <string name="ican_calibration_not_installed">Nincs telepítve</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabil</string>

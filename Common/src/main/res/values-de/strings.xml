@@ -3368,8 +3368,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="nightscout_upload_sensor_start_desc">Für jeden Sensor ein Sensor-Start-Ereignis senden (Alter, Typ und Seriennummer)</string>
     <string name="ican_calibration_marker">Kalibrierung (F6)</string>
     <string name="ican_calibration_status">Kalibrierung</string>
-    <string name="ican_calibration_activated">Aktiviert</string>
-    <string name="ican_calibration_not_activated">Nicht aktiviert</string>
+    <string name="ican_calibration_installed">Installiert</string>
+    <string name="ican_calibration_not_installed">Nicht installiert</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabil</string>

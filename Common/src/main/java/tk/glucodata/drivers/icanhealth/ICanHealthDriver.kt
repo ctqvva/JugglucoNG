@@ -102,7 +102,7 @@ interface ICanHealthDriver : ManagedBluetoothSensorDriver {
             vendorFirmware = runCatching { vendorFirmwareVersion }.getOrDefault(""),
             vendorModel = runCatching { vendorModelName }.getOrDefault(""),
             sensorDetailTelemetry = runCatching { getSensorDetailTelemetry() }.getOrDefault(""),
-            factoryCalibrationActivated = runCatching { getFactoryCalibrationActivated() }.getOrNull(),
+            factoryCalibrationInstalled = runCatching { getFactoryCalibrationActivated() }.getOrNull(),
             batteryPercent = runCatching { getSensorBatteryPercent() }.getOrDefault(-1),
         )
     }

@@ -3522,8 +3522,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     </plurals>
     <string name="ican_calibration_marker">Calibration (F6)</string>
     <string name="ican_calibration_status">Calibration</string>
-    <string name="ican_calibration_activated">Activated</string>
-    <string name="ican_calibration_not_activated">Not activated</string>
+    <string name="ican_calibration_installed">Installed</string>
+    <string name="ican_calibration_not_installed">Not installed</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stable</string>

@@ -2820,14 +2820,14 @@ fun SensorCard(
                                 sensor.sensorDetailTelemetry
                             )
                         }
-                        if (sensor.isIcan && sensor.factoryCalibrationActivated != null) {
+                        if (sensor.isIcan && sensor.factoryCalibrationInstalled != null) {
                             DataRow(
                                 stringResource(R.string.ican_calibration_status),
                                 stringResource(
-                                    if (sensor.factoryCalibrationActivated == true) {
-                                        R.string.ican_calibration_activated
+                                    if (sensor.factoryCalibrationInstalled == true) {
+                                        R.string.ican_calibration_installed
                                     } else {
-                                        R.string.ican_calibration_not_activated
+                                        R.string.ican_calibration_not_installed
                                     }
                                 )
                             )

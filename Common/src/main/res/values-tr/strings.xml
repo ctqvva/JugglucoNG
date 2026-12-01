@@ -3283,8 +3283,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="nightscout_upload_sensor_start_desc">Her sensör için Sensor Start olayı gönder (yaş, tür ve seri numarası)</string>
     <string name="ican_calibration_marker">Kalibrasyon (F6)</string>
     <string name="ican_calibration_status">Kalibrasyon</string>
-    <string name="ican_calibration_activated">Etkinleştirildi</string>
-    <string name="ican_calibration_not_activated">Etkinleştirilmedi</string>
+    <string name="ican_calibration_installed">Yüklendi</string>
+    <string name="ican_calibration_not_installed">Yüklenmedi</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">sabit</string>
