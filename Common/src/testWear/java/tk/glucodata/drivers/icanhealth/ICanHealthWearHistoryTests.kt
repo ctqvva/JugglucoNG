@@ -107,9 +107,34 @@ class ICanHealthWearHistoryTests {
         set("currentSequenceNumber", tail)
         set("currentSequenceObservedAtMs", observedAt)
         set("sessionStartEpochMs", anchor - tail * 60_000L)
-        val request = manager.javaClass.getDeclaredMethod("resolveAutomaticGlucoseHistoryStartSequence")
+        assertEquals(tail - 6, queryForStart())
+    }
+
+    @Test fun anEmptyNativeStoreAllowsTheInitialPull() {
+        val observed = System.currentTimeMillis()
+        set("currentSequenceNumber", 480)
+        set("currentSequenceObservedAtMs", observed)
+        set("sessionStartEpochMs", observed - 480 * 60_000L)
+        assertEquals(3, queryForStart())
+        assertEquals(true, get("historyCoverageChecked"))
+    }
+
+    @Test fun anEmptyNativeStoreCanRecoverThePersistedEdge() {
+        val observed = System.currentTimeMillis()
+        set("persistedCoveredSequence", 480)
+        set("persistedCoveredTimestampMs", observed)
+        set("currentSequenceNumber", 480)
+        set("currentSequenceObservedAtMs", observed)
+        set("sessionStartEpochMs", observed - 480 * 60_000L)
+        assertEquals(480, queryForStart())
+    }
+
+    private fun queryForStart(): Any? {
+        manager.javaClass.getDeclaredMethod("startHistoryCoverageQuery", BluetoothGatt::class.java)
+            .apply { isAccessible = true }.invoke(manager, gatt)
+        shadowOf(handler.looper).idle()
+        return manager.javaClass.getDeclaredMethod("resolveAutomaticGlucoseHistoryStartSequence")
             .apply { isAccessible = true }.invoke(manager)
-        assertEquals(tail - 6, request)
     }
 
     @Test fun aPendingTimezoneRepairLeavesTheReadingsAroundTheBatchAlone() {
@@ -180,8 +205,8 @@ class ICanWearHistoryNatives {
             rows.clear()
         }
 
-        @JvmStatic @Implementation fun getGlucoseHistoryForSensor(name: String, start: Long): LongArray =
-            rows.filter { it >= start }.flatMap { listOf(it, 1000L, 0L) }.toLongArray()
+        @JvmStatic @Implementation fun getGlucoseHistoryForSensor(name: String, start: Long): LongArray? =
+            rows.filter { it > start }.flatMap { listOf(it, 1000L, 0L) }.toLongArray().takeIf { it.isNotEmpty() }
         @JvmStatic @Implementation fun __staticInitializer__() {}
 
         @JvmStatic @Implementation fun activeSensors(): Array<String> = arrayOf("7BF00099C663AABB")
