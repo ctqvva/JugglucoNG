@@ -86,7 +86,7 @@ class ICanHealthBleManager(
         private const val DRIVER_NOTIFICATION_REFRESH_DELAY_MS = 900L
         private const val SEQUENCE_UNIT_MS = 60_000L
         private const val SENSOR_INFO_TIMEOUT_MS = 1_500L
-        private const val CONNECTION_PRIORITY_REFRESH_MIN_MS = 1_500L
+        private const val HIGH_SETUP_PRIORITY_LIMIT_MS = 30_000L
         private const val LIVE_SEQUENCE_LAG_ALLOWANCE = 3
         private const val MAX_SESSION_TIMESTAMP_PAST_DRIFT_MS = 6 * 60 * 60 * 1000L
         private const val MAX_SESSION_TIMESTAMP_FUTURE_DRIFT_MS = 2 * 60 * 1000L
@@ -284,7 +284,12 @@ class ICanHealthBleManager(
     @Volatile private var startCommandIssuedThisConnection = false
     @Volatile private var scheduledReconnectAtMs = 0L
     @Volatile private var scheduledReconnectToken = 0L
-    @Volatile private var lastHighPriorityRequestAtMs = 0L
+    private var requestedConnectionPriority: Int? = null
+    @Volatile private var connectionCount = 0
+    private var disconnectionCount = 0
+    private var authChallengeCount = 0
+    private var watchdogReconnectCount = 0
+    private var gattTimeoutCount = 0
     @Volatile private var latestCurrentRaw = Float.NaN
     @Volatile private var latestTemperatureC = Float.NaN
     @Volatile private var lastCeCalibrationCount = 0
@@ -381,10 +386,20 @@ class ICanHealthBleManager(
                 scheduleNoDataWatchdogIfNeeded()
                 return@Runnable
             }
-            Log.w(TAG, "No advancing live glucose for ${NO_DATA_WATCHDOG_MS / 1000}s; triggering reconnect")
+            watchdogReconnectCount++
+            Log.w(TAG, "No advancing live glucose for ${NO_DATA_WATCHDOG_MS / 1000}s; triggering reconnect " +
+                "(watchdogReconnects=$watchdogReconnectCount links=$connectionCount)")
             setUiStatus(UiStatusKind.NO_DATA_TIMEOUT)
             runCatching { gatt.disconnect() }
                 .onFailure { Log.stack(TAG, "noDataWatchdog(disconnect)", it) }
+        }
+    }
+
+    private val setupPriorityTimeout = Runnable {
+        synchronized(this) {
+            if (!historyBackfillRequested && requestedConnectionPriority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) {
+                requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, "setup priority time limit")
+            }
         }
     }
 
@@ -436,6 +451,7 @@ class ICanHealthBleManager(
                 // not acknowledge a different request on this GATT.
                 historyTimedOutThisConnection = true
                 finishHistoryTransfer("indication timeout", HISTORY_TRANSPORT_COOLDOWN_MS, importRecords = false)
+                restoreStreamingPriority("history indication timeout")
             }
         }
     }
@@ -474,7 +490,9 @@ class ICanHealthBleManager(
             timedOutTelemetry.add(operation.charUuid)
             Log.w(TAG, "Skipping optional telemetry ${shortUuid(operation.charUuid)} on this sensor after a timeout")
         }
-        Log.w(TAG, "GATT op timeout — retiring transport before reconnect")
+        gattTimeoutCount++
+        Log.w(TAG, "GATT op timeout — retiring transport before reconnect " +
+            "(operation=${operation.javaClass.simpleName} gattTimeouts=$gattTimeoutCount links=$connectionCount)")
         val basePlan = computeReconnectPlan(System.currentTimeMillis())
         val retryFloorMs = if (stop || uiPaused) 0L else nextGattTimeoutRetryFloorMs()
         val reconnectPlan = basePlan.copy(delayMs = maxOf(basePlan.delayMs, retryFloorMs))
@@ -770,6 +788,7 @@ class ICanHealthBleManager(
         correctCodeRecheckRunnable = null
         interruptHistoryTransfer("paused")
         handler.removeCallbacks(historyRetryRunnable)
+        handler.removeCallbacks(setupPriorityTimeout)
         awaitingMtuNegotiation = false
         serviceDiscoveryStarted = false
         serviceDiscoveryHandled = false
@@ -1594,6 +1613,28 @@ class ICanHealthBleManager(
         return connectDevice(0)
     }
 
+    override fun onConnectionParamsUpdated(
+        gatt: BluetoothGatt,
+        interval: Int,
+        latency: Int,
+        timeout: Int,
+        status: Int,
+    ) {
+        if (gatt !== mBluetoothGatt || stop) return
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            Log.i(TAG, "Negotiated BLE link=$connectionCount intervalMs=${interval * 1.25} " +
+                "peripheralLatency=$latency supervisionTimeoutMs=${timeout * 10}")
+        } else {
+            Log.w(TAG, "BLE connection parameter update failed status=$status link=$connectionCount")
+        }
+    }
+
+    override fun onPhyUpdate(gatt: BluetoothGatt, txPhy: Int, rxPhy: Int, status: Int) {
+        super.onPhyUpdate(gatt, txPhy, rxPhy, status)
+        if (gatt !== mBluetoothGatt || stop) return
+        Log.i(TAG, "BLE PHY update link=$connectionCount tx=$txPhy rx=$rxPhy status=$status")
+    }
+
     @Synchronized
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         if (!acceptConnectionAttemptCallback(gatt, newState)) {
@@ -1616,7 +1657,8 @@ class ICanHealthBleManager(
         }
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
-                Log.i(TAG, "Connected to ${gatt.device?.address}")
+                connectionCount++
+                Log.i(TAG, "Connected to ${gatt.device?.address} (link=$connectionCount)")
                 resetConnectionAttemptState()
                 clearGattTransportState(clearReconnect = false, clearServices = true)
                 mBluetoothGatt = gatt
@@ -1627,7 +1669,8 @@ class ICanHealthBleManager(
                 startCommandIssuedThisConnection = false
                 setUiStatus(UiStatusKind.CONNECTED)
                 phase = Phase.DISCOVERING_SERVICES
-                requestHighConnectionPriority("connection setup")
+                requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH, "connection setup")
+                handler.postDelayed(setupPriorityTimeout, HIGH_SETUP_PRIORITY_LIMIT_MS)
                 if (aesKey == null) {
                     Applic.app?.let { loadAesKeyFromPrefs(it) }
                 }
@@ -1653,7 +1696,13 @@ class ICanHealthBleManager(
 
             BluetoothProfile.STATE_DISCONNECTED -> {
                 if (rejectUnverifiedBindingCandidate("disconnected before identity verification (status=$status)")) return
-                Log.i(TAG, "Disconnected (status=$status)")
+                disconnectionCount++
+                val uptimeMs = if (lastConnectionStartedAtMs > 0L) {
+                    (System.currentTimeMillis() - lastConnectionStartedAtMs).coerceAtLeast(0L)
+                } else 0L
+                Log.i(TAG, "Disconnected (status=$status linkMs=$uptimeMs connects=$connectionCount " +
+                    "disconnects=$disconnectionCount authChallenges=$authChallengeCount)")
+                handler.removeCallbacks(setupPriorityTimeout)
                 val reachedConnected = connectedGatt === gatt
                 connectedGatt = null
                 interruptHistoryTransfer("disconnected status=$status")
@@ -3543,7 +3592,8 @@ class ICanHealthBleManager(
         handler.removeCallbacks(historyTimeoutRunnable)
         handler.postDelayed(historyTimeoutRunnable, HISTORY_IDLE_TIMEOUT_MS)
         setUiStatus(UiStatusKind.SYNCING)
-        requestHighConnectionPriority("glucose history")
+        handler.removeCallbacks(setupPriorityTimeout)
+        requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH, "glucose history")
         val family = if (useModernGlucoseHistoryCommand) "F1" else "01"
         Log.i(TAG, "Requesting glucose history seq=$startSequence current=$currentSequenceNumber family=$family ($reason)")
         enqueueOp(GattOp.Write(racpCharacteristic.uuid, command))
@@ -3565,7 +3615,12 @@ class ICanHealthBleManager(
         historyBackfillRequested = false
         historyBackfillPhase = HistoryBackfillPhase.NONE
         handler.removeCallbacks(historyTimeoutRunnable)
-        if (importRecords) flushImportedGlucoseHistory() else historyImport.discardIncoming()
+        if (importRecords) {
+            restoreStreamingPriority("history finished")
+            flushImportedGlucoseHistory()
+        } else {
+            historyImport.discardIncoming()
+        }
         historyRepairTransfer = false
         if (phase == Phase.STREAMING) setUiStatus(UiStatusKind.CONNECTED)
 
@@ -5056,6 +5111,11 @@ class ICanHealthBleManager(
                     gattWriteInFlight = null
                     gattOpActive = false
                     drainGattQueue()
+                } else if (op.charUuid == ICanHealthConstants.CGM_SPECIFIC_OPS &&
+                    op.data.contentEquals(ICanHealthConstants.CMD_REQUEST_CHALLENGE)
+                ) {
+                    authChallengeCount++
+                    Log.i(TAG, "iCan authentication challenge #$authChallengeCount (link=$connectionCount)")
                 } else if (op.correctCodeOwner != null && op.correctCodeIndex == 0) {
                     if (correctCodeRepairChain) {
                         Log.i(TAG, "CorrectCode repair ${repairState.attemptCount()}/${ICanHealthProvisioningPolicy.MAX_REPAIR_ATTEMPTS} started (seq=$currentSequenceNumber)")
@@ -5240,30 +5300,28 @@ class ICanHealthBleManager(
         pendingStartTimeEpochMs = 0L
         awaitingMtuNegotiation = false
         negotiatedMtu = 23
-        lastHighPriorityRequestAtMs = 0L
+        requestedConnectionPriority = null
+        handler.removeCallbacks(setupPriorityTimeout)
         serviceDiscoveryStarted = false
         serviceDiscoveryHandled = false
     }
 
-    private fun requestHighConnectionPriority(reason: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return
-        }
+    private fun restoreStreamingPriority(reason: String) {
+        if (phase != Phase.STREAMING || historyBackfillRequested || uiPaused || stop) return
+        handler.removeCallbacks(setupPriorityTimeout)
+        requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, reason)
+    }
+
+    private fun requestConnectionPriority(priority: Int, reason: String) {
         val gatt = mBluetoothGatt ?: return
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - lastHighPriorityRequestAtMs < CONNECTION_PRIORITY_REFRESH_MIN_MS) {
-            return
-        }
-        lastHighPriorityRequestAtMs = nowMs
-        runCatching {
-            if (gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)) {
-                Log.d(TAG, "Requested high BLE connection priority for $reason")
-            } else {
-                Log.w(TAG, "Failed to request high BLE connection priority for $reason")
+        if (priority == requestedConnectionPriority || stop || uiPaused) return
+        requestedConnectionPriority = priority
+        val label = if (priority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) "HIGH" else "BALANCED"
+        runCatching { gatt.requestConnectionPriority(priority) }
+            .onSuccess { accepted ->
+                Log.i(TAG, "Requested BLE priority=$label accepted=$accepted link=$connectionCount ($reason)")
             }
-        }.onFailure {
-            Log.stack(TAG, "requestHighConnectionPriority($reason)", it)
-        }
+            .onFailure { Log.stack(TAG, "requestConnectionPriority($label, $reason)", it) }
     }
 
     internal fun handleReconnectAlarm(token: Long) {
@@ -5306,6 +5364,7 @@ class ICanHealthBleManager(
                 phase = Phase.STREAMING
                 setUiStatus(UiStatusKind.CONNECTED)
                 requestHistoryBackfill()
+                restoreStreamingPriority("setup finished")
                 scheduleNoDataWatchdogIfNeeded()
             }
 
@@ -5313,10 +5372,14 @@ class ICanHealthBleManager(
                 phase = Phase.STREAMING
                 setUiStatus(UiStatusKind.CONNECTED)
                 requestHistoryBackfill()
+                restoreStreamingPriority("setup finished")
                 scheduleNoDataWatchdogIfNeeded()
             }
 
-            Phase.STREAMING -> requestHistoryBackfill()
+            Phase.STREAMING -> {
+                requestHistoryBackfill()
+                restoreStreamingPriority("streaming")
+            }
             else -> Unit
         }
     }

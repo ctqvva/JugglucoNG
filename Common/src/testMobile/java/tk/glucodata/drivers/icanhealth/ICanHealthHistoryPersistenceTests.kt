@@ -404,6 +404,30 @@ class ICanHealthHistoryPersistenceTests {
         return timestamp
     }
 
+    @Test fun priorityReturnsToBalancedAfterSetupAndAfterHistory() {
+        val timestamp = installEdge(runningSequence, 0)
+        rows[timestamp] = 100f
+        set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
+        val high = BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        manager.javaClass.getDeclaredMethod("requestConnectionPriority", Int::class.java, String::class.java)
+            .apply { isAccessible = true }.invoke(manager, high, "setup")
+        call("maybeHandleQueueDrained")
+        assertEquals(listOf(high, balanced), radio().priorityRequests)
+        assertTrue(radio().historyStarts().isEmpty())
+
+        rows.clear()
+        rows[installEdge(runningSequence, 9)] = 100f
+        set("historyCoverageChecked", false)
+        set("shouldRequestAuthenticatedHistoryBackfill", true)
+        call("requestHistoryBackfill")
+        assertEquals(listOf(runningSequence + 3), radio().historyStarts())
+        assertEquals(listOf(high, balanced, high), radio().priorityRequests)
+        complete(ICanHealthConstants.RACP_RESULT_FAILED)
+        call("maybeHandleQueueDrained")
+        assertEquals(listOf(high, balanced, high, balanced), radio().priorityRequests)
+    }
+
     @Test fun aRunningConnectionWithNoFirstReadingTimesOut() {
         set("charRacp", null)
         set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
@@ -657,6 +681,11 @@ class ICanHistoryGatt {
     var service: BluetoothGattService? = null
     var disconnects = 0
     val writes = mutableListOf<ByteArray>()
+    val priorityRequests = mutableListOf<Int>()
+    @Implementation fun requestConnectionPriority(priority: Int): Boolean {
+        priorityRequests += priority
+        return true
+    }
     fun historyStarts() = writes.map { (it[4].toInt() and 0xFF) or ((it[5].toInt() and 0xFF) shl 8) }
     @Implementation fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
         writes += characteristic.value.copyOf()
