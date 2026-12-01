@@ -94,6 +94,27 @@ class FutanTransportTests {
     }
 
     @Test
+    fun aLargerPacketSizeIsAskedForBeforeNotifications() {
+        val source = sourceOf("FutanBleManager")
+        val discovered = source.indexOf("onServicesDiscovered")
+        val request = source.indexOf("requestMtu", discovered)
+        val notify = source.indexOf("enableNextNotification(gatt)", discovered)
+        assertTrue("MTU must be requested once discovery succeeded", request >= 0 && request > discovered)
+        assertTrue("MTU must be requested before notifications are enabled", request < notify)
+    }
+
+    @Test
+    fun anOldWriteCompletionNeverAdvancesTheNewLink() {
+        val source = sourceOf("FutanBleManager")
+        val write = source.indexOf("override fun onCharacteristicWrite(")
+        val post = source.indexOf("handler.post {", write)
+        val guard = source.indexOf("mBluetoothGatt !== gatt", post)
+        val inFlight = source.indexOf("txInFlight = false", post)
+        assertTrue("posted write completion must re-check the link before touching the queue",
+            guard > post && inFlight > guard)
+    }
+
+    @Test
     fun silentConnectionAttemptsHaveADeadline() {
         val source = sourceOf("FutanBleManager")
         assertTrue(source.contains("override fun connectionAttemptTimeoutMillis()"))

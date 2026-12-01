@@ -28,6 +28,9 @@ class FutanBleManager(
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
+        // Bluetooth's 20-byte default payload cannot carry one live frame or one
+        // history record, so the link asks for a bigger packet before it is used.
+        private const val TARGET_MTU = 247
         private val NAME_PREFIXES = listOf("CB", "CC", "SB", "SC")
         private val NOTIFY_UUIDS = listOf(
             FutanProtocol.SETTINGS_NOTIFY_UUID,
@@ -185,6 +188,9 @@ class FutanBleManager(
             runCatching { gatt.disconnect() }
             return
         }
+        if (!gatt.requestMtu(TARGET_MTU)) {
+            Log.w(TAG, "requestMtu refused — continuing with the default packet size")
+        }
         notifyIndex = 0
         enableNextNotification(gatt)
     }
@@ -251,6 +257,9 @@ class FutanBleManager(
         }
         handler.post {
             synchronized(txLock) {
+                // The link can be replaced while this completion is queued; a write
+                // acknowledged by the old GATT must not release the new one's queue.
+                if (stopped || mBluetoothGatt !== gatt) return@synchronized
                 txInFlight = false
                 txQueue.pollFirst()?.let { writeNow(it) }
             }
