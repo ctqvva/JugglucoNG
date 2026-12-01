@@ -77,6 +77,239 @@ class LumiflexCloudUploaderTests {
     }
 
     @Test
+    fun aFreshUploadAlsoPushesTheLiveTrendOnce() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val posts = mutableListOf<String>()
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult {
+                posts += url
+                return LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+            }
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 1, System.currentTimeMillis() - 60_000L, 100, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        assertEquals(1, posts.count { it.endsWith("/userTrend/saveOrUpdateUserTrend") })
+        assertTrue(settings.lastTrendMs > 0L)
+    }
+
+    @Test
+    fun aSecondFreshReadingWithinFiveMinutesDoesNotPushTheTrendAgain() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val posts = mutableListOf<String>()
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult {
+                posts += url
+                return LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+            }
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 1, System.currentTimeMillis() - 60_000L, 100, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 2, System.currentTimeMillis() - 30_000L, 101, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        assertEquals(1, posts.count { it.endsWith("/userTrend/saveOrUpdateUserTrend") })
+    }
+
+    @Test
+    fun aStaleFirstBatchDoesNotBlockTheFreshBatchTrendPush() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val posts = mutableListOf<String>()
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult {
+                posts += url
+                return LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+            }
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        val now = System.currentTimeMillis()
+        repeat(100) { i ->
+            queue.enqueue(CgmRecord("SN1", "SID1", 0, i + 1, now - (120 - i) * 60_000L, 100, 0), owner = "account")
+        }
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 101, now - 60_000L, 101, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        assertEquals(1, posts.count { it.endsWith("/userTrend/saveOrUpdateUserTrend") })
+        assertTrue(settings.lastTrendMs > 0L)
+    }
+
+    @Test
+    fun aTrendUnauthorizedInvalidatesTheSessionAndKeepsTheCursor() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult =
+                if (url.endsWith("/userTrend/saveOrUpdateUserTrend")) LumiflexCloudClient.HttpResult(401, "")
+                else LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 1, System.currentTimeMillis() - 60_000L, 100, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Unauthorized)
+        assertEquals("", settings.token)
+        assertEquals(0L, settings.lastTrendMs)
+    }
+
+    @Test
+    fun aDelayedReadingDoesNotBypassTheFiveMinuteTrendLimit() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val posts = mutableListOf<String>()
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult {
+                posts += url
+                return LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+            }
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        val now = System.currentTimeMillis()
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 1, now - 8 * 60_000L, 100, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 2, now - 9 * 60_000L, 101, 2), owner = "account")
+        assertTrue(up.flush() is LumiflexCloudUploader.FlushResult.Success)
+        assertEquals(1, posts.count { it.endsWith("/userTrend/saveOrUpdateUserTrend") })
+    }
+
+    @Test
+    fun aTransientTrendFailureKeepsTheReadingForRetry() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = LumiflexCloudSettings(context)
+        settings.clear()
+        settings.enabled = true
+        settings.token = "tok"
+        settings.userId = "u1"
+        settings.account = "account"
+        val queue = LumiflexCloudQueue(context)
+        queue.remove(queue.peek())
+        val transport = object : LumiflexCloudClient.Transport {
+            override fun post(
+                url: String,
+                body: String,
+                headers: Map<String, String>,
+            ): LumiflexCloudClient.HttpResult =
+                if (url.endsWith("/userTrend/saveOrUpdateUserTrend")) LumiflexCloudClient.HttpResult(503, "")
+                else LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+
+            override fun get(url: String, headers: Map<String, String>): LumiflexCloudClient.HttpResult =
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+        }
+        val up = LumiflexCloudUploader(
+            LumiflexCloudClient(transport, encrypt = { it }, decrypt = { it }),
+            settings,
+            queue,
+            sleep = {},
+            sensorIds = { _ -> LumiflexCloudClient.DeviceList.Ok(mapOf("SN1" to "SID1")) },
+        )
+        queue.enqueue(CgmRecord("SN1", "SID1", 0, 1, System.currentTimeMillis() - 60_000L, 100, 2), owner = "account")
+        val result = up.flush()
+        assertTrue(result is LumiflexCloudUploader.FlushResult.Failed)
+        assertEquals(LumiflexCloudError.Kind.TRANSIENT, (result as LumiflexCloudUploader.FlushResult.Failed).kind)
+        assertEquals(1, queue.size())
+        assertEquals(0L, settings.lastTrendMs)
+    }
+
+    @Test
     fun flushDoesNothingWhenDisabled() {
         val (settings, queue, up) = uploader(200)
         settings.enabled = false

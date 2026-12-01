@@ -71,6 +71,22 @@ class LumiflexCloudModelsTests {
     }
 
     @Test
+    fun trendFromRecordUsesVendorArrowCodesAndAStableId() {
+        val time = 1_700_000_000_000L
+        val record = CgmRecord("SN1", "SID1", 0, 1, time, 112, 3)
+        val rising = LumiflexTrend.fromRecord(record)
+        val flat = LumiflexTrend.fromRecord(CgmRecord("SN1", "SID1", 0, 1, time, 112, 0))
+        val falling = LumiflexTrend.fromRecord(CgmRecord("SN1", "SID1", 0, 1, time, 112, -4))
+        assertEquals(3, rising.trend)
+        assertEquals(0, flat.trend)
+        assertEquals(-3, falling.trend)
+        assertEquals(3, rising.trendValue)
+        assertEquals(-4, falling.trendValue)
+        assertEquals("t-" + record.frontRecordId(), LumiflexTrend.fromRecord(record).trendId)
+        assertEquals(time, rising.timeMs)
+    }
+
+    @Test
     fun loginModelReadsDataEnvelope() {
         val model = LoginModel.fromJson(
             JSONObject("""{"token":"tok","userId":"u1","email":"a@b.c","phone":""}"""),
