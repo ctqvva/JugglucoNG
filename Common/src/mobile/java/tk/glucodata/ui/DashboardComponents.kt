@@ -261,7 +261,7 @@ fun DashboardCombinedHeader(
     quietWindowUntilMs: Long = 0L,
     onQuietWindowClick: () -> Unit = {},
     sensorControlsExpanded: Boolean? = null,
-    sensorControls: (@Composable (String?) -> Unit)? = null,
+    sensorControls: (@Composable () -> Unit)? = null,
     onDismissSensorControls: () -> Unit = {}
 ) {
     // Determine Colors based on logic

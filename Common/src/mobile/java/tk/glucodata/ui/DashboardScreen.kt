@@ -393,8 +393,8 @@ fun DashboardScreen(
     val onSensorHeaderClick = {
         if (canManageSensorsHere) sensorControlsExpanded = true else onNavigateToSensors()
     }
-    val sensorControls: @Composable (String?) -> Unit = { status ->
-        DashboardSensorControls(availableSensors, status)
+    val sensorControls: @Composable () -> Unit = {
+        DashboardSensorControls(availableSensors)
     }
     val sensorSetupSkipped by viewModel.sensorSetupSkipped.collectAsStateWithLifecycle()
     val hasSensorContext = sensorName.isNotBlank() || activeSensorList.isNotEmpty()

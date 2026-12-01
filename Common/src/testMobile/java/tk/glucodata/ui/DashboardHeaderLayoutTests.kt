@@ -23,6 +23,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -319,13 +321,15 @@ class DashboardHeaderLayoutTests {
     }
 
     @Test fun sensorControlsLeaveTheCardAndChartInPlaceAndDismissOnOutsideTouch() {
-        header(showReadingAge = false, paired = true, testControls = true)
+        val status = "Rebuilding sensor history"
+        header(showReadingAge = false, paired = true, testControls = true) { status }
         val sensorCard = compose.onNodeWithText(SENSOR)
         val chart = compose.onNodeWithTag("chart")
         val chartTop = chart.fetchSemanticsNode().boundsInRoot.top
         val cardAtRest = panelBounds(SENSOR)
         sensorCard.performClick()
         compose.onNode(isPopup()).assertExists()
+        compose.onAllNodesWithText(status, useUnmergedTree = true).assertCountEquals(1)
         assertEquals(cardAtRest, panelBounds(SENSOR))
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
 

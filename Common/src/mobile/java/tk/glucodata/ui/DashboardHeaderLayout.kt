@@ -293,7 +293,7 @@ internal fun DashboardSensorPanel(
     controlsExpanded: Boolean? = null,
     controlsTowardEnd: Boolean = false,
     onDismissControls: () -> Unit = {},
-    controls: (@Composable (String?) -> Unit)? = null
+    controls: (@Composable () -> Unit)? = null
 ) {
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
@@ -419,7 +419,8 @@ internal fun DashboardSensorPanel(
                         containerColor = animatedContainerColor,
                         contentColor = animatedContentColor,
                         onDismiss = onDismissControls,
-                    ) { controls(statusText) }
+                        content = controls
+                    )
                 }
             }
         }

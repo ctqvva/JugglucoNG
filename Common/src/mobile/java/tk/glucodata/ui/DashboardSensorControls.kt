@@ -140,7 +140,6 @@ private class SensorControlsPosition(
 @Composable
 internal fun DashboardSensorControls(
     availableIds: List<String>,
-    status: String?,
     viewModel: SensorViewModel = viewModel()
 ) {
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
@@ -165,7 +164,7 @@ internal fun DashboardSensorControls(
             }
     }
     DashboardSensorControlsContent(
-        visible, status,
+        visible,
         onReorder = { serial, target ->
             if (!RestrictedMode.current().locked) viewModel.moveDisplaySensor(serial, target)
         },
@@ -189,7 +188,6 @@ internal data class DashboardSensorChoice(
 @Composable
 internal fun DashboardSensorControlsContent(
     visible: List<DashboardSensorChoice>,
-    status: String?,
     onReorder: (String, String) -> Unit,
     onToggle: (String) -> Unit,
     onColorChange: (String, Int?) -> Unit
@@ -251,9 +249,6 @@ internal fun DashboardSensorControlsContent(
                     }
                 }
             }
-        }
-        if (!status.isNullOrBlank()) {
-            Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         }
     }
     visible.firstOrNull { it.serial == colorSensorId }?.let { sensor ->

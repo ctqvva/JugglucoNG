@@ -44,7 +44,6 @@ class DashboardSensorControlsTests {
             JugglucoTheme(ThemeMode.LIGHT) {
                 DashboardSensorControlsContent(
                     visible = choices,
-                    status = null,
                     onReorder = { serial, target ->
                         assertEquals("second", serial)
                         assertEquals("first", target)
