@@ -262,7 +262,6 @@ class ICanHealthBleManager(
     @Volatile private var vendorManufacturer = ""
     @Volatile private var vendorHardwareRevision = ""
     private val timedOutTelemetry = mutableSetOf<UUID>()
-    private var vendorExtendedReadAttempted = false
     private var correctCodeRepairChain = false
     private val repairState = ICanHealthRepairState()
     private var repairExhaustedLogged = false
@@ -2019,9 +2018,7 @@ class ICanHealthBleManager(
             return
         }
 
-        if (characteristic.uuid != ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC) {
-            Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
-        }
+        Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
         when (characteristic.uuid) {
             ICanHealthConstants.BATTERY_LEVEL -> {
                 val level = ICanHealthParser.parseBatteryLevel(data)
@@ -2046,13 +2043,6 @@ class ICanHealthBleManager(
                 if (hardware.isNotEmpty()) {
                     vendorHardwareRevision = hardware
                     Log.i(TAG, "hardwareRevision=$hardware")
-                }
-            }
-
-            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC -> {
-                if (Log.doLog) {
-                    vendorExtendedReadAttempted = true
-                    Log.i(TAG, "vendorConfig=${data.toHexString()} (${data.size} bytes)")
                 }
             }
 
@@ -2451,7 +2441,6 @@ class ICanHealthBleManager(
             }
             if (!isSameSensor) {
                 timedOutTelemetry.clear()
-                vendorExtendedReadAttempted = false
                 legacySkewedEdgeTimestampMs = 0L
                 preferLegacyHistory = false
                 legacyRefusalProbeRetryAtMs = 0L
@@ -3571,12 +3560,6 @@ class ICanHealthBleManager(
         enqueueOptionalTelemetry(mBluetoothGatt?.getService(ICanHealthConstants.BATTERY_SERVICE), ICanHealthConstants.BATTERY_LEVEL)
         if (vendorManufacturer.isBlank()) enqueueOptionalTelemetry(disService, ICanHealthConstants.MANUFACTURER_NAME)
         if (vendorHardwareRevision.isBlank()) enqueueOptionalTelemetry(disService, ICanHealthConstants.HARDWARE_REVISION)
-        if (Log.doLog && !vendorExtendedReadAttempted) {
-            enqueueOptionalTelemetry(
-                mBluetoothGatt?.getService(ICanHealthConstants.VENDOR_CONFIG_SERVICE),
-                ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
-            )
-        }
         if (isAuthenticated) {
             charRacp?.let { enqueueOp(GattOp.EnableIndicate(ICanHealthConstants.RACP)) }
         }
@@ -5483,10 +5466,6 @@ class ICanHealthBleManager(
             }
 
             is GattOp.Read -> {
-                if (op.charUuid == ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC && !Log.doLog) {
-                    finishGattOp()
-                    return
-                }
                 val service = gatt.getService(op.serviceUuid)
                 val char = service?.getCharacteristic(op.charUuid) ?: run {
                     if (rejectUnverifiedBindingCandidate("read characteristic missing before identity verification")) return
