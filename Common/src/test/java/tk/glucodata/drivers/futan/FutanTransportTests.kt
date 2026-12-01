@@ -104,6 +104,19 @@ class FutanTransportTests {
     }
 
     @Test
+    fun notificationSetupRunsOnceAndOnlyOnTheWorker() {
+        val source = sourceOf("FutanBleManager")
+        val start = source.indexOf("private fun startNotifications(")
+        val post = source.indexOf("handler.post {", start)
+        val once = source.indexOf("notificationsStarted", post)
+        val enable = source.indexOf("enableNextNotification(gatt)", post)
+        assertTrue(
+            "the MTU callback arrives off the worker, so the once-only check belongs on it",
+            start >= 0 && post > start && once > post && enable > once,
+        )
+    }
+
+    @Test
     fun notificationSetupWaitsForThePacketSizeToBeKnown() {
         val source = sourceOf("FutanBleManager")
         assertTrue("the negotiated size must arrive as a callback", source.contains("override fun onMtuChanged("))

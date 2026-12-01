@@ -210,12 +210,17 @@ class FutanBleManager(
         startNotifications(gatt)
     }
 
-    /** Called once per connection: from the MTU callback, or from its timeout, never twice. */
+    /**
+     * Called once per connection: from the MTU callback, which arrives on the binder thread,
+     * or from its timeout. Both are made to run on the worker so the once-only check is safe.
+     */
     private fun startNotifications(gatt: BluetoothGatt) {
-        if (notificationsStarted) return
-        notificationsStarted = true
-        handler.removeCallbacks(mtuFallbackRunnable)
-        enableNextNotification(gatt)
+        handler.post {
+            if (stopped || mBluetoothGatt !== gatt || notificationsStarted) return@post
+            notificationsStarted = true
+            handler.removeCallbacks(mtuFallbackRunnable)
+            enableNextNotification(gatt)
+        }
     }
 
     private fun enableNextNotification(gatt: BluetoothGatt) {
