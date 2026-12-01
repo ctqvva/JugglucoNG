@@ -2,12 +2,16 @@
 package tk.glucodata
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import java.io.File
 import java.util.TreeMap
@@ -96,6 +100,8 @@ internal class CareSensAirGattCallback(
     @Volatile private var calculationFailure: String? = null
     @Volatile private var acquisitionStatus: String? = null
     @Volatile private var incompleteHistoryStatus: String? = null
+    private var reconnectToken: Uri? = null
+    private var reconnectAlarm: PendingIntent? = null
     private var reconnectTask: ScheduledFuture<*>? = null
     private var latest: CareSensAirSession.Computed? = null
     private var lastRecordSeconds = 0L
@@ -111,9 +117,26 @@ internal class CareSensAirGattCallback(
 
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
+        cancelReconnect()
         if (mActiveDeviceAddress in rejectedAddresses) clearCandidate()
         return super.connectDevice(delayMillis)
     }
+
+    override fun connectsPerReading(): Boolean = true
+
+    @Synchronized
+    override fun setPause(pause: Boolean) {
+        super.setPause(pause)
+        if (pause) cancelReconnect()
+    }
+
+    @Synchronized
+    override fun close() {
+        cancelReconnect()
+        super.close()
+    }
+
+    override fun onClosingGattTransport() = cancelReconnect()
 
     override fun connectionAttemptTimeoutMillis(): Long = 45_000
 
@@ -181,7 +204,7 @@ internal class CareSensAirGattCallback(
                         reconnectAfterFailure()
                         return@execute
                     }
-                    reconnectTask?.cancel(false)
+                    cancelReconnect()
                     constatchange[0] = System.currentTimeMillis()
                     val next = Link(gatt)
                     link?.let {
@@ -764,17 +787,48 @@ internal class CareSensAirGattCallback(
         scheduleReconnect(5_000L shl (failures - 1))
     }
 
+    @Synchronized
     private fun scheduleReconnect(delayMillis: Long, followRecord: Boolean = false) {
-        if (stop) return
-        val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - wallClockMillis()
+        cancelReconnect()
+        if (stop || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return
+        val now = wallClockMillis()
+        val untilNextRecord = (lastRecordSeconds + 299) * 1_000 - now
         val delay = if (followRecord && untilNextRecord > 0) untilNextRecord else delayMillis
+        // The URI identifies this particular wake, even if an old broadcast is already in flight.
+        val token = Uri.fromParts(RECONNECT_ALARM_SCHEME, UUID.randomUUID().toString(), null)
+        reconnectToken = token
+        if (Natives.getalarmclock()) {
+            val context = Applic.app
+            val intent = Intent(context, ConnectReceiver::class.java).setAction(SerialNumber).setData(token)
+            val operation = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+            reconnectAlarm = DexGattCallback.setalarm(now + delay, operation, SerialNumber)
+            if (reconnectAlarm != null) return
+            operation.cancel()
+        }
+        reconnectTask = worker.schedule({ runScheduledReconnect(token) }, delay, TimeUnit.MILLISECONDS)
+    }
+
+    fun onReconnectAlarm(token: Uri) = runScheduledReconnect(token)
+
+    private fun runScheduledReconnect(token: Uri) {
+        synchronized(this) {
+            if (token != reconnectToken) return
+            cancelReconnect()
+            if (stop || mBluetoothGatt != null || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return
+        }
+        reconnectTransport(this)
+    }
+
+    @Synchronized
+    private fun cancelReconnect() {
+        reconnectToken = null
         reconnectTask?.cancel(false)
-        reconnectTask = worker.schedule({
-            if (!stop && mBluetoothGatt == null &&
-                !SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) {
-                reconnectTransport(this)
-            }
-        }, delay, TimeUnit.MILLISECONDS)
+        reconnectTask = null
+        reconnectAlarm?.let { operation ->
+            Applic.app.getSystemService(AlarmManager::class.java).cancel(operation)
+            operation.cancel()
+        }
+        reconnectAlarm = null
     }
 
     private class StorageFailure(cause: Exception) : RuntimeException(cause)
@@ -832,6 +886,7 @@ internal class CareSensAirGattCallback(
     }
 
     companion object {
+        const val RECONNECT_ALARM_SCHEME = "caresens-reconnect"
         private const val TAG = "CareSensAirManaged"
         private const val GAP_ATTEMPTS = 2
         private const val LIVE_REPLAY_WINDOW_SECONDS = 330L // maxbluetoothage in native settings.hpp

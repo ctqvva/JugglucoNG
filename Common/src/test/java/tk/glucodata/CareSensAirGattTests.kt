@@ -1,5 +1,6 @@
 package tk.glucodata
 
+import android.app.AlarmManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -7,6 +8,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
+import android.os.Looper
 import android.os.SystemClock
 import java.io.File
 import java.io.RandomAccessFile
@@ -34,9 +36,12 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowBluetoothDevice
 import org.robolectric.shadows.ShadowBluetoothGatt
+import org.robolectric.util.ReflectionHelpers
 import tk.glucodata.drivers.caresens.CareSensAirEngine
 import tk.glucodata.drivers.caresens.CareSensAirFactoryConfig
 import tk.glucodata.drivers.caresens.CareSensAirJournal
@@ -79,6 +84,7 @@ class CareSensAirGattTests {
         Applic.app = RuntimeEnvironment.getApplication() as Applic
         SystemClock.setCurrentTimeMillis(1_709_726_400_000L)
         CareSensNativeShadow.address = null
+        CareSensNativeShadow.alarmClock = false
         CareSensNativeShadow.start = 0L
         CareSensNativeShadow.existingStart = 0L
         CareSensNativeShadow.existingTail = 0
@@ -87,6 +93,7 @@ class CareSensAirGattTests {
         CareSensNativeShadow.writes.clear()
         CareSensNativeShadow.historyWrites.clear()
         CareSensLiveShadow.deliveries.clear()
+        CareSensLiveShadow.reportLocalReadings = false
         CareSensRoomShadow.windows.clear()
         directory = folder.newFolder()
         driver = newDriver()
@@ -95,6 +102,8 @@ class CareSensAirGattTests {
 
     @After
     fun tearDown() {
+        SensorBluetooth.gattcallbacks.remove(driver)
+        SensorBluetooth.blueone = null
         driver.free()
         worker.shutdownNow()
         worker.awaitTermination(3, TimeUnit.SECONDS)
@@ -317,12 +326,147 @@ class CareSensAirGattTests {
 
         // The simulated radio is started by the scheduled production reconnect, not by the test.
         assertEquals(driver, reconnects.poll(8, TimeUnit.SECONDS))
+        assertTrue(alarms().scheduledAlarms.isEmpty())
         recovered.completeDiscovery()
         recovered.verify("SYNTHETIC123")
         recovered.software()
         recovered.subscribe("c4dec61c")
         assertEquals(ADDRESS, CareSensNativeShadow.address)
     }
+
+    @Test
+    fun alarmClockWakesForTheNextReadingAndTheBroadcastIsConsumedOnce() {
+        enableReconnectAlarms()
+        val stamp = System.currentTimeMillis() / 1_000
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        retryDelays.clear()
+        peer.reading(1, stamp)
+        peer.expectEvent("close")
+        drain()
+        val alarm = alarms().scheduledAlarms.single()
+        assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
+        assertEquals((stamp + 299) * 1_000, checkNotNull(alarm.alarmClockInfo).triggerTime)
+        assertTrue(retryDelays.isEmpty())
+
+        val broadcast = Shadows.shadowOf(alarm.operation).savedIntent
+        val recovered = Peer(bonded = true)
+        automaticPeer.set(recovered)
+        alarms().fireAlarm(alarm)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(driver, reconnects.poll(5, TimeUnit.SECONDS))
+        recovered.completeDiscovery()
+        ConnectReceiver().onReceive(Applic.app, broadcast)
+        drain()
+        assertTrue(reconnects.isEmpty())
+        assertTrue(alarms().scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    fun pausingAndRetiringCancelWakeAlarmsAndInvalidateTheirBroadcasts() {
+        enableReconnectAlarms()
+        fun failDiscovery() {
+            peer = Peer(bonded = true, missing = "c4de9ee4")
+            peer.connect(expected = "close")
+            drain()
+        }
+        failDiscovery()
+        val pausedAlarm = alarms().scheduledAlarms.single()
+        driver.setPause(true)
+        assertTrue(alarms().scheduledAlarms.isEmpty())
+        driver.setPause(false)
+
+        failDiscovery()
+        val retiredAlarm = alarms().scheduledAlarms.single()
+        ConnectReceiver().onReceive(Applic.app, Shadows.shadowOf(pausedAlarm.operation).savedIntent)
+        drain()
+        assertTrue(reconnects.isEmpty())
+        assertEquals(retiredAlarm, alarms().scheduledAlarms.single())
+
+        driver.discard()
+        assertTrue(alarms().scheduledAlarms.isEmpty())
+        ConnectReceiver().onReceive(Applic.app, Shadows.shadowOf(retiredAlarm.operation).savedIntent)
+        drain()
+        assertTrue(reconnects.isEmpty())
+        SensorBluetooth.gattcallbacks.remove(driver)
+        driver = newDriver()
+    }
+
+    @Test
+    fun phoneAndWearOwnershipSurvivesPlannedGapExpiresOnLossAndReturnsOnReading() {
+        enableReconnectAlarms()
+        CareSensLiveShadow.reportLocalReadings = true
+        val serial = driver.SerialNumber
+        fun assertPeerShouldRead(shouldRead: Boolean) {
+            val now = System.currentTimeMillis()
+            val report = SensorOwnershipPolicy.PeerReport(SensorOwnershipRuntime.readsLocally(serial), 0L, now)
+            for (peerIsPhone in listOf(true, false)) {
+                assertEquals(shouldRead, SensorOwnershipPolicy.shouldReadLocally(
+                    isPhone = peerIsPhone, intent = SensorOwnershipPolicy.Intent.TAKE,
+                    localHasConnection = false, localLastReadingMs = 0L, peer = report,
+                    nowMs = now, peerSilentAfterMs = 11 * 60_000L,
+                ))
+            }
+        }
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.reading(1)
+        peer.expectEvent("close")
+        drain()
+        assertFalse(driver.hasLocallyConnectedGatt())
+        assertPeerShouldRead(false)
+
+        connectAtCursor(1)
+        peer.disconnect()
+        peer.expectEvent("close")
+        drain()
+        assertPeerShouldRead(false) // A brief transport loss does not transfer ownership.
+        // Age the recorded proof without advancing the BLE or alarm clocks.
+        val seenAt = ReflectionHelpers.getStaticField<MutableMap<String, Long>>(
+            SensorOwnershipRuntime::class.java, "localReadingSeenAt",
+        )
+        val key = (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase()
+        seenAt[key] = checkNotNull(seenAt[key]) - (11 * 60_000L + 1_000L)
+        assertPeerShouldRead(true)
+
+        connectAtCursor(1)
+        // A transport alone is insufficient proof after the last reading becomes stale.
+        assertPeerShouldRead(true)
+        peer.reading(2)
+        peer.expectEvent("close")
+        drain()
+        assertPeerShouldRead(false)
+
+        val alarm = alarms().scheduledAlarms.single()
+        val releaseState = ReflectionHelpers.getStaticField<SensorOwnershipReleaseState>(
+            SensorOwnershipRuntime::class.java, "releaseState",
+        )
+        try {
+            // The runtime records the release before pausing the callback.
+            SensorOwnershipRuntime::class.java.getDeclaredMethod("release", String::class.java).apply {
+                isAccessible = true
+            }.invoke(SensorOwnershipRuntime, serial)
+            assertTrue(driver.pauseRequested())
+            assertPeerShouldRead(true)
+            assertTrue(alarms().scheduledAlarms.isEmpty())
+            ConnectReceiver().onReceive(Applic.app, Shadows.shadowOf(alarm.operation).savedIntent)
+            drain()
+            assertTrue(reconnects.isEmpty())
+        } finally {
+            releaseState.resume(serial)
+        }
+    }
+
+    private fun enableReconnectAlarms() {
+        CareSensNativeShadow.alarmClock = true
+        SensorBluetooth.blueone = SensorBluetooth()
+        SensorBluetooth.gattcallbacks.add(driver)
+    }
+
+    private fun alarms(): ShadowAlarmManager =
+        Shadows.shadowOf(Applic.app.getSystemService(AlarmManager::class.java))
 
     @Test
     fun missingRegistrationAndFailedDiscoveryLeaveTheVerifiedAddressEligible() {
@@ -788,12 +932,16 @@ class CareSensDeviceShadow : ShadowBluetoothDevice() {
 
 @Implements(SuperGattCallback::class)
 class CareSensLiveShadow {
+    @RealObject private lateinit var callback: SuperGattCallback
+
     @Implementation
     fun handleGlucoseResult(response: Long, timestampMillis: Long) {
+        if (reportLocalReadings) callback.markLocalReadingAccepted(timestampMillis)
         deliveries.add(response)
     }
 
     companion object {
+        @Volatile var reportLocalReadings = false
         val deliveries = LinkedBlockingQueue<Long>()
     }
 }
@@ -839,6 +987,7 @@ class CareSensGattShadow {
 class CareSensNativeShadow {
     companion object {
         @Volatile var address: String? = null
+        @Volatile var alarmClock = false
         @Volatile var start = 0L
         var existingStart = 0L
         var existingTail = 0
@@ -848,6 +997,7 @@ class CareSensNativeShadow {
         val historyWrites = LinkedBlockingQueue<Pair<Int, List<Int>>>()
 
         @JvmStatic @Implementation fun __staticInitializer__() {}
+        @JvmStatic @Implementation fun getalarmclock(): Boolean = alarmClock
         @JvmStatic @Implementation fun getLibreVersion(pointer: Long): Int =
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR
         @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, scanned: Boolean): String? = address
