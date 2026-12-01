@@ -82,7 +82,10 @@ class ConnectModeLeverTests {
         )
         val overriders = sources("Common/src")
             .filter { it.name != "SuperGattCallback.java" && it.name != "ConnectModeLeverTests.kt" }
-            .filter { it.readText().contains("useAutoConnect") }
+            .filter { file ->
+                val text = file.readText()
+                text.contains("override fun useAutoConnect") || text.contains("boolean useAutoConnect()")
+            }
             .map { it.name }
         assertTrue(
             "no driver may override useAutoConnect() without field measurements of the other " +
