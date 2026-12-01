@@ -3680,4 +3680,9 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="floating_layout_order_desc">Arrastra un asa para mover un elemento</string>
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Introduce el número de serie, la clave de 8 bytes y la MAC impresos en el sensor</string>
+    <string name="futan_key_label">Clave de 8 bytes (hexadecimal)</string>
+    <string name="futan_setup_failed">No se pudo guardar el sensor. Comprueba el número de serie, la clave y la dirección MAC.</string>
+    <string name="futan_setup_saved_title">Sensor guardado</string>
+    <string name="futan_setup_searching">Aún no conectado. El sensor se conecta solo cuando está al alcance.</string>
 </resources>

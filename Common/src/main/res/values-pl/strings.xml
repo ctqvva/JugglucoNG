@@ -3475,4 +3475,9 @@
     <string name="floating_layout_order_desc">Przeciągnij uchwyt, aby przenieść element</string>
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Wpisz numer seryjny, 8-bajtowy klucz i adres MAC wydrukowane na sensorze</string>
+    <string name="futan_key_label">Klucz 8-bajtowy (szesnastkowy)</string>
+    <string name="futan_setup_failed">Nie udało się zapisać sensora. Sprawdź numer seryjny, klucz i adres MAC.</string>
+    <string name="futan_setup_saved_title">Sensor zapisany</string>
+    <string name="futan_setup_searching">Jeszcze nie połączono. Sensor połączy się sam, gdy będzie w zasięgu.</string>
 </resources>

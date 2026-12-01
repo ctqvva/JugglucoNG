@@ -3513,4 +3513,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="floating_layout_order_desc">Зүйлийг зөөхийн тулд бариулаас чирнэ үү</string>
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Мэдрэгч дээр хэвлэсэн серийн дугаар, 8 байт түлхүүр болон MAC хаягийг оруулна уу</string>
+    <string name="futan_key_label">8 байт түлхүүр (16-тын)</string>
+    <string name="futan_setup_failed">Мэдрэгчийг хадгалж чадсангүй. Серийн дугаар, түлхүүр болон MAC хаягийг шалгана уу.</string>
+    <string name="futan_setup_saved_title">Мэдрэгч хадгалагдлаа</string>
+    <string name="futan_setup_searching">Одоогоор холбогдоогүй. Мэдрэгч ойр байх үед өөрөө холбогдоно.</string>
 </resources>

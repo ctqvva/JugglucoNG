@@ -3441,4 +3441,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="floating_layout_order_desc">Bir öğeyi taşımak için tutamacı sürükleyin</string>
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Sensör üzerinde yazan seri numarasını, 8 baytlık anahtarı ve MAC adresini girin</string>
+    <string name="futan_key_label">8 baytlık anahtar (onaltılık)</string>
+    <string name="futan_setup_failed">Sensör kaydedilemedi. Seri numarasını, anahtarı ve MAC adresini kontrol edin.</string>
+    <string name="futan_setup_saved_title">Sensör kaydedildi</string>
+    <string name="futan_setup_searching">Henüz bağlanmadı. Sensör menzile girdiğinde kendiliğinden bağlanacak.</string>
 </resources>
