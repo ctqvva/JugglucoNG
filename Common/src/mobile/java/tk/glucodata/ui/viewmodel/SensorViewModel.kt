@@ -369,16 +369,36 @@ class SensorViewModel : ViewModel() {
         }
     }
 
-    fun moveDisplaySensor(serial: String, target: String) {
-        changeDisplaySelection("reorder display sensors") { available, primary ->
-            val selected = MultiSensorSelection.selectedAvailable(available, primary)
-            val from = selected.indexOfFirst { SensorIdentity.matches(it, serial) }
-            val to = selected.indexOfFirst { SensorIdentity.matches(it, target) }
-            if (from < 0 || to < 0 || from == to) return@changeDisplaySelection emptyList()
-            selected.toMutableList().apply {
-                add(to, removeAt(from))
-                MultiSensorSelection.setSelectedOrder(this)
+    fun toggleDashboardSensor(serial: String, dashboardIds: List<String>) {
+        changeDisplaySelection("toggle dashboard sensor") { _, primary ->
+            val selected = MultiSensorSelection.selectedAvailable(dashboardIds, primary)
+            val order = MultiSensorSelection.dashboardOrder(dashboardIds, selected)
+            val target = order.firstOrNull { SensorIdentity.matches(it, serial) }
+                ?: return@changeDisplaySelection emptyList()
+            val wasShown = selected.any { SensorIdentity.matches(it, target) }
+            if (wasShown && selected.size == 1) return@changeDisplaySelection emptyList()
+            val next = order.filter { id ->
+                if (SensorIdentity.matches(id, target)) !wasShown
+                else selected.any { SensorIdentity.matches(it, id) }
             }
+            MultiSensorSelection.setDashboardOrder(order, selected = next)
+            next
+        }
+    }
+
+    fun moveDashboardSensor(serial: String, target: String, dashboardIds: List<String>) {
+        changeDisplaySelection("reorder dashboard sensors") { _, primary ->
+            val selected = MultiSensorSelection.selectedAvailable(dashboardIds, primary)
+            val order = MultiSensorSelection.dashboardOrder(dashboardIds, selected).toMutableList()
+            val from = order.indexOfFirst { SensorIdentity.matches(it, serial) }
+            val to = order.indexOfFirst { SensorIdentity.matches(it, target) }
+            if (from < 0 || to < 0 || from == to) return@changeDisplaySelection emptyList()
+            order.add(to, order.removeAt(from))
+            val next = order.filter { id -> selected.any { SensorIdentity.matches(it, id) } }
+                .takeIf { it != selected }
+            // Moving a hidden row does not change the main sensor or rebuild its history.
+            MultiSensorSelection.setDashboardOrder(order, selected = next)
+            next.orEmpty()
         }
     }
 

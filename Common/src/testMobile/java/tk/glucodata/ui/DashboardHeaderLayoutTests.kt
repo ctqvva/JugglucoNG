@@ -1,8 +1,6 @@
 package tk.glucodata.ui
 
 import android.app.Application
-import android.view.MotionEvent
-import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -12,17 +10,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.test.center
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +31,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,8 +178,6 @@ class DashboardHeaderLayoutTests {
         assertSplit(201f, 99f)
     }
 
-    private var popupWindow: View? = null
-
     private fun header(
         showReadingAge: Boolean,
         sensorName: String = SENSOR,
@@ -208,36 +208,43 @@ class DashboardHeaderLayoutTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
-                    Column(Modifier.width(widthDp.dp)) {
-                        var expanded by remember { mutableStateOf(false) }
-                        DashboardCombinedHeader(
-                            currentGlucose = "7,8",
-                            currentRate = -0.4f,
-                            viewMode = 0,
-                            latestPoint = history.last(),
-                            sensorName = sensorName,
-                            activeSensors = if (paired) listOf(sensorName, peer.sensorId) else emptyList(),
-                            daysRemaining = "5 / 15",
-                            sensorStatus = status(),
-                            sensorProgress = 0.33f,
-                            currentDay = 5,
-                            history = history,
-                            currentSnapshot = snapshot,
-                            peerReadings = if (paired) listOf(peer) else emptyList(),
-                            dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
-                            isMmol = true,
-                            showDelta = true,
-                            showReadingAge = showReadingAge,
-                            onSensorCardClick = { expanded = true },
-                            sensorControlsExpanded = expanded.takeIf { testControls },
-                            sensorControls = {
-                                val view = LocalView.current
-                                SideEffect { popupWindow = view.parent as View }
+                    var expanded by remember { mutableStateOf(false) }
+                    var anchor by remember { mutableStateOf<DashboardSensorControlsAnchor?>(null) }
+                    var origin by remember { mutableStateOf(IntOffset.Zero) }
+                    Box(Modifier.width(widthDp.dp).onGloballyPositioned {
+                        val position = it.positionInWindow()
+                        origin = IntOffset(position.x.roundToInt(), position.y.roundToInt())
+                    }) {
+                        Column {
+                            DashboardCombinedHeader(
+                                currentGlucose = "7,8",
+                                currentRate = -0.4f,
+                                viewMode = 0,
+                                latestPoint = history.last(),
+                                sensorName = sensorName,
+                                activeSensors = if (paired) listOf(sensorName, peer.sensorId) else emptyList(),
+                                daysRemaining = "5 / 15",
+                                sensorStatus = status(),
+                                sensorProgress = 0.33f,
+                                currentDay = 5,
+                                history = history,
+                                currentSnapshot = snapshot,
+                                peerReadings = if (paired) listOf(peer) else emptyList(),
+                                dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
+                                isMmol = true,
+                                showDelta = true,
+                                showReadingAge = showReadingAge,
+                                onSensorCardClick = { expanded = true },
+                                sensorControlsExpanded = expanded.takeIf { testControls },
+                                onSensorControlsAnchor = { anchor = it }
+                            )
+                            if (testControls) Box(Modifier.width(widthDp.dp).height(160.dp).testTag("chart"))
+                        }
+                        if (testControls) {
+                            DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, { expanded = false }) {
                                 Text("Sensor controls")
-                            },
-                            onDismissSensorControls = { expanded = false }
-                        )
-                        if (testControls) Box(Modifier.height(40.dp).testTag("chart"))
+                            }
+                        }
                     }
                 }
             }
@@ -273,7 +280,9 @@ class DashboardHeaderLayoutTests {
         val panel = panelBounds(SENSOR)
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(panel.center.x, name.center.x, 1f)
-        assertEquals(panel.left + (SensorPanelPadding.value + 14 + 8) * 2f, left("5 / 15"), 0f)
+        val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
+        val lifetimeCenter = (left("5 / 15") - iconAndGap + right("5 / 15")) / 2f
+        assertEquals(panel.center.x, lifetimeCenter, 1f)
     }
 
     @Test fun statusWidensThePanelWithPairedReadingsAtRest() {
@@ -328,20 +337,15 @@ class DashboardHeaderLayoutTests {
         val chartTop = chart.fetchSemanticsNode().boundsInRoot.top
         val cardAtRest = panelBounds(SENSOR)
         sensorCard.performClick()
-        compose.onNode(isPopup()).assertExists()
+        val controls = compose.onNodeWithText("Sensor controls")
+        controls.assertExists()
+        assertTrue(controls.fetchSemanticsNode().boundsInRoot.top >= cardAtRest.bottom)
         compose.onAllNodesWithText(status, useUnmergedTree = true).assertCountEquals(1)
         assertEquals(cardAtRest, panelBounds(SENSOR))
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
 
-        compose.runOnIdle {
-            val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, -1f, -1f, 0)
-            try {
-                requireNotNull(popupWindow).dispatchTouchEvent(outside)
-            } finally {
-                outside.recycle()
-            }
-        }
-        compose.onNode(isPopup()).assertDoesNotExist()
+        compose.onRoot().performTouchInput { click(Offset(10f, chartTop + 40f)) }
+        controls.assertDoesNotExist()
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
     }
 
@@ -363,7 +367,7 @@ class DashboardHeaderLayoutTests {
         assertTextFits("0s")
         val noise = compose.onNodeWithText("38.5").fetchSemanticsNode().boundsInRoot
         val clock = compose.onNodeWithText("0s").fetchSemanticsNode().boundsInRoot
-        assertTrue("both readouts have their own line", clock.top >= noise.bottom)
+        assertEquals("the clock stays beside signal quality", noise.center.y, clock.center.y, 1f)
     }
 
     private fun textLayout(text: String): TextLayoutResult {

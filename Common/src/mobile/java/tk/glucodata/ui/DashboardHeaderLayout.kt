@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.LayoutDirection
 import tk.glucodata.ui.util.ExpressiveMotion
@@ -40,6 +41,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +56,17 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -292,12 +296,11 @@ internal fun DashboardSensorPanel(
     interactionSource: MutableInteractionSource? = null,
     controlsExpanded: Boolean? = null,
     controlsTowardEnd: Boolean = false,
-    onDismissControls: () -> Unit = {},
-    controls: (@Composable () -> Unit)? = null
+    onControlsAnchor: ((DashboardSensorControlsAnchor) -> Unit)? = null
 ) {
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
-        targetValue = if (controlsExpanded == true) lerp(containerColor, contentColor, 0.06f) else containerColor,
+        targetValue = containerColor,
         animationSpec = ExpressiveMotion.slowEffects(),
         label = "SensorPanelContainer"
     )
@@ -310,12 +313,32 @@ internal fun DashboardSensorPanel(
         stringResource(if (it) R.string.show_less else R.string.show_more)
     }
     var anchor by remember { mutableStateOf<IntRect?>(null) }
-    val anchorModifier = if (controls != null && controlsExpanded != null) {
+    val anchorModifier = if (onControlsAnchor != null && controlsExpanded != null) {
         Modifier.onGloballyPositioned {
             val position = it.positionInWindow()
             anchor = IntRect(IntOffset(position.x.roundToInt(), position.y.roundToInt()), it.size)
         }
     } else Modifier
+    if (onControlsAnchor != null) {
+        val density = LocalDensity.current
+        SideEffect {
+            anchor?.let { bounds ->
+                val measuredSize = Size(bounds.width.toFloat(), bounds.height.toFloat())
+                val startCornerPx = shape.bottomStart.toPx(measuredSize, density)
+                val endCornerPx = shape.bottomEnd.toPx(measuredSize, density)
+                onControlsAnchor(
+                    DashboardSensorControlsAnchor(
+                        bounds = bounds,
+                        extendTowardEnd = controlsTowardEnd,
+                        innerCornerPx = if (controlsTowardEnd) endCornerPx else startCornerPx,
+                        outerCornerPx = if (controlsTowardEnd) startCornerPx else endCornerPx,
+                        containerColor = animatedContainerColor,
+                        contentColor = animatedContentColor
+                    )
+                )
+            }
+        }
+    }
     Card(
         onClick = onClick,
         modifier = if (expandLabel == null) modifier else modifier.semantics {
@@ -374,7 +397,9 @@ internal fun DashboardSensorPanel(
                             style = MaterialTheme.typography.labelLarge,
                             color = animatedContentColor,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
                         )
                     }
                 } else {
@@ -387,7 +412,8 @@ internal fun DashboardSensorPanel(
                             color = animatedContentColor,
                             // The hourglass is the warning, so it always shows; the calendar
                             // is decoration and steps aside when the text needs its room.
-                            iconIsDecorative = !showRemainingHours
+                            iconIsDecorative = !showRemainingHours,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
                             if (showRemainingHours) {
                                 // Turns faster as the last hours run out.
@@ -408,19 +434,6 @@ internal fun DashboardSensorPanel(
                             }
                         }
                     }
-                }
-            }
-            if (controlsExpanded != null && controls != null) {
-                anchor?.let { bounds ->
-                    DashboardSensorControlsOverlay(
-                        anchor = bounds,
-                        expanded = controlsExpanded,
-                        extendTowardEnd = controlsTowardEnd,
-                        containerColor = animatedContainerColor,
-                        contentColor = animatedContentColor,
-                        onDismiss = onDismissControls,
-                        content = controls
-                    )
                 }
             }
         }
@@ -496,10 +509,19 @@ private fun SensorNameLine(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val dotCount = if (activeSensors.size > 1) (activeSensors.size + 1) / 2 else 0
+    val railWidth = if (dotCount > 0) 10.dp * dotCount else 0.dp
+    val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+    val sensorColors = remember(activeSensors, colorRevision) {
+        if (dotCount > 0) SensorVisuals.distinctColorArgbMap(activeSensors) else emptyMap()
+    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (dotCount > 0) {
+            SensorDotRail(activeSensors.take(dotCount), sensorColors, railWidth, Alignment.End)
+        }
         if (isCloneSource) {
             CloneSourceMark(
                 transport = cloneTransport,
@@ -538,25 +560,33 @@ private fun SensorNameLine(
             )
         }
 
-        // One dot per sensor on screen; a single sensor needs none.
-        if (activeSensors.size > 1) {
-            val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
-            val sensorColors = remember(activeSensors, colorRevision) {
-                SensorVisuals.distinctColorArgbMap(activeSensors)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            activeSensors.forEachIndexed { index, serial ->
-                androidx.compose.runtime.key(serial) {
-                    val accent by animateColorAsState(
-                        Color(sensorColors.entries.firstOrNull { (selected, _) ->
-                            tk.glucodata.SensorIdentity.matches(selected, serial)
-                        }?.value ?: SensorVisuals.colorArgb(serial)),
-                        ExpressiveMotion.defaultEffects(),
-                        label = "SensorDot"
-                    )
-                    Box(Modifier.size(6.dp).background(accent, CircleShape))
-                    if (index < activeSensors.lastIndex) Spacer(Modifier.width(4.dp))
-                }
+        if (dotCount > 0) {
+            SensorDotRail(activeSensors.drop(dotCount), sensorColors, railWidth, Alignment.Start)
+        }
+    }
+}
+
+@Composable
+private fun SensorDotRail(
+    sensors: List<String>,
+    colors: Map<String, Int>,
+    width: androidx.compose.ui.unit.Dp,
+    alignment: Alignment.Horizontal
+) {
+    Row(
+        modifier = Modifier.width(width).padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, alignment),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (serial in sensors) {
+            key(serial) {
+                val accent by animateColorAsState(
+                    Color(colors.entries.firstOrNull { tk.glucodata.SensorIdentity.matches(it.key, serial) }?.value
+                        ?: SensorVisuals.colorArgb(serial)),
+                    ExpressiveMotion.defaultEffects(),
+                    label = "SensorDot"
+                )
+                Box(Modifier.size(6.dp).background(accent, CircleShape))
             }
         }
     }

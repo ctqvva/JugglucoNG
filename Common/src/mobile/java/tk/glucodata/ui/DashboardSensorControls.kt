@@ -1,18 +1,17 @@
 package tk.glucodata.ui
 
 import android.view.HapticFeedbackConstants
-import android.view.WindowManager
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,12 +20,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,15 +38,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -50,15 +58,13 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.calvin.reorderable.ReorderableColumn
+import kotlin.math.roundToInt
+import tk.glucodata.MultiSensorSelection
 import tk.glucodata.R
 import tk.glucodata.RestrictedMode
 import tk.glucodata.SensorIdentity
@@ -67,74 +73,127 @@ import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.viewmodel.SensorViewModel
 
-/** The controls stay below the sensor card and overlay the chart. */
+internal data class DashboardSensorControlsAnchor(
+    val bounds: IntRect,
+    val extendTowardEnd: Boolean,
+    val innerCornerPx: Float,
+    val outerCornerPx: Float,
+    val containerColor: Color,
+    val contentColor: Color
+)
+
+/** Extends the visible card in the dashboard's own layout layer, above the chart. */
 @Composable
-internal fun DashboardSensorControlsOverlay(
-    anchor: IntRect,
+internal fun BoxScope.DashboardSensorControlsOverlay(
+    anchor: () -> DashboardSensorControlsAnchor?,
+    origin: () -> IntOffset,
     expanded: Boolean,
-    extendTowardEnd: Boolean,
-    containerColor: Color,
-    contentColor: Color,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val transition = remember { MutableTransitionState(false) }
-    transition.targetState = expanded
-    if (!expanded && !transition.currentState && transition.isIdle) return
+    val progress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "SensorCardExpansion"
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = if (expanded) ExpressiveMotion.slowEffects() else ExpressiveMotion.fastEffects(),
+        label = "SensorControlsAlpha"
+    )
+    if (!expanded && progress <= 0f) return
 
-    val density = LocalDensity.current
-    val windowSize = LocalWindowInfo.current.containerSize
-    val fromLeft = extendTowardEnd == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-    val gap = with(density) { 8.dp.roundToPx() }
-    val (width, availableHeight) = with(density) {
-        val edge = 12.dp.roundToPx()
-        val room = if (fromLeft) windowSize.width - anchor.left else anchor.right
-        minOf((room - edge).coerceAtLeast(anchor.width), 320.dp.roundToPx()).toDp() to
-            (windowSize.height - anchor.bottom - gap - edge).coerceAtLeast(0).toDp()
-    }
-    val position = remember(extendTowardEnd, gap) { SensorControlsPosition(extendTowardEnd, gap) }
-    val properties = if (expanded) {
-        PopupProperties(focusable = true)
-    } else {
-        PopupProperties(flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-    }
-
-    Popup(position, onDismissRequest = onDismiss, properties = properties) {
-        AnimatedVisibility(
-            visibleState = transition,
-            enter = fadeIn(ExpressiveMotion.defaultEffects()) +
-                slideInVertically(ExpressiveMotion.defaultSpatial()) { gap },
-            exit = fadeOut(ExpressiveMotion.fastEffects()) +
-                slideOutVertically(ExpressiveMotion.fastSpatial()) { gap }
-        ) {
-            Surface(
-                modifier = Modifier.width(width),
-                shape = MaterialTheme.shapes.large,
-                color = containerColor,
-                contentColor = contentColor
-            ) {
-                Box(Modifier.heightIn(max = availableHeight).verticalScroll(rememberScrollState())) {
-                    content()
+    val geometry = anchor() ?: return
+    val root = origin()
+    val fromLeft = geometry.extendTowardEnd == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+    BoxWithConstraints(Modifier.matchParentSize().zIndex(2f), contentAlignment = AbsoluteAlignment.TopLeft) {
+        val density = LocalDensity.current
+        val bounds = geometry.bounds
+        val left = bounds.left - root.x
+        val right = bounds.right - root.x
+        val top = bounds.bottom - root.y
+        val shoulder = 8.dp
+        val widthPx = with(density) {
+            val room = if (fromLeft) constraints.maxWidth - left else right
+            maxOf(bounds.width, minOf(room - 12.dp.roundToPx(), 320.dp.roundToPx()))
+        }
+        val panelX = if (fromLeft) left else right - widthPx
+        val availableHeight = with(density) { (constraints.maxHeight - top).coerceAtLeast(0).toDp() }
+        val reveal = progress.coerceIn(0f, 1f)
+        val revealControls = ((reveal - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        val shape = with(density) {
+            connectedControlsShape(geometry, shoulder.toPx(), 16.dp.toPx(), fromLeft, reveal)
+        }
+        if (expanded) {
+            val closeLabel = stringResource(R.string.close)
+            Box(
+                Modifier.matchParentSize()
+                    .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+                    .semantics { contentDescription = closeLabel }
+            )
+        }
+        Box(
+            Modifier.absoluteOffset { IntOffset(panelX, top) }
+                .width(with(density) { widthPx.toDp() })
+                .clip(shape)
+                .background(geometry.containerColor)
+                .layout { measurable, constraints ->
+                    // Keep the row layout at its resting size so text and controls don't
+                    // reflow as the card edge reveals them.
+                    val body = measurable.measure(constraints)
+                    layout(body.width, (body.height * reveal).roundToInt()) { body.place(0, 0) }
                 }
+                .heightIn(max = availableHeight)
+                .pointerInput(Unit) { detectTapGestures {} }
+        ) {
+            CompositionLocalProvider(LocalContentColor provides geometry.contentColor) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
+                        .verticalScroll(rememberScrollState())
+                        .graphicsLayer { alpha = contentAlpha * revealControls }
+                ) { content() }
             }
         }
     }
 }
 
-private class SensorControlsPosition(
-    private val extendTowardEnd: Boolean,
-    private val gap: Int
-) : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize
-    ): IntOffset {
-        val fromLeft = extendTowardEnd == (layoutDirection == LayoutDirection.Ltr)
-        val left = if (fromLeft) anchorBounds.left else anchorBounds.right - popupContentSize.width
-        return IntOffset(left, anchorBounds.bottom + gap)
-    }
+/** The extension grows out of the flat part of the header edge, including while its corners relax. */
+private fun connectedControlsShape(
+    anchor: DashboardSensorControlsAnchor,
+    clearance: Float,
+    radiusPx: Float,
+    fromLeft: Boolean,
+    reveal: Float
+) = GenericShape { size, _ ->
+    val width = size.width
+    val height = size.height
+    val stem = (width - anchor.bounds.width).coerceAtLeast(0f)
+    val remaining = 1f - reveal
+    // Descend from the sensor width first, then open out over the chart.
+    val left = stem * (1f - reveal * reveal) + anchor.innerCornerPx * remaining
+    val right = width - anchor.outerCornerPx * remaining
+    val topLeft = stem + anchor.innerCornerPx
+    val topRight = width - anchor.outerCornerPx
+    val shoulder = minOf(clearance, height / 3f)
+    val radius = minOf(radiusPx, (right - left) / 2f, (height - shoulder) / 2f)
+    val outside = minOf(radius, (topLeft - left) / 2f)
+    val inside = minOf(shoulder, (topLeft - left) - outside)
+    val outerJoin = minOf(shoulder, anchor.outerCornerPx)
+    fun x(value: Float) = if (fromLeft) width - value else value
+
+    moveTo(x(topLeft), 0f)
+    lineTo(x(topRight), 0f)
+    quadraticTo(x(topRight), outerJoin, x(right), outerJoin)
+    lineTo(x(right), height - radius)
+    quadraticTo(x(right), height, x(right - radius), height)
+    lineTo(x(left + radius), height)
+    quadraticTo(x(left), height, x(left), height - radius)
+    lineTo(x(left), shoulder + outside)
+    quadraticTo(x(left), shoulder, x(left + outside), shoulder)
+    lineTo(x(topLeft - inside), shoulder)
+    quadraticTo(x(topLeft), shoulder, x(topLeft), shoulder - inside)
+    close()
 }
 
 @Composable
@@ -144,32 +203,35 @@ internal fun DashboardSensorControls(
 ) {
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
     val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+    val orderRevision by MultiSensorSelection.dashboardOrderRevision.collectAsStateWithLifecycle()
+    val selectionRevision by MultiSensorSelection.revision.collectAsStateWithLifecycle()
     DisposableEffect(viewModel) {
         viewModel.startPolling()
         onDispose { viewModel.stopPolling() }
     }
 
-    val visible = remember(availableIds, sensors, colorRevision) {
-        val colors = SensorVisuals.distinctColorArgbMap(sensors.map { it.serial })
-        sensors.filter { sensor -> availableIds.any { SensorIdentity.matches(it, sensor.serial) } }
-            .map { sensor ->
-                DashboardSensorChoice(
-                    serial = sensor.serial,
-                    name = sensor.displayName.ifBlank { sensor.serial },
-                    shown = sensor.isSelectedForDisplay,
-                    colorArgb = colors.entries.firstOrNull { SensorIdentity.matches(it.key, sensor.serial) }?.value
-                        ?: SensorVisuals.colorArgb(sensor.serial),
-                    customColor = SensorVisuals.colorOverrideArgb(sensor.serial) != null
-                )
-            }
+    val visible = remember(availableIds, sensors, colorRevision, orderRevision, selectionRevision) {
+        val selected = MultiSensorSelection.selectedAvailable(availableIds, SensorIdentity.resolveMainSensor())
+        val colors = SensorVisuals.distinctColorArgbMap(availableIds)
+        MultiSensorSelection.dashboardOrder(availableIds, selected).map { serial ->
+            val sensor = sensors.firstOrNull { SensorIdentity.matches(it.serial, serial) }
+            DashboardSensorChoice(
+                serial = serial,
+                name = sensor?.displayName?.ifBlank { serial } ?: serial,
+                shown = selected.any { SensorIdentity.matches(it, serial) },
+                colorArgb = colors.entries.firstOrNull { SensorIdentity.matches(it.key, serial) }?.value
+                    ?: SensorVisuals.colorArgb(serial),
+                customColor = SensorVisuals.colorOverrideArgb(serial) != null
+            )
+        }
     }
     DashboardSensorControlsContent(
         visible,
         onReorder = { serial, target ->
-            if (!RestrictedMode.current().locked) viewModel.moveDisplaySensor(serial, target)
+            if (!RestrictedMode.current().locked) viewModel.moveDashboardSensor(serial, target, availableIds)
         },
         onToggle = { serial ->
-            if (!RestrictedMode.current().locked) viewModel.toggleDisplaySelection(serial)
+            if (!RestrictedMode.current().locked) viewModel.toggleDashboardSensor(serial, availableIds)
         },
         onColorChange = { serial, argb ->
             if (!RestrictedMode.current().locked) viewModel.setSensorColor(serial, argb)
@@ -200,9 +262,8 @@ internal fun DashboardSensorControlsContent(
     val moveDown = stringResource(R.string.food_move_down)
     fun move(from: Int, to: Int) {
         val source = currentOrder.getOrNull(from) ?: return
-        val target = currentOrder.getOrNull(to)?.takeIf { it.shown }
-            ?: currentOrder.lastOrNull { it.shown } ?: return
-        if (!source.shown || source.serial == target.serial) return
+        val target = currentOrder.getOrNull(to) ?: return
+        if (source.serial == target.serial) return
         onReorder(source.serial, target.serial)
     }
 
@@ -220,21 +281,21 @@ internal fun DashboardSensorControlsContent(
             ) { index, sensor, dragging ->
                 key(sensor.serial) {
                     ReorderableItem {
-                        val shownIndex = shown.indexOfFirst { it.serial == sensor.serial }
-                        val canDrag = sensor.shown && shown.size > 1
+                        val canMoveUp = index > 0
+                        val canMoveDown = index < visible.lastIndex
+                        val canDrag = visible.size > 1
                         val actions = buildList {
-                            if (canDrag && shownIndex > 0) add(CustomAccessibilityAction(moveUp) {
-                                move(index, visible.indexOf(shown[shownIndex - 1])); true
-                            })
-                            if (canDrag && shownIndex < shown.lastIndex) add(CustomAccessibilityAction(moveDown) {
-                                move(index, visible.indexOf(shown[shownIndex + 1])); true
-                            })
+                            if (canMoveUp) add(CustomAccessibilityAction(moveUp) { move(index, index - 1); true })
+                            if (canMoveDown) add(CustomAccessibilityAction(moveDown) { move(index, index + 1); true })
                         }
                         DashboardSensorControlRow(
                             sensor = sensor,
                             canToggle = !sensor.shown || shown.size > 1,
                             onToggle = onToggle,
                             onColorClick = onColorClick,
+                            showTwoMoveSlots = visible.size > 2,
+                            onMoveUp = if (canMoveUp) ({ move(index, index - 1) }) else null,
+                            onMoveDown = if (canMoveDown) ({ move(index, index + 1) }) else null,
                             dragHandle = if (canDrag) Modifier.draggableHandle(
                                 onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
                             ).semantics {
@@ -271,24 +332,35 @@ internal fun DashboardSensorControlsContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DashboardSensorControlRow(
     sensor: DashboardSensorChoice,
     canToggle: Boolean,
     onToggle: (String) -> Unit,
     onColorClick: (String) -> Unit,
+    showTwoMoveSlots: Boolean,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
     dragHandle: Modifier? = null,
     modifier: Modifier = Modifier
 ) {
-    val handleAlpha by animateFloatAsState(
-        if (dragHandle != null) 1f else 0f, ExpressiveMotion.defaultEffects(), label = "SensorDragHandle"
-    )
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box((dragHandle ?: Modifier).size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                Symbols.DragHandleFilled, contentDescription = null,
-                modifier = Modifier.size(20.dp).graphicsLayer { alpha = handleAlpha }
-            )
+        Row(dragHandle ?: Modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (onMoveUp != null) {
+                IconButton(onClick = onMoveUp, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Symbols.ArrowUpwardFilled, stringResource(R.string.food_move_up), Modifier.size(18.dp))
+                }
+            } else if (showTwoMoveSlots) {
+                Box(Modifier.size(48.dp))
+            }
+            if (onMoveDown != null) {
+                IconButton(onClick = onMoveDown, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Symbols.ArrowDownwardFilled, stringResource(R.string.food_move_down), Modifier.size(18.dp))
+                }
+            } else if (showTwoMoveSlots) {
+                Box(Modifier.size(48.dp))
+            }
         }
         SensorIdentityControl(
             name = sensor.name,

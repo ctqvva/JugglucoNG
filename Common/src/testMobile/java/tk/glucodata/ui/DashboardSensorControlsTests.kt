@@ -15,6 +15,7 @@ import androidx.compose.ui.test.center
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -45,8 +46,8 @@ class DashboardSensorControlsTests {
                 DashboardSensorControlsContent(
                     visible = choices,
                     onReorder = { serial, target ->
-                        assertEquals("second", serial)
-                        assertEquals("first", target)
+                        assertEquals(choices.last().serial, serial)
+                        assertEquals(choices.first().serial, target)
                         choices = choices.reversed()
                     },
                     onToggle = { serial -> choices = choices.map { if (it.serial == serial) it.copy(shown = !it.shown) else it } },
@@ -69,8 +70,14 @@ class DashboardSensorControlsTests {
         fun switch(name: String) = compose.onNode(
             hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
         )
+        val firstBounds = compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot
+        val secondBounds = compose.onNodeWithText("Second sensor").fetchSemanticsNode().boundsInRoot
         switch("First sensor").performClick().assertIsOff()
         switch("Second sensor").assertIsOn().assertIsNotEnabled()
-        switch("First sensor").performClick().assertIsOn()
+        assertEquals(firstBounds, compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot)
+        assertEquals(secondBounds, compose.onNodeWithText("Second sensor").fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithContentDescription("Move up").performClick()
+        assertEquals("first", choices.first().serial)
+        switch("First sensor").assertIsOff().performClick().assertIsOn()
     }
 }
