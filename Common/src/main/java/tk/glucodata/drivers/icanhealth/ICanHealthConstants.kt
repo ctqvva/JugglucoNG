@@ -1010,11 +1010,11 @@ object ICanHealthConstants {
      * Builds before this generation parsed the 0x2AAA session start as UTC even when the sensor
      * had sent a local wall clock, so any backfilled record older than the device's UTC offset was
      * stored one whole offset late — a ghost copy of the curve interleaved with the real one.
-     * Bump this to schedule another one-time repull-and-replace for every iCan sensor.
+     * The marker is written only after a confirmed legacy repair commits.
      */
     const val HISTORY_TIMEZONE_REPAIR_GENERATION = 1
 
-    /** Preference key prefix for the repair generation already applied to a given iCan sensor */
+    /** Per-sensor repair state. Missing means unconfirmed; -1 means skew was detected. */
     const val PREF_HISTORY_TZ_REPAIR_PREFIX = "icanhealth_history_tz_repair_"
 
     /**

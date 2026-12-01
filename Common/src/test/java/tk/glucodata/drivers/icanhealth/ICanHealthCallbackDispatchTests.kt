@@ -97,9 +97,9 @@ class ICanHealthCallbackDispatchTests {
         // automatic and live-gap backfill for the rest of the callback's life.
         val glucoseBatch = manager.substringAfter("private fun handleSnHistoryNotification(")
             .substringAfter("ICanHealthConstants.SN_HISTORY_SUBTYPE_GLUCOSE -> {")
-            .substringBefore("ICanHealthConstants.SN_HISTORY_SUBTYPE_ORIGINAL -> {")
+            .substringBefore("else -> { sawUnsupportedSnHistoryBatch = true")
         assertTrue(glucoseBatch.contains(
-            "if (shouldSkipHistoryOverlap(record.sequenceNumber, sampleTimeMs)) { skippedCoveredCount++ continue }",
+            "if (shouldSkipHistoryRecord(record.sequenceNumber, sampleTimeMs)) { skippedCoveredCount++ continue }",
         ))
         assertTrue(glucoseBatch.contains(
             "sawUnsupportedSnHistoryBatch = ICanHealthHistoryPolicy.glucoseBatchShowsUnsupportedHistory(",

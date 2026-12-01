@@ -85,12 +85,16 @@ class ICanHealthWearHistoryTests {
         assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
     }
 
-    @Test fun oneRecordOutsideTheStoresCapacityDoesNotHoldBackTheRest() {
+    @Test fun aPartiallyRefusedNativeBatchKeepsTheMissingRecordForLocalRetry() {
         ICanWearHistoryNatives.refuses = { it == secondsOf(6) }
         transfer(3, 6, 9)
-        assertFalse(unsaved())
+        assertTrue(unsaved())
         assertEquals(listOf(3, 9).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
-        assertEquals(9, get("persistedCoveredSequence"))
+        assertEquals(-1, get("persistedCoveredSequence"))
+        ICanWearHistoryNatives.refuses = { false }
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        assertFalse(unsaved())
+        assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
     }
 
     @Test fun aPendingTimezoneRepairLeavesTheReadingsAroundTheBatchAlone() {
@@ -161,6 +165,8 @@ class ICanWearHistoryNatives {
             rows.clear()
         }
 
+        @JvmStatic @Implementation fun getGlucoseHistoryForSensor(name: String, start: Long): LongArray =
+            rows.filter { it >= start }.flatMap { listOf(it, 1000L, 0L) }.toLongArray()
         @JvmStatic @Implementation fun __staticInitializer__() {}
 
         @JvmStatic @Implementation fun activeSensors(): Array<String> = arrayOf("7BF00099C663AABB")

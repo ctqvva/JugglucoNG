@@ -614,6 +614,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             BucketReplaceOutcome.FAILED -> HistoryReplaceOutcome.FAILED
         }
 
+        fun storeMissingHistoryBatchBlocking(
+            sensorSerial: String,
+            timestamps: LongArray,
+            valuesMgdl: FloatArray,
+        ): LongArray? {
+            var stored = LongArray(0)
+            val outcome = storeHistoryBatch(
+                sensorSerial, timestamps, valuesMgdl, FloatArray(timestamps.size),
+                GlucoseReadingSource.SENSOR, emptyList(), preserveExistingBuckets = true,
+                onStored = { readings -> stored = readings.map(HistoryReading::timestamp).toLongArray() },
+            )
+            return stored.takeUnless { outcome == BucketReplaceOutcome.FAILED }
+        }
+
         private fun storeHistoryBatch(
             sensorSerial: String,
             timestamps: LongArray,
@@ -621,6 +635,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             rawValues: FloatArray,
             source: String,
             replacedIntervalsMs: List<LongRange>,
+            preserveExistingBuckets: Boolean = false,
+            onStored: (List<HistoryReading>) -> Unit = {},
         ): BucketReplaceOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
             if (roomSerial.isBlank()) return BucketReplaceOutcome.FAILED
@@ -660,6 +676,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         readings = readings,
                         bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
                         replacedIntervalsMs = replacedIntervalsMs,
+                        preserveExistingBuckets = preserveExistingBuckets,
+                        onStored = onStored,
                         invalidateAutoDisplayRecords = runCatching {
                             tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(sensorSerial, false) ||
                                 tk.glucodata.drivers.ManagedSensorRuntime.rewritesAutoHistory(sensorSerial)
@@ -908,6 +926,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         invalidateAutoDisplayRecords: Boolean = false,
         invalidateRawDisplayRecords: Boolean = false,
         replacedIntervalsMs: List<LongRange> = emptyList(),
+        preserveExistingBuckets: Boolean = false,
+        onStored: (List<HistoryReading>) -> Unit = {},
     ): BucketReplaceOutcome {
         if (sensorSerial.isBlank() || readings.isEmpty()) return BucketReplaceOutcome.NOTHING_TO_STORE
 
@@ -935,6 +955,21 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     bucketDurationMs = bucketDurationMs,
                 ) ?: return@withContext BucketReplaceOutcome.NOTHING_TO_STORE
                 val storedReadings = database.withTransaction {
+                    if (preserveExistingBuckets) {
+                        val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
+                        val occupiedBuckets = HashSet<Long>()
+                        val start = collapsedReadings.first().timestamp / bucketDurationMs * bucketDurationMs
+                        val end = (collapsedReadings.last().timestamp / bucketDurationMs + 1) * bucketDurationMs - 1
+                        dao.getTimestampsForSensors(serials, start, end).forEach {
+                            occupiedBuckets += it / bucketDurationMs
+                        }
+                        dao.getDeletedTimestampsForSensors(serials, start, end).forEach {
+                            occupiedBuckets += it / bucketDurationMs
+                        }
+                        val missing = collapsedReadings.filter { it.timestamp / bucketDurationMs !in occupiedBuckets }
+                        if (missing.isNotEmpty()) dao.insertAll(missing)
+                        return@withTransaction missing
+                    }
                     val existingProvenance = HashMap<Long, HistoryReading>()
                     for (range in plan.bucketRanges) {
                         val startTimeInclusive = range.firstBucketId * bucketDurationMs
@@ -1018,6 +1053,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     }
                     readingsWithStableSources
                 }
+                if (storedReadings.isEmpty()) return@withContext BucketReplaceOutcome.NOTHING_TO_STORE
+                onStored(storedReadings)
                 BatteryTrace.bump(
                     "room.history.replace_bucket_batch",
                     logEvery = 20L,
@@ -1528,6 +1565,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 null
             }
         }
+    }
+
+    suspend fun getDeletedHistoryTimestampsForSensor(serial: String, startTime: Long, endTime: Long): LongArray {
+        val storageSerial = SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
+        val serials = (resolveQuerySensorSerials(serial) + storageSerial).distinct()
+        return dao.getDeletedTimestampsForSensors(serials, startTime, endTime).toLongArray()
     }
 
     /**

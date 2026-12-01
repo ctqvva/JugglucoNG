@@ -10,6 +10,7 @@ internal data class ICanHealthHistoryReading(
     val glucoseMgdl: Float = Float.NaN,
     val rawCurrent: Float = Float.NaN,
     val temperatureC: Float = Float.NaN,
+    val timezoneRepair: Boolean = false,
 ) {
     val isStorable: Boolean
         get() = timestampMs > 0L && glucoseMgdl.isFinite() && glucoseMgdl > 0f
@@ -65,8 +66,9 @@ internal class ICanHealthHistoryImport {
         glucoseMgdl: Float,
         rawCurrent: Float,
         temperatureC: Float,
+        timezoneRepair: Boolean = false,
     ) {
-        val known = incoming[sequenceNumber] ?: ICanHealthHistoryReading(sequenceNumber)
+        val known = incoming[sequenceNumber] ?: ICanHealthHistoryReading(sequenceNumber, timezoneRepair = timezoneRepair)
         incoming[sequenceNumber] = known.copy(
             timestampMs = if (known.timestampMs > 0L) known.timestampMs else sampleTimeMs,
             glucoseMgdl = glucoseMgdl.takeIf { it.isFinite() && it > 0f } ?: known.glucoseMgdl,

@@ -119,6 +119,24 @@ class HistoryIntervalReplacementTests {
     }
 
     @Test
+    fun fillingVacantMinutesKeepsLiveAndDeletedMinutesAndReportsOnlyInsertedRows() = runBlocking {
+        seed()
+        repository.deleteReadingRows(listOf(serial), at(3))
+        val batch = listOf(reading(0, 205f), reading(3, 206f), reading(5, 120f))
+            .map { it.copy(timestamp = it.timestamp + 12_345L) }
+        var written = emptyList<HistoryReading>()
+
+        assertEquals(BucketReplaceOutcome.STORED, repository.replaceSensorBuckets(
+            serial, batch, 60_000L, preserveExistingBuckets = true, onStored = { written = it },
+        ))
+        assertEquals(listOf(batch.last()), written)
+        assertEquals(listOf(0 to 100f, 1 to 300f, 4 to 300f, 5 to 120f), stored().filter { it.first < 6 })
+        assertEquals(BucketReplaceOutcome.NOTHING_TO_STORE, repository.replaceSensorBuckets(
+            serial, batch, 60_000L, preserveExistingBuckets = true,
+        ))
+    }
+
+    @Test
     fun aBatchTheUserDeletedReplacesNothing() = runBlocking {
         seed()
         val batch = listOf(reading(3, 203f), reading(6, 206f))

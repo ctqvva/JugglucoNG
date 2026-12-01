@@ -54,6 +54,12 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         rawValuesMgdl: FloatArray,
     ): Boolean = HistoryRepository.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl)
 
+    override fun storeMissingHistoryBatchBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+    ): LongArray? = HistoryRepository.storeMissingHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl)
+
     override fun storeHistoryBatchWithSourceBlocking(
         sensorSerial: String,
         timestamps: LongArray,
@@ -90,6 +96,14 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         startTime: Long,
         endTime: Long,
     ): LongArray? = HistoryRepository.getHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime)
+
+    override fun getDeletedHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray = kotlinx.coroutines.runBlocking {
+        HistoryRepository().getDeletedHistoryTimestampsForSensor(sensorSerial, startTime, endTime)
+    }
 
     override fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean? =
         HistoryRepository.isMinuteDeletedByUserBlocking(sensorSerial, timestamp)
