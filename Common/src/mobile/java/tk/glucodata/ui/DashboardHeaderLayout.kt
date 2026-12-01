@@ -23,14 +23,12 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +63,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -349,93 +345,130 @@ internal fun DashboardSensorPanel(
         interactionSource = interactionSource
     ) {
         Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = SensorPanelPadding, vertical = 12.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.Start
-            ) {
-                // Quiet window: visible while it runs, so nobody forgets it.
-                if (quietWindowUntilMs > 0L) {
-                    QuietWindowHeaderChip(
-                        untilMs = quietWindowUntilMs,
-                        onClick = onQuietWindowClick,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                }
-
-                // Signal quality (start) and how old the newest reading is (end). The
-                // counter is opt-in via Display → Dashboard readouts.
-                if (noiseLevel > 0f || readingMillis != null) {
-                    SignalQualityAndReadingAgeRow(
-                        noiseLevel = noiseLevel,
-                        readingMillis = readingMillis,
-                        contentColor = animatedContentColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
-                    )
-                }
-
-                if (displayName.isNotEmpty()) {
-                    SensorNameLine(
-                        displayName = displayName,
-                        isCloneSource = isCloneSource,
-                        cloneTransport = cloneTransport,
-                        activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f),
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                }
-
-                if (statusText != null) {
-                    if (statusText.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = animatedContentColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
+            SensorPanelContent(
+                modifier = Modifier.fillMaxSize()
+                    .padding(horizontal = SensorPanelPadding),
+                readouts = {
+                    // Quiet window: visible while it runs, so nobody forgets it.
+                    if (quietWindowUntilMs > 0L) {
+                        QuietWindowHeaderChip(
+                            untilMs = quietWindowUntilMs,
+                            onClick = onQuietWindowClick,
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
-                } else {
-                    val showRemainingHours = hoursRemaining in 0L..24L
-                    val lifetimeText = if (showRemainingHours) "$hoursRemaining" + "h" else daysText
-                    if (lifetimeText.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        SensorLifetimeLine(
-                            text = lifetimeText,
-                            color = animatedContentColor,
-                            // The hourglass is the warning, so it always shows; the calendar
-                            // is decoration and steps aside when the text needs its room.
-                            iconIsDecorative = !showRemainingHours,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
-                        ) {
-                            if (showRemainingHours) {
-                                // Turns faster as the last hours run out.
-                                val duration = (500 + (1500 * (hoursRemaining / 24f))).toInt().coerceAtLeast(500)
-                                AnimatedHourglassIcon(
-                                    color = animatedContentColor.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(SensorPanelIconSize),
-                                    cycleDuration = duration
-                                )
-                            } else {
-                                CustomCalendarIcon(
-                                    color = animatedContentColor.copy(alpha = 0.6f),
-                                    modifier = Modifier
-                                        .size(SensorPanelIconSize)
-                                        .padding(SensorPanelDrawnIconInset),
-                                    currentDay = currentDay
-                                )
+
+                    // Signal quality (start) and how old the newest reading is (end). The
+                    // counter is opt-in via Display → Dashboard readouts.
+                    if (noiseLevel > 0f || readingMillis != null) {
+                        SignalQualityAndReadingAgeRow(
+                            noiseLevel = noiseLevel,
+                            readingMillis = readingMillis,
+                            contentColor = animatedContentColor,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                name = {
+                    if (displayName.isNotEmpty()) {
+                        SensorNameLine(
+                            displayName = displayName,
+                            isCloneSource = isCloneSource,
+                            cloneTransport = cloneTransport,
+                            activeSensors = activeSensors,
+                            color = animatedContentColor.copy(alpha = 0.7f)
+                        )
+                    }
+                },
+                detail = {
+                    if (statusText != null) {
+                        if (statusText.isNotEmpty()) {
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = animatedContentColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        val showRemainingHours = hoursRemaining in 0L..24L
+                        val lifetimeText = if (showRemainingHours) "$hoursRemaining" + "h" else daysText
+                        if (lifetimeText.isNotEmpty()) {
+                            SensorLifetimeLine(
+                                text = lifetimeText,
+                                color = animatedContentColor,
+                                // The hourglass is the warning, so it always shows; the calendar
+                                // is decoration and steps aside when the text needs its room.
+                                iconIsDecorative = !showRemainingHours
+                            ) {
+                                if (showRemainingHours) {
+                                    // Turns faster as the last hours run out.
+                                    val duration = (500 + (1500 * (hoursRemaining / 24f))).toInt().coerceAtLeast(500)
+                                    AnimatedHourglassIcon(
+                                        color = animatedContentColor.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(SensorPanelIconSize),
+                                        cycleDuration = duration
+                                    )
+                                } else {
+                                    CustomCalendarIcon(
+                                        color = animatedContentColor.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .size(SensorPanelIconSize)
+                                            .padding(SensorPanelDrawnIconInset),
+                                        currentDay = currentDay
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
+            )
+        }
+    }
+}
+
+/** Holds the name at the vertical midpoint when the readouts and detail leave room. */
+@Composable
+private fun SensorPanelContent(
+    modifier: Modifier,
+    readouts: @Composable () -> Unit,
+    name: @Composable () -> Unit,
+    detail: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Column { readouts() }
+            Box { name() }
+            Box { detail() }
+        }
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val top = measurables[0].measure(loose)
+        val middle = measurables[1].measure(loose)
+        val bottom = measurables[2].measure(loose)
+        val gap = 4.dp.roundToPx()
+        val topGap = if (top.height > 0 && (middle.height > 0 || bottom.height > 0)) gap else 0
+        val bottomGap = if (middle.height > 0 && bottom.height > 0) gap else 0
+        val beforeName = top.height + topGap
+        val afterName = bottomGap + bottom.height
+        val totalHeight = beforeName + middle.height + afterName
+        val height = constraints.constrainHeight(totalHeight + 12.dp.roundToPx() * 2)
+        val width = constraints.constrainWidth(maxOf(top.width, middle.width, bottom.width))
+        val spare = (height - totalHeight).coerceAtLeast(0)
+        val nameTop = if (top.height > 0 && middle.height > 0 && bottom.height > 0 && spare > 0) {
+            // Keep the usual measured height, borrowing from its padding when the detail
+            // line is taller than the readouts.
+            val inset = minOf(8.dp.roundToPx(), spare / 2)
+            ((height - middle.height) / 2).coerceIn(beforeName + inset, beforeName + spare - inset)
+        } else {
+            spare / 2 + beforeName
+        }
+        layout(width, height) {
+            top.placeRelative(0, nameTop - beforeName)
+            middle.placeRelative(0, nameTop)
+            bottom.placeRelative(0, nameTop + middle.height + bottomGap)
         }
     }
 }
@@ -476,10 +509,7 @@ private fun Modifier.sensorLifeFill(progress: Float): Modifier {
                 )
             )
         }
-        // A sliver no wider than its rounded edge reads as a stripe along the card's curve,
-        // not as progress, so a fresh sensor's fill fades in while it grows to that width.
-        val presence = (width / (SensorLifeFillEdge.toPx() * 2f)).coerceIn(0f, 1f)
-        drawPath(path, color, alpha = presence)
+        drawPath(path, color)
     }
 }
 
@@ -509,19 +539,10 @@ private fun SensorNameLine(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val dotCount = if (activeSensors.size > 1) (activeSensors.size + 1) / 2 else 0
-    val railWidth = if (dotCount > 0) 10.dp * dotCount else 0.dp
-    val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
-    val sensorColors = remember(activeSensors, colorRevision) {
-        if (dotCount > 0) SensorVisuals.distinctColorArgbMap(activeSensors) else emptyMap()
-    }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (dotCount > 0) {
-            SensorDotRail(activeSensors.take(dotCount), sensorColors, railWidth, Alignment.End)
-        }
         if (isCloneSource) {
             CloneSourceMark(
                 transport = cloneTransport,
@@ -560,33 +581,25 @@ private fun SensorNameLine(
             )
         }
 
-        if (dotCount > 0) {
-            SensorDotRail(activeSensors.drop(dotCount), sensorColors, railWidth, Alignment.Start)
-        }
-    }
-}
-
-@Composable
-private fun SensorDotRail(
-    sensors: List<String>,
-    colors: Map<String, Int>,
-    width: androidx.compose.ui.unit.Dp,
-    alignment: Alignment.Horizontal
-) {
-    Row(
-        modifier = Modifier.width(width).padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, alignment),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for (serial in sensors) {
-            key(serial) {
-                val accent by animateColorAsState(
-                    Color(colors.entries.firstOrNull { tk.glucodata.SensorIdentity.matches(it.key, serial) }?.value
-                        ?: SensorVisuals.colorArgb(serial)),
-                    ExpressiveMotion.defaultEffects(),
-                    label = "SensorDot"
-                )
-                Box(Modifier.size(6.dp).background(accent, CircleShape))
+        // One dot per sensor on screen; a single sensor needs none.
+        if (activeSensors.size > 1) {
+            val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+            val sensorColors = remember(activeSensors, colorRevision) {
+                SensorVisuals.distinctColorArgbMap(activeSensors)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            activeSensors.forEachIndexed { index, serial ->
+                androidx.compose.runtime.key(serial) {
+                    val accent by animateColorAsState(
+                        Color(sensorColors.entries.firstOrNull { (selected, _) ->
+                            tk.glucodata.SensorIdentity.matches(selected, serial)
+                        }?.value ?: SensorVisuals.colorArgb(serial)),
+                        ExpressiveMotion.defaultEffects(),
+                        label = "SensorDot"
+                    )
+                    Box(Modifier.size(6.dp).background(accent, CircleShape))
+                    if (index < activeSensors.lastIndex) Spacer(Modifier.width(4.dp))
+                }
             }
         }
     }

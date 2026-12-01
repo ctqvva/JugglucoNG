@@ -120,9 +120,8 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         val panelX = if (fromLeft) left else right - widthPx
         val availableHeight = with(density) { (constraints.maxHeight - top).coerceAtLeast(0).toDp() }
         val reveal = progress.coerceIn(0f, 1f)
-        val revealControls = ((reveal - 0.6f) / 0.4f).coerceIn(0f, 1f)
-        val shape = with(density) {
-            connectedControlsShape(geometry, shoulder.toPx(), 16.dp.toPx(), fromLeft, reveal)
+        val shape = remember(density, geometry, shoulder, fromLeft) {
+            with(density) { connectedControlsShape(geometry, shoulder.toPx(), 16.dp.toPx(), fromLeft) }
         }
         if (expanded) {
             val closeLabel = stringResource(R.string.close)
@@ -151,7 +150,7 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
                     Modifier.fillMaxWidth()
                         .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
                         .verticalScroll(rememberScrollState())
-                        .graphicsLayer { alpha = contentAlpha * revealControls }
+                        .graphicsLayer { alpha = contentAlpha }
                 ) { content() }
             }
         }
@@ -163,34 +162,29 @@ private fun connectedControlsShape(
     anchor: DashboardSensorControlsAnchor,
     clearance: Float,
     radiusPx: Float,
-    fromLeft: Boolean,
-    reveal: Float
+    fromLeft: Boolean
 ) = GenericShape { size, _ ->
     val width = size.width
     val height = size.height
     val stem = (width - anchor.bounds.width).coerceAtLeast(0f)
-    val remaining = 1f - reveal
-    // Descend from the sensor width first, then open out over the chart.
-    val left = stem * (1f - reveal * reveal) + anchor.innerCornerPx * remaining
-    val right = width - anchor.outerCornerPx * remaining
     val topLeft = stem + anchor.innerCornerPx
     val topRight = width - anchor.outerCornerPx
     val shoulder = minOf(clearance, height / 3f)
-    val radius = minOf(radiusPx, (right - left) / 2f, (height - shoulder) / 2f)
-    val outside = minOf(radius, (topLeft - left) / 2f)
-    val inside = minOf(shoulder, (topLeft - left) - outside)
+    val radius = minOf(radiusPx, width / 2f, (height - shoulder) / 2f)
+    val outside = minOf(radius, topLeft / 2f)
+    val inside = minOf(shoulder, topLeft - outside)
     val outerJoin = minOf(shoulder, anchor.outerCornerPx)
     fun x(value: Float) = if (fromLeft) width - value else value
 
     moveTo(x(topLeft), 0f)
     lineTo(x(topRight), 0f)
-    quadraticTo(x(topRight), outerJoin, x(right), outerJoin)
-    lineTo(x(right), height - radius)
-    quadraticTo(x(right), height, x(right - radius), height)
-    lineTo(x(left + radius), height)
-    quadraticTo(x(left), height, x(left), height - radius)
-    lineTo(x(left), shoulder + outside)
-    quadraticTo(x(left), shoulder, x(left + outside), shoulder)
+    quadraticTo(x(topRight), outerJoin, x(width), outerJoin)
+    lineTo(x(width), height - radius)
+    quadraticTo(x(width), height, x(width - radius), height)
+    lineTo(x(radius), height)
+    quadraticTo(x(0f), height, x(0f), height - radius)
+    lineTo(x(0f), shoulder + outside)
+    quadraticTo(x(0f), shoulder, x(outside), shoulder)
     lineTo(x(topLeft - inside), shoulder)
     quadraticTo(x(topLeft), shoulder, x(topLeft), shoulder - inside)
     close()

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -18,9 +19,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertCountEquals
@@ -275,14 +280,47 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun nameIsCenteredAndLifetimeKeepsItsLeadingIcon() {
-        header(showReadingAge = false)
+    @Test fun nameIsVerticallyCenteredWithStartAlignedDetail() {
+        header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(panel.center.x, name.center.x, 1f)
+        assertEquals(panel.center.y, name.center.y, 1f)
+        assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
-        val lifetimeCenter = (left("5 / 15") - iconAndGap + right("5 / 15")) / 2f
-        assertEquals(panel.center.x, lifetimeCenter, 1f)
+        assertEquals(name.left + iconAndGap, left("5 / 15"), 1f)
+    }
+
+    @Test fun earlyLifetimeFillKeepsItsNormalTint() {
+        val surface = Color(0xFF26241B)
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                DashboardSensorPanel(
+                    displayName = SENSOR,
+                    isCloneSource = false,
+                    cloneTransport = null,
+                    activeSensors = emptyList(),
+                    statusText = null,
+                    daysText = "1 / 15",
+                    hoursRemaining = 999L,
+                    currentDay = 1,
+                    progress = 0.08f,
+                    noiseLevel = 0f,
+                    readingMillis = null,
+                    quietWindowUntilMs = 0L,
+                    containerColor = surface,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(24.dp),
+                    onClick = {},
+                    onQuietWindowClick = {},
+                    modifier = Modifier.width(120.dp).height(88.dp)
+                )
+            }
+        }
+        val pixels = compose.onNodeWithText(SENSOR).captureToImage().toPixelMap()
+        val actual = pixels[3, pixels.height / 2]
+        val expected = StatusPalette.sensorLifeFill.copy(alpha = 0.25f).compositeOver(surface)
+        assertEquals(expected.green, actual.green, 2f / 255)
+        assertEquals(expected.red, actual.red, 2f / 255)
     }
 
     @Test fun statusWidensThePanelWithPairedReadingsAtRest() {
