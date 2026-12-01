@@ -3,18 +3,24 @@ package tk.glucodata.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.LayoutDirection
+import tk.glucodata.ui.util.ExpressiveMotion
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,32 +35,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.IntrinsicMeasurable
-import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutModifier
-import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -66,8 +59,6 @@ import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import tk.glucodata.CloneTransport
-import tk.glucodata.R
-import tk.glucodata.ui.util.ExpressiveMotion
 
 /** Space between the reading card and the sensor panel. */
 internal val HeroSensorGap = 4.dp
@@ -97,9 +88,8 @@ internal fun heroSensorBaseSplit(availablePx: Int): Pair<Int, Int> {
  * not, it takes width the reading card is not using, and nothing more.
  *
  * @param preferredPx the width at which none of the panel's own lines is cut.
- * @param heroNeedPx the width the reading card's content takes at its full size, or null
- *   when the card has nothing to give (a wrapped status line, paired sensors, a value that
- *   is already shrunk to fit).
+ * @param heroNeedPx the width reserved for the reading card, or null when it has no spare
+ *   width to offer.
  */
 internal fun sensorPanelWidth(availablePx: Int, preferredPx: Int, heroNeedPx: Int?, stepPx: Int): Int {
     val base = heroSensorBaseSplit(availablePx).second
@@ -246,25 +236,9 @@ private class AnimatedPanelWidth(private val scope: CoroutineScope) {
 }
 
 /**
- * For a line that may be cut short (a sensor name, a status sentence): it is laid out in
- * the width it is given and never asks its card to grow for it.
- */
-internal fun Modifier.neverWidensParent(): Modifier = this.then(NeverWidensParent)
-
-private object NeverWidensParent : LayoutModifier {
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val placeable = measurable.measure(constraints)
-        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-    }
-
-    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = 0
-
-    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = 0
-}
-
-/**
  * The sensor panel beside the reading: signal quality and reading age, the sensor's name,
- * and its lifetime (or its status when that matters more), with a meter for lifetime used.
+ * and its lifetime (or its status when that matters more), over a fill showing how much
+ * of the lifetime is used.
  */
 @Composable
 internal fun DashboardSensorPanel(
@@ -309,7 +283,7 @@ internal fun DashboardSensorPanel(
         shape = shape,
         interactionSource = interactionSource
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().sensorLifeFill(progress)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -355,19 +329,12 @@ internal fun DashboardSensorPanel(
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.labelLarge,
-                            color = animatedContentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.neverWidensParent()
+                            color = animatedContentColor
                         )
                     }
                 } else {
                     val showRemainingHours = hoursRemaining in 0L..24L
-                    val lifetimeText = if (showRemainingHours) {
-                        stringResource(R.string.sensor_age_hours_compact, hoursRemaining)
-                    } else {
-                        daysText
-                    }
+                    val lifetimeText = if (showRemainingHours) "$hoursRemaining" + "h" else daysText
                     if (lifetimeText.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         SensorLifetimeLine(
@@ -397,42 +364,56 @@ internal fun DashboardSensorPanel(
                         }
                     }
                 }
-                if (progress > 0f || daysText.isNotEmpty() || hoursRemaining in 0L..24L) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    SensorWearMeter(progress, animatedContentColor)
-                }
             }
         }
     }
 }
 
+/**
+ * The share of the sensor's lifetime used, as a tint across the panel from its start edge.
+ * It grows and changes colour on the effects spring (a meter must not overshoot), and its
+ * leading edge is rounded like the cards around it rather than cut square through the text.
+ */
 @Composable
-private fun SensorWearMeter(progress: Float, contentColor: Color) {
-    val used by animateFloatAsState(
-        targetValue = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f,
-        animationSpec = ExpressiveMotion.slowEffects(),
-        label = "SensorWear"
-    )
+private fun Modifier.sensorLifeFill(progress: Float): Modifier {
+    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.slowEffects(), label = "SensorLifeFill")
     val color by animateColorAsState(
         targetValue = when {
             progress > 0.95f -> MaterialTheme.colorScheme.error
             progress > 0.80f -> MaterialTheme.colorScheme.tertiary
-            else -> lerp(StatusPalette.sensorLifeFill, contentColor, 0.3f)
-        },
+            else -> StatusPalette.sensorLifeFill
+        }.copy(alpha = SensorLifeFillAlpha),
         animationSpec = ExpressiveMotion.slowEffects(),
-        label = "SensorWearColor"
+        label = "SensorLifeFillColor"
     )
-    val label = stringResource(R.string.sensor_age)
-    LinearWavyProgressIndicator(
-        progress = { used },
-        modifier = Modifier.neverWidensParent().fillMaxWidth().semantics { contentDescription = label },
-        color = color,
-        trackColor = contentColor.copy(alpha = 0.2f),
-        stopSize = 0.dp,
-        wavelength = 24.dp,
-        waveSpeed = 0.dp
-    )
+    return drawBehind {
+        val width = size.width * fill.coerceIn(0f, 1f)
+        if (width <= 0f) return@drawBehind
+        // Never more rounding than the fill is wide; a full fill is square, the card clips it.
+        val edge = if (fill >= 1f) 0f else minOf(SensorLifeFillEdge.toPx(), width)
+        val corner = CornerRadius(edge, edge)
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val left = if (rtl) size.width - width else 0f
+        val path = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = left, top = 0f, right = left + width, bottom = size.height,
+                    topLeftCornerRadius = if (rtl) corner else CornerRadius.Zero,
+                    topRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
+                    bottomRightCornerRadius = if (rtl) CornerRadius.Zero else corner,
+                    bottomLeftCornerRadius = if (rtl) corner else CornerRadius.Zero
+                )
+            )
+        }
+        // A sliver no wider than its rounded edge reads as a stripe along the card's curve,
+        // not as progress, so a fresh sensor's fill fades in while it grows to that width.
+        val presence = (width / (SensorLifeFillEdge.toPx() * 2f)).coerceIn(0f, 1f)
+        drawPath(path, color, alpha = presence)
+    }
 }
+
+private const val SensorLifeFillAlpha = 0.25f
+private val SensorLifeFillEdge = 16.dp
 
 private val SensorPanelPadding = 16.dp
 /**
@@ -457,7 +438,6 @@ private fun SensorNameLine(
     color: Color
 ) {
     Row(
-        modifier = Modifier.neverWidensParent(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isCloneSource) {
@@ -472,9 +452,7 @@ private fun SensorNameLine(
                 text = displayName,
                 style = MaterialTheme.typography.labelMedium,
                 color = color,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false) // shrinks to leave the dots their room
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
 
@@ -522,8 +500,6 @@ private fun SensorLifetimeLine(
         modifier = modifier,
         content = {
             icon()
-            // The panel's main fact, so it carries the panel's emphasis; a new day rolls in
-            // the way a new reading does in the card beside it.
             AnimatedContent(
                 targetState = text,
                 transitionSpec = {
@@ -532,26 +508,9 @@ private fun SensorLifetimeLine(
                 },
                 label = "SensorLifetime"
             ) { shown ->
-                // Keep the entire label as one string for bidi layout and accessibility.
-                val countEnd = shown.indexOfFirst { !it.isDigit() }
-                val hasLeadingCount = countEnd > 0 || (countEnd == -1 && shown.isNotEmpty())
-                val suffixSize = MaterialTheme.typography.labelLarge.fontSize
-                val label = remember(shown, countEnd, suffixSize) {
-                    buildAnnotatedString {
-                        append(shown)
-                        if (countEnd > 0) addStyle(SpanStyle(fontSize = suffixSize), countEnd, shown.length)
-                    }
-                }
                 Text(
-                    text = label,
-                    style = if (hasLeadingCount) {
-                        MaterialTheme.typography.titleLargeEmphasized
-                    } else {
-                        MaterialTheme.typography.titleMediumEmphasized
-                    }.copy(
-                        fontFeatureSettings = "tnum",
-                        textDirection = TextDirection.ContentOrLtr
-                    ),
+                    text = shown,
+                    style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.ContentOrLtr),
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
