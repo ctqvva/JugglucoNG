@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -14,9 +16,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.center
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -53,8 +58,8 @@ class DashboardHeaderLayoutTests {
     }
 
     @Test fun panelGrowsInStepsIntoWidthTheReadingDoesNotUse() {
-        assertEquals(196 + 16, sensorPanelWidth(availablePx = 652, preferredPx = 200, heroNeedPx = 300, stepPx = 16))
-        assertEquals(196 + 32, sensorPanelWidth(availablePx = 652, preferredPx = 228, heroNeedPx = 300, stepPx = 16))
+        assertEquals(200, sensorPanelWidth(availablePx = 652, preferredPx = 200, heroNeedPx = 300, stepPx = 16))
+        assertEquals(212, sensorPanelWidth(availablePx = 652, preferredPx = 228, heroNeedPx = 300, stepPx = 16))
     }
 
     @Test fun panelNeverTakesWidthTheReadingNeeds() {
@@ -65,8 +70,12 @@ class DashboardHeaderLayoutTests {
         assertEquals(196, sensorPanelWidth(availablePx = 652, preferredPx = 400, heroNeedPx = null, stepPx = 16))
     }
 
-    @Test fun panelNeverBecomesTheLargerCard() {
-        assertEquals(326, sensorPanelWidth(availablePx = 652, preferredPx = 600, heroNeedPx = 100, stepPx = 16))
+    @Test fun longLabelsHaveDiminishingInfluenceOnTheSplit() {
+        val long = sensorPanelWidth(availablePx = 652, preferredPx = 600, heroNeedPx = 100, stepPx = 16)
+        val veryLong = sensorPanelWidth(availablePx = 652, preferredPx = 1600, heroNeedPx = 100, stepPx = 16)
+        assertTrue(long > heroSensorBaseSplit(652).second)
+        assertTrue(veryLong - long <= 16)
+        assertTrue(veryLong < 326)
     }
 
     @Test fun crowdedOnlyWhenTheRoomyReadingLeavesTooLittle() {
@@ -101,17 +110,17 @@ class DashboardHeaderLayoutTests {
         assertEquals(80f, bounds("panel").height, 0f)
         assertEquals(false, crowded)
 
-        // 120 wanted, 30 past its share: the panel takes whole 8dp steps, so 32.
+        // 120 wanted, 30 past its share: the resting panel takes only two steps.
         compose.runOnIdle { panelWidth = 120 }
         compose.waitForIdle()
-        assertEquals(122f, bounds("panel").width, 0f)
-        assertEquals(178f, bounds("hero").width, 0f)
+        assertEquals(106f, bounds("panel").width, 0f)
+        assertEquals(194f, bounds("hero").width, 0f)
         assertEquals(false, crowded)
 
-        // 170 wanted: more than the roomy reading leaves (150), and capped at half the row.
+        // A much longer label only adds one more step.
         compose.runOnIdle { panelWidth = 170 }
         compose.waitForIdle()
-        assertEquals(150f, bounds("panel").width, 0f)
+        assertEquals(114f, bounds("panel").width, 0f)
         assertEquals(true, crowded)
     }
 
@@ -152,9 +161,9 @@ class DashboardHeaderLayoutTests {
         assertSplit(210f, 90f)
 
         compose.runOnIdle { panelNeed = 120 }
-        assertSplit(201f, 99f)
+        assertSplit(202f, 98f)
         compose.runOnIdle { pressBias = -1f }
-        assertSplit(201f, 99f)
+        assertSplit(202f, 98f)
         compose.runOnIdle { pressBias = 1f }
         assertSplit(201f, 99f)
     }
@@ -165,6 +174,7 @@ class DashboardHeaderLayoutTests {
         paired: Boolean = false,
         widthDp: Int = HEADER_WIDTH_DP,
         fontScale: Float = 1f,
+        testControls: Boolean = false,
         status: () -> String = { "" }
     ) {
         val now = System.currentTimeMillis()
@@ -189,6 +199,7 @@ class DashboardHeaderLayoutTests {
             JugglucoTheme(ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
                     Box(Modifier.width(widthDp.dp)) {
+                        var expanded by remember { mutableStateOf(false) }
                         DashboardCombinedHeader(
                             currentGlucose = "7,8",
                             currentRate = -0.4f,
@@ -206,7 +217,10 @@ class DashboardHeaderLayoutTests {
                             dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
                             isMmol = true,
                             showDelta = true,
-                            showReadingAge = showReadingAge
+                            showReadingAge = showReadingAge,
+                            onSensorCardClick = { expanded = !expanded },
+                            sensorControlsExpanded = expanded.takeIf { testControls },
+                            sensorControls = { Text("Sensor controls") }
                         )
                     }
                 }
@@ -223,7 +237,8 @@ class DashboardHeaderLayoutTests {
 
     /** Where the sensor panel's text starts at the default 70 / 30: after the reading card, the gap and its padding. */
     private val defaultPanelTextLeft: Float
-        get() = heroSensorBaseSplit(HEADER_WIDTH_DP * 2 - 4 * 2).first + (4 + 16) * 2f
+        get() = heroSensorBaseSplit(HEADER_WIDTH_DP * 2 - 4 * 2).first +
+            (HeroSensorGap.value + SensorPanelPadding.value) * 2f
 
     @Test fun headerKeepsItsSplitWhenThePanelFits() {
         header(showReadingAge = false)
@@ -234,7 +249,7 @@ class DashboardHeaderLayoutTests {
         header(showReadingAge = true)
         val panelTextLeft = left("3MH01")
         assertTrue("panel grew: $panelTextLeft < $defaultPanelTextLeft", panelTextLeft < defaultPanelTextLeft)
-        assertTrue("reading stays whole", right("7,8") < panelTextLeft - (4 + 16) * 2f)
+        assertTrue("reading stays whole", right("7,8") < panelTextLeft - (HeroSensorGap.value + SensorPanelPadding.value) * 2f)
     }
 
     @Test fun lifetimeIconComesBeforeTheLifetime() {
@@ -248,12 +263,12 @@ class DashboardHeaderLayoutTests {
         val name = "X-222227JPEB"
         header(showReadingAge = true, sensorName = name, paired = true, widthDp = 360) { status }
         val normalPanelStart = left(name)
-        assertTextFits(name)
+        assertEquals(1, textLayout(name).lineCount)
 
         compose.runOnIdle { status = REBUILD_STATUS }
         assertTrue("the full status asks for more width", left(name) < normalPanelStart)
-        assertTextFits(name)
-        assertTextFits(REBUILD_STATUS)
+        assertEquals(1, textLayout(name).lineCount)
+        assertTrue(textLayout(REBUILD_STATUS).lineCount <= 2)
         assertTextFits("7,8")
         assertTextFits("3,7")
 
@@ -261,23 +276,73 @@ class DashboardHeaderLayoutTests {
         assertEquals(normalPanelStart, left(name), 0f)
     }
 
-    @Test fun longPanelTextWrapsWhenTheSplitReachesItsWidthLimit() {
+    @Test fun longPanelTextStaysCompactWithLargeFontsAndPairedReadings() {
         val name = "X-222227JPEB-1234567890"
         header(showReadingAge = true, sensorName = name, paired = true, widthDp = 288, fontScale = 1.3f) {
-            REBUILD_STATUS
+            REBUILD_STATUS.repeat(4)
         }
-        assertTextFits(name)
-        val status = assertTextFits(REBUILD_STATUS)
-        assertTrue("the long status wraps", status.lineCount > 1)
+        assertEquals(1, textLayout(name).lineCount)
+        val status = textLayout(REBUILD_STATUS.repeat(4))
+        assertEquals(2, status.lineCount)
+        assertTrue(status.isLineEllipsized(1))
         assertTextFits("7,8")
         assertTextFits("3,7")
     }
 
-    private fun assertTextFits(text: String): TextLayoutResult {
+    @Test fun pressingExpandsThePanelToRevealTheName() {
+        val name = "X-222227JPEB"
+        header(showReadingAge = true, sensorName = name, paired = true, widthDp = 360)
+        val atRest = left(name)
+        val sensor = compose.onNodeWithText(name)
+        sensor.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(600)
+        assertTrue("panel widened on press", left(name) < atRest)
+        assertTextFits(name)
+        sensor.performTouchInput { up() }
+        assertEquals(atRest, left(name), 0f)
+    }
+
+    @Test fun sensorCardTogglesItsInlineControls() {
+        header(showReadingAge = false, paired = true, testControls = true)
+        val sensorCard = compose.onNodeWithText(SENSOR)
+        val controls = compose.onNodeWithText("Sensor controls")
+        controls.assertDoesNotExist()
+        sensorCard.performClick()
+        controls.assertExists()
+        sensorCard.performClick()
+        controls.assertDoesNotExist()
+    }
+
+    @Test fun signalAndOptionalAgeBothFitAtLargeFontInANarrowPanel() {
+        val readingMillis = System.currentTimeMillis() + 10_000
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalDensity provides Density(2f, 1.3f)) {
+                    SignalQualityAndReadingAgeRow(
+                        noiseLevel = 38.5f,
+                        readingMillis = readingMillis,
+                        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.width(72.dp)
+                    )
+                }
+            }
+        }
+        assertTextFits("38.5")
+        assertTextFits("0s")
+        val noise = compose.onNodeWithText("38.5").fetchSemanticsNode().boundsInRoot
+        val clock = compose.onNodeWithText("0s").fetchSemanticsNode().boundsInRoot
+        assertTrue("both readouts have their own line", clock.top >= noise.bottom)
+    }
+
+    private fun textLayout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val layout = layouts.single()
+        return layouts.single()
+    }
+
+    private fun assertTextFits(text: String): TextLayoutResult {
+        val layout = textLayout(text)
         val lastLine = layout.lineCount - 1
         val widestLine = (0..lastLine).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
         assertTrue("$text width $widestLine fits ${layout.size}", widestLine <= layout.size.width + 1f)

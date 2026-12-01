@@ -48,6 +48,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -59,6 +65,9 @@ import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import tk.glucodata.CloneTransport
+import tk.glucodata.R
+import tk.glucodata.ui.util.LargestFittingSize
+import tk.glucodata.ui.util.labelSizes
 
 /** Space between the reading card and the sensor panel. */
 internal val HeroSensorGap = 4.dp
@@ -84,8 +93,8 @@ internal fun heroSensorBaseSplit(availablePx: Int): Pair<Int, Int> {
 }
 
 /**
- * How wide the sensor panel is. It keeps its 30% while its lines fit there; when they do
- * not, it takes width the reading card is not using, and nothing more.
+ * The resting panel trades some spare width for longer labels. A very long label has
+ * diminishing influence on the split, so it cannot make either card dominate the row.
  *
  * @param preferredPx the width at which none of the panel's own lines is cut.
  * @param heroNeedPx the width reserved for the reading card, or null when it has no spare
@@ -97,8 +106,11 @@ internal fun sensorPanelWidth(availablePx: Int, preferredPx: Int, heroNeedPx: In
     val limit = minOf(availablePx - heroNeedPx, (availablePx * SENSOR_MAX_SHARE).roundToInt())
     if (limit <= base) return base
     val step = stepPx.coerceAtLeast(1)
-    val steps = (preferredPx - base + step - 1) / step
-    return minOf(base + steps * step, limit)
+    val requestedGrowth = preferredPx - base
+    val restingRoom = maxOf(step, (limit - base) / 2).toFloat()
+    val growth = requestedGrowth.toFloat() / (requestedGrowth + restingRoom) * restingRoom
+    val steps = (growth / step).roundToInt().coerceAtLeast(1)
+    return minOf(base + minOf(requestedGrowth, steps * step), limit)
 }
 
 /** Whether the panel's lines are cut even with all the width the reading card can spare. */
@@ -176,7 +188,7 @@ internal fun HeroSensorSplit(
             val sensorWidth = restingSensorWidth + pressedSplitShiftPx(
                 bias = bias(),
                 restingSensorPx = restingSensorWidth,
-                sensorSparePx = restingSensorWidth - preferred,
+                sensorPreferredPx = preferred,
                 heroSparePx = heroNeed?.let { restingHeroWidth - it } ?: 0,
                 sensorLimitPx = (available * SENSOR_MAX_SHARE).roundToInt()
             )
@@ -199,17 +211,20 @@ internal fun HeroSensorSplit(
 /** How far a pressed card widens into its neighbour, as a share of the panel's width. */
 private const val PRESSED_WIDEN_SHARE = 0.15f
 
-/** A press can borrow from either card's spare width, up to 15% of the sensor panel. */
+/** The sensor can use the extra press width to reveal its longer text. */
 private fun pressedSplitShiftPx(
     bias: Float,
     restingSensorPx: Int,
-    sensorSparePx: Int,
+    sensorPreferredPx: Int,
     heroSparePx: Int,
     sensorLimitPx: Int
 ): Int {
-    val shift = (restingSensorPx * PRESSED_WIDEN_SHARE * bias.coerceIn(-1f, 1f)).roundToInt()
+    val visibleGrowth = restingSensorPx * PRESSED_WIDEN_SHARE
+    val revealWidth = sensorPreferredPx - restingSensorPx
+    val movement = if (bias > 0) maxOf(visibleGrowth, revealWidth.toFloat()) else visibleGrowth
+    val shift = (movement * bias.coerceIn(-1f, 1f)).roundToInt()
     return shift.coerceIn(
-        -sensorSparePx.coerceAtLeast(0),
+        minOf(revealWidth, 0),
         minOf(heroSparePx, sensorLimitPx - restingSensorPx).coerceAtLeast(0)
     )
 }
@@ -263,7 +278,8 @@ internal fun DashboardSensorPanel(
     onQuietWindowClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** Shared with the header, which squeezes the panel's corners while it is pressed. */
-    interactionSource: MutableInteractionSource? = null
+    interactionSource: MutableInteractionSource? = null,
+    controlsExpanded: Boolean? = null
 ) {
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
@@ -276,9 +292,14 @@ internal fun DashboardSensorPanel(
         animationSpec = ExpressiveMotion.slowEffects(),
         label = "SensorPanelContent"
     )
+    val expandLabel = controlsExpanded?.let {
+        stringResource(if (it) R.string.show_less else R.string.show_more)
+    }
     Card(
         onClick = onClick,
-        modifier = modifier,
+        modifier = if (expandLabel == null) modifier else modifier.semantics {
+            onClick(label = expandLabel) { onClick(); true }
+        },
         colors = CardDefaults.cardColors(containerColor = animatedContainerColor, contentColor = animatedContentColor),
         shape = shape,
         interactionSource = interactionSource
@@ -329,7 +350,9 @@ internal fun DashboardSensorPanel(
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.labelLarge,
-                            color = animatedContentColor
+                            color = animatedContentColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
@@ -415,7 +438,7 @@ private fun Modifier.sensorLifeFill(progress: Float): Modifier {
 private const val SensorLifeFillAlpha = 0.25f
 private val SensorLifeFillEdge = 16.dp
 
-private val SensorPanelPadding = 16.dp
+internal val SensorPanelPadding = 12.dp
 /**
  * Every line of the panel that leads with an icon uses this slot and this gap, so the
  * icons share one column and the text after them one left edge.
@@ -448,10 +471,20 @@ private fun SensorNameLine(
                 textStyle = MaterialTheme.typography.labelMedium,
             )
         } else {
+            val nameStyle = MaterialTheme.typography.labelMedium
+            val density = LocalDensity.current
+            val autoSize = remember(nameStyle, density) {
+                val size = nameStyle.fontSize
+                LargestFittingSize(labelSizes(size, size, size, density))
+            }
             Text(
                 text = displayName,
-                style = MaterialTheme.typography.labelMedium,
+                style = nameStyle,
                 color = color,
+                autoSize = autoSize,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
         }
@@ -462,7 +495,7 @@ private fun SensorNameLine(
                 tk.glucodata.SensorVisuals.distinctColorArgbMap(activeSensors)
             }
             Spacer(modifier = Modifier.width(8.dp))
-            activeSensors.forEach { serial ->
+            activeSensors.forEachIndexed { index, serial ->
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -475,7 +508,7 @@ private fun SensorNameLine(
                             CircleShape
                         )
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                if (index < activeSensors.lastIndex) Spacer(modifier = Modifier.width(4.dp))
             }
         }
     }
@@ -508,9 +541,23 @@ private fun SensorLifetimeLine(
                 },
                 label = "SensorLifetime"
             ) { shown ->
+                val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
+                val suffixSize = MaterialTheme.typography.labelLarge.fontSize
+                val label = remember(shown, countEnd, suffixSize) {
+                    buildAnnotatedString {
+                        append(shown)
+                        if (countEnd in 1 until shown.length) {
+                            addStyle(SpanStyle(fontSize = suffixSize), countEnd, shown.length)
+                        }
+                    }
+                }
                 Text(
-                    text = shown,
-                    style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.ContentOrLtr),
+                    text = label,
+                    style = (if (countEnd > 0) MaterialTheme.typography.titleMediumEmphasized
+                        else MaterialTheme.typography.labelLarge).copy(
+                        textDirection = TextDirection.ContentOrLtr,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

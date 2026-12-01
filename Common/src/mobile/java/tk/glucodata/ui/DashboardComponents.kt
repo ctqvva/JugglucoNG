@@ -49,14 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.res.stringResource
@@ -257,12 +254,14 @@ fun DashboardCombinedHeader(
     onPeerReadingClick: (String) -> Unit = {},
     onHeroClick: () -> Unit = {},
     onAddSensorClick: () -> Unit = {},
-    // Tapping the sensor card (name, lifetime, status) opens the Sensor tab.
     onSensorCardClick: () -> Unit = {},
     // The alarm quiet window: 0 = none, and then nothing is drawn. A running one
     // shows as a chip with its end time; tapping it opens the quiet-window screen.
     quietWindowUntilMs: Long = 0L,
-    onQuietWindowClick: () -> Unit = {}
+    onQuietWindowClick: () -> Unit = {},
+    sensorControlsExpanded: Boolean? = null,
+    sensorControls: (@Composable (String?) -> Unit)? = null,
+    onHeaderHeightChanged: ((Int) -> Unit)? = null
 ) {
     // Determine Colors based on logic
     // Glucose: primary tonal surface with a very light range tint when fresh data is out of range.
@@ -665,31 +664,57 @@ fun DashboardCombinedHeader(
                 interactionSource = sensorInteraction,
                 onClick = onSensorCardClick,
                 onQuietWindowClick = onQuietWindowClick,
+                controlsExpanded = sensorControlsExpanded,
                 modifier = modifier
             )
         }
 
-        if (stacked) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                heroCard(Modifier.fillMaxWidth())
-                if (showSensorCard) {
-                    sensorPanel(Modifier.fillMaxWidth())
+        val headerModifier = Modifier.fillMaxWidth().then(
+            if (onHeaderHeightChanged != null) Modifier.onSizeChanged { onHeaderHeightChanged(it.height) }
+            else Modifier
+        )
+        Column(Modifier.fillMaxWidth()) {
+            if (stacked) {
+                Column(
+                    modifier = headerModifier,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    heroCard(Modifier.fillMaxWidth())
+                    if (showSensorCard) {
+                        sensorPanel(Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                HeroSensorSplit(
+                    heroNeedPx = heroLayout.contentNeedPx,
+                    heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
+                    onPanelCrowded = { sensorPanelCrowded = it },
+                    modifier = headerModifier,
+                    pressBias = { sensorSqueeze - heroSqueeze }
+                ) {
+                    heroCard(Modifier)
+                    if (showSensorCard) {
+                        sensorPanel(Modifier)
+                    }
                 }
             }
-        } else {
-            HeroSensorSplit(
-                heroNeedPx = heroLayout.contentNeedPx,
-                heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
-                onPanelCrowded = { sensorPanelCrowded = it },
-                modifier = Modifier.fillMaxWidth(),
-                pressBias = { sensorSqueeze - heroSqueeze }
-            ) {
-                heroCard(Modifier)
-                if (showSensorCard) {
-                    sensorPanel(Modifier)
+            if (sensorControls != null && sensorControlsExpanded != null) {
+                AnimatedVisibility(
+                    visible = showSensorCard && sensorControlsExpanded,
+                    enter = expandVertically(ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) +
+                        fadeIn(ExpressiveMotion.defaultEffects()),
+                    exit = shrinkVertically(ExpressiveMotion.defaultSpatial(), shrinkTowards = Alignment.Top) +
+                        fadeOut(ExpressiveMotion.fastEffects()),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = HeroSensorGap),
+                        shape = MaterialTheme.shapes.large,
+                        color = sensorContainerColor,
+                        contentColor = sensorContentColor
+                    ) {
+                        sensorControls(sensorPanelStatus)
+                    }
                 }
             }
         }
@@ -2490,17 +2515,7 @@ fun SignalQualityIndicator(
 }
 
 
-/**
- * The sensor panel's top row: [SignalQualityIndicator] at the start, the live reading-age
- * counter at the end.
- *
- * The two don't always fit side by side — a large font scale or a narrow card (small dpi,
- * a wide "308,0" noise value) runs them into each other, and a plain `Row` then clips the
- * counter to "1n". The counter is what the row is there to say, so it is measured first
- * and always placed whole. The indicator is never squeezed either (squeezing would wrap its
- * text); when there is no room it slides *under* the counter, fading out over
- * [SIGNAL_AGE_FADE_WIDTH] before the counter starts. When both fit, nothing is drawn extra.
- */
+/** Both readouts stay whole, on separate lines when the panel cannot fit them side by side. */
 @Composable
 internal fun SignalQualityAndReadingAgeRow(
     noiseLevel: Float,
@@ -2509,13 +2524,8 @@ internal fun SignalQualityAndReadingAgeRow(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val gapPx = with(density) { SIGNAL_AGE_GAP.roundToPx() }
-    val fadeWidthPx = with(density) { SIGNAL_AGE_FADE_WIDTH.toPx() }
-    // How many px of the indicator (measured from the counter's edge, gap included) the
-    // counter covers; 0 when both fit. Written in measure, read only in draw, so a change
-    // costs a redraw and never a recomposition.
-    var overlapPx by remember { mutableIntStateOf(0) }
-
+    val gapPx = with(density) { 8.dp.roundToPx() }
+    val lineGapPx = with(density) { 4.dp.roundToPx() }
     // The counter's widest everyday form, so the row asks its card for the same width at
     // "9s", "10s" and "1m" and the card's edge does not follow the clock.
     val counterStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
@@ -2530,48 +2540,63 @@ internal fun SignalQualityAndReadingAgeRow(
     }
     val hasNoise = noiseLevel > 0f
     val hasCounter = readingMillis != null
-    val policy = remember(gapPx, reservedCounterPx, hasNoise, hasCounter) {
+    val policy = remember(gapPx, lineGapPx, reservedCounterPx, hasNoise, hasCounter) {
         object : androidx.compose.ui.layout.MeasurePolicy {
             override fun androidx.compose.ui.layout.MeasureScope.measure(
                 measurables: List<androidx.compose.ui.layout.Measurable>,
                 constraints: Constraints
             ): androidx.compose.ui.layout.MeasureResult {
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val noise = if (hasNoise) measurables.first().measure(loose) else null
                 val counter = if (hasCounter) measurables.last().measure(loose) else null
-                // Unbounded: the indicator keeps its natural width and overflows under the
-                // counter rather than wrapping its text.
-                val noise = if (hasNoise) measurables.first().measure(loose.copy(maxWidth = Constraints.Infinity)) else null
-                val counterWidth = counter?.width ?: 0
                 val noiseWidth = noise?.width ?: 0
-                val width = if (constraints.hasBoundedWidth) {
-                    constraints.maxWidth
-                } else {
-                    (noiseWidth + gapPx + counterWidth).coerceAtLeast(constraints.minWidth)
-                }
-                val height = maxOf(noise?.height ?: 0, counter?.height ?: 0, constraints.minHeight)
-                val counterX = width - counterWidth
-                overlapPx = if (noise != null && counter != null) {
-                    (noiseWidth + gapPx - counterX).coerceAtLeast(0)
-                } else {
-                    0
-                }
-                return layout(width, height) {
-                    noise?.placeRelative(0, (height - noise.height) / 2)
-                    counter?.placeRelative(counterX, (height - counter.height) / 2, zIndex = 1f)
+                val counterWidth = counter?.width ?: 0
+                val required = rowWidth(noiseWidth, counterWidth)
+                val width = constraints.constrainWidth(if (constraints.hasBoundedWidth) constraints.maxWidth else required)
+                val stacked = hasNoise && hasCounter && required > width
+                val noiseHeight = noise?.height ?: 0
+                val counterHeight = counter?.height ?: 0
+                val height = if (stacked) noiseHeight + lineGapPx + counterHeight else maxOf(noiseHeight, counterHeight)
+                return layout(width, constraints.constrainHeight(height)) {
+                    if (stacked) {
+                        noise?.placeRelative(0, 0)
+                        counter?.placeRelative(0, noiseHeight + lineGapPx)
+                    } else {
+                        noise?.placeRelative(0, (height - noiseHeight) / 2)
+                        counter?.placeRelative(width - counterWidth, (height - counterHeight) / 2)
+                    }
                 }
             }
+
+            private fun rowWidth(noiseWidth: Int, counterWidth: Int): Int =
+                noiseWidth + (if (hasCounter) maxOf(counterWidth, reservedCounterPx) else 0) +
+                    (if (hasNoise && hasCounter) gapPx else 0)
 
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(
                 measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>,
                 height: Int
+            ): Int = rowWidth(
+                if (hasNoise) measurables.first().maxIntrinsicWidth(height) else 0,
+                if (hasCounter) measurables.last().maxIntrinsicWidth(height) else 0
+            )
+
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(
+                measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>,
+                width: Int
             ): Int {
-                val noiseWidth = if (hasNoise) measurables.first().maxIntrinsicWidth(height) else 0
-                val counterWidth = if (hasCounter) {
-                    maxOf(measurables.last().maxIntrinsicWidth(height), reservedCounterPx)
+                val noise = measurables.firstOrNull().takeIf { hasNoise }
+                val counter = measurables.lastOrNull().takeIf { hasCounter }
+                val required = rowWidth(
+                    noise?.maxIntrinsicWidth(Constraints.Infinity) ?: 0,
+                    counter?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
+                )
+                val noiseHeight = noise?.minIntrinsicHeight(width) ?: 0
+                val counterHeight = counter?.minIntrinsicHeight(width) ?: 0
+                return if (hasNoise && hasCounter && required > width) {
+                    noiseHeight + lineGapPx + counterHeight
                 } else {
-                    0
+                    maxOf(noiseHeight, counterHeight)
                 }
-                return noiseWidth + counterWidth + if (hasNoise && hasCounter) gapPx else 0
             }
         }
     }
@@ -2581,32 +2606,7 @@ internal fun SignalQualityAndReadingAgeRow(
         measurePolicy = policy,
         content = {
             if (noiseLevel > 0f) {
-                SignalQualityIndicator(
-                    noiseLevel = noiseLevel,
-                    modifier = Modifier
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            val overlap = overlapPx
-                            if (overlap > 0) {
-                                // Keep the indicator up to the fade, then let it dissolve
-                                // under the counter instead of ending in text on text.
-                                val (keepX, goneX) = if (layoutDirection == LayoutDirection.Rtl) {
-                                    (overlap + fadeWidthPx) to overlap.toFloat()
-                                } else {
-                                    (size.width - overlap - fadeWidthPx) to (size.width - overlap)
-                                }
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Black, Color.Transparent),
-                                        startX = keepX,
-                                        endX = goneX
-                                    ),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-                        }
-                )
+                SignalQualityIndicator(noiseLevel = noiseLevel)
             }
             if (readingMillis != null) {
                 tk.glucodata.ui.util.SensorReadingAgeLabel(
@@ -2630,11 +2630,6 @@ private const val SIGNAL_SHAKE_SWING_MS = 80
 // Five swings and the return, 80ms each: a half-second burst, then the rest.
 private const val SIGNAL_SHAKE_SWINGS = 5
 private const val SIGNAL_SHAKE_REST_MS = 4_000L
-
-/** Breathing room the indicator wants before the counter; less than this counts as a collision. */
-private val SIGNAL_AGE_GAP = 8.dp
-/** How long the indicator's tail takes to dissolve under the counter. */
-private val SIGNAL_AGE_FADE_WIDTH = 16.dp
 
 /**
  * Bottom sheet for clear options in Dashboard

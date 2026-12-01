@@ -1,0 +1,77 @@
+package tk.glucodata.ui
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.center
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class, qualifiers = "en-w360dp-h800dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DashboardSensorControlsTests {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun reorderAndVisibilityTargetTheIntendedSensors() {
+        var choices by mutableStateOf(
+            listOf(
+                DashboardSensorChoice("first", "First sensor", true, 0xFFC599DB.toInt()),
+                DashboardSensorChoice("second", "Second sensor", true, 0xFFBD8550.toInt(), customColor = true)
+            )
+        )
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) {
+                DashboardSensorControlsContent(
+                    visible = choices,
+                    status = null,
+                    onOpenSensors = {},
+                    onReorder = { serial, target ->
+                        assertEquals("second", serial)
+                        assertEquals("first", target)
+                        choices = choices.reversed()
+                    },
+                    onToggle = { serial -> choices = choices.map { if (it.serial == serial) it.copy(shown = !it.shown) else it } },
+                    onColorChange = { _, _ -> }
+                )
+            }
+        }
+
+        val handle = compose.onNode(
+            hasContentDescription("Second sensor") and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
+        )
+        val firstY = compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot.center.y
+        val secondY = compose.onNodeWithText("Second sensor").fetchSemanticsNode().boundsInRoot.center.y
+        handle.performTouchInput {
+            swipe(center, center + Offset(0f, firstY - secondY - 16f), durationMillis = 1000)
+        }
+        compose.waitForIdle()
+        assertEquals("second", choices.first().serial)
+
+        fun switch(name: String) = compose.onNode(
+            hasContentDescription(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+        )
+        switch("First sensor").performClick().assertIsOff()
+        switch("Second sensor").assertIsOn().assertIsNotEnabled()
+        switch("First sensor").performClick().assertIsOn()
+    }
+}

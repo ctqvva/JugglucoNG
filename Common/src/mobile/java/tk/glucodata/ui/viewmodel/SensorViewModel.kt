@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
 import tk.glucodata.BleErrorEvent
 import tk.glucodata.BleErrorHistory
@@ -362,25 +363,47 @@ class SensorViewModel : ViewModel() {
     }
 
     fun toggleDisplaySelection(serial: String) {
+        changeDisplaySelection("toggle display sensor") { available, primary ->
+            if (available.none { SensorIdentity.matches(it, serial) }) return@changeDisplaySelection emptyList()
+            MultiSensorSelection.toggle(serial, available, primary)
+        }
+    }
+
+    fun moveDisplaySensor(serial: String, target: String) {
+        changeDisplaySelection("reorder display sensors") { available, primary ->
+            val selected = MultiSensorSelection.selectedAvailable(available, primary)
+            val from = selected.indexOfFirst { SensorIdentity.matches(it, serial) }
+            val to = selected.indexOfFirst { SensorIdentity.matches(it, target) }
+            if (from < 0 || to < 0 || from == to) return@changeDisplaySelection emptyList()
+            selected.toMutableList().apply {
+                add(to, removeAt(from))
+                MultiSensorSelection.setSelectedOrder(this)
+            }
+        }
+    }
+
+    private val displaySelectionMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun changeDisplaySelection(
+        action: String,
+        update: (available: List<String>, primary: String?) -> List<String>
+    ) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val available = _sensors.value.map { it.serial }
-                val selected = MultiSensorSelection.toggle(
-                    sensorId = serial,
-                    availableSensorIds = available,
-                    primarySensorId = SensorIdentity.resolveMainSensor()
-                )
-                selected.firstOrNull()?.let { primary ->
+                displaySelectionMutex.withLock {
+                    val available = _sensors.value.map { it.serial }
                     val currentPrimary = SensorIdentity.resolveMainSensor()
+                    val primary = update(available, currentPrimary).firstOrNull()
+                        ?: return@withLock
                     if (!SensorIdentity.matches(currentPrimary, primary)) {
                         SensorBluetooth.setCurrentSensorSelection(primary)
                         tk.glucodata.data.HistorySync.mergeFullSyncForSensor(primary)
                     }
+                    refreshSensorsWithDeviceSync()
+                    UiRefreshBus.requestDataRefresh()
                 }
-                refreshSensorsWithDeviceSync()
-                UiRefreshBus.requestDataRefresh()
             } catch (e: Exception) {
-                android.util.Log.e("SensorVM", "Failed to toggle display sensor: ${e.message}")
+                android.util.Log.e("SensorVM", "Failed to $action: ${e.message}")
             }
         }
     }

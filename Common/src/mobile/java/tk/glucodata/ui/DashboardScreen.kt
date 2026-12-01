@@ -384,6 +384,19 @@ fun DashboardScreen(
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val activeSensorList by viewModel.activeSensorList.collectAsStateWithLifecycle()
+    val availableSensors by viewModel.availableSensorIds.collectAsStateWithLifecycle()
+    val canManageSensorsHere = !restrictedMode.locked && availableSensors.size > 1
+    var sensorControlsExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(canManageSensorsHere) {
+        if (!canManageSensorsHere) sensorControlsExpanded = false
+    }
+    BackHandler(enabled = canManageSensorsHere && sensorControlsExpanded) { sensorControlsExpanded = false }
+    val onSensorHeaderClick = {
+        if (canManageSensorsHere) sensorControlsExpanded = !sensorControlsExpanded else onNavigateToSensors()
+    }
+    val sensorControls: @Composable (String?) -> Unit = { status ->
+        DashboardSensorControls(availableSensors, status, onNavigateToSensors)
+    }
     val sensorSetupSkipped by viewModel.sensorSetupSkipped.collectAsStateWithLifecycle()
     val hasSensorContext = sensorName.isNotBlank() || activeSensorList.isNotEmpty()
     val sensorHoursRemaining by viewModel.sensorHoursRemaining.collectAsStateWithLifecycle()
@@ -1631,7 +1644,9 @@ fun DashboardScreen(
                                 quietWindowUntilMs = quietWindowUntilMs,
                                 onQuietWindowClick = onNavigateToQuietWindow,
                                 onAddSensorClick = onNavigateToSensors,
-                                onSensorCardClick = onNavigateToSensors,
+                                onSensorCardClick = onSensorHeaderClick,
+                                sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
+                                sensorControls = sensorControls,
                                 onHeroClick = {
                                     val autoVal = latestPoint?.value ?: tk.glucodata.GlucoseValueParser.parseFirstOrZero(currentGlucose)
                                     val rawVal = latestPoint?.rawValue ?: autoVal
@@ -1927,9 +1942,7 @@ fun DashboardScreen(
             ) {
                 item {
                     Box(
-                        modifier = Modifier
-                            .padding(horizontal = contentHorizontalPadding)
-                            .onSizeChanged { measuredHeaderHeightPx = it.height }
+                        modifier = Modifier.padding(horizontal = contentHorizontalPadding)
                     ) {
                         FontScaleCap {
                             DashboardCombinedHeader(
@@ -1965,7 +1978,10 @@ fun DashboardScreen(
                                 quietWindowUntilMs = quietWindowUntilMs,
                                 onQuietWindowClick = onNavigateToQuietWindow,
                                 onAddSensorClick = onNavigateToSensors,
-                                onSensorCardClick = onNavigateToSensors,
+                                onSensorCardClick = onSensorHeaderClick,
+                                sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
+                                sensorControls = sensorControls,
+                                onHeaderHeightChanged = { measuredHeaderHeightPx = it },
                                 onHeroClick = {
                                     val autoVal = latestPoint?.value ?: tk.glucodata.GlucoseValueParser.parseFirstOrZero(currentGlucose)
                                     val rawVal = latestPoint?.rawValue ?: autoVal
