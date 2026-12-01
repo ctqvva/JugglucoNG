@@ -448,6 +448,35 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(high, balanced, high, balanced), radio().priorityRequests)
     }
 
+    @Test fun aRejectedBalancedRequestGetsOneDeferredRetry() {
+        val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        set("charRacp", null)
+        radio().priorityResult = { false }
+        repeat(3) { call("maybeHandleQueueDrained") }
+        assertEquals(listOf(balanced), radio().priorityRequests)
+        assertNull(get("acceptedConnectionPriority"))
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(5))
+        assertEquals(listOf(balanced, balanced), radio().priorityRequests)
+        repeat(3) { call("maybeHandleQueueDrained") }
+        shadowOf(handler.looper).idleFor(Duration.ofMinutes(1))
+        assertEquals(listOf(balanced, balanced), radio().priorityRequests)
+        assertNull(get("acceptedConnectionPriority"))
+    }
+
+    @Test fun aThrowingBalancedRequestCanBeAcceptedOnRetry() {
+        val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        set("charRacp", null)
+        radio().priorityResult = {
+            if (radio().priorityRequests.size == 1) throw IllegalStateException("GATT busy")
+            true
+        }
+        call("maybeHandleQueueDrained")
+        assertNull(get("acceptedConnectionPriority"))
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(5))
+        assertEquals(listOf(balanced, balanced), radio().priorityRequests)
+        assertEquals(balanced, get("acceptedConnectionPriority"))
+    }
+
     @Test fun aRunningConnectionWithNoFirstReadingTimesOut() {
         set("charRacp", null)
         set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
@@ -702,9 +731,10 @@ class ICanHistoryGatt {
     var disconnects = 0
     val writes = mutableListOf<ByteArray>()
     val priorityRequests = mutableListOf<Int>()
+    var priorityResult: () -> Boolean = { true }
     @Implementation fun requestConnectionPriority(priority: Int): Boolean {
         priorityRequests += priority
-        return true
+        return priorityResult()
     }
     fun historyStarts() = writes.map { (it[4].toInt() and 0xFF) or ((it[5].toInt() and 0xFF) shl 8) }
     @Implementation fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {

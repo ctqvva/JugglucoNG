@@ -87,6 +87,7 @@ class ICanHealthBleManager(
         private const val SEQUENCE_UNIT_MS = 60_000L
         private const val SENSOR_INFO_TIMEOUT_MS = 1_500L
         private const val HIGH_SETUP_PRIORITY_LIMIT_MS = 30_000L
+        private const val BALANCED_PRIORITY_RETRY_MS = 5_000L
         private const val LIVE_SEQUENCE_LAG_ALLOWANCE = 3
         private const val MAX_SESSION_TIMESTAMP_PAST_DRIFT_MS = 6 * 60 * 60 * 1000L
         private const val MAX_SESSION_TIMESTAMP_FUTURE_DRIFT_MS = 2 * 60 * 1000L
@@ -285,7 +286,9 @@ class ICanHealthBleManager(
     @Volatile private var startCommandIssuedThisConnection = false
     @Volatile private var scheduledReconnectAtMs = 0L
     @Volatile private var scheduledReconnectToken = 0L
-    private var requestedConnectionPriority: Int? = null
+    private var acceptedConnectionPriority: Int? = null
+    private var priorityTransitionTarget: Int? = null
+    private var balancedPriorityRetry: Runnable? = null
     @Volatile private var connectionCount = 0
     private var disconnectionCount = 0
     private var authChallengeCount = 0
@@ -398,7 +401,7 @@ class ICanHealthBleManager(
 
     private val setupPriorityTimeout = Runnable {
         synchronized(this) {
-            if (!historyBackfillRequested && requestedConnectionPriority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) {
+            if (!historyBackfillRequested && acceptedConnectionPriority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) {
                 requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, "setup priority time limit")
             }
         }
@@ -790,6 +793,7 @@ class ICanHealthBleManager(
         interruptHistoryTransfer("paused")
         handler.removeCallbacks(historyRetryRunnable)
         handler.removeCallbacks(setupPriorityTimeout)
+        cancelBalancedPriorityRetry()
         awaitingMtuNegotiation = false
         serviceDiscoveryStarted = false
         serviceDiscoveryHandled = false
@@ -1704,6 +1708,7 @@ class ICanHealthBleManager(
                 Log.i(TAG, "Disconnected (status=$status linkMs=$uptimeMs connects=$connectionCount " +
                     "disconnects=$disconnectionCount authChallenges=$authChallengeCount)")
                 handler.removeCallbacks(setupPriorityTimeout)
+                cancelBalancedPriorityRetry()
                 val reachedConnected = connectedGatt === gatt
                 connectedGatt = null
                 interruptHistoryTransfer("disconnected status=$status")
@@ -5294,6 +5299,7 @@ class ICanHealthBleManager(
         lastSensorInfoMarker = null
         resetCorrectCodeState()
         clearPendingCalibration()
+        cancelBalancedPriorityRetry()
         gattQueue.clear()
         gattOpActive = false
         gattOpInFlight = null
@@ -5342,7 +5348,9 @@ class ICanHealthBleManager(
         pendingStartTimeEpochMs = 0L
         awaitingMtuNegotiation = false
         negotiatedMtu = 23
-        requestedConnectionPriority = null
+        acceptedConnectionPriority = null
+        priorityTransitionTarget = null
+        cancelBalancedPriorityRetry()
         handler.removeCallbacks(setupPriorityTimeout)
         serviceDiscoveryStarted = false
         serviceDiscoveryHandled = false
@@ -5354,16 +5362,44 @@ class ICanHealthBleManager(
         requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, reason)
     }
 
+    @Synchronized
     private fun requestConnectionPriority(priority: Int, reason: String) {
         val gatt = mBluetoothGatt ?: return
-        if (priority == requestedConnectionPriority || stop || uiPaused) return
-        requestedConnectionPriority = priority
-        val label = if (priority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) "HIGH" else "BALANCED"
-        runCatching { gatt.requestConnectionPriority(priority) }
-            .onSuccess { accepted ->
-                Log.i(TAG, "Requested BLE priority=$label accepted=$accepted link=$connectionCount ($reason)")
+        if (stop || uiPaused || priority == priorityTransitionTarget) return
+        cancelBalancedPriorityRetry()
+        priorityTransitionTarget = priority
+        if (priority == acceptedConnectionPriority) return
+        if (tryConnectionPriority(gatt, priority, reason) || priority != BluetoothGatt.CONNECTION_PRIORITY_BALANCED) {
+            return
+        }
+        // One deferred retry for this transition. A new burst or GATT cancels it.
+        val retry = Runnable {
+            synchronized(this) {
+                balancedPriorityRetry = null
+                if (gatt === mBluetoothGatt && !historyBackfillRequested && !stop && !uiPaused &&
+                    priorityTransitionTarget == priority
+                ) {
+                    tryConnectionPriority(gatt, priority, "$reason, retry")
+                }
             }
+        }
+        balancedPriorityRetry = retry
+        handler.postDelayed(retry, BALANCED_PRIORITY_RETRY_MS)
+    }
+
+    private fun tryConnectionPriority(gatt: BluetoothGatt, priority: Int, reason: String): Boolean {
+        val label = if (priority == BluetoothGatt.CONNECTION_PRIORITY_HIGH) "HIGH" else "BALANCED"
+        val accepted = runCatching { gatt.requestConnectionPriority(priority) }
             .onFailure { Log.stack(TAG, "requestConnectionPriority($label, $reason)", it) }
+            .getOrDefault(false)
+        if (accepted) acceptedConnectionPriority = priority
+        Log.i(TAG, "Requested BLE priority=$label accepted=$accepted link=$connectionCount ($reason)")
+        return accepted
+    }
+
+    private fun cancelBalancedPriorityRetry() {
+        balancedPriorityRetry?.let { handler.removeCallbacks(it) }
+        balancedPriorityRetry = null
     }
 
     internal fun handleReconnectAlarm(token: Long) {
