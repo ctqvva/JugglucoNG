@@ -400,6 +400,7 @@ class ICanHealthBleManager(
     // dropped candidate is closed without a disconnect callback and must not vouch for the next.
     @Volatile private var connectedGatt: BluetoothGatt? = null
 
+    // The native current sensor can remain on another sensor after this one has verified its DIS identity.
     private var provisionalSensorIdForAdoption: String? =
         serial.takeIf { ICanHealthConstants.isProvisionalSensorId(it) }
 
@@ -2188,7 +2189,7 @@ class ICanHealthBleManager(
     }
 
     private fun isAwaitingOnboardingIdentity(): Boolean =
-        provisionalSensorIdForAdoption != null || ICanHealthConstants.isProvisionalSensorId(SerialNumber)
+        ICanHealthConstants.isProvisionalSensorId(SerialNumber)
 
     /**
      * Onboarding found this peripheral by name or advert, and its GATT table says it is not a CGM
@@ -2330,11 +2331,7 @@ class ICanHealthBleManager(
         val identityMatches =
             ICanHealthConstants.matchesOnboardingIdentity(expectedOnboardingSn, rawSerial) ||
                 ICanHealthConstants.matchesOnboardingIdentity(expectedOnboardingSn, resolvedSerial)
-        if (identityMatches) {
-            rejectedOnboardingAddresses.clear()
-            unreachableCandidates.clear()
-            return false
-        }
+        if (identityMatches) return false
 
         val address = gatt.device?.address?.trim()?.uppercase(Locale.US)
         Log.w(
@@ -2440,10 +2437,11 @@ class ICanHealthBleManager(
         val canonicalSerial = ICanHealthConstants.canonicalSensorId(resolvedSerial)
         serialFromDevice = canonicalSerial
         val previousId = SerialNumber
-        if (provisionalSensorIdForAdoption == null && ICanHealthConstants.isProvisionalSensorId(previousId)) {
+        val wasAwaitingOnboardingIdentity = isAwaitingOnboardingIdentity()
+        if (provisionalSensorIdForAdoption == null && wasAwaitingOnboardingIdentity) {
             provisionalSensorIdForAdoption = previousId
         }
-        val isSameSensor = ICanHealthConstants.isProvisionalSensorId(previousId) ||
+        val isSameSensor = wasAwaitingOnboardingIdentity ||
             ICanHealthConstants.matchesCanonicalOrKnownNativeAlias(canonicalSerial, previousId)
         // History being written goes by SerialNumber from start to end, so it must not change meanwhile.
         historyImport.changeSensor(isSameSensor) {
@@ -2473,6 +2471,12 @@ class ICanHealthBleManager(
                 resetHistoryTransferProgress()
             }
             SerialNumber = canonicalSerial
+        }
+        if (wasAwaitingOnboardingIdentity && !isAwaitingOnboardingIdentity()) {
+            onboardingScanPickedAddress = null
+            rejectedOnboardingAddresses.clear()
+            nonCgmCandidateStrikes.clear()
+            unreachableCandidates.clear()
         }
         ensureNativeDataptr(canonicalSerial)
         if (previousId != canonicalSerial) {
