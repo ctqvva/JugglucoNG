@@ -115,6 +115,50 @@ class DashboardHeaderLayoutTests {
         assertEquals(true, crowded)
     }
 
+    @Test fun pressedCardBorrowsOnlySpareWidthAndKeepsTheRowHeight() {
+        var pressBias by mutableStateOf(0f)
+        var panelNeed by mutableStateOf(80)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                HeroSensorSplit(
+                    heroNeedPx = 201,
+                    heroRoomyNeedPx = 201,
+                    onPanelCrowded = {},
+                    modifier = Modifier.width(304.dp),
+                    pressBias = { pressBias }
+                ) {
+                    Box(Modifier.height(80.dp).testTag("hero"))
+                    Box(Modifier.width(panelNeed.dp).height(50.dp).testTag("panel"))
+                }
+            }
+        }
+
+        fun assertSplit(heroWidth: Float, sensorWidth: Float) {
+            val hero = compose.onNodeWithTag("hero").fetchSemanticsNode().boundsInRoot
+            val sensor = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+            assertEquals(heroWidth, hero.width, 0f)
+            assertEquals(sensorWidth, sensor.width, 0f)
+            assertEquals(4f, sensor.left - hero.right, 0f)
+            assertEquals(80f, hero.height, 0f)
+            assertEquals(hero.height, sensor.height, 0f)
+        }
+
+        assertSplit(210f, 90f)
+        compose.runOnIdle { pressBias = 1f }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = -1f }
+        assertSplit(220f, 80f)
+        compose.runOnIdle { pressBias = 0f }
+        assertSplit(210f, 90f)
+
+        compose.runOnIdle { panelNeed = 120 }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = -1f }
+        assertSplit(201f, 99f)
+        compose.runOnIdle { pressBias = 1f }
+        assertSplit(201f, 99f)
+    }
+
     private fun header(
         showReadingAge: Boolean,
         sensorName: String = SENSOR,

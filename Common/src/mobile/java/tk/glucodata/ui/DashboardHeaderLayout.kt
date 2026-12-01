@@ -125,6 +125,8 @@ internal fun isSensorPanelCrowded(availablePx: Int, preferredPx: Int, heroRoomyN
  *   with the row to itself, or null when it has no tighter one. The answer to "is the
  *   panel crowded" is taken against this, never against the arrangement on screen, so
  *   it cannot flip back and forth.
+ * @param pressBias Read during measurement. Positive while the sensor panel is pressed,
+ *   negative while the reading card is pressed, and zero at rest.
  * @param content the reading card, then optionally the sensor panel.
  */
 @Composable
@@ -133,14 +135,15 @@ internal fun HeroSensorSplit(
     heroRoomyNeedPx: Int?,
     onPanelCrowded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    pressBias: () -> Float = { 0f },
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val need by rememberUpdatedState(heroNeedPx)
     val roomyNeed by rememberUpdatedState(heroRoomyNeedPx)
     val reportCrowded by rememberUpdatedState(onPanelCrowded)
-    // One policy for the life of the row: the need is read while measuring, so a new
-    // reading costs a layout pass and the header's other animations cost none.
+    val bias by rememberUpdatedState(pressBias)
+    // Keep a single policy and read the measured needs and press animation in layout.
     val policy = remember(scope) {
         val panelWidth = AnimatedPanelWidth(scope)
         MeasurePolicy { measurables, constraints ->
@@ -167,11 +170,20 @@ internal fun HeroSensorSplit(
             )
             // The move is animated, but the reading is never squeezed while it runs: when
             // the value grows a digit the panel gives the width back at once.
-            val sensorWidth = panelWidth.widthFor(target, totalWidth)
+            val restingSensorWidth = panelWidth.widthFor(target, totalWidth)
                 .coerceIn(base, maxOf(base, available - (heroNeed ?: available)))
+            val restingHeroWidth = available - restingSensorWidth
+            val sensorWidth = restingSensorWidth + pressedSplitShiftPx(
+                bias = bias(),
+                restingSensorPx = restingSensorWidth,
+                sensorSparePx = restingSensorWidth - preferred,
+                heroSparePx = heroNeed?.let { restingHeroWidth - it } ?: 0,
+                sensorLimitPx = (available * SENSOR_MAX_SHARE).roundToInt()
+            )
             val heroWidth = available - sensorWidth
+            // Pressing a card moves the seam without shifting the dashboard below it.
             val height = constraints.constrainHeight(
-                maxOf(hero.minIntrinsicHeight(heroWidth), sensor.minIntrinsicHeight(sensorWidth))
+                maxOf(hero.minIntrinsicHeight(restingHeroWidth), sensor.minIntrinsicHeight(restingSensorWidth))
             )
             val heroPlaceable = hero.measure(Constraints.fixed(heroWidth, height))
             val sensorPlaceable = sensor.measure(Constraints.fixed(sensorWidth, height))
@@ -182,6 +194,24 @@ internal fun HeroSensorSplit(
         }
     }
     Layout(content = content, modifier = modifier, measurePolicy = policy)
+}
+
+/** How far a pressed card widens into its neighbour, as a share of the panel's width. */
+private const val PRESSED_WIDEN_SHARE = 0.15f
+
+/** A press can borrow from either card's spare width, up to 15% of the sensor panel. */
+private fun pressedSplitShiftPx(
+    bias: Float,
+    restingSensorPx: Int,
+    sensorSparePx: Int,
+    heroSparePx: Int,
+    sensorLimitPx: Int
+): Int {
+    val shift = (restingSensorPx * PRESSED_WIDEN_SHARE * bias.coerceIn(-1f, 1f)).roundToInt()
+    return shift.coerceIn(
+        -sensorSparePx.coerceAtLeast(0),
+        minOf(heroSparePx, sensorLimitPx - restingSensorPx).coerceAtLeast(0)
+    )
 }
 
 /** The panel's width on its way to a new target. The first width, and a new row width, snap. */
