@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * Guard the callback/Handler boundary without constructing the Android/native BLE manager.
- * Moving all auth replies to Handler lets handshake enqueues race Bluetooth read/write
- * completions on the unsynchronized GATT queue. This checks wiring, not device scheduling.
+ * Auth replies and GATT completions share the transport monitor. These tests check wiring,
+ * not device scheduling.
  */
 class ICanHealthCallbackDispatchTests {
     private val manager by lazy {
@@ -32,7 +32,7 @@ class ICanHealthCallbackDispatchTests {
         val callback = manager.substringAfter("override fun onCharacteristicChanged(")
             .substringBefore("private fun shortUuid(")
         assertTrue(callback.contains(
-            "{ if (gatt !== mBluetoothGatt) return val data = characteristic.value ?: return",
+            "{ if (gatt !== mBluetoothGatt || uiPaused || stop) return val data = characteristic.value ?: return",
         ))
         assertTrue(callback.contains("ICanHealthConstants.CGM_SPECIFIC_OPS -> handleVendorAuthResponse(data)"))
         assertFalse("Auth must not be dispatched separately from Bluetooth completions", callback.contains("handler.post"))
@@ -41,9 +41,9 @@ class ICanHealthCallbackDispatchTests {
     @Test fun f2AcknowledgementsStillPostOnlyCurrentChainBookkeeping() {
         val acknowledgement = manager.substringAfter("ICanHealthParser.parseCorrectCodeResult(data) != null -> {")
             .substringBefore("ICanHealthParser.parseStartSensorResult(data) != null -> {")
-        assertTrue(acknowledgement.contains("handler.post {"))
+        assertTrue(acknowledgement.contains("handler.post(transportTask {"))
         assertTrue(acknowledgement.contains("owner !== mBluetoothGatt"))
-        assertTrue(acknowledgement.contains("correctCodePendingChunk !== pending) return@post"))
+        assertTrue(acknowledgement.contains("correctCodePendingChunk !== pending) return@transportTask"))
         assertTrue(acknowledgement.contains("if (result == 1) onCorrectCodeAck() else {"))
         assertTrue(acknowledgement.contains("resetCorrectCodeState()"))
     }

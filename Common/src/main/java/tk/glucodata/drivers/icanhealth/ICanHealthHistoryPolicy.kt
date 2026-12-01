@@ -157,7 +157,8 @@ internal object ICanHealthHistoryPolicy {
      *
      * Only a batch where no record decoded to a usable reading counts. A record dropped because it
      * is already stored ([skippedCoveredCount]) or because no timestamp anchor was available yet
-     * ([skippedUnanchoredCount]) decoded correctly, so the lane works. Counting covered records as
+     * ([skippedUnanchoredCount]) decoded correctly, so the lane works. A decoded invalid glucose
+     * slot ([invalidCount]) also does not imply an unsupported format. Counting covered records as
      * "unsupported" disabled automatic and live-gap backfill for the whole callback after a single
      * duplicate-only batch, until the app restarted (#742).
      */
@@ -165,5 +166,6 @@ internal object ICanHealthHistoryPolicy {
         importedCount: Int,
         skippedUnanchoredCount: Int,
         skippedCoveredCount: Int,
-    ): Boolean = importedCount <= 0 && skippedUnanchoredCount <= 0 && skippedCoveredCount <= 0
+        invalidCount: Int = 0,
+    ): Boolean = importedCount <= 0 && skippedUnanchoredCount <= 0 && skippedCoveredCount <= 0 && invalidCount <= 0
 }

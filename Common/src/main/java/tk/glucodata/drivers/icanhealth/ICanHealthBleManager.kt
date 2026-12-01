@@ -33,6 +33,8 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.abs
 import kotlin.math.round
 import tk.glucodata.Applic
@@ -103,6 +105,8 @@ class ICanHealthBleManager(
         private const val HISTORY_SYNC_STATUS_STEP = 500
         private const val HISTORY_PROGRESS_COOLDOWN_MS = 10 * 60_000L
         private const val HISTORY_EMPTY_COOLDOWN_MS = 30 * 60_000L
+        private const val HISTORY_MAX_SLOT_COOLDOWN_MS = 24 * 60 * 60_000L
+        private const val WEAR_HISTORY_WRITE_ATTEMPTS = 3
         private const val HISTORY_REFUSED_COOLDOWN_MS = 60 * 60_000L
         private const val HISTORY_LEGACY_PROBE_COOLDOWN_MS = 6 * 60 * 60_000L
         private const val HISTORY_TRANSPORT_COOLDOWN_MS = 60_000L
@@ -157,6 +161,9 @@ class ICanHealthBleManager(
 
     private val handlerThread = HandlerThread("iCan-$serial").also { it.start() }
     private val handler = Handler(handlerThread.looper)
+    // Keep GATT deadlines and connection-priority timers independent of Room and JNI.
+    private val historyThread = HandlerThread("iCan-history-$serial").also { it.start() }
+    private val historyWorker = Handler(historyThread.looper)
 
     private sealed class GattOp {
         data class EnableNotify(val charUuid: UUID) : GattOp()
@@ -267,7 +274,26 @@ class ICanHealthBleManager(
     @Volatile private var authRetryCount = 0
     @Volatile private var lastHandledLiveSequence = -1
     @Volatile private var lastHandledLiveTimestampMs = 0L
+    // History coverage and retry decisions are owned by the transport monitor.
     private val missingHistory = java.util.TreeMap<Int, Long>()
+    private data class HistorySlotRetry(val failures: Int, val atMs: Long)
+    private val historySlotRetries = mutableMapOf<Int, HistorySlotRetry>()
+    private var coveredHistoryMinutes: MutableSet<Long> = HashSet()
+    private var firstLiveHistoryMinutes: MutableSet<Long>? = HashSet()
+    private class HistoryAttempt(
+        val start: Int,
+        val through: Int,
+        val initial: Boolean,
+        val repair: Boolean,
+        val missing: MutableSet<Int>,
+        val completedAtMs: Long,
+        val terminal: Boolean,
+        val cooldownMs: Long?,
+    ) {
+        var storedCount = 0
+    }
+    private var historyAttemptAwaitingStorage: HistoryAttempt? = null
+    private var historyRequestedMissing = emptySet<Int>()
     private class HistoryCoverageQuery(
         val owner: BluetoothGatt,
         val sensorId: String,
@@ -282,10 +308,7 @@ class ICanHealthBleManager(
         val earlyRowsWindow: LongRange?,
         val capped: Boolean,
         val initialPullCandidate: Boolean,
-    ) {
-        // Accessed under the manager lock. Track only live delivery during the initial scan.
-        val liveMinutes = if (initialPullCandidate) mutableSetOf<Long>() else null
-    }
+    )
 
     @Volatile private var historyCoverageQuery: HistoryCoverageQuery? = null
     private var initialHistoryPullPending = false
@@ -340,7 +363,7 @@ class ICanHealthBleManager(
     private val historyImport = ICanHealthHistoryImport()
     @Volatile private var historyPersistRetryAtMs = 0L
     // A rebuild clears the native stream and writes it again; no reading may be written in between.
-    private val nativeStreamLock = Any()
+    private val nativeStreamLock = ReentrantLock()
     private data class LiveNativeReading(val sensorId: String, val timestampMs: Long, val glucoseMgdl: Float)
 
     @Volatile private var lastLiveNativeReading: LiveNativeReading? = null
@@ -404,9 +427,9 @@ class ICanHealthBleManager(
         loadPersistedCoveredEdge(force = true)
     }
 
-    private val noDataWatchdog: Runnable = Runnable {
-        val gatt = mBluetoothGatt ?: return@Runnable
-        if (noDataDeadlineElapsedMs <= 0L || !expectsLiveGlucose()) return@Runnable
+    private val noDataWatchdog: Runnable = transportTask {
+        val gatt = mBluetoothGatt ?: return@transportTask
+        if (noDataDeadlineElapsedMs <= 0L || !expectsLiveGlucose()) return@transportTask
         val deadline = currentNoDataDeadline()
         val remainingMs = deadline - SystemClock.elapsedRealtime()
         if (remainingMs > 0L) {
@@ -414,7 +437,7 @@ class ICanHealthBleManager(
         } else if (gatt === mBluetoothGatt) {
             if (deadline != currentNoDataDeadline()) {
                 scheduleNoDataWatchdogIfNeeded()
-                return@Runnable
+                return@transportTask
             }
             watchdogReconnectCount++
             Log.w(TAG, "No advancing live glucose for ${NO_DATA_WATCHDOG_MS / 1000}s; triggering reconnect " +
@@ -435,7 +458,7 @@ class ICanHealthBleManager(
 
     private val nativeRebuildRunnable = Runnable {
         if (!stop && !uiPaused) {
-            runNativeRebuild()
+            historyImport.withSensor { runNativeRebuild() }
         }
     }
 
@@ -494,17 +517,22 @@ class ICanHealthBleManager(
         }
     }
 
-    private val sensorInfoFallbackRunnable = Runnable {
+    // Transport callbacks, queue dispatch and transport timers share the manager monitor.
+    private fun transportTask(action: () -> Unit) = Runnable {
+        synchronized(this) { action() }
+    }
+
+    private val sensorInfoFallbackRunnable = transportTask {
         if (!postAuthSetupStarted) {
             Log.w(TAG, "Sensor info response timeout — continuing with post-auth setup")
             startPostAuthSetup("sensor-info-timeout")
         }
     }
 
-    private val mtuRequestTimeoutRunnable = Runnable {
-        val gatt = mBluetoothGatt ?: return@Runnable
+    private val mtuRequestTimeoutRunnable = transportTask {
+        val gatt = mBluetoothGatt ?: return@transportTask
         if (!awaitingMtuNegotiation || phase != Phase.DISCOVERING_SERVICES) {
-            return@Runnable
+            return@transportTask
         }
         awaitingMtuNegotiation = false
         Log.w(TAG, "MTU request timed out — continuing with service discovery at mtu=$negotiatedMtu")
@@ -571,9 +599,9 @@ class ICanHealthBleManager(
     )
 
     private var scheduledReconnectRunnable: Runnable? = null
-    private val postMeasurementDisconnectRunnable = Runnable {
+    private val postMeasurementDisconnectRunnable = transportTask {
         if (stop || isAuthenticated) {
-            return@Runnable
+            return@transportTask
         }
         try {
             Log.d(TAG, "Disconnecting after unauthenticated live packet to shorten wake window")
@@ -829,6 +857,7 @@ class ICanHealthBleManager(
         lastHistorySyncStatusBucket = -1
     }
 
+    @Synchronized
     override fun softDisconnect() {
         uiPaused = true
         clearSoftDisconnectState()
@@ -843,6 +872,7 @@ class ICanHealthBleManager(
         UiRefreshBus.requestStatusRefresh()
     }
 
+    @Synchronized
     override fun softReconnect() {
         uiPaused = false
         clearSoftDisconnectState()
@@ -905,11 +935,13 @@ class ICanHealthBleManager(
     }
 
     override fun terminateManagedSensor(wipeData: Boolean) {
-        uiPaused = true
-        clearPendingCalibration()
-        clearSoftDisconnectState()
+        synchronized(this) {
+            uiPaused = true
+            clearPendingCalibration()
+            clearSoftDisconnectState()
+        }
         historyImport.clear()
-        handler.removeCallbacks(historyPersistRetryRunnable)
+        historyWorker.removeCallbacks(historyPersistRetryRunnable)
         setPause(true)
         val currentBeforeTerminate = runCatching { Natives.lastsensorname() }.getOrNull()
         val shouldRehomeCurrent = ICanHealthConstants.matchesCanonicalOrKnownNativeAlias(
@@ -1053,6 +1085,7 @@ class ICanHealthBleManager(
 
     override fun getReadingIntervalMinutes(): Int = readingIntervalMinutes()
 
+    @Synchronized
     override fun calibrateSensor(glucoseMgDl: Int): Boolean {
         if (!supportsSensorCalibration()) {
             Log.w(TAG, "Ignoring iCan calibration: this firmware path is not supported")
@@ -1304,11 +1337,17 @@ class ICanHealthBleManager(
         )
     }
 
-    private fun shouldSkipHistoryRecord(sequenceNumber: Int, sampleTimeMs: Long): Boolean =
-        !historyRepairTransfer && missingHistoryEdge?.sequence != sequenceNumber &&
-            synchronized(missingHistory) { sequenceNumber !in missingHistory } &&
-            sequenceNumber !in pendingGlucoseHistoryStartSequence..historyRequestedThroughSequence &&
-            shouldSkipHistoryOverlap(sequenceNumber, sampleTimeMs)
+    private fun shouldSkipHistoryRecord(sequenceNumber: Int, sampleTimeMs: Long): Boolean {
+        if (historyRepairTransfer) return false
+        if (sampleTimeMs / SEQUENCE_UNIT_MS in coveredHistoryMinutes) return true
+        if (sequenceNumber == lastHandledLiveSequence && sampleTimeMs == lastHandledLiveTimestampMs) return true
+        if (missingHistoryEdge?.sequence == sequenceNumber || sequenceNumber in missingHistory) return false
+        if (sequenceNumber >= pendingGlucoseHistoryStartSequence &&
+            (initialHistoryPullPending || sequenceNumber >
+                maxOf(storedHistoryTailSequence, lastHandledLiveSequence, persistedCoveredSequence))
+        ) return false
+        return shouldSkipHistoryOverlap(sequenceNumber, sampleTimeMs)
+    }
 
     private fun legacyAuthBypassPrefKeys(sensorId: String = SerialNumber): LinkedHashSet<String> {
         val keys = LinkedHashSet<String>(2)
@@ -1339,6 +1378,7 @@ class ICanHealthBleManager(
         editor.apply()
     }
 
+    @Synchronized
     override fun setPause(pause: Boolean) {
         super.setPause(pause)
         if (!pause) {
@@ -1443,9 +1483,11 @@ class ICanHealthBleManager(
         }
     }
 
+    @Synchronized
     override fun resetdataptr(): Long {
         val previousDataptr = dataptr
         if (previousDataptr != 0L) {
+            dataptr = 0L
             runCatching { Natives.freedataptr(previousDataptr) }
                 .onFailure { Log.stack(TAG, "resetdataptr(freedataptr)", it) }
         }
@@ -1454,6 +1496,7 @@ class ICanHealthBleManager(
         return 0L
     }
 
+    @Synchronized
     override fun close() {
         hasAuthenticatedReconnectHint = false
         resetConnectionAttemptState()
@@ -1461,6 +1504,7 @@ class ICanHealthBleManager(
         super.close()
     }
 
+    @Synchronized
     override fun onBluetoothAdapterUnavailable() {
         resetConnectionAttemptState()
         clearGattTransportState()
@@ -1787,8 +1831,9 @@ class ICanHealthBleManager(
         }
     }
 
+    @Synchronized
     override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-        if (gatt !== mBluetoothGatt) return
+        if (gatt !== mBluetoothGatt || uiPaused || stop) return
         negotiatedMtu = mtu
         awaitingMtuNegotiation = false
         handler.removeCallbacks(mtuRequestTimeoutRunnable)
@@ -1884,7 +1929,7 @@ class ICanHealthBleManager(
     @Deprecated("Deprecated in Java")
     @Synchronized
     override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-        if (gatt !== mBluetoothGatt) return
+        if (gatt !== mBluetoothGatt || uiPaused || stop) return
         val data = characteristic.value ?: return
         if (isAwaitingBindingIdentity()) return
         Log.i(TAG, "WIRE rx notify ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
@@ -1937,7 +1982,35 @@ class ICanHealthBleManager(
         characteristic: BluetoothGattCharacteristic,
         status: Int,
     ) {
-        if (gatt !== mBluetoothGatt) return
+        if (gatt !== mBluetoothGatt || uiPaused || stop) return
+        val data = characteristic.value ?: byteArrayOf()
+        if (characteristic.uuid == ICanHealthConstants.SERIAL_NUMBER && status == BluetoothGatt.GATT_SUCCESS) {
+            val read = { handleCharacteristicRead(gatt, characteristic, status, data) }
+            if (!historyImport.tryWithSensor(read)) {
+                // Preserve queue ordering while a history write finishes for the previous id.
+                // The lock order on this path is the sensor write lock, then the transport monitor.
+                val operation = gattOpInFlight
+                gattOpTimeoutRunnable?.let { handler.removeCallbacks(it) }
+                gattOpTimeoutRunnable = null
+                historyWorker.post {
+                    historyImport.withSensor {
+                        synchronized(this) {
+                            if (gatt === mBluetoothGatt && gattOpInFlight === operation && !stop && !uiPaused) read()
+                        }
+                    }
+                }
+            }
+            return
+        }
+        handleCharacteristicRead(gatt, characteristic, status, data)
+    }
+
+    private fun handleCharacteristicRead(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        status: Int,
+        data: ByteArray,
+    ) {
         if (status != BluetoothGatt.GATT_SUCCESS) {
             if (rejectUnverifiedBindingCandidate("read failed before identity verification (status=$status)")) return
             Log.w(TAG, "Read failed for ${characteristic.uuid} status=$status")
@@ -1945,7 +2018,6 @@ class ICanHealthBleManager(
             return
         }
 
-        val data = characteristic.value ?: byteArrayOf()
         if (characteristic.uuid != ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC) {
             Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
         }
@@ -2295,8 +2367,9 @@ class ICanHealthBleManager(
         }, 250L)
     }
 
+    @Synchronized
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-        if (gatt !== mBluetoothGatt) return
+        if (gatt !== mBluetoothGatt || uiPaused || stop) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "Descriptor write failed for ${descriptor.characteristic?.uuid} status=$status")
         }
@@ -2304,12 +2377,13 @@ class ICanHealthBleManager(
     }
 
     @Deprecated("Deprecated in Java")
+    @Synchronized
     override fun onCharacteristicWrite(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
         status: Int,
     ) {
-        if (gatt !== mBluetoothGatt) return
+        if (gatt !== mBluetoothGatt || uiPaused || stop) return
         val write = gattWriteInFlight
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "Write failed for ${characteristic.uuid} status=$status")
@@ -2331,12 +2405,14 @@ class ICanHealthBleManager(
             }
             calibrationPending.onWriteResult(id, status)?.let { settleCalibration(it) }
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                handler.post { if (calibrationWrite === write) clearPendingCalibration() }
+                handler.post(transportTask { if (calibrationWrite === write) clearPendingCalibration() })
             }
         }
         if (status != BluetoothGatt.GATT_SUCCESS && pending != null &&
             write?.charUuid == ICanHealthConstants.CGM_SPECIFIC_OPS && write.data.contentEquals(pending)) {
-            handler.post { if (gatt === mBluetoothGatt && correctCodePendingChunk === pending) resetCorrectCodeState() }
+            handler.post(transportTask {
+                if (gatt === mBluetoothGatt && correctCodePendingChunk === pending) resetCorrectCodeState()
+            })
             return
         }
         // A CorrectCode chunk just went on air: restart the tight ack window now that
@@ -2348,7 +2424,7 @@ class ICanHealthBleManager(
             write.charUuid == ICanHealthConstants.CGM_SPECIFIC_OPS &&
             write.data.contentEquals(pending)
         ) {
-            handler.post {
+            handler.post(transportTask {
                 if (gatt === mBluetoothGatt && correctCodeChainActive && correctCodePendingChunk === pending) {
                     if (correctCodeFinalAckReceived && correctCodeFinalWrite === write) {
                         onCorrectCodeAck()
@@ -2356,7 +2432,7 @@ class ICanHealthBleManager(
                         armCorrectCodeAckTimeout(correctCodeNextChunk, CORRECT_CODE_CHUNK_TIMEOUT_MS)
                     }
                 }
-            }
+            })
         }
     }
 
@@ -2382,8 +2458,12 @@ class ICanHealthBleManager(
                 preferLegacyHistory = false
                 legacyRefusalProbeRetryAtMs = 0L
                 initialHistoryPullPending = false
+                firstLiveHistoryMinutes = HashSet()
+                coveredHistoryMinutes.clear()
+                historySlotRetries.clear()
+                historyAttemptAwaitingStorage = null
                 missingHistoryEdge = null
-                synchronized(missingHistory) { missingHistory.clear() }
+                missingHistory.clear()
                 historyCoverageChecked = false
                 storedHistoryTailSequence = -1
                 historyRetryAtMs = 0L
@@ -2487,8 +2567,7 @@ class ICanHealthBleManager(
         val historySampleTimeMs = resolveHistoryTimestampMs(reading.sequenceNumber, nowMs)
         val glucoseTransfer = historyBackfillRequested && historyBackfillPhase == HistoryBackfillPhase.GLUCOSE
         val targetedRecovery = glucoseTransfer &&
-            (missingHistoryEdge?.sequence == reading.sequenceNumber ||
-                synchronized(missingHistory) { reading.sequenceNumber in missingHistory } ||
+            (missingHistoryEdge?.sequence == reading.sequenceNumber || reading.sequenceNumber in missingHistory ||
                 reading.sequenceNumber in pendingGlucoseHistoryStartSequence until historyRequestedThroughSequence)
         val liveSequence = !targetedRecovery && !(glucoseTransfer && canUseHistoryPastEndedStatusCap()) &&
             isLiveSequence(reading.sequenceNumber, historySampleTimeMs ?: nowMs, nowMs, anchoredCurrentSequence)
@@ -2538,7 +2617,12 @@ class ICanHealthBleManager(
                 logd(TAG) { "Delivering live seq=${reading.sequenceNumber} while iCan history backfill continues" }
             }
             rememberDriverCurrentReading(reading.glucoseMgdl, sampleTimeMs)
-            historyCoverageQuery?.liveMinutes?.add(sampleTimeMs / SEQUENCE_UNIT_MS)
+            firstLiveHistoryMinutes?.let { liveMinutes ->
+                if (persistedCoveredSequence < readingIntervalMinutes() ||
+                    persistedCoveredTimestampMs / SEQUENCE_UNIT_MS in liveMinutes
+                ) liveMinutes.add(sampleTimeMs / SEQUENCE_UNIT_MS)
+                else firstLiveHistoryMinutes = null
+            }
             storeMeasurement(reading.glucoseMgdl, sampleTimeMs)
             phase = Phase.STREAMING
             setUiStatus(UiStatusKind.CONNECTED)
@@ -2657,11 +2741,13 @@ class ICanHealthBleManager(
                 var importedCount = 0
                 var skippedUnanchoredCount = 0
                 var skippedCoveredCount = 0
+                var invalidCount = 0
                 for (record in batch.records) {
                     trackHistoryTransferProgress(record.sequenceNumber)
                     val glucoseMgdl = record.glucoseMgdl
                     if (glucoseMgdl == null ||
                         glucoseMgdl !in ICanHealthConstants.MIN_VALID_GLUCOSE_MGDL..ICanHealthConstants.MAX_VALID_GLUCOSE_MGDL) {
+                        invalidCount++
                         continue
                     }
                     val sampleTimeMs = resolveHistoryTimestampMs(record.sequenceNumber, nowMs)
@@ -2686,7 +2772,7 @@ class ICanHealthBleManager(
                     TAG,
                     "Parsed SN glucose history batch base=${batch.baseSequenceNumber} records=${batch.records.size} " +
                         "imported=$importedCount skippedUnanchored=$skippedUnanchoredCount " +
-                        "skippedCovered=$skippedCoveredCount"
+                        "skippedCovered=$skippedCoveredCount invalid=$invalidCount"
                 )
                 if (importedCount > 0) {
                     refreshHistorySyncProgressStatus()
@@ -2696,6 +2782,7 @@ class ICanHealthBleManager(
                     importedCount = importedCount,
                     skippedUnanchoredCount = skippedUnanchoredCount,
                     skippedCoveredCount = skippedCoveredCount,
+                    invalidCount = invalidCount,
                 )
             }
 
@@ -2710,26 +2797,46 @@ class ICanHealthBleManager(
         if (SerialNumber.isBlank() || sampleTimeMs <= 0L) {
             return
         }
+        val temperature = latestTemperatureC
+        if (!nativeStreamLock.tryLock()) {
+            // Room/native history can be in flight while BLE keeps delivering live glucose.
+            // Only the native write waits. The sample and owner are fixed at delivery.
+            val sensorId = SerialNumber
+            historyWorker.post {
+                historyImport.withSensor {
+                    if (!stop && !uiPaused && SerialNumber == sensorId) {
+                        nativeStreamLock.withLock { storeNativeMeasurement(glucoseMgdl, sampleTimeMs, temperature) }
+                    }
+                }
+            }
+            return
+        }
+        try {
+            storeNativeMeasurement(glucoseMgdl, sampleTimeMs, temperature)
+        } finally {
+            nativeStreamLock.unlock()
+        }
+    }
+
+    private fun storeNativeMeasurement(glucoseMgdl: Float, sampleTimeMs: Long, temperature: Float) {
         val sampleTimeSec = sampleTimeMs / 1000L
         val nativeStreamValue = glucoseMgdl / 10f
         runCatching {
-            ensureNativeDataptr(SerialNumber)
-            applyNativeSensorMetadata()
+            prepareNativeSensor(SerialNumber)
             val nativeWriteName = resolveExistingNativeSensorName(SerialNumber)
                 ?: nativeCreationSensorName(SerialNumber)
             // Native addGlucoseStream() multiplies its float input by 10 before
             // storing the internal mg/dL value. Feed mg/dL / 10 here so native
             // stream storage matches the driver-decoded glucose value.
-            val stored = synchronized(nativeStreamLock) {
-                prepareNativeMirrorWindow(nativeWriteName, sampleTimeSec)
+            prepareNativeMirrorWindow(nativeWriteName, sampleTimeSec)
+            if (sampleTimeMs > (lastLiveNativeReading?.timestampMs ?: 0L) ||
+                lastLiveNativeReading?.sensorId != SerialNumber
+            ) {
                 lastLiveNativeReading = LiveNativeReading(SerialNumber, sampleTimeMs, glucoseMgdl)
-                Natives.addGlucoseStreamWithTemp(
-                    sampleTimeSec,
-                    nativeStreamValue,
-                    latestTemperatureC,
-                    nativeWriteName
-                )
             }
+            val stored = Natives.addGlucoseStreamWithTemp(
+                sampleTimeSec, nativeStreamValue, temperature, nativeWriteName,
+            )
             if (stored) {
                 NightscoutUploadWake.afterLiveNativeWrite("ican", sampleTimeMs)
                 markLocalReadingAccepted(sampleTimeMs)
@@ -2799,7 +2906,7 @@ class ICanHealthBleManager(
                 return it.timestampMs.takeIf { time -> time <= fallbackNowMs }
             }
             if (!historyRepairTransfer) {
-                synchronized(missingHistory) { missingHistory[sequenceNumber] }?.let {
+                missingHistory[sequenceNumber]?.let {
                     return it.takeIf { time -> time <= fallbackNowMs }
                 }
             }
@@ -2877,19 +2984,18 @@ class ICanHealthBleManager(
             }
 
             ICanHealthParser.parseCorrectCodeResult(data) != null -> {
-                // onCharacteristicChanged runs on a Binder thread; keep the chain state
-                // confined to the handler thread.
+                // Chain bookkeeping runs on the transport handler under the same queue lock.
                 val result = ICanHealthParser.parseCorrectCodeResult(data)
                 val owner = mBluetoothGatt
                 val pending = correctCodePendingChunk
-                handler.post {
+                handler.post(transportTask {
                     if (owner !== mBluetoothGatt || !correctCodeChainActive || pending == null ||
-                        correctCodePendingChunk !== pending) return@post
+                        correctCodePendingChunk !== pending) return@transportTask
                     if (result == 1) onCorrectCodeAck() else {
                         Log.w(TAG, "CorrectCode rejected by sensor; aborting the chain")
                         resetCorrectCodeState()
                     }
-                }
+                })
             }
 
             ICanHealthParser.parseStartSensorResult(data) != null -> {
@@ -3173,7 +3279,7 @@ class ICanHealthBleManager(
             return false
         }
         Log.i(TAG, "CorrectCode write armed, first chunk in ${CORRECT_CODE_WRITE_DELAY_MS} ms")
-        val start = Runnable { sendCorrectCodeChunk(0) }
+        val start = transportTask { sendCorrectCodeChunk(0) }
         correctCodeStartRunnable = start
         handler.postDelayed(start, CORRECT_CODE_WRITE_DELAY_MS)
         return true
@@ -3181,7 +3287,7 @@ class ICanHealthBleManager(
 
     private fun scheduleCorrectCodeRecheck() {
         correctCodeRecheckRunnable?.let { handler.removeCallbacks(it) }
-        val recheck = Runnable {
+        val recheck = transportTask {
             correctCodeRecheckRunnable = null
             scheduleCorrectCodeWrite()
         }
@@ -3224,7 +3330,7 @@ class ICanHealthBleManager(
      * see [onCharacteristicWrite].
      */
     private fun armCorrectCodeAckTimeout(index: Int, timeoutMs: Long) {
-        val timeout = Runnable {
+        val timeout = transportTask {
             Log.w(TAG, "CorrectCode chunk ${index + 1} ack timeout — aborting the chain")
             resetCorrectCodeState()
         }
@@ -3273,7 +3379,7 @@ class ICanHealthBleManager(
             }
             return
         }
-        val sendNext = Runnable { sendCorrectCodeChunk(next) }
+        val sendNext = transportTask { sendCorrectCodeChunk(next) }
         correctCodeStartRunnable = sendNext
         handler.postDelayed(sendNext, CORRECT_CODE_CHUNK_GAP_MS)
     }
@@ -3418,9 +3524,10 @@ class ICanHealthBleManager(
             ICanHealthConstants.RACP_RESULT_SUCCESS, ICanHealthConstants.RACP_RESULT_NO_DATA -> {
                 if (!useModernGlucoseHistoryCommand && legacyRefusalProbeRetryAtMs > 0L) preferLegacyHistory = true
                 if (result == ICanHealthConstants.RACP_RESULT_NO_DATA) {
-                    finishHistoryTransfer("no data ($racpContext)", HISTORY_EMPTY_COOLDOWN_MS)
+                    finishHistoryTransfer("no data ($racpContext)", HISTORY_EMPTY_COOLDOWN_MS, terminal = true)
+                    if (historyAttemptAwaitingStorage?.initial == true) initialHistoryPullPending = false
                 } else {
-                    finishHistoryTransfer("completed ($racpContext)")
+                    finishHistoryTransfer("completed ($racpContext)", terminal = !sawUnsupportedSnHistoryBatch)
                 }
             }
             ICanHealthConstants.RACP_RESULT_NOT_SUPPORTED, ICanHealthConstants.RACP_RESULT_FAILED -> {
@@ -3506,22 +3613,35 @@ class ICanHealthBleManager(
 
     private fun resolveAutomaticGlucoseHistoryStartSequence(): Int? {
         val nowMs = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         val readingInterval = readingIntervalMinutes()
         if (canUseHistoryPastEndedStatusCap()) {
-            return resolveCappedEndedHistoryStartSequence(nowMs, readingInterval)
+            return resolveCappedEndedHistoryStartSequence(nowMs, readingInterval)?.takeIf { historySlotDue(it, now) }
         }
         val anchorTimeMs = resolveSequenceAnchorTimeMs(nowMs, refreshTail = false)
         val persistedTailSequence = estimatePersistedTailSequence(anchorTimeMs)
-        val firstMissing = synchronized(missingHistory) { missingHistory.firstEntry()?.key }
-        val recoveryStart = if (initialHistoryPullPending) readingInterval else
-            listOfNotNull(firstMissing, missingHistoryEdge?.sequence).minOrNull()
+        val firstMissing = missingHistory.keys.firstOrNull { historySlotDue(it, now) }
+        val initial = readingInterval.takeIf { initialHistoryPullPending && historySlotDue(it, now) }
+        val edge = missingHistoryEdge?.sequence?.takeIf { historySlotDue(it, now) }
+        val recoveryStart = listOfNotNull(initial, firstMissing, edge).minOrNull()
         val latestKnownSequence = maxOf(lastHandledLiveSequence, storedHistoryTailSequence, persistedTailSequence ?: -1)
         return ICanHealthHistoryPolicy.automaticGlucoseHistoryStartSequence(
             readingIntervalMinutes = readingInterval,
             currentSequence = currentSequenceNumber,
             latestKnownSequence = latestKnownSequence,
             firstMissingSequence = recoveryStart,
-        )
+        )?.takeIf { historySlotDue(it, now) }
+    }
+
+    private fun historySlotDue(sequence: Int, now: Long): Boolean =
+        now >= (historySlotRetries[sequence]?.atMs ?: 0L)
+
+    private fun deferHistorySlot(sequence: Int, now: Long) {
+        val previous = historySlotRetries[sequence]
+        if (previous != null && previous.atMs > now) return
+        val failures = ((previous?.failures ?: 0) + 1).coerceAtMost(7)
+        val delay = (HISTORY_EMPTY_COOLDOWN_MS shl (failures - 1)).coerceAtMost(HISTORY_MAX_SLOT_COOLDOWN_MS)
+        historySlotRetries[sequence] = HistorySlotRetry(failures, now + delay)
     }
 
     private fun startHistoryCoverageQuery(owner: BluetoothGatt) {
@@ -3551,12 +3671,14 @@ class ICanHealthBleManager(
         val query = HistoryCoverageQuery(
             owner, SerialNumber, interval, currentSequenceNumber, anchorSequence, cadenceAnchor, start,
             anchor + SEQUENCE_UNIT_MS - 1, edge, legacySkewedEdgeTimestampMs, earlyRowsWindow, capped,
-            !capped && persistedCoveredSequence < interval && lastHandledLiveSequence < interval,
+            !capped && firstLiveHistoryMinutes != null &&
+                (persistedCoveredSequence < interval ||
+                    firstLiveHistoryMinutes?.contains(persistedCoveredTimestampMs / SEQUENCE_UNIT_MS) == true),
         )
         historyCoverageQuery = query
         // Reads and reconciliation calculations run without the manager lock. GATT callbacks
         // can continue delivering live samples and can retire this query on disconnect.
-        handler.post { readHistoryCoverage(query) }
+        historyWorker.post { readHistoryCoverage(query) }
     }
 
     private fun readHistoryCoverage(query: HistoryCoverageQuery) {
@@ -3567,7 +3689,7 @@ class ICanHealthBleManager(
         val timestamps = if (query.capped) LongArray(0) else
             storedHistoryTimestamps(query.startMs, query.endMs, query.sensorId)
         val deleted = when {
-            query.capped || Applic.isWearable || timestamps == null || timestamps.size < 2 -> LongArray(0)
+            query.capped || Applic.isWearable || timestamps == null -> LongArray(0)
             else -> HistoryRepositoryAccess.getDeletedHistoryTimestampsForSensorOrNull(
                 query.sensorId, query.startMs, query.endMs,
             )
@@ -3579,7 +3701,7 @@ class ICanHealthBleManager(
             ICanHealthHistoryPolicy.missingStoredReadings(
                 storedSequences, timestamps, deleted, query.anchorSequence, query.anchorTimeMs, query.interval,
             )
-        val covered = if (timestamps == null || deleted == null) emptySet() else
+        val covered = if (timestamps == null || deleted == null) HashSet() else
             (timestamps.asSequence() + deleted.asSequence()).map { it / SEQUENCE_UNIT_MS }.toHashSet()
         val missingEdge = query.edge?.takeIf { edge ->
             val minute = edge.timestampMs / SEQUENCE_UNIT_MS * SEQUENCE_UNIT_MS
@@ -3602,19 +3724,26 @@ class ICanHealthBleManager(
             updatePersistedHistoryTailTimestamp(latest)
             historyCoverageChecked = timestamps != null && deleted != null
             if (historyCoverageChecked) {
-                val liveMinutes = query.liveMinutes
-                if (liveMinutes != null &&
-                    timestamps?.all { it / SEQUENCE_UNIT_MS in liveMinutes } == true &&
-                    (latest <= 0L || latest / SEQUENCE_UNIT_MS in liveMinutes)
-                ) {
-                    // Rows written by this link during the scan cannot establish prior coverage.
-                    initialHistoryPullPending = true
+                firstLiveHistoryMinutes?.let { liveMinutes ->
+                    if (query.initialPullCandidate &&
+                        timestamps?.all { it / SEQUENCE_UNIT_MS in liveMinutes } == true &&
+                        (latest <= 0L || latest / SEQUENCE_UNIT_MS in liveMinutes)
+                    ) {
+                        // Live rows from setup or this scan cannot establish prior coverage.
+                        initialHistoryPullPending = true
+                    }
+                    firstLiveHistoryMinutes = null
                 }
+                coveredHistoryMinutes = covered
                 storedHistoryTailSequence = storedSequences.lastOrNull() ?: -1
-                synchronized(missingHistory) {
-                    missingHistory.values.removeAll { it / SEQUENCE_UNIT_MS in covered }
-                    restored.forEach { (sequence, timestamp) -> missingHistory.putIfAbsent(sequence, timestamp) }
+                missingHistory.entries.removeAll { (sequence, timestamp) ->
+                    if (timestamp / SEQUENCE_UNIT_MS !in covered) false
+                    else {
+                        historySlotRetries.remove(sequence)
+                        true
+                    }
                 }
+                restored.forEach { (sequence, timestamp) -> missingHistory.putIfAbsent(sequence, timestamp) }
                 if (restored.isNotEmpty()) Log.i(TAG, "Found ${restored.size} missing iCan records in stored history")
             }
             missingHistoryEdge = missingEdge
@@ -3702,6 +3831,9 @@ class ICanHealthBleManager(
         historyImport.discardIncoming()
         historyStartedAtMs = SystemClock.elapsedRealtime()
         historyRequestedThroughSequence = currentSequenceNumber
+        historyRequestedMissing = missingHistory.keys.filterTo(HashSet()) {
+            it in startSequence..historyRequestedThroughSequence
+        }
         handler.removeCallbacks(historyTimeoutRunnable)
         handler.postDelayed(historyTimeoutRunnable, HISTORY_IDLE_TIMEOUT_MS)
         setUiStatus(UiStatusKind.SYNCING)
@@ -3718,6 +3850,7 @@ class ICanHealthBleManager(
         outcome: String,
         cooldownMs: Long? = null,
         importRecords: Boolean = true,
+        terminal: Boolean = false,
     ) {
         if (!historyBackfillRequested) return
         val now = SystemClock.elapsedRealtime()
@@ -3728,34 +3861,35 @@ class ICanHealthBleManager(
         historyBackfillRequested = false
         historyBackfillPhase = HistoryBackfillPhase.NONE
         handler.removeCallbacks(historyTimeoutRunnable)
-        val stored = if (importRecords) {
+        if (importRecords) {
+            val start = pendingGlucoseHistoryStartSequence
+            historyAttemptAwaitingStorage = HistoryAttempt(
+                start, historyRequestedThroughSequence,
+                !repair && initialHistoryPullPending && start == readingIntervalMinutes(), repair,
+                historyRequestedMissing.toMutableSet().also { if (start > 0) it.add(start) },
+                now, terminal, cooldownMs ?: HISTORY_REFUSED_COOLDOWN_MS.takeIf {
+                    sawUnsupportedSnHistoryBatch && incoming == 0
+                },
+            )
+            historyImport.completeTransfer()
             restoreStreamingPriority("history finished")
-            flushImportedGlucoseHistory()
+            historyWorker.post(historyPersistRetryRunnable)
         } else {
             historyImport.discardIncoming()
-            0
+            if (!repair) historyRetryAtMs = now + (cooldownMs ?: HISTORY_TRANSPORT_COOLDOWN_MS)
         }
         historyRepairTransfer = false
         if (phase == Phase.STREAMING) setUiStatus(UiStatusKind.CONNECTED)
 
-        val awaitingStorage = historyImport.hasUnsaved()
-        val cooldown = cooldownMs ?: when {
-            stored > 0 -> HISTORY_PROGRESS_COOLDOWN_MS
-            sawUnsupportedSnHistoryBatch && incoming == 0 -> HISTORY_REFUSED_COOLDOWN_MS
-            else -> HISTORY_EMPTY_COOLDOWN_MS
-        }
-        if (!repair) historyRetryAtMs = now + cooldown
         shouldRequestAuthenticatedHistoryBackfill = true
         Log.i(TAG, "iCan history $outcome seq=$pendingGlucoseHistoryStartSequence durationMs=${now - historyStartedAtMs} " +
             "payloads=$historyPayloadCount undecodedPayloads=$historyUndecodedPayloadCount " +
             "decoded=$received unique=$decoded discarded=${(received - incoming).coerceAtLeast(0)} " +
-            "eligible=$incoming stored=$glucoseHistoryImportedRecordCount waitingForStorage=$awaitingStorage " +
-            "remaining=${missingHistorySummary()} retryInS=${(if (repair) HISTORY_REPAIR_COOLDOWN_MS else cooldown) / 1000L}")
-        if (importRecords) scheduleHistoryCheck(if (repair) now else historyRetryAtMs)
+            "eligible=$incoming waitingForStorage=${historyImport.hasUnsaved()} remaining=${missingHistorySummary()}")
     }
 
-    private fun missingHistorySummary(): String = synchronized(missingHistory) {
-        if (missingHistory.isEmpty()) return@synchronized "none"
+    private fun missingHistorySummary(): String {
+        if (missingHistory.isEmpty()) return "none"
         val ranges = ArrayList<String>(4)
         val interval = readingIntervalMinutes()
         var start = missingHistory.firstKey()
@@ -3769,7 +3903,7 @@ class ICanHealthBleManager(
             end = next
         }
         if (ranges.size < 4) ranges += if (start == end) "$start" else "$start-$end"
-        "${missingHistory.size} slot(s) starting at ${ranges.joinToString()}"
+        return "${missingHistory.size} slot(s) starting at ${ranges.joinToString()}"
     }
 
     private fun interruptHistoryTransfer(reason: String) {
@@ -3777,41 +3911,58 @@ class ICanHealthBleManager(
         handler.removeCallbacks(historyTimeoutRunnable)
     }
 
-    private fun flushImportedGlucoseHistory(): Int {
-        historyImport.completeTransfer()
-        return persistUnsavedHistory()
-    }
-
-    /** Returns how many records were stored; whatever could not be stored is kept and retried. */
-    private fun persistUnsavedHistory(): Int {
+    private fun persistUnsavedHistory() {
         var repairOutcome: HistoryReplaceOutcome? = null
         var storedRecords = emptyList<ICanHealthHistoryReading>()
+        var exhausted = emptyList<ICanHealthHistoryReading>()
         var savedCount = 0
-        historyImport.persist(
+        historyImport.persistPartial(
             write = { batch ->
-                storeHistoryBatch(batch.records) { records, outcome ->
+                storeHistoryBatch(batch.records, abandonRefused = Applic.isWearable &&
+                    historyImport.consecutiveFailures >= WEAR_HISTORY_WRITE_ATTEMPTS - 1
+                ) { records, outcome, refused ->
                     storedRecords = records
                     repairOutcome = outcome
+                    exhausted = refused
                 }
             },
             onPersisted = { batch ->
-                val settledMissing = synchronized(missingHistory) {
-                    batch.records.count { missingHistory.remove(it.sequenceNumber) != null }
-                }
-                val edge = missingHistoryEdge
-                val settledEdge = edge != null && batch.records.any { it.sequenceNumber == edge.sequence }
-                if (settledEdge) missingHistoryEdge = null
-                if (settledMissing > 0 || settledEdge || batch.isRetry) {
-                    Log.i(TAG, "iCan history storage settled ${settledMissing + if (settledEdge) 1 else 0} known missing slot(s), " +
-                        "already covered or deleted=${batch.records.size - storedRecords.size}, retry=${batch.isRetry}")
-                }
+                // Room, native mirroring/rebuild and repair prefs run outside the GATT monitor.
+                // The importer still pins the sensor until the result has been published.
                 if (storedRecords.isNotEmpty()) onHistoryBatchStored(storedRecords, repairOutcome)
-                savedCount += storedRecords.size
-                glucoseHistoryImportedRecordCount += storedRecords.size
-                if (storedRecords.isNotEmpty()) historyCoverageChecked = false
-                if (batch.isRetry) {
-                    Log.i(TAG, "iCan local history retry settled ${batch.records.size} record(s), stored=${storedRecords.size}")
+                synchronized(this) {
+                    val attempt = historyAttemptAwaitingStorage
+                    val abandonedSequences = exhausted.mapTo(HashSet()) { it.sequenceNumber }
+                    for (record in batch.records) {
+                        val sequence = record.sequenceNumber
+                        if (sequence in abandonedSequences) {
+                            missingHistory.putIfAbsent(sequence, record.timestampMs)
+                            deferHistorySlot(sequence, SystemClock.elapsedRealtime())
+                        } else {
+                            coveredHistoryMinutes.add(record.timestampMs / SEQUENCE_UNIT_MS)
+                            missingHistory.remove(sequence)
+                            historySlotRetries.remove(sequence)
+                            if (missingHistoryEdge?.sequence == sequence) missingHistoryEdge = null
+                        }
+                        attempt?.missing?.remove(sequence)
+                    }
+                    if (storedRecords.isNotEmpty()) {
+                        val last = storedRecords.last()
+                        updatePersistedHistoryTailTimestamp(last.timestampMs)
+                        rememberCoveredEdge(last.sequenceNumber, last.timestampMs, sync = false)
+                        glucoseHistoryImportedRecordCount += storedRecords.size
+                        historyCoverageChecked = false
+                        if (attempt != null) {
+                            attempt.storedCount += storedRecords.size
+                            if (attempt.initial && attempt.terminal && storedRecords.any {
+                                it.sequenceNumber < attempt.through || it.sequenceNumber == attempt.start
+                            }) initialHistoryPullPending = false
+                        }
+                    }
                 }
+                savedCount += storedRecords.size
+                Log.i(TAG, "iCan history storage stored=${storedRecords.size} settled=${batch.records.size} " +
+                    "nativeRefused=${exhausted.size} localRetry=${batch.isRetry}")
             },
         )
         if (savedCount > 0) {
@@ -3820,12 +3971,34 @@ class ICanHealthBleManager(
             }
             UiRefreshBus.requestDataRefresh()
         }
-        scheduleHistoryPersistRetry()
-        return savedCount
+        synchronized(this) {
+            val attempt = historyAttemptAwaitingStorage
+            if (attempt != null) {
+                val awaitingStorage = historyImport.hasUnsaved()
+                val cooldown = attempt.cooldownMs ?: if (attempt.storedCount > 0)
+                    HISTORY_PROGRESS_COOLDOWN_MS else HISTORY_EMPTY_COOLDOWN_MS
+                if (!attempt.repair) historyRetryAtMs = attempt.completedAtMs + cooldown
+                if (!awaitingStorage) {
+                    if (attempt.terminal && !attempt.repair) {
+                        for (sequence in attempt.missing) {
+                            val stillMissing = sequence in missingHistory || sequence == missingHistoryEdge?.sequence
+                            if (stillMissing || sequence == attempt.start &&
+                                (initialHistoryPullPending || attempt.storedCount == 0)
+                            ) deferHistorySlot(sequence, attempt.completedAtMs)
+                        }
+                    }
+                    historyAttemptAwaitingStorage = null
+                    Log.i(TAG, "iCan history storage complete seq=${attempt.start} stored=${attempt.storedCount} " +
+                        "remaining=${missingHistorySummary()} cooldownS=${cooldown / 1000L}")
+                    scheduleHistoryCheck(if (attempt.repair) SystemClock.elapsedRealtime() else historyRetryAtMs)
+                }
+            }
+            scheduleHistoryPersistRetry()
+        }
     }
 
     private fun scheduleHistoryPersistRetry() {
-        handler.removeCallbacks(historyPersistRetryRunnable)
+        historyWorker.removeCallbacks(historyPersistRetryRunnable)
         if (stop || !historyImport.hasUnsaved()) {
             return
         }
@@ -3833,14 +4006,14 @@ class ICanHealthBleManager(
         val delayMs = ICanHealthHistoryPolicy.persistRetryDelayMs(failures)
         historyPersistRetryAtMs = SystemClock.elapsedRealtime() + delayMs
         Log.w(TAG, "iCan history for $SerialNumber is not stored yet (failures=$failures); retrying in ${delayMs / 1000L}s")
-        handler.postDelayed(historyPersistRetryRunnable, delayMs)
+        historyWorker.postDelayed(historyPersistRetryRunnable, delayMs)
     }
 
     /** The handler's clock stops in deep sleep; a live reading proves the phone is awake. */
     private fun retryUnsavedHistoryIfDue() {
         if (historyImport.hasUnsaved() && SystemClock.elapsedRealtime() >= historyPersistRetryAtMs) {
-            handler.removeCallbacks(historyPersistRetryRunnable)
-            handler.post(historyPersistRetryRunnable)
+            historyWorker.removeCallbacks(historyPersistRetryRunnable)
+            historyWorker.post(historyPersistRetryRunnable)
         }
     }
 
@@ -3881,11 +4054,9 @@ class ICanHealthBleManager(
         val anchor = previousTimestampMs.takeIf {
             it > 0L && abs(it - estimatedPreviousMs) <= readingIntervalMs()
         } ?: estimatedPreviousMs
-        synchronized(missingHistory) {
-            for (slot in gap.startSequence until gap.endSequenceExclusive step gap.intervalMinutes) {
-                val missingTimestampMs = anchor + (slot - previous) * SEQUENCE_UNIT_MS
-                if (missingTimestampMs in 1 until timestampMs) missingHistory.putIfAbsent(slot, missingTimestampMs)
-            }
+        for (slot in gap.startSequence until gap.endSequenceExclusive step gap.intervalMinutes) {
+            val missingTimestampMs = anchor + (slot - previous) * SEQUENCE_UNIT_MS
+            if (missingTimestampMs in 1 until timestampMs) missingHistory.putIfAbsent(slot, missingTimestampMs)
         }
         shouldRequestAuthenticatedHistoryBackfill = true
         Log.i(TAG, "iCan live gap ${gap.startSequence}..<${gap.endSequenceExclusive} (${gap.readingCount} readings)")
@@ -3911,6 +4082,7 @@ class ICanHealthBleManager(
             retryUnsavedHistoryIfDue()
             return
         }
+        if (historyAttemptAwaitingStorage != null) return
         val now = SystemClock.elapsedRealtime()
         if (now < historyRetryAtMs) {
             scheduleHistoryCheck(historyRetryAtMs)
@@ -3922,11 +4094,11 @@ class ICanHealthBleManager(
     }
 
     private fun maybeStartHistoryBackfill() {
-        if (!canRequestHistoryBackfill() || historyImport.hasUnsaved()) return
+        if (!canRequestHistoryBackfill() || historyImport.hasUnsaved() || historyAttemptAwaitingStorage != null) return
         val now = SystemClock.elapsedRealtime()
         val startSequence = resolveAutomaticGlucoseHistoryStartSequence()
         if (!historyCoverageChecked && startSequence == readingIntervalMinutes() &&
-            persistedCoveredSequence < 0 && !canUseHistoryPastEndedStatusCap()
+            (initialHistoryPullPending || persistedCoveredSequence < 0) && !canUseHistoryPastEndedStatusCap()
         ) {
             // An unavailable local store does not justify a full session read.
             scheduleHistoryCheck(now + HISTORY_TRANSPORT_COOLDOWN_MS)
@@ -3934,6 +4106,11 @@ class ICanHealthBleManager(
         }
         val repairPending = historyTimezoneRepairPending() && !canUseHistoryPastEndedStatusCap()
         if (startSequence == null && !repairPending) {
+            val retry = historySlotRetries.values.asSequence().map { it.atMs }.filter { it > now }.minOrNull()
+            if (retry != null) {
+                scheduleHistoryCheck(retry)
+                return
+            }
             shouldRequestAuthenticatedHistoryBackfill = false
             return
         }
@@ -3954,12 +4131,10 @@ class ICanHealthBleManager(
         pendingGlucoseHistoryStartSequence = startSequence ?: readingIntervalMinutes()
         val reason = when {
             historyRepairTransfer -> "confirmed legacy timezone repair"
-            missingHistoryEdge != null || synchronized(missingHistory) { missingHistory.isNotEmpty() } -> "missing local records"
+            missingHistoryEdge != null || missingHistory.isNotEmpty() -> "missing local records"
             else -> "resume from local history edge"
         }
-        if (beginHistoryBackfillPhase(HistoryBackfillPhase.GLUCOSE, reason)) {
-            initialHistoryPullPending = false
-        } else {
+        if (!beginHistoryBackfillPhase(HistoryBackfillPhase.GLUCOSE, reason)) {
             historyRepairTransfer = false
         }
     }
@@ -3993,15 +4168,16 @@ class ICanHealthBleManager(
 
     private fun storeHistoryBatch(
         ordered: List<ICanHealthHistoryReading>,
-        onStored: (List<ICanHealthHistoryReading>, HistoryReplaceOutcome?) -> Unit,
-    ): Boolean {
+        abandonRefused: Boolean,
+        onStored: (List<ICanHealthHistoryReading>, HistoryReplaceOutcome?, List<ICanHealthHistoryReading>) -> Unit,
+    ): Set<Int> {
         val firstMinute = ordered.first().timestampMs / SEQUENCE_UNIT_MS * SEQUENCE_UNIT_MS
         val lastMinuteEnd = (ordered.last().timestampMs / SEQUENCE_UNIT_MS + 1) * SEQUENCE_UNIT_MS - 1
         val repair = !Applic.isWearable && ordered.all { it.timezoneRepair } && historyTimezoneRepairPending()
         val deleted = if (Applic.isWearable) LongArray(0) else
             HistoryRepositoryAccess.getDeletedHistoryTimestampsForSensorOrNull(
                 SerialNumber, firstMinute, lastMinuteEnd,
-            ) ?: return false
+            ) ?: return emptySet()
         val deletedMinutes = deleted.mapTo(HashSet()) { it / SEQUENCE_UNIT_MS }
         val eligible = ordered.filter { it.timestampMs / SEQUENCE_UNIT_MS !in deletedMinutes }
         val repairedIntervals = if (repair) {
@@ -4010,47 +4186,49 @@ class ICanHealthBleManager(
             )
         } else emptyList()
         if (eligible.isEmpty()) {
-            onStored(emptyList(), null)
-            return true
+            onStored(emptyList(), null, emptyList())
+            return ordered.mapTo(HashSet()) { it.sequenceNumber }
         }
         if (Applic.isWearable) {
             val existingMinutes = storedHistoryTimestamps(firstMinute, lastMinuteEnd)
-                ?.mapTo(HashSet()) { it / SEQUENCE_UNIT_MS }.orEmpty()
+                ?.mapTo(HashSet()) { it / SEQUENCE_UNIT_MS } ?: return emptySet()
             val candidates = eligible.filter { it.timestampMs / SEQUENCE_UNIT_MS !in existingMinutes }
-            val stored = candidates.isEmpty() || writeHistoryBatchToNative(candidates)
-            if (stored) onStored(candidates, null)
-            return stored
+            val refused = if (candidates.isEmpty()) emptyList() else
+                refusedNativeHistoryRecords(candidates) ?: return emptySet()
+            val refusedSequences = refused.mapTo(HashSet()) { it.sequenceNumber }
+            val stored = candidates.filter { it.sequenceNumber !in refusedSequences }
+            onStored(stored, null, if (abandonRefused) refused else emptyList())
+            return ordered.mapNotNullTo(HashSet()) {
+                it.sequenceNumber.takeIf { sequence -> abandonRefused || sequence !in refusedSequences }
+            }
         }
 
         val timestamps = LongArray(eligible.size) { eligible[it].timestampMs }
         val values = FloatArray(eligible.size) { eligible[it].glucoseMgdl }
         if (repairedIntervals.isEmpty()) {
             val inserted = HistoryRepositoryAccess.storeMissingHistoryBatchBlocking(SerialNumber, timestamps, values)
-                ?: return false
+                ?: return emptySet()
             val insertedTimestamps = inserted.toHashSet()
-            onStored(eligible.filter { it.timestampMs in insertedTimestamps }, null)
-            return true
+            onStored(eligible.filter { it.timestampMs in insertedTimestamps }, null, emptyList())
+            return ordered.mapTo(HashSet()) { it.sequenceNumber }
         }
         val outcome = replaceHistoryForTimezoneRepair(
             eligible, timestamps, values, FloatArray(eligible.size), repairedIntervals,
         )
         when (outcome) {
-            null, HistoryReplaceOutcome.FAILED -> return false
-            HistoryReplaceOutcome.REPLACED -> onStored(eligible, outcome)
-            HistoryReplaceOutcome.NOTHING_TO_STORE -> onStored(emptyList(), outcome)
+            null, HistoryReplaceOutcome.FAILED -> return emptySet()
+            HistoryReplaceOutcome.REPLACED -> onStored(eligible, outcome, emptyList())
+            HistoryReplaceOutcome.NOTHING_TO_STORE -> onStored(emptyList(), outcome, emptyList())
         }
-        return true
+        return ordered.mapTo(HashSet()) { it.sequenceNumber }
     }
 
     private fun onHistoryBatchStored(
         ordered: List<ICanHealthHistoryReading>,
         repairOutcome: HistoryReplaceOutcome?,
     ) {
-        val lastRecord = ordered.last()
-        updatePersistedHistoryTailTimestamp(lastRecord.timestampMs)
-        rememberCoveredEdge(lastRecord.sequenceNumber, lastRecord.timestampMs)
         if (!Applic.isWearable && repairOutcome == null) {
-            writeHistoryBatchToNative(ordered)
+            refusedNativeHistoryRecords(ordered)
         }
         if (repairOutcome == HistoryReplaceOutcome.REPLACED) {
             markHistoryTimezoneRepairApplied()
@@ -4069,31 +4247,27 @@ class ICanHealthBleManager(
         values: FloatArray,
         rawValues: FloatArray,
         intervals: List<LongRange>,
-    ): HistoryReplaceOutcome? =
-        // A rebuild running meanwhile would replay the old rows and settle what this is about to owe.
-        synchronized(nativeStreamLock) {
-            val rebuildAlreadyOwed = nativeRebuildOwed()
-            // Owed before Room changes: a process that dies after the commit still rebuilds the stream.
-            if (!oweNativeRebuild(ordered)) return null
-            val outcome = HistorySyncAccess.replaceSensorHistoryIntervalsBlocking(
-                SerialNumber, timestamps, values, rawValues, intervals,
-            )
-            if (outcome != HistoryReplaceOutcome.REPLACED && !rebuildAlreadyOwed) {
-                clearNativeRebuild()
-            }
-            outcome
+    ): HistoryReplaceOutcome? {
+        // The history worker serializes this transaction with native rebuilds.
+        val rebuildAlreadyOwed = nativeRebuildOwed()
+        if (!oweNativeRebuild(ordered)) return null
+        val outcome = HistorySyncAccess.replaceSensorHistoryIntervalsBlocking(
+            SerialNumber, timestamps, values, rawValues, intervals,
+        )
+        if (outcome != HistoryReplaceOutcome.REPLACED && !rebuildAlreadyOwed) {
+            clearNativeRebuild()
         }
+        return outcome
+    }
 
-    private fun writeHistoryBatchToNative(ordered: List<ICanHealthHistoryReading>): Boolean {
-        if (ordered.isEmpty() || SerialNumber.isBlank()) {
-            return false
-        }
+    /** Null means native storage was unavailable. A refusal identifies a specific record. */
+    private fun refusedNativeHistoryRecords(ordered: List<ICanHealthHistoryReading>): List<ICanHealthHistoryReading>? {
+        if (SerialNumber.isBlank()) return null
         return runCatching {
-            ensureNativeDataptr(SerialNumber)
-            applyNativeSensorMetadata()
+            prepareNativeSensor(SerialNumber)
             val nativeWriteName = resolveExistingNativeSensorName(SerialNumber)
                 ?: nativeCreationSensorName(SerialNumber)
-            val accepted = synchronized(nativeStreamLock) {
+            val refused = nativeStreamLock.withLock {
                 // Mobile Room is authoritative. History writes must not rebase its native
                 // mirror, and Wear can use its full native retention capacity.
                 val windowStartSec = if (Applic.isWearable) 0L else prepareNativeMirrorWindow(
@@ -4107,20 +4281,15 @@ class ICanHealthBleManager(
                     nativeWriteName,
                 )
 
-                val refused = replayable.filterNot(::write)
-                if (Applic.isWearable) {
-                    val retry = if (refused.size < replayable.size) refused.count { !write(it) } else refused.size
-                    if (retry > 0) Log.w(TAG, "Native iCan history: $retry record(s) refused")
-                    retry == 0
-                } else {
-                    replayable.isEmpty() || refused.size < replayable.size
-                }
+                val failed = replayable.filterNot(::write)
+                if (Applic.isWearable && failed.size < replayable.size) failed.filterNot(::write) else failed
             }
             finishNativeHistoryWrite(nativeWriteName)
-            accepted
+            if (refused.isNotEmpty()) Log.w(TAG, "Native iCan history: ${refused.size} record(s) refused")
+            refused
         }.onFailure {
             Log.stack(TAG, "writeHistoryBatchToNative", it)
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
     private fun finishNativeHistoryWrite(nativeWriteName: String) {
@@ -4156,7 +4325,7 @@ class ICanHealthBleManager(
 
     /** Rebuilds an owed native stream now; one that does not complete is retried until it does. */
     private fun runNativeRebuild() {
-        handler.removeCallbacks(nativeRebuildRunnable)
+        historyWorker.removeCallbacks(nativeRebuildRunnable)
         if (rebuildNativeStream()) {
             nativeRebuildFailures = 0
             return
@@ -4166,15 +4335,15 @@ class ICanHealthBleManager(
         nativeRebuildRetryAtMs = SystemClock.elapsedRealtime() + delayMs
         Log.w(TAG, "Native stream of $SerialNumber is not rebuilt yet; retrying in ${delayMs / 1000L}s")
         if (!stop) {
-            handler.postDelayed(nativeRebuildRunnable, delayMs)
+            historyWorker.postDelayed(nativeRebuildRunnable, delayMs)
         }
     }
 
     /** The handler's clock stops in deep sleep; connecting or a live reading proves the phone is awake. */
     private fun retryNativeRebuildIfDue() {
         if (nativeRebuildOwed() && SystemClock.elapsedRealtime() >= nativeRebuildRetryAtMs) {
-            handler.removeCallbacks(nativeRebuildRunnable)
-            handler.post(nativeRebuildRunnable)
+            historyWorker.removeCallbacks(nativeRebuildRunnable)
+            historyWorker.post(nativeRebuildRunnable)
         }
     }
 
@@ -4187,11 +4356,10 @@ class ICanHealthBleManager(
         val context = Applic.app ?: return false
         if (!nativeRebuildOwed()) return true
         return runCatching {
-            ensureNativeDataptr(SerialNumber)
-            applyNativeSensorMetadata()
+            prepareNativeSensor(SerialNumber)
             val nativeName = resolveExistingNativeSensorName(SerialNumber)
                 ?: nativeCreationSensorName(SerialNumber)
-            val rebuilt = synchronized(nativeStreamLock) { writeStoredReadingsToNative(context, nativeName) }
+            val rebuilt = nativeStreamLock.withLock { writeStoredReadingsToNative(context, nativeName) }
             finishNativeHistoryWrite(nativeName)
             rebuilt
         }.onFailure {
@@ -4281,7 +4449,9 @@ class ICanHealthBleManager(
         if (sequenceNumber < 0) {
             return null
         }
-        val anchorTimeMs = resolveSequenceAnchorTimeMs(fallbackNowMs)
+        // The coverage worker already loaded the tail for RACP. Do not query Room from
+        // the notification callback while decoding individual history records.
+        val anchorTimeMs = resolveSequenceAnchorTimeMs(fallbackNowMs, refreshTail = !historyBackfillRequested)
         // The session timeline is only usable while it still agrees with the sensor's own
         // sequence counter. A session start that is off by a whole UTC offset stays internally
         // consistent, so the per-candidate bounds below cannot catch it on their own: recent
@@ -4600,7 +4770,7 @@ class ICanHealthBleManager(
         }
     }
 
-    private fun rememberCoveredEdge(sequenceNumber: Int, timestampMs: Long) {
+    private fun rememberCoveredEdge(sequenceNumber: Int, timestampMs: Long, sync: Boolean = true) {
         if (sequenceNumber < 0 || timestampMs <= 0L) {
             return
         }
@@ -4626,11 +4796,11 @@ class ICanHealthBleManager(
         } ?: return
         persistedCoveredEdgeSensorId = sensorId
         val context = Applic.app ?: return
-        context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+        val edit = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
             .edit()
             .putInt("${ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX}$sensorId", sequenceNumber)
             .putLong("${ICanHealthConstants.PREF_HISTORY_EDGE_TIMESTAMP_PREFIX}$sensorId", timestampMs)
-            .commit()
+        if (sync) edit.commit() else edit.apply()
     }
 
     private fun updatePersistedHistoryTailTimestamp(candidateTimestampMs: Long) {
@@ -4928,10 +5098,16 @@ class ICanHealthBleManager(
             return
         }
         if (dataptr != 0L) {
-            runCatching { Natives.freedataptr(dataptr) }
-                .onFailure { Log.stack(TAG, "ensureNativeDataptr(freedataptr)", it) }
+            val previousDataptr = dataptr
             dataptr = 0L
+            runCatching { Natives.freedataptr(previousDataptr) }
+                .onFailure { Log.stack(TAG, "ensureNativeDataptr(freedataptr)", it) }
         }
+        prepareNativeSensor(canonicalSensorId)
+    }
+
+    private fun prepareNativeSensor(canonicalSensorId: String) {
+        if (canonicalSensorId.isBlank() || ICanHealthConstants.isProvisionalSensorId(canonicalSensorId)) return
         declareNativeLifetime(
             nativeCreationSensorName(canonicalSensorId),
             resolveNativeShellStartTimeSec()
@@ -5069,8 +5245,9 @@ class ICanHealthBleManager(
         handler.postDelayed(foregroundNotificationRefreshRunnable, DRIVER_NOTIFICATION_REFRESH_DELAY_MS)
     }
 
+    @Synchronized
     private fun beginServiceDiscovery(gatt: BluetoothGatt, reason: String) {
-        if (phase != Phase.DISCOVERING_SERVICES) {
+        if (gatt !== mBluetoothGatt || phase != Phase.DISCOVERING_SERVICES) {
             return
         }
         if (serviceDiscoveryHandled) {
@@ -5467,7 +5644,6 @@ class ICanHealthBleManager(
         historyTimedOutThisConnection = false
         historyCoverageQuery = null
         historyCoverageChecked = false
-        initialHistoryPullPending = false
         storedHistoryTailSequence = -1
         glucoseHistoryImportedRecordCount = 0
         historyImport.discardIncoming()
@@ -5658,10 +5834,12 @@ class ICanHealthBleManager(
         noDataDeadlineElapsedMs = 0L
     }
 
+    @Synchronized
     fun destroy() {
         stop = true
         rejectUnverifiedBindingCandidate("manager destroyed before identity verification")
         handler.removeCallbacksAndMessages(null)
+        historyWorker.removeCallbacksAndMessages(null)
         cancelScheduledReconnect()
         try {
             mBluetoothGatt?.disconnect()
@@ -5674,6 +5852,7 @@ class ICanHealthBleManager(
         mBluetoothGatt = null
         try {
             handlerThread.quitSafely()
+            historyThread.quitSafely()
         } catch (_: Throwable) {
         }
     }

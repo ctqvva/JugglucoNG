@@ -44,7 +44,7 @@ class ICanHealthWearHistoryTests {
             .commit()
         ICanWearHistoryNatives.reset()
         manager = ICanHealthBleManager(sensor, 0L)
-        handler = get("handler") as Handler
+        handler = get("historyWorker") as Handler
         shadowOf(handler.looper).pause()
         gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
         SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
@@ -90,11 +90,29 @@ class ICanHealthWearHistoryTests {
         transfer(3, 6, 9)
         assertTrue(unsaved())
         assertEquals(listOf(3, 9).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
-        assertEquals(-1, get("persistedCoveredSequence"))
+        assertEquals(9, get("persistedCoveredSequence"))
         ICanWearHistoryNatives.refuses = { false }
         shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
         assertFalse(unsaved())
         assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
+    }
+
+    @Test fun repeatedNativeRefusalStopsLocalRetriesAndLeavesLaterHistoryWritable() {
+        ICanWearHistoryNatives.refuses = { it == secondsOf(6) }
+        transfer(3, 6, 9)
+        assertTrue(unsaved())
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        assertTrue(unsaved())
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(61))
+        assertFalse(unsaved())
+        assertTrue(6 in (get("missingHistory") as Map<*, *>))
+        assertEquals(listOf(3, 9).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
+        val calls = ICanWearHistoryNatives.calls
+        shadowOf(handler.looper).idleFor(Duration.ofMinutes(10))
+        assertEquals(calls, ICanWearHistoryNatives.calls)
+        transfer(12, 15)
+        assertFalse(unsaved())
+        assertEquals(listOf(3, 9, 12, 15).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
     }
 
     @Test fun storedNativeReadingsExposeAnInteriorGapAfterRestart() {
@@ -173,6 +191,7 @@ class ICanHealthWearHistoryTests {
         val racp = BluetoothGattCharacteristic(ICanHealthConstants.RACP, BluetoothGattCharacteristic.PROPERTY_WRITE, 0)
         racp.value = byteArrayOf(0x06, 0x00, 0xF1.toByte(), ICanHealthConstants.RACP_RESULT_SUCCESS.toByte())
         manager.onCharacteristicChanged(gatt, racp)
+        shadowOf(handler.looper).idle()
     }
 
     private fun secondsOf(sequence: Int) = startMs / 1000L + sequence * 60L

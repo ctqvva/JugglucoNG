@@ -356,10 +356,11 @@ class ICanHealthTimezoneRepairTests {
         ICanHealthBleManager::class.java.getDeclaredField("historyRepairTransfer")
             .apply { isAccessible = true }.set(manager, true)
         slots.forEach { record.invoke(manager, (it + 1) * 3, at(it), 200f, Float.NaN, temperatureC) }
-        ICanHealthBleManager::class.java.getDeclaredMethod("flushImportedGlucoseHistory")
-            .apply { isAccessible = true }.invoke(manager)
         val historyImport = ICanHealthBleManager::class.java.getDeclaredField("historyImport")
             .apply { isAccessible = true }.get(manager) as ICanHealthHistoryImport
+        historyImport.completeTransfer()
+        ICanHealthBleManager::class.java.getDeclaredMethod("persistUnsavedHistory")
+            .apply { isAccessible = true }.invoke(manager)
         return !historyImport.hasUnsaved()
     }
 
@@ -374,7 +375,7 @@ class ICanHealthTimezoneRepairTests {
         shadowOf(handler().looper).pause()
     }
 
-    private fun handler() = ICanHealthBleManager::class.java.getDeclaredField("handler")
+    private fun handler() = ICanHealthBleManager::class.java.getDeclaredField("historyWorker")
         .apply { isAccessible = true }.get(manager) as Handler
 
     private fun retryOnTimer() = shadowOf(handler().looper).idleFor(Duration.ofMinutes(2))

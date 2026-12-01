@@ -7,8 +7,10 @@ import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
+import androidx.room.Room
 import java.lang.reflect.Proxy
 import java.time.Duration
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +33,9 @@ import tk.glucodata.HistoryRepositoryBridge
 import tk.glucodata.HistorySyncBridge
 import tk.glucodata.HistorySyncBridgeAccess
 import tk.glucodata.SuperGattCallback
+import tk.glucodata.data.HistoryDatabase
+import tk.glucodata.data.HistoryReading
+import tk.glucodata.data.HistoryRepository
 
 /** RACP completion, reconnect and retry through the real manager, with Room refusing writes on demand. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +50,7 @@ class ICanHealthHistoryPersistenceTests {
     private lateinit var gatt: BluetoothGatt
     private lateinit var racp: BluetoothGattCharacteristic
     private lateinit var handler: Handler
+    private lateinit var historyWorker: Handler
     private var oldHistoryBridge: Any? = null
     private var oldSyncBridge: Any? = null
 
@@ -59,6 +65,7 @@ class ICanHealthHistoryPersistenceTests {
     private val writtenTo = ArrayList<Any?>()
     private var duringWrite: () -> Unit = {}
     private var duringCoverageRead: () -> Unit = {}
+    private var roomWriter: ((LongArray, FloatArray) -> LongArray)? = null
 
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication() as Applic
@@ -78,7 +85,7 @@ class ICanHealthHistoryPersistenceTests {
                     if (roomFails) null else {
                         val timestamps = args[1] as LongArray
                         val values = args[2] as FloatArray
-                        timestamps.indices.filter { index ->
+                        roomWriter?.invoke(timestamps, values) ?: timestamps.indices.filter { index ->
                             rows.keys.none { it / 60_000L == timestamps[index] / 60_000L }
                         }.map { index ->
                             timestamps[index].also { rows[it] = values[index] }
@@ -118,6 +125,8 @@ class ICanHealthHistoryPersistenceTests {
         manager = ICanHealthBleManager(sensor, 0L)
         handler = get("handler") as Handler
         shadowOf(handler.looper).pause()
+        historyWorker = get("historyWorker") as Handler
+        shadowOf(historyWorker.looper).pause()
         racp = BluetoothGattCharacteristic(ICanHealthConstants.RACP, BluetoothGattCharacteristic.PROPERTY_WRITE, 0)
         connect()
     }
@@ -150,21 +159,21 @@ class ICanHealthHistoryPersistenceTests {
 
     @Test fun theBatchIsRetriedUntilRoomTakesIt() {
         transfer(3, 6, 9)
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals(2, writes)
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals("repeated failures back off", 2, writes)
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals(3, writes)
         assertTrue(unsaved())
         assertTrue(rows.isEmpty())
 
         roomFails = false
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(121))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(121))
         assertEquals(listOf(3, 6, 9).map(::timeOf), rows.keys.toList())
         assertEquals(9, get("persistedCoveredSequence"))
         assertFalse(unsaved())
-        shadowOf(handler.looper).idleFor(Duration.ofHours(1))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofHours(1))
         assertEquals("nothing left to retry", 4, writes)
     }
 
@@ -179,7 +188,7 @@ class ICanHealthHistoryPersistenceTests {
         requestHistory()
         assertTrue(unsaved())
         assertTrue(radio().writes.isEmpty())
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals(listOf(3, 6, 9).map(::timeOf), rows.keys.toList())
         assertFalse(unsaved())
         assertTrue(radio().writes.isEmpty())
@@ -210,7 +219,7 @@ class ICanHealthHistoryPersistenceTests {
         val live = timeOf(6) / 60_000L * 60_000L
         rows[live] = 123f
         roomFails = false
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals(listOf(timeOf(3), live, timeOf(9)), rows.keys.toList())
         assertEquals(123f, rows[live])
         assertEquals(2, get("glucoseHistoryImportedRecordCount"))
@@ -228,6 +237,7 @@ class ICanHealthHistoryPersistenceTests {
         requestHistory()
         assertTrue(radio().writes.isEmpty())
         shadowOf(handler.looper).idleFor(Duration.ofSeconds(61))
+        shadowOf(historyWorker.looper).idle()
         assertEquals(listOf(3), radio().historyStarts())
         receive(0L, 3, 6, 9)
         complete()
@@ -241,7 +251,7 @@ class ICanHealthHistoryPersistenceTests {
         manager.terminateManagedSensor(false)
         assertFalse(unsaved())
         roomFails = false
-        shadowOf(handler.looper).idleFor(Duration.ofHours(1))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofHours(1))
         assertTrue(rows.isEmpty())
     }
 
@@ -262,7 +272,7 @@ class ICanHealthHistoryPersistenceTests {
         val liveMs = timeOf(100)
         rows[liveMs] = 120f
         roomFails = false
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         assertEquals(2, replacements)
         assertEquals(sequences.map(::timeOf) + liveMs, rows.keys.toList())
         assertFalse(unsaved())
@@ -333,6 +343,8 @@ class ICanHealthHistoryPersistenceTests {
         manager = ICanHealthBleManager(sensor, 0L)
         handler = get("handler") as Handler
         shadowOf(handler.looper).pause()
+        historyWorker = get("historyWorker") as Handler
+        shadowOf(historyWorker.looper).pause()
         connect()
         set("currentSequenceNumber", runningSequence)
         set("sessionStartEpochMs", timestamp - runningSequence * 60_000L)
@@ -420,7 +432,7 @@ class ICanHealthHistoryPersistenceTests {
         connect()
         set("currentSequenceNumber", 492)
         set("sessionStartEpochMs", timestamp - runningSequence * 60_000L)
-        set("historyRetryAtMs", 0L)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
         requestHistory()
         assertEquals(listOf(483), radio().historyStarts())
         assertEquals(listOf(0x01), radio().historyFamilies())
@@ -437,7 +449,7 @@ class ICanHealthHistoryPersistenceTests {
         call("requestHistoryBackfill")
         assertEquals(0, reads)
         assertTrue(radio().historyStarts().isEmpty())
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
         assertTrue(reads > 0)
         assertEquals(listOf(483), radio().historyStarts())
     }
@@ -464,8 +476,131 @@ class ICanHealthHistoryPersistenceTests {
         val liveTimestamp = get("persistedCoveredTimestampMs") as Long
         assertTrue(liveTimestamp > 0L)
         rows[liveTimestamp] = 100f
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
         assertEquals(listOf(3), radio().historyStarts())
+    }
+
+    @Test fun aLiveReadingDuringSetupDoesNotHideTheBacklogAfterInterruptionOrRefusal() {
+        val now = System.currentTimeMillis()
+        val sessionStart = now - runningSequence * 60_000L
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", sessionStart)
+        set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
+        set("gattOpActive", true)
+        deliverMeasurement(runningSequence)
+        rows[get("persistedCoveredTimestampMs") as Long] = 100f
+        assertTrue(radio().historyStarts().isEmpty())
+        set("gattOpActive", false)
+        call("maybeHandleQueueDrained")
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(listOf(3), radio().historyStarts())
+
+        disconnect()
+        connect()
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", sessionStart)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        requestHistory()
+        assertEquals(listOf(3), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_FAILED)
+        complete(ICanHealthConstants.RACP_RESULT_FAILED)
+        assertTrue(get("initialHistoryPullPending") as Boolean)
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        requestHistory()
+        assertEquals(listOf(3, 3, 3), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_NO_DATA)
+        assertFalse(get("initialHistoryPullPending") as Boolean)
+    }
+
+    @Test fun theInitialBacklogRemainsPendingUntilTheLocalRetryStoresIt() {
+        val now = System.currentTimeMillis()
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", now - runningSequence * 60_000L)
+        requestHistory()
+        assertEquals(listOf(3), radio().historyStarts())
+        deliverSnHistory(3, 832)
+        complete()
+        assertTrue(get("initialHistoryPullPending") as Boolean)
+        assertTrue(unsaved())
+        roomFails = false
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
+        assertFalse(unsaved())
+        assertFalse(get("initialHistoryPullPending") as Boolean)
+        assertEquals(listOf(3), radio().historyStarts())
+    }
+
+    @Test fun coveredSnRecordsAreSkippedBeforeStorageAndOnlyTheMissingReadingReachesRoom() {
+        val minutesAhead = 12
+        val timestamp = installEdge(runningSequence, minutesAhead)
+        val times = (0..minutesAhead step 3).map { timestamp + it * 60_000L }
+        val missing = times[2]
+        for (time in times.filterNot { it == missing }) rows[time] = 115f
+        roomFails = false
+        val db = Room.inMemoryDatabaseBuilder(context, HistoryDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val repository = HistoryRepository(db)
+            fun reading(time: Long, glucose: Float) = HistoryReading(
+                timestamp = time, sensorSerial = sensor, value = glucose, rawValue = 0f, rate = null,
+                firstStoredAt = timestamp,
+            )
+            runBlocking { db.historyDao().insertAll(rows.map { (time, glucose) -> reading(time, glucose) }) }
+            roomWriter = { incomingTimes, incomingValues ->
+                assertEquals(listOf(missing), incomingTimes.toList())
+                runBlocking {
+                    var stored = emptyList<HistoryReading>()
+                    repository.replaceSensorBuckets(
+                        sensor, incomingTimes.indices.map { reading(incomingTimes[it], incomingValues[it]) },
+                        60_000L, preserveExistingBuckets = true, onStored = { stored = it },
+                    )
+                    stored.map { it.timestamp }.toLongArray()
+                }
+            }
+            requestHistory()
+            assertEquals(listOf(runningSequence + 6), radio().historyStarts())
+            assertEquals(listOf(0xF1), radio().historyFamilies())
+            deliverSnHistory(runningSequence + 6, 832, 678, 789)
+            assertEquals(1, (get("historyImport") as ICanHealthHistoryImport).incomingCount)
+            complete()
+            val stored = runBlocking { db.historyDao().getReadingsSinceForSensor(sensor, 0L) }
+            assertEquals(times, stored.map { it.timestamp })
+            assertEquals(8.32f * ICanHealthConstants.MMOL_TO_MGDL, stored[2].value, 0.001f)
+            assertEquals(List(4) { 115f }, stored.filterNot { it.timestamp == missing }.map { it.value })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun aMissedSlotBacksOffAcrossReconnectsAndLetsANewerLiveGapRunFirst() {
+        val timestamp = installEdge(runningSequence + 12, 0)
+        for (offset in listOf(0, -3, -9, -12)) rows[timestamp + offset * 60_000L] = 110f
+        val badSlot = runningSequence + 6
+        requestHistory()
+        assertEquals(listOf(badSlot), radio().historyStarts())
+        deliverSnHistory(badSlot, 0, 832, 832)
+        complete()
+        assertEquals(0, writes)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        requestHistory()
+        assertEquals(listOf(badSlot, badSlot), radio().historyStarts())
+        deliverSnHistory(badSlot + 3, 832, 832) // the original slot was omitted entirely
+        complete()
+        assertEquals(0, writes)
+
+        disconnect()
+        connect()
+        set("currentSequenceNumber", runningSequence + 12)
+        set("sessionStartEpochMs", timestamp - (runningSequence + 12) * 60_000L)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        requestHistory()
+        assertTrue(radio().historyStarts().isEmpty())
+        deliverMeasurement(runningSequence + 18)
+        assertEquals(listOf(runningSequence + 15), radio().historyStarts())
+        complete()
+        assertTrue(badSlot in (get("missingHistory") as Map<*, *>))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        requestHistory()
+        assertEquals(listOf(runningSequence + 15, badSlot), radio().historyStarts())
     }
 
     @Test fun existingCoverageStillPreventsAnInitialPullWhenLiveArrivesDuringTheScan() {
@@ -478,7 +613,7 @@ class ICanHealthHistoryPersistenceTests {
         val liveTimestamp = get("persistedCoveredTimestampMs") as Long
         assertTrue(liveTimestamp > 0L)
         rows[liveTimestamp] = 100f
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
         assertTrue(radio().historyStarts().isEmpty())
     }
 
@@ -544,6 +679,8 @@ class ICanHealthHistoryPersistenceTests {
         manager = ICanHealthBleManager(sensor, 0L)
         handler = get("handler") as Handler
         shadowOf(handler.looper).pause()
+        historyWorker = get("historyWorker") as Handler
+        shadowOf(historyWorker.looper).pause()
         connect()
         set("currentSequenceNumber", runningSequence)
         set("sessionStartEpochMs", timestamp - runningSequence * 60_000L)
@@ -576,7 +713,7 @@ class ICanHealthHistoryPersistenceTests {
         manager.javaClass.getDeclaredMethod("requestConnectionPriority", Int::class.java, String::class.java)
             .apply { isAccessible = true }.invoke(manager, high, "setup")
         call("maybeHandleQueueDrained")
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
         assertEquals(listOf(high, balanced), radio().priorityRequests)
         assertTrue(radio().historyStarts().isEmpty())
 
@@ -696,38 +833,71 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(1, radio.disconnects)
     }
 
-    @Test fun aRetryRunningWhileAnotherSensorConnectsFinishesForItsOwnSensorFirst() {
+    @Suppress("DEPRECATION")
+    @Test fun aRetryDoesNotHoldUpTheGattSerialCallbackOrWriteToTheNewSensor() {
         val other = "7BF00099C663CCDD"
         prefs().edit().putInt(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX + other,
             ICanHealthConstants.HISTORY_TIMEZONE_REPAIR_GENERATION).commit()
         transfer(3, 6, 9)
         roomFails = false
-        lateinit var connecting: Thread
         duringWrite = {
-            connecting = startBlocked {
-                manager.javaClass.getDeclaredMethod("handleResolvedSerial", String::class.java)
-                    .apply { isAccessible = true }.invoke(manager, other)
+            assertFalse(Thread.holdsLock(manager))
+            val connecting = Thread {
+                manager.onCharacteristicRead(gatt, serialCharacteristic(other), BluetoothGatt.GATT_SUCCESS)
             }
+            connecting.start()
+            connecting.join(5_000L)
+            assertFalse("a DIS callback must return before storage does", connecting.isAlive)
             assertEquals(sensor, manager.SerialNumber)
         }
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
-        connecting.join(10_000L)
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
 
         assertEquals(other, manager.SerialNumber)
         assertEquals(listOf<Any?>(sensor, sensor), writtenTo)
         assertEquals(9, prefs().getInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, -1))
         assertEquals(-1, prefs().getInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + other, -1))
         assertFalse(unsaved())
-        shadowOf(handler.looper).idleFor(Duration.ofHours(1))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofHours(1))
         assertEquals("nothing is owed to the new sensor", 2, writes)
     }
+
+    @Suppress("DEPRECATION")
+    @Test fun aDeferredGattSerialReadCannotChangeTheIdentityOfTheReplacementLink() {
+        val other = "7BF00099C663CCDD"
+        roomFails = false
+        begin()
+        receive(0L, 3, 6, 9)
+        complete(settle = false)
+        assertEquals("terminal indication returned before storage started", 0, writes)
+        duringWrite = {
+            assertFalse(Thread.holdsLock(manager))
+            val previousGatt = gatt
+            val replacing = Thread {
+                manager.onCharacteristicRead(previousGatt, serialCharacteristic(other), BluetoothGatt.GATT_SUCCESS)
+                disconnect()
+                connect()
+            }
+            replacing.start()
+            replacing.join(5_000L)
+            assertFalse("callbacks and replacement link can advance while Room is blocked", replacing.isAlive)
+        }
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(sensor, manager.SerialNumber)
+        assertEquals(listOf<Any?>(sensor), writtenTo)
+        assertEquals(listOf(3, 6, 9).map(::timeOf), rows.keys.toList())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun serialCharacteristic(serial: String) = BluetoothGattCharacteristic(
+        ICanHealthConstants.SERIAL_NUMBER, BluetoothGattCharacteristic.PROPERTY_READ, 0,
+    ).apply { value = serial.toByteArray() }
 
     @Test fun aBatchStillWaitingWhenAnotherSensorConnectsIsNeverWrittenToIt() {
         transfer(3, 6, 9)
         manager.javaClass.getDeclaredMethod("handleResolvedSerial", String::class.java)
             .apply { isAccessible = true }.invoke(manager, "7BF00099C663CCDD")
         roomFails = false
-        shadowOf(handler.looper).idleFor(Duration.ofHours(1))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofHours(1))
         assertTrue(rows.isEmpty())
         assertEquals(1, writes)
     }
@@ -737,11 +907,11 @@ class ICanHealthHistoryPersistenceTests {
         roomFails = false
         lateinit var removal: Thread
         duringWrite = { removal = startBlocked { manager.terminateManagedSensor(true) } }
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofSeconds(31))
         removal.join(10_000L)
         assertFalse(removal.isAlive)
         assertFalse(unsaved())
-        shadowOf(handler.looper).idleFor(Duration.ofHours(1))
+        shadowOf(historyWorker.looper).idleFor(Duration.ofHours(1))
         assertEquals(2, writes)
     }
 
@@ -790,6 +960,36 @@ class ICanHealthHistoryPersistenceTests {
         manager.onCharacteristicChanged(gatt, characteristic)
     }
 
+    @Suppress("DEPRECATION")
+    private fun deliverSnHistory(firstSequence: Int, vararg glucoseHundredthsMmol: Int) {
+        val challenge = byteArrayOf(0x21, 0x33, 0x45, 0x57)
+        val iv = ByteArray(16).apply {
+            this[1] = challenge[0]
+            this[6] = challenge[1]
+            this[10] = challenge[2]
+            this[15] = challenge[3]
+        }
+        val key = ICanHealthCrypto.keyFromASCII(ICanHealthConstants.resolveBundledGlucoseKey(null, null))!!
+        val plaintext = ByteArray(4 + 2 * glucoseHundredthsMmol.size)
+        plaintext[0] = 0x55
+        plaintext[1] = firstSequence.toByte()
+        plaintext[2] = (firstSequence ushr 8).toByte()
+        glucoseHundredthsMmol.forEachIndexed { index, value ->
+            plaintext[3 + 2 * index] = value.toByte()
+            plaintext[4 + 2 * index] = (value ushr 8).toByte()
+        }
+        plaintext[plaintext.lastIndex] = 0xAA.toByte()
+        val ciphertext = ICanHealthCrypto.encryptCbcPkcs7(plaintext, key, iv)!!
+        set("lastAuthChallenge", challenge)
+        val characteristic = BluetoothGattCharacteristic(
+            ICanHealthConstants.CGM_MEASUREMENT, BluetoothGattCharacteristic.PROPERTY_NOTIFY, 0,
+        )
+        characteristic.value = byteArrayOf(
+            0x53, 0x4E, (ciphertext.size + 4).toByte(), 0x2A, 0x52, ICanHealthConstants.SN_HISTORY_SUBTYPE_GLUCOSE.toByte(),
+        ) + ciphertext + byteArrayOf(0)
+        manager.onCharacteristicChanged(gatt, characteristic)
+    }
+
     private fun transfer(vararg sequences: Int) {
         begin()
         receive(0L, *sequences)
@@ -811,12 +1011,13 @@ class ICanHealthHistoryPersistenceTests {
     }
 
     @Suppress("DEPRECATION")
-    private fun complete(result: Int = ICanHealthConstants.RACP_RESULT_SUCCESS) {
+    private fun complete(result: Int = ICanHealthConstants.RACP_RESULT_SUCCESS, settle: Boolean = true) {
         if (get("gattOpActive") == true) {
             manager.onCharacteristicWrite(gatt, racp, BluetoothGatt.GATT_SUCCESS)
         }
         racp.value = byteArrayOf(0x06, 0x00, 0xF1.toByte(), result.toByte())
         manager.onCharacteristicChanged(gatt, racp)
+        if (settle) shadowOf(historyWorker.looper).idle()
     }
 
     private fun connect() {
@@ -846,14 +1047,14 @@ class ICanHealthHistoryPersistenceTests {
 
     private fun requestHistory() {
         call("requestHistoryBackfill")
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
     }
 
     private fun queryCoverageOnly(): Any? {
         set("shouldRequestAuthenticatedHistoryBackfill", false)
         manager.javaClass.getDeclaredMethod("startHistoryCoverageQuery", BluetoothGatt::class.java)
             .apply { isAccessible = true }.invoke(manager, gatt)
-        shadowOf(handler.looper).idle()
+        shadowOf(historyWorker.looper).idle()
         return call("resolveAutomaticGlucoseHistoryStartSequence")
     }
 
