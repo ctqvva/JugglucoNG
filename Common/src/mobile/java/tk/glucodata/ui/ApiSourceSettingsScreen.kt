@@ -21,15 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,13 +54,16 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import tk.glucodata.R
 import tk.glucodata.drivers.api.ApiGlucoseSourceRegistry
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.cardShape
+import tk.glucodata.ui.symbols.Symbols
 
 @Composable
 fun ApiSourceSettingsScreen(navController: NavController) {
@@ -185,7 +180,7 @@ fun ApiSourceSettingsScreen(navController: NavController) {
     val isTelegram = preset == ApiGlucoseSourceRegistry.PRESET_TELEGRAM_BOT
     val isCredentialPreset = isVk || isTelegram
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -195,6 +190,7 @@ fun ApiSourceSettingsScreen(navController: NavController) {
         }
     ) { padding ->
         LazyColumn(
+            state = rememberLazyListState().scrollsUnderTopBar(),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -269,7 +265,7 @@ fun ApiSourceSettingsScreen(navController: NavController) {
                                             )
                                         )
                                     },
-                                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
+                                    leadingIcon = { Icon(Symbols.KeyFilled, contentDescription = null) },
                                     visualTransformation = if (showSecret) {
                                         VisualTransformation.None
                                     } else {
@@ -279,7 +275,7 @@ fun ApiSourceSettingsScreen(navController: NavController) {
                                         IconButtonTooltip(if (showSecret) stringResource(R.string.hide_password) else stringResource(R.string.show_password)) {
                                             IconButton(onClick = { showSecret = !showSecret }, shapes = IconButtonDefaults.shapes()) {
                                                 Icon(
-                                                    if (showSecret) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                    if (showSecret) Symbols.VisibilityOffFilled else Symbols.VisibilityFilled,
                                                     contentDescription = if (showSecret) stringResource(R.string.hide_password) else stringResource(R.string.show_password)
                                                 )
                                             }
@@ -357,7 +353,7 @@ fun ApiSourceSettingsScreen(navController: NavController) {
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 label = { Text(stringResource(R.string.api_source_url_label)) },
-                                leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
+                                leadingIcon = { Icon(Symbols.LinkFilled, contentDescription = null) },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Uri,
                                     imeAction = ImeAction.Next
@@ -415,7 +411,7 @@ private fun SourceIcon(enabled: Boolean) {
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Filled.CloudDownload,
+                imageVector = Symbols.CloudDownloadFilled,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(24.dp)
@@ -519,7 +515,7 @@ private fun SourcePresetPickerSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Symbols.AddFilled, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -540,19 +536,19 @@ private fun sourcePresetSpecs(): List<SourcePresetSpec> =
             id = ApiGlucoseSourceRegistry.PRESET_CUSTOM_JSON,
             titleRes = R.string.api_source_preset_custom_json,
             descriptionRes = R.string.api_source_preset_custom_json_desc,
-            icon = Icons.Filled.CloudDownload
+            icon = Symbols.CloudDownloadFilled
         ),
         SourcePresetSpec(
             id = ApiGlucoseSourceRegistry.PRESET_TELEGRAM_BOT,
             titleRes = R.string.api_source_preset_telegram,
             descriptionRes = R.string.api_source_preset_telegram_desc,
-            icon = Icons.AutoMirrored.Filled.Send
+            icon = Symbols.SendFilled
         ),
         SourcePresetSpec(
             id = ApiGlucoseSourceRegistry.PRESET_VK_DIRECT,
             titleRes = R.string.api_source_preset_vk_direct,
             descriptionRes = R.string.api_source_preset_vk_direct_desc,
-            icon = Icons.Filled.CloudDownload
+            icon = Symbols.CloudDownloadFilled
         )
     )
 

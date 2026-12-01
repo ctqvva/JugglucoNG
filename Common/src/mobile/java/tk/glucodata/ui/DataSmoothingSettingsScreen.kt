@@ -22,18 +22,11 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.WaterDrop
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,13 +49,16 @@ import androidx.navigation.NavController
 import kotlin.math.roundToInt
 import tk.glucodata.DataSmoothing
 import tk.glucodata.R
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.viewmodel.DashboardViewModel
+import tk.glucodata.ui.symbols.Symbols
 
 @Composable
 fun DataSmoothingSettingsScreen(
@@ -129,7 +125,7 @@ internal fun DataSmoothingSettingsContent(
     val fewerScope = dataSmoothingFewerScopeLabel(targets)
     val placeLabels = DataSmoothingPlace.entries.associateWith { stringResource(it.shortLabel) }
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -142,7 +138,7 @@ internal fun DataSmoothingSettingsContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp)
         ) {
             MasterSwitchCard(
@@ -158,7 +154,7 @@ internal fun DataSmoothingSettingsContent(
                 },
                 checked = isEnabled,
                 onCheckedChange = { onEnabledChange(it) },
-                icon = Icons.AutoMirrored.Filled.TrendingUp
+                icon = Symbols.TrendingUpFilled
             )
 
             Column(modifier = Modifier.alpha(contentAlpha)) {
@@ -283,10 +279,11 @@ internal fun DataSmoothingSettingsContent(
                     subtitle = stringResource(R.string.data_smoothing_causal_desc),
                     checked = causal,
                     onCheckedChange = { onCausalChange(it) },
-                    icon = Icons.Default.Functions,
+                    icon = Symbols.FunctionsFilled,
                     iconTint = MaterialTheme.colorScheme.primary,
                     position = CardPosition.SINGLE,
-                    enabled = isEnabled
+                    enabled = isEnabled,
+                    searchAnchor = SettingsSearchAnchors.SMOOTHING_CAUSAL
                 )
             }
         }
@@ -419,11 +416,11 @@ private enum class DataSmoothingPlace(
     val icon: ImageVector,
 ) {
     CHART(R.string.data_smoothing_target_chart_title, R.string.data_smoothing_target_chart_desc,
-        R.string.data_smoothing_target_chart_title, Icons.AutoMirrored.Filled.ShowChart),
+        R.string.data_smoothing_target_chart_title, Symbols.ShowChartFilled),
     CURRENT(R.string.data_smoothing_target_current_title, R.string.data_smoothing_target_current_desc,
-        R.string.data_smoothing_place_current_short, Icons.Default.WaterDrop),
+        R.string.data_smoothing_place_current_short, Symbols.WaterDropFilled),
     SENT(R.string.data_smoothing_target_sent_title, R.string.data_smoothing_target_sent_desc,
-        R.string.data_smoothing_place_sent_short, Icons.AutoMirrored.Filled.Send);
+        R.string.data_smoothing_place_sent_short, Symbols.SendFilled);
 
     val position: CardPosition
         get() = when (this) {

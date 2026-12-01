@@ -95,10 +95,6 @@ class LumiflexCloudSettings(context: Context) {
         get() = prefs.getBoolean("password_setup_required", false)
         set(value) = prefs.edit().putBoolean("password_setup_required", value).apply()
 
-    var nextSmsAllowedMs: Long
-        get() = prefs.getLong("next_sms_allowed_ms", 0)
-        set(value) = prefs.edit().putLong("next_sms_allowed_ms", value).apply()
-
     fun syncStatus(): SyncStatus = SyncStatus(
         state = runCatching { SyncState.valueOf(prefs.getString("sync_state", "IDLE")!!) }.getOrDefault(SyncState.IDLE),
         pending = prefs.getInt("pending", 0),

@@ -40,13 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import android.util.DisplayMetrics
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.platform.LocalContext
@@ -84,18 +78,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tk.glucodata.R
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
-import tk.glucodata.ui.util.AdaptiveLayoutDensity
 import tk.glucodata.ui.util.AdaptiveWindowWidthClass
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
 import java.text.NumberFormat
 import java.util.Locale
+import tk.glucodata.ui.symbols.Symbols
 
 /**
  * One metric, formatted for display. The same spec drives the statistics grid and the
@@ -134,7 +129,9 @@ internal fun ScoreTile(
     // Keep the line even when this tile has nothing for it, so a tile that does have
     // one does not end up taller than its neighbour.
     reserveStatus: Boolean = false,
-    reserveMeta: Boolean = false
+    reserveMeta: Boolean = false,
+    // Set by the row, so both tiles step their value down together.
+    valueStyleOverride: TextStyle? = null
 ) {
     val expandable = !infoText.isNullOrBlank()
     val hasStatus = status.isNotBlank() || reserveStatus
@@ -144,7 +141,7 @@ internal fun ScoreTile(
         .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
     val titleStyle = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)
     val statusStyle = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp)
-    val valueStyle = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum")
+    val valueStyle = valueStyleOverride ?: scoreTileValueStyle()
     Box(
         modifier = modifier
             .animateContentSize()
@@ -390,7 +387,7 @@ private fun TileTitle(
         )
         if (expandable) {
             Icon(
-                imageVector = Icons.Default.Info,
+                imageVector = Symbols.InfoFilled,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f),
                 modifier = Modifier.size(14.dp)
@@ -399,13 +396,23 @@ private fun TileTitle(
     }
 }
 
+/** A tile's number at full size. */
+@Composable
+internal fun scoreTileValueStyle(): TextStyle =
+    MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum")
+
+/** One step down, for a number that only just misses its label's line. */
+@Composable
+private fun scoreTileCompactValueStyle(): TextStyle =
+    MaterialTheme.typography.headlineSmallEmphasized.copy(fontFeatureSettings = "tnum")
+
 /** True when the label and the value cannot share a line. */
 private fun titleOverflows(
     title: String,
     value: String,
     expandable: Boolean,
     widthPx: Int,
-    density: androidx.compose.ui.unit.Density,
+    density: Density,
     textMeasurer: androidx.compose.ui.text.TextMeasurer,
     titleStyle: androidx.compose.ui.text.TextStyle,
     valueStyle: androidx.compose.ui.text.TextStyle
@@ -434,12 +441,12 @@ internal fun rememberScoreTileTitleNeedsOwnRow(
     contentWidth: Dp,
     title: String,
     value: String,
-    expandable: Boolean
+    expandable: Boolean,
+    valueStyle: TextStyle = scoreTileValueStyle()
 ): Boolean {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val titleStyle = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)
-    val valueStyle = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum")
     return remember(contentWidth, title, value, expandable, density, textMeasurer, titleStyle, valueStyle) {
         titleOverflows(
             title = title,
@@ -462,13 +469,13 @@ internal fun rememberScoreTileTitleNeedsOwnRow(
 internal fun rememberScoreTileNeedsOwnRow(
     contentWidth: Dp,
     value: String,
-    status: String
+    status: String,
+    valueStyle: TextStyle = scoreTileValueStyle()
 ): Boolean {
     if (status.isBlank()) return false
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val statusStyle = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp)
-    val valueStyle = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum")
     return remember(contentWidth, value, status, density, textMeasurer, statusStyle, valueStyle) {
         val widthPx = with(density) { maxOf(contentWidth, 0.dp).roundToPx() }
         val titleGapPx = with(density) { 12.dp.roundToPx() }
@@ -918,17 +925,27 @@ private fun MetricRow(
         } else {
             ((maxWidth - spacing) / 2f) - ScoreTileHorizontalPadding * 2
         }
+        // A number that only just misses its label's line steps down one size first, both
+        // tiles of the row together; only when even that fails does it take a line of its
+        // own. Dropping it for a few pixels left an empty corner beside the label.
+        val fullStyle = scoreTileValueStyle()
+        val compactStyle = scoreTileCompactValueStyle()
+        val fullOverflow = rememberScoreTileTitleNeedsOwnRow(
+            tileContentWidth, leftSpec.title, leftSpec.value, leftSpec.infoText != null, fullStyle
+        ) or (rightSpec != null && rememberScoreTileTitleNeedsOwnRow(
+            tileContentWidth, rightSpec.title, rightSpec.value, rightSpec.infoText != null, fullStyle
+        ))
+        val compactOverflow = rememberScoreTileTitleNeedsOwnRow(
+            tileContentWidth, leftSpec.title, leftSpec.value, leftSpec.infoText != null, compactStyle
+        ) or (rightSpec != null && rememberScoreTileTitleNeedsOwnRow(
+            tileContentWidth, rightSpec.title, rightSpec.value, rightSpec.infoText != null, compactStyle
+        ))
+        val valueStyle = if (fullOverflow && !compactOverflow) compactStyle else fullStyle
+        val useOwnTitleRow = fullOverflow && compactOverflow
         val useOwnStatusRow =
-            rememberScoreTileNeedsOwnRow(tileContentWidth, leftSpec.value, leftSpec.status) ||
+            rememberScoreTileNeedsOwnRow(tileContentWidth, leftSpec.value, leftSpec.status, valueStyle) or
                 (rightSpec != null &&
-                    rememberScoreTileNeedsOwnRow(tileContentWidth, rightSpec.value, rightSpec.status))
-        val useOwnTitleRow = rememberScoreTileTitleNeedsOwnRow(
-            tileContentWidth, leftSpec.title, leftSpec.value, leftSpec.infoText != null
-        ) || (
-            rightSpec != null && rememberScoreTileTitleNeedsOwnRow(
-                tileContentWidth, rightSpec.title, rightSpec.value, rightSpec.infoText != null
-            )
-        )
+                    rememberScoreTileNeedsOwnRow(tileContentWidth, rightSpec.value, rightSpec.status, valueStyle))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing)
@@ -946,6 +963,7 @@ private fun MetricRow(
                 forceTitleOwnRow = useOwnTitleRow,
                 reserveStatus = reserveStatus,
                 reserveMeta = reserveMeta,
+                valueStyleOverride = valueStyle,
                 modifier = Modifier
                     .weight(1f)
                     .metricDrag(leftSpec.metric, dragState)
@@ -964,6 +982,7 @@ private fun MetricRow(
                     forceTitleOwnRow = useOwnTitleRow,
                     reserveStatus = reserveStatus,
                     reserveMeta = reserveMeta,
+                    valueStyleOverride = valueStyle,
                     modifier = Modifier
                         .weight(1f)
                         .metricDrag(rightSpec.metric, dragState)
@@ -1094,9 +1113,7 @@ internal fun PinnedMetricChip(
                 transitionSpec = { verticalValueSwap() },
                 label = "pinnedMetricValue"
             ) { value ->
-                val valueStyle = MaterialTheme.typography.titleMediumEmphasized.copy(
-                    fontFeatureSettings = "tnum"
-                ).scalePinnedStyle(contentScale)
+                val valueStyle = pinnedMetricValueStyle().scalePinnedStyle(contentScale)
                 // The cell is whatever the row shares out; "100%" a couple of dp wider
                 // than that used to lose its sign to the clip. The value gives up a
                 // fraction of a point of size instead — only in the chip that needs it,
@@ -1105,7 +1122,7 @@ internal fun PinnedMetricChip(
                     text = value,
                     style = valueStyle,
                     autoSize = TextAutoSize.StepBased(
-                        minFontSize = 11.sp * contentScale,
+                        minFontSize = 9.sp * contentScale,
                         maxFontSize = valueStyle.fontSize,
                         stepSize = 0.25.sp
                     ),
@@ -1130,6 +1147,12 @@ internal fun PinnedMetricChip(
         }
     }
 }
+
+/** A chip's value. [PinnedStatsStrip] measures with it to size the chips. */
+@Composable
+private fun pinnedMetricValueStyle(): TextStyle = MaterialTheme.typography.titleMediumEmphasized.copy(
+    fontFeatureSettings = "tnum"
+)
 
 private fun TextStyle.scalePinnedStyle(scale: Float): TextStyle = copy(
     fontSize = if (fontSize.isSp) fontSize * scale else fontSize,
@@ -1309,20 +1332,29 @@ internal fun PinnedStatsStrip(
                 // Measured in the style the pill draws its label in.
                 textWidth(windowLabel, pinnedWindowLabelStyle()) + 31.dp
             ).coerceAtLeast(62.dp)
-            val metricCellWidth = pinnedSpecs.maxOfOrNull { spec ->
+            // What a chip's content takes: 2 x 8dp padding, 2dp for rounding, and time in range's
+            // bar with its gap.
+            val metricContentWidth = pinnedSpecs.zip(pinned).maxOfOrNull { (spec, metric) ->
                 maxOf(
                     textWidth(spec.title, MaterialTheme.typography.labelSmall),
-                    textWidth(spec.value, MaterialTheme.typography.titleMedium)
-                ) + 24.dp
-            }?.coerceIn(96.dp, 124.dp) ?: 96.dp
+                    textWidth(spec.value, pinnedMetricValueStyle())
+                ) + 18.dp + if (metric == StatsMetric.TIME_IN_RANGE) 12.dp else 0.dp
+            }?.coerceAtMost(124.dp) ?: 0.dp
             val baseGap = 8.dp
             val useEstablishedPhoneLayout = shouldUseEstablishedPinnedStatsPhoneLayout(
                 widthClass = adaptiveMetrics.widthClass,
-                layoutDensity = adaptiveMetrics.layoutDensity
+                hasCompactRoom = adaptiveMetrics.hasCompactRoom,
+                fontScale = density.fontScale
             )
-            // Only constrained accessibility layouts and wider dp canvases use the
-            // range-picker-like content width. Scale the composition as one unit when
-            // even that preferred width does not fit.
+            // Only constrained or large-text layouts and wider dp canvases use the
+            // range-picker-like content width. A row too narrow for it first gives up the
+            // chips' spare width, then scales the composition as one unit.
+            val metricCellWidth = if (pinnedSpecs.isEmpty()) {
+                96.dp
+            } else {
+                val share = (maxWidth - compactWindowCellWidth - baseGap * (cells.size - 1)) / pinnedSpecs.size
+                share.coerceIn(metricContentWidth, (metricContentWidth + 6.dp).coerceIn(96.dp, 124.dp))
+            }
             val preferredWidth = compactWindowCellWidth +
                 metricCellWidth * pinnedSpecs.size +
                 baseGap * (cells.size - 1).coerceAtLeast(0)
@@ -1331,6 +1363,12 @@ internal fun PinnedStatsStrip(
             } else {
                 (maxWidth / preferredWidth).coerceIn(0.64f, 1f)
             }
+            // Enlarged text and display sizes never draw the strip smaller than it is without
+            // them: where fitting it would, the row is the established one at its usual size.
+            val unenlargedScale = pinnedStatsUnenlargedScale(adaptiveMetrics.isCompact, density)
+            val keepsUsualSize = !useEstablishedPhoneLayout &&
+                adaptiveMetrics.widthClass == AdaptiveWindowWidthClass.Compact &&
+                contentScale < unenlargedScale
 
             if (settling) {
                 // The shipped default is four; it stays four only if the row drew all of
@@ -1349,7 +1387,8 @@ internal fun PinnedStatsStrip(
             }
             val settlingAlpha = if (settling) 0f else 1f
 
-            if (useEstablishedPhoneLayout) {
+            if (useEstablishedPhoneLayout || keepsUsualSize) {
+                val cellScale = if (keepsUsualSize) unenlargedScale else 1f
                 // Preserve the dashboard's established phone composition: the window pill
                 // takes its natural width and the metric cards share every remaining pixel.
                 Row(
@@ -1357,7 +1396,7 @@ internal fun PinnedStatsStrip(
                         .fillMaxWidth()
                         .alpha(settlingAlpha)
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(baseGap)
+                    horizontalArrangement = Arrangement.spacedBy(baseGap * cellScale)
                 ) {
                     cells.forEachIndexed { index, cell ->
                         cell(
@@ -1366,7 +1405,7 @@ internal fun PinnedStatsStrip(
                             } else {
                                 Modifier.weight(1f).fillMaxHeight()
                             },
-                            1f
+                            cellScale
                         )
                     }
                 }
@@ -1467,11 +1506,28 @@ internal fun PinnedStatsStrip(
     }
 }
 
+/** From this text size the strip fits its chips as a whole; equal shares would cut their titles. */
+private const val PINNED_STATS_FITTED_FONT_SCALE = 1.15f
+
 internal fun shouldUseEstablishedPinnedStatsPhoneLayout(
     widthClass: AdaptiveWindowWidthClass,
-    layoutDensity: AdaptiveLayoutDensity
+    hasCompactRoom: Boolean,
+    fontScale: Float
 ): Boolean = widthClass == AdaptiveWindowWidthClass.Compact &&
-    layoutDensity != AdaptiveLayoutDensity.Compact
+    !hasCompactRoom &&
+    fontScale < PINNED_STATS_FITTED_FONT_SCALE
+
+/**
+ * The content scale that undoes the text and display enlargement. 0, no limit, in a Compact
+ * window: its strip is fitted without any enlargement too.
+ */
+internal fun pinnedStatsUnenlargedScale(
+    isCompact: Boolean,
+    density: Density,
+    nativeDensity: Float = DisplayMetrics.DENSITY_DEVICE_STABLE / 160f
+): Float = if (isCompact) 0f else {
+    1f / (density.fontScale.coerceAtLeast(1f) * (density.density / nativeDensity).coerceAtLeast(1f))
+}
 
 /**
  * Slot editor.
@@ -1531,7 +1587,7 @@ private fun PinnedMetricPickerSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = Symbols.CloseFilled,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp)
@@ -1558,7 +1614,7 @@ private fun PinnedMetricPickerSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Add,
+                                imageVector = Symbols.AddFilled,
                                 contentDescription = stringResource(R.string.stats_pinned_add),
                                 tint = if (canAdd) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -1658,7 +1714,7 @@ private fun MetricSheetRow(
                 shapes = IconButtonDefaults.shapes()
             ) {
                 Icon(
-                    imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    imageVector = if (pinned) Symbols.PushPinFilled else Symbols.PushPin,
                     contentDescription = stringResource(R.string.stats_arrange_pin),
                     tint = when {
                         pinned -> MaterialTheme.colorScheme.primary
@@ -1726,7 +1782,7 @@ private fun PinnedWindowPill(
             )
         }
         Icon(
-            imageVector = Icons.Default.UnfoldMore,
+            imageVector = Symbols.UnfoldMoreFilled,
             contentDescription = stringResource(R.string.stats_window_label),
             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
             modifier = Modifier.size(14.dp * contentScale)

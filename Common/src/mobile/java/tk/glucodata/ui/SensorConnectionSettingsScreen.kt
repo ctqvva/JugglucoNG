@@ -8,13 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,12 +21,15 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import tk.glucodata.R
 import tk.glucodata.alerts.SensorHandoverRuntime
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.RevealSettingsSearchAnchor
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
+import tk.glucodata.ui.symbols.Symbols
 
 /**
  * How the phone holds on to a sensor: handing over to the next one when the current one
@@ -48,7 +45,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
     var highPriority by remember { mutableStateOf(SensorConnectionSettings.highPriority) }
     var autoConnect by remember { mutableStateOf(SensorConnectionSettings.autoConnect) }
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -57,7 +54,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
             )
         }
     ) { padding ->
-        val listState = rememberLazyListState()
+        val listState = rememberLazyListState().scrollsUnderTopBar()
         // With large text the Bluetooth group can start below the built rows.
         RevealSettingsSearchAnchor(
             listState,
@@ -77,7 +74,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.sensor_handover_title),
                         subtitle = stringResource(R.string.sensor_handover_desc),
                         checked = handoverEnabled,
-                        icon = Icons.Default.SwapHoriz,
+                        icon = Symbols.SwapHorizFilled,
                         iconTint = handoverColor,
                         position = if (handoverEnabled) CardPosition.TOP else CardPosition.SINGLE,
                         animatePosition = true,
@@ -97,7 +94,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
                                     R.string.sensor_handover_action_deactivate
                                 }
                             ),
-                            icon = Icons.Default.DeleteSweep,
+                            icon = Symbols.DeleteSweepFilled,
                             iconTint = handoverColor,
                             position = CardPosition.BOTTOM,
                             onClick = { showHandoverActionDialog = true }
@@ -116,7 +113,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.settings_turbo_title),
                         subtitle = stringResource(R.string.settings_turbo_desc),
                         checked = highPriority,
-                        icon = Icons.Default.Speed,
+                        icon = Symbols.SpeedFilled,
                         iconTint = bluetoothColor,
                         position = CardPosition.TOP,
                         searchAnchor = SettingsSearchAnchors.TURBO,
@@ -126,7 +123,7 @@ fun SensorConnectionSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.settings_autoconnect_title),
                         subtitle = stringResource(R.string.settings_autoconnect_desc),
                         checked = autoConnect,
-                        icon = Icons.Default.Autorenew,
+                        icon = Symbols.AutorenewFilled,
                         iconTint = bluetoothColor,
                         position = CardPosition.BOTTOM,
                         searchAnchor = SettingsSearchAnchors.AUTOCONNECT,

@@ -14,15 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,7 +53,9 @@ import tk.glucodata.data.prediction.analysis.ForecastMoment
 import tk.glucodata.data.prediction.analysis.Outcome
 import tk.glucodata.data.prediction.analysis.PredictionAccuracy
 import tk.glucodata.data.prediction.analysis.RecordedForecastEntity
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.viewmodel.DashboardViewModel
@@ -65,6 +63,7 @@ import tk.glucodata.ui.viewmodel.PredictionAnalysisViewModel
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import tk.glucodata.ui.symbols.Symbols
 
 private const val MINUTE_MS = 60_000L
 private val InspectorCardShape = RoundedCornerShape(20.dp)
@@ -86,7 +85,7 @@ fun PredictionInspectorScreen(navController: NavController, dashboardViewModel: 
 
     LaunchedEffect(Unit) { viewModel.loadOrigins() }
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -127,7 +126,7 @@ internal fun PredictionInspectorContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState().scrollsUnderTopBar())
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -147,7 +146,7 @@ internal fun PredictionInspectorContent(
             val previous = stringResource(R.string.prediction_inspector_previous)
             IconButtonTooltip(previous) {
                 IconButton(onClick = { onSelect(selected - 1) }, enabled = selected > 0, shapes = IconButtonDefaults.shapes()) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = previous)
+                    Icon(Symbols.KeyboardArrowLeftFilled, contentDescription = previous)
                 }
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -165,7 +164,7 @@ internal fun PredictionInspectorContent(
             val next = stringResource(R.string.prediction_inspector_next)
             IconButtonTooltip(next) {
                 IconButton(onClick = { onSelect(selected + 1) }, enabled = selected < list.lastIndex, shapes = IconButtonDefaults.shapes()) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = next)
+                    Icon(Symbols.KeyboardArrowRightFilled, contentDescription = next)
                 }
             }
         }

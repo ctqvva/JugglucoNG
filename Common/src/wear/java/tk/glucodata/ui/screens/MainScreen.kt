@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -129,13 +130,20 @@ fun MainScreen(
     onAddJournalAt: ((GlucosePoint) -> Unit)? = null,
 ) {
     var snapshot by remember { mutableStateOf(currentSnapshot()) }
+    var revision by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var chartRangeIndex by remember { mutableIntStateOf(0) }
     var chartOwnsDrag by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         WearGlucoseStore.start()
-        launch { UiRefreshBus.revision.collect { snapshot = currentSnapshot(); now = System.currentTimeMillis() } }
+        launch {
+            UiRefreshBus.revision.collect {
+                revision = it
+                snapshot = currentSnapshot()
+                now = System.currentTimeMillis()
+            }
+        }
         while (true) { delay(TICK_MS); snapshot = currentSnapshot(); now = System.currentTimeMillis() }
     }
 
@@ -146,6 +154,27 @@ fun MainScreen(
     val viewMode = storeSnapshot.viewMode
     val recent = remember(storeSnapshot) { WearGlucoseStore.recent(count = 6) }
     val newestReading = recent.firstOrNull()
+    val deltaContext = LocalContext.current
+    val deltaSettings = remember(deltaContext) { tk.glucodata.settings.DisplayDeltaSettings(deltaContext) }
+    val deltaState by deltaSettings.state.collectAsState(tk.glucodata.settings.DisplayDeltaSettings.State())
+    val showDelta = deltaState.wearEnabled
+    val deltaText by androidx.compose.runtime.key(storeSnapshot, deltaState, isMmol) {
+        androidx.compose.runtime.produceState("") {
+            value = ""
+            if (showDelta && newestReading != null && !storeSnapshot.sensorId.isNullOrBlank()) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val history = NotificationHistorySource.getDisplayHistory(
+                        newestReading.timestamp - 20 * 60_000L, isMmol, storeSnapshot.sensorId
+                    )
+                    tk.glucodata.DisplayDeltaSource.format(
+                        true, history, storeSnapshot.sensorId, newestReading.timestamp, viewMode, isMmol,
+                        deltaState.intervalMinutes,
+                        System.currentTimeMillis(), tk.glucodata.Notify.glucosetimeout
+                    )
+                }
+            }
+        }
+    }
     // One pass over the shared history gives every row its own arrow, instead of
     // each row walking the snapshot again on the main thread.
     val velocities = remember(storeSnapshot, recent, isMmol) {
@@ -203,6 +232,7 @@ fun MainScreen(
                             isMmol = isMmol,
                             viewMode = viewMode,
                             stale = status.isStale,
+                            deltaText = if (showDelta && status.isFresh) deltaText else "",
                             sensorId = snap?.sensorId,
                             velocity = velocities[newestReading.timestamp] ?: 0f,
                             peers = peerReadings,
@@ -268,6 +298,7 @@ fun MainScreen(
             item {
                 SensorCard(
                     snapshot?.sensorId,
+                    revision,
                     now,
                     onOpenSensor,
                     modifier = Modifier.padding(horizontal = 18.dp),
@@ -299,6 +330,7 @@ fun MainScreen(
 @Composable
 private fun SensorCard(
     sensorId: String?,
+    revision: Long,
     now: Long,
     onOpenSensor: () -> Unit,
     modifier: Modifier = Modifier,
@@ -307,6 +339,12 @@ private fun SensorCard(
         ?: runCatching { Natives.lastsensorname() }.getOrNull().takeUnless { it.isNullOrEmpty() }
         ?: return
     val sensor = remember(id, now / 60_000L) { loadWearSensorPresentation(id, now) }
+    // Keep the 30-day history lookup inside loadWearSensorPresentation on its
+    // 1-minute cadence, while refreshing the label immediately when WearPrefsSync
+    // or a live BLE name update bumps UiRefreshBus.revision.
+    val displayName = remember(id, revision, sensor.displayName) {
+        tk.glucodata.SensorDisplayName.resolve(id)
+    }
     val progressColor = when {
         (sensor.lifecycleProgress ?: 0f) >= 0.95f -> MaterialTheme.colorScheme.error
         (sensor.lifecycleProgress ?: 0f) >= 0.80f -> MaterialTheme.colorScheme.tertiary
@@ -337,7 +375,12 @@ private fun SensorCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(sensor.serial, style = MaterialTheme.typography.labelLarge)
+            Text(
+                displayName,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             sensor.dayValueText.takeIf { it.isNotEmpty() }?.let { dayValue ->
                 Text(
                     stringResource(R.string.wear_sensor_day_format, dayValue),
@@ -489,6 +532,7 @@ internal fun HeroCard(
     sensorId: String?,
     velocity: Float,
     peers: List<PeerReading> = emptyList(),
+    deltaText: String = "",
     onClick: (() -> Unit)? = null,
     onPeerClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -572,6 +616,9 @@ internal fun HeroCard(
             modifier = Modifier.size(28.dp).padding(start = 4.dp),
             color = valueColor,
         )
+    }
+    if (!stale && deltaText.isNotEmpty()) {
+        Text("Δ $deltaText", style = MaterialTheme.typography.labelMedium, color = valueColor)
     }
     if (peers.isNotEmpty()) {
         HeroPeerStrip(

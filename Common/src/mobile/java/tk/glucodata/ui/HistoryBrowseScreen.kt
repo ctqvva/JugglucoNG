@@ -21,18 +21,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bloodtype
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DirectionsRun
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -65,7 +55,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.R
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
@@ -99,6 +91,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import tk.glucodata.ui.symbols.Symbols
 
 /** The viewport a freshly chosen range is loaded for before its chart can say where it is looking: TimeRange.H24, the screen's default. */
 private const val HISTORY_RANGE_FIRST_VIEWPORT_MS = 24L * 60L * 60L * 1000L
@@ -417,16 +410,16 @@ private fun buildTimelineRows(
 }
 
 private fun JournalEntryType.historyFilterIcon(): ImageVector = when (this) {
-    JournalEntryType.INSULIN -> Icons.Default.Vaccines
-    JournalEntryType.CARBS -> Icons.Default.Restaurant
-    JournalEntryType.FINGERSTICK -> Icons.Default.Bloodtype
-    JournalEntryType.ACTIVITY -> Icons.Default.DirectionsRun
-    JournalEntryType.NOTE -> Icons.Default.Label
-    JournalEntryType.TEMP_BASAL -> Icons.Default.Vaccines
+    JournalEntryType.INSULIN -> Symbols.VaccinesFilled
+    JournalEntryType.CARBS -> Symbols.RestaurantFilled
+    JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
+    JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
+    JournalEntryType.NOTE -> Symbols.LabelFilled
+    JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
 }
 
 private fun HistoryFilterOption.historyFilterIcon(): ImageVector = when (this) {
-    HistoryFilterOption.Readings -> Icons.Default.ShowChart
+    HistoryFilterOption.Readings -> Symbols.ShowChartFilled
     is HistoryFilterOption.Journal -> type.historyFilterIcon()
 }
 
@@ -651,7 +644,7 @@ fun HistoryBrowseScreen(
         }
     }
 
-    Scaffold(
+    AppScaffold(
         topBar = {
             AppTopBar(
                 title = title,
@@ -676,7 +669,7 @@ fun HistoryBrowseScreen(
                                     shapes = IconButtonDefaults.shapes()
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Add,
+                                        imageVector = Symbols.AddFilled,
                                         contentDescription = stringResource(R.string.additem)
                                     )
                                 }
@@ -685,7 +678,7 @@ fun HistoryBrowseScreen(
                         IconButtonTooltip(stringResource(R.string.export_data)) {
                             IconButton(onClick = { showExportSheet = true }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(
-                                    imageVector = Icons.Filled.CloudUpload,
+                                    imageVector = Symbols.CloudUploadFilled,
                                     contentDescription = stringResource(R.string.export_data)
                                 )
                             }
@@ -693,7 +686,7 @@ fun HistoryBrowseScreen(
                         IconButtonTooltip(stringResource(R.string.import_data)) {
                             IconButton(onClick = { importLauncher.launch(arrayOf("text/csv", "text/tab-separated-values", "text/plain", "*/*")) }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(
-                                    imageVector = Icons.Filled.FolderOpen,
+                                    imageVector = Symbols.FolderOpenFilled,
                                     contentDescription = stringResource(R.string.import_data)
                                 )
                             }
@@ -715,10 +708,11 @@ fun HistoryBrowseScreen(
                     style = MaterialTheme.typography.bodyLarge
                 )
             }
-            return@Scaffold
+            return@AppScaffold
         }
 
         LazyColumn(
+            state = rememberLazyListState().scrollsUnderTopBar(),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -917,6 +911,12 @@ fun HistoryBrowseScreen(
                                 deltaRateMgdlPerMinute = rowDeltas[readingPoint]?.rateMgdlPerMinute,
                                 sensorId = sensorId,
                                 calibrations = calibrations,
+                                // Entries grouped onto this reading are shown only here, as on the dashboard.
+                                journalEntries = item.journalEntries,
+                                journalPresetsById = journalPresetsById,
+                                journalFoodsById = journalFoodsById,
+                                journalChipExpanded = false,
+                                onJournalEntryClick = onJournalEntryClick,
                                 highlightLeadRow = false,
                                 showLeadingAction = journalEnabled && onAddJournalEntry != null,
                                 onLeadingActionClick = if (journalEnabled && onAddJournalEntry != null) {

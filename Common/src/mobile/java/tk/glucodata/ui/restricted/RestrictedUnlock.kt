@@ -29,11 +29,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,13 +54,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.navigation.NavController
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -83,6 +78,8 @@ import tk.glucodata.RestrictedMode
 import tk.glucodata.RestrictedModePin
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.util.findActivity
+import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
+import tk.glucodata.ui.symbols.Symbols
 
 /**
  * The way from restricted to full mode, at the top of the Settings tab while restricted.
@@ -124,7 +121,7 @@ internal fun RestrictedFullModeCard(modifier: Modifier = Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Default.OpenInFull,
+                    Symbols.OpenInFullFilled,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -179,7 +176,7 @@ internal fun RestrictedFullModeCard(modifier: Modifier = Modifier) {
                                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                                 ) {
                                     Icon(
-                                        Icons.Default.Fingerprint,
+                                        Symbols.FingerprintFilled,
                                         contentDescription = null,
                                         modifier = Modifier.size(ButtonDefaults.IconSize),
                                     )
@@ -243,7 +240,7 @@ internal fun RestrictedPinSetupScreen(navController: NavController) {
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val mismatch = stringResource(R.string.restricted_pin_mismatch)
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -256,7 +253,7 @@ internal fun RestrictedPinSetupScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -337,7 +334,7 @@ private fun PinPad(
     }
     val lockedOut = lockedOutUntil > now
     val keysEnabled = !lockedOut
-    val keySize = if (LocalConfiguration.current.screenHeightDp < 600) CompactKeySize else KeySize
+    val keySize = if (rememberAdaptiveWindowMetrics().heightDp < 600) CompactKeySize else KeySize
     val message = when {
         lockedOut -> stringResource(
             R.string.restricted_pin_locked_out,
@@ -391,7 +388,7 @@ private fun PinPad(
                             shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.size(56.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = deleteLabel)
+                            Icon(Symbols.BackspaceFilled, contentDescription = deleteLabel)
                         }
                     }
                 }
@@ -407,7 +404,7 @@ private fun PinPad(
                             shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.size(keySize),
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = confirmLabel)
+                            Icon(Symbols.CheckFilled, contentDescription = confirmLabel)
                         }
                     }
                 }

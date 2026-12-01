@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -49,6 +47,7 @@ import tk.glucodata.SensorBluetooth
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.ui.WearNavigationRow
 import tk.glucodata.ui.WearSectionTitle
+import tk.glucodata.ui.symbols.Symbols
 
 private const val SENSOR_TICK_MS = 60_000L
 
@@ -210,9 +209,9 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                         if (selectable) {
                             androidx.wear.compose.material3.Icon(
                                 imageVector = if (row.isShown) {
-                                    Icons.Rounded.CheckCircle
+                                    Symbols.CheckCircleFilled
                                 } else {
-                                    Icons.Rounded.RadioButtonUnchecked
+                                    Symbols.RadioButtonUncheckedFilled
                                 },
                                 contentDescription = stringResource(
                                     if (row.isShown) R.string.sensor_display_selected
@@ -223,11 +222,12 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                             )
                         }
                         Text(
-                            text = details.serial,
+                            text = details.displayName,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (selectable && !row.isShown) identityColor.copy(alpha = 0.6f) else identityColor,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (forgetTarget == row.serial) {

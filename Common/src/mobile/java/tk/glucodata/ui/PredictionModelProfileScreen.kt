@@ -16,12 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -29,7 +26,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,9 +48,12 @@ import tk.glucodata.R
 import tk.glucodata.data.prediction.DoseTarget
 import tk.glucodata.data.prediction.PredictionModelBlock
 import tk.glucodata.data.prediction.PredictionModelProfile
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.viewmodel.DashboardViewModel
+import tk.glucodata.ui.symbols.Symbols
 
 private data class ProfileTimePickerRequest(
     val existingStartMinute: Int?,
@@ -73,7 +72,7 @@ fun PredictionModelProfileScreen(
     var timePickerRequest by remember { mutableStateOf<ProfileTimePickerRequest?>(null) }
     var pendingDeleteStart by remember { mutableStateOf<Int?>(null) }
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -83,6 +82,7 @@ fun PredictionModelProfileScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = rememberLazyListState().scrollsUnderTopBar(),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -166,7 +166,7 @@ fun PredictionModelProfileScreen(
                         shapes = ButtonDefaults.shapes(),
                         contentPadding = ButtonDefaults.ContentPadding
                     ) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = null)
+                        Icon(imageVector = Symbols.AddFilled, contentDescription = null)
                         Text(
                             text = stringResource(R.string.predictive_add_time_period),
                             modifier = Modifier.padding(start = 8.dp)
@@ -314,7 +314,7 @@ private fun PredictionModelBlockCard(
                     IconButtonTooltip(stringResource(R.string.predictive_edit_period_start)) {
                         IconButton(onClick = onEditStart, shapes = IconButtonDefaults.shapes()) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
+                                imageVector = Symbols.EditFilled,
                                 contentDescription = stringResource(R.string.predictive_edit_period_start)
                             )
                         }
@@ -324,7 +324,7 @@ private fun PredictionModelBlockCard(
                     IconButtonTooltip(stringResource(R.string.delete)) {
                         IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
                             Icon(
-                                imageVector = Icons.Default.Delete,
+                                imageVector = Symbols.DeleteFilled,
                                 contentDescription = stringResource(R.string.delete),
                                 tint = MaterialTheme.colorScheme.error
                             )

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_chart_accessibility">过去三小时血糖曲线</string>
+    <string name="notification_trend_steady">平稳趋势</string>
+    <string name="notification_trend_rising">上升趋势</string>
+    <string name="notification_trend_rising_fast">快速上升趋势</string>
+    <string name="notification_trend_falling">下降趋势</string>
+    <string name="notification_trend_falling_fast">快速下降趋势</string>
+</resources>

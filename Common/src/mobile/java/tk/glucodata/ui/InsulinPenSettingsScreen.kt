@@ -5,6 +5,7 @@
 
 package tk.glucodata.ui
 
+import tk.glucodata.ui.SettingsSearchAnchors
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ButtonDefaults
 import android.content.Context
@@ -20,16 +21,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +35,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.scrollsUnderTopBar
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,10 +71,13 @@ import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.cardShape
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.StableModalBottomSheet
+import tk.glucodata.ui.components.SliderHeader
+import tk.glucodata.ui.components.SliderHeaderGap
 import tk.glucodata.ui.components.SettingsSwitchItem
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import tk.glucodata.ui.symbols.Symbols
 
 @Composable
 fun InsulinPenSettingsScreen(navController: NavController) {
@@ -99,7 +102,7 @@ fun InsulinPenSettingsScreen(navController: NavController) {
     val editing = pens.firstOrNull { it.serial == editingSerial }
     val selectableInsulins = presets.filterNot(JournalInsulinPreset::isArchived)
 
-    Scaffold(
+    AppScaffold(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
@@ -109,6 +112,7 @@ fun InsulinPenSettingsScreen(navController: NavController) {
         }
     ) { padding ->
         LazyColumn(
+            state = rememberLazyListState().scrollsUnderTopBar(),
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
         ) {
@@ -119,7 +123,7 @@ fun InsulinPenSettingsScreen(navController: NavController) {
                         subtitle = stringResource(R.string.insulin_pens_enable_desc),
                         checked = enabled,
                         onCheckedChange = InsulinPenManager::setEnabled,
-                        icon = Icons.Default.Vaccines,
+                        icon = Symbols.VaccinesFilled,
                     )
                     // Doses become journal entries, so with the journal switched off a scan
                     // would land somewhere the reader never looks. Say so rather than
@@ -143,10 +147,11 @@ fun InsulinPenSettingsScreen(navController: NavController) {
                 ) {
                     SettingsSwitchItem(
                         title = stringResource(R.string.insulin_pen_background_title),
+                        searchAnchor = SettingsSearchAnchors.forRow(R.string.insulin_pen_background_title),
                         subtitle = stringResource(R.string.insulin_pen_background_desc),
                         checked = backgroundImportEnabled,
                         onCheckedChange = { InsulinPenManager.setBackgroundImportEnabled(context, it) },
-                        icon = Icons.Default.Nfc,
+                        icon = Symbols.NfcFilled,
                         iconTint = MaterialTheme.colorScheme.primary,
                         position = CardPosition.TOP,
                         enabled = enabled,
@@ -165,22 +170,15 @@ fun InsulinPenSettingsScreen(navController: NavController) {
                         shape = cardShape(CardPosition.BOTTOM),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    stringResource(R.string.insulin_pen_notification_duration),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    penImportNotificationDurationLabel(pendingDurationMinutes),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(SliderHeaderGap),
+                        ) {
+                            SliderHeader(
+                                label = stringResource(R.string.insulin_pen_notification_duration),
+                                value = penImportNotificationDurationLabel(pendingDurationMinutes),
+                                enabled = enabled && backgroundImportEnabled,
+                            )
                             Slider(
                                 value = notificationDurationIndex,
                                 onValueChange = { value ->
@@ -217,7 +215,7 @@ fun InsulinPenSettingsScreen(navController: NavController) {
                     SettingsItem(
                         title = stringResource(R.string.insulin_pens_none),
                         subtitle = stringResource(R.string.insulin_pens_none_desc),
-                        icon = Icons.Default.Vaccines,
+                        icon = Symbols.VaccinesFilled,
                         iconTint = MaterialTheme.colorScheme.secondary,
                     )
                 }
@@ -226,7 +224,7 @@ fun InsulinPenSettingsScreen(navController: NavController) {
                     SettingsItem(
                         title = stringResource(R.string.insulin_pen_name, pen.serial),
                         subtitle = penRowSubtitle(pen),
-                        icon = Icons.Default.Vaccines,
+                        icon = Symbols.VaccinesFilled,
                         iconTint = MaterialTheme.colorScheme.primary,
                         position = cardPositionFor(index, pens.size),
                         onClick = { editingSerial = pen.serial },
@@ -381,7 +379,7 @@ private fun HowToScanCard() {
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Icon(
-                    Icons.Default.Nfc,
+                    Symbols.NfcFilled,
                     contentDescription = null,
                     modifier = Modifier.padding(16.dp).size(28.dp),
                 )

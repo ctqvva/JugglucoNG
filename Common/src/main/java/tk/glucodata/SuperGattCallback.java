@@ -62,12 +62,13 @@ import static tk.glucodata.SensorBluetooth.blueone;
 
 public abstract class SuperGattCallback extends BluetoothGattCallback {
     volatile protected boolean stop = false;
+    private volatile boolean retired;
     public static boolean doWearInt = false;
     public static boolean doGadgetbridge = false;
     private static final String LOG_ID = "SuperGattCallback";
     static final private int use_priority = CONNECTION_PRIORITY_HIGH;
     static boolean autoconnect = false;
-    String mDeviceName = null;
+    volatile String mDeviceName = null;
 
     protected static final UUID mCharacteristicConfigDescriptor = UUID
             .fromString("00002902-0000-1000-8000-00805f9b34fb");
@@ -156,7 +157,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     boolean superseded = false;
     public final int sensorgen;
-    public int readrssi = 9999;
+    public volatile int readrssi = 9999;
     protected long sensorstartmsec;
 
     protected SuperGattCallback(String SerialNumber, long dataptr, int gen) {
@@ -215,6 +216,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         // sensors the slot stayed 0 and both checks read every session as if no reading
         // had ever arrived.
         charcha[0] = sampleTimeMs;
+        // A reading proves a reported loss of signal is over. The timestamp above already
+        // marks the old event as history for the UI; without clearing the literal the
+        // diagnostic screen keeps reporting a loss that ended days ago.
+        clearLossOfSignalState();
         // A reading imported over Clone is published through this same callback,
         // so accepting one is not proof this device read the sensor. Only a GATT
         // this process actually connected is, and without that check a mirrored
@@ -267,6 +272,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     public synchronized void setPause(boolean pause) {
+        if (!pause && retired) return;
         this.stop = pause;
         if (pause) {
             connectDeadline.cancel();
@@ -276,14 +282,105 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             Log.i(LOG_ID, "setPause " + pause);
     }
 
+    protected final boolean isRetired() {
+        return retired;
+    }
+
+    /** Permanently stops this callback instance before its transport or native data is released. */
+    protected final synchronized void retireCallback() {
+        retired = true;
+        stop = true;
+        connectDeadline.cancel();
+        clearPendingConnect();
+    }
+
     /**
      * Record the shared "Loss of signal" state. Extracted so a driver that recovers the
      * link its own way still reports it the same to the UI and the error history.
      */
-    protected final void noteLossOfSignal(long now) {
+    protected final synchronized void noteLossOfSignal(long now) {
+        final long wallNow = System.currentTimeMillis();
         constatstatusstr = "Loss of signal";
         constatchange[1] = now;
-        BleErrorHistory.record(SerialNumber, constatstatusstr, now);
+        if (!lossRecorded) {
+            lossRecorded = true;
+            BleErrorHistory.record(SerialNumber, constatstatusstr, wallNow);
+        }
+        if (!lossNotified && isNotificationSensor() && Applic.app != null) {
+            // A status-only notification, not the optional audible loss alarm: users
+            // comparing with the official app expect to see the outage even when the
+            // alarm is switched off. A secondary sensor must not replace the reading of
+            // the sensor that owns the ongoing notification.
+            lossNotified = true;
+            final long lastReading = charcha[0] != 0L ? charcha[0]
+                    : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
+            Notify.notifySignalLoss(lastReading);
+        }
+        Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
+                + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
+    }
+
+    /** Clear a matching callback's loss label when an external/managed reading recovers it. */
+    private static void clearCallbackLossState(String sensorSerial) {
+        if (sensorSerial == null || sensorSerial.isEmpty()) return;
+        for (SuperGattCallback cb : SensorBluetooth.gattcallbacks) {
+            if (cb != null && cb.SerialNumber != null
+                    && SensorIdentity.matches(cb.SerialNumber, sensorSerial)) {
+                cb.clearLossOfSignalState();
+                return;
+            }
+        }
+    }
+
+    /** A complete packet, or a valid reading, ends the outage that the latch describes. */
+    protected final synchronized void clearLossOfSignalState() {
+        final boolean hadLoss = "Loss of signal".equals(constatstatusstr) || lossRecorded || lossNotified;
+        if ("Loss of signal".equals(constatstatusstr)) constatstatusstr = "";
+        lossRecorded = false;
+        lossNotified = false;
+        if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
+        if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+    }
+
+    /**
+     * A main-sensor switch retires the displayed loss, but the previous owner's callback
+     * may still be in the same outage. Let every callback post again on its next loss
+     * check; the history entry stays latched so it is not duplicated.
+     */
+    static void resetLossNotificationLatches() {
+        for (SuperGattCallback cb : SensorBluetooth.gattcallbacks) {
+            if (cb != null) cb.lossNotified = false;
+        }
+    }
+
+    /**
+     * Selecting a sensor that is already in an outage must show that outage now, not wait
+     * for its next periodic loss check. The caller has already made this sensor main.
+     */
+    static void repostLossForSelectedSensor(String serial) {
+        if (serial == null || serial.isEmpty()) return;
+        for (SuperGattCallback cb : SensorBluetooth.gattcallbacks) {
+            if (cb == null || cb.SerialNumber == null
+                    || !SensorIdentity.matches(cb.SerialNumber, serial)) continue;
+            synchronized (cb) {
+                if (!"Loss of signal".equals(cb.constatstatusstr)) return;
+                cb.lossNotified = true;
+                final long lastReading = cb.charcha[0] != 0L ? cb.charcha[0]
+                        : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
+                Notify.notifySignalLoss(lastReading);
+                return;
+            }
+        }
+    }
+
+    private boolean isNotificationSensor() {
+        try {
+            final String main = Natives.lastsensorname();
+            return main != null && SerialNumber != null && SensorIdentity.matches(SerialNumber, main);
+        } catch (Throwable t) {
+            Log.stack(LOG_ID, SerialNumber + " isNotificationSensor", t);
+            return false;
+        }
     }
 
     /**
@@ -320,9 +417,42 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         return true;
     }
 
+    /** Human-readable name for the Android GATT status codes seen on a sensor link. */
+    static String gattStatusText(int status) {
+        switch (status) {
+            case BluetoothGatt.GATT_SUCCESS: return "success";
+            case 8: return "link timeout";
+            case 19: return "peer terminated the link";
+            case 22: return "local host terminated the link";
+            case 133: return "GATT error";
+            case 147: return "connection attempt failed";
+            default: return "GATT status " + status;
+        }
+    }
+
     void setConStatus(int status) {
+        setConStatus(status, true);
+    }
+
+    /** Record a drop of an established link whose callback carried no error code. */
+    protected final void recordEstablishedLinkDrop(int status) {
+        BleErrorHistory.record(SerialNumber, "Status=" + status, System.currentTimeMillis());
+    }
+
+    /**
+     * @param durable keep the event in {@link BleErrorHistory}. A connection attempt that
+     *                the driver immediately retries is transport chatter: it is worth
+     *                showing while it happens, but not as the sensor's last BLE error for
+     *                the next hour after the retry succeeded.
+     */
+    void setConStatus(int status, boolean durable) {
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            // A successful connection retires the transport failure that preceded it.
+            if (constatstatusstr.startsWith("Status=")) constatstatusstr = "";
+            return;
+        }
         constatstatusstr = "Status=" + status;
-        if (status != BluetoothGatt.GATT_SUCCESS) {
+        if (durable) {
             BleErrorHistory.record(SerialNumber, constatstatusstr, System.currentTimeMillis());
         }
     }
@@ -335,6 +465,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     long[] constatchange = { 0L, 0L };
     public String constatstatusstr = "";
+    private volatile boolean lossRecorded = false;
+    private volatile boolean lossNotified = false;
     public String handshake = "";
     long[] wrotepass = { 0L, 0L };
     long[] charcha = { 0L, 0L };
@@ -794,6 +926,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             UiRefreshBus.requestDataRefresh();
             return;
         }
+        // Only an accepted main-sensor reading ends a loss warning. A historical or
+        // out-of-order sample was rejected above and must not hide an active outage.
+        clearCallbackLossState(SerialNumber);
+        Notify.clearSignalLoss();
 
         // A managed main sensor's native mirror may only now exist (first reading after
         // selection), and a main re-added after removal has no selection at all. Native
@@ -821,7 +957,6 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         previousglucosereading = reading;
         previousglucosevalue = gl;
         previousglucosesensorid = SerialNumber;
-        Applic.app.sendBroadcast(new Intent("tk.glucodata.action.AOD_IMMEDIATE_REFRESH"));
         final var fview = Floating.floatview;
         // MainActivity.showmessage=null;
         final boolean alarmSpeechStarted = glucoseAlertStarted && !DontTalk && Natives.speakalarms();
@@ -1273,9 +1408,34 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     String getinfo() {
-        if (dataptr != 0L)
-            return Natives.getsensortext(dataptr);
-        return "";
+        if (dataptr == 0L) return "";
+        return localizeSensorStatus(Natives.getsensortext(dataptr));
+    }
+
+    /** Localize the native status literals used by the sensor-info screens. */
+    static String localizeSensorStatus(String text) {
+        if (text == null || text.isEmpty()) return "";
+        final tk.glucodata.ui.LegacySensorStatusText kind =
+                tk.glucodata.ui.LegacySensorStatusPolicyKt.classifyLegacySensorStatus(text);
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.Other) return text;
+        final android.content.Context app = Applic.app;
+        if (app == null) return text;
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.SensorError) {
+            return app.getString(tk.glucodata.R.string.sensor_error);
+        }
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.ReplaceSensor) {
+            return app.getString(tk.glucodata.R.string.sensor_replace);
+        }
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.ScanSensor) {
+            return app.getString(tk.glucodata.R.string.sensor_scan_needed);
+        }
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.SensorEnded) {
+            return app.getString(tk.glucodata.R.string.sensor_ended);
+        }
+        if (kind == tk.glucodata.ui.LegacySensorStatusText.WarmingUp) {
+            return app.getString(tk.glucodata.R.string.sensor_warming_up);
+        }
+        return text;
     }
 
     public long resetdataptr() {
@@ -1334,7 +1494,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      * SensorGlucoseData back to the allocator — taking that sensor's history with it.
      */
     synchronized void discard() {
-        stop = true;
+        retireCallback();
         if (doLog) {
             Log.i(LOG_ID, "discard " + SerialNumber);
         }
@@ -1343,7 +1503,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     synchronized void free() {
-        stop = true;
+        retireCallback();
         {
             if (doLog) {
                 Log.i(LOG_ID, "free " + SerialNumber);
@@ -1352,9 +1512,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         }
         ;
         close();
+        releaseNativeData();
+        // sensorbluetooth=null;
+    }
+
+    /** Free the native wrapper. A driver that writes to it from another thread guards this. */
+    protected void releaseNativeData() {
         Natives.freedataptr(dataptr);
         dataptr = 0L;
-        // sensorbluetooth=null;
     }
 
     public boolean streamingEnabled() {// TODO: libre3?
@@ -1368,6 +1533,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     public void close() {
         closeGattTransport();
     }
+
+    /** A GATT is about to be closed, whichever entry point closes it. */
+    protected void onClosingGattTransport() { }
 
     /** Close only the current Android GATT transport, without invoking a
      * managed driver's terminal close override. */
@@ -1384,6 +1552,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         var tmpgatt = mBluetoothGatt;
         mBluetoothGatt = null;
         if (tmpgatt != null) {
+            onClosingGattTransport();
             if (locallyConnectedGatt == tmpgatt) {
                 locallyConnectedGatt = null;
                 WearSensorClaim.onLocalGattDisconnected(SerialNumber);
@@ -1567,7 +1736,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 }
 
                 watchConnectionAttempt(cb.mBluetoothGatt);
-                setpriority(cb.mBluetoothGatt);
+                // requestConnectionPriority() needs an established connection (and registered
+                // clientIf); drivers apply setpriority() once STATE_CONNECTED arrives.
                 {
                     if (doLog) {
                         Log.i(LOG_ID, SerialNumber + " after connectGatt =" + cb.mBluetoothGatt);
@@ -1791,6 +1961,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         return null;
     }
 
+    /**
+     * False for sources that never use a Bluetooth device, such as network followers. The
+     * shared scan neither filters for them nor waits for them to be found.
+     */
+    public boolean usesBluetoothDiscovery() {
+        return true;
+    }
+
     public void bonded() {
     }
 
@@ -1838,27 +2016,49 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         ;
     }
 
-    /**
-     * Relay for {@link BluetoothGatt#readRemoteRssi()}. Five drivers declared their own copy of
-     * this callback and the base class had none, so a driver that did not was simply unable to see
-     * a signal level: the whole 2026-08-01 jamming storm was logged without a single RSSI value in
-     * it, which is why "jammed" and "out of range" are still indistinguishable in that dataset.
-     * {@link #readrssi} is what the sensor screens read, so it is filled here for every driver
-     * rather than once per driver; the drivers that already override this keep their own handling.
-     */
+    private static final long RSSI_CALLBACK_TIMEOUT_MS = 5_000L;
+    private static final RssiReadQueue<BluetoothGatt> rssiReads = new RssiReadQueue<>(
+            work -> Applic.scheduler.execute(work),
+            timeout -> Applic.scheduler.schedule(timeout, RSSI_CALLBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+
+    /** The Sensors screen requests optional telemetry. Drivers with their own cadence can opt out. */
+    public void requestRssi() {
+        queueRssiRead(mBluetoothGatt);
+    }
+
+    /** Legacy callbacks that track their own BLE connection override this check. */
+    protected boolean isRssiLinkConnected(BluetoothGatt gatt) {
+        return locallyConnectedGatt == gatt;
+    }
+
+    private boolean canReadRssi(BluetoothGatt gatt) {
+        return gatt != null && !stop && mBluetoothGatt == gatt && isRssiLinkConnected(gatt);
+    }
+
+    protected final void queueRssiRead(BluetoothGatt gatt) {
+        if (!canReadRssi(gatt)) return;
+        rssiReads.request(gatt, () -> {
+            // The link may have turned over while another sensor was being sampled.
+            if (!canReadRssi(gatt)) return false;
+            try {
+                if (gatt.readRemoteRssi()) return true;
+                if (doLog) Log.i(LOG_ID, SerialNumber + " RSSI read rejected by Android");
+            } catch (RuntimeException error) {
+                if (doLog) Log.stack(LOG_ID, SerialNumber + " RSSI request failed", error);
+            }
+            return false;
+        }, () -> {
+            if (doLog && canReadRssi(gatt)) Log.i(LOG_ID, SerialNumber + " RSSI callback timed out");
+        });
+    }
+
+    /** The phone's RSSI sample is telemetry and does not establish sensor liveness. */
     @Override
     public void onReadRemoteRssi(BluetoothGatt gatt, int rssi, int status) {
-        noteFirstGattCallback("onReadRemoteRssi", gatt);
-        if (status == GATT_SUCCESS) {
-            readrssi = rssi;
-        }
-        {
-            if (doLog) {
-                Log.i(LOG_ID, SerialNumber + " onReadRemoteRssi rssi=" + rssi + " status=" + status);
-            }
-            ;
-        }
-        ;
+        rssiReads.onResult(gatt);
+        if (!canReadRssi(gatt)) return;
+        if (status == GATT_SUCCESS) readrssi = rssi;
+        if (doLog) Log.i(LOG_ID, SerialNumber + " onReadRemoteRssi rssi=" + rssi + " status=" + status);
     }
 
     static public String bondString(int bonded) {

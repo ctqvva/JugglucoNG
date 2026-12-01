@@ -6,11 +6,13 @@ import android.bluetooth.BluetoothGattService
 import android.content.Context
 import java.lang.reflect.Proxy
 import java.util.UUID
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +82,57 @@ class OttaiStreamRecoveryTests {
         val emitted = invoke("emitReading", r, true, arrival, listOf(r), 0, false)!!
         assertTrue(emitted.javaClass.getDeclaredField("publishCurrent").apply { isAccessible = true }.getBoolean(emitted))
         assertTrue(emitted.javaClass.getDeclaredField("persist").apply { isAccessible = true }.getBoolean(emitted))
+    }
+
+    @Test
+    fun pendingSyaiBindSchedulesAnotherAttemptAndStopsAfterCancellation() {
+        val context = RuntimeEnvironment.getApplication() as Applic
+        OttaiRegistry.saveApiBase(context, OttaiConstants.API_BASE_SYAI)
+        OttaiRegistry.ensureSensorRecord(context, sensor, "", "Syai CGM")
+        val pending = OttaiRegistry.PendingSyaiBind(oldStart, "owner")
+        OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
+        set("confirmedSyaiBind", pending)
+
+        // No signed-in session. The retry is on the manager's timer, independent of BLE.
+        val handler = get("handler") as android.os.Handler
+        val retry = get("syaiBindRetry") as Runnable
+        invoke("finishPendingSyaiBind")
+        assertTrue(handler.hasCallbacks(retry))
+        retry.run()
+        assertTrue(handler.hasCallbacks(retry))
+        assertEquals(pending, OttaiRegistry.pendingSyaiBind(context, sensor))
+
+        OttaiRegistry.savePendingSyaiBind(context, sensor, null)
+        retry.run()
+        assertFalse(handler.hasCallbacks(retry))
+    }
+
+    @Test
+    fun pendingSyaiBindUsesTheOriginalAccountEvenIfTheSessionChangesDuringTheRequest() {
+        val context = RuntimeEnvironment.getApplication() as Applic
+        val syai = OttaiConstants.API_BASE_SYAI
+        val watch = OttaiRegistry.SessionProfile.WATCH
+        val otherAccount = OttaiCloudClient.LoginResult("other", "other-token", "root")
+        val owner = OttaiCloudClient.LoginResult("owner", "owner-token", "root")
+        val pending = OttaiRegistry.PendingSyaiBind(oldStart, owner.userId)
+        OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
+        OttaiRegistry.saveCloudSession(context, syai, watch, otherAccount)
+        assertFalse(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { _, _, _ ->
+            error("A retry reached the server under another Syai account")
+        })
+        assertEquals(pending, OttaiRegistry.pendingSyaiBind(context, sensor))
+
+        OttaiRegistry.saveCloudSession(context, syai, watch, owner)
+        val calls = mutableListOf<Long>()
+        assertTrue(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { url, body, headers ->
+            assertTrue(url.startsWith(syai))
+            assertEquals(owner.accessToken, headers["Authorization"])
+            calls += if (url.endsWith(OttaiConstants.EP_BIND_V3)) body.getLong("activeTime") else body.getLong("state")
+            OttaiRegistry.saveCloudSession(context, OttaiConstants.API_BASE, OttaiRegistry.SessionProfile.CN_PHONE, otherAccount)
+            OttaiCloudClient.CloudRequestResult(JSONObject().put("code", "OK"), null)
+        })
+        assertEquals(listOf(1L, oldStart, 0L), calls)
+        assertNull(OttaiRegistry.pendingSyaiBind(context, sensor))
     }
 
     @Test
@@ -309,6 +362,107 @@ class OttaiStreamRecoveryTests {
         assertEquals(start, (get("materials") as OttaiRegistry.DeviceMaterials).activeTimeMs)
     }
 
+    private fun streaming() {
+        set("phase", enumValue("Phase", "STREAMING"))
+        set("sessionKeyHex", "00".repeat(16))
+        set("commandStatus", 3)
+        SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
+            .set(manager, Shadow.newInstanceOf(BluetoothGatt::class.java))
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun holes() = get("historyHoles") as MutableList<OttaiBleManager.HistoryHole>
+
+    private fun inFlight(start: Int, end: Int) = OttaiBleManager.HistoryWindowProgress(start, end).also { set("historyWindow", it) }
+
+    @Test
+    fun aWindowClosedByOneCallerIsNotChargedAgainByTheOther() {
+        // A response completes [100,130) and the watchdog gives up on it: whichever settles
+        // second must find the window gone, not settle a blank copy as missing.
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_SETTLED) }
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+
+        val first = invoke("settleHistoryWindow", window) as OttaiBleManager.HistoryWindowRuns
+        assertEquals(listOf(OttaiBleManager.MissingRange(100, 130)), first.settled)
+        assertTrue(holes().isEmpty())
+        assertNull(get("historyWindow"))
+
+        assertNull("second settlement is a no-op", invoke("settleHistoryWindow", window))
+        assertTrue("completed records are not put back on the ledger", holes().isEmpty())
+    }
+
+    @Test
+    fun aWatchdogRunQueuedBeforeTheWindowWasReArmedLeavesItAlone() {
+        streaming()
+        val window = inFlight(100, 130)
+        window.watchdogDueAtMs = android.os.SystemClock.uptimeMillis() + 60_000L // a frame re-armed it
+
+        invoke("checkHistoryWatchdog")
+        assertEquals(0, window.retries)
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertSame(window, get("historyWindow"))
+
+        window.watchdogDueAtMs = 0L // now genuinely overdue
+        invoke("checkHistoryWatchdog")
+        assertEquals(1, window.retries)
+        assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+        assertSame("the retry keeps the window and what it received", window, get("historyWindow"))
+    }
+
+    @Test
+    fun aWatchdogAfterTheWindowClosedNeitherRetriesNorResurrectsIt() {
+        streaming()
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_SETTLED) }
+        invoke("settleHistoryWindow", window) // the response completed it
+
+        invoke("checkHistoryWatchdog") // the run that was already queued
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertNull(get("historyWindow"))
+    }
+
+    @Test
+    fun aChunkRunQueuedBeforeTheLiveRestartDoesNotReplaceTheNewWindow() {
+        streaming()
+        val window = inFlight(500, 520) // the chain the live path just started
+        set("pendingHistoryReason", "room-backfill")
+        set("pendingHistoryNextStart", 520)
+        set("pendingHistoryEndExclusive", 800)
+
+        assertEquals(false, invoke("requestPendingHistoryChunk"))
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertSame(window, get("historyWindow"))
+    }
+
+    @Test
+    fun unjudgedHistoryWaitsForALiveReadingWithoutSpendingAttempts() {
+        streaming()
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(method = ""))
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_DEFERRED) }
+
+        invoke("settleHistoryWindow", window)
+        assertEquals(listOf(OttaiBleManager.HistoryHole(100, 130, 0)), holes())
+
+        invoke("retryNextHistoryHole")
+        assertTrue("nothing is fetched that could only be deferred again", OttaiRecoveryGatt.requests.isEmpty())
+        assertTrue(get("holeRetryAwaitsJudgement") as Boolean)
+
+        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(method = "x"))
+        invoke("resumeDeferredHoleRetry") // a live reading was accepted
+        assertFalse(get("holeRetryAwaitsJudgement") as Boolean)
+        invoke("retryNextHistoryHole")
+        assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
+    fun aDeferralTheDriverCouldHaveJudgedStillSpendsAnAttempt() {
+        // Method and activation start are both known, so nothing excuses these records: the
+        // attempt cap must still bound how often they are asked for.
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_DEFERRED) }
+        invoke("settleHistoryWindow", window)
+        assertEquals(listOf(OttaiBleManager.HistoryHole(100, 130, 1)), holes())
+    }
+
     private fun liveEmission(r: OttaiReading, arrival: Long): Triple<Long, Boolean, Boolean> {
         val emitted = invoke("emitReading", r, true, arrival, listOf(r), 0, false)!!
         fun field(name: String) = emitted.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(emitted)
@@ -322,8 +476,11 @@ class OttaiStreamRecoveryTests {
 
     private fun enumValue(type: String, value: String): Any =
         OttaiBleManager::class.java.declaredClasses.single { it.simpleName == type }.enumConstants!!.single { it.toString() == value }
-    private fun invoke(name: String, vararg args: Any): Any? =
-        OttaiBleManager::class.java.declaredMethods.single { it.name == name }.apply { isAccessible = true }.invoke(manager, *args)
+    // Trailing parameters the caller leaves out (optional callbacks) are passed as null.
+    private fun invoke(name: String, vararg args: Any): Any? {
+        val method = OttaiBleManager::class.java.declaredMethods.single { it.name == name }.apply { isAccessible = true }
+        return method.invoke(manager, *args, *arrayOfNulls<Any>(method.parameterCount - args.size))
+    }
     private fun set(name: String, value: Any) = OttaiBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
     private fun get(name: String): Any? = OttaiBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }.get(manager)
 }
