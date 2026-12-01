@@ -3555,4 +3555,34 @@
     <string name="libre3_status_identity_missing">Nenhuma identidade do app Libre 3 importada</string>
     <string name="libre3_status_identity_rejected">O sensor não aceitou a identidade do app</string>
     <string name="libre3_managed_receiver_save_failed">Não foi possível salvar o ID do receptor. Verifique o armazenamento do dispositivo e tente novamente. O pareamento por NFC fica bloqueado até que o ID seja salvo.</string>
+
+    <string name="font_weight_light">Leve</string>
+    <string name="font_weight_regular">Normal</string>
+    <string name="font_weight_medium">Médio</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">MMQ ponderado com limites</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Ajuste linear que dá mais peso aos pontos recentes, com limites de inclinação</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">Inclinação mediana do xDrip</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Mediana das inclinações entre pares (método de Theil-Sen), resistente a valores atípicos</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Regressão robusta ponderada pelo tempo</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Regressão do tipo Huber com peso que diminui com o tempo</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Interpolação elástica ponderada pelo tempo</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Interpolação local entre pontos de referência combinada com a tendência global</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Conjunto adaptativo (recomendado)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Combina as previsões dos métodos robusto, elástico e de inclinação mediana</string>
+    <string name="sensor_status_idle">Inativo</string>
+    <string name="sensor_status_paused">Pausado</string>
+    <string name="sensor_status_searching">Procurando</string>
+    <string name="sensor_status_connecting">Conectando</string>
+    <string name="sensor_status_discovering">Detectando</string>
+    <string name="sensor_status_discovering_services">Detectando serviços</string>
+    <string name="sensor_status_subscribing">Assinando notificações</string>
+    <string name="sensor_status_authenticating">Autenticando</string>
+    <string name="sensor_status_handshaking">Negociando</string>
+    <string name="sensor_status_syncing_time">Sincronizando a hora</string>
+    <string name="sensor_status_waiting_for_data">Aguardando dados</string>
+    <string name="sensor_status_error">Erro</string>
+    <string name="sensor_status_streaming_awaiting_data">Transmitindo (aguardando dados)</string>
+    <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
+    <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
+    <string name="language_available_title">Idiomas disponíveis</string>
 </resources>

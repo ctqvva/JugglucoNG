@@ -178,6 +178,11 @@ RULES = {
     # Every user-visible string is a translated resource.
     "text_literal": pattern(r"(?<![\w.])Text\(\s*(?:text\s*=\s*)?\"[A-Za-z]"),
     "content_description_literal": pattern(r"contentDescription\s*=\s*\"[A-Za-z]"),
+    # The same, handed to a row or a state object instead of straight to Text(): a settings
+    # row's title, a card's summary, a validation error. Product names are allowed by marker.
+    "text_property_literal": pattern(
+        r"(?<![\w.])(?:title|subtitle|summary|description|supportingText|error|message)\s*=\s*\"[A-Za-z]"
+    ),
     # Pushed screens use AppTopBar.
     "hand_built_top_bar": pattern(r"(?<![\w.])TopAppBar\(", exclude=("components/AppTopBar.kt",)),
     # Emphasis is a style (titleMediumEmphasized...), not a call-site weight.
