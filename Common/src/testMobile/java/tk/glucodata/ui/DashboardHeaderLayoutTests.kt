@@ -1,6 +1,8 @@
 package tk.glucodata.ui
 
 import android.app.Application
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -10,18 +12,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.center
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -173,6 +174,8 @@ class DashboardHeaderLayoutTests {
         assertSplit(201f, 99f)
     }
 
+    private var popupWindow: View? = null
+
     private fun header(
         showReadingAge: Boolean,
         sensorName: String = SENSOR,
@@ -225,7 +228,11 @@ class DashboardHeaderLayoutTests {
                             showReadingAge = showReadingAge,
                             onSensorCardClick = { expanded = true },
                             sensorControlsExpanded = expanded.takeIf { testControls },
-                            sensorControls = { Text("Sensor controls") },
+                            sensorControls = {
+                                val view = LocalView.current
+                                SideEffect { popupWindow = view.parent as View }
+                                Text("Sensor controls")
+                            },
                             onDismissSensorControls = { expanded = false }
                         )
                         if (testControls) Box(Modifier.height(40.dp).testTag("chart"))
@@ -242,45 +249,47 @@ class DashboardHeaderLayoutTests {
     private fun right(text: String) =
         compose.onNodeWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right
 
-    /** Where the sensor panel's text starts at the default 70 / 30: after the reading card, the gap and its padding. */
-    private val defaultPanelTextLeft: Float
-        get() = heroSensorBaseSplit(HEADER_WIDTH_DP * 2 - 4 * 2).first +
-            (HeroSensorGap.value + SensorPanelPadding.value) * 2f
+    private fun panelBounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+
+    private val defaultPanelLeft: Float
+        get() = heroSensorBaseSplit(HEADER_WIDTH_DP * 2 - 4 * 2).first + HeroSensorGap.value * 2f
 
     @Test fun headerKeepsItsSplitWhenThePanelFits() {
         header(showReadingAge = false)
-        assertEquals(defaultPanelTextLeft, left("3MH01"), 0f)
+        assertEquals(defaultPanelLeft, panelBounds(SENSOR).left, 0f)
     }
 
     @Test fun headerGivesThePanelRoomForTheReadingAge() {
         header(showReadingAge = true)
-        val panelTextLeft = left("3MH01")
-        assertTrue("panel grew: $panelTextLeft < $defaultPanelTextLeft", panelTextLeft < defaultPanelTextLeft)
-        assertTrue("reading stays whole", right("7,8") < panelTextLeft - (HeroSensorGap.value + SensorPanelPadding.value) * 2f)
+        val panelLeft = panelBounds(SENSOR).left
+        assertTrue("panel grew", panelLeft < defaultPanelLeft)
+        assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun lifetimeIconComesBeforeTheLifetime() {
+    @Test fun nameIsCenteredAndLifetimeKeepsItsLeadingIcon() {
         header(showReadingAge = false)
-        // The name starts at the panel's padding; the lifetime starts an icon and a gap further in.
-        assertEquals(left("3MH01") + (14 + 8) * 2f, left("5 / 15"), 0f)
+        val panel = panelBounds(SENSOR)
+        val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(panel.center.x, name.center.x, 1f)
+        assertEquals(panel.left + (SensorPanelPadding.value + 14 + 8) * 2f, left("5 / 15"), 0f)
     }
 
     @Test fun statusWidensThePanelWithPairedReadingsAtRest() {
         var status by mutableStateOf("")
         val name = "X-222227JPEB"
         header(showReadingAge = true, sensorName = name, paired = true, widthDp = 360) { status }
-        val normalPanelStart = left(name)
+        val normalPanelStart = panelBounds(name).left
         assertEquals(1, textLayout(name).lineCount)
 
         compose.runOnIdle { status = REBUILD_STATUS }
-        assertTrue("the full status asks for more width", left(name) < normalPanelStart)
+        assertTrue("the full status asks for more width", panelBounds(name).left < normalPanelStart)
         assertEquals(1, textLayout(name).lineCount)
         assertTrue(textLayout(REBUILD_STATUS).lineCount <= 2)
         assertTextFits("7,8")
         assertTextFits("3,7")
 
         compose.runOnIdle { status = "" }
-        assertEquals(normalPanelStart, left(name), 0f)
+        assertEquals(normalPanelStart, panelBounds(name).left, 0f)
     }
 
     @Test fun longPanelTextStaysCompactWithLargeFontsAndPairedReadings() {
@@ -299,33 +308,36 @@ class DashboardHeaderLayoutTests {
     @Test fun pressingExpandsThePanelToRevealTheName() {
         val name = "X-222227JPEB"
         header(showReadingAge = true, sensorName = name, paired = true, widthDp = 360)
-        val atRest = left(name)
+        val atRest = panelBounds(name).left
         val sensor = compose.onNodeWithText(name)
         sensor.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(600)
-        assertTrue("panel widened on press", left(name) < atRest)
+        assertTrue("panel widened on press", panelBounds(name).left < atRest)
         assertTextFits(name)
         sensor.performTouchInput { up() }
-        assertEquals(atRest, left(name), 0f)
+        assertEquals(atRest, panelBounds(name).left, 0f)
     }
 
-    @Test fun sensorControlsOverlayTheChartAndDismissFromTheCloseTargetOrOutsideTheCard() {
+    @Test fun sensorControlsLeaveTheCardAndChartInPlaceAndDismissOnOutsideTouch() {
         header(showReadingAge = false, paired = true, testControls = true)
         val sensorCard = compose.onNodeWithText(SENSOR)
-        val controls = compose.onNodeWithText("Sensor controls")
         val chart = compose.onNodeWithTag("chart")
         val chartTop = chart.fetchSemanticsNode().boundsInRoot.top
-        controls.assertDoesNotExist()
+        val cardAtRest = panelBounds(SENSOR)
         sensorCard.performClick()
-        controls.assertExists()
+        compose.onNode(isPopup()).assertExists()
+        assertEquals(cardAtRest, panelBounds(SENSOR))
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
-        compose.onNodeWithContentDescription("Close").performClick()
-        controls.assertDoesNotExist()
 
-        sensorCard.performClick()
-        controls.assertExists()
-        compose.onNode(isPopup()).performTouchInput { click(Offset(12f, 12f)) }
-        controls.assertDoesNotExist()
+        compose.runOnIdle {
+            val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, -1f, -1f, 0)
+            try {
+                requireNotNull(popupWindow).dispatchTouchEvent(outside)
+            } finally {
+                outside.recycle()
+            }
+        }
+        compose.onNode(isPopup()).assertDoesNotExist()
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
     }
 

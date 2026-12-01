@@ -84,6 +84,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.MutableTransitionState
@@ -978,10 +979,24 @@ private fun DashboardHeroCard(
             shape = shape,
             interactionSource = interactionSource
         ) {
-            when {
-                peers.paired != null -> HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
-                isLandscape -> HeroStackedReadingContent(layout, reading, peers, contentModifier)
-                else -> HeroReadingContent(layout, reading, peers, contentModifier)
+            AnimatedContent(
+                targetState = Triple(layout, reading, peers),
+                contentKey = { (_, _, displayed) -> if (displayed.paired != null) Unit else displayed.mainSensorId },
+                modifier = contentModifier,
+                transitionSpec = {
+                    (fadeIn(ExpressiveMotion.defaultEffects()) +
+                        androidx.compose.animation.slideInVertically(ExpressiveMotion.defaultSpatial()) { it / 12 })
+                        .togetherWith(fadeOut(ExpressiveMotion.fastEffects()))
+                        .using(null)
+                },
+                label = "HeroReadingLayout"
+            ) { (currentLayout, currentReading, currentPeers) ->
+                when {
+                    currentPeers.paired != null ->
+                        HeroPairedContent(currentLayout, currentReading, currentPeers, currentPeers.paired, contentModifier)
+                    isLandscape -> HeroStackedReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
+                    else -> HeroReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
+                }
             }
         }
     }
@@ -1413,11 +1428,12 @@ internal fun DashboardHeroSensorPair(
     // Sensor changes animate one immutable frame, including its own uncertainty.
     androidx.compose.animation.AnimatedContent(
         targetState = frame,
-        contentKey = { it.sensorId },
+        contentKey = { it.sensorId to it.peer.sensorId },
         modifier = Modifier.fillMaxWidth().height(contentHeight).onSizeChanged { availableWidthPx = it.width },
         transitionSpec = {
-            (fadeIn(tween(220)) + androidx.compose.animation.slideInHorizontally(tween(220)) { it / 8 })
-                .togetherWith(fadeOut(tween(140)) + androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 8 })
+            (fadeIn(ExpressiveMotion.defaultEffects()) +
+                androidx.compose.animation.slideInHorizontally(ExpressiveMotion.defaultSpatial()) { it / 12 })
+                .togetherWith(fadeOut(ExpressiveMotion.fastEffects()))
                 .using(androidx.compose.animation.SizeTransform(clip = true))
         },
         label = "HeroSensorSelection"
@@ -1452,10 +1468,14 @@ internal fun DashboardHeroSensorPair(
             (availableHeight - with(density) { 8.dp.toPx() } - glyphSlack) / measured.peerHeight.coerceAtLeast(1)
         )
         val scale = minOf(widthScale, heightScale, 1f).coerceAtLeast(0.1f)
-        val identityColors = remember(selectedSensorIds) { tk.glucodata.SensorVisuals.distinctColorArgbMap(selectedSensorIds) }
-        val identityColor = Color(identityColors.entries.firstOrNull {
-            tk.glucodata.SensorIdentity.matches(it.key, shown.peer.sensorId)
-        }?.value ?: tk.glucodata.SensorVisuals.colorArgb(shown.peer.sensorId))
+        val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+        val identityColor by animateColorAsState(
+            targetValue = remember(selectedSensorIds, shown.peer.sensorId, colorRevision) {
+                Color(tk.glucodata.SensorVisuals.colorArgbForSelected(shown.peer.sensorId, selectedSensorIds))
+            },
+            animationSpec = ExpressiveMotion.defaultEffects(),
+            label = "HeroPeerTint"
+        )
         val peerColor = lerpColor(contentColor, identityColor, tk.glucodata.SensorVisuals.PEER_TEXT_BLEND)
         val peerTrend = tk.glucodata.logic.TrendEngine.TrendResult(
             tk.glucodata.logic.TrendEngine.TrendState.Unknown,
@@ -1525,7 +1545,8 @@ private fun DashboardHeroPeerStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val selectedColors = remember(selectedSensorIds, peerReadings) {
+        val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+        val selectedColors = remember(selectedSensorIds, peerReadings, colorRevision) {
             tk.glucodata.SensorVisuals.distinctColorArgbMap(
                 selectedSensorIds.ifEmpty { peerReadings.map { it.sensorId } }
             )

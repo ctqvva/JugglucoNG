@@ -1387,7 +1387,9 @@ class DashboardViewModel(
             // makes a native auto/raw switch propagate to the chart and reading
             // rows (not just the live-resolved hero value).
             launch {
-                combine(_multiSensorRawHistory, _sensorViewModes) { raw, modes -> raw to modes }
+                combine(_multiSensorRawHistory, _sensorViewModes, tk.glucodata.SensorVisuals.colorRevision) { raw, modes, _ ->
+                    raw to modes
+                }
                     .collectLatest { (raw, modes) ->
                         _multiSensorDisplay.value = if (raw.peerIds.isEmpty() || raw.points.isEmpty()) {
                             tk.glucodata.ui.MultiSensorDisplayData.EMPTY

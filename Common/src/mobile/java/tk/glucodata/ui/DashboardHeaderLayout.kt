@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
@@ -48,11 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -70,10 +75,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tk.glucodata.CloneTransport
+import tk.glucodata.SensorVisuals
 import tk.glucodata.R
-import tk.glucodata.ui.util.LargestFittingSize
-import tk.glucodata.ui.util.labelSizes
 
 /** Space between the reading card and the sensor panel. */
 internal val HeroSensorGap = 4.dp
@@ -292,7 +297,7 @@ internal fun DashboardSensorPanel(
 ) {
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
-        targetValue = containerColor,
+        targetValue = if (controlsExpanded == true) lerp(containerColor, contentColor, 0.06f) else containerColor,
         animationSpec = ExpressiveMotion.slowEffects(),
         label = "SensorPanelContainer"
     )
@@ -304,8 +309,8 @@ internal fun DashboardSensorPanel(
     val expandLabel = controlsExpanded?.let {
         stringResource(if (it) R.string.show_less else R.string.show_more)
     }
-    var anchor by remember(controlsExpanded) { mutableStateOf<IntRect?>(null) }
-    val anchorModifier = if (controls != null && controlsExpanded == true) {
+    var anchor by remember { mutableStateOf<IntRect?>(null) }
+    val anchorModifier = if (controls != null && controlsExpanded != null) {
         Modifier.onGloballyPositioned {
             val position = it.positionInWindow()
             anchor = IntRect(IntOffset(position.x.roundToInt(), position.y.roundToInt()), it.size)
@@ -356,7 +361,8 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f)
+                        color = animatedContentColor.copy(alpha = 0.7f),
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                 }
 
@@ -404,11 +410,11 @@ internal fun DashboardSensorPanel(
                     }
                 }
             }
-            if (controlsExpanded == true && controls != null) {
+            if (controlsExpanded != null && controls != null) {
                 anchor?.let { bounds ->
                     DashboardSensorControlsOverlay(
                         anchor = bounds,
-                        anchorShape = shape,
+                        expanded = controlsExpanded,
                         extendTowardEnd = controlsTowardEnd,
                         containerColor = animatedContainerColor,
                         contentColor = animatedContentColor,
@@ -486,9 +492,11 @@ private fun SensorNameLine(
     isCloneSource: Boolean,
     cloneTransport: CloneTransport?,
     activeSensors: List<String>,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isCloneSource) {
@@ -499,44 +507,55 @@ private fun SensorNameLine(
                 textStyle = MaterialTheme.typography.labelMedium,
             )
         } else {
-            val nameStyle = MaterialTheme.typography.labelMedium
-            val density = LocalDensity.current
-            val autoSize = remember(nameStyle, density) {
-                val size = nameStyle.fontSize
-                LargestFittingSize(labelSizes(size, size, size, density))
-            }
+            var clipped by remember { mutableStateOf(false) }
             Text(
                 text = displayName,
-                style = nameStyle,
+                style = MaterialTheme.typography.labelMedium,
                 color = color,
-                autoSize = autoSize,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.MiddleEllipsis,
+                overflow = TextOverflow.Clip,
+                onTextLayout = { clipped = it.didOverflowWidth },
                 modifier = Modifier.weight(1f, fill = false)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        if (clipped && size.width > 0f) {
+                            val fade = minOf(16.dp.toPx(), size.width / 2)
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    colors = if (rtl) listOf(Color.Transparent, Color.Black)
+                                    else listOf(Color.Black, Color.Transparent),
+                                    startX = if (rtl) 0f else size.width - fade,
+                                    endX = if (rtl) fade else size.width
+                                ),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
+                    }
             )
         }
 
         // One dot per sensor on screen; a single sensor needs none.
         if (activeSensors.size > 1) {
-            val sensorColors = remember(activeSensors) {
-                tk.glucodata.SensorVisuals.distinctColorArgbMap(activeSensors)
+            val colorRevision by SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+            val sensorColors = remember(activeSensors, colorRevision) {
+                SensorVisuals.distinctColorArgbMap(activeSensors)
             }
             Spacer(modifier = Modifier.width(8.dp))
             activeSensors.forEachIndexed { index, serial ->
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(
-                            Color(
-                                sensorColors.entries.firstOrNull { (selected, _) ->
-                                    tk.glucodata.SensorIdentity.matches(selected, serial)
-                                }?.value ?: tk.glucodata.SensorVisuals.colorArgb(serial)
-                            ),
-                            CircleShape
-                        )
-                )
-                if (index < activeSensors.lastIndex) Spacer(modifier = Modifier.width(4.dp))
+                androidx.compose.runtime.key(serial) {
+                    val accent by animateColorAsState(
+                        Color(sensorColors.entries.firstOrNull { (selected, _) ->
+                            tk.glucodata.SensorIdentity.matches(selected, serial)
+                        }?.value ?: SensorVisuals.colorArgb(serial)),
+                        ExpressiveMotion.defaultEffects(),
+                        label = "SensorDot"
+                    )
+                    Box(Modifier.size(6.dp).background(accent, CircleShape))
+                    if (index < activeSensors.lastIndex) Spacer(Modifier.width(4.dp))
+                }
             }
         }
     }

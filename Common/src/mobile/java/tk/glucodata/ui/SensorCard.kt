@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -232,7 +233,20 @@ internal fun SensorIdentityControl(
     life: tk.glucodata.ui.restricted.SensorLife? = null,
     modifier: Modifier = Modifier,
     toggleEnabled: Boolean = true,
+    animateSelection: Boolean = false,
 ) {
+    val targetBackground = when {
+        life != null -> life.containerColor
+        !selectable -> MaterialTheme.colorScheme.surfaceContainer
+        selected -> color.copy(alpha = 0.18f)
+        else -> MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.5f)
+    }
+    val leadBackground = if (animateSelection) {
+        animateColorAsState(targetBackground, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorSelectionTone").value
+    } else targetBackground
+    val accent = if (animateSelection) {
+        animateColorAsState(color, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorAccent").value
+    } else color
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         // Alone (no colour segment beside it) the name is a whole pill.
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else RoundedCornerShape(percent = 50)
@@ -241,16 +255,7 @@ internal fun SensorIdentityControl(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(leadShape)
-                .background(
-                    when {
-                        life != null -> life.containerColor
-                        // Nothing to toggle with one sensor, so the name sits on the same
-                        // quiet surface as the reading chip instead of looking pressable.
-                        !selectable -> MaterialTheme.colorScheme.surfaceContainer
-                        selected -> color.copy(alpha = 0.18f)
-                        else -> MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.5f)
-                    }
-                )
+                .background(leadBackground)
                 .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
                 .then(
                     if (selectable) {
@@ -268,18 +273,30 @@ internal fun SensorIdentityControl(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectable) {
-                Icon(
-                    imageVector = if (selected) {
-                        Symbols.CheckCircleFilled
-                    } else {
-                        Symbols.RadioButtonUncheckedFilled
-                    },
-                    contentDescription = stringResource(
-                        if (selected) R.string.sensor_display_selected else R.string.sensor_display_select
-                    ),
-                    tint = if (selected) color else color.copy(alpha = 0.55f),
-                    modifier = Modifier.size(20.dp),
+                val selectionLabel = stringResource(
+                    if (selected) R.string.sensor_display_selected else R.string.sensor_display_select
                 )
+                if (animateSelection) {
+                    Crossfade(
+                        targetState = selected,
+                        animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
+                        modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
+                        label = "SensorSelectionCheck"
+                    ) { checked ->
+                        Icon(
+                            if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                            contentDescription = null,
+                            tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                        )
+                    }
+                } else {
+                    Icon(
+                        if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                        contentDescription = selectionLabel,
+                        tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
             }
             SensorNameText(
@@ -299,14 +316,14 @@ internal fun SensorIdentityControl(
                     .width(40.dp)
                     .fillMaxHeight()
                     .clip(ConnectedButtonShapes.Trailing)
-                    .background(color.copy(alpha = 0.12f))
+                    .background(accent.copy(alpha = 0.12f))
                     .clickable(onClick = onPickColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Symbols.ShowChartFilled,
                     contentDescription = stringResource(R.string.sensor_color_title),
-                    tint = color,
+                    tint = accent,
                     modifier = Modifier.size(18.dp),
                 )
             }
