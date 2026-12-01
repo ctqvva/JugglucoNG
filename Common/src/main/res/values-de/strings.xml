@@ -1671,7 +1671,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Standard ist die HTTPS-API von Glutec. Nur für einen eigenen Server oder reines HTTP ändern.</string>
     <string name="mq_account_title">MQ-/Glutec-Konto</string>
-    <string name="mq_account_desc">Wird für alle MQ-Sensoren gemeinsam verwendet. Dient zur Hersteller-Sitzungswiederherstellung, optionalen Glutec-Synchronisierung und SMS-Kontoaktionen.</string>
+    <string name="mq_account_desc">Wird für alle MQ-Sensoren gemeinsam verwendet. Dient zur Hersteller-Sitzungswiederherstellung und optionalen Glutec-Synchronisierung.</string>
     <string name="mq_account_linked_desc">Verwalten Sie das gemeinsame MQ-/Glutec-Konto, die API-URL und die optionale Synchronisierung für MQ-Sensoren.</string>
     <string name="mq_account_sign_in_action">Anmelden</string>
     <string name="mq_account_clear_action">Konto löschen</string>
@@ -3367,6 +3367,9 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="nightscout_upload_sensor_start">Sensorstart senden</string>
     <string name="nightscout_upload_sensor_start_desc">Für jeden Sensor ein Sensor-Start-Ereignis senden (Alter, Typ und Seriennummer)</string>
     <string name="ican_calibration_marker">Kalibrierung (F6)</string>
+    <string name="ican_calibration_status">Kalibrierung</string>
+    <string name="ican_calibration_installed">Installiert</string>
+    <string name="ican_calibration_not_installed">Nicht installiert</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabil</string>
@@ -3515,6 +3518,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="food_move_up">Nach oben</string>
     <string name="food_move_down">Nach unten</string>
     <string name="spanish">Spanisch</string>
+    <string name="portuguese_portugal">Portugiesisch (Portugal)</string>
+    <string name="portuguese_brazil">Portugiesisch (Brasilien)</string>
     <string name="floating_layout_reading">Messwert</string>
     <string name="floating_layout_secondary">Zweitwert</string>
     <string name="floating_layout_delta">Delta</string>

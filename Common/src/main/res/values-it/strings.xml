@@ -1544,7 +1544,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Per impostazione predefinita usa l’API HTTPS di Glutec. Modificalo solo per un server personalizzato o per HTTP semplice.</string>
     <string name="mq_account_title">Account MQ / Glutec</string>
-    <string name="mq_account_desc">Condiviso tra i sensori MQ. Usato per il ripristino della sessione del fornitore, la sincronizzazione Glutec opzionale e le azioni account via SMS.</string>
+    <string name="mq_account_desc">Condiviso tra i sensori MQ. Usato per il ripristino della sessione del fornitore e la sincronizzazione Glutec opzionale.</string>
     <string name="mq_account_linked_desc">Gestisci l’account MQ / Glutec condiviso, l’URL API e la sincronizzazione opzionale usata dai sensori MQ.</string>
     <string name="mq_account_sign_in_action">Accedi</string>
     <string name="mq_account_clear_action">Cancella account</string>
@@ -3246,6 +3246,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Invia avvio sensore</string>
     <string name="nightscout_upload_sensor_start_desc">Invia un evento Sensor Start per ogni sensore (età, tipo e numero di serie)</string>
     <string name="ican_calibration_marker">Calibrazione (F6)</string>
+    <string name="ican_calibration_status">Calibrazione</string>
+    <string name="ican_calibration_installed">Installata</string>
+    <string name="ican_calibration_not_installed">Non installata</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabile</string>
@@ -3395,6 +3398,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Sposta in basso</string>
     <string name="scan_sensor_qr">Scansiona il codice QR del sensore</string>
     <string name="spanish">Spagnolo</string>
+    <string name="portuguese_portugal">Portoghese (Portogallo)</string>
+    <string name="portuguese_brazil">Portoghese (Brasile)</string>
     <string name="floating_layout_reading">Lettura</string>
     <string name="floating_layout_secondary">Valore secondario</string>
     <string name="floating_layout_delta">Delta</string>

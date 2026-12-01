@@ -2039,7 +2039,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="mq_api_url_label">URL de API</string>
      <string name="mq_api_url_desc">Por defecto la API HTTPS de Glutec. Cámbiala solo para un servidor personalizado o HTTP simple.</string>
      <string name="mq_account_title">Cuenta de MQ / Glutec</string>
-     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar del fabricante, sincronización opcional de Glutec y acciones de cuenta por SMS.</string>
+     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar la sesión del fabricante y para la sincronización opcional con Glutec.</string>
      <string name="mq_account_linked_desc">Gestionar la cuenta compartida de MQ / Glutec, la URL de API y la sincronización opcional usada por los sensores MQ.</string>
      <string name="mq_account_sign_in_action">Iniciar sesión</string>
      <string name="mq_account_clear_action">Borrar cuenta</string>
@@ -3464,6 +3464,9 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
          <item quantity="other">Incluyó %d entradas planificadas del diario</item>
      </plurals>
      <string name="ican_calibration_marker">Calibración (F6)</string>
+     <string name="ican_calibration_status">Calibración</string>
+     <string name="ican_calibration_installed">Instalada</string>
+     <string name="ican_calibration_not_installed">No instalada</string>
 
      <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
      <string name="tts_trend_stable">estable</string>
@@ -3670,6 +3673,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="food_move_up">Mover arriba</string>
      <string name="food_move_down">Mover abajo</string>
     <string name="spanish">Español</string>
+    <string name="portuguese_portugal">Portugués (Portugal)</string>
+    <string name="portuguese_brazil">Portugués (Brasil)</string>
     <string name="floating_layout_reading">Lectura</string>
     <string name="floating_layout_secondary">Valor secundario</string>
     <string name="floating_layout_delta">Delta</string>

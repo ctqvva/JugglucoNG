@@ -2115,7 +2115,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Defaults to the HTTPS Glutec API. Change this only for a custom server or plain HTTP.</string>
     <string name="mq_account_title">MQ / Glutec account</string>
-    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore, optional Glutec sync, and SMS account actions.</string>
+    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore and optional Glutec sync.</string>
     <string name="mq_account_linked_desc">Manage the shared MQ / Glutec account, API URL, and optional sync used by MQ sensors.</string>
     <string name="mq_account_sign_in_action">Sign in</string>
     <string name="mq_account_clear_action">Clear account</string>
@@ -3540,6 +3540,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
         <item quantity="other">Included %d planned journal entries</item>
     </plurals>
     <string name="ican_calibration_marker">Calibration (F6)</string>
+    <string name="ican_calibration_status">Calibration</string>
+    <string name="ican_calibration_installed">Installed</string>
+    <string name="ican_calibration_not_installed">Not installed</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stable</string>
@@ -3746,6 +3749,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Move up</string>
     <string name="food_move_down">Move down</string>
     <string name="spanish">Spanish</string>
+    <string name="portuguese_portugal">Portuguese (Portugal)</string>
+    <string name="portuguese_brazil">Portuguese (Brazil)</string>
     <string name="floating_layout_reading">Reading</string>
     <string name="floating_layout_secondary">Secondary value</string>
     <string name="floating_layout_delta">Delta</string>

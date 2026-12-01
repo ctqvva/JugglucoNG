@@ -43,6 +43,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.semantics
@@ -993,7 +995,9 @@ fun ExpressiveSettingsScreen(
             icon = Symbols.SettingsFilled,
             onConfirm = {
                 pendingSettingsImportUri = null
-                scope.launch {
+                // A confirmed restore can finish and restart after navigation leaves this screen.
+                val restoreScope = (context.findActivity() as? LifecycleOwner)?.lifecycleScope ?: scope
+                restoreScope.launch {
                     val result = tk.glucodata.data.SettingsExporter.importFromJson(context, uri)
                     withContext(Dispatchers.Main) {
                         if (result.isSuccess) {
@@ -1634,7 +1638,8 @@ private fun LanguagePickerDialog(onDismiss: () -> Unit) {
         "Italian" to "it",
         "Dutch" to "nl",
         "Polish" to "pl",
-        "Portuguese" to "pt",
+        stringResource(R.string.portuguese_portugal) to "pt",
+        stringResource(R.string.portuguese_brazil) to "pt-BR",
         "Russian" to "ru",
         "Swedish" to "sv",
         "Somali" to "so",
@@ -1675,7 +1680,7 @@ private fun LanguagePickerDialog(onDismiss: () -> Unit) {
                         ) {
                             Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                             if ((tag == null && AppCompatDelegate.getApplicationLocales().isEmpty) ||
-                                (tag != null && AppCompatDelegate.getApplicationLocales().toLanguageTags().contains(tag))) {
+                                (tag != null && AppCompatDelegate.getApplicationLocales().toLanguageTags().split(",").contains(tag))) {
                                 Icon(Symbols.CheckFilled, null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }

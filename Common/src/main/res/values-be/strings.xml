@@ -1630,7 +1630,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Па змаўчанні выкарыстоўваецца HTTPS API Glutec. Змяняйце толькі для ўласнага сервера або звычайнага HTTP.</string>
     <string name="mq_account_title">Акаўнт MQ / Glutec</string>
-    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы, неабавязковай сінхранізацыі з Glutec і SMS-дзеянняў з акаўнтам.</string>
+    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы і неабавязковай сінхранізацыі з Glutec.</string>
     <string name="mq_account_linked_desc">Кіруйце агульным акаўнтам MQ / Glutec, API URL і неабавязковай сінхранізацыяй для MQ-сэнсараў.</string>
     <string name="mq_account_sign_in_action">Увайсці</string>
     <string name="mq_account_clear_action">Ачысціць акаўнт</string>
@@ -3340,6 +3340,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Адпраўляць запуск сенсара</string>
     <string name="nightscout_upload_sensor_start_desc">Адпраўляць падзею Sensor Start для кожнага сенсара (узрост, тып і серыйны нумар)</string>
     <string name="ican_calibration_marker">Каліброўка (F6)</string>
+    <string name="ican_calibration_status">Каліброўка</string>
+    <string name="ican_calibration_installed">Усталявана</string>
+    <string name="ican_calibration_not_installed">Не ўсталявана</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">стабільна</string>
@@ -3494,6 +3497,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Перамясціць вышэй</string>
     <string name="food_move_down">Перамясціць ніжэй</string>
     <string name="spanish">Іспанская</string>
+    <string name="portuguese_portugal">Партугальская (Партугалія)</string>
+    <string name="portuguese_brazil">Партугальская (Бразілія)</string>
     <string name="floating_layout_reading">Паказанне</string>
     <string name="floating_layout_secondary">Дадатковае значэнне</string>
     <string name="floating_layout_delta">Дэльта</string>

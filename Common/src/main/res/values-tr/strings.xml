@@ -1581,7 +1581,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Varsayilan olarak Glutec HTTPS API kullanilir. Bunu yalnizca ozel bir sunucu veya duz HTTP icin degistirin.</string>
     <string name="mq_account_title">MQ / Glutec hesabı</string>
-    <string name="mq_account_desc">MQ sensorleri arasinda paylasilir. Uretici oturumunu geri yuklemek, istege bagli Glutec esitlemesi ve SMS hesap islemleri icin kullanilir.</string>
+    <string name="mq_account_desc">MQ sensörleri arasında paylaşılır. Üretici oturumunu geri yüklemek ve isteğe bağlı Glutec eşitlemesi için kullanılır.</string>
     <string name="mq_account_linked_desc">MQ sensorleri tarafindan kullanilan paylasilan MQ / Glutec hesabini, API URL\'sini ve istege bagli esitlemeyi yonetin.</string>
     <string name="mq_account_sign_in_action">Giris yap</string>
     <string name="mq_account_clear_action">Hesabi temizle</string>
@@ -3282,6 +3282,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="nightscout_upload_sensor_start">Sensör başlangıcını gönder</string>
     <string name="nightscout_upload_sensor_start_desc">Her sensör için Sensor Start olayı gönder (yaş, tür ve seri numarası)</string>
     <string name="ican_calibration_marker">Kalibrasyon (F6)</string>
+    <string name="ican_calibration_status">Kalibrasyon</string>
+    <string name="ican_calibration_installed">Yüklendi</string>
+    <string name="ican_calibration_not_installed">Yüklenmedi</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">sabit</string>
@@ -3431,6 +3434,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="food_move_down">Aşağı taşı</string>
     <string name="scan_sensor_qr">Sensör QR kodunu tara</string>
     <string name="spanish">İspanyolca</string>
+    <string name="portuguese_portugal">Portekizce (Portekiz)</string>
+    <string name="portuguese_brazil">Portekizce (Brezilya)</string>
     <string name="floating_layout_reading">Okuma</string>
     <string name="floating_layout_secondary">İkincil değer</string>
     <string name="floating_layout_delta">Delta</string>
