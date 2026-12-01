@@ -147,6 +147,7 @@ class DreisamBleManager(
 
     override fun close() {
         generation.incrementAndGet()
+        cancelScan()
         sessionHandler.removeCallbacksAndMessages(null)
         mainHandler.removeCallbacksAndMessages(null)
         gatt?.close()
@@ -489,7 +490,8 @@ class DreisamBleManager(
             source = GlucoseReadingSource.DREISAM,
             nativeFamily = ManagedSensorUiFamily.DREISAM,
         )
-        if (stored == 0) return false
+        if (stored == 0 && !updateCurrent) return false
+        if (stored == 0) Log.w(TAG, "Room write failed; publishing live Dreisam reading anyway")
         VirtualGlucoseSensorBridge.mirrorToNative(
             sensorSerial = SerialNumber,
             readings = usable,

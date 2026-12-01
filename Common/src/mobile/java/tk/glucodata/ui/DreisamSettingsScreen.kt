@@ -1,5 +1,11 @@
 package tk.glucodata.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import tk.glucodata.R
 import tk.glucodata.drivers.dreisam.DreisamCalibration
@@ -41,6 +48,24 @@ fun DreisamSettingsScreen(navController: NavController) {
     val initial = DreisamRegistry.load(context)
     var code by rememberSaveable { mutableStateOf(initial.code) }
     var invalid by rememberSaveable { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) {
+            DreisamRegistry.connectAfterSetup(context)
+        } else {
+            Toast.makeText(context, R.string.turn_on_nearby_devices_permission, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestConnection() {
+        val missing = requiredDreisamPermissions().filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) DreisamRegistry.connectAfterSetup(context)
+        else permissionLauncher.launch(missing.toTypedArray())
+    }
 
     AppScaffold(
         topBar = {
@@ -81,7 +106,7 @@ fun DreisamSettingsScreen(navController: NavController) {
                                 } else {
                                     DreisamRegistry.saveCode(context, code)
                                     DreisamRegistry.setEnabled(context, true)
-                                    DreisamRegistry.connectAfterSetup(context)
+                                    requestConnection()
                                     navController.popBackStack()
                                 }
                             },
@@ -100,4 +125,11 @@ fun DreisamSettingsScreen(navController: NavController) {
             }
         }
     }
+}
+
+private fun requiredDreisamPermissions(): List<String> = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+        listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    else -> emptyList()
 }
