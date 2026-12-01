@@ -1,6 +1,8 @@
 package tk.glucodata.ui
 
 import android.app.Application
+import android.content.res.Configuration
+import android.content.res.Resources
 import androidx.core.os.LocaleListCompat
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -19,6 +21,11 @@ import org.robolectric.annotation.Config
 class AppLanguagesTests {
     private val context: Application get() = ApplicationProvider.getApplicationContext()
 
+    private fun resourcesFor(locale: Locale): Resources =
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            setLocale(locale)
+        }).resources
+
     private fun localesConfigSource(): List<String> {
         val file = listOf("src/main/res/xml/locales_config.xml", "Common/src/main/res/xml/locales_config.xml")
             .map(::File).first { it.isFile }
@@ -35,7 +42,7 @@ class AppLanguagesTests {
         // Latin names A–Z, then Cyrillic, then Chinese, whatever the phone or app language is.
         val tags = AppLanguages.supportedTags(context)
         val expected = listOf(
-            "de", "en", "es", "fr", "it", "hu", "nl", "pl", "pt", "so", "sv", "tr",
+            "de", "en", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "pt", "so", "sv", "tr",
             "be", "mn", "ru", "uk", "zh",
         ).filter { it in tags }
         for (default in listOf(Locale.ENGLISH, Locale.forLanguageTag("ru"), Locale.forLanguageTag("zh"), Locale.forLanguageTag("tr"))) {
@@ -64,16 +71,28 @@ class AppLanguagesTests {
     @Test
     fun chineseIsNamedAsTheSimplifiedChineseTheAppShips() {
         assertEquals("简体中文", AppLanguages.nativeName("zh"))
-        val english = AppLanguages.localizedName("zh", Locale.ENGLISH)
+        val english = AppLanguages.localizedName("zh", resourcesFor(Locale.ENGLISH))
         assertTrue(english, english.contains("Chinese") && english.contains("Simplified"))
     }
 
     @Test
     fun secondaryNamesAreInTheAppLanguage() {
-        assertEquals("German", AppLanguages.localizedName("de", Locale.ENGLISH))
-        assertEquals("Немецкий", AppLanguages.localizedName("de", Locale.forLanguageTag("ru")))
+        val english = resourcesFor(Locale.ENGLISH)
+        assertEquals("German", AppLanguages.localizedName("de", english))
+        assertEquals("Немецкий", AppLanguages.localizedName("de", resourcesFor(Locale.forLanguageTag("ru"))))
         // Same language as the UI: the row shows no second name.
-        assertEquals(AppLanguages.nativeName("en"), AppLanguages.localizedName("en", Locale.ENGLISH))
+        assertEquals(AppLanguages.nativeName("en"), AppLanguages.localizedName("en", english))
+    }
+
+    @Test
+    fun bothPortugueseVariantsHaveDistinctNativeAndTranslatedNames() {
+        val tags = AppLanguages.supportedTags(context)
+        assertTrue(tags.containsAll(listOf("pt", "pt-BR")))
+        assertEquals("Português (Portugal)", AppLanguages.nativeName("pt"))
+        assertEquals("Português (Brasil)", AppLanguages.nativeName("pt-BR"))
+        val french = resourcesFor(Locale.FRENCH)
+        assertEquals("Portugais (Portugal)", AppLanguages.localizedName("pt", french))
+        assertEquals("Portugais (Brésil)", AppLanguages.localizedName("pt-BR", french))
     }
 
     @Test

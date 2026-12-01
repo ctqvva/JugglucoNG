@@ -10,6 +10,15 @@ import org.json.JSONObject
 class OttaiCloudHeadersTests {
 
     @Test
+    fun syaiFinalBindSendsActivationInMilliseconds() {
+        val body = OttaiCloudClient.syaiActivationBindBody("001122334455", "X1", 1_794_840_000_000L)
+        assertEquals(1_794_840_000_000L, body.getLong("activeTime"))
+        assertEquals(1, body.getInt("newBindType"))
+        assertEquals("", body.getString("deviceInfo"))
+        assertFalse(body.has("userId"))
+    }
+
+    @Test
     fun legacyBindKeepsProvenBodyShape() {
         val body = OttaiCloudClient.bindRequestBody(
             mac = "001122334455",

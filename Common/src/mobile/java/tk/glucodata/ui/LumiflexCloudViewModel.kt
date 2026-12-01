@@ -32,12 +32,6 @@ internal data class LumiflexCloudUiState(
     val checkingSession: Boolean = false,
     val verificationFailed: Boolean = false,
     val sessionExpired: Boolean = false,
-    val registration: Boolean = false,
-    val phone: String = "",
-    val code: String = "",
-    val codeSent: Boolean = false,
-    val sendingCode: Boolean = false,
-    val resendSeconds: Int = 0,
     val passwordSetupRequired: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
@@ -91,8 +85,6 @@ class LumiflexCloudViewModel @JvmOverloads constructor(
             followMode = settings.followMode, providerId = settings.providerId,
             providers = if (it.session.userId == settings.userId) it.providers else emptyList(),
             providersLoaded = it.providersLoaded && it.session.userId == settings.userId,
-            resendSeconds = ((settings.nextSmsAllowedMs - System.currentTimeMillis() + 999) / 1_000)
-                .coerceAtLeast(0).toInt(),
         ) }
     }
 
@@ -113,61 +105,16 @@ class LumiflexCloudViewModel @JvmOverloads constructor(
         saveDraft()
     }
 
-    fun showRegistration(value: Boolean) {
-        mutableState.update { it.copy(registration = value, code = "", codeSent = false, error = null, notice = null) }
-    }
-    fun phoneChanged(value: String) { mutableState.update { it.copy(phone = value, code = "", codeSent = false, error = null) } }
-    fun codeChanged(value: String) { mutableState.update { it.copy(code = value, error = null) } }
-
     fun signIn() {
         val input = mutableState.value
         if (input.busy || input.account.isBlank() || input.password.isBlank()) return
-        authenticate(registration = false) { client.login(input.account, input.password) }
-    }
-
-    fun requestCode() {
-        val current = mutableState.value
-        if (current.busy || settings.nextSmsAllowedMs > System.currentTimeMillis()) return
-        if (LumiflexCloudClient.registrationPhone(current.phone) == null) {
-            mutableState.update { it.copy(error = text(R.string.lumiflex_invalid_phone)) }
-            return
-        }
-        // A lost network response may still have sent an SMS. Do not immediately send another.
-        settings.nextSmsAllowedMs = System.currentTimeMillis() + 60_000
-        mutableState.update { it.copy(busy = true, checkingSession = false,
-            sendingCode = true, codeSent = true, code = "", error = null, notice = null) }
-        val generation = ++actionGeneration
-        viewModelScope.launch {
-            val result = withContext(networkDispatcher) { client.requestRegistrationCode(current.phone) }
-            tk.glucodata.Log.i("LumiflexCloud", "registration SMS result=" +
-                if (result is LumiflexCloudClient.SyncResult.Failed) result.code else 200)
-            if (generation != actionGeneration) return@launch
-            when (result) {
-                LumiflexCloudClient.SyncResult.Ok -> mutableState.update {
-                    it.copy(busy = false, sendingCode = false, codeSent = true, notice = text(R.string.lumiflex_code_sent))
-                }
-                is LumiflexCloudClient.SyncResult.Failed -> mutableState.update {
-                    it.copy(busy = false, sendingCode = false, error = requestError(result.kind, result.message))
-                }
-            }
-            refresh()
-        }
-    }
-
-    fun verifyCode() {
-        val input = mutableState.value
-        if (input.busy || !input.codeSent || input.code.isBlank()) return
-        authenticate(registration = true) { client.registerWithCode(input.phone, input.code) }
-    }
-
-    private fun authenticate(registration: Boolean, request: () -> LumiflexCloudClient.LoginResult) {
         val expected = settings.session()
         val generation = ++actionGeneration
         mutableState.update { it.copy(busy = true, checkingSession = false,
             verificationFailed = it.verificationFailed || it.checkingSession, error = null, notice = null) }
         viewModelScope.launch {
-            val result = withContext(networkDispatcher) { request() }
-            tk.glucodata.Log.i("LumiflexCloud", "${if (registration) "verify phone" else "sign in"} result=" +
+            val result = withContext(networkDispatcher) { client.login(input.account, input.password) }
+            tk.glucodata.Log.i("LumiflexCloud", "sign in result=" +
                 if (result is LumiflexCloudClient.LoginResult.Failed) result.code else 200)
             if (generation != actionGeneration) return@launch
             if (!settings.isCurrent(expected)) {
@@ -182,13 +129,9 @@ class LumiflexCloudViewModel @JvmOverloads constructor(
                         refresh()
                         return@launch
                     }
-                    settings.passwordSetupRequired = registration
-                    settings.enabled = !registration
+                    settings.enabled = true
                     mutableState.update { it.copy(
-                        busy = false, account = result.account,
-                        password = if (registration) "" else it.password,
-                        registration = false, code = "", verificationFailed = false,
-                        notice = if (registration) text(R.string.lumiflex_finish_password) else null,
+                        busy = false, account = result.account, verificationFailed = false, notice = null,
                     ) }
                     saveDraft()
                     scheduleSync(getApplication())
@@ -198,7 +141,7 @@ class LumiflexCloudViewModel @JvmOverloads constructor(
                 }
             }
             refresh()
-            if (result is LumiflexCloudClient.LoginResult.Ok && !registration) checkConnection(sync = false)
+            if (result is LumiflexCloudClient.LoginResult.Ok) checkConnection(sync = false)
         }
     }
 
@@ -313,8 +256,8 @@ class LumiflexCloudViewModel @JvmOverloads constructor(
         settings.endSession()
         settings.enabled = false
         scheduleSync(getApplication())
-        mutableState.update { it.copy(busy = false, sendingCode = false, checkingSession = false,
-            verificationFailed = false, registration = false, notice = null, error = null) }
+        mutableState.update { it.copy(busy = false, checkingSession = false,
+            verificationFailed = false, notice = null, error = null) }
         refresh()
     }
 

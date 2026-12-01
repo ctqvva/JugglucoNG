@@ -1635,7 +1635,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Типово використовується HTTPS API Glutec. Змінюйте це лише для власного сервера або звичайного HTTP.</string>
     <string name="mq_account_title">Акаунт MQ / Glutec</string>
-    <string name="mq_account_desc">Спільний для датчиків MQ. Використовується для відновлення сесії виробника, необов’язкової синхронізації з Glutec і SMS-дій з акаунтом.</string>
+    <string name="mq_account_desc">Спільний для датчиків MQ. Використовується для відновлення сесії виробника та необов’язкової синхронізації з Glutec.</string>
     <string name="mq_account_linked_desc">Керуйте спільним акаунтом MQ / Glutec, API URL і необов’язковою синхронізацією, що використовуються датчиками MQ.</string>
     <string name="mq_account_sign_in_action">Увійти</string>
     <string name="mq_account_clear_action">Очистити акаунт</string>
@@ -3345,6 +3345,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Надсилати запуск сенсора</string>
     <string name="nightscout_upload_sensor_start_desc">Надсилати подію Sensor Start для кожного сенсора (вік, тип і серійний номер)</string>
     <string name="ican_calibration_marker">Калібрування (F6)</string>
+    <string name="ican_calibration_status">Калібрування</string>
+    <string name="ican_calibration_installed">Встановлена</string>
+    <string name="ican_calibration_not_installed">Не встановлена</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">стабільно</string>
@@ -3499,6 +3502,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Перемістити вище</string>
     <string name="food_move_down">Перемістити нижче</string>
     <string name="spanish">Іспанська</string>
+    <string name="portuguese_portugal">Португальська (Португалія)</string>
+    <string name="portuguese_brazil">Португальська (Бразилія)</string>
     <string name="floating_layout_reading">Показник</string>
     <string name="floating_layout_secondary">Додаткове значення</string>
     <string name="floating_layout_delta">Дельта</string>

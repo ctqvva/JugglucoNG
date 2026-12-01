@@ -1557,7 +1557,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Defaults to the HTTPS Glutec API. Change this only for a custom server or plain HTTP.</string>
     <string name="mq_account_title">MQ / Glutec бүртгэл</string>
-    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore, optional Glutec sync, and SMS account actions.</string>
+    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore and optional Glutec sync.</string>
     <string name="mq_account_linked_desc">Manage the shared MQ / Glutec account, API URL, and optional sync used by MQ sensors.</string>
     <string name="mq_account_sign_in_action">Sign in</string>
     <string name="mq_account_clear_action">Clear account</string>
@@ -3355,6 +3355,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="nightscout_upload_sensor_start">Мэдрэгч эхэлснийг илгээх</string>
     <string name="nightscout_upload_sensor_start_desc">Мэдрэгч бүрийн Sensor Start үйл явдлыг илгээх (нас, төрөл, серийн дугаар)</string>
     <string name="ican_calibration_marker">Каллибраци (F6)</string>
+    <string name="ican_calibration_status">Каллибраци</string>
+    <string name="ican_calibration_installed">Суулгасан</string>
+    <string name="ican_calibration_not_installed">Суулгаагүй</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">тогтвортой</string>
@@ -3503,6 +3506,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="food_move_up">Дээш зөөх</string>
     <string name="food_move_down">Доош зөөх</string>
     <string name="spanish">Испани</string>
+    <string name="portuguese_portugal">Португал (Португал)</string>
+    <string name="portuguese_brazil">Португал (Бразил)</string>
     <string name="floating_layout_reading">Үзүүлэлт</string>
     <string name="floating_layout_secondary">Хоёрдогч утга</string>
     <string name="floating_layout_delta">Дельта</string>

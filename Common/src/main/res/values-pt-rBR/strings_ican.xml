@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ican_cloud_unavailable_title">Servidor de calibração iCan inacessível</string>
+    <string name="ican_cloud_unavailable_channel">Status da nuvem de calibração iCan</string>
+    <string name="ican_calibration_pending">Não foi possível obter a calibração específica do sensor (sem rede ou nuvem do fabricante inacessível). O sensor mantém a calibração atual; as leituras podem ficar imprecisas até que uma conexão seja bem-sucedida e o sensor seja reconectado.</string>
+</resources>

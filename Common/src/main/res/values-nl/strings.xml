@@ -1596,7 +1596,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Gebruikt standaard de HTTPS-API van Glutec. Pas dit alleen aan voor een eigen server of gewone HTTP.</string>
     <string name="mq_account_title">MQ / Glutec-account</string>
-    <string name="mq_account_desc">Gedeeld voor MQ-sensoren. Gebruikt voor leverancierssessieherstel, optionele Glutec-sync en sms-accountacties.</string>
+    <string name="mq_account_desc">Gedeeld voor MQ-sensoren. Gebruikt voor leverancierssessieherstel en optionele Glutec-sync.</string>
     <string name="mq_account_linked_desc">Beheer het gedeelde MQ / Glutec-account, de API-URL en optionele synchronisatie die door MQ-sensoren worden gebruikt.</string>
     <string name="mq_account_sign_in_action">Aanmelden</string>
     <string name="mq_account_clear_action">Account wissen</string>
@@ -3297,6 +3297,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="nightscout_upload_sensor_start">Sensorstart verzenden</string>
     <string name="nightscout_upload_sensor_start_desc">Verzend per sensor een Sensor Start-gebeurtenis (leeftijd, type en serienummer)</string>
     <string name="ican_calibration_marker">Kalibratie (F6)</string>
+    <string name="ican_calibration_status">Kalibratie</string>
+    <string name="ican_calibration_installed">Geïnstalleerd</string>
+    <string name="ican_calibration_not_installed">Niet geïnstalleerd</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabiel</string>
@@ -3446,6 +3449,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="food_move_down">Omlaag verplaatsen</string>
     <string name="scan_sensor_qr">QR-code van de sensor scannen</string>
     <string name="spanish">Spaans</string>
+    <string name="portuguese_portugal">Portugees (Portugal)</string>
+    <string name="portuguese_brazil">Portugees (Brazilië)</string>
     <string name="floating_layout_reading">Meting</string>
     <string name="floating_layout_secondary">Tweede waarde</string>
     <string name="floating_layout_delta">Delta</string>

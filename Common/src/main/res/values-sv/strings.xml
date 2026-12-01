@@ -1554,7 +1554,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Anvander HTTPS-API:n fran Glutec som standard. Andra detta bara for en egen server eller vanlig HTTP.</string>
     <string name="mq_account_title">MQ / Glutec-konto</string>
-    <string name="mq_account_desc">Delas mellan MQ-sensorer. Anvands for aterstallning av leverantorssession, valfri Glutec-synk och SMS-kontoatgarder.</string>
+    <string name="mq_account_desc">Delas mellan MQ-sensorer. Används för återställning av leverantörssession och valfri Glutec-synk.</string>
     <string name="mq_account_linked_desc">Hantera det delade MQ / Glutec-kontot, API-URL:en och den valfria synken som anvands av MQ-sensorer.</string>
     <string name="mq_account_sign_in_action">Logga in</string>
     <string name="mq_account_clear_action">Rensa konto</string>
@@ -3255,6 +3255,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Skicka sensorstart</string>
     <string name="nightscout_upload_sensor_start_desc">Skicka en Sensor Start-händelse per sensor (ålder, typ och serienummer)</string>
     <string name="ican_calibration_marker">Kalibrering (F6)</string>
+    <string name="ican_calibration_status">Kalibrering</string>
+    <string name="ican_calibration_installed">Installerad</string>
+    <string name="ican_calibration_not_installed">Inte installerad</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabilt</string>
@@ -3404,6 +3407,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Flytta ner</string>
     <string name="scan_sensor_qr">Skanna sensorns QR-kod</string>
     <string name="spanish">Spanska</string>
+    <string name="portuguese_portugal">Portugisiska (Portugal)</string>
+    <string name="portuguese_brazil">Portugisiska (Brasilien)</string>
     <string name="floating_layout_reading">Mätvärde</string>
     <string name="floating_layout_secondary">Sekundärt värde</string>
     <string name="floating_layout_delta">Delta</string>

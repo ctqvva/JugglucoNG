@@ -24,13 +24,14 @@ class LocalizationGuardrailTests {
     private val drivers = dir("src/main/java/tk/glucodata/drivers", "Common/src/main/java/tk/glucodata/drivers")
     private val defaultStrings = File(resDir, "values/strings.xml")
 
-    /** `values-de` → de. Qualifier-only folders (`values-v21`) are not languages. */
-    private val languageFolder = Regex("""values-([a-z]{2,3})(?:-r[A-Z]{2})?""")
+    /** `values-de` → de, `values-pt-rBR` → pt-BR. Ignore non-locale qualifiers. */
+    private val languageFolder = Regex("""values-([a-z]{2,3})(?:-r([A-Z]{2}))?""")
 
     private val localeStrings: Map<String, File> =
         resDir.listFiles()!!.mapNotNull { folder ->
-            val language = languageFolder.matchEntire(folder.name)?.groupValues?.get(1) ?: return@mapNotNull null
-            File(folder, "strings.xml").takeIf { it.isFile }?.let { language to it }
+            val (language, region) = languageFolder.matchEntire(folder.name)?.destructured ?: return@mapNotNull null
+            val tag = if (region.isEmpty()) language else "$language-$region"
+            File(folder, "strings.xml").takeIf { it.isFile }?.let { tag to it }
         }.toMap()
 
     private fun value(file: File, key: String): String? =

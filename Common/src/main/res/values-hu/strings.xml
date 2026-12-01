@@ -1926,7 +1926,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Alapértelmezés szerint a HTTPS-alapú Glutec API-t használja. Csak egyéni szerver vagy sima HTTP használatához módosítandó.</string>
     <string name="mq_account_title">MQ / Glutec-fiók</string>
-    <string name="mq_account_desc">Az MQ-szenzorok közös fiókja. A gyártói visszaállításhoz, az opcionális Glutec-szinkronizáláshoz és az SMS-es fiókműveletekhez használatos.</string>
+    <string name="mq_account_desc">Az MQ-szenzorok közös fiókja. A gyártói visszaállításhoz és az opcionális Glutec-szinkronizáláshoz használatos.</string>
     <string name="mq_account_linked_desc">Az MQ-szenzorok által használt közös MQ / Glutec-fiók, API URL és opcionális szinkronizálás kezelése.</string>
     <string name="mq_account_sign_in_action">Bejelentkezés</string>
     <string name="mq_account_clear_action">Fiókadatok törlése</string>
@@ -3323,6 +3323,9 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="nightscout_upload_sensor_start">Szenzorindítás küldése</string>
     <string name="nightscout_upload_sensor_start_desc">Sensor Start esemény küldése szenzoronként (életkor, típus és sorozatszám)</string>
     <string name="ican_calibration_marker">Kalibráció (F6)</string>
+    <string name="ican_calibration_status">Kalibráció</string>
+    <string name="ican_calibration_installed">Telepítve</string>
+    <string name="ican_calibration_not_installed">Nincs telepítve</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabil</string>
@@ -3471,6 +3474,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="food_move_up">Mozgatás fel</string>
     <string name="food_move_down">Mozgatás le</string>
     <string name="spanish">Spanyol</string>
+    <string name="portuguese_portugal">Portugál (Portugália)</string>
+    <string name="portuguese_brazil">Portugál (Brazília)</string>
     <string name="floating_layout_reading">Mérés</string>
     <string name="floating_layout_secondary">Másodlagos érték</string>
     <string name="floating_layout_delta">Változás</string>

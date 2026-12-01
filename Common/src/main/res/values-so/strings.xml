@@ -1783,7 +1783,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Cilladaha HTTPS Glutec API U beddel kan kaliya serfarka gaarka ah ama HTTP cad.</string>
     <string name="mq_account_title">Akoonka MQ / Glutec</string>
-    <string name="mq_account_desc">La wadaagay dhammaan dareemayaasha MQ Loo isticmaalo soo celinta iibiyaha, isku xidhka Glutec ee ikhtiyaarka ah, iyo falalka akoontiga SMS</string>
+    <string name="mq_account_desc">Koonto ay wadaagaan dhammaan dareemayaasha MQ. Waxaa loo isticmaalaa soo celinta fadhiga adeeg-bixiyaha iyo isku xidhka Glutec ee ikhtiyaariga ah.</string>
     <string name="mq_account_linked_desc">Maamul koontada MQ/Glutec ee la wadaago, API URL, iyo isku xidhka ikhtiyaarka ah ee ay isticmaalaan dareemayaasha MQ.</string>
     <string name="mq_account_sign_in_action">Soo gal</string>
     <string name="mq_account_clear_action">Nadiifi xisaabta</string>
@@ -3439,6 +3439,9 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="nightscout_upload_sensor_start">Dir bilowga dareemaha</string>
     <string name="nightscout_upload_sensor_start_desc">Dir dhacdada Sensor Start ee dareeme kasta (daʼda, nooca iyo lambarka taxanaha)</string>
     <string name="ican_calibration_marker">Qalabayn (F6)</string>
+    <string name="ican_calibration_status">Qalabayn</string>
+    <string name="ican_calibration_installed">Waa la rakibay</string>
+    <string name="ican_calibration_not_installed">Lama rakibin</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">deggan</string>
@@ -3587,6 +3590,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="food_move_up">Kor u dhaqaaji</string>
     <string name="food_move_down">Hoos u dhaqaaji</string>
     <string name="spanish">Isbaanish</string>
+    <string name="portuguese_portugal">Bortuqiis (Bortuqaal)</string>
+    <string name="portuguese_brazil">Bortuqiis (Baraasiil)</string>
     <string name="floating_layout_reading">Akhris</string>
     <string name="floating_layout_secondary">Qiimaha labaad</string>
     <string name="floating_layout_delta">Delta</string>

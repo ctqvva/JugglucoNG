@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -64,7 +65,7 @@ private class LanguageOption(val tag: String, val nativeName: String, val locali
 fun LanguageSettingsScreen(navController: NavController) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val displayLocale = configuration.locales[0] ?: java.util.Locale.getDefault()
+    val resources = LocalResources.current
     val supported = remember(context) { AppLanguages.supportedTags(context) }
     // Not observable: re-read whenever the configuration changes, which a language change does,
     // and right after a tap so the mark moves before the activity catches up.
@@ -74,10 +75,10 @@ fun LanguageSettingsScreen(navController: NavController) {
     val systemTag = remember(configuration, supported) {
         AppLanguages.systemResolvedTag(AppLanguages.systemLocale(context), supported)
     }
-    val options = remember(supported, displayLocale) {
+    val options = remember(supported, configuration, resources) {
         AppLanguages.pickerOrder(supported).map { tag ->
             val native = AppLanguages.nativeName(tag)
-            val localized = AppLanguages.localizedName(tag, displayLocale)
+            val localized = AppLanguages.localizedName(tag, resources)
             LanguageOption(tag, native, localized.takeUnless { it.equals(native, ignoreCase = true) })
         }
     }

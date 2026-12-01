@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_chart_accessibility">Histórico de glicose das últimas três horas</string>
+    <string name="notification_trend_steady">Tendência estável</string>
+    <string name="notification_trend_rising">Tendência de subida</string>
+    <string name="notification_trend_rising_fast">Tendência de subida rápida</string>
+    <string name="notification_trend_falling">Tendência de queda</string>
+    <string name="notification_trend_falling_fast">Tendência de queda rápida</string>
+</resources>

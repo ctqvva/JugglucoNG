@@ -15,9 +15,8 @@ internal const val LANGUAGE_SETTINGS_ROUTE = "settings/language"
  * The languages the app ships and what to call them.
  *
  * `res/xml/locales_config.xml` is the one list: Android's per-app language setting reads it
- * from the manifest, and the in-app picker reads it here, so the two cannot drift apart. The
- * names come from the platform's locale data rather than from translated strings, so a new
- * language needs no new string in sixteen files to be offered.
+ * from the manifest, and the in-app picker reads it here, so the two cannot drift apart.
+ * Language names use the platform's locale data by default.
  */
 internal object AppLanguages {
     private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
@@ -27,9 +26,10 @@ internal object AppLanguages {
 
     /**
      * Tags whose platform name is too vague for what the app ships. `values-zh` is Simplified
-     * Chinese; the platform calls plain `zh` "中文" / "Chinese", which does not say which one.
+     * Chinese, and `values-pt` is European Portuguese. Name them accordingly while keeping
+     * the tags used to select resources.
      */
-    private val namingTags = mapOf("zh" to "zh-Hans")
+    private val namingTags = mapOf("zh" to "zh-Hans", "pt" to "pt-PT")
 
     /** A language's own name where the platform's spelling of it is not the usual one. */
     private val nativeNameOverrides = mapOf("zh" to "简体中文")
@@ -82,9 +82,15 @@ internal object AppLanguages {
         return tags.sortedWith { a, b -> collator.compare(nativeName(a), nativeName(b)) }
     }
 
-    /** The language in [displayLocale]'s words: "German" in English, "Немецкий" in Russian. */
-    fun localizedName(tag: String, displayLocale: Locale): String =
-        sentenceCase(namingLocale(tag).getDisplayName(displayLocale), displayLocale).ifBlank { tag }
+    /** The language's name in the app's current language. */
+    fun localizedName(tag: String, resources: Resources): String = when (tag) {
+        "pt" -> resources.getString(R.string.portuguese_portugal)
+        "pt-BR" -> resources.getString(R.string.portuguese_brazil)
+        else -> {
+            val displayLocale = resources.configuration.locales[0] ?: Locale.getDefault()
+            sentenceCase(namingLocale(tag).getDisplayName(displayLocale), displayLocale).ifBlank { tag }
+        }
+    }
 
     /**
      * The supported tag [locale] resolves to, or null when the app does not ship its language.
