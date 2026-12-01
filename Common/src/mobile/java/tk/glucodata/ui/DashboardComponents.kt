@@ -709,6 +709,8 @@ private class HeroReading(
 ) {
     val hasThreeValues: Boolean get() = secondaryText != null && tertiaryText != null
     val isSingleValue: Boolean get() = secondaryText == null && tertiaryText == null
+    val pairedSupportText: String?
+        get() = listOfNotNull(secondaryText, tertiaryText).joinToString(" · ").ifEmpty { null }
 }
 
 /** The other selected sensors' readings shown inside the reading card. */
@@ -748,9 +750,8 @@ private class HeroLayout(
      */
     val deltaBesideValue: Boolean,
     /**
-     * The card width its content takes at full size, or null when the card has no width
-     * to spare: a status line that wraps, peers that scale to fill, a value already
-     * shrunk to fit. See [sensorPanelWidth].
+     * The width we reserve for the reading card, or null when it has none to spare.
+     * A paired reading can use its existing fitted layout to make room for the panel.
      */
     val contentNeedPx: Int?,
     /** [contentNeedPx] with the delta beside the value, when the card would put it there. */
@@ -853,6 +854,34 @@ private fun resolveHeroLayout(
     val stackDotGap = HeroSeparatorDot.gap(secondaryStackStyle)
     val stackDotDiameter = HeroSeparatorDot.diameter(secondaryStackStyle)
     val givesWidth = !hasStatus && !isLandscape && !peers.any
+    val pairedNeedPx = peers.paired?.takeIf { !hasStatus && !isLandscape && peers.others.isEmpty() }?.let { peer ->
+        val measured = measureHeroSensorPair(
+            textMeasurer = textMeasurer,
+            primaryText = reading.primaryText,
+            primaryStyle = primaryStyle,
+            primarySecondaryText = reading.pairedSupportText,
+            primarySecondaryStyle = secondaryInlineStyle,
+            peer = peer,
+            peerStyle = secondaryInlineStyle,
+            delta = reading.deltaText,
+            deltaStyle = underArrowDeltaStyle,
+            range = reading.rangeText.takeIf { peers.uncertaintyEnabled },
+            rangeStyle = typography.labelMedium.copy(fontFeatureSettings = "tnum")
+        )
+        val minimumScale = maxOf(
+            typography.headlineSmall.fontSize.value / primaryStyle.fontSize.value,
+            typography.labelLarge.fontSize.value / secondaryInlineStyle.fontSize.value
+        ).coerceAtMost(1f)
+        with(density) {
+            val clusterWidth = maxOf(
+                (measured.valueWidth + HeroPairChrome.toPx()) * minimumScale,
+                measured.rangeWidth + (measured.peerWidth + HeroPairPeerChrome.toPx()) * minimumScale
+            )
+            val need = kotlin.math.ceil(clusterWidth + measured.deltaWidth).toInt() +
+                startPadding.roundToPx() + endPadding.roundToPx() + HeroPairInsets.roundToPx() + 1.dp.roundToPx()
+            need.takeIf { it <= widthPx }
+        }
+    }
     fun contentNeedPx(deltaBeside: Boolean): Int? = with(density) {
         val delta = reading.deltaText.takeUnless { it.isNullOrEmpty() }
         val clusterWidth = heroValueClusterWidthPx(
@@ -898,7 +927,7 @@ private fun resolveHeroLayout(
         tertiaryStackStyle = tertiaryStackStyle,
         statusTitleStyle = statusTitleStyle,
         deltaBesideValue = deltaBesideValue,
-        contentNeedPx = if (givesWidth) contentNeedPx(deltaBesideValue) else null,
+        contentNeedPx = if (givesWidth) contentNeedPx(deltaBesideValue) else pairedNeedPx,
         roomyContentNeedPx = if (givesWidth && deltaFitsBesideValue) contentNeedPx(deltaBeside = true) else null
     )
 }
@@ -1044,7 +1073,7 @@ private fun HeroPairedContent(
             contentHeight = layout.contentMinHeight - layout.verticalPadding * 2,
             primaryText = reading.primaryText,
             primaryStyle = layout.primaryStyle,
-            primarySecondaryText = listOfNotNull(reading.secondaryText, reading.tertiaryText).joinToString(" · ").ifEmpty { null },
+            primarySecondaryText = reading.pairedSupportText,
             primarySecondaryStyle = layout.secondaryInlineStyle,
             primaryColor = reading.valueColor,
             primaryRangeText = reading.rangeText,
@@ -1294,10 +1323,48 @@ private fun HeroTrendWithDelta(
 private data class HeroPairTextMetrics(
     val valueWidth: Int,
     val mainHeight: Int,
+    val peerWidth: Int,
     val peerHeight: Int,
     val deltaWidth: Int,
+    val rangeWidth: Int,
     val rangeHeight: Int
 )
+
+private val HeroPairChrome = (32 + 24 + 8 + 8 + 4).dp
+private val HeroPairPeerChrome = (24 + 8 + 4).dp
+private val HeroPairInsets = 16.dp
+
+private fun measureHeroSensorPair(
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    primaryText: String,
+    primaryStyle: TextStyle,
+    primarySecondaryText: String?,
+    primarySecondaryStyle: TextStyle,
+    peer: PeerCurrentReading,
+    peerStyle: TextStyle,
+    delta: String?,
+    deltaStyle: TextStyle,
+    range: String?,
+    rangeStyle: TextStyle
+): HeroPairTextMetrics {
+    fun measure(text: String?, style: TextStyle) = text?.let {
+        textMeasurer.measure(it, style = style, maxLines = 1).size
+    } ?: androidx.compose.ui.unit.IntSize.Zero
+    val main = measure(primaryText, primaryStyle)
+    val extra = measure(primarySecondaryText?.let { " · $it" }, primarySecondaryStyle)
+    val peerValue = measure(peer.primaryStr, peerStyle)
+    val peerExtra = measure(peer.secondaryStr?.let { " · $it" }, peerStyle.scaleForHero(0.72f))
+    val rangeSize = measure(range, rangeStyle)
+    return HeroPairTextMetrics(
+        valueWidth = main.width + extra.width + peerValue.width + peerExtra.width,
+        mainHeight = main.height,
+        peerWidth = peerValue.width + peerExtra.width,
+        peerHeight = peerValue.height,
+        deltaWidth = measure(delta, deltaStyle).width,
+        rangeWidth = rangeSize.width,
+        rangeHeight = rangeSize.height
+    )
+}
 
 private data class HeroSensorPairFrame(
     val sensorId: String,
@@ -1358,22 +1425,13 @@ internal fun DashboardHeroSensorPair(
         val peerSupportStyle = peerStyle.scaleForHero(0.72f)
         // Corner and value animations must not repeatedly measure unchanged glyphs.
         val deltaStyle = MaterialTheme.typography.bodySmall
-        val measured = remember(shown.primary, support, shown.peer.primaryStr, peerSupport, shown.delta,
+        val measured = remember(shown.primary, shown.secondary, shown.peer.primaryStr, peerSupport, shown.delta,
             range, primaryStyle, primarySecondaryStyle, peerStyle, rangeStyle, deltaStyle, textMeasurer) {
-            fun measure(text: String?, style: TextStyle) = text?.let {
-                textMeasurer.measure(it, style = style, maxLines = 1).size
-            } ?: androidx.compose.ui.unit.IntSize.Zero
-            val main = measure(shown.primary, primaryStyle)
-            val extra = measure(support, primarySecondaryStyle)
-            val peerValue = measure(shown.peer.primaryStr, peerStyle)
-            val peerExtra = measure(peerSupport, peerSupportStyle)
-            HeroPairTextMetrics(main.width + extra.width + peerValue.width + peerExtra.width,
-                main.height, peerValue.height,
-                measure(shown.delta, deltaStyle).width,
-                measure(range, rangeStyle).height)
+            measureHeroSensorPair(textMeasurer, shown.primary, primaryStyle, shown.secondary,
+                primarySecondaryStyle, shown.peer, peerStyle, shown.delta, deltaStyle, range, rangeStyle)
         }
-        val chromeWidth = with(density) { (32.dp + 24.dp + 8.dp + 8.dp + 4.dp).toPx() }
-        val insets = with(density) { 16.dp.toPx() }
+        val chromeWidth = with(density) { HeroPairChrome.toPx() }
+        val insets = with(density) { HeroPairInsets.toPx() }
         val rangeHeight = if (range == null) 0f else measured.rangeHeight + with(density) { 4.dp.toPx() }
         // Keep breathing room around the group while preserving a 48dp peer target.
         val verticalInset = if (contentHeight >= 64.dp) 8.dp else 4.dp

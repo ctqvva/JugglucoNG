@@ -11,9 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -112,7 +115,14 @@ class DashboardHeaderLayoutTests {
         assertEquals(true, crowded)
     }
 
-    private fun header(showReadingAge: Boolean) {
+    private fun header(
+        showReadingAge: Boolean,
+        sensorName: String = SENSOR,
+        paired: Boolean = false,
+        widthDp: Int = HEADER_WIDTH_DP,
+        fontScale: Float = 1f,
+        status: () -> String = { "" }
+    ) {
         val now = System.currentTimeMillis()
         val at = now - 20_000L
         val history = (0 until 16).map { i ->
@@ -121,31 +131,34 @@ class DashboardHeaderLayoutTests {
                 time = "",
                 timestamp = at - (15 - i) * 60_000L,
                 rawValue = 8f,
-                sensorSerial = SENSOR
+                sensorSerial = sensorName
             )
         }.let { it.dropLast(1) + it.last().copy(value = 7.8f) }
         val snapshot = CurrentDisplaySource.Snapshot(
-            timeMillis = at, rate = -0.4f, sensorId = SENSOR, sensorGen = 0, index = 0, viewMode = 0,
+            timeMillis = at, rate = -0.4f, sensorId = sensorName, sensorGen = 0, index = 0, viewMode = 0,
             source = "test", autoValue = 7.8f, rawValue = 7.8f, sharedDisplayValue = 7.8f, sharedMgdl = 140,
             isMmol = true,
             displayValues = DisplayValues(primaryValue = 7.8f, primaryStr = "7,8", fullFormatted = "7,8")
         )
+        val peer = PeerCurrentReading("PEER123", "3,7", null, 0f, at)
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
-                CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                    Box(Modifier.width(HEADER_WIDTH_DP.dp)) {
+                CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
+                    Box(Modifier.width(widthDp.dp)) {
                         DashboardCombinedHeader(
                             currentGlucose = "7,8",
                             currentRate = -0.4f,
                             viewMode = 0,
                             latestPoint = history.last(),
-                            sensorName = SENSOR,
+                            sensorName = sensorName,
+                            activeSensors = if (paired) listOf(sensorName, peer.sensorId) else emptyList(),
                             daysRemaining = "5 / 15",
-                            sensorStatus = "",
+                            sensorStatus = status(),
                             sensorProgress = 0.33f,
                             currentDay = 5,
                             history = history,
                             currentSnapshot = snapshot,
+                            peerReadings = if (paired) listOf(peer) else emptyList(),
                             dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
                             isMmol = true,
                             showDelta = true,
@@ -186,8 +199,56 @@ class DashboardHeaderLayoutTests {
         assertEquals(left("3MH01") + (14 + 8) * 2f, left("5 / 15"), 0f)
     }
 
+    @Test fun statusWidensThePanelWithPairedReadingsAtRest() {
+        var status by mutableStateOf("")
+        val name = "X-222227JPEB"
+        header(showReadingAge = true, sensorName = name, paired = true, widthDp = 360) { status }
+        val normalPanelStart = left(name)
+        assertTextFits(name)
+
+        compose.runOnIdle { status = REBUILD_STATUS }
+        assertTrue("the full status asks for more width", left(name) < normalPanelStart)
+        assertTextFits(name)
+        assertTextFits(REBUILD_STATUS)
+        assertTextFits("7,8")
+        assertTextFits("3,7")
+
+        compose.runOnIdle { status = "" }
+        assertEquals(normalPanelStart, left(name), 0f)
+    }
+
+    @Test fun longPanelTextWrapsWhenTheSplitReachesItsWidthLimit() {
+        val name = "X-222227JPEB-1234567890"
+        header(showReadingAge = true, sensorName = name, paired = true, widthDp = 288, fontScale = 1.3f) {
+            REBUILD_STATUS
+        }
+        assertTextFits(name)
+        val status = assertTextFits(REBUILD_STATUS)
+        assertTrue("the long status wraps", status.lineCount > 1)
+        assertTextFits("7,8")
+        assertTextFits("3,7")
+    }
+
+    private fun assertTextFits(text: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val lastLine = layout.lineCount - 1
+        val widestLine = (0..lastLine).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+        assertTrue("$text width $widestLine fits ${layout.size}", widestLine <= layout.size.width + 1f)
+        assertTrue(
+            "$text height ${layout.multiParagraph.height} fits ${layout.size}",
+            layout.multiParagraph.height <= layout.size.height + 1f
+        )
+        assertFalse("$text is ellipsized", layout.isLineEllipsized(lastLine))
+        assertEquals("the whole label is laid out", text.length, layout.getLineEnd(lastLine))
+        return layout
+    }
+
     private companion object {
-        const val SENSOR = "3MH01MABCDE"
-        const val HEADER_WIDTH_DP = 344
+        const val SENSOR = "3MH01M"
+        const val HEADER_WIDTH_DP = 328
+        const val REBUILD_STATUS = "Unable to rebuild sensor history"
     }
 }
