@@ -3468,6 +3468,8 @@
     <string name="food_move_down">Przenieś w dół</string>
     <string name="scan_sensor_qr">Zeskanuj kod QR sensora</string>
     <string name="spanish">Hiszpański</string>
+    <string name="portuguese_portugal">Portugalski (Portugalia)</string>
+    <string name="portuguese_brazil">Portugalski (Brazylia)</string>
     <string name="floating_layout_reading">Odczyt</string>
     <string name="floating_layout_secondary">Wartość dodatkowa</string>
     <string name="floating_layout_delta">Delta</string>

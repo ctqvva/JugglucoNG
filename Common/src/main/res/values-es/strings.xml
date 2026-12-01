@@ -3673,6 +3673,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="food_move_up">Mover arriba</string>
      <string name="food_move_down">Mover abajo</string>
     <string name="spanish">Español</string>
+    <string name="portuguese_portugal">Portugués (Portugal)</string>
+    <string name="portuguese_brazil">Portugués (Brasil)</string>
     <string name="floating_layout_reading">Lectura</string>
     <string name="floating_layout_secondary">Valor secundario</string>
     <string name="floating_layout_delta">Delta</string>

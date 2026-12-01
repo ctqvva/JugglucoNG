@@ -3412,6 +3412,8 @@
     <string name="food_move_down">下移</string>
     <string name="scan_sensor_qr">扫描传感器二维码</string>
     <string name="spanish">西班牙语</string>
+    <string name="portuguese_portugal">葡萄牙语（葡萄牙）</string>
+    <string name="portuguese_brazil">葡萄牙语（巴西）</string>
     <string name="floating_layout_reading">读数</string>
     <string name="floating_layout_secondary">次要数值</string>
     <string name="floating_layout_delta">增量</string>

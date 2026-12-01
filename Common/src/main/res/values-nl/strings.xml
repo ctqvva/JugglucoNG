@@ -3449,6 +3449,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="food_move_down">Omlaag verplaatsen</string>
     <string name="scan_sensor_qr">QR-code van de sensor scannen</string>
     <string name="spanish">Spaans</string>
+    <string name="portuguese_portugal">Portugees (Portugal)</string>
+    <string name="portuguese_brazil">Portugees (Brazilië)</string>
     <string name="floating_layout_reading">Meting</string>
     <string name="floating_layout_secondary">Tweede waarde</string>
     <string name="floating_layout_delta">Delta</string>

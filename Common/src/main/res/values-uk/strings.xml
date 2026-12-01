@@ -3502,6 +3502,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Перемістити вище</string>
     <string name="food_move_down">Перемістити нижче</string>
     <string name="spanish">Іспанська</string>
+    <string name="portuguese_portugal">Португальська (Португалія)</string>
+    <string name="portuguese_brazil">Португальська (Бразилія)</string>
     <string name="floating_layout_reading">Показник</string>
     <string name="floating_layout_secondary">Додаткове значення</string>
     <string name="floating_layout_delta">Дельта</string>

@@ -3518,6 +3518,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="food_move_up">Nach oben</string>
     <string name="food_move_down">Nach unten</string>
     <string name="spanish">Spanisch</string>
+    <string name="portuguese_portugal">Portugiesisch (Portugal)</string>
+    <string name="portuguese_brazil">Portugiesisch (Brasilien)</string>
     <string name="floating_layout_reading">Messwert</string>
     <string name="floating_layout_secondary">Zweitwert</string>
     <string name="floating_layout_delta">Delta</string>

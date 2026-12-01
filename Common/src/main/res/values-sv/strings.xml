@@ -3407,6 +3407,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Flytta ner</string>
     <string name="scan_sensor_qr">Skanna sensorns QR-kod</string>
     <string name="spanish">Spanska</string>
+    <string name="portuguese_portugal">Portugisiska (Portugal)</string>
+    <string name="portuguese_brazil">Portugisiska (Brasilien)</string>
     <string name="floating_layout_reading">Mätvärde</string>
     <string name="floating_layout_secondary">Sekundärt värde</string>
     <string name="floating_layout_delta">Delta</string>
