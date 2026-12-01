@@ -415,6 +415,12 @@ fun DisplayAndColorSettingsScreen(
                 position = CardPosition.MIDDLE
             )
             SettingsSwitchItem(
+                title = stringResource(R.string.dashboard_glucose_chart_dots),
+                checked = GlucoseChartDots.enabled,
+                onCheckedChange = GlucoseChartDots::set,
+                position = CardPosition.MIDDLE
+            )
+            SettingsSwitchItem(
                 title = stringResource(R.string.glucose_app_chart_range_colors_title),
                 subtitle = stringResource(R.string.glucose_app_chart_range_colors_desc),
                 checked = appChartRangeColorsEnabled,

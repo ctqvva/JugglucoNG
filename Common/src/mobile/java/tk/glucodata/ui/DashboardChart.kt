@@ -502,6 +502,20 @@ private fun buildSmoothedChartData(
 )
 
 
+private fun Path.addGlucoseSample(x: Float, y: Float, first: Boolean, dots: Boolean, width: Float) {
+    if (dots) {
+        addOval(androidx.compose.ui.geometry.Rect(Offset(x, y), width / 2f))
+    } else if (first) {
+        moveTo(x, y)
+    } else {
+        lineTo(x, y)
+    }
+}
+
+private fun glucoseSampleStyle(dots: Boolean, width: Float) =
+    if (dots) androidx.compose.ui.graphics.drawscope.Fill
+    else Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 @Composable
 private fun PreviewWindowNavigator(
     modifier: Modifier = Modifier,
@@ -638,6 +652,8 @@ private fun PreviewWindowNavigator(
                     cornerRadius = CornerRadius(10f, 10f)
                 )
 
+                val dots = GlucoseChartDots.enabled
+                val previewStroke = 2.5.dp.toPx()
                 val previewPath = Path()
                 var started = false
                 var lastTimestamp = 0L
@@ -659,25 +675,24 @@ private fun PreviewWindowNavigator(
                         lastSensorSerial != null &&
                         sensorSerial != null &&
                         sensorSerial != lastSensorSerial
-                    if (!started || (timestamp - lastTimestamp) > gapThreshold || sensorChanged) {
-                        previewPath.moveTo(x, y)
+                    val first = !started || (timestamp - lastTimestamp) > gapThreshold || sensorChanged
+                    previewPath.addGlucoseSample(x, y, first, dots, previewStroke)
+                    if (first) {
                         previewRun.begin(x, y)
                         started = true
                     } else {
-                        previewPath.lineTo(x, y)
                         previewRun.extend()
                     }
                     lastTimestamp = timestamp
                     lastSensorSerial = sensorSerial
                 }
                 previewRun.flush()
-                val previewStroke = 2.5.dp.toPx()
                 drawPath(
                     path = previewPath,
                     brush = rangeBrush,
-                    style = Stroke(width = previewStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = glucoseSampleStyle(dots, previewStroke)
                 )
-                previewRun.isolatedPoints.forEach { point ->
+                if (!dots) previewRun.isolatedPoints.forEach { point ->
                     drawCircle(brush = rangeBrush, radius = previewStroke / 2f, center = point)
                 }
 
@@ -3050,6 +3065,7 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
+                val dots = GlucoseChartDots.enabled
                 // --- PEER LINES (from the resolved model) ---
                 if (chartModel.peers.isNotEmpty()) {
                     val peerStroke = 2.dp.toPx()
@@ -3075,11 +3091,12 @@ fun InteractiveGlucoseChart(
                                     val px = timeToDataX(point.timestamp)
                                     val py = valToY(point.value)
                                     if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                    if (first) { reusablePeerPath.moveTo(px, py); first = false } else reusablePeerPath.lineTo(px, py)
+                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, peerStroke * 0.84f)
+                                    first = false
                                     hasPath = true
                                 }
                                 if (!hasPath) continue
-                                val style = Stroke(width = peerStroke * 0.84f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val style = glucoseSampleStyle(dots, peerStroke * 0.84f)
                                 if (brush != null) {
                                     drawPath(path = reusablePeerPath, brush = brush, alpha = 0.68f, style = style)
                                 } else {
@@ -3104,22 +3121,22 @@ fun InteractiveGlucoseChart(
                                 val px = timeToDataX(point.timestamp)
                                 val py = valToY(point.value)
                                 if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                if (first) { reusablePeerPath.moveTo(px, py); peerRun.begin(px, py); first = false }
-                                else { reusablePeerPath.lineTo(px, py); peerRun.extend() }
+                                reusablePeerPath.addGlucoseSample(px, py, first, dots, if (run.look == tk.glucodata.chart.ChartLook.MAIN) mainStroke else peerStroke)
+                                if (first) { peerRun.begin(px, py); first = false } else peerRun.extend()
                                 hasPath = true
                             }
                             if (!hasPath) continue
                             peerRun.flush()
                             if (run.look == tk.glucodata.chart.ChartLook.MAIN) {
                                 // The main look, exactly as the primary line gets it.
-                                val style = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val style = glucoseSampleStyle(dots, mainStroke)
                                 drawPath(path = reusablePeerPath, brush = gradientBrush, style = style)
-                                peerRun.isolatedPoints.forEach { dot -> drawCircle(color = primaryColor, radius = mainStroke / 2f, center = dot) }
+                                if (!dots) peerRun.isolatedPoints.forEach { dot -> drawCircle(color = primaryColor, radius = mainStroke / 2f, center = dot) }
                             } else {
                                 val alpha = 0.88f
-                                val style = Stroke(width = peerStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val style = glucoseSampleStyle(dots, peerStroke)
                                 val dotColor = androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * alpha)
-                                peerRun.isolatedPoints.forEach { dot -> drawCircle(color = dotColor, radius = peerStroke / 2f, center = dot) }
+                                if (!dots) peerRun.isolatedPoints.forEach { dot -> drawCircle(color = dotColor, radius = peerStroke / 2f, center = dot) }
                                 if (brush != null) {
                                     drawPath(path = reusablePeerPath, brush = brush, alpha = alpha, style = style)
                                 } else {
@@ -3137,8 +3154,6 @@ fun InteractiveGlucoseChart(
                 run {
                     val primarySeries = chartModel.primary ?: return@run
                     if (primarySeries.isEmpty) return@run
-                    val strokeCap = StrokeCap.Round
-                    val strokeJoin = StrokeJoin.Round
                     val timeScale = dataWidth / animDur
                     val yScale = if (cYRange < 0.001f) 0f else chartHeight / cYRange
                     val cullMargin = ChartGap.THRESHOLD_MS
@@ -3175,7 +3190,7 @@ fun InteractiveGlucoseChart(
                         0.46f
                     ).copy(alpha = 0.44f)
 
-                    fun addRun(path: Path, run: tk.glucodata.chart.ChartRun, lineRun: ChartLineRun) {
+                    fun addRun(path: Path, run: tk.glucodata.chart.ChartRun, lineRun: ChartLineRun, width: Float) {
                         var first = true
                         var lastX = -10000f
                         var lastY = -10000f
@@ -3196,16 +3211,17 @@ fun InteractiveGlucoseChart(
                             // Decimation: nothing to see between two points that
                             // land on the same pixel.
                             if (!first && kotlin.math.abs(px - lastX) < 0.8f && kotlin.math.abs(py - lastY) < 1.0f) continue
+                            path.addGlucoseSample(px, py, first, dots, width)
                             if (first) {
-                                path.moveTo(px, py); lineRun.begin(px, py); first = false
+                                lineRun.begin(px, py); first = false
                             } else {
-                                path.lineTo(px, py); lineRun.extend()
+                                lineRun.extend()
                             }
                             lastX = px; lastY = py
                         }
                     }
                     fun drawIsolated(run: ChartLineRun, color: Color, strokeWidth: Float) {
-                        run.isolatedPoints.forEach { point -> drawCircle(color = color, radius = strokeWidth / 2f, center = point) }
+                        if (!dots) run.isolatedPoints.forEach { point -> drawCircle(color = color, radius = strokeWidth / 2f, center = point) }
                     }
 
                     // Secondary lanes first, under everything.
@@ -3217,7 +3233,8 @@ fun InteractiveGlucoseChart(
                         }
                         path.rewind()
                         val lineRun = ChartLineRun()
-                        lane.runs.forEach { addRun(path, it, lineRun) }
+                        val width = if (lane.kind == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) 1.dp.toPx() else laneStroke
+                        lane.runs.forEach { addRun(path, it, lineRun, width) }
                         lineRun.flush()
                         when (lane.kind) {
                             tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW -> {
@@ -3225,12 +3242,12 @@ fun InteractiveGlucoseChart(
                                 // it can never read as the value.
                                 val previewColor = primaryColor.copy(alpha = 0.45f)
                                 val previewStroke = 1.dp.toPx()
-                                drawPath(path, previewColor, style = Stroke(width = previewStroke, cap = strokeCap, join = strokeJoin))
+                                drawPath(path, previewColor, style = glucoseSampleStyle(dots, previewStroke))
                                 drawIsolated(lineRun, previewColor, previewStroke)
                             }
                             else -> {
                                 val color = if (lane.kind == tk.glucodata.chart.ChartLaneKind.RAW) rawLaneColor else autoLaneColor
-                                drawPath(path, color, style = Stroke(width = laneStroke, cap = strokeCap, join = strokeJoin))
+                                drawPath(path, color, style = glucoseSampleStyle(dots, laneStroke))
                                 drawIsolated(lineRun, color, laneStroke)
                             }
                         }
@@ -3242,17 +3259,17 @@ fun InteractiveGlucoseChart(
                     val demotedRun = ChartLineRun()
                     val mainRun = ChartLineRun()
                     for (run in primarySeries.runs) {
-                        if (run.look == tk.glucodata.chart.ChartLook.MAIN) addRun(reusablePath, run, mainRun)
-                        else addRun(reusableDemotedPath, run, demotedRun)
+                        if (run.look == tk.glucodata.chart.ChartLook.MAIN) addRun(reusablePath, run, mainRun, mainStroke)
+                        else addRun(reusableDemotedPath, run, demotedRun, laneStroke)
                     }
                     demotedRun.flush()
                     mainRun.flush()
-                    drawPath(reusableDemotedPath, demotedColor, style = Stroke(width = laneStroke, cap = strokeCap, join = strokeJoin))
+                    drawPath(reusableDemotedPath, demotedColor, style = glucoseSampleStyle(dots, laneStroke))
                     drawIsolated(demotedRun, demotedColor, laneStroke)
                     if (doTintMain) {
-                        drawPath(reusablePath, brush = gradientBrush, style = Stroke(width = mainStroke, cap = strokeCap, join = strokeJoin))
+                        drawPath(reusablePath, brush = gradientBrush, style = glucoseSampleStyle(dots, mainStroke))
                     } else {
-                        drawPath(reusablePath, primaryColor, style = Stroke(width = mainStroke, cap = strokeCap, join = strokeJoin))
+                        drawPath(reusablePath, primaryColor, style = glucoseSampleStyle(dots, mainStroke))
                     }
                     drawIsolated(mainRun, primaryColor, mainStroke)
                 }
