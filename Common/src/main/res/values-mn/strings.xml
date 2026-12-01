@@ -364,7 +364,7 @@
     <string name="notalldata">АНХААРУУЛГА: “Хүлээн авах эх үүсвэр” тохируулаагүй байна, гэхдээ зарим өгөгдлийн төрлүүд илгээгдээгүй байна.</string>
     <string name="libresetalllabels">Эхлээд шошго бүрээр юу хийхийг зааж өгнө үү.</string>
     <string name="photo">Зураг</string>
-    <string name="photomessage">Dexcom G7/ONE+ эсвэл Sibionics GS1 мэдрэгчийн дата матрицыг эсвэл mirror QR кодыг уншуулна уу.</string>
+    <string name="photomessage">Dexcom G7/ONE+/Flex эсвэл Sibionics GS1 мэдрэгчийн дата матрицыг эсвэл mirror QR кодыг уншуулна уу.</string>
     <string name="dexfuture">Таамаглах (Dexcom)</string>
     <string name="initializing">Эхлүүлж байна</string>
     <string name="startjuggluco">Juggluco утсан дээр ажиллаж байна уу?\n\nWIFI болон Bluetooth идэвхжсэн үү?</string>
@@ -933,6 +933,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="status_connected">Холбогдсон</string>
     <string name="sensor_error">Мэдрэгчийн алдаа</string>
     <string name="sensor_replace">Мэдрэгчийг солих</string>
+    <string name="sensor_scan_needed">Мэдрэгчийг уншуулах</string>
     <string name="sensor_ended">Мэдрэгч дууссан</string>
     <string name="sensor_warming_up">Халааж байна</string>
     <string name="sensor_error_code">Мэдрэгчийн алдааны код</string>
@@ -1556,7 +1557,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Defaults to the HTTPS Glutec API. Change this only for a custom server or plain HTTP.</string>
     <string name="mq_account_title">MQ / Glutec бүртгэл</string>
-    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore, optional Glutec sync, and SMS account actions.</string>
+    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore and optional Glutec sync.</string>
     <string name="mq_account_linked_desc">Manage the shared MQ / Glutec account, API URL, and optional sync used by MQ sensors.</string>
     <string name="mq_account_sign_in_action">Sign in</string>
     <string name="mq_account_clear_action">Clear account</string>

@@ -517,6 +517,7 @@
     <string name="dexcom_sensor_desc">G7, ONE+, Flex</string>
     <string name="dexcom_15_day_models">%1$s (G7 / Flex)</string>
     <string name="scan_dexcom">Scanner Dexcom</string>
+    <string name="photomessage">Scannez le code Data Matrix d’un capteur Dexcom G7/ONE+/Flex ou Sibionics GS1, ou le code QR du miroir.</string>
     <string name="dexcom_scan_instruction">Scannez le code datamatrix sur votre capteur Dexcom</string>
     <string name="dexcom_bluetooth_slot">Emplacement Bluetooth</string>
     <string name="dexcom_slot_receiver_short">Pompe</string>
@@ -553,6 +554,7 @@
     <string name="status_connected">Connecté</string>
     <string name="sensor_error">Erreur du capteur</string>
     <string name="sensor_replace">Remplacer le capteur</string>
+    <string name="sensor_scan_needed">Scanner le capteur</string>
     <string name="sensor_ended">Capteur terminé</string>
     <string name="sensor_warming_up">Préchauffage</string>
     <string name="sensor_error_code">Code d\'erreur du capteur</string>
@@ -1558,7 +1560,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL de l’API</string>
     <string name="mq_api_url_desc">Utilise par défaut l’API HTTPS de Glutec. Ne changez ceci que pour un serveur personnalisé ou du HTTP simple.</string>
     <string name="mq_account_title">Compte MQ / Glutec</string>
-    <string name="mq_account_desc">Partagé entre les capteurs MQ. Utilisé pour la restauration de session fournisseur, la synchronisation Glutec facultative et les actions SMS du compte.</string>
+    <string name="mq_account_desc">Partagé entre les capteurs MQ. Utilisé pour la restauration de session fournisseur et la synchronisation Glutec facultative.</string>
     <string name="mq_account_linked_desc">Gérez le compte MQ / Glutec partagé, l’URL d’API et la synchronisation facultative utilisée par les capteurs MQ.</string>
     <string name="mq_account_sign_in_action">Se connecter</string>
     <string name="mq_account_clear_action">Effacer le compte</string>

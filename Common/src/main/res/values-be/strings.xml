@@ -593,6 +593,7 @@
     <string name="status_connected">Падлучана</string>
     <string name="sensor_error">Памылка датчыка</string>
     <string name="sensor_replace">Замяніць датчык</string>
+    <string name="sensor_scan_needed">Адскануйце датчык</string>
     <string name="sensor_ended">Датчык завершаны</string>
     <string name="sensor_warming_up">Ідзе прагрэў</string>
     <string name="sensor_error_code">Код памылкі датчыка</string>
@@ -1580,7 +1581,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_libre_nfc_caveat">Сэнсары Libre спачатку актывуюцца праз NFC тэлефона. Пасля актывацыі гэты гадзіннік можа ўзяць працу на сябе.</string>
     <string name="overwrite">Перазапісаць?</string>
     <string name="passive_only">Толькі пасіўны</string>
-    <string name="photomessage">Адсканіруйце матрыцу даных датчыка Dexcom G7/ONE+ або Sibionics GS1 ці QR-код люстэрка.</string>
+    <string name="photomessage">Адсканіруйце матрыцу даных датчыка Dexcom G7/ONE+/Flex або Sibionics GS1 ці QR-код люстэрка.</string>
     <string name="receive_from">Атрымаць ад</string>
     <string name="refreshing">Абнаўленне…</string>
     <string name="remaining">%1$s засталося</string>
@@ -1629,7 +1630,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Па змаўчанні выкарыстоўваецца HTTPS API Glutec. Змяняйце толькі для ўласнага сервера або звычайнага HTTP.</string>
     <string name="mq_account_title">Акаўнт MQ / Glutec</string>
-    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы, неабавязковай сінхранізацыі з Glutec і SMS-дзеянняў з акаўнтам.</string>
+    <string name="mq_account_desc">Агульны для ўсіх MQ-сэнсараў. Выкарыстоўваецца для аднаўлення сесіі вытворцы і неабавязковай сінхранізацыі з Glutec.</string>
     <string name="mq_account_linked_desc">Кіруйце агульным акаўнтам MQ / Glutec, API URL і неабавязковай сінхранізацыяй для MQ-сэнсараў.</string>
     <string name="mq_account_sign_in_action">Увайсці</string>
     <string name="mq_account_clear_action">Ачысціць акаўнт</string>

@@ -11,22 +11,13 @@ a local sensor. Phone numbers accept a leading `+` and display formatting
 (for example, `+7 (999) 123-45-67`); JNG sends the country-code digits to the vendor. Email addresses
 keep their `+` aliases, and surrounding account whitespace is removed.
 
-Use credentials that work in the official **Lumiflex LinX mobile app**. A website-only account may
-not authenticate with the mobile service used by JNG. Lumiflex's
-[LinX setup instructions](https://lumiflex.ru/help/linx-step-2/) currently require a Russian phone
-number for mobile registration.
+Create new accounts in the official **Lumiflex LinX mobile app**, then use those credentials to sign
+in to JNG. A website-only account may not authenticate with the mobile service used by JNG.
+[Lumiflex LinX setup instructions](https://lumiflex.ru/help/linx-step-2/).
 
-## Create a mobile account
-
-Choose **Create account**, enter a Russian number with country code `+7`, and request the SMS
-verification code. Enter the received code, then set a password of 8–12 Latin letters or digits.
-The vendor uses one SMS flow to create an account or sign in an existing account. Requests have a
-60-second resend cooldown; JNG never sends another SMS automatically.
-
-The verified session and unfinished password-setup step survive leaving the screen. If password
-setup fails, retry that step without creating another account or requesting another code. If an
-SMS request loses its network response, the code field stays available in case the SMS arrived.
-Automatic uploads start after password setup succeeds.
+If JNG already verified your phone on an earlier version, use **Set password** to finish setup.
+The verified session and pending password setup survive leaving the screen. If setting the password
+fails, retry that step. Automatic uploads start after password setup succeeds.
 
 ## Receive shared readings
 

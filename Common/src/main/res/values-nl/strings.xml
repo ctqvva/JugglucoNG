@@ -342,7 +342,7 @@
    <string name="notalldata">LETOP: “Ontvang van” niet aangevinkt, zonder alle data te zenden.</string>
 <string name="libresetalllabels">Je kunt ‘Zend hoeveelheden’ pas aanvinken nadat je voor elk label hebt aangegeven wat ermee moet gebeuren.</string>
    <string name="photo">Foto</string>
-<string name="photomessage">Scan data matrix van een Dexcom G7/ONE+ of Sibionics GS1 sensor of de kloon QR code</string>
+<string name="photomessage">Scan data matrix van een Dexcom G7/ONE+/Flex of Sibionics GS1 sensor of de kloon QR code</string>
    <string name="dexfuture">Voorspel (Dexcom)</string>
    <string name="initializing">Initialiseren</string>
 <string name="startjuggluco">Juggluco draait op telefoon?\n\nWIFI en Bluetooth ingeschakeld?</string>
@@ -703,6 +703,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="status_connected">Verbonden</string>
     <string name="sensor_error">Sensorfout</string>
     <string name="sensor_replace">Sensor vervangen</string>
+    <string name="sensor_scan_needed">Sensor scannen</string>
     <string name="sensor_ended">Sensor beëindigd</string>
     <string name="sensor_warming_up">Opwarmen</string>
     <string name="sensor_error_code">Sensorfoutcode</string>
@@ -1595,7 +1596,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="mq_api_url_label">API-URL</string>
     <string name="mq_api_url_desc">Gebruikt standaard de HTTPS-API van Glutec. Pas dit alleen aan voor een eigen server of gewone HTTP.</string>
     <string name="mq_account_title">MQ / Glutec-account</string>
-    <string name="mq_account_desc">Gedeeld voor MQ-sensoren. Gebruikt voor leverancierssessieherstel, optionele Glutec-sync en sms-accountacties.</string>
+    <string name="mq_account_desc">Gedeeld voor MQ-sensoren. Gebruikt voor leverancierssessieherstel en optionele Glutec-sync.</string>
     <string name="mq_account_linked_desc">Beheer het gedeelde MQ / Glutec-account, de API-URL en optionele synchronisatie die door MQ-sensoren worden gebruikt.</string>
     <string name="mq_account_sign_in_action">Aanmelden</string>
     <string name="mq_account_clear_action">Account wissen</string>

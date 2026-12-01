@@ -30,7 +30,7 @@ methods = [method(source, x) for x in [
 ]]
 methods.append(method(libre, 'protected long connectionAttemptTimeoutMillis('))
 if ng:
-    methods += [method(source,x) for x in ['private synchronized void markConnectRunnableStarted(', 'private synchronized void clearPendingConnect(', 'public synchronized void setPause(']]
+    methods += [method(source,x) for x in ['private synchronized void markConnectRunnableStarted(', 'private synchronized void clearPendingConnect(', 'public synchronized void setPause(', 'protected void onClosingGattTransport(']]
     methods += ['public void close() { closeGattTransport(); }']
 
 preamble = r'''
@@ -42,6 +42,7 @@ class SuperGattCallback {
     static String LOG_ID="test";
     static final Object app=new Object();
     boolean stop=false, connectPending=false, ownership=false;
+    private volatile boolean retired;
     int timeoutPolicyUpdates;
     long dataptr=1L, foundtime=0L, connectTime=0L, reconnectGeneration=0L;
     String SerialNumber="synthetic", mActiveDeviceAddress="synthetic", mDeviceName;

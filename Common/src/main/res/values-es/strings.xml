@@ -382,7 +382,7 @@
     <string name="notalldata">ADVERTENCIA: \"Recibir de\" no establecido, pero algunos tipos de datos no se envían.</string>
    <string name="libresetalllabels">Primero especifica para cada etiqueta qué hacer con ella.</string>
     <string name="photo">Foto</string>
-    <string name="photomessage">Escanea la matriz de datos de un sensor Dexcom G7/ONE+ o Sibionics GS1 o el código QR de espejo.</string>
+    <string name="photomessage">Escanea la matriz de datos de un sensor Dexcom G7/ONE+/Flex o Sibionics GS1 o el código QR de espejo.</string>
     <string name="dexfuture">Predecir (Dexcom)</string>
     <string name="initializing">Inicializando</string> 
     <string name="startjuggluco">¿Juggluco ejecutándose en el teléfono?\n\n¿WIFI y Bluetooth activados?</string> 
@@ -1063,6 +1063,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="status_connected">Conectado</string>
      <string name="sensor_error">Error de sensor</string>
      <string name="sensor_replace">Reemplazar sensor</string>
+     <string name="sensor_scan_needed">Escanear el sensor</string>
      <string name="sensor_ended">Sensor finalizado</string>
      <string name="sensor_warming_up">Calentando</string>
      <string name="sensor_error_code">Código de error del sensor</string>
@@ -2038,7 +2039,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="mq_api_url_label">URL de API</string>
      <string name="mq_api_url_desc">Por defecto la API HTTPS de Glutec. Cámbiala solo para un servidor personalizado o HTTP simple.</string>
      <string name="mq_account_title">Cuenta de MQ / Glutec</string>
-     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar del fabricante, sincronización opcional de Glutec y acciones de cuenta por SMS.</string>
+     <string name="mq_account_desc">Compartida entre sensores MQ. Se usa para restaurar la sesión del fabricante y para la sincronización opcional con Glutec.</string>
      <string name="mq_account_linked_desc">Gestionar la cuenta compartida de MQ / Glutec, la URL de API y la sincronización opcional usada por los sensores MQ.</string>
      <string name="mq_account_sign_in_action">Iniciar sesión</string>
      <string name="mq_account_clear_action">Borrar cuenta</string>

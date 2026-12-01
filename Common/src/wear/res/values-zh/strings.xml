@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="libresetalllabels">请先在配对手机上为每个标签指定处理方式。</string>
+    <string name="colors_style_setting">@string/colors</string>
+    <string name="ambient_style_name">息屏样式</string>
+    <string name="red_style_name">红色样式</string>
+    <string name="green_style_name">绿色样式</string>
+    <string name="blue_style_name">蓝色样式</string>
+    <string name="gray_style_name">灰色样式</string>
+    <string name="yellow_style_name">黄色样式</string>
+    <string name="white_style_name">白色样式</string>
+    <string name="title_activity_watch_face_config">表盘配置</string>
+    <string name="talkhelp" />
+    <string name="wear_sensor_day_label">天数</string>
+    <string name="wear_sensor_day_format">第 %1$s 天</string>
+    <string name="wear_return_sensor_to_phone">将传感器交回手机</string>
+    <string name="wear_claim_watch_owns">手表正在读取传感器</string>
+    <string name="wear_claim_waiting">等待连接传感器</string>
+    <string name="wear_calibration_on">校准已开启</string>
+    <string name="wear_calibration_off">校准已关闭</string>
+    <string name="wear_calibration_clear">清除校准</string>
+    <string name="wear_calibration_delete">删除校准</string>
+    <string name="wear_color_in_range">正常范围读数着色</string>
+    <string name="wear_color_in_range_on">所有读数均着色</string>
+    <string name="wear_color_in_range_off">仅高低血糖着色</string>
+    <string name="wear_journal_disabled">请先在手机上启用日志功能。</string>
+    <string name="wear_journal_insulin">胰岛素</string>
+    <string name="wear_journal_carbs">碳水</string>
+    <string name="wear_journal_add">添加日志条目</string>
+    <string name="wear_reading_actions_title">读数</string>
+    <string name="wear_calibration_edit">编辑校准</string>
+    <string name="wear_journal_delete">删除</string>
+    <string name="wear_journal_pending">等待手机同步</string>
+    <string name="wear_sensor_forget">移除传感器</string>
+    <string name="wear_multi_sensor_complication">多传感器数值</string>
+    <string name="wear_multi_sensor_arrow_complication">多传感器数值 + 箭头</string>
+    <string name="wear_journal_derived_title">日志 IOB / COB</string>
+    <string name="wear_journal_iob">IOB %1$s</string>
+    <string name="wear_journal_cob">COB %1$s</string>
+</resources>

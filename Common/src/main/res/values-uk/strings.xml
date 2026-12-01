@@ -615,6 +615,7 @@
     <string name="status_connected">Підключено</string>
     <string name="sensor_error">Помилка датчика</string>
     <string name="sensor_replace">Замініть датчик</string>
+    <string name="sensor_scan_needed">Відскануйте датчик</string>
     <string name="sensor_ended">Датчик завершив роботу</string>
     <string name="sensor_warming_up">Йде прогрів</string>
     <string name="sensor_error_code">Код помилки датчика</string>
@@ -1592,7 +1593,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="no_sensors_found">Сенсори не знайдено</string>
     <string name="wear_libre_nfc_caveat">Сенсори Libre спочатку активуються через NFC телефона. Після активації цей годинник може взяти роботу на себе.</string>
     <string name="overwrite">Перезаписати?</string>
-    <string name="photomessage">Відскануйте матрицю даних сенсора Dexcom G7/ONE+ або Sibionics GS1 чи QR-код дзеркала.</string>
+    <string name="photomessage">Відскануйте матрицю даних сенсора Dexcom G7/ONE+/Flex або Sibionics GS1 чи QR-код дзеркала.</string>
     <string name="refreshing">Оновлення…</string>
     <string name="remaining">%1$s залишилось</string>
     <string name="reset_all">Скинути все</string>
@@ -1634,7 +1635,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">URL API</string>
     <string name="mq_api_url_desc">Типово використовується HTTPS API Glutec. Змінюйте це лише для власного сервера або звичайного HTTP.</string>
     <string name="mq_account_title">Акаунт MQ / Glutec</string>
-    <string name="mq_account_desc">Спільний для датчиків MQ. Використовується для відновлення сесії виробника, необов’язкової синхронізації з Glutec і SMS-дій з акаунтом.</string>
+    <string name="mq_account_desc">Спільний для датчиків MQ. Використовується для відновлення сесії виробника та необов’язкової синхронізації з Glutec.</string>
     <string name="mq_account_linked_desc">Керуйте спільним акаунтом MQ / Glutec, API URL і необов’язковою синхронізацією, що використовуються датчиками MQ.</string>
     <string name="mq_account_sign_in_action">Увійти</string>
     <string name="mq_account_clear_action">Очистити акаунт</string>

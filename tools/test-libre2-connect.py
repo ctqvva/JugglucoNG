@@ -36,13 +36,15 @@ base_methods = '\n'.join(method(base, signature) for signature in [
     'private synchronized void markConnectRunnableStarted(', 'private synchronized void clearPendingConnect(',
     'public final synchronized void closeGattTransport(', 'public synchronized void disconnect(',
     'public synchronized void setPause(', 'public void onConnectionStateChange(',
-    'public void close()', 'protected boolean useAutoConnect(',
+    'public void close()', 'protected void onClosingGattTransport(', 'protected boolean useAutoConnect(',
     'protected void onConnectionAttemptTimeout(',
     'public final boolean hasLocallyConnectedGatt(',
     'void setConStatus(int status)', 'void setConStatus(int status, boolean',
     'static String gattStatusText(', 'protected final synchronized void noteLossOfSignal(',
     'protected final synchronized void clearLossOfSignalState(', 'private boolean isNotificationSensor(',
     'protected final void recordEstablishedLinkDrop(',
+    'public void requestRssi()', 'protected boolean isRssiLinkConnected(', 'private boolean canReadRssi(',
+    'protected final void queueRssiRead(', 'public void onReadRemoteRssi(',
 ])
 libre_methods = '\n'.join(method(libre, signature) for signature in [
     'protected boolean useAutoConnect(', 'protected long connectionAttemptTimeoutMillis(',
@@ -53,10 +55,10 @@ libre_methods = '\n'.join(method(libre, signature) for signature in [
     'public synchronized void setPause(', 'public synchronized void onConnectionStateChange(',
     'public synchronized void onServicesDiscovered(', 'public synchronized void onDescriptorWrite(',
     'public synchronized void onCharacteristicWrite(', 'public synchronized void onCharacteristicChanged(',
-    'public synchronized void onReadRemoteRssi(', 'public synchronized void close()',
-    'private Runnable forCurrentGatt(', 'private void endBLEHandler(',
+    'protected boolean isRssiLinkConnected(', 'public synchronized void close()',
+    'private Runnable forCurrentGatt(', 'private void runPendingBleStep(', 'private void endBLEHandler(',
     'private void streamPacketReceived(', 'private synchronized void streamSilent(',
-    'private void logLinkEnd(', 'private void holdRelink(',
+    'private void logLinkEnd(', 'private void holdRelink(', 'protected void onClosingGattTransport(',
 ])
 
 # Fields and all lifecycle/entry-point methods above come from production sources.
@@ -73,6 +75,7 @@ class SuperGattCallback {
     static final int GATT_SUCCESS=0;
     static final String LOG_ID="test";
     boolean stop, connectPending;
+    private volatile boolean retired;
     private volatile boolean lossRecorded=false, lossNotified=false;
     static long lastfoundL=0L;
     long dataptr=1L, foundtime, connectTime, showtime=60_000L;
@@ -112,9 +115,10 @@ class SuperGattCallback {
     }
     static class BluetoothGatt {
         static final int GATT_SUCCESS=0;
-        int closed, disconnected, discoveries, writes; boolean discoverySucceeds=true;
+        int closed, disconnected, discoveries, writes, rssiReads; boolean discoverySucceeds=true;
         void disconnect(){disconnected++;} void close(){closed++;}
         boolean discoverServices(){discoveries++;return discoverySucceeds;}
+        boolean readRemoteRssi(){rssiReads++;return true;}
         BluetoothDevice getDevice(){return new BluetoothDevice();}
         BluetoothGattService getService(UUID u){return new BluetoothGattService();}
         boolean setCharacteristicNotification(BluetoothGattCharacteristic c,boolean v){return true;}
@@ -152,6 +156,7 @@ class SuperGattCallback {
     static class Scheduler extends ScheduledThreadPoolExecutor {
         long now; List<Job> jobs=new ArrayList<>();
         Scheduler(){super(1);}
+        public void execute(Runnable r){schedule(r,0,TimeUnit.MILLISECONDS);}
         public ScheduledFuture<?> schedule(Runnable r,long delay,TimeUnit unit){Job j=new Job(r,now+unit.toMillis(delay));jobs.add(j);return j;}
         void advance(long delta){long target=now+delta;while(true){Job j=jobs.stream().filter(x->!x.done&&x.at<=target).min(Comparator.comparingLong(x->x.at)).orElse(null);if(j==null)break;now=j.at;j.fire();}now=target;}
         Job last(){return jobs.get(jobs.size()-1);}
@@ -168,12 +173,15 @@ class SuperGattCallback {
     protected long connectionAttemptTimeoutMillis(){return 0L;}
     boolean allowConnectWithoutDataptr(){return false;}
     void armConnectCallbackLatency(){} void noteFirstGattCallback(String s,BluetoothGatt g){}
-    void setpriority(BluetoothGatt g){} void setGattOptions(BluetoothGatt g){}
+    int priorityRequests;
+    void setpriority(BluetoothGatt g){priorityRequests++;} void setGattOptions(BluetoothGatt g){}
     void onDescriptorWrite(BluetoothGatt g,BluetoothGattDescriptor d,int s){}
     void disablenotification(BluetoothGatt g,BluetoothGattCharacteristic c){}
     static void check(boolean b,String message){if(!b)throw new AssertionError(message);}
 '''
 java += field(base, 'private final GattConnectDeadline<BluetoothGatt> connectDeadline', '}, this::connectionAttemptExpired);')
+java += field(base, 'private static final long RSSI_CALLBACK_TIMEOUT_MS', ';')
+java += field(base, 'private static final RssiReadQueue<BluetoothGatt> rssiReads', 'TimeUnit.MILLISECONDS));')
 java += '\n' + base_methods + '\n}\nclass Libre2GattCallback extends SuperGattCallback {\n'
 java += field(libre, 'private final GattConnectDeadline<BluetoothGatt> disconnectDeadline', '}, this::retryAfterDisconnect);')
 java += field(libre, 'private static final long STREAM_SILENCE_MILLIS', ';')
@@ -193,7 +201,7 @@ java += r'''
     static UUID mCharacteristicUUID_CompositeRawData=BluetoothGattCharacteristic.RAW, mCharacteristicUUID_BLELogin=UUID.randomUUID();
     boolean m2831x(){logins++;conphase=1;return true;}
     void writeBLELogin(){logins++;conphase=2;}
-    void phase2(byte[] value){logins++;} void phase3(byte[] value){logins++;}
+    void phase2(byte[] value){logins++;} void phase3(byte[] value){logins++;} void closeManagedGen2(){}
     void oldonCharacteristicChanged(byte[] value){frames++;streamPacketReceived();}
     static void showCharacter(String s,BluetoothGattCharacteristic c){}
 '''
@@ -206,6 +214,7 @@ java += r'''
         Libre2GattCallback cb=new Libre2GattCallback();cb.connectDevice(0);Applic.scheduler.advance(0);
         check(cb.mActiveBluetoothDevice.calls==1,"initial connect");
         check(!cb.mActiveBluetoothDevice.modes.get(0),"Libre 2 inherited global autoConnect=true");
+        check(cb.priorityRequests==0,"setpriority called before STATE_CONNECTED");
         return cb;
     }
     static void ignoredCallbacks(Libre2GattCallback cb,BluetoothGatt retired){
@@ -321,6 +330,24 @@ java += r'''
         cb.sensorgen=2;cb.onServicesDiscovered(current,0);cb.onServicesDiscovered(current,133);
         check(current.disconnected==1,"active handshake hid a service-discovery failure");
 
+        // 2026-11-20 trace: the challenge arrived before Android confirmed the challenge
+        // request, so the login write was refused as busy. It must go out on that confirmation,
+        // not 100 ms later, and a confirmation without a refused step sends nothing.
+        cb=fresh();current=cb.mBluetoothGatt;cb.onConnectionStateChange(current,0,2);
+        cb.sensorgen=2;cb.onServicesDiscovered(current,0);cb.onDescriptorWrite(current,null,0);
+        final Libre2GattCallback busy=cb;final int[] sent={0};
+        busy.mBLELoginHandler=busy.forCurrentGatt(()->{sent[0]++;busy.BLELoginposted=0;busy.mBLELoginHandler=null;});
+        busy.BLELoginposted=1;Runnable dispatched=busy.mBLELoginHandler;
+        busy.onCharacteristicWrite(current,new BluetoothGattCharacteristic(),0);
+        check(sent[0]==1,"refused login write waited for its timed retry");
+        // A timed retry already dispatched before removeCallbacks() must not send it again.
+        dispatched.run();
+        check(sent[0]==1,"dispatched retry repeated a completed login step");
+        busy.onCharacteristicWrite(current,new BluetoothGattCharacteristic(),0);
+        busy.mBLELoginHandler=busy.forCurrentGatt(()->sent[0]++);busy.BLELoginposted=0;
+        busy.onDescriptorWrite(current,null,0);
+        check(sent[0]==1,"write confirmation sent a step that was never refused");
+
         // A drop of an established link is a real outage and stays in history; a failed
         // connect attempt above is only live status.
         cb=fresh();BleErrorHistory.events.clear();current=cb.mBluetoothGatt;
@@ -332,7 +359,10 @@ java += r'''
         // A CONNECTED link that stops streaming is retired through the same fresh-GATT path.
         cb=fresh();BleErrorHistory.events.clear();Notify.signalLoss=0;current=cb.mBluetoothGatt;cb.onConnectionStateChange(current,0,2);cb.onServicesDiscovered(current,0);
         cb.onCharacteristicChanged(current,new BluetoothGattCharacteristic());
-        Applic.scheduler.advance(100_000);cb.onReadRemoteRssi(current,-70,0);
+        Applic.scheduler.advance(100_000);cb.requestRssi();Applic.scheduler.advance(0);
+        check(current.rssiReads==1,"connected link did not request RSSI");
+        cb.onReadRemoteRssi(current,-70,0);
+        check(cb.readrssi==-70,"current RSSI callback was not recorded");
         Applic.scheduler.advance(49_999);check(current.disconnected==0,"stream watchdog early or RSSI extended it");
         Applic.scheduler.advance(1);
         check(current.disconnected==1&&"Loss of signal".equals(cb.constatstatusstr),"silent stream not recovered");
@@ -375,6 +405,16 @@ java += r'''
         Applic.scheduler.advance(RELINK_DELAY_MILLIS-501);
         check(cb.mActiveBluetoothDevice.calls==1,"manual reconnect skipped the relink delay");
         Applic.scheduler.advance(1);check(cb.mActiveBluetoothDevice.calls==2,"manual reconnect never connected");
+        // A failed sensor removal pauses, closes only the transport, resumes and connects at once.
+        cb=fresh();current=cb.mBluetoothGatt;cb.onConnectionStateChange(current,0,2);
+        cb.setPause(true);cb.closeGattTransport();check(current.closed==1,"transport not closed");
+        cb.setPause(false);cb.connectDevice(0);
+        Applic.scheduler.advance(RELINK_DELAY_MILLIS-1);
+        check(cb.mActiveBluetoothDevice.calls==1,"direct transport close skipped the relink delay");
+        Applic.scheduler.advance(1);check(cb.mActiveBluetoothDevice.calls==2,"direct transport close never reconnected");
+        // A connect attempt that never came up has no link to wait for.
+        cb=fresh();cb.setPause(true);cb.closeGattTransport();cb.setPause(false);cb.connectDevice(0);
+        Applic.scheduler.advance(0);check(cb.mActiveBluetoothDevice.calls==2,"unconnected transport close waited");
 
         // A handshake that stalls after CONNECTED is bounded by the same deadline.
         cb=fresh();current=cb.mBluetoothGatt;cb.onConnectionStateChange(current,0,2);cb.onServicesDiscovered(current,0);
@@ -469,16 +509,17 @@ java += r'''
         check(old.closed==1&&cb.mActiveBluetoothDevice.calls==1,"disconnect after pause failed to retire transport");
 
         // Handler retries already dispatched before cancellation are tied to their original GATT.
-        cb=fresh();old=cb.mBluetoothGatt;int[] retries={0};Runnable login=cb.forCurrentGatt(()->retries[0]++);
+        // Production code stores each step in mBLELoginHandler, as these tests do.
+        cb=fresh();old=cb.mBluetoothGatt;int[] retries={0};Runnable login=cb.mBLELoginHandler=cb.forCurrentGatt(()->retries[0]++);
         login.run();check(retries[0]==1,"current login retry rejected");
         cb.disconnect();login.run();check(retries[0]==1,"login ran while disconnecting");
         cb.onConnectionStateChange(old,0,0);Applic.scheduler.advance(0);login.run();
         check(retries[0]==1,"retired login retry acted on fresh transport");
         cb.onConnectionStateChange(cb.mBluetoothGatt,0,2);cb.disconnect();Applic.scheduler.advance(2_000);
         check(WearSensorClaim.releases==1,"local connection claim survived retirement");
-        cb=fresh();login=cb.forCurrentGatt(()->retries[0]++);cb.setPause(true);cb.setPause(false);login.run();
+        cb=fresh();login=cb.mBLELoginHandler=cb.forCurrentGatt(()->retries[0]++);cb.setPause(true);cb.setPause(false);login.run();
         check(retries[0]==1,"cancelled login ran after pause/resume on the same GATT");
-        login=cb.forCurrentGatt(()->retries[0]++);Runnable replacement=cb.forCurrentGatt(()->retries[0]++);
+        login=cb.forCurrentGatt(()->retries[0]++);Runnable replacement=cb.mBLELoginHandler=cb.forCurrentGatt(()->retries[0]++);
         login.run();check(retries[0]==1,"superseded login ran on the same GATT");
         replacement.run();check(retries[0]==2,"replacement login rejected");
         System.out.println("PASS: Libre 2 fresh-GATT recovery, healthy-alarm guard, duplicate callbacks, stream watchdog, callback isolation, deadlines, cancellation, ownership and login retries");
@@ -493,5 +534,6 @@ with tempfile.TemporaryDirectory(prefix='libre2-connect-') as directory:
         'public static final int STATE_CONNECTED=2,STATE_DISCONNECTED=0;}')
     subprocess.run(['javac', '-d', str(directory), str(directory / 'Libre2GattCallback.java'),
                     str(directory / 'BluetoothProfile.java'),
-                    str(root / 'Common/src/main/java/tk/glucodata/GattConnectDeadline.java')], check=True)
+                    str(root / 'Common/src/main/java/tk/glucodata/GattConnectDeadline.java'),
+                    str(root / 'Common/src/main/java/tk/glucodata/RssiReadQueue.java')], check=True)
     subprocess.run(['java', '-cp', str(directory), 'tk.glucodata.Libre2GattCallback'], check=True)

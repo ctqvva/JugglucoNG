@@ -142,7 +142,8 @@ class LumiflexCloudSettingsUiTests {
     }
 
     @Test
-    fun expiredSessionKeepsEnteredPasswordAndOffersAccountCreation() {
+    fun expiredSessionKeepsEnteredPasswordAndOffersPasswordSignIn() {
+        var signIns = 0
         var current by mutableStateOf(signedIn.copy(
             session = LumiflexCloudSettings.Session("79991234567", "", "", 2),
             sessionExpired = true,
@@ -150,7 +151,8 @@ class LumiflexCloudSettingsUiTests {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
                 Box(Modifier.size(420.dp, 1_000.dp).testTag("screen")) {
-                    LumiflexCloudSettingsContent(current, onPassword = { current = current.copy(password = it) })
+                    LumiflexCloudSettingsContent(current, onPassword = { current = current.copy(password = it) },
+                        onSignIn = { signIns++ })
                 }
             }
         }
@@ -158,16 +160,21 @@ class LumiflexCloudSettingsUiTests {
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
         compose.onNodeWithContentDescription("Показать пароль").performClick()
         compose.onNodeWithText("savedPassword").assertExists()
-        compose.onNodeWithText("Создать аккаунт").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("Создать аккаунт").assertDoesNotExist()
+        compose.onNodeWithText("Получить код из СМС").assertDoesNotExist()
+        compose.onNodeWithText("Войти").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, signIns)
         capture("expired-ru")
     }
 
     @Test
     fun verifiedPhoneResumesPasswordSetupWithoutRequestingAnotherSms() {
+        var setupRequested = false
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
                 Box(Modifier.size(420.dp, 1_000.dp).testTag("screen")) {
-                    LumiflexCloudSettingsContent(signedIn.copy(passwordSetupRequired = true))
+                    LumiflexCloudSettingsContent(signedIn.copy(passwordSetupRequired = true),
+                        onSetPassword = { setupRequested = true })
                 }
             }
         }
@@ -175,25 +182,9 @@ class LumiflexCloudSettingsUiTests {
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
         compose.onNodeWithText("Получить код из СМС").assertDoesNotExist()
         compose.onNodeWithText("Войти").assertDoesNotExist()
+        compose.onNode(hasText("Задать пароль") and hasClickAction()).performScrollTo().assertIsEnabled().performClick()
+        assertTrue(setupRequested)
         capture("password-setup-ru")
-    }
-
-    @Test
-    fun registrationShowsCodeEntryAndDisablesResendingDuringCooldown() {
-        var verified = false
-        compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
-                Box(Modifier.size(420.dp, 1_000.dp).testTag("screen")) {
-                    LumiflexCloudSettingsContent(LumiflexCloudUiState(
-                        registration = true, phone = "+7 999 123-45-67", code = "123456", codeSent = true, resendSeconds = 55,
-                    ), onVerifyCode = { verified = true })
-                }
-            }
-        }
-        compose.onNodeWithText("Повторить через 55 с").assertIsNotEnabled()
-        compose.onNodeWithText("Подтвердить номер").performScrollTo().performClick()
-        assertTrue(verified)
-        capture("registration-ru")
     }
 
     @Test
@@ -219,28 +210,32 @@ class LumiflexCloudSettingsUiTests {
     }
 
     @Test
-    fun registrationHasAFixedCountryPrefixAndNormalizesTypedAndPastedNumbers() {
-        var current by mutableStateOf(LumiflexCloudUiState(registration = true))
+    fun phoneSignInHasAFixedCountryPrefixAndNormalizesTypedAndPastedNumbers() {
+        var current by mutableStateOf(LumiflexCloudUiState(password = "savedPassword"))
+        var signedInAccount: String? = null
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
                 Box(Modifier.size(420.dp, 1_000.dp).testTag("screen")) {
-                    LumiflexCloudSettingsContent(current, onPhone = { current = current.copy(phone = it) })
+                    LumiflexCloudSettingsContent(current, onAccount = { current = current.copy(account = it) },
+                        onSignIn = { signedInAccount = current.account })
                 }
             }
         }
         compose.onNodeWithText("+7", useUnmergedTree = true).assertIsDisplayed()
-        val field = compose.onNode(hasSetTextAction())
+        val field = compose.onNode(hasSetTextAction() and hasText("Телефон"))
+        compose.onNodeWithText("Войти").performScrollTo().assertIsNotEnabled()
         field.performTextInput("9991234567")
-        compose.waitUntil { current.phone == "79991234567" }
+        compose.waitUntil { current.account == "79991234567" }
         field.performTextReplacement("+7 (999) 123-45-67")
-        compose.waitUntil { current.phone == "79991234567" }
+        compose.waitUntil { current.account == "79991234567" }
         field.performKeyInput { pressKey(Key.Backspace) }
-        compose.waitUntil { current.phone == "7999123456" }
+        compose.waitUntil { current.account == "7999123456" }
         field.performTextInput("7")
-        compose.waitUntil { current.phone == "79991234567" }
+        compose.waitUntil { current.account == "79991234567" }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
-        compose.onNodeWithText("Получить код из СМС").assertIsEnabled()
+        compose.onNodeWithText("Войти").performScrollTo().assertIsEnabled().performClick()
+        assertEquals("79991234567", signedInAccount)
         compose.onNodeWithText("Укажите российский номер", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Вход здесь разлогинивает", substring = true).assertDoesNotExist()
         capture("phone-entry-ru")
