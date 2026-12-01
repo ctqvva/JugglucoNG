@@ -730,6 +730,38 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(high, balanced, high, balanced), radio().priorityRequests)
     }
 
+    @Test fun setupKeepsHighWhileImmediateCoverageCanStartATransfer() {
+        rows[installEdge(runningSequence, 9)] = 100f
+        val high = BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
+        manager.javaClass.getDeclaredMethod("requestConnectionPriority", Int::class.java, String::class.java)
+            .apply { isAccessible = true }.invoke(manager, high, "setup")
+        call("maybeHandleQueueDrained")
+        assertEquals(listOf(high), radio().priorityRequests)
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(listOf(runningSequence + 3), radio().historyStarts())
+        assertEquals(listOf(high), radio().priorityRequests)
+        complete()
+        assertEquals(listOf(high, balanced), radio().priorityRequests)
+    }
+
+    @Test fun setupHighStillExpiresWhenTheCoverageWorkerIsSlow() {
+        rows[installEdge(runningSequence, 0)] = 100f
+        val high = BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
+        manager.javaClass.getDeclaredMethod("requestConnectionPriority", Int::class.java, String::class.java)
+            .apply { isAccessible = true }.invoke(manager, high, "setup")
+        handler.postDelayed(get("setupPriorityTimeout") as Runnable, 30_000L)
+        call("maybeHandleQueueDrained")
+        assertEquals(listOf(high), radio().priorityRequests)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(30))
+        assertEquals(listOf(high, balanced), radio().priorityRequests)
+        shadowOf(historyWorker.looper).idle()
+        assertTrue(radio().historyStarts().isEmpty())
+    }
+
     @Test fun aRejectedBalancedRequestGetsOneDeferredRetry() {
         val balanced = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
         set("charRacp", null)

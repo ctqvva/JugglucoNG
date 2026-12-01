@@ -3752,6 +3752,7 @@ class ICanHealthBleManager(
             }
             if (legacyReason != null) confirmLegacyTimezoneRepair(legacyReason)
             maybeStartHistoryBackfill()
+            restoreStreamingPriority("history coverage decided")
         }
     }
 
@@ -5666,7 +5667,7 @@ class ICanHealthBleManager(
     }
 
     private fun restoreStreamingPriority(reason: String) {
-        if (phase != Phase.STREAMING || historyBackfillRequested || uiPaused || stop) return
+        if (phase != Phase.STREAMING || historyBackfillRequested || historyCoverageQuery != null || uiPaused || stop) return
         handler.removeCallbacks(setupPriorityTimeout)
         requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, reason)
     }
