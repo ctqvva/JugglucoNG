@@ -649,4 +649,59 @@ class HistoryBatchWriterTests {
         assertEquals(100, writer.pendingCount(serial))
         assertTrue(journalFile.readLines().size <= 4_200)
     }
+
+    @Test
+    fun crossingOutDoesNotWipeAJournaledReadingWhoseReplacementFailedToAppend() {
+        databaseBroken = true
+        assertTrue(File(journalFile.path + ".new/occupied").mkdirs())
+        val scope = newScope()
+        val writer = writer(scope, retryDelaysMs = longArrayOf(60_000L))
+        assertEquals(HistoryWriteOutcome.QUEUED, writer.submit(serial, listOf(reading(0, 111f))))
+        journalFile.setReadOnly()
+        assertEquals(HistoryWriteOutcome.FAILED, writer.submit(serial, listOf(reading(0, 222f))))
+        journalFile.setWritable(true)
+        // A failed flush tries to sync the stale journal; staging fails, falling back to crossing out.
+        runBlocking { writer.flushPending() }
+        scope.cancel()
+
+        databaseBroken = false
+        writer().resume()
+        eventually("the journaled reading survives") { rows() == mapOf(0 to 111f) }
+    }
+
+    @Test
+    fun aDirectWriteRetriesAStaleJournalEvenAfterTheQueueDrained() {
+        val scope = newScope()
+        val dir = journalFile.parentFile!!
+        val writer = writer(scope, store = { sensor, readings ->
+            val stored = repository.writeBuckets(sensor, readings, 60_000L)
+            // Transiently block both delete and in-place cross-out right after the DB commit.
+            journalFile.setReadOnly()
+            dir.setReadOnly()
+            stored
+        })
+        try {
+            assertEquals(HistoryWriteOutcome.QUEUED, writer.submit(serial, listOf(reading(0, 111f))))
+            eventually("stored in Room while journal stayed stale") {
+                writer.pendingCount(serial) == 0 && rows() == mapOf(0 to 111f)
+            }
+            assertTrue("stale journal still on disk", journalFile.exists())
+        } finally {
+            dir.setWritable(true)
+            journalFile.setWritable(true)
+        }
+        runBlocking {
+            val ticket = writer.ticket()
+            writer.exclusive {
+                repository.writeBuckets(serial, listOf(reading(0, 222f)), 60_000L)
+                writer.supersede(serial, listOf(reading(0).timestamp), ticket)
+            }
+        }
+        scope.cancel()
+
+        val restarted = writer()
+        restarted.resume()
+        runBlocking { restarted.flushPending() }
+        assertEquals(mapOf(0 to 222f), rows())
+    }
 }

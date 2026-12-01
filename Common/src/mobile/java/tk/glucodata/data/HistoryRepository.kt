@@ -2400,10 +2400,18 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         if (timestamp <= 0L || sensorSerial.isBlank()) return null
         val serials = resolveQuerySensorSerials(sensorSerial).ifEmpty { listOf(sensorSerial) }
         if (serials.isEmpty()) return null
+        val ticket = batchWriter.ticket()
 
         return withContext(Dispatchers.IO) {
             try {
-                val deleted = deleteReadingRows(serials, timestamp)
+                val deleted = batchWriter.exclusive {
+                    deleteReadingRows(serials, timestamp).also {
+                        val minute = timestamp / SENSOR_MINUTE_BUCKET_MS
+                        batchWriter.discard((serials + sensorSerial).distinct(), ticket) {
+                            it.timestamp / SENSOR_MINUTE_BUCKET_MS == minute
+                        }
+                    }
+                }
                 UiRefreshBus.requestDataRefresh()
                 Log.d(TAG, "Deleted reading at $timestamp for serials=$serials removed=${deleted.removedCount}")
                 deleted
@@ -2416,9 +2424,15 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
 
     /** Undoes one [deleteReading]: its rows come back and its tombstones go. */
     suspend fun restoreDeletedReading(deleted: DeletedReading) {
+        val ticket = batchWriter.ticket()
         withContext(Dispatchers.IO) {
             try {
-                restoreReadingRows(deleted)
+                batchWriter.exclusive {
+                    restoreReadingRows(deleted)
+                    deleted.rows.groupBy(HistoryReading::sensorSerial).forEach { (serial, rows) ->
+                        batchWriter.supersede(serial, rows.map(HistoryReading::timestamp), ticket)
+                    }
+                }
                 UiRefreshBus.requestDataRefresh()
                 Log.d(TAG, "Restored reading at ${deleted.timestamp} rows=${deleted.removedCount}")
             } catch (e: Exception) {

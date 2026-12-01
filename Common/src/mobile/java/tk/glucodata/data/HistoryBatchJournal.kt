@@ -88,33 +88,51 @@ internal class HistoryBatchJournal(private val file: File) {
         } catch (e: IOException) {
             Log.stack(TAG, "replaceWith", e)
             staged.delete()
-            crossOutAllBut(readings.mapTo(HashSet(), ::encodeLine))
+            crossOutAllBut(readings)
         }
     }
 
     /**
      * No room for a second copy: crosses out, where they stand, the lines that are not among
-     * [pending]. A restart would write them over what has replaced them since. One byte each,
-     * so no other line is ever at risk. True when every pending line is in the file.
+     * [readings]. A restart would write them over what has replaced them since. One byte each,
+     * so no other line is ever at risk. If a reading in [readings] never made it into the file,
+     * an earlier line for the same sensor and minute is left alone rather than crossed out, so a
+     * failed append cannot wipe the durable reading it replaced. True when every pending line is
+     * in the file.
      */
-    private fun crossOutAllBut(pending: Set<String>): Boolean = try {
+    private fun crossOutAllBut(readings: List<HistoryReading>): Boolean = try {
+        val pendingByLine = HashMap<String, HistoryReading>(readings.size)
+        for (reading in readings) pendingByLine[encodeLine(reading)] = reading
         val found = HashSet<String>()
         if (file.exists()) {
+            // ISO-8859-1 keeps one character per byte; the lines themselves are ASCII.
+            val fileLines = file.readText(Charsets.ISO_8859_1).split('\n')
+            val presentInFile = fileLines.toHashSet()
+            val unjournaledMinutes = HashSet<Pair<String, Long>>()
+            for ((line, reading) in pendingByLine) {
+                if (line !in presentInFile) {
+                    unjournaledMinutes += reading.sensorSerial to (reading.timestamp / MINUTE_MS)
+                }
+            }
             RandomAccessFile(file, "rw").use { raw ->
                 var offset = 0L
-                // ISO-8859-1 keeps one character per byte; the lines themselves are ASCII.
-                for (line in file.readText(Charsets.ISO_8859_1).split('\n')) {
-                    if (line in pending) {
+                for (line in fileLines) {
+                    if (line in pendingByLine) {
                         found += line
                     } else if (line.isNotEmpty() && line[0] != CROSSED_OUT) {
-                        raw.seek(offset)
-                        raw.write(CROSSED_OUT.code)
+                        val keepEarlier = unjournaledMinutes.isNotEmpty() && decode(line)?.let {
+                            (it.sensorSerial to (it.timestamp / MINUTE_MS)) in unjournaledMinutes
+                        } == true
+                        if (!keepEarlier) {
+                            raw.seek(offset)
+                            raw.write(CROSSED_OUT.code)
+                        }
                     }
                     offset += line.length + 1
                 }
             }
         }
-        found.size == pending.size
+        found.size == pendingByLine.size
     } catch (e: IOException) {
         Log.stack(TAG, "crossOutAllBut", e)
         false
@@ -161,6 +179,7 @@ internal class HistoryBatchJournal(private val file: File) {
         const val TAG = "HistoryBatchJournal"
         const val FORMAT = "1"
         const val CROSSED_OUT = '-'
+        const val MINUTE_MS = 60_000L
         val NEWLINE = byteArrayOf('\n'.code.toByte())
     }
 }

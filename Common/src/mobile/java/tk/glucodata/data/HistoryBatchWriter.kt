@@ -143,15 +143,17 @@ internal class HistoryBatchWriter(
         val settled = Settlements()
         synchronized(lock) {
             openJournalLocked()
-            val queue = queues[sensorSerial]?.takeIf { it.entries.isNotEmpty() } ?: return
-            for (timestamp in timestamps) {
-                val minute = timestamp / MINUTE_MS
-                val entry = queue.entries[minute] ?: continue
-                if (entry.ticket > ticket || (retainedOnly && !entry.retained)) continue
-                queue.entries.remove(minute)
-                settled.add(entry, HistoryWriteOutcome.PERSISTED)
+            val queue = queues[sensorSerial]
+            if (queue != null && queue.entries.isNotEmpty()) {
+                for (timestamp in timestamps) {
+                    val minute = timestamp / MINUTE_MS
+                    val entry = queue.entries[minute] ?: continue
+                    if (entry.ticket > ticket || (retainedOnly && !entry.retained)) continue
+                    queue.entries.remove(minute)
+                    settled.add(entry, HistoryWriteOutcome.PERSISTED)
+                }
             }
-            if (settled.entries > 0) syncJournalLocked()
+            if (settled.entries > 0 || journalStale) syncJournalLocked()
         }
         settled.announceLater()
     }
@@ -178,7 +180,7 @@ internal class HistoryBatchWriter(
                     settled.add(entry, HistoryWriteOutcome.SKIPPED)
                 }
             }
-            if (settled.entries > 0) syncJournalLocked()
+            if (settled.entries > 0 || journalStale) syncJournalLocked()
         }
         settled.announceLater()
     }

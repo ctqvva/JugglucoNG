@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -194,5 +195,26 @@ class HistoryBatchAcknowledgementTests {
         HistoryRepository().deleteForSensor(serial)
         HistoryRepository.batchWriter.flushPending()
         assertTrue(stored().isEmpty())
+    }
+
+    @Test
+    fun deletingAReadingDropsAQueuedReadingInTheSameMinute() = runBlocking {
+        val liveTs = base + 10_000L
+        database.historyDao().insert(HistoryReading(timestamp = liveTs, sensorSerial = serial, value = 222f, rawValue = 0f, rate = null))
+        HistorySyncAccess.storeSensorHistoryBatchAsync(serial, times(0, 1), values(2, 111f), FloatArray(2))
+        assertNotNull(HistoryRepository().deleteReading(liveTs, serial))
+        HistoryRepository.batchWriter.flushPending()
+        assertEquals(mapOf(1 to 111f), stored())
+    }
+
+    @Test
+    fun undoingADeleteIsNotOverwrittenByAQueuedReading() = runBlocking {
+        database.historyDao().insert(HistoryReading(timestamp = base, sensorSerial = serial, value = 222f, rawValue = 0f, rate = null))
+        HistorySyncAccess.storeSensorHistoryBatchAsync(serial, times(0), values(1, 111f), FloatArray(1))
+        val deleted = HistoryRepository().deleteReading(base, serial)
+        assertNotNull(deleted)
+        HistoryRepository().restoreDeletedReading(deleted!!)
+        HistoryRepository.batchWriter.flushPending()
+        assertEquals(mapOf(0 to 222f), stored())
     }
 }
