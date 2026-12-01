@@ -282,7 +282,10 @@ class ICanHealthBleManager(
         val earlyRowsWindow: LongRange?,
         val capped: Boolean,
         val initialPullCandidate: Boolean,
-    )
+    ) {
+        // Accessed under the manager lock. Track only live delivery during the initial scan.
+        val liveMinutes = if (initialPullCandidate) mutableSetOf<Long>() else null
+    }
 
     @Volatile private var historyCoverageQuery: HistoryCoverageQuery? = null
     private var initialHistoryPullPending = false
@@ -2535,6 +2538,7 @@ class ICanHealthBleManager(
                 logd(TAG) { "Delivering live seq=${reading.sequenceNumber} while iCan history backfill continues" }
             }
             rememberDriverCurrentReading(reading.glucoseMgdl, sampleTimeMs)
+            historyCoverageQuery?.liveMinutes?.add(sampleTimeMs / SEQUENCE_UNIT_MS)
             storeMeasurement(reading.glucoseMgdl, sampleTimeMs)
             phase = Phase.STREAMING
             setUiStatus(UiStatusKind.CONNECTED)
@@ -3598,9 +3602,12 @@ class ICanHealthBleManager(
             updatePersistedHistoryTailTimestamp(latest)
             historyCoverageChecked = timestamps != null && deleted != null
             if (historyCoverageChecked) {
-                if (query.initialPullCandidate && timestamps?.isEmpty() == true && latest <= 0L) {
-                    // A first live packet may arrive while the empty store is being read.
-                    // Keep the initial pull eligible even if that packet advances the tail.
+                val liveMinutes = query.liveMinutes
+                if (liveMinutes != null &&
+                    timestamps?.all { it / SEQUENCE_UNIT_MS in liveMinutes } == true &&
+                    (latest <= 0L || latest / SEQUENCE_UNIT_MS in liveMinutes)
+                ) {
+                    // Rows written by this link during the scan cannot establish prior coverage.
                     initialHistoryPullPending = true
                 }
                 storedHistoryTailSequence = storedSequences.lastOrNull() ?: -1

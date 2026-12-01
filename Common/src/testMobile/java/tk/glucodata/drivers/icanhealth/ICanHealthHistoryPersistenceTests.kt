@@ -455,6 +455,33 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(3), radio().historyStarts())
     }
 
+    @Test fun theInitialPullSurvivesFirstLiveAlreadyInStorageWhenTheWorkerStarts() {
+        val now = System.currentTimeMillis()
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", now - runningSequence * 60_000L)
+        call("requestHistoryBackfill")
+        deliverMeasurement(runningSequence)
+        val liveTimestamp = get("persistedCoveredTimestampMs") as Long
+        assertTrue(liveTimestamp > 0L)
+        rows[liveTimestamp] = 100f
+        shadowOf(handler.looper).idle()
+        assertEquals(listOf(3), radio().historyStarts())
+    }
+
+    @Test fun existingCoverageStillPreventsAnInitialPullWhenLiveArrivesDuringTheScan() {
+        val now = System.currentTimeMillis()
+        set("currentSequenceNumber", runningSequence)
+        set("sessionStartEpochMs", now - runningSequence * 60_000L)
+        rows[now - 3 * 60_000L] = 110f
+        call("requestHistoryBackfill")
+        deliverMeasurement(runningSequence)
+        val liveTimestamp = get("persistedCoveredTimestampMs") as Long
+        assertTrue(liveTimestamp > 0L)
+        rows[liveTimestamp] = 100f
+        shadowOf(handler.looper).idle()
+        assertTrue(radio().historyStarts().isEmpty())
+    }
+
     @Test fun coverageFromADisconnectedGattIsDiscarded() {
         val timestamp = installEdge(runningSequence, 12)
         rows[timestamp] = 110f
