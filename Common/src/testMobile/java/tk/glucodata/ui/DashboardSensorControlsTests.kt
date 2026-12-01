@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,7 +45,6 @@ class DashboardSensorControlsTests {
                 DashboardSensorControlsContent(
                     visible = choices,
                     status = null,
-                    onOpenSensors = {},
                     onReorder = { serial, target ->
                         assertEquals("second", serial)
                         assertEquals("first", target)
@@ -68,7 +68,7 @@ class DashboardSensorControlsTests {
         assertEquals("second", choices.first().serial)
 
         fun switch(name: String) = compose.onNode(
-            hasContentDescription(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+            hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
         )
         switch("First sensor").performClick().assertIsOff()
         switch("Second sensor").assertIsOn().assertIsNotEnabled()

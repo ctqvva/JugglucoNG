@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -40,14 +41,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
@@ -57,6 +61,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -273,13 +279,16 @@ internal fun DashboardSensorPanel(
     quietWindowUntilMs: Long,
     containerColor: Color,
     contentColor: Color,
-    shape: Shape,
+    shape: RoundedCornerShape,
     onClick: () -> Unit,
     onQuietWindowClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** Shared with the header, which squeezes the panel's corners while it is pressed. */
     interactionSource: MutableInteractionSource? = null,
-    controlsExpanded: Boolean? = null
+    controlsExpanded: Boolean? = null,
+    controlsTowardEnd: Boolean = false,
+    onDismissControls: () -> Unit = {},
+    controls: (@Composable (String?) -> Unit)? = null
 ) {
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
@@ -295,6 +304,13 @@ internal fun DashboardSensorPanel(
     val expandLabel = controlsExpanded?.let {
         stringResource(if (it) R.string.show_less else R.string.show_more)
     }
+    var anchor by remember(controlsExpanded) { mutableStateOf<IntRect?>(null) }
+    val anchorModifier = if (controls != null && controlsExpanded == true) {
+        Modifier.onGloballyPositioned {
+            val position = it.positionInWindow()
+            anchor = IntRect(IntOffset(position.x.roundToInt(), position.y.roundToInt()), it.size)
+        }
+    } else Modifier
     Card(
         onClick = onClick,
         modifier = if (expandLabel == null) modifier else modifier.semantics {
@@ -304,7 +320,7 @@ internal fun DashboardSensorPanel(
         shape = shape,
         interactionSource = interactionSource
     ) {
-        Box(modifier = Modifier.fillMaxSize().sensorLifeFill(progress)) {
+        Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -386,6 +402,18 @@ internal fun DashboardSensorPanel(
                             }
                         }
                     }
+                }
+            }
+            if (controlsExpanded == true && controls != null) {
+                anchor?.let { bounds ->
+                    DashboardSensorControlsOverlay(
+                        anchor = bounds,
+                        anchorShape = shape,
+                        extendTowardEnd = controlsTowardEnd,
+                        containerColor = animatedContainerColor,
+                        contentColor = animatedContentColor,
+                        onDismiss = onDismissControls,
+                    ) { controls(statusText) }
                 }
             }
         }
@@ -553,7 +581,7 @@ private fun SensorLifetimeLine(
                 }
                 Text(
                     text = label,
-                    style = (if (countEnd > 0) MaterialTheme.typography.titleMediumEmphasized
+                    style = (if (countEnd > 0) MaterialTheme.typography.titleLargeEmphasized
                         else MaterialTheme.typography.labelLarge).copy(
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"

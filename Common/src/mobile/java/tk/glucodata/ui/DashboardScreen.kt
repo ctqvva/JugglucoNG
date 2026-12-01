@@ -9,7 +9,6 @@ import android.content.SharedPreferences
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.activity.compose.setContent
-import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatActivity
 import androidx.annotation.Keep
 import androidx.core.content.res.ResourcesCompat
@@ -386,16 +385,16 @@ fun DashboardScreen(
     val activeSensorList by viewModel.activeSensorList.collectAsStateWithLifecycle()
     val availableSensors by viewModel.availableSensorIds.collectAsStateWithLifecycle()
     val canManageSensorsHere = !restrictedMode.locked && availableSensors.size > 1
-    var sensorControlsExpanded by rememberSaveable { mutableStateOf(false) }
+    var sensorControlsExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(canManageSensorsHere) {
         if (!canManageSensorsHere) sensorControlsExpanded = false
     }
-    BackHandler(enabled = canManageSensorsHere && sensorControlsExpanded) { sensorControlsExpanded = false }
+    val dismissSensorControls = { sensorControlsExpanded = false }
     val onSensorHeaderClick = {
-        if (canManageSensorsHere) sensorControlsExpanded = !sensorControlsExpanded else onNavigateToSensors()
+        if (canManageSensorsHere) sensorControlsExpanded = true else onNavigateToSensors()
     }
     val sensorControls: @Composable (String?) -> Unit = { status ->
-        DashboardSensorControls(availableSensors, status, onNavigateToSensors)
+        DashboardSensorControls(availableSensors, status)
     }
     val sensorSetupSkipped by viewModel.sensorSetupSkipped.collectAsStateWithLifecycle()
     val hasSensorContext = sensorName.isNotBlank() || activeSensorList.isNotEmpty()
@@ -1647,6 +1646,7 @@ fun DashboardScreen(
                                 onSensorCardClick = onSensorHeaderClick,
                                 sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
                                 sensorControls = sensorControls,
+                                onDismissSensorControls = dismissSensorControls,
                                 onHeroClick = {
                                     val autoVal = latestPoint?.value ?: tk.glucodata.GlucoseValueParser.parseFirstOrZero(currentGlucose)
                                     val rawVal = latestPoint?.rawValue ?: autoVal
@@ -1943,6 +1943,7 @@ fun DashboardScreen(
                 item {
                     Box(
                         modifier = Modifier.padding(horizontal = contentHorizontalPadding)
+                            .onSizeChanged { measuredHeaderHeightPx = it.height }
                     ) {
                         FontScaleCap {
                             DashboardCombinedHeader(
@@ -1981,7 +1982,7 @@ fun DashboardScreen(
                                 onSensorCardClick = onSensorHeaderClick,
                                 sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
                                 sensorControls = sensorControls,
-                                onHeaderHeightChanged = { measuredHeaderHeightPx = it },
+                                onDismissSensorControls = dismissSensorControls,
                                 onHeroClick = {
                                     val autoVal = latestPoint?.value ?: tk.glucodata.GlucoseValueParser.parseFirstOrZero(currentGlucose)
                                     val rawVal = latestPoint?.rawValue ?: autoVal

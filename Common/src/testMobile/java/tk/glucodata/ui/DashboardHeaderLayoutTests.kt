@@ -2,6 +2,7 @@ package tk.glucodata.ui
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -11,12 +12,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -198,7 +203,7 @@ class DashboardHeaderLayoutTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
-                    Box(Modifier.width(widthDp.dp)) {
+                    Column(Modifier.width(widthDp.dp)) {
                         var expanded by remember { mutableStateOf(false) }
                         DashboardCombinedHeader(
                             currentGlucose = "7,8",
@@ -218,10 +223,12 @@ class DashboardHeaderLayoutTests {
                             isMmol = true,
                             showDelta = true,
                             showReadingAge = showReadingAge,
-                            onSensorCardClick = { expanded = !expanded },
+                            onSensorCardClick = { expanded = true },
                             sensorControlsExpanded = expanded.takeIf { testControls },
-                            sensorControls = { Text("Sensor controls") }
+                            sensorControls = { Text("Sensor controls") },
+                            onDismissSensorControls = { expanded = false }
                         )
+                        if (testControls) Box(Modifier.height(40.dp).testTag("chart"))
                     }
                 }
             }
@@ -302,15 +309,24 @@ class DashboardHeaderLayoutTests {
         assertEquals(atRest, left(name), 0f)
     }
 
-    @Test fun sensorCardTogglesItsInlineControls() {
+    @Test fun sensorControlsOverlayTheChartAndDismissFromTheCloseTargetOrOutsideTheCard() {
         header(showReadingAge = false, paired = true, testControls = true)
         val sensorCard = compose.onNodeWithText(SENSOR)
         val controls = compose.onNodeWithText("Sensor controls")
+        val chart = compose.onNodeWithTag("chart")
+        val chartTop = chart.fetchSemanticsNode().boundsInRoot.top
         controls.assertDoesNotExist()
         sensorCard.performClick()
         controls.assertExists()
-        sensorCard.performClick()
+        assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
+        compose.onNodeWithContentDescription("Close").performClick()
         controls.assertDoesNotExist()
+
+        sensorCard.performClick()
+        controls.assertExists()
+        compose.onNode(isPopup()).performTouchInput { click(Offset(12f, 12f)) }
+        controls.assertDoesNotExist()
+        assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
     }
 
     @Test fun signalAndOptionalAgeBothFitAtLargeFontInANarrowPanel() {

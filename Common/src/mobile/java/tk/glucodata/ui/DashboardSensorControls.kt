@@ -1,18 +1,27 @@
 package tk.glucodata.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,14 +34,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.calvin.reorderable.ReorderableColumn
@@ -41,16 +60,94 @@ import tk.glucodata.RestrictedMode
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
 import tk.glucodata.UiRefreshBus
-import tk.glucodata.ui.components.AdaptiveTrailingRow
-import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.symbols.Symbols
+import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.viewmodel.SensorViewModel
+
+/** Replaces the sensor card with the close target and opens its controls over the chart. */
+@Composable
+internal fun DashboardSensorControlsOverlay(
+    anchor: IntRect,
+    anchorShape: RoundedCornerShape,
+    extendTowardEnd: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val fromLeft = extendTowardEnd == (LocalLayoutDirection.current == LayoutDirection.Ltr)
+    val (width, availableHeight) = with(density) {
+        val edge = 12.dp.roundToPx()
+        val room = if (fromLeft) windowSize.width - anchor.left else anchor.right
+        val widthPx = maxOf(anchor.width, minOf(room - edge, 320.dp.roundToPx()))
+        widthPx.toDp() to (windowSize.height - anchor.bottom - edge).coerceAtLeast(0).toDp()
+    }
+    val closeWidth = with(density) { anchor.width.toDp() }
+    val closeHeight = with(density) { anchor.height.toDp() }
+    val zero = CornerSize(0.dp)
+    val round = MaterialTheme.shapes.large
+    val bodyShape = if (extendTowardEnd) round.copy(topStart = zero) else round.copy(topEnd = zero)
+    val position = remember(extendTowardEnd) { SensorControlsPosition(extendTowardEnd) }
+    val dismiss by rememberUpdatedState(onDismiss)
+
+    Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        val opening = remember { MutableTransitionState(false).apply { targetState = true } }
+        Column(Modifier.width(width)) {
+            Box(Modifier.fillMaxWidth().height(closeHeight)) {
+                // This empty part of the popup is still over the glucose card.
+                Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
+                Surface(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(if (extendTowardEnd) Alignment.CenterStart else Alignment.CenterEnd)
+                        .size(closeWidth, closeHeight),
+                    shape = anchorShape.copy(bottomStart = zero, bottomEnd = zero),
+                    color = containerColor,
+                    contentColor = contentColor
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Symbols.CloseFilled, stringResource(R.string.close), modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visibleState = opening,
+                enter = expandVertically(ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = bodyShape,
+                    color = containerColor,
+                    contentColor = contentColor
+                ) {
+                    Box(Modifier.heightIn(max = availableHeight).verticalScroll(rememberScrollState())) {
+                        content()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class SensorControlsPosition(private val extendTowardEnd: Boolean) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val fromLeft = extendTowardEnd == (layoutDirection == LayoutDirection.Ltr)
+        val left = if (fromLeft) anchorBounds.left else anchorBounds.right - popupContentSize.width
+        return IntOffset(left, anchorBounds.top)
+    }
+}
 
 @Composable
 internal fun DashboardSensorControls(
     availableIds: List<String>,
     status: String?,
-    onOpenSensors: () -> Unit,
     viewModel: SensorViewModel = viewModel()
 ) {
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
@@ -73,7 +170,7 @@ internal fun DashboardSensorControls(
             }
     }
     DashboardSensorControlsContent(
-        visible, status, onOpenSensors,
+        visible, status,
         onReorder = { serial, target ->
             if (!RestrictedMode.current().locked) viewModel.moveDisplaySensor(serial, target)
         },
@@ -98,7 +195,6 @@ internal data class DashboardSensorChoice(
 internal fun DashboardSensorControlsContent(
     visible: List<DashboardSensorChoice>,
     status: String?,
-    onOpenSensors: () -> Unit,
     onReorder: (String, String) -> Unit,
     onToggle: (String) -> Unit,
     onColorChange: (String, Int?) -> Unit
@@ -115,17 +211,7 @@ internal fun DashboardSensorControlsContent(
         onReorder(source.serial, target.serial)
     }
 
-    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.sensors_title),
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                modifier = Modifier.weight(1f).semantics { heading() }
-            )
-            IconButton(onClick = onOpenSensors, shapes = IconButtonDefaults.shapes()) {
-                Icon(Symbols.OpenInNewFilled, stringResource(R.string.sensors_title))
-            }
-        }
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!status.isNullOrBlank()) {
             Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
         }
@@ -137,7 +223,7 @@ internal fun DashboardSensorControlsContent(
             list = shown,
             onSettle = ::move,
             onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) { index, sensor, _ ->
             key(sensor.serial) {
                 ReorderableItem {
@@ -164,7 +250,10 @@ internal fun DashboardSensorControlsContent(
         }
         visible.filterNot { it.shown }.forEach { sensor ->
             key(sensor.serial) {
-                DashboardSensorControlRow(sensor, canToggle = shown.isNotEmpty(), onToggle, onColorClick)
+                DashboardSensorControlRow(
+                    sensor, canToggle = shown.isNotEmpty(), onToggle, onColorClick,
+                    reserveDragHandle = shown.size > 1
+                )
             }
         }
     }
@@ -194,32 +283,29 @@ private fun DashboardSensorControlRow(
     canToggle: Boolean,
     onToggle: (String) -> Unit,
     onColorClick: (String) -> Unit,
-    dragHandle: Modifier? = null
+    dragHandle: Modifier? = null,
+    reserveDragHandle: Boolean = dragHandle != null
 ) {
-    Column {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AdaptiveTrailingRow(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (dragHandle != null) {
-                        Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(Symbols.DragHandleFilled, contentDescription = null)
-                        }
-                    }
-                    IconButton(onClick = { onColorClick(sensor.serial) }, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Symbols.PaletteFilled, stringResource(R.string.sensor_color_title), tint = Color(sensor.colorArgb))
-                    }
-                    StyledSwitch(
-                        checked = sensor.shown,
-                        onCheckedChange = { onToggle(sensor.serial) },
-                        enabled = canToggle,
-                        modifier = Modifier.semantics { contentDescription = sensor.name }
-                    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (reserveDragHandle) {
+            Box(
+                (dragHandle ?: Modifier).size(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (dragHandle != null) {
+                    Icon(Symbols.DragHandleFilled, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             }
-        ) {
-            Text(sensor.name, style = MaterialTheme.typography.labelLarge)
         }
+        SensorIdentityControl(
+            name = sensor.name,
+            selected = sensor.shown,
+            selectable = true,
+            toggleEnabled = canToggle,
+            color = Color(sensor.colorArgb),
+            onToggle = { onToggle(sensor.serial) },
+            onPickColor = { onColorClick(sensor.serial) },
+            modifier = Modifier.weight(1f)
+        )
     }
 }

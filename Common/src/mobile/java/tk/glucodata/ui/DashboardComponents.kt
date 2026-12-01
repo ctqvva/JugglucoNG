@@ -261,7 +261,7 @@ fun DashboardCombinedHeader(
     onQuietWindowClick: () -> Unit = {},
     sensorControlsExpanded: Boolean? = null,
     sensorControls: (@Composable (String?) -> Unit)? = null,
-    onHeaderHeightChanged: ((Int) -> Unit)? = null
+    onDismissSensorControls: () -> Unit = {}
 ) {
     // Determine Colors based on logic
     // Glucose: primary tonal surface with a very light range tint when fresh data is out of range.
@@ -665,56 +665,34 @@ fun DashboardCombinedHeader(
                 onClick = onSensorCardClick,
                 onQuietWindowClick = onQuietWindowClick,
                 controlsExpanded = sensorControlsExpanded,
+                controlsTowardEnd = stacked,
+                onDismissControls = onDismissSensorControls,
+                controls = sensorControls,
                 modifier = modifier
             )
         }
 
-        val headerModifier = Modifier.fillMaxWidth().then(
-            if (onHeaderHeightChanged != null) Modifier.onSizeChanged { onHeaderHeightChanged(it.height) }
-            else Modifier
-        )
-        Column(Modifier.fillMaxWidth()) {
-            if (stacked) {
-                Column(
-                    modifier = headerModifier,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    heroCard(Modifier.fillMaxWidth())
-                    if (showSensorCard) {
-                        sensorPanel(Modifier.fillMaxWidth())
-                    }
-                }
-            } else {
-                HeroSensorSplit(
-                    heroNeedPx = heroLayout.contentNeedPx,
-                    heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
-                    onPanelCrowded = { sensorPanelCrowded = it },
-                    modifier = headerModifier,
-                    pressBias = { sensorSqueeze - heroSqueeze }
-                ) {
-                    heroCard(Modifier)
-                    if (showSensorCard) {
-                        sensorPanel(Modifier)
-                    }
+        if (stacked) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                heroCard(Modifier.fillMaxWidth())
+                if (showSensorCard) {
+                    sensorPanel(Modifier.fillMaxWidth())
                 }
             }
-            if (sensorControls != null && sensorControlsExpanded != null) {
-                AnimatedVisibility(
-                    visible = showSensorCard && sensorControlsExpanded,
-                    enter = expandVertically(ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) +
-                        fadeIn(ExpressiveMotion.defaultEffects()),
-                    exit = shrinkVertically(ExpressiveMotion.defaultSpatial(), shrinkTowards = Alignment.Top) +
-                        fadeOut(ExpressiveMotion.fastEffects()),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(top = HeroSensorGap),
-                        shape = MaterialTheme.shapes.large,
-                        color = sensorContainerColor,
-                        contentColor = sensorContentColor
-                    ) {
-                        sensorControls(sensorPanelStatus)
-                    }
+        } else {
+            HeroSensorSplit(
+                heroNeedPx = heroLayout.contentNeedPx,
+                heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
+                onPanelCrowded = { sensorPanelCrowded = it },
+                modifier = Modifier.fillMaxWidth(),
+                pressBias = { sensorSqueeze - heroSqueeze }
+            ) {
+                heroCard(Modifier)
+                if (showSensorCard) {
+                    sensorPanel(Modifier)
                 }
             }
         }

@@ -221,7 +221,7 @@ internal fun SensorModelBadge(
  * split-off segment on the right opens its colour.
  */
 @Composable
-private fun SensorIdentityControl(
+internal fun SensorIdentityControl(
     name: String,
     selected: Boolean,
     selectable: Boolean,
@@ -231,6 +231,7 @@ private fun SensorIdentityControl(
     colorPickable: Boolean = true,
     life: tk.glucodata.ui.restricted.SensorLife? = null,
     modifier: Modifier = Modifier,
+    toggleEnabled: Boolean = true,
 ) {
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         // Alone (no colour segment beside it) the name is a whole pill.
@@ -255,6 +256,7 @@ private fun SensorIdentityControl(
                     if (selectable) {
                         Modifier.toggleable(
                             value = selected,
+                            enabled = toggleEnabled,
                             role = Role.Checkbox,
                             onValueChange = { onToggle() },
                         )
