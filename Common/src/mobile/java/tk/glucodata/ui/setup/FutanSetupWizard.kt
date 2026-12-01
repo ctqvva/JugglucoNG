@@ -17,7 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -52,7 +54,7 @@ private data class FutanInput(val sn: String, val key: String, val mac: String)
 
 private val macPattern = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FutanSetupWizard(
     onDismiss: () -> Unit,
@@ -218,6 +220,7 @@ fun FutanSetupWizard(
                             if (valid) requestPermissionsAndAttach(FutanInput(sn, key, mac))
                         },
                         enabled = valid,
+                        shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = ui.buttonHeight),
@@ -249,6 +252,7 @@ fun FutanSetupWizard(
                     }
                     Button(
                         onClick = onComplete,
+                        shapes = ButtonDefaults.shapes(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = ui.buttonHeight),
