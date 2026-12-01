@@ -3355,6 +3355,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="nightscout_upload_sensor_start">Мэдрэгч эхэлснийг илгээх</string>
     <string name="nightscout_upload_sensor_start_desc">Мэдрэгч бүрийн Sensor Start үйл явдлыг илгээх (нас, төрөл, серийн дугаар)</string>
     <string name="ican_calibration_marker">Каллибраци (F6)</string>
+    <string name="ican_calibration_status">Каллибраци</string>
+    <string name="ican_calibration_installed">Суулгасан</string>
+    <string name="ican_calibration_not_installed">Суулгаагүй</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">тогтвортой</string>

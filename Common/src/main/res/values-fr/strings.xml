@@ -3262,6 +3262,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Envoyer le démarrage du capteur</string>
     <string name="nightscout_upload_sensor_start_desc">Envoyer un événement Sensor Start par capteur (âge, type et numéro de série)</string>
     <string name="ican_calibration_marker">Étalonnage (F6)</string>
+    <string name="ican_calibration_status">Étalonnage</string>
+    <string name="ican_calibration_installed">Installée</string>
+    <string name="ican_calibration_not_installed">Non installée</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stable</string>

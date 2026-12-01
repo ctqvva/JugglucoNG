@@ -3464,6 +3464,9 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
          <item quantity="other">Incluyó %d entradas planificadas del diario</item>
      </plurals>
      <string name="ican_calibration_marker">Calibración (F6)</string>
+     <string name="ican_calibration_status">Calibración</string>
+     <string name="ican_calibration_installed">Instalada</string>
+     <string name="ican_calibration_not_installed">No instalada</string>
 
      <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
      <string name="tts_trend_stable">estable</string>
