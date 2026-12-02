@@ -165,6 +165,7 @@ class ICanHealthBleManager(
         data class Read(
             val charUuid: UUID,
             val serviceUuid: UUID = ICanHealthConstants.CGM_SERVICE,
+            val optionalTelemetry: Boolean = false,
         ) : GattOp()
     }
 
@@ -245,6 +246,11 @@ class ICanHealthBleManager(
     private var correctCodeRecheckRunnable: Runnable? = null
     @Volatile private var awaitingCorrectCodeReadback = false
     @Volatile private var lastSensorInfoMarker: Int? = null
+    @Volatile private var batteryPercent = -1
+    @Volatile private var vendorManufacturer = ""
+    @Volatile private var vendorHardwareRevision = ""
+    private val timedOutTelemetry = mutableSetOf<UUID>()
+    private var vendorExtendedReadAttempted = false
     private var correctCodeRepairChain = false
     private val repairState = ICanHealthRepairState()
     private var repairExhaustedLogged = false
@@ -434,6 +440,10 @@ class ICanHealthBleManager(
     private fun handleGattOperationTimeout(owner: BluetoothGatt, operation: GattOp) {
         if (owner !== mBluetoothGatt || operation !== gattOpInFlight || !gattOpActive) return
         if (rejectUnverifiedBindingCandidate("GATT operation timed out before identity verification")) return
+        if (operation is GattOp.Read && operation.optionalTelemetry) {
+            timedOutTelemetry.add(operation.charUuid)
+            Log.w(TAG, "Skipping optional telemetry ${shortUuid(operation.charUuid)} on this sensor after a timeout")
+        }
         Log.w(TAG, "GATT op timeout — retiring transport before reconnect")
         val basePlan = computeReconnectPlan(System.currentTimeMillis())
         val retryFloorMs = if (stop || uiPaused) 0L else nextGattTimeoutRetryFloorMs()
@@ -663,6 +673,11 @@ class ICanHealthBleManager(
 
     override fun getSensorDetailTelemetry(): String =
         ICanHealthConstants.formatCalibrationMarker(lastSensorInfoMarker)
+
+    override fun getFactoryCalibrationActivated(): Boolean? =
+        ICanHealthParser.isFactoryCalibrationInstalled(lastSensorInfoMarker)
+
+    override fun getSensorBatteryPercent(): Int = batteryPercent
 
     override fun getDetailedBleStatus(): String {
         if (uiPaused) {
@@ -1833,8 +1848,43 @@ class ICanHealthBleManager(
         }
 
         val data = characteristic.value ?: byteArrayOf()
-        Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
+        if (characteristic.uuid != ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC) {
+            Log.i(TAG, "WIRE rx read ${shortUuid(characteristic.uuid)} ${data.toHexString()}")
+        }
         when (characteristic.uuid) {
+            ICanHealthConstants.BATTERY_LEVEL -> {
+                val level = ICanHealthParser.parseBatteryLevel(data)
+                if (level != null) {
+                    batteryPercent = level
+                    Log.i(TAG, "batteryLevel=$level%")
+                } else {
+                    Log.w(TAG, "Invalid battery level: ${data.toHexString()}")
+                }
+            }
+
+            ICanHealthConstants.MANUFACTURER_NAME -> {
+                val manufacturer = parseDeviceInfoString(data)
+                if (manufacturer.isNotEmpty()) {
+                    vendorManufacturer = manufacturer
+                    Log.i(TAG, "manufacturer=$manufacturer")
+                }
+            }
+
+            ICanHealthConstants.HARDWARE_REVISION -> {
+                val hardware = parseDeviceInfoString(data)
+                if (hardware.isNotEmpty()) {
+                    vendorHardwareRevision = hardware
+                    Log.i(TAG, "hardwareRevision=$hardware")
+                }
+            }
+
+            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC -> {
+                if (Log.doLog) {
+                    vendorExtendedReadAttempted = true
+                    Log.i(TAG, "vendorConfig=${data.toHexString()} (${data.size} bytes)")
+                }
+            }
+
             ICanHealthConstants.CGM_FEATURE -> {
                 if (data.size >= 4) {
                     val features = (data[0].toInt() and 0xFF) or
@@ -2222,6 +2272,8 @@ class ICanHealthBleManager(
         // History being written goes by SerialNumber from start to end, so it must not change meanwhile.
         historyImport.changeSensor(isSameSensor) {
             if (!isSameSensor) {
+                timedOutTelemetry.clear()
+                vendorExtendedReadAttempted = false
                 missingHistoryEdge = null
                 resetHistoryTransferProgress()
             }
@@ -3258,11 +3310,13 @@ class ICanHealthBleManager(
         // Both are readable on every unit seen so far and neither has ever been read. CGM Feature
         // states which optional CGM behaviours the sensor implements; Session Run Time is the
         // sensor's own statement of how long it means to last, which beats inferring it.
-        cgmService?.getCharacteristic(ICanHealthConstants.CGM_FEATURE)?.let {
-            enqueueOp(GattOp.Read(ICanHealthConstants.CGM_FEATURE, ICanHealthConstants.CGM_SERVICE))
-        }
-        cgmService?.getCharacteristic(ICanHealthConstants.CGM_SESSION_RUN_TIME)?.let {
-            enqueueOp(GattOp.Read(ICanHealthConstants.CGM_SESSION_RUN_TIME, ICanHealthConstants.CGM_SERVICE))
+        enqueueOptionalTelemetry(cgmService, ICanHealthConstants.CGM_FEATURE)
+        enqueueOptionalTelemetry(cgmService, ICanHealthConstants.CGM_SESSION_RUN_TIME)
+    }
+
+    private fun enqueueOptionalTelemetry(service: BluetoothGattService?, uuid: UUID) {
+        if (service?.getCharacteristic(uuid) != null && uuid !in timedOutTelemetry) {
+            enqueueOp(GattOp.Read(uuid, service.uuid, optionalTelemetry = true))
         }
     }
 
@@ -3310,6 +3364,15 @@ class ICanHealthBleManager(
         setUiStatus(UiStatusKind.CONFIGURING)
 
         charMeasurement?.let { enqueueOp(GattOp.EnableNotify(ICanHealthConstants.CGM_MEASUREMENT)) }
+        enqueueOptionalTelemetry(mBluetoothGatt?.getService(ICanHealthConstants.BATTERY_SERVICE), ICanHealthConstants.BATTERY_LEVEL)
+        if (vendorManufacturer.isBlank()) enqueueOptionalTelemetry(disService, ICanHealthConstants.MANUFACTURER_NAME)
+        if (vendorHardwareRevision.isBlank()) enqueueOptionalTelemetry(disService, ICanHealthConstants.HARDWARE_REVISION)
+        if (Log.doLog && !vendorExtendedReadAttempted) {
+            enqueueOptionalTelemetry(
+                mBluetoothGatt?.getService(ICanHealthConstants.VENDOR_CONFIG_SERVICE),
+                ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
+            )
+        }
         if (isAuthenticated) {
             charRacp?.let { enqueueOp(GattOp.EnableIndicate(ICanHealthConstants.RACP)) }
         }
@@ -5237,6 +5300,10 @@ class ICanHealthBleManager(
             }
 
             is GattOp.Read -> {
+                if (op.charUuid == ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC && !Log.doLog) {
+                    finishGattOp()
+                    return
+                }
                 val service = gatt.getService(op.serviceUuid)
                 val char = service?.getCharacteristic(op.charUuid) ?: run {
                     if (rejectUnverifiedBindingCandidate("read characteristic missing before identity verification")) return

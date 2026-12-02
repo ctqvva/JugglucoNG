@@ -550,7 +550,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="select_unit">Select unit</string>
     <string name="select_theme">Select Theme</string>
     <string name="select_language">Select language</string>
-    <string name="system_default">System Default</string>
+    <string name="system_default">System default</string>
     <string name="scanner_label">Scanner</string>
 
     <!-- Debug Settings Strings -->
@@ -3533,6 +3533,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
         <item quantity="other">Included %d planned journal entries</item>
     </plurals>
     <string name="ican_calibration_marker">Calibration (F6)</string>
+    <string name="ican_calibration_status">Calibration</string>
+    <string name="ican_calibration_installed">Installed</string>
+    <string name="ican_calibration_not_installed">Not installed</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stable</string>
@@ -3739,6 +3742,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Move up</string>
     <string name="food_move_down">Move down</string>
     <string name="spanish">Spanish</string>
+    <string name="portuguese_portugal">Portuguese (Portugal)</string>
+    <string name="portuguese_brazil">Portuguese (Brazil)</string>
     <string name="floating_layout_reading">Reading</string>
     <string name="floating_layout_secondary">Secondary value</string>
     <string name="floating_layout_delta">Delta</string>
@@ -3747,4 +3752,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Items above it sit before the camera, the rest after it</string>
     <string name="floating_layout_hidden">Hidden</string>
     <string name="floating_layout_order_desc">Drag a handle to move an item</string>
+    <string name="font_weight_light">Light</string>
+    <string name="font_weight_regular">Regular</string>
+    <string name="font_weight_medium">Medium</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">Sane Weighted OLS</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Recency-weighted linear fit with slope guardrails</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">xDrip Median Slope</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Median pair-slope fit (Theil-Sen style), robust to outliers</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Time-Weighted Robust Regression</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Huber-style weighted regression with temporal decay</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Elastic Time-Weighted Point Interpolation</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Local anchor interpolation blended with global trend</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Adaptive Ensemble (Recommended)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Blends robust, elastic and median-slope predictions</string>
+    <string name="sensor_status_idle">Idle</string>
+    <string name="sensor_status_paused">Paused</string>
+    <string name="sensor_status_searching">Searching</string>
+    <string name="sensor_status_connecting">Connecting</string>
+    <string name="sensor_status_discovering">Discovering</string>
+    <string name="sensor_status_discovering_services">Discovering services</string>
+    <string name="sensor_status_subscribing">Subscribing</string>
+    <string name="sensor_status_authenticating">Authenticating</string>
+    <string name="sensor_status_handshaking">Handshaking</string>
+    <string name="sensor_status_syncing_time">Syncing time</string>
+    <string name="sensor_status_waiting_for_data">Waiting for data</string>
+    <string name="sensor_status_error">Error</string>
+    <string name="sensor_status_streaming_awaiting_data">Streaming (awaiting data)</string>
+    <string name="ottai_status_needs_cloud_bind">Needs cloud bind</string>
+    <string name="anytime_status_fetching_history">Fetching history %1$d/%2$d</string>
+    <string name="language_available_title">Available languages</string>
 </resources>

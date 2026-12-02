@@ -591,7 +591,7 @@
     <string name="auto">Auto</string>
     <string name="auto_raw">Auto+Raw</string>
     <string name="auto_reset_days">%1$d giorni</string>
-    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_title">Reset automatico</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Send data from this phone to another phone on your home network.
 Pressing OK will generate a connection on this phone and display a QR code that can be scanned by another Android device. Scanning the QR code with left menu→Photo on the other phone will generate a connection, by which it will receive all data from this phone.</string>
@@ -645,14 +645,14 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="deletelabel">Delete label?</string>
     <string name="deletereminder">Delete reminder?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
-    <string name="disabled_status">Disabled</string>
-    <string name="disconnect">Disconnect</string>
+    <string name="disabled_status">Disattivato</string>
+    <string name="disconnect">Disconnetti</string>
     <string name="disconnect_sensor_aidex_desc">Il sensore verrà rimosso da questo dispositivo. La cronologia resterà disponibile.</string>
     <string name="unbind_sensor">Disassocia sensore</string>
     <string name="unbind_sensor_desc">Rilascia l’associazione per consentire la connessione a un altro dispositivo.</string>
-    <string name="disconnect_sensor_desc">This will permanently stop the sensor session.</string>
+    <string name="disconnect_sensor_desc">La sessione del sensore verrà interrotta definitivamente.</string>
     <string name="disconnect_sensor_failed">Impossibile rimuovere il sensore. È ancora attivo. Riprova.</string>
-    <string name="disconnect_sensor_title">Disconnect Sensor?</string>
+    <string name="disconnect_sensor_title">Disconnettere il sensore?</string>
     <string name="disturb">Disturb</string>
     <string name="doses">" doses "</string>
     <string name="dosesprior">Only add doses from after:</string>
@@ -662,7 +662,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="emailaddresstoolong">E-Mail address too long</string>
     <string name="emailaddresstooshort">E-Mail address too short</string>
     <string name="enable_bluetooth">Enable Bluetooth</string>
-    <string name="enabled_status">Enabled</string>
+    <string name="enabled_status">Attivato</string>
     <string name="endstime">" ends at this time"</string>
     <string name="enternums">Enter amounts on</string>
     <string name="eusibionics">Sibionics GS1 Global</string>
@@ -854,17 +854,17 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="raw_auto">Raw+Auto</string>
     <string name="ready_for_use">Sensor ready for use</string>
     <string name="ready_in">" ready in "</string>
-    <string name="reconnect">Reconnect</string>
+    <string name="reconnect">Riconnetti</string>
     <string name="ican_reset_bluetooth_binding">Reimposta il collegamento Bluetooth (dati conservati)</string>
-    <string name="reconnect_sensor_desc">This will reset the connection and attempt to reconnect.</string>
-    <string name="reconnect_sensor_title">Reconnect Sensor?</string>
+    <string name="reconnect_sensor_desc">La connessione verrà reimpostata e si tenterà di riconnettersi.</string>
+    <string name="reconnect_sensor_title">Riconnettere il sensore?</string>
     <string name="remove_sensor_desc">Ciò rimuoverà permanentemente il sensore, cancellerà le chiavi di accoppiamento e interromperà la sessione. Il sensore deve essere riaccoppiato per poter essere riutilizzato.</string>
     <string name="resendmessage">Be careful not to send overlapping data to Libreview.</string>
     <string name="resendquestion">Resend data?</string>
     <string name="resendwarning">All data will be sent again which takes time and can have consequences for Libreview and Kerfstok</string>
-    <string name="reset_sensor">Reset sensor</string>
-    <string name="reset_sensor_desc">This will reset the Sibionics 2 sensor. Continue?</string>
-    <string name="reset_sensor_title">Reset sensor?</string>
+    <string name="reset_sensor">Reimposta sensore</string>
+    <string name="reset_sensor_desc">Il sensore Sibionics 2 verrà reimpostato. Continuare?</string>
+    <string name="reset_sensor_title">Reimpostare il sensore?</string>
     <string name="resetmessage">Clears transmitter memory. Should be pressed before using a new sensor in an already used transmitter.</string>
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Scansione Accu-Chek</string>
@@ -879,9 +879,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_address">Address</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
-    <string name="sensor_started">Started</string>
+    <string name="sensor_started">Avviato</string>
     <string name="sensornotstreamed">Nothing yet</string>
-    <string name="sensors_title">Sensors</string>
+    <string name="sensors_title">Sensori</string>
     <string name="sensorstreamed"></string>
     <string name="senthosts">Juggluco sends to maximal 6 hosts</string>
     <string name="separate">Separate</string>
@@ -973,7 +973,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="webserver">Web server</string>
     <string name="wentwrong">Something went wrong</string>
     <string name="wifi">Wifi</string>
-    <string name="wipe_data">Wipe sensor data</string>
+    <string name="wipe_data">Cancella i dati del sensore</string>
     <string name="withoutsaving">Leave without saving?</string>
     <string name="writedown">Write down!</string>
     <string name="wrongformat">"Wrong format "</string>
@@ -3246,6 +3246,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="nightscout_upload_sensor_start">Invia avvio sensore</string>
     <string name="nightscout_upload_sensor_start_desc">Invia un evento Sensor Start per ogni sensore (età, tipo e numero di serie)</string>
     <string name="ican_calibration_marker">Calibrazione (F6)</string>
+    <string name="ican_calibration_status">Calibrazione</string>
+    <string name="ican_calibration_installed">Installata</string>
+    <string name="ican_calibration_not_installed">Non installata</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stabile</string>
@@ -3395,6 +3398,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_down">Sposta in basso</string>
     <string name="scan_sensor_qr">Scansiona il codice QR del sensore</string>
     <string name="spanish">Spagnolo</string>
+    <string name="portuguese_portugal">Portoghese (Portogallo)</string>
+    <string name="portuguese_brazil">Portoghese (Brasile)</string>
     <string name="floating_layout_reading">Lettura</string>
     <string name="floating_layout_secondary">Valore secondario</string>
     <string name="floating_layout_delta">Delta</string>
@@ -3410,4 +3415,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Impossibile salvare il sensore. Controlla il numero di serie, la chiave e l\'indirizzo MAC.</string>
     <string name="futan_setup_saved_title">Sensore salvato</string>
     <string name="futan_setup_searching">Non ancora connesso. Il sensore si connetterà da solo quando sarà nel raggio d\'azione.</string>
+    <string name="font_weight_light">Leggero</string>
+    <string name="font_weight_regular">Normale</string>
+    <string name="font_weight_medium">Medio</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">OLS ponderati con limiti</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Regressione lineare pesata per recenza con limiti di pendenza</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">Pendenza mediana xDrip</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Mediana delle pendenze tra coppie (stile Theil-Sen), robusta ai valori anomali</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Regressione robusta pesata nel tempo</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Regressione pesata di tipo Huber con decadimento temporale</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Interpolazione elastica pesata nel tempo</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Interpolazione locale tra punti di ancoraggio unita alla tendenza globale</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Ensemble adattivo (consigliato)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Combina le previsioni robusta, elastica e a pendenza mediana</string>
+    <string name="sensor_status_idle">Inattivo</string>
+    <string name="sensor_status_paused">In pausa</string>
+    <string name="sensor_status_searching">Ricerca</string>
+    <string name="sensor_status_connecting">Connessione</string>
+    <string name="sensor_status_discovering">Rilevamento</string>
+    <string name="sensor_status_discovering_services">Rilevamento servizi</string>
+    <string name="sensor_status_subscribing">Sottoscrizione</string>
+    <string name="sensor_status_authenticating">Autenticazione</string>
+    <string name="sensor_status_handshaking">Handshake</string>
+    <string name="sensor_status_syncing_time">Sincronizzazione ora</string>
+    <string name="sensor_status_waiting_for_data">In attesa di dati</string>
+    <string name="sensor_status_error">Errore</string>
+    <string name="sensor_status_streaming_awaiting_data">Streaming (in attesa di dati)</string>
+    <string name="ottai_status_needs_cloud_bind">Serve il collegamento cloud</string>
+    <string name="anytime_status_fetching_history">Recupero cronologia %1$d/%2$d</string>
+    <string name="language_available_title">Lingue disponibili</string>
 </resources>

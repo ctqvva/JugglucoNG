@@ -514,7 +514,8 @@ what the rows around a slider already use.
 
 `scripts/ui-guardrails.py` counts the patterns above that can be checked mechanically
 (off-grid spacing, off-scale radii, hex colours, `isSystemInDarkTheme()`, `collectAsState()`,
-literal `Text("…")` and content descriptions, hand-built top bars, weight overrides, buttons
+literal `Text("…")` and content descriptions, English literals handed to a row or state as
+`title =` / `subtitle =` / `summary =` / `error =` and the like, hand-built top bars, weight overrides, buttons
 without the press-morph `shapes`) and
 compares each count with `scripts/ui-guardrails-baseline.json`. A count may go down; it may
 not go up. When you remove debt, lower the baseline in the same change:
