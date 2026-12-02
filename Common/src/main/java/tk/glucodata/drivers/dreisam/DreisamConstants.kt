@@ -24,5 +24,6 @@ internal object DreisamConstants {
     const val MIN_GLUCOSE = 2.0f
     const val MAX_GLUCOSE = 30.0f
 
-    const val SENSOR_PREFIX = "DREISAM-"
+    const val SENSOR_PREFIX = "DR"
+    const val SENSOR_ID_LENGTH = 10
 }

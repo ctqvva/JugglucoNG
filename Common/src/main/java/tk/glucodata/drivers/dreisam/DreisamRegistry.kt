@@ -34,10 +34,10 @@ object DreisamRegistry {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun sensorIdFor(code: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(code.trim().uppercase(Locale.US).toByteArray(Charsets.UTF_8))
-        return DreisamConstants.SENSOR_PREFIX + buildString(16) {
-            for (byte in digest.take(8)) {
+        val normalized = DreisamCode.normalize(code) ?: code.trim().uppercase(Locale.US)
+        val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
+        return DreisamConstants.SENSOR_PREFIX + buildString(DreisamConstants.SENSOR_ID_LENGTH - DreisamConstants.SENSOR_PREFIX.length) {
+            for (byte in digest.take(4)) {
                 val value = byte.toInt() and 0xff
                 if (value < 16) append('0')
                 append(Integer.toHexString(value))
@@ -59,7 +59,7 @@ object DreisamRegistry {
     }
 
     fun saveCode(context: Context, code: String) {
-        val normalized = code.trim().uppercase(Locale.US)
+        val normalized = DreisamCode.normalize(code) ?: return
         val existing = load(context)
         if (existing.code.isNotBlank() && existing.code != normalized) {
             removeActiveSensor(context)

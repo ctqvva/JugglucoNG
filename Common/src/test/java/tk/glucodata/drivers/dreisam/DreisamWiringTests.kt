@@ -35,6 +35,8 @@ class DreisamWiringTests {
         val first = DreisamRegistry.sensorIdFor("1AB001001")
         assertEquals(first, DreisamRegistry.sensorIdFor("1ab001001"))
         assertTrue(first.startsWith(DreisamConstants.SENSOR_PREFIX))
+        assertEquals(DreisamConstants.SENSOR_ID_LENGTH, first.length)
+        assertEquals(DreisamRegistry.sensorIdFor("1AB-001001"), DreisamRegistry.sensorIdFor("1AB001001"))
         assertTrue(!first.contains("1AB001001", ignoreCase = true))
         assertTrue(first != DreisamRegistry.sensorIdFor("1AB001002"))
     }

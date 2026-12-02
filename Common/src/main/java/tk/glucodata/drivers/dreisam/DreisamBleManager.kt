@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.ParcelUuid
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import tk.glucodata.Applic
@@ -70,6 +71,7 @@ class DreisamBleManager(
     @Volatile private var handshakeStarted = false
     @Volatile private var verifiedSensor = false
     private val writeQueue = ArrayDeque<ByteArray>()
+    private val rejectedAddresses = Collections.synchronizedSet(mutableSetOf<String>())
     @Volatile private var writePending = false
 
     override var viewMode: Int
@@ -137,6 +139,7 @@ class DreisamBleManager(
     override fun connectDevice(delayMillis: Long): Boolean {
         if (Applic.isWearable || coefficients == null) return false
         stop = false
+        rejectedAddresses.clear()
         generation.incrementAndGet()
         val token = generation.get()
         mainHandler.postDelayed({
@@ -180,8 +183,9 @@ class DreisamBleManager(
     override fun removeManagedPersistence(context: Context) = DreisamRegistry.removeActiveSensor(context)
 
     internal fun updateCode(value: String) {
-        code = value.trim().uppercase()
+        code = DreisamCode.normalize(value) ?: value.trim().uppercase()
         coefficients = DreisamCalibration.fromCode(code)
+        rejectedAddresses.clear()
     }
 
     internal fun connectAfterSetup() {
@@ -231,6 +235,7 @@ class DreisamBleManager(
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             sessionHandler.post {
                 if (stop || activeScanToken == 0) return@post
+                if (result.device.address in rejectedAddresses) return@post
                 cancelScan()
                 val context = Applic.app ?: return@post
                 verifiedSensor = false
@@ -334,8 +339,15 @@ class DreisamBleManager(
     }
 
     private fun reject(reason: Reject, gatt: BluetoothGatt) {
-        setPhase(Phase.IDLE, localized(resIdFor(reason), reason.reason))
+        rejectedAddresses.add(gatt.device.address)
+        setPhase(Phase.SCANNING, localized(resIdFor(reason), reason.reason))
         closeMatchingGatt(gatt)
+        sessionHandler.postDelayed({
+            if (!stop) {
+                generation.incrementAndGet()
+                startScan(generation.get())
+            }
+        }, 500L)
     }
 
     private fun resIdFor(reason: Reject): Int = when (reason) {
