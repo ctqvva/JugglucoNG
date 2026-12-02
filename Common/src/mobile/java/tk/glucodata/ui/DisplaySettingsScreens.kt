@@ -166,9 +166,9 @@ fun NotificationSettingsScreen(
                     searchAnchor = SettingsSearchAnchors.forRow(R.string.font_weight_label),
                     options = listOf(300, 400, 500),
                     labels = listOf(
-                        stringResource(R.string.theme_light),
-                        stringResource(R.string.regular),
-                        stringResource(R.string.medium)
+                        stringResource(R.string.font_weight_light),
+                        stringResource(R.string.font_weight_regular),
+                        stringResource(R.string.font_weight_medium)
                     ),
                     selectedOption = fontWeight,
                     onOptionSelected = { fontWeight = it; save() }
@@ -737,9 +737,9 @@ fun FloatingGlucoseSettingsScreen(
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.font_weight_label),
                 options = listOf("LIGHT", "REGULAR", "MEDIUM"),
                 labels = listOf(
-                    stringResource(R.string.theme_light),
-                    stringResource(R.string.regular),
-                    stringResource(R.string.medium)
+                    stringResource(R.string.font_weight_light),
+                    stringResource(R.string.font_weight_regular),
+                    stringResource(R.string.font_weight_medium)
                 ),
                 selectedOption = fontWeight,
                 onOptionSelected = { repository.setFontWeight(it) }
@@ -854,9 +854,9 @@ fun AodSettingsScreen(navController: NavController) {
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.font_weight_label),
                 options = listOf(300, 400, 500),
                 labels = listOf(
-                    stringResource(R.string.theme_light),
-                    stringResource(R.string.regular),
-                    stringResource(R.string.medium)
+                    stringResource(R.string.font_weight_light),
+                    stringResource(R.string.font_weight_regular),
+                    stringResource(R.string.font_weight_medium)
                 ),
                 selectedOption = fontWeight,
                 onOptionSelected = { fontWeight = it; save() }

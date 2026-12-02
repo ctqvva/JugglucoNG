@@ -16,6 +16,7 @@ internal object RestrictedModeRoutes {
     const val DISPLAY_FLOATING = "settings/floating-display"
     const val DISPLAY_LOCK_SCREEN = "settings/aod-display"
     const val READINESS = "settings/cgm-readiness"
+    const val LANGUAGE = tk.glucodata.ui.LANGUAGE_SETTINGS_ROUTE
 
     /**
      * How readings look, not what they are: smoothing and prediction change the numbers
@@ -33,6 +34,8 @@ internal object RestrictedModeRoutes {
         "settings",
         // Readiness only checks permissions and battery settings that keep a sensor working.
         READINESS,
+        // The app's language: what the restricted Settings tab always offered, as a dialog then.
+        LANGUAGE,
     )
 
     fun isOpenWhileLocked(route: String?, config: RestrictedModeConfig): Boolean = when {

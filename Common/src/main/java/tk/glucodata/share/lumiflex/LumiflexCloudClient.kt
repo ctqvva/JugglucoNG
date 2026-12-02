@@ -184,6 +184,26 @@ class LumiflexCloudClient(
         return classifySync(response)
     }
 
+    /** The official follower renders its big number from this server-side trend, not from history. */
+    fun saveTrend(token: String, userId: String, trend: LumiflexTrend): SyncResult {
+        if (token.isBlank() || userId.isBlank()) {
+            return SyncResult.Failed(LumiflexCloudError.Kind.OTHER, 400, "Session required")
+        }
+        val zone = TimeZone.getDefault()
+        val formatter = SimpleDateFormat(DATE_PATTERN, Locale.US).apply { timeZone = zone }
+        val rules = zone.toZoneId().rules
+        val body = JSONObject()
+            .put("appTime", formatter.format(Date(trend.timeMs)))
+            .put("trend", trend.trend)
+            .put("trendValue", trend.trendValue)
+            .put("trendId", trend.trendId)
+            .put("dstOffset", rules.getDaylightSavings(java.time.Instant.ofEpochMilli(trend.timeMs)).seconds.toString())
+            .put("userId", userId)
+            .put("appTimeZone", zone.id)
+            .toString()
+        return classifySync(post(LumiflexCloudConstants.PATH_USER_TREND, body, token, userId))
+    }
+
     sealed class AuthorizationList {
         data class Ok(val rows: List<FollowerInfo>) : AuthorizationList()
         data class Failed(val kind: LumiflexCloudError.Kind, val code: Int) : AuthorizationList()
