@@ -428,7 +428,7 @@ internal fun AiDexScanStep(
                     FilterChip(
                         selected = connectAsG9,
                         onClick = onToggleG9,
-                        label = { Text("AiDEX G9 (CGM3)") },
+                        label = { Text(stringResource(R.string.aidex_g9_cgm3_label)) },
                     )
                 }
                 if (!scanPermissionGranted || !bluetoothEnabled || scanError != null) {
