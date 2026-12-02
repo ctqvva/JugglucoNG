@@ -32,12 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import tk.glucodata.Log
 import tk.glucodata.R
 import tk.glucodata.drivers.futan.FutanPersistence
+import tk.glucodata.drivers.futan.FutanQrCode
 import tk.glucodata.drivers.futan.FutanRegistry
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
@@ -69,7 +71,26 @@ fun FutanSetupWizard(
     var keyInput by remember { mutableStateOf("") }
     var macInput by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
+    var scanRejection by remember { mutableStateOf(false) }
+    var scannerTouched by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<FutanInput?>(null) }
+
+    fun applyScanned(raw: String): Boolean {
+        val payload = FutanQrCode.parse(raw) ?: run {
+            scanRejection = true
+            return false
+        }
+        snInput = payload.serialNumber
+        scanRejection = false
+        failed = false
+        return true
+    }
+
+    val launchFullscreenScan = rememberUnifiedQrScanLauncher(
+        requestCode = tk.glucodata.MainActivity.REQUEST_BARCODE,
+        title = stringResource(R.string.futan_sensor),
+        onScanResult = { raw -> applyScanned(raw) },
+    )
 
     val sn = snInput.trim()
     val key = keyInput.trim().uppercase()
@@ -139,7 +160,7 @@ fun FutanSetupWizard(
                 FutanSetupStep.ENTRY -> Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState().scrollsUnderTopBar())
+                        .verticalScroll(rememberScrollState().scrollsUnderTopBar(), enabled = !scannerTouched)
                         .padding(horizontal = ui.horizontalPadding)
                         .imePadding(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -152,9 +173,31 @@ fun FutanSetupWizard(
 
                     SensorWizardHero(
                         SensorType.FUTAN,
-                        title = stringResource(R.string.futan_sensor_desc),
+                        title = stringResource(R.string.scan_sensor_qr_desc),
                         compact = rememberSensorHeroCompact(sharesScreen = false),
                     )
+
+                    Spacer(modifier = Modifier.height(ui.spacerMedium))
+
+                    InlineQrScannerCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (ui.compact) 240.dp else 280.dp),
+                        scannerEnabled = !failed,
+                        onScanResult = { raw -> applyScanned(raw) },
+                        onManualFallback = launchFullscreenScan,
+                        manualFallbackLabel = stringResource(R.string.scan_qr_button),
+                        onTouchInteractionChanged = { scannerTouched = it },
+                    )
+
+                    if (scanRejection) {
+                        Spacer(modifier = Modifier.height(ui.spacerSmall))
+                        Text(
+                            text = stringResource(R.string.futan_scan_rejected),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(ui.spacerMedium))
 

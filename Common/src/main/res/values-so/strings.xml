@@ -3607,6 +3607,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="futan_setup_failed">Dareemaha lama keydin karin. Hubi lambarka taxanaha, furaha iyo cinwaanka MAC.</string>
     <string name="futan_setup_saved_title">Dareemaha waa la keydiyay</string>
     <string name="futan_setup_searching">Weli lama xiriirin. Dareemaha wuu isku xiri doonaa marka uu u dhow yahay.</string>
+    <string name="futan_scan_rejected">Koodhkan QR-ku ma aha koodhka dareemaha Futan.</string>
     <string name="font_weight_light">Khafiif</string>
     <string name="font_weight_regular">Caadi</string>
     <string name="font_weight_medium">Dhexdhexaad</string>

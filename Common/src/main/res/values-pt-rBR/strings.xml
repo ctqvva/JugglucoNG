@@ -3565,4 +3565,5 @@
     <string name="futan_setup_failed">Não foi possível salvar o sensor. Verifique o número de série, a chave e o endereço MAC.</string>
     <string name="futan_setup_saved_title">Sensor salvo</string>
     <string name="futan_setup_searching">Ainda não conectado. O sensor se conecta sozinho quando estiver ao alcance.</string>
+    <string name="futan_scan_rejected">Este código QR não é um código de sensor Futan.</string>
 </resources>

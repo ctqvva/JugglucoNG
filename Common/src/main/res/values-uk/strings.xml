@@ -3519,6 +3519,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Не вдалося зберегти сенсор. Перевірте серійний номер, ключ і MAC-адресу.</string>
     <string name="futan_setup_saved_title">Сенсор збережено</string>
     <string name="futan_setup_searching">Поки не під’єднано. Сенсор під’єднається сам, коли буде поруч.</string>
+    <string name="futan_scan_rejected">Цей QR-код не є кодом сенсора Futan.</string>
     <string name="font_weight_light">Світлий</string>
     <string name="font_weight_regular">Звичайний</string>
     <string name="font_weight_medium">Середній</string>

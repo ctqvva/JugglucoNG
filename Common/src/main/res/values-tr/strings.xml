@@ -3451,6 +3451,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="futan_setup_failed">Sensör kaydedilemedi. Seri numarasını, anahtarı ve MAC adresini kontrol edin.</string>
     <string name="futan_setup_saved_title">Sensör kaydedildi</string>
     <string name="futan_setup_searching">Henüz bağlanmadı. Sensör menzile girdiğinde kendiliğinden bağlanacak.</string>
+    <string name="futan_scan_rejected">Bu QR kod bir Futan sensör kodu değil.</string>
     <string name="font_weight_light">İnce</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Orta</string>

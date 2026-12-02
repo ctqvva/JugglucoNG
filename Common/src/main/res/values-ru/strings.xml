@@ -3553,6 +3553,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Не удалось сохранить сенсор. Проверьте серийный номер, ключ и MAC-адрес.</string>
     <string name="futan_setup_saved_title">Сенсор сохранён</string>
     <string name="futan_setup_searching">Пока не подключён. Сенсор подключится сам, когда окажется рядом.</string>
+    <string name="futan_scan_rejected">Этот QR-код не является кодом сенсора Futan.</string>
     <string name="font_weight_light">Светлый</string>
     <string name="font_weight_regular">Обычный</string>
     <string name="font_weight_medium">Средний</string>

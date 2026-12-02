@@ -3514,6 +3514,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Не ўдалося захаваць сэнсар. Праверце серыйны нумар, ключ і MAC-адрас.</string>
     <string name="futan_setup_saved_title">Сэнсар захаваны</string>
     <string name="futan_setup_searching">Пакуль не падключаны. Сэнсар падключыцца сам, калі будзе побач.</string>
+    <string name="futan_scan_rejected">Гэты QR-код не з’яўляецца кодам сэнсара Futan.</string>
     <string name="font_weight_light">Светлы</string>
     <string name="font_weight_regular">Звычайны</string>
     <string name="font_weight_medium">Сярэдні</string>

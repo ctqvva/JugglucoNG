@@ -3491,6 +3491,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="futan_setup_failed">A szenzort nem sikerült menteni. Ellenőrizze a sorozatszámot, a kulcsot és a MAC-címet.</string>
     <string name="futan_setup_saved_title">Szenzor mentve</string>
     <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>
+    <string name="futan_scan_rejected">Ez a QR-kód nem egy Futan szenzorkód.</string>
     <string name="font_weight_light">Vékony</string>
     <string name="font_weight_regular">Normál</string>
     <string name="font_weight_medium">Közepes</string>

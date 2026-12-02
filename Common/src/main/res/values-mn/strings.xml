@@ -3523,6 +3523,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="futan_setup_failed">Мэдрэгчийг хадгалж чадсангүй. Серийн дугаар, түлхүүр болон MAC хаягийг шалгана уу.</string>
     <string name="futan_setup_saved_title">Мэдрэгч хадгалагдлаа</string>
     <string name="futan_setup_searching">Одоогоор холбогдоогүй. Мэдрэгч ойр байх үед өөрөө холбогдоно.</string>
+    <string name="futan_scan_rejected">Энэ QR код нь Futan мэдрэгчийн код биш байна.</string>
     <string name="font_weight_light">Нимгэн</string>
     <string name="font_weight_regular">Энгийн</string>
     <string name="font_weight_medium">Дунд</string>

@@ -3431,6 +3431,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Impossible d\'enregistrer le capteur. Vérifiez le numéro de série, la clé et l\'adresse MAC.</string>
     <string name="futan_setup_saved_title">Capteur enregistré</string>
     <string name="futan_setup_searching">Pas encore connecté. Le capteur se connectera seul dès qu\'il sera à portée.</string>
+    <string name="futan_scan_rejected">Ce code QR n’est pas un code de capteur Futan.</string>
     <string name="font_weight_light">Léger</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Moyen</string>

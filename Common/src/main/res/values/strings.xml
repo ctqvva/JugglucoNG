@@ -1108,6 +1108,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Could not save the sensor. Check the serial number, key and MAC address.</string>
     <string name="futan_setup_saved_title">Sensor saved</string>
     <string name="futan_setup_searching">Not connected yet. The sensor connects on its own when it is in range.</string>
+    <string name="futan_scan_rejected">This QR code is not a Futan sensor code.</string>
     <string name="medtrum_sensor_models" translatable="false">S9 MD3660</string>
     <string name="medtrum_sensor_desc">Enter the serial number printed on the transmitter (hexadecimal)</string>
     <string name="medtrum_setup_saved_title">Sensor saved</string>

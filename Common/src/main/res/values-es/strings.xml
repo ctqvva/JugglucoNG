@@ -3690,6 +3690,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="futan_setup_failed">No se pudo guardar el sensor. Comprueba el número de serie, la clave y la dirección MAC.</string>
     <string name="futan_setup_saved_title">Sensor guardado</string>
     <string name="futan_setup_searching">Aún no conectado. El sensor se conecta solo cuando está al alcance.</string>
+    <string name="futan_scan_rejected">Este código QR no es un código de sensor Futan.</string>
     <string name="font_weight_light">Ligera</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Media</string>

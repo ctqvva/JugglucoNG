@@ -3424,6 +3424,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Sensorn kunde inte sparas. Kontrollera serienumret, nyckeln och MAC-adressen.</string>
     <string name="futan_setup_saved_title">Sensorn sparad</string>
     <string name="futan_setup_searching">Inte ansluten än. Sensorn ansluter av sig själv när den är inom räckhåll.</string>
+    <string name="futan_scan_rejected">Denna QR-kod är ingen Futan-sensorkod.</string>
     <string name="font_weight_light">Lätt</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Medium</string>

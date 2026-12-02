@@ -3426,6 +3426,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Não foi possível guardar o sensor. Verifique o número de série, a chave e o endereço MAC.</string>
     <string name="futan_setup_saved_title">Sensor guardado</string>
     <string name="futan_setup_searching">Ainda não ligado. O sensor liga-se sozinho quando estiver ao alcance.</string>
+    <string name="futan_scan_rejected">Este código QR não é um código de sensor Futan.</string>
     <string name="font_weight_light">Leve</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Média</string>
