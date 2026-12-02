@@ -41,6 +41,8 @@ object StatsReportExporter {
     private const val TAG = "StatsReportExporter"
     private const val SHARE_CACHE_DIR = "exports"
     private const val SHARE_FILE_PREFIX = "JugglucoNG_AGP_"
+    private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000L
+    private const val SHARE_CACHE_MAX_FILES = 10
 
     enum class PdfVisualStyle(
         val prefValue: String,
@@ -214,8 +216,9 @@ object StatsReportExporter {
     }
 
     /**
-     * Generates the PDF into `cacheDir/exports/` (cleaning earlier staged AGP files)
-     * and returns a FileProvider URI ready for Android's Share sheet.
+     * Generates the PDF into a unique file inside `cacheDir/exports/` so earlier shared
+     * drafts/viewers keep their URI intact, pruning only exports older than 24 hours (or
+     * beyond the newest [SHARE_CACHE_MAX_FILES] files).
      */
     suspend fun exportPdfToShareCache(
         context: Context,
@@ -233,15 +236,44 @@ object StatsReportExporter {
                 options = options
             )
             val cacheDir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
-            cacheDir.listFiles { file ->
-                file.isFile && file.name.startsWith(SHARE_FILE_PREFIX) && file.name.endsWith(".pdf")
-            }?.forEach { stale -> runCatching { stale.delete() } }
-
-            val targetFile = File(cacheDir, suggestedFileName(reportDays, uiState.activeRange))
+            val targetFile = createUniqueShareFile(cacheDir, reportDays, uiState.activeRange)
             FileOutputStream(targetFile).use { out -> writePdf(renderer, out) }
+            pruneStaleShareFiles(cacheDir, keepFile = targetFile)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
         }.onFailure {
             Log.e(TAG, "exportPdfToShareCache failed", it)
+        }
+    }
+
+    internal fun createUniqueShareFile(
+        cacheDir: File,
+        reportDays: Int,
+        dateRange: StatsDateRange? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): File {
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(nowMillis))
+        val span = (dateRange?.daySpan ?: reportDays).coerceAtLeast(1)
+        val nonce = java.util.UUID.randomUUID().toString().substring(0, 6)
+        return File(cacheDir, "${SHARE_FILE_PREFIX}${span}d_${stamp}_${nonce}.pdf")
+    }
+
+    internal fun pruneStaleShareFiles(
+        cacheDir: File,
+        keepFile: File? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val existing = cacheDir.listFiles { file ->
+            file.isFile && file.name.startsWith(SHARE_FILE_PREFIX) && file.name.endsWith(".pdf")
+        }?.sortedByDescending { it.lastModified() } ?: return
+
+        val cutoff = nowMillis - SHARE_CACHE_MAX_AGE_MS
+        existing.forEachIndexed { index, file ->
+            if (keepFile != null && file.absolutePath == keepFile.absolutePath) return@forEachIndexed
+            val tooOld = file.lastModified() < cutoff
+            val overQuota = index >= SHARE_CACHE_MAX_FILES
+            if (tooOld || overQuota) {
+                runCatching { file.delete() }
+            }
         }
     }
 
@@ -785,7 +817,11 @@ object StatsReportExporter {
                 rightColLeft,
                 contentRight,
                 y,
-                rightNote = cleanStr(R.string.report_tir_target)
+                rightNote = if (StatsReportCharts.matchesClinicalTargetBand(uiState.targets)) {
+                    cleanStr(R.string.report_tir_target)
+                } else {
+                    null
+                }
             )
             StatsReportCharts.drawTirDistributionBlock(
                 canvas = canvas,
@@ -1541,12 +1577,12 @@ object StatsReportExporter {
         }
 
         private fun drawThresholdExposureTable(canvas: Canvas, startY: Float): Float {
-            val activeDays = max(summary.coverage.daysWithData.toFloat(), 1f)
+            val windowDays = summary.coverage.windowDays.coerceAtLeast(1f)
             val rows = StatsReportCharts.computeThresholdExposures(
                 readings = uiState.readings,
                 targets = uiState.targets,
                 cadenceMillis = summary.coverage.cadenceMillis,
-                activeDays = activeDays,
+                windowDays = windowDays,
                 formatGlucose = { formatGlucose(it, true) }
             )
             if (rows.isEmpty()) return startY + 24f

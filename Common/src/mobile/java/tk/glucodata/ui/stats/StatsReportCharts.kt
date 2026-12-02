@@ -160,8 +160,9 @@ internal object StatsReportCharts {
     }
 
     /**
-     * Wraps 24 hourly AGP bins (0..23) cleanly across a full 00:00–24:00 clock
-     * by closing hour 24 to the midnight continuity point (hour 0).
+     * Wraps 24 hourly AGP bins (0..23) across a 00:00–24:00 clock.
+     * Closes hour 24 to the midnight continuity point only when both hour 0 and hour 23
+     * have data, avoiding fabricated curves across unmeasured hours.
      */
     fun wrapAgpBinsTo24Hours(bins: List<AgpHourBin>): List<AgpPlotPoint> {
         val byHour = bins.filter { it.sampleCount > 0 }.associateBy { it.hour }
@@ -193,18 +194,47 @@ internal object StatsReportCharts {
                 p75 = avg(last.p75MgDl, first.p75MgDl),
                 p90 = avg(last.p90MgDl, first.p90MgDl)
             )
-        } else if (first != null) {
-            points += AgpPlotPoint(
-                hour = 24f,
-                p10 = first.p10MgDl,
-                p25 = first.p25MgDl,
-                median = first.medianMgDl,
-                p75 = first.p75MgDl,
-                p90 = first.p90MgDl
-            )
         }
         return points
     }
+
+    /** Splits AGP points into contiguous hourly runs so unmeasured hour gaps are never bridged. */
+    fun splitContiguousAgpRuns(points: List<AgpPlotPoint>): List<List<AgpPlotPoint>> {
+        if (points.isEmpty()) return emptyList()
+        val runs = mutableListOf<MutableList<AgpPlotPoint>>()
+        var current = mutableListOf(points.first())
+        runs += current
+        for (i in 1 until points.size) {
+            if (points[i].hour - points[i - 1].hour > 1.05f) {
+                current = mutableListOf(points[i])
+                runs += current
+            } else {
+                current += points[i]
+            }
+        }
+        return runs
+    }
+
+    /**
+     * Tolerance (mg/dL) allowing standard mmol/L equivalents (3.0 / 3.9 / 10.0 / 13.9 mmol/L)
+     * to match fixed international consensus thresholds (54 / 70 / 180 / 250 mg/dL).
+     */
+    private const val CONSENSUS_THRESHOLD_TOLERANCE_MGDL = 3f
+
+    fun matchesClinicalVeryLow(targets: StatsTargets): Boolean =
+        abs(targets.veryLowMgDl - StatsAnalytics.CLINICAL_VERY_LOW_MGDL) <= CONSENSUS_THRESHOLD_TOLERANCE_MGDL
+
+    fun matchesClinicalLow(targets: StatsTargets): Boolean =
+        abs(targets.lowMgDl - StatsAnalytics.CLINICAL_LOW_MGDL) <= CONSENSUS_THRESHOLD_TOLERANCE_MGDL
+
+    fun matchesClinicalHigh(targets: StatsTargets): Boolean =
+        abs(targets.highMgDl - StatsAnalytics.CLINICAL_HIGH_MGDL) <= CONSENSUS_THRESHOLD_TOLERANCE_MGDL
+
+    fun matchesClinicalVeryHigh(targets: StatsTargets): Boolean =
+        abs(targets.veryHighMgDl - StatsAnalytics.CLINICAL_VERY_HIGH_MGDL) <= CONSENSUS_THRESHOLD_TOLERANCE_MGDL
+
+    fun matchesClinicalTargetBand(targets: StatsTargets): Boolean =
+        matchesClinicalLow(targets) && matchesClinicalHigh(targets)
 
     /**
      * Fritsch-Carlson monotone cubic Hermite spline.
@@ -326,20 +356,21 @@ internal object StatsReportCharts {
 
     /**
      * Gap-aware, cadence-aware clinical threshold exposure summary.
-     * Matches StatsAnalytics.detectEpisodes rules: breaks runs on sensor outages >30 min,
-     * merges brief returns <=15 min, requires duration >=15 min, and normalizes per active day.
+     * Matches StatsAnalytics.detectEpisodes / summarizeEpisodes rules: breaks runs on sensor
+     * outages >30 min, merges brief returns <=15 min, requires duration >=15 min, and normalizes
+     * per report window day (`coverage.windowDays.coerceAtLeast(1f)`).
      */
     fun computeThresholdExposures(
         readings: List<GlucosePoint>,
         targets: StatsTargets,
         cadenceMillis: Long,
-        activeDays: Float,
+        windowDays: Float,
         formatGlucose: (Float) -> String
     ): List<ThresholdExposureRow> {
         if (readings.isEmpty()) return emptyList()
         val sorted = StatsAnalytics.sortedByTimestampIfNeeded(readings)
         val safeCadence = cadenceMillis.coerceIn(MINUTE_MS, 15L * MINUTE_MS)
-        val daysDenominator = activeDays.coerceAtLeast(1f)
+        val daysDenominator = windowDays.coerceAtLeast(1f)
 
         val lowThresholds = buildList {
             add(targets.veryLowMgDl)
@@ -507,12 +538,18 @@ internal object StatsReportCharts {
             val hatchKind: Int // 0 = solid, 1 = forward hatch, 2 = reverse hatch
         )
 
+        val showVeryHighGoal = matchesClinicalVeryHigh(targets)
+        val showAboveGoal = matchesClinicalHigh(targets)
+        val showTargetGoal = matchesClinicalTargetBand(targets)
+        val showBelowGoal = matchesClinicalLow(targets)
+        val showVeryLowGoal = matchesClinicalVeryLow(targets)
+
         val rows = listOf(
-            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, "< 5%", 1),
+            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, if (showVeryHighGoal) "< 5%" else "", 1),
             TirRow(bandLabels[1], "${formatGlucose(targets.highMgDl)}–${formatGlucose(targets.veryHighMgDl)}", tir.highPercent, palette.tirHigh, "", 0),
-            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, "≥ 70%", 0),
+            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, if (showTargetGoal) "≥ 70%" else "", 0),
             TirRow(bandLabels[3], "${formatGlucose(targets.veryLowMgDl)}–${formatGlucose(targets.lowMgDl)}", tir.lowPercent, palette.tirLow, "", 0),
-            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, "< 1%", 2)
+            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, if (showVeryLowGoal) "< 1%" else "", 2)
         )
 
         val summaryFooterHeight = 40f
@@ -636,7 +673,7 @@ internal object StatsReportCharts {
         val combinedValPaint = tabularPaint(typefaces.bodyBold, 13.5f, palette.ink, Paint.Align.RIGHT)
         val combinedGoalPaint = tabularPaint(typefaces.bodyRegular, 11.5f, palette.inkMuted, Paint.Align.RIGHT)
 
-        fun drawCombinedBracket(firstRow: Int, lastRow: Int, combinedPct: Float, goalText: String, goalExceeded: Boolean) {
+        fun drawCombinedBracket(firstRow: Int, lastRow: Int, combinedPct: Float, goalText: String?, goalExceeded: Boolean) {
             val top = barTop + firstRow * rowHeight + 10f
             val bottom = barTop + (lastRow + 1) * rowHeight - 10f
             val midY = (top + bottom) * 0.5f
@@ -645,35 +682,41 @@ internal object StatsReportCharts {
             canvas.drawLine(bracketX, top, bracketX, bottom, bracketPaint)
             canvas.drawLine(bracketX - tickW, bottom, bracketX, bottom, bracketPaint)
 
-            combinedValPaint.color = if (!palette.isMonochrome && goalExceeded) palette.caution else palette.ink
-            canvas.drawText(formatPercent(combinedPct), tableRight, midY - 1.5f, combinedValPaint)
-            canvas.drawText(goalText, tableRight, midY + 13f, combinedGoalPaint)
+            combinedValPaint.color = if (!palette.isMonochrome && goalText != null && goalExceeded) palette.caution else palette.ink
+            if (goalText != null) {
+                canvas.drawText(formatPercent(combinedPct), tableRight, midY - 1.5f, combinedValPaint)
+                canvas.drawText(goalText, tableRight, midY + 13f, combinedGoalPaint)
+            } else {
+                canvas.drawText(formatPercent(combinedPct), tableRight, midY + 4.5f, combinedValPaint)
+            }
         }
 
         drawCombinedBracket(
             firstRow = 0,
             lastRow = 1,
             combinedPct = tir.aboveRangePercent,
-            goalText = "< 25%",
+            goalText = if (showAboveGoal) "< 25%" else null,
             goalExceeded = tir.aboveRangePercent >= 25f
         )
         drawCombinedBracket(
             firstRow = 3,
             lastRow = 4,
             combinedPct = tir.belowRangePercent,
-            goalText = "< 4%",
+            goalText = if (showBelowGoal) "< 4%" else null,
             goalExceeded = tir.belowRangePercent >= 4f
         )
 
         // Bottom goal status strip
         val stripTop = barBottom + 10f
         canvas.drawLine(bounds.left, stripTop, bounds.right, stripTop, rulePaint)
-        val goalMet = tir.inRangePercent >= 70f
-        val statusColor = if (palette.isMonochrome) palette.ink else if (goalMet) palette.positive else palette.attention
-        val statusDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = statusColor }
-        canvas.drawCircle(bounds.left + 5f, stripTop + 17f, 4.5f, statusDotPaint)
-        val statusTextPaint = tabularPaint(typefaces.bodyBold, 14f, statusColor)
-        canvas.drawText(if (goalMet) goalMetText else belowGoalText, bounds.left + 15f, stripTop + 22f, statusTextPaint)
+        if (showTargetGoal) {
+            val goalMet = tir.inRangePercent >= 70f
+            val statusColor = if (palette.isMonochrome) palette.ink else if (goalMet) palette.positive else palette.attention
+            val statusDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = statusColor }
+            canvas.drawCircle(bounds.left + 5f, stripTop + 17f, 4.5f, statusDotPaint)
+            val statusTextPaint = tabularPaint(typefaces.bodyBold, 14f, statusColor)
+            canvas.drawText(if (goalMet) goalMetText else belowGoalText, bounds.left + 15f, stripTop + 22f, statusTextPaint)
+        }
 
         val summaryRightPaint = tabularPaint(typefaces.bodyRegular, 13.5f, palette.inkSecondary, Paint.Align.RIGHT)
         canvas.drawText("$belowSummaryText  ·  $aboveSummaryText", bounds.right, stripTop + 22f, summaryRightPaint)
@@ -848,57 +891,63 @@ internal object StatsReportCharts {
             canvas.drawText(label, pill.left + 6f, yPos + 4.2f, tagPaint)
         }
 
-        // Clip data curves cleanly inside plot frame
+        // Clip data curves cleanly inside plot frame and draw per contiguous hourly run
+        // so unmeasured hour gaps are never bridged with fabricated curves.
         canvas.save()
         canvas.clipRect(plotRect)
 
-        val p90Pts = plotPoints.mapNotNull { pt -> pt.p90?.let { xForHour(pt.hour) to yFor(it) } }
-        val p10Pts = plotPoints.mapNotNull { pt -> pt.p10?.let { xForHour(pt.hour) to yFor(it) } }
-        val p75Pts = plotPoints.mapNotNull { pt -> pt.p75?.let { xForHour(pt.hour) to yFor(it) } }
-        val p25Pts = plotPoints.mapNotNull { pt -> pt.p25?.let { xForHour(pt.hour) to yFor(it) } }
-        val medPts = plotPoints.mapNotNull { pt -> pt.median?.let { xForHour(pt.hour) to yFor(it) } }
-
-        // 1) Outer P10–P90 translucent band + thin boundary lines
-        if (p90Pts.size >= 2 && p10Pts.size >= 2) {
-            val outerBand = buildClosedMonotoneBandPath(p90Pts, p10Pts, plotRect.top, plotRect.bottom)
-            val outerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = palette.agpOuterFill
+        val outerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.agpOuterFill
+        }
+        val outerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
+            color = palette.agpOuterStroke
+            if (palette.isMonochrome) {
+                pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
             }
-            canvas.drawPath(outerBand, outerFillPaint)
-
-            val outerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.4f
-                color = palette.agpOuterStroke
-                if (palette.isMonochrome) {
-                    pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
-                }
-            }
-            canvas.drawPath(buildMonotoneCurvePath(p90Pts, plotRect.top, plotRect.bottom), outerStrokePaint)
-            canvas.drawPath(buildMonotoneCurvePath(p10Pts, plotRect.top, plotRect.bottom), outerStrokePaint)
+        }
+        val iqrFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.agpIqrFill
+        }
+        val medianPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.6f
+            color = palette.agpMedian
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val singlePointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.agpMedian
         }
 
-        // 2) Inner P25–P75 IQR band
-        if (p75Pts.size >= 2 && p25Pts.size >= 2) {
-            val iqrBand = buildClosedMonotoneBandPath(p75Pts, p25Pts, plotRect.top, plotRect.bottom)
-            val iqrFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = palette.agpIqrFill
-            }
-            canvas.drawPath(iqrBand, iqrFillPaint)
-        }
+        splitContiguousAgpRuns(plotPoints).forEach { run ->
+            val p90Pts = run.mapNotNull { pt -> pt.p90?.let { xForHour(pt.hour) to yFor(it) } }
+            val p10Pts = run.mapNotNull { pt -> pt.p10?.let { xForHour(pt.hour) to yFor(it) } }
+            val p75Pts = run.mapNotNull { pt -> pt.p75?.let { xForHour(pt.hour) to yFor(it) } }
+            val p25Pts = run.mapNotNull { pt -> pt.p25?.let { xForHour(pt.hour) to yFor(it) } }
+            val medPts = run.mapNotNull { pt -> pt.median?.let { xForHour(pt.hour) to yFor(it) } }
 
-        // 3) Bold Median (50th percentile) smooth curve
-        if (medPts.size >= 2) {
-            val medianPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.6f
-                color = palette.agpMedian
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
+            if (p90Pts.size >= 2 && p10Pts.size >= 2) {
+                val outerBand = buildClosedMonotoneBandPath(p90Pts, p10Pts, plotRect.top, plotRect.bottom)
+                canvas.drawPath(outerBand, outerFillPaint)
+                canvas.drawPath(buildMonotoneCurvePath(p90Pts, plotRect.top, plotRect.bottom), outerStrokePaint)
+                canvas.drawPath(buildMonotoneCurvePath(p10Pts, plotRect.top, plotRect.bottom), outerStrokePaint)
             }
-            canvas.drawPath(buildMonotoneCurvePath(medPts, plotRect.top, plotRect.bottom), medianPaint)
+
+            if (p75Pts.size >= 2 && p25Pts.size >= 2) {
+                val iqrBand = buildClosedMonotoneBandPath(p75Pts, p25Pts, plotRect.top, plotRect.bottom)
+                canvas.drawPath(iqrBand, iqrFillPaint)
+            }
+
+            if (medPts.size >= 2) {
+                canvas.drawPath(buildMonotoneCurvePath(medPts, plotRect.top, plotRect.bottom), medianPaint)
+            } else if (medPts.size == 1) {
+                canvas.drawCircle(medPts.first().first, medPts.first().second, 3.2f, singlePointPaint)
+            }
         }
 
         canvas.restore()

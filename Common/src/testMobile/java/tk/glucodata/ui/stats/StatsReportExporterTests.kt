@@ -103,6 +103,70 @@ class StatsReportExporterTests {
         assertEquals((120f + 143f) * 0.5f, wrapped.last().median!!, 0.01f)
     }
 
+    @Test
+    fun agpWrapOmitsHour24WhenHour23MissingAndSplitsGaps() {
+        val partialBins = listOf(0, 1, 2, 10, 11).map { h ->
+            AgpHourBin(hour = h, medianMgDl = 110f, sampleCount = 12)
+        }
+        val wrapped = StatsReportCharts.wrapAgpBinsTo24Hours(partialBins)
+        assertEquals(5, wrapped.size)
+        assertEquals(11f, wrapped.last().hour, 0.001f)
+
+        val runs = StatsReportCharts.splitContiguousAgpRuns(wrapped)
+        assertEquals(2, runs.size)
+        assertEquals(3, runs[0].size)
+        assertEquals(2, runs[1].size)
+    }
+
+    @Test
+    fun clinicalTargetGoalMatchingRespectsCustomTargets() {
+        val standardMg = StatsTargets(lowMgDl = 70f, highMgDl = 180f, veryLowMgDl = 54f, veryHighMgDl = 250f)
+        assertTrue(StatsReportCharts.matchesClinicalTargetBand(standardMg))
+        assertTrue(StatsReportCharts.matchesClinicalVeryLow(standardMg))
+        assertTrue(StatsReportCharts.matchesClinicalVeryHigh(standardMg))
+
+        // Standard mmol/L rounded equivalents (3.0 / 3.9 / 10.0 / 13.9 mmol/L)
+        val standardMmol = StatsTargets(
+            lowMgDl = 3.9f * 18.0182f,
+            highMgDl = 10.0f * 18.0182f,
+            veryLowMgDl = 3.0f * 18.0182f,
+            veryHighMgDl = 13.9f * 18.0182f
+        )
+        assertTrue(StatsReportCharts.matchesClinicalTargetBand(standardMmol))
+        assertTrue(StatsReportCharts.matchesClinicalVeryLow(standardMmol))
+        assertTrue(StatsReportCharts.matchesClinicalVeryHigh(standardMmol))
+
+        val customUpper = StatsTargets(lowMgDl = 70f, highMgDl = 250f, veryLowMgDl = 54f, veryHighMgDl = 300f)
+        assertTrue(StatsReportCharts.matchesClinicalLow(customUpper))
+        assertFalse(StatsReportCharts.matchesClinicalHigh(customUpper))
+        assertFalse(StatsReportCharts.matchesClinicalTargetBand(customUpper))
+        assertFalse(StatsReportCharts.matchesClinicalVeryHigh(customUpper))
+    }
+
+    @Test
+    fun shareCacheCreatesUniqueFilesAndRetainsRecentExports() {
+        val dir = kotlin.io.path.createTempDirectory("agp_share_test").toFile()
+        try {
+            val now = 1_800_000_000_000L
+            val first = StatsReportExporter.createUniqueShareFile(dir, 14, null, now).apply { writeText("a") }
+            val second = StatsReportExporter.createUniqueShareFile(dir, 14, null, now).apply { writeText("b") }
+            val stale = File(dir, "JugglucoNG_AGP_14d_2025-01-01_000000_old000.pdf").apply {
+                writeText("old")
+                setLastModified(now - 48L * 60 * 60 * 1000L)
+            }
+            first.setLastModified(now - 60_000L)
+            second.setLastModified(now)
+
+            assertFalse("Each share should get a distinct file path", first.name == second.name)
+            StatsReportExporter.pruneStaleShareFiles(dir, keepFile = second, nowMillis = now)
+            assertTrue("Recent prior share should remain readable", first.exists())
+            assertTrue("Current share should exist", second.exists())
+            assertFalse("Stale share older than 24h should be pruned", stale.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun gp(ts: Long, value: Float) = GlucosePoint(value = value, time = "", timestamp = ts)
 
     @Test
@@ -143,13 +207,48 @@ class StatsReportExporterTests {
             readings = readings,
             targets = targets,
             cadenceMillis = 5 * 60_000L,
-            activeDays = 2f,
+            windowDays = 2f,
             formatGlucose = { "${it.roundToInt()} mg/dL" }
         )
         val below70 = rows.first { it.isLow && it.thresholdMgDl == 70f }
         assertEquals(2, below70.totalEpisodes)
         assertTrue("Avg duration should be ~20 min, not bridged across 4 days: ${below70.avgDurationMinutes}", below70.avgDurationMinutes in 18f..25f)
         assertTrue("Hours per day should be < 1h/day, got ${below70.hoursPerDay}", below70.hoursPerDay < 1f)
+    }
+
+    @Test
+    fun exposureEventsPerDayMatchesEpisodeSummaryWindowDenominator() {
+        val dayMs = 24L * 60 * 60_000L
+        // 14-day rolling window ending at noon spans 15 calendar dates
+        val endMs = Instant.parse("2026-12-15T12:00:00Z").toEpochMilli()
+        val startMs = endMs - 14L * dayMs + 1L
+        val range = StatsDateRange(startMillis = startMs, endMillis = endMs)
+        val targets = StatsTargets()
+        val readings = mutableListOf<GlucosePoint>()
+        var ts = startMs + 5 * 60_000L
+        while (ts <= endMs) {
+            val offsetMin = ((ts - startMs) / 60_000L) % (24L * 60L)
+            // Inject one 25-minute low episode per 24h cycle
+            val value = if (offsetMin in 60L..80L) 62f else 118f
+            readings += gp(ts, value)
+            ts += 5 * 60_000L
+        }
+
+        val coverage = StatsAnalytics.sensorCoverage(readings, range)
+        assertTrue("Rolling 14d window ending at noon should span 15 calendar dates", coverage.daysWithData >= 15)
+        val episodes = StatsAnalytics.detectEpisodes(readings, targets)
+        val windowDays = coverage.windowDays.coerceAtLeast(1f)
+        val lowSummary = StatsAnalytics.summarizeEpisodes(episodes, EpisodeKind.LOW, windowDays)
+        val rows = StatsReportCharts.computeThresholdExposures(
+            readings = readings,
+            targets = targets,
+            cadenceMillis = coverage.cadenceMillis,
+            windowDays = windowDays,
+            formatGlucose = { "${it.roundToInt()} mg/dL" }
+        )
+        val below70 = rows.first { it.isLow && it.thresholdMgDl == targets.lowMgDl }
+        assertEquals(lowSummary.count, below70.totalEpisodes)
+        assertEquals(lowSummary.perDay, below70.eventsPerDay, 0.001f)
     }
 
     // --------------------------------------------------- PDF generation tests
