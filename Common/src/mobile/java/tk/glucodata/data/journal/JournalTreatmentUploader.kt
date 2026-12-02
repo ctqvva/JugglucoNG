@@ -3,6 +3,7 @@ package tk.glucodata.data.journal
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.Keep
+import androidx.room.withTransaction
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +14,7 @@ import tk.glucodata.JournalTreatmentUploadBridge
 import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.NightPost
+import tk.glucodata.NightscoutUploadWake
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.data.HistoryDatabase
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
@@ -60,7 +62,9 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val code: Int,
         val remoteId: String? = null,
         /** What the server said when it refused, so a 403 can name the missing permission. */
-        val message: String = ""
+        val message: String = "",
+        /** A v1 lookup by local identifier can find an older document or another install's. */
+        val confirmedRemoteId: String? = remoteId,
     )
 
     /**
@@ -113,6 +117,10 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
 
     internal fun oldCopyAction(oldRemoteId: String?, acceptedRemoteId: String?): OldCopyAction =
         if (oldRemoteId == null || oldRemoteId == acceptedRemoteId) OldCopyAction.KEEP else OldCopyAction.DELETE
+
+    private fun JournalEntryEntity.isSameEntryAs(other: JournalEntryEntity): Boolean =
+        if (recoveryId != null && other.recoveryId != null) recoveryId == other.recoveryId
+        else createdAt == other.createdAt
 
     /**
      * Holds off a re-attempt of an entry that just failed. The uploader is woken by every
@@ -371,13 +379,15 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val baseUrl = Natives.getnightuploadurl()?.takeIf { it.isNotBlank() } ?: return true
         val secretHashed = if (useV3) null else hashedSecret(Natives.getnightuploadsecret())
         val rawSecret = Natives.getnightuploadsecret().orEmpty()
-        val dao = HistoryDatabase.getInstance(Applic.app).journalDao()
+        val database = HistoryDatabase.getInstance(Applic.app)
+        val dao = database.journalDao()
         val presetCache = HashMap<Long, JournalInsulinPresetEntity?>()
         val foodCache = HashMap<Long, JournalFoodEntity?>()
         var uploadOk = true
         var acceptedDocument = false
         var deleteFailureCode: Int? = null
         var uploadFailureCode: Int? = null
+        var followUpNeeded = false
 
         // Deletes and creates are independent, so a refused delete must not cost us the
         // pending entries: it used to break out of the whole run and, since the tombstone
@@ -424,7 +434,11 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val sinceMillis = System.currentTimeMillis() - LOOKBACK_MILLIS
         if (sendEnabled) {
             val pending = dao.getEntriesNeedingNightscoutUpload(sinceMillis)
-            for (entry in pending) {
+            for (candidate in pending) {
+                val entry = dao.getEntryById(candidate.id) ?: continue
+                if (!entry.isSameEntryAs(candidate) || entry.timestamp < sinceMillis ||
+                    entry.nsUploadedAt?.let { it >= entry.updatedAt } == true
+                ) continue
                 if (!isSendableType(entry.entryType)) continue
                 if (isExternalMirrorSource(entry.source)) continue
 
@@ -475,9 +489,35 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 }
                 sendBackoff.reset()
                 val acceptedRemoteId = result.remoteId ?: remoteId
-                dao.markEntryUploadedToNightscout(entry.id, acceptedRemoteId, now)
                 acceptedDocument = true
-                if (oldCopyAction(entry.nsRemoteId, acceptedRemoteId) == OldCopyAction.DELETE) {
+                val canCleanOldCopy = database.withTransaction {
+                    val current = dao.getEntryById(entry.id)
+                    if (current == null || !current.isSameEntryAs(entry)) {
+                        val documentId = result.confirmedRemoteId
+                        if (documentId == null) {
+                            Log.w(LOG_ID, "entry id=${entry.id} deleted during upload with no confirmed remote ID")
+                        } else {
+                            val tombstone = JournalPendingDeleteEntity(entry.id, documentId, now)
+                            if (dao.enqueuePendingNightscoutDeleteIfAbsent(tombstone) == -1L) {
+                                Log.w(LOG_ID, "entry id=${entry.id} already has a queued Nightscout delete")
+                            }
+                            followUpNeeded = true
+                        }
+                        return@withTransaction false
+                    }
+                    // Two edits can share updatedAt. Compare the row apart from sync metadata.
+                    val unchanged = entry.copy(
+                        nsUploadedAt = current.nsUploadedAt,
+                        nsRemoteId = current.nsRemoteId,
+                        lvUploadedAt = current.lvUploadedAt,
+                    ) == current
+                    val uploadedAt = if (unchanged) now else minOf(entry.updatedAt, current.updatedAt - 1)
+                    val storedId = if (unchanged) acceptedRemoteId else result.confirmedRemoteId ?: current.nsRemoteId
+                    dao.markEntryUploadedToNightscout(entry.id, storedId, uploadedAt)
+                    if (!unchanged) followUpNeeded = true
+                    unchanged || result.confirmedRemoteId != null
+                }
+                if (canCleanOldCopy && oldCopyAction(entry.nsRemoteId, acceptedRemoteId) == OldCopyAction.DELETE) {
                     val oldRemoteId = entry.nsRemoteId!!
                     if (!NightPost.deleteUrl(treatmentDeleteUrl(baseUrl, oldRemoteId, useV3), secretHashed)) {
                         // The new document is on the server; the stale one is a duplicate, not a
@@ -487,13 +527,20 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                             "old copy of entry id=${entry.id} remoteId=$oldRemoteId not deleted: " +
                                 serverMessage(NightPost.getLastPrimaryResponseBody()) + "; queued"
                         )
-                        dao.enqueuePendingNightscoutDelete(
-                            JournalPendingDeleteEntity(entryId = entry.id, nsRemoteId = oldRemoteId, deletedAt = now)
-                        )
+                        val tombstone = JournalPendingDeleteEntity(entry.id, oldRemoteId, now)
+                        database.withTransaction {
+                            // A concurrent local deletion may already have queued the new copy.
+                            if (dao.getEntryById(entry.id)?.isSameEntryAs(entry) == true) {
+                                dao.enqueuePendingNightscoutDelete(tombstone)
+                            } else {
+                                dao.enqueuePendingNightscoutDeleteIfAbsent(tombstone)
+                            }
+                        }
                     }
                 }
             }
         }
+        if (followUpNeeded) NightscoutUploadWake.afterJournalChange()
 
         if (sendEnabled) {
             recordSendStatus(uploadFailureCode, deleteFailureCode, acceptedDocument)
@@ -674,7 +721,8 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 ?.bufferedReader()
                 ?.use { it.readText() }
                 .orEmpty()
-            val responseId = extractCreatedRemoteId(body)
+            val createdId = extractCreatedRemoteId(body)
+            val responseId = createdId
                 ?: if (code in 200..299) findRemoteIdByIdentifier(baseUrl, secret, localIdentifier, timestamp, previousRemoteId) else null
             if (code !in 200..299) {
                 Log.e(LOG_ID, "postV1Treatment ResponseCode=$code\n${body.take(512)}")
@@ -684,7 +732,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
             } else {
                 Log.i(LOG_ID, "postV1Treatment ResponseCode=$code remoteId=$responseId")
             }
-            return UploadResult(code = code, remoteId = responseId ?: localIdentifier)
+            return UploadResult(code = code, remoteId = responseId ?: localIdentifier, confirmedRemoteId = createdId)
         } catch (th: Throwable) {
             Log.e(LOG_ID, "postV1Treatment failure:\n${Log.stackline(th)}")
             return UploadResult(-1)
