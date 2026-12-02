@@ -374,6 +374,24 @@ object Cgm3Parser {
         return null
     }
 
+    /**
+     * Resolve the timestamp for a live F003 reading using the probe's start time and
+     * minute offset when known; rejects timestamps more than 5 minutes in the future.
+     * Falls back to [nowMs] only while [sensorStartMs] is still unknown (0).
+     */
+    fun resolveLiveTimestampMs(
+        sensorStartMs: Long,
+        timeOffsetMinutes: Int,
+        nowMs: Long,
+    ): Long? {
+        if (sensorStartMs > 0L && timeOffsetMinutes > 0) {
+            val ts = sensorStartMs + timeOffsetMinutes.toLong() * 60_000L
+            if (ts > nowMs + 5 * 60_000L || ts < sensorStartMs) return null
+            return ts
+        }
+        return if (sensorStartMs <= 0L) nowMs else null
+    }
+
     /** Extract a printable ASCII probe serial from a `GET_SENSOR_SN (0x02)` payload, if present. */
     fun parseSensorSnResponse(payload: ByteArray): String? {
         if (payload.isEmpty()) return null

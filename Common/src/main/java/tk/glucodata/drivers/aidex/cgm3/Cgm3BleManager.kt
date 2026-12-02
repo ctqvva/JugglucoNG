@@ -65,6 +65,8 @@ class Cgm3BleManager(
         private const val RECONNECT_MAX_DELAY_MS = 60_000L
         private const val KEEPALIVE_INTERVAL_MS = 180_000L
         private const val STREAM_WATCHDOG_MS = 10L * 60L * 1000L
+        private const val LIVE_STALE_CUTOFF_MS = 15L * 60L * 1000L
+        private const val PROBE_START_CHANGE_THRESHOLD_MS = 60_000L
         private const val BROADCAST_DEDUP_MS = 70_000L
         private const val MAX_HISTORY_PAGES_PER_SYNC = 12
         private const val MGDL_PER_MMOL = 18.0182f
@@ -111,6 +113,7 @@ class Cgm3BleManager(
     @Volatile private var sensorStartMs: Long = 0L
     @Volatile private var lastReadingMs: Long = 0L
     @Volatile private var lastBroadcastPublishedMs: Long = 0L
+    @Volatile private var lastPublishedOffsetMin: Int = -1
     @Volatile private var lastStatusOffsetMin: Int = -1
     @Volatile private var batteryMv: Int = 0
     @Volatile private var firmwareStr: String = ""
@@ -872,6 +875,11 @@ class Cgm3BleManager(
                             "${parsed.hour}:${parsed.minute}:${parsed.second} order=${parsed.byteOrder} epoch=$epoch",
                     )
                     if (epoch != null && epoch > 0L) {
+                        val previousStart = sensorStartMs
+                        if (previousStart > 0L && kotlin.math.abs(epoch - previousStart) > PROBE_START_CHANGE_THRESHOLD_MS) {
+                            Log.i(TAG, "G9 new probe start detected ($previousStart -> $epoch) — resetting history progress")
+                            onProbeSessionChanged()
+                        }
                         sensorStartMs = epoch
                         Applic.app?.let { Cgm3Persistence.updateStartTimeMs(it, SerialNumber, epoch) }
                         UiRefreshBus.requestStatusRefresh()
@@ -883,6 +891,11 @@ class Cgm3BleManager(
                     ?: Cgm3Parser.parseSensorSnResponse(bodyFrom1)
                 if (sn != null) {
                     Log.i(TAG, "G9 probe SN=$sn")
+                    val previousSn = probeSerial
+                    if (previousSn.isNotBlank() && !previousSn.equals(sn, ignoreCase = true)) {
+                        Log.i(TAG, "G9 probe swap detected ($previousSn -> $sn) — resetting history progress")
+                        onProbeSessionChanged()
+                    }
                     probeSerial = sn
                     Applic.app?.let { Cgm3Persistence.updateProbeSerial(it, SerialNumber, sn) }
                     UiRefreshBus.requestStatusRefresh()
@@ -993,6 +1006,13 @@ class Cgm3BleManager(
         }
     }
 
+    private fun onProbeSessionChanged() {
+        lastPublishedOffsetMin = -1
+        lastStatusOffsetMin = -1
+        historyRangeEnd = -1
+        Applic.app?.let { Cgm3Persistence.resetProbeProgress(it, SerialNumber) }
+    }
+
     private fun handleF003Notify(encrypted: ByteArray) {
         val kx = keyExchange ?: return
         val plain = kx.decrypt(encrypted)
@@ -1008,12 +1028,52 @@ class Cgm3BleManager(
             return
         }
         val nowMs = System.currentTimeMillis()
+        if (decoded.timeOffsetMinutes > 0 && decoded.timeOffsetMinutes <= lastPublishedOffsetMin) {
+            Log.d(
+                TAG,
+                "G9 F003 duplicate/older offset=${decoded.timeOffsetMinutes} <= $lastPublishedOffsetMin — skipping live publish",
+            )
+            return
+        }
+        val readingTs = Cgm3Parser.resolveLiveTimestampMs(sensorStartMs, decoded.timeOffsetMinutes, nowMs)
+        if (readingTs == null) {
+            Log.w(
+                TAG,
+                "G9 F003 implausible timestamp (start=$sensorStartMs offset=${decoded.timeOffsetMinutes} now=$nowMs) — skipping",
+            )
+            return
+        }
+        if (nowMs - readingTs > LIVE_STALE_CUTOFF_MS) {
+            // Historical/delayed F003 frame: store into history without publishing as a live current reading.
+            Log.i(
+                TAG,
+                "G9 F003 stale reading (${(nowMs - readingTs) / 60_000L}m old): " +
+                    "${decoded.glucoseMgDl} mg/dL offset=${decoded.timeOffsetMinutes} — storing as history only",
+            )
+            HistorySyncAccess.submitSensorHistoryBatch(
+                SerialNumber,
+                longArrayOf(readingTs),
+                floatArrayOf(decoded.glucoseMgDl),
+                floatArrayOf(0f),
+                null,
+            )
+            VirtualGlucoseSensorBridge.mirrorToNative(
+                SerialNumber,
+                listOf(VirtualGlucoseSensorBridge.Reading(readingTs, decoded.glucoseMgDl)),
+                "AiDexG9-Delayed",
+                ManagedSensorUiFamily.AIDEX,
+            )
+            return
+        }
         Log.i(
             TAG,
             "G9 live glucose (${decoded.decoder}): ${decoded.glucoseMgDl} mg/dL " +
-                "offset=${decoded.timeOffsetMinutes} trend=${decoded.trend}",
+                "offset=${decoded.timeOffsetMinutes} trend=${decoded.trend} ts=$readingTs",
         )
-        publishReading(decoded.glucoseMgDl, decoded.trend, nowMs)
+        if (decoded.timeOffsetMinutes > 0) {
+            lastPublishedOffsetMin = decoded.timeOffsetMinutes
+        }
+        publishReading(decoded.glucoseMgDl, decoded.trend, readingTs)
     }
 
     private fun publishReading(

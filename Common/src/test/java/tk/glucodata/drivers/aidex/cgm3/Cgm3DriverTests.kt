@@ -253,6 +253,20 @@ class Cgm3DriverTests {
         assertEquals("01 AB FF (3B)", Cgm3Parser.hexSummary(byteArrayOf(0x01, 0xAB.toByte(), 0xFF.toByte())))
     }
 
+    @Test
+    fun parser_resolveLiveTimestampUsesProbeStartAndRejectsFutureDrift() {
+        val startMs = 1_760_000_000_000L
+        val nowMs = startMs + 100L * 60_000L
+        // Offset 95 min -> exact probe timestamp (5 min ago)
+        assertEquals(startMs + 95L * 60_000L, Cgm3Parser.resolveLiveTimestampMs(startMs, 95, nowMs))
+        // Offset 120 min -> 20 min in the future -> rejected
+        assertNull(Cgm3Parser.resolveLiveTimestampMs(startMs, 120, nowMs))
+        // Unknown start time -> falls back to nowMs
+        assertEquals(nowMs, Cgm3Parser.resolveLiveTimestampMs(0L, 12, nowMs))
+        // Known start time with 0 offset -> rejected instead of stamping as now
+        assertNull(Cgm3Parser.resolveLiveTimestampMs(startMs, 0, nowMs))
+    }
+
     // ---- Source-level wiring invariants ----
 
     private fun repoRoot(): File {
@@ -296,6 +310,8 @@ class Cgm3DriverTests {
         assertTrue("handleF002Notify must abort on failed CRC-16", src.contains("if (!crcOk || plain.size < 4)"))
         assertTrue("handleHistoryPageResponse must persist to Room via submitSensorHistoryBatch", src.contains("HistorySyncAccess.submitSensorHistoryBatch("))
         assertTrue("storeCurrentReadingAsync must pass 0f for raw and safeTrend for rate", src.contains("HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, safeTrend, SerialNumber)"))
+        assertTrue("Probe swap or new start time must reset persisted history offset", src.contains("Cgm3Persistence.resetProbeProgress("))
+        assertTrue("Live F003 handler must resolve timestamp from probe start + offset", src.contains("Cgm3Parser.resolveLiveTimestampMs("))
         val advBody = src.substringAfter("private fun handleBroadcastManufacturerPayload(").substringBefore("private fun updateStatus(")
         assertFalse("Unauthenticated advertisements must not call publishReading", advBody.contains("publishReading("))
         assertFalse("Cgm3BleManager must not hex-dump secrets", src.contains("hexSummary(kx.snSecret"))

@@ -138,6 +138,13 @@ object Cgm3Persistence {
         statePrefs(context).edit().putInt(fieldKey(canonical, "hist"), offsetMinutes).apply()
     }
 
+    /** Reset probe-scoped history progress when a new disposable probe is detected on this transmitter. */
+    @Synchronized
+    fun resetProbeProgress(context: Context, sensorId: String) {
+        val canonical = Cgm3SerialIdentity.canonicalFromSerialOrName(sensorId) ?: return
+        statePrefs(context).edit().putInt(fieldKey(canonical, "hist"), -1).apply()
+    }
+
     @Synchronized
     fun updateDeviceMeta(
         context: Context,
