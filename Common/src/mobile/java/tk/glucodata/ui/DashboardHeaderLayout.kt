@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -387,7 +388,7 @@ internal fun DashboardSensorPanel(
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
                         color = animatedContentColor.copy(alpha = 0.7f),
-                        // The large numeral leaves more visible leading than the signal row.
+                        // Keep the name optically centered between the readouts and the lifetime row.
                         modifier = Modifier.offset(y = if (showReadouts && showDayCount) 2.dp else 0.dp)
                     )
                 }
@@ -602,19 +603,18 @@ private fun SensorLifetimeLine(
                 },
                 label = "SensorLifetime"
             ) { shown ->
-                val typography = MaterialTheme.typography
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
-                val countStyle = typography.titleLarge
-                val label = remember(shown, countEnd, countStyle) {
+                val label = remember(shown, countEnd, color) {
                     buildAnnotatedString {
                         append(shown)
-                        if (countEnd > 0) addStyle(countStyle.toSpanStyle(), 0, countEnd)
+                        if (countEnd in 1 until shown.length) {
+                            addStyle(SpanStyle(color = color.copy(alpha = color.alpha * 0.7f)), countEnd, shown.length)
+                        }
                     }
                 }
                 Text(
                     text = label,
-                    style = typography.labelLarge.copy(
-                        lineHeight = if (countEnd > 0) countStyle.lineHeight else typography.labelLarge.lineHeight,
+                    style = MaterialTheme.typography.labelLarge.copy(
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"
                     ),

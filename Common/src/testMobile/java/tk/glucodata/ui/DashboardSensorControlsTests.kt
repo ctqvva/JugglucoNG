@@ -12,14 +12,16 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -76,8 +78,19 @@ class DashboardSensorControlsTests {
         switch("Second sensor").assertIsOn().assertIsNotEnabled()
         assertEquals(firstBounds, compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot)
         assertEquals(secondBounds, compose.onNodeWithText("Second sensor").fetchSemanticsNode().boundsInRoot)
-        compose.onNodeWithContentDescription("Move up").performClick()
+        compose.mainClock.autoAdvance = false
+        val arrow = compose.onNode(hasContentDescription("Move up") and hasClickAction())
+        val node = arrow.fetchSemanticsNode()
+        val beforeTap = node.touchBoundsInRoot
+        val targetSize = with(node.layoutInfo.density) { 48.dp.toPx() }
+        assertEquals(targetSize, beforeTap.width, 1f)
+        assertEquals(targetSize, beforeTap.height, 1f)
+        arrow.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(48)
+        assertEquals("second", choices.first().serial)
+        compose.mainClock.advanceTimeBy(120)
         assertEquals("first", choices.first().serial)
+        compose.mainClock.autoAdvance = true
         switch("First sensor").assertIsOff().performClick().assertIsOn()
     }
 }

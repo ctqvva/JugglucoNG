@@ -37,6 +37,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import tk.glucodata.ui.theme.AppTypography
@@ -287,7 +288,7 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun sensorRowsStayBalancedAroundTheEmphasizedDayCount() {
+    @Test fun sensorRowsStayBalancedAroundTheTonalDayCount() {
         header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
         val age = compose.onNodeWithText("s", substring = true, useUnmergedTree = true)
@@ -295,19 +296,20 @@ class DashboardHeaderLayoutTests {
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val lifetime = compose.onNodeWithText("5 / 15", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(age.top - panel.top, panel.bottom - lifetime.bottom, 2f)
-        // The small name offset compensates for the numeral's extra visible leading.
+        // The name keeps its small optical offset between the two readout lines.
         assertEquals(8f, (name.top - age.bottom) - (lifetime.top - name.bottom), 2f)
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
         assertEquals(name.left + iconAndGap, lifetime.left, 1f)
         val label = textLayout("5 / 15").layoutInput
         assertEquals(AppTypography.labelLarge.fontSize, label.style.fontSize)
-        val emphasis = label.text.spanStyles.single()
-        assertEquals(AppTypography.titleLarge.fontSize, emphasis.item.fontSize)
-        assertEquals(AppTypography.titleLarge.fontWeight, emphasis.item.fontWeight)
-        assertEquals(AppTypography.titleLarge.lineHeight, label.style.lineHeight)
-        assertEquals(0, emphasis.start)
-        assertEquals(1, emphasis.end)
+        assertEquals(AppTypography.labelLarge.lineHeight, label.style.lineHeight)
+        val total = label.text.spanStyles.single()
+        assertEquals(TextUnit.Unspecified, total.item.fontSize)
+        assertEquals(null, total.item.fontWeight)
+        assertTrue(total.item.color.alpha < label.style.color.alpha)
+        assertEquals(1, total.start)
+        assertEquals(label.text.length, total.end)
     }
 
     @Test fun earlyLifetimeFillKeepsItsNormalTint() {
