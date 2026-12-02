@@ -1342,6 +1342,8 @@ class ICanHealthBleManager(
         if (sampleTimeMs / SEQUENCE_UNIT_MS in coveredHistoryMinutes) return true
         if (sequenceNumber == lastHandledLiveSequence && sampleTimeMs == lastHandledLiveTimestampMs) return true
         if (missingHistoryEdge?.sequence == sequenceNumber || sequenceNumber in missingHistory) return false
+        // Live delivery can advance the edge before the requested records arrive.
+        if (sequenceNumber in pendingGlucoseHistoryStartSequence..historyRequestedThroughSequence) return false
         if (sequenceNumber >= pendingGlucoseHistoryStartSequence &&
             (initialHistoryPullPending || sequenceNumber >
                 maxOf(storedHistoryTailSequence, lastHandledLiveSequence, persistedCoveredSequence))
@@ -4033,12 +4035,15 @@ class ICanHealthBleManager(
     }
 
     private fun rememberLiveHistoryGap(sequence: Int, timestampMs: Long) {
-        val previous = maxOf(lastHandledLiveSequence, persistedCoveredSequence)
+        val previous = maxOf(lastHandledLiveSequence, persistedCoveredSequence, storedHistoryTailSequence)
         if (previous < 0) return
         val gap = ICanHealthHistoryPolicy.liveGapBetween(previous, sequence, readingIntervalMinutes()) ?: return
-        val previousTimestampMs = if (previous == persistedCoveredSequence) persistedCoveredTimestampMs
-            else lastHandledLiveTimestampMs
         val estimatedPreviousMs = timestampMs - (sequence - previous) * SEQUENCE_UNIT_MS
+        val previousTimestampMs = when (previous) {
+            persistedCoveredSequence -> persistedCoveredTimestampMs
+            lastHandledLiveSequence -> lastHandledLiveTimestampMs
+            else -> estimatedPreviousMs
+        }
         val anchor = previousTimestampMs.takeIf {
             it > 0L && abs(it - estimatedPreviousMs) <= readingIntervalMs()
         } ?: estimatedPreviousMs

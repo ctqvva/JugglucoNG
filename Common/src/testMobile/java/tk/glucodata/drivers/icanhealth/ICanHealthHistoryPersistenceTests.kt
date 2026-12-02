@@ -387,6 +387,64 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(0, get("glucoseHistoryImportedRecordCount"))
     }
 
+    @Test fun firstLiveReadingDoesNotHideRequestedHistoryWhenOnlyStorageHasAnEdge() {
+        val tail = requestAfterStoredTailWithoutDriverEdge()
+        deliverMeasurement(492)
+        assertEquals(492, get("persistedCoveredSequence"))
+
+        deliverSnHistory(483, 832, 678, 789)
+        complete()
+
+        assertEquals((0..9 step 3).map { tail + it * 60_000L }, rows.keys.toList())
+        assertEquals(110f, rows[tail])
+        assertEquals(3, get("glucoseHistoryImportedRecordCount"))
+    }
+
+    @Test fun missingRangeFromStoredTailSurvivesInterruptionAndPartialRecovery() {
+        val tail = requestAfterStoredTailWithoutDriverEdge()
+        deliverMeasurement(492)
+        deliverSnHistory(483, 832)
+        val pending = get("missingHistory") as Map<*, *>
+        disconnect()
+        assertEquals(listOf(tail), rows.keys.toList())
+        assertEquals(setOf(483, 486, 489), pending.keys)
+
+        connect()
+        set("currentSequenceNumber", 492)
+        set("sessionStartEpochMs", tail - 480 * 60_000L)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        requestHistory()
+        assertEquals(listOf(483), radio().historyStarts())
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(setOf(486, 489), pending.keys)
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        requestHistory()
+        assertEquals(listOf(483, 486), radio().historyStarts())
+        deliverSnHistory(486, 678, 789)
+        complete()
+        assertEquals((0..9 step 3).map { tail + it * 60_000L }, rows.keys.toList())
+        assertTrue(pending.isEmpty())
+    }
+
+    private fun requestAfterStoredTailWithoutDriverEdge(): Long {
+        roomFails = false
+        val now = System.currentTimeMillis()
+        val tail = now - 12 * 60_000L
+        rows[tail] = 110f
+        set("currentSequenceNumber", 492)
+        set("currentSequenceObservedAtMs", now)
+        set("sessionStartEpochMs", tail - 480 * 60_000L)
+        assertEquals(-1, get("persistedCoveredSequence"))
+
+        requestHistory()
+
+        assertEquals(480, get("storedHistoryTailSequence"))
+        assertEquals(listOf(483), radio().historyStarts())
+        return tail
+    }
+
     @Test fun refusalKeepsTheOriginalOffsetAndCooldownAcrossReconnects() {
         val timestamp = installEdge(runningSequence, 12)
         rows[timestamp] = 110f
