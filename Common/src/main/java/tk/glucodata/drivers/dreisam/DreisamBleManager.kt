@@ -287,7 +287,8 @@ class DreisamBleManager(
                     reject(Reject.SERVICES_MISSING, gatt)
                     return@post
                 }
-                if (!enableNotifications(gatt, notifyCharacteristic!!)) reject(Reject.GATT_TEMPORARY, gatt)
+                val notifyStep = enableNotifications(gatt, notifyCharacteristic!!)
+                if (notifyStep != SetupStep.OK) setupReject(notifyStep, gatt)
             }
         }
 
@@ -298,7 +299,8 @@ class DreisamBleManager(
                     reject(Reject.GATT_TEMPORARY, gatt)
                     return@post
                 }
-                if (!readSerial(gatt)) reject(Reject.GATT_TEMPORARY, gatt)
+                val serialStep = readSerial(gatt)
+                if (serialStep != SetupStep.OK) setupReject(serialStep, gatt)
             }
         }
 
@@ -372,18 +374,34 @@ class DreisamBleManager(
         runCatching { gatt.close() }
     }
 
-    private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic): Boolean {
-        val descriptor = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-            ?: return false
-        if (!gatt.setCharacteristicNotification(characteristic, true)) return false
-        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        return runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)
+    private enum class SetupStep { OK, MISSING, FAILED }
+
+    private fun setupReject(step: SetupStep, gatt: BluetoothGatt) {
+        reject(if (step == SetupStep.MISSING) Reject.SERVICES_MISSING else Reject.GATT_TEMPORARY, gatt)
     }
 
-    private fun readSerial(gatt: BluetoothGatt): Boolean {
-        val service = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_DEVICE_INFO)) ?: return false
-        val characteristic = service.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_SERIAL)) ?: return false
-        return runCatching { gatt.readCharacteristic(characteristic) }.getOrDefault(false)
+    private fun enableNotifications(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic): SetupStep {
+        val descriptor = characteristic.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+            ?: return SetupStep.MISSING
+        if (!gatt.setCharacteristicNotification(characteristic, true)) return SetupStep.FAILED
+        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        return if (runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)) {
+            SetupStep.OK
+        } else {
+            SetupStep.FAILED
+        }
+    }
+
+    private fun readSerial(gatt: BluetoothGatt): SetupStep {
+        val service = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_DEVICE_INFO))
+            ?: return SetupStep.MISSING
+        val characteristic = service.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_SERIAL))
+            ?: return SetupStep.MISSING
+        return if (runCatching { gatt.readCharacteristic(characteristic) }.getOrDefault(false)) {
+            SetupStep.OK
+        } else {
+            SetupStep.FAILED
+        }
     }
 
     @Synchronized
