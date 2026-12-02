@@ -342,11 +342,9 @@ class DreisamBleManager(
         rejectedAddresses.add(gatt.device.address)
         setPhase(Phase.SCANNING, localized(resIdFor(reason), reason.reason))
         closeMatchingGatt(gatt)
+        val token = generation.get()
         sessionHandler.postDelayed({
-            if (!stop) {
-                generation.incrementAndGet()
-                startScan(generation.get())
-            }
+            if (!stop && generation.get() == token) startScan(token)
         }, 500L)
     }
 
