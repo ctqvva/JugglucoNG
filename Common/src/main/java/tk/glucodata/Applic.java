@@ -973,7 +973,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
                 ;
             }
             ;
-            libre3init.init();
             SuperGattCallback.initAlarmTalk();
             if (!isWearable && !DontTalk) {
                 VoiceAudioTrigger.initialize(this);
