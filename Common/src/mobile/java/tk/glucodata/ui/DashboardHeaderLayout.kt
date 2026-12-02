@@ -604,7 +604,7 @@ private fun SensorLifetimeLine(
             ) { shown ->
                 val typography = MaterialTheme.typography
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
-                val countStyle = typography.titleMediumEmphasized
+                val countStyle = typography.titleLarge
                 val label = remember(shown, countEnd, countStyle) {
                     buildAnnotatedString {
                         append(shown)

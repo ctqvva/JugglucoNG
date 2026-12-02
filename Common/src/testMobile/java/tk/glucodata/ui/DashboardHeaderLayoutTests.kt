@@ -303,7 +303,9 @@ class DashboardHeaderLayoutTests {
         val label = textLayout("5 / 15").layoutInput
         assertEquals(AppTypography.labelLarge.fontSize, label.style.fontSize)
         val emphasis = label.text.spanStyles.single()
-        assertEquals(AppTypography.titleMediumEmphasized.fontSize, emphasis.item.fontSize)
+        assertEquals(AppTypography.titleLarge.fontSize, emphasis.item.fontSize)
+        assertEquals(AppTypography.titleLarge.fontWeight, emphasis.item.fontWeight)
+        assertEquals(AppTypography.titleLarge.lineHeight, label.style.lineHeight)
         assertEquals(0, emphasis.start)
         assertEquals(1, emphasis.end)
     }
