@@ -153,6 +153,7 @@ public final class SensorSourceResolver {
             case NIGHTSCOUT -> SENSOR_KIND_NIGHTSCOUT;
             case MEDTRUM -> SENSOR_KIND_MEDTRUM;
             case FUTAN -> SENSOR_KIND_FUTAN;
+            case LIBRE3 -> SENSOR_KIND_LIBRE3;
             case GENERIC -> SENSOR_KIND_UNKNOWN;
         };
     }
