@@ -299,17 +299,30 @@ struct Outbox::Impl {
         for(const auto &v:s.readings) if(v.time>=v.start && v.time<=now && v.mgdl>=20 && v.mgdl<=600)
             remember({v.sensor,v.start,v.start+v.sessionLength,v.time});
         if (r.sources != state.get().sources) commit(r, &discovery);
+        static constexpr int32_t unconfirmedPosition = -2;
         if(r.pending) {
             auto p=pending();
             if(!sendNumbers && !p.events.empty()) {
                 // The user disabled journal uploads while a batch carrying
-                // journal events was still unacknowledged. Discard the
-                // unacknowledged batch without committing any of its records
-                // so disabled journal data is never uploaded and glucose
-                // uploads can continue immediately in a glucose-only batch.
+                // journal events was still unacknowledged. The server may have
+                // accepted that batch before its reply was lost, so record any
+                // possibly-sent non-deletion event IDs in eventIndex as
+                // unconfirmed before clearing r.pending: if the user deletes or
+                // zeros an entry while disabled, re-enabling still emits
+                // "Deleted" for that EventId; if kept, re-enabling re-sends it.
+                // Pending deletions leave the prior active entry in eventIndex
+                // so re-enabling retries the deletion. Glucose never stalls.
+                MappedIndexEdit unconfirmed(data, r.end);
+                for (auto e : p.events) {
+                    if (e.deleted) continue;
+                    e.firstPosition = unconfirmedPosition;
+                    r.events = putEvent(r, e, r.events);
+                    const auto savedNode = data.get<EventNode>(r.events, r.end);
+                    r.eventIndex = unconfirmed.putString(r.eventIndex, savedNode.key, r.events);
+                }
                 r.pending = 0;
-                commit(r);
-                diagnostic("discarded pending batch with journal events because journal uploads are disabled");
+                commit(r, &unconfirmed);
+                diagnostic("discarded pending batch with journal events because journal uploads are disabled (event IDs retained as unconfirmed)");
             } else {
                 diagnostic("retrying the persisted pending batch");
                 log("retry",p); logGlucose("pending glucose",range(p.times)); return true;
@@ -323,7 +336,7 @@ struct Outbox::Impl {
         bool positionsChanged = false;
         if (sendNumbers) committed.visit(r.eventIndex, [&](const IndexNode &entry) {
             auto saved = data.get<EventNode>(entry.value, r.end);
-            if (saved.deleted) return true;
+            if (saved.deleted || saved.firstPosition == unconfirmedPosition) return true;
             const auto key = data.get(saved.key, r.end);
             const auto before = saved.firstPosition;
             for (const auto &inv:s.numberInventories)
@@ -406,13 +419,15 @@ struct Outbox::Impl {
                 auto name=installation+"/event/"+n.key;
                 if(old.revision) name+="/revision/"+std::to_string(old.revision);
                 auto content=eventContent(n,active?uuidString(old.id):stableUuid(name));
-                if(active && content.time==old.time && uint32_t(content.kind)==old.kind &&
+                const bool unconfirmed = active && old.firstPosition == unconfirmedPosition;
+                if(active && !unconfirmed && content.time==old.time && uint32_t(content.kind)==old.kind &&
                    content.displayTime==data.get(old.displayTime,r.end) &&
                    content.value==data.get(old.value,r.end) &&
                    content.description==data.get(old.description,r.end)) continue;
-                SavedEvent change{n.key,std::move(content),old.revision,-1,false,active};
+                const bool sendAsUpdate = active && (!unconfirmed || old.updated);
+                SavedEvent change{n.key,std::move(content),old.revision,-1,false,sendAsUpdate};
                 for(const auto &inv:s.numberInventories) if(inv.keys.contains(n.key)) change.firstPosition=inv.firstPosition;
-                add("UserEventRecord",eventRecord(change.content,now,active?"Updated":"New")); p.events.push_back(std::move(change));
+                add("UserEventRecord",eventRecord(change.content,now,sendAsUpdate?"Updated":"New")); p.events.push_back(std::move(change));
             }
         }
         if(groups.empty()) return false;

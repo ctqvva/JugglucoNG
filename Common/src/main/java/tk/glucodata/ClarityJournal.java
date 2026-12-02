@@ -16,6 +16,11 @@ public final class ClarityJournal {
     private ClarityJournal() {}
 
     @Keep
+    public static boolean isEnabled() {
+        return ClarityJournalAccess.isEnabled();
+    }
+
+    @Keep
     public static String snapshot(long sinceSeconds) {
         return ClarityJournalAccess.snapshot(sinceSeconds);
     }

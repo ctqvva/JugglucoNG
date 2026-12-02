@@ -18,6 +18,14 @@ import tk.glucodata.data.HistoryDatabase
 object ClarityJournalEntries : ClarityJournalBridge {
     private const val LOG_ID = "ClarityJournal"
 
+    override fun isEnabled(): Boolean = try {
+        val app = Applic.app ?: return false
+        JournalEnabled.isOn(app)
+    } catch (t: Throwable) {
+        Log.e(LOG_ID, "isEnabled failed: ${t.javaClass.name}")
+        false
+    }
+
     override fun snapshot(sinceSeconds: Long): String? = try {
         val app = Applic.app ?: return null
         if (!JournalEnabled.isOn(app)) return null

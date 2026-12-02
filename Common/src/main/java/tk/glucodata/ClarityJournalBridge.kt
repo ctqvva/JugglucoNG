@@ -9,10 +9,13 @@ package tk.glucodata
  * empty inventory).
  */
 interface ClarityJournalBridge {
+    /** Whether the Journal feature is currently enabled in app settings. */
+    fun isEnabled(): Boolean
+
     /**
-     * Returns an ASCII JSON snapshot `{"ids":[...],"events":[...]}` of journal entries at
+     * Returns an ASCII JSON snapshot `{"keys":[...],"events":[...]}` of journal entries at
      * or after [sinceSeconds] (epoch seconds) together with the complete set of retained
-     * journal entry IDs, or `null` if the journal is disabled or unavailable.
+     * journal entry keys, or `null` if the journal is disabled or unavailable.
      */
     fun snapshot(sinceSeconds: Long): String?
 }

@@ -434,14 +434,47 @@ void journalSnapshotLifecycle() {
     box.acknowledge("00000000-0000-4000-8000-000000000012");
 
     // 7. Disabling journal uploads (`sendNumbers = false`) while a mixed glucose+journal
-    //    batch is pending must NOT retry the disabled journal events, and must immediately
-    //    allow glucose uploads to continue in a fresh glucose-only batch.
+    //    batch is pending must NOT retry the disabled journal events, must allow glucose
+    //    uploads to continue in a glucose-only batch, and must retain the possibly-sent
+    //    EventId as unconfirmed so BOTH keeping (re-sends New) and deleting/zeroing while
+    //    disabled (emits Deleted for that EventId) work cleanly on re-enable.
     const int64_t sensorStart = base - 2 * day;
     std::vector<Reading> readings;
     stream(readings, "G7MIXED", sensorStart, 10, base - 15 * minute, base);
     Snapshot sMixed = snapshotOf(readings);
     const std::string k6 = "r:10000000000000000000000000000006";
+    const std::string k7 = "r:10000000000000000000000000000007";
     const std::string mixedJournalJson =
+        R"({"keys":[")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"(",")" + k6 + R"(",")" + k7 + R"("],"events":[)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true},)"
+        R"({"key":")" + k6 + R"(","time":)" + std::to_string(base - 600) + R"(,"kind":3,"value":25,"label":"Snack","textOnly":false},)"
+        R"({"key":")" + k7 + R"(","time":)" + std::to_string(base - 300) + R"(,"kind":1,"value":3,"label":"NovoRapid","textOnly":false})"
+        R"(]})";
+    assert(parseJournalSnapshot(mixedJournalJson, since, sMixed));
+    assert(box.prepare(sMixed, since, base, true));
+    assert(box.pending().times.size() == readings.size());
+    assert(box.pending().events.size() == 2);
+    const auto pendingEventsBeforeDisable = decodeUserEvents(box.pendingBody());
+    std::string k6EventId, k7EventId;
+    for (const auto &ev : pendingEventsBeforeDisable) {
+        if (ev.at("Name") == "Carbs") k6EventId = ev.at("EventId").get<std::string>();
+        if (ev.at("Name") == "Insulin") k7EventId = ev.at("EventId").get<std::string>();
+    }
+    assert(!k6EventId.empty() && !k7EventId.empty());
+    // Simulate lost reply followed by user disabling journal uploads (`sendNumbers = false`).
+    Snapshot sGlucoseOnly = snapshotOf(readings);
+    assert(box.prepare(sGlucoseOnly, since, base, false));
+    assert(box.pending().times.size() == readings.size());
+    assert(box.pending().events.empty());
+    assert(decodeUserEvents(box.pendingBody()).empty());
+    box.acknowledge("00000000-0000-4000-8000-000000000013");
+    // While disabled, user deletes/zeros k7 (3 U dose) while keeping k6 (25 g snack).
+    // Re-enabling journal uploads must emit Deleted for k7's exact EventId AND re-send
+    // New for k6's exact EventId.
+    const std::string afterDisableJson =
         R"({"keys":[")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"(",")" + k6 + R"("],"events":[)"
         R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
         R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
@@ -449,23 +482,22 @@ void journalSnapshotLifecycle() {
         R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true},)"
         R"({"key":")" + k6 + R"(","time":)" + std::to_string(base - 600) + R"(,"kind":3,"value":25,"label":"Snack","textOnly":false})"
         R"(]})";
-    assert(parseJournalSnapshot(mixedJournalJson, since, sMixed));
-    assert(box.prepare(sMixed, since, base, true));
-    assert(box.pending().times.size() == readings.size());
-    assert(box.pending().events.size() == 1);
-    // Simulate upload failure followed by user disabling journal uploads (`sendNumbers = false`).
-    Snapshot sGlucoseOnly = snapshotOf(readings);
-    assert(box.prepare(sGlucoseOnly, since, base, false));
-    assert(box.pending().times.size() == readings.size());
-    assert(box.pending().events.empty());
-    assert(decodeUserEvents(box.pendingBody()).empty());
-    box.acknowledge("00000000-0000-4000-8000-000000000013");
-    // Re-enabling journal uploads sends the unacknowledged k6 event cleanly.
-    assert(box.prepare(sMixed, since, base, true));
+    Snapshot sAfterDisable = snapshotOf(readings);
+    assert(parseJournalSnapshot(afterDisableJson, since, sAfterDisable));
+    assert(box.prepare(sAfterDisable, since, base, true));
     assert(box.pending().times.empty());
     const auto eventsReenabled = decodeUserEvents(box.pendingBody());
-    assert(eventsReenabled.size() == 1 && eventsReenabled[0].at("Value") == "25");
+    assert(eventsReenabled.size() == 2);
+    bool sawK6New = false, sawK7Deleted = false;
+    for (const auto &ev : eventsReenabled) {
+        if (ev.at("EventId") == k6EventId && ev.at("RecordStatus") == "New" && ev.at("Value") == "25")
+            sawK6New = true;
+        if (ev.at("EventId") == k7EventId && ev.at("RecordStatus") == "Deleted")
+            sawK7Deleted = true;
+    }
+    assert(sawK6New && sawK7Deleted);
     box.acknowledge("00000000-0000-4000-8000-000000000014");
+    assert(!box.prepare(sAfterDisable, since, base, true));
 
     // 8. An empty valid journal deletes all remaining 5 uploaded events.
     Snapshot sEmpty;
@@ -476,7 +508,7 @@ void journalSnapshotLifecycle() {
     for (const auto &ev : eventsEmpty) assert(ev.at("RecordStatus") == "Deleted");
     box.acknowledge("00000000-0000-4000-8000-000000000015");
     assert(!box.prepare(sEmpty, since, base, true));
-    std::printf("journalSnapshot: recoveryId, update, zero-delete, disable-pending, malformed-protection\n");
+    std::printf("journalSnapshot: recoveryId, update, zero-delete, unconfirmed-disable-delete, malformed-protection\n");
 }
 } // namespace
 

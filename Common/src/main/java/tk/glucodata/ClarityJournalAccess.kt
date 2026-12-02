@@ -23,6 +23,12 @@ object ClarityJournalAccess {
     fun isRegistered(): Boolean = bridge != null
 
     @JvmStatic
+    fun isEnabled(): Boolean =
+        runCatching { bridge?.isEnabled() }
+            .onFailure { Log.e(TAG, "isEnabled failed: ${it.javaClass.name}") }
+            .getOrNull() ?: false
+
+    @JvmStatic
     fun snapshot(sinceSeconds: Long): String? =
         runCatching { bridge?.snapshot(sinceSeconds) }
             .onFailure { Log.e(TAG, "snapshot failed: ${it.javaClass.name}") }

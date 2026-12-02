@@ -1790,6 +1790,7 @@ class DashboardViewModel(
             tk.glucodata.share.Clarity.wake()
         } else {
             stopJournalEntriesObservation()
+            tk.glucodata.share.Clarity.wake()
         }
         refreshNotificationPredictionSurfaces(context)
     }

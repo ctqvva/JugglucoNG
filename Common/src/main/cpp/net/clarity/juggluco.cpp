@@ -22,6 +22,7 @@ struct Status {
 #include "client.hpp"
 #include "certificate.hpp"
 #include "material.hpp"
+#include "net/libreview/managedlibre3history.hpp"
 #include "net/libreview/numcategories.hpp"
 #include "nums/numdata.hpp"
 #include "outbox.hpp"
@@ -46,9 +47,25 @@ extern JNIEnv *getenv();
 #include "net/watchserver/common.hpp"
 namespace {
 jclass clarityJournalClass = nullptr;
+jmethodID clarityJournalEnabledMethod = nullptr;
 jmethodID clarityJournalSnapshotMethod = nullptr;
 }
 namespace clarity {
+static bool isJournalEnabled() {
+    if (!clarityJournalClass || !clarityJournalEnabledMethod)
+        return false;
+    JNIEnv *env = getenv();
+    if (!env)
+        return false;
+    const jboolean enabled = env->CallStaticBooleanMethod(
+        clarityJournalClass, clarityJournalEnabledMethod);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        diagnostic("error: ClarityJournal.isEnabled threw an exception");
+        return false;
+    }
+    return enabled != JNI_FALSE;
+}
 static std::optional<std::string> fetchJournalSnapshot(int64_t since) {
     if (!clarityJournalClass || !clarityJournalSnapshotMethod)
         return std::nullopt;
@@ -109,9 +126,9 @@ class Worker {
         if (!s)
             return 0;
         SensorUsage usage{s};
-        if (v.history) {
-            // History records have no raw counterpart (rawCurrent 0) and no resolved
-            // primary, as in LibreView's history (mkrealhistory).
+        if (v.history && !s->isManagedLibre3()) {
+            // Native Libre 3 history has no raw counterpart (rawCurrent 0) and no
+            // resolved primary, as in LibreView's history (mkrealhistory).
             if (v.position >= s->getScanendhistory())
                 return 0;
             const auto *g = s->getglucose(v.position);
@@ -126,7 +143,7 @@ class Worker {
             return 0;
         return resolveExportedMgdl(s, r, s->shortsensorname());
     }
-    Snapshot snapshot(const Options &o) {
+    Snapshot snapshot(const Options &o, bool sendJournal) {
         Snapshot result;
         if (sensors)
             for (int i = 0, last = sensors->last(); i <= last; ++i) {
@@ -138,7 +155,10 @@ class Worker {
                 const auto start = s->getstarttime();
                 const auto wear = s->getweardurationSEC();
                 const auto warmup = s->getWarmupSEC();
-                const bool history = s->isLibre3() && o.libre3History;
+                const bool nativeLibre3History = s->isLibre3() && o.libre3History;
+                const bool managedLibre3History =
+                    s->isManagedLibre3() && o.libre3History && s->managedLibre3Activation() != 0;
+                const bool history = nativeLibre3History || managedLibre3History;
                 int64_t first = 0;
                 const auto now = time(nullptr);
                 const auto runBegin = result.readings.size();
@@ -154,12 +174,23 @@ class Worker {
                         result.readings.push_back({name, time, start, mgdl, rate, wear, warmup, history,
                                                    i, position});
                 };
-                if (history) {
+                if (nativeLibre3History) {
                     const int end = receivedHistoryEnd(*s);
                     for (int p = s->getstarthistory(); p < end; ++p) {
                         auto *r = s->getglucose(p);
                         if (r->valid())
                             add(r->gettime(), r->getmgdL(), std::numeric_limits<double>::quiet_NaN(), p);
+                    }
+                } else if (managedLibre3History) {
+                    // Open Libre 3 driver stores minute and backfilled 5-minute
+                    // slots in the managed stream shell; sample its 5-minute
+                    // lifeCount grid, matching LibreView's managed history.
+                    const uint32_t activation = s->managedLibre3Activation();
+                    const int end = managed_libre3_history::endSlot(activation, s->newestPollTime());
+                    for (int slot = 0; slot < end; ++slot) {
+                        if (const auto *r = s->managedLibre3Minute(slot * managed_libre3_history::slotMinutes))
+                            add(r->gettime(), r->getmgdL(), std::numeric_limits<double>::quiet_NaN(),
+                                int(r - s->beginpolls()));
                     }
                 } else {
                     const auto rows = receivedStream(*s);
@@ -176,7 +207,7 @@ class Worker {
         // activity, notes) in Room rather than legacy Numdata. Reading only
         // the Room journal avoids duplicating Bluetooth meter readings and
         // does not require legacy librenums label categorization.
-        if (o.numbers) {
+        if (sendJournal) {
             if (auto json = fetchJournalSnapshot(o.since)) {
                 if (parseJournalSnapshot(*json, o.since, result)) {
                     const auto &inv = result.numberInventories.back();
@@ -241,8 +272,10 @@ class Worker {
                     outbox.reset();
                     outbox = std::make_unique<Outbox>(folder + "/outbox.map", account, current.at("installationId"));
                 }
-                auto data = snapshot(options);
-                const bool prepared = outbox->prepare(data, options.since, time(nullptr), options.numbers);
+                const bool sendJournal = options.numbers && isJournalEnabled();
+                auto data = snapshot(options, sendJournal);
+                const bool prepared = outbox->prepare(data, options.since, time(nullptr), sendJournal);
+                const bool pendingHasEvents = prepared && !outbox->pending().events.empty();
                 {
                     std::lock_guard guard(mutex);
                     if (generation == revision) {
@@ -253,9 +286,15 @@ class Worker {
                 }
                 if (prepared) {
                     auto check = [&] {
-                        std::lock_guard guard(mutex);
-                        if (stopping || !settings->data()->clarity.enabled ||
-                            generation != revision)
+                        bool allowed = true;
+                        {
+                            std::lock_guard guard(mutex);
+                            if (stopping || !settings->data()->clarity.enabled ||
+                                generation != revision ||
+                                (pendingHasEvents && !settings->data()->clarity.numbers))
+                                allowed = false;
+                        }
+                        if (!allowed || (pendingHasEvents && !isJournalEnabled()))
                             throw Error("Clarity configuration changed");
                     };
                     auto save = [&](const Json &updated) {
@@ -690,11 +729,14 @@ void initclarityjni(JNIEnv *env) {
     if (!env || clarityJournalClass != nullptr)
         return;
     if (jclass cl = env->FindClass("tk/glucodata/ClarityJournal")) {
-        jmethodID method = env->GetStaticMethodID(cl, "snapshot", "(J)Ljava/lang/String;");
-        if (method != nullptr) {
+        jmethodID enabledMethod = env->GetStaticMethodID(cl, "isEnabled", "()Z");
+        jmethodID snapshotMethod = env->GetStaticMethodID(cl, "snapshot", "(J)Ljava/lang/String;");
+        if (enabledMethod != nullptr && snapshotMethod != nullptr) {
             clarityJournalClass = static_cast<jclass>(env->NewGlobalRef(cl));
-            if (clarityJournalClass != nullptr)
-                clarityJournalSnapshotMethod = method;
+            if (clarityJournalClass != nullptr) {
+                clarityJournalEnabledMethod = enabledMethod;
+                clarityJournalSnapshotMethod = snapshotMethod;
+            }
         }
         env->DeleteLocalRef(cl);
     }
