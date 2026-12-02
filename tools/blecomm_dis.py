@@ -54,10 +54,11 @@ def read_cstr(d, named, va, limit=120):
     return None
 
 def reg_num(md, rid):
-    """Canonical register number (x8 and w8 both track slot 8)."""
+    """Canonical GPR number (x8 and w8 both track slot 8; ignore SIMD/FP/SP)."""
     name = md.reg_name(rid)
-    digits = ''.join(c for c in name if c.isdigit())
-    return int(digits) if digits else None
+    if name and len(name) >= 2 and name[0] in ('x', 'w') and name[1:].isdigit():
+        return int(name[1:])
+    return None
 
 
 def disasm(path, va, size):
@@ -87,9 +88,6 @@ def disasm(path, va, size):
                 n = reg_num(md, op.reg)
                 if n is not None and n in pages:
                     src_vals[n] = pages[n]
-        # 2. Invalidate every register this instruction writes (kills stale
-        # entries: without this, `adrp x0..; add x0,x0,#off; ldr x1,[x0]`
-        # would resolve against the old page base).
         # 2. Invalidate every register this instruction writes (destination
         # operands with write access). Without this, `adrp x0..;
         # add x0,x0,#off; ldr x1,[x0]` resolves against the old page base

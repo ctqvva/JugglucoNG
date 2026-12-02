@@ -44,6 +44,8 @@ import tk.glucodata.drivers.aidex.AiDexSetupKeyGate
 import tk.glucodata.drivers.aidex.AiDexPairingMaterialFile
 import tk.glucodata.drivers.aidex.AiDexProvisioningStore
 import tk.glucodata.drivers.aidex.AiDexSerialIdentity
+import tk.glucodata.drivers.aidex.cgm3.Cgm3Registry
+import tk.glucodata.drivers.aidex.cgm3.Cgm3SerialIdentity
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.scrollsUnderTopBar
@@ -82,6 +84,7 @@ fun AiDexSetupWizard(
     var selectedSensor by remember { mutableStateOf<AiDexKeySensor?>(null) }
     var requiredSerial by remember { mutableStateOf<String?>(null) }
     var connectionStarting by remember { mutableStateOf(false) }
+    var connectAsG9 by remember { mutableStateOf(false) }
     var nearbyKeySensors by remember { mutableStateOf<List<AiDexKeySensor>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -118,6 +121,33 @@ fun AiDexSetupWizard(
     val connectSensor: (AiDexKeySensor) -> Unit = connect@{ sensor ->
         if (connectionStarting) return@connect
         connectionStarting = true
+        val useG9 = connectAsG9 || Cgm3SerialIdentity.isLikelyCgm3Advertisement(sensor.name)
+        if (useG9) {
+            val g9Id = Cgm3SerialIdentity.canonicalFromSerialOrName(sensor.serial)
+                ?: Cgm3SerialIdentity.canonicalFromSerialOrName(sensor.name)
+                ?: Cgm3SerialIdentity.fallbackCanonicalFromAddress(sensor.address)
+            selectedDeviceName = g9Id
+            keyForm.selectSerial(Cgm3SerialIdentity.bareSerial(g9Id))
+            selectedSensor = sensor
+            scope.launch {
+                try {
+                    requiredSerial = null
+                    currentStep = AiDexSetupStep.CONNECTING
+                    Cgm3Registry.addSensor(context, g9Id, sensor.address, sensor.name)
+                    delay(2000)
+                    currentStep = AiDexSetupStep.SUCCESS
+                } catch (t: kotlinx.coroutines.CancellationException) {
+                    throw t
+                } catch (t: Throwable) {
+                    Log.e(tag, "Failed to add/select AiDex G9 transmitter: ${t.message}")
+                    Toast.makeText(context, context.getString(R.string.nobluetooth), Toast.LENGTH_LONG).show()
+                    currentStep = AiDexSetupStep.SCAN
+                } finally {
+                    connectionStarting = false
+                }
+            }
+            return@connect
+        }
         val bare = AiDexPairingMaterialFile.normalizeSerial(sensor.serial)
         val name = bare?.let { "X-$it" } ?: sensor.serial.trim()
         selectedDeviceName = name
@@ -169,6 +199,8 @@ fun AiDexSetupWizard(
             when (step) {
                 AiDexSetupStep.SCAN -> AiDexScanStep(
                     ui = ui,
+                    connectAsG9 = connectAsG9,
+                    onToggleG9 = { connectAsG9 = !connectAsG9 },
                     onNavigateToReadiness = onNavigateToReadiness,
                     // Saved pairing keys can be deleted there: full mode on a restricted phone.
                     onManageKeys = { fullModeGuard { currentStep = AiDexSetupStep.KEY_MANAGEMENT } },
@@ -234,6 +266,8 @@ fun AiDexSetupWizard(
 @Composable
 internal fun AiDexScanStep(
     ui: WizardUiMetrics,
+    connectAsG9: Boolean = false,
+    onToggleG9: () -> Unit = {},
     onNavigateToReadiness: () -> Unit,
     onManageKeys: () -> Unit,
     onSensorsChanged: (List<AiDexKeySensor>) -> Unit = {},
@@ -385,6 +419,18 @@ internal fun AiDexScanStep(
                     onToggleFilter = { showAllDevices = !showAllDevices },
                     modifier = Modifier.padding(horizontal = ui.horizontalPadding),
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ui.horizontalPadding, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = connectAsG9,
+                        onClick = onToggleG9,
+                        label = { Text("AiDEX G9 (CGM3)") },
+                    )
+                }
                 if (!scanPermissionGranted || !bluetoothEnabled || scanError != null) {
                     Spacer(Modifier.height(ui.spacerMedium))
                     Card(
@@ -468,14 +514,14 @@ internal fun AiDexScanStep(
                         )
                     },
                     supportingContent = {
-                        Text(
-                            when {
-                                serial != null -> device.address
-                                device.detectedViaFf30 -> stringResource(R.string.aidex_detected_via_ff30, device.address)
-                                device.isLikelyAiDex -> stringResource(R.string.aidex_selectable_unrecognized, device.address)
-                                else -> stringResource(R.string.aidex_not_recognized, device.address)
-                            }
-                        )
+                        val base = when {
+                            serial != null -> device.address
+                            device.detectedViaFf30 -> stringResource(R.string.aidex_detected_via_ff30, device.address)
+                            device.isLikelyAiDex -> stringResource(R.string.aidex_selectable_unrecognized, device.address)
+                            else -> stringResource(R.string.aidex_not_recognized, device.address)
+                        }
+                        val isG9 = connectAsG9 || Cgm3SerialIdentity.isLikelyCgm3Advertisement(device.rawName)
+                        Text(if (isG9) "$base · G9 (CGM3)" else base)
                     },
                     leadingContent = { Icon(Symbols.BluetoothFilled, null) },
                     modifier = Modifier.clickable(enabled = canSelect) {
@@ -593,10 +639,18 @@ internal fun detectAiDexCandidate(
         .forEach { names.add(it) }
 
     val recognizedName = names.firstOrNull {
-        AiDexSerialIdentity.canonicalFromAdvertisement(it) != null
+        AiDexSerialIdentity.canonicalFromAdvertisement(it) != null ||
+            Cgm3SerialIdentity.isLikelyCgm3Advertisement(it)
     }
-    val serial = recognizedName?.let(AiDexSerialIdentity::canonicalFromAdvertisement)
-    val nameLooksAiDex = names.any(::looksLikeAiDexFamilyName)
+    val serial = recognizedName?.let { name ->
+        if (Cgm3SerialIdentity.isLikelyCgm3Advertisement(name)) {
+            Cgm3SerialIdentity.canonicalFromSerialOrName(name)
+        } else {
+            AiDexSerialIdentity.canonicalFromAdvertisement(name)
+        }
+    }
+    val nameLooksAiDex = names.any(::looksLikeAiDexFamilyName) ||
+        names.any(Cgm3SerialIdentity::isLikelyCgm3Advertisement)
     val hasFf30 = advertisedServiceUuids?.contains(AIDEX_FF30_SERVICE_UUID) == true ||
         scanRecordAdvertises16BitService(scanRecordBytes, 0xFF30)
     val hasPrimaryServiceHint =

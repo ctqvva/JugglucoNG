@@ -19,10 +19,11 @@ package tk.glucodata.drivers.aidex.cgm3
 object Cgm3Parser {
 
     /**
-     * Byte-order assumption for multi-byte fields. Everything below parses
-     * big-endian; flip to little-endian if the first live frame disagrees.
+     * Byte-order for multi-byte fields. Static RE indicates big-endian
+     * (`InputByteStream`), with little-endian kept ready as a runtime fallback
+     * until confirmed against a live G9 capture.
      */
-    enum class ByteOrder { BIG_ENDIAN }
+    enum class ByteOrder { BIG_ENDIAN, LITTLE_ENDIAN }
 
     /** Parsed CGM3 status entity (≥6 B: u16, u16[2b flags + 14b value], u8, u8). */
     data class Status(
@@ -75,7 +76,10 @@ object Cgm3Parser {
         val byteAt1: Int,
     )
 
-    private class Cursor(private val data: ByteArray) {
+    private class Cursor(
+        private val data: ByteArray,
+        private val byteOrder: ByteOrder = ByteOrder.BIG_ENDIAN,
+    ) {
         var pos: Int = 0
         val remaining: Int get() = data.size - pos
         fun u8(): Int {
@@ -87,11 +91,15 @@ object Cgm3Parser {
             return data[pos++].toInt()
         }
         fun isEnd(): Boolean = pos >= data.size
-        fun u16be(): Int {
+        fun u16(): Int {
             if (pos + 2 > data.size) throw IndexOutOfBoundsException("u16@$pos/${data.size}")
-            val v = ((data[pos].toInt() and 0xFF) shl 8) or (data[pos + 1].toInt() and 0xFF)
+            val b0 = data[pos].toInt() and 0xFF
+            val b1 = data[pos + 1].toInt() and 0xFF
             pos += 2
-            return v
+            return when (byteOrder) {
+                ByteOrder.BIG_ENDIAN -> (b0 shl 8) or b1
+                ByteOrder.LITTLE_ENDIAN -> b0 or (b1 shl 8)
+            }
         }
     }
 
@@ -99,11 +107,14 @@ object Cgm3Parser {
      * Parse a status payload (≥6 B). Layout: u16, u16, u8, u8; the second
      * u16 splits into 2 flag bits (`>> 14`) and a 14-bit value (`& 0x3FFF`).
      */
-    fun parseStatus(data: ByteArray): Status? = runCatching {
-        val c = Cursor(data)
+    fun parseStatus(
+        data: ByteArray,
+        byteOrder: ByteOrder = ByteOrder.BIG_ENDIAN,
+    ): Status? = runCatching {
+        val c = Cursor(data, byteOrder)
         if (c.remaining < 6) return null
-        val w0 = c.u16be()
-        val w1 = c.u16be()
+        val w0 = c.u16()
+        val w1 = c.u16()
         Status(
             word0 = w0,
             flags2 = (w1 shr 14) and 0x03,
@@ -120,14 +131,15 @@ object Cgm3Parser {
      * (channel 0.0, u16, u8) -- mirrored exactly from
      * `Cgm3BroadcastParser::getBroadcast` (the trend float is only decoded
      * when the entry index is 0). The loop also stops when word0-index < 1.
-     * of (s8 → float /10, u16 → glucose&0x3FF +
-     * flags>>10, u8). Entry validity: raw u16 != 0xFFFF.
      */
-    fun parseBroadcast(data: ByteArray): Broadcast? = runCatching {
-        val c = Cursor(data)
+    fun parseBroadcast(
+        data: ByteArray,
+        byteOrder: ByteOrder = ByteOrder.BIG_ENDIAN,
+    ): Broadcast? = runCatching {
+        val c = Cursor(data, byteOrder)
         if (c.remaining < 7) return null
         c.u8() // leading byte skipped by the vendor parser
-        val status = parseStatus(data.copyOfRange(c.pos, data.size)) ?: return null
+        val status = parseStatus(data.copyOfRange(c.pos, data.size), byteOrder) ?: return null
         c.pos += 6
         val word0 = status.word0
         val entries = ArrayList<BroadcastEntry>(2)
@@ -140,7 +152,7 @@ object Cgm3Parser {
                 if (c.remaining < 3) break
                 0.0f
             }
-            val raw = c.u16be()
+            val raw = c.u16()
             val extra = c.u8()
             entries.add(
                 BroadcastEntry(
@@ -161,31 +173,245 @@ object Cgm3Parser {
      * `[u8, u16, u16, u16, u8, u8, u16, u8, u8, u8&1]`
      * (1+2+2+2+1+1+2+1+1+1 bytes, entity offsets +8..+0x16).
      */
-    fun parseDeviceSpec(data: ByteArray): DeviceSpec? = runCatching {
-        val c = Cursor(data)
+    fun parseDeviceSpec(
+        data: ByteArray,
+        byteOrder: ByteOrder = ByteOrder.BIG_ENDIAN,
+    ): DeviceSpec? = runCatching {
+        val c = Cursor(data, byteOrder)
         if (c.remaining < 14) return null
         DeviceSpec(
             byte0 = c.u8(),
-            word1 = c.u16be(),
-            word2 = c.u16be(),
-            word3 = c.u16be(),
+            word1 = c.u16(),
+            word2 = c.u16(),
+            word3 = c.u16(),
             byte6 = c.u8(),
             byte7 = c.u8(),
-            word8 = c.u16be(),
+            word8 = c.u16(),
             byte10 = c.u8(),
             byte11 = c.u8(),
             flag12 = c.u8() and 0x01,
         )
     }.getOrNull()
 
+    /** Parsed start-time payload (`0x01` response: `[year u16, mon, day, h, m, s, tzQ, dstQ]`). */
+    data class StartTime(
+        val year: Int,
+        val month: Int,
+        val day: Int,
+        val hour: Int,
+        val minute: Int,
+        val second: Int,
+        val tzQuarters: Int,
+        val dstQuarters: Int,
+        val byteOrder: ByteOrder,
+    ) {
+        val isAllZeros: Boolean =
+            year == 0 && month == 0 && day == 0 && hour == 0 && minute == 0 && second == 0
+
+        fun toEpochMillis(): Long? {
+            if (isAllZeros || year !in 2020..2099 || month !in 1..12 || day !in 1..31) return null
+            if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return null
+            val offsetMinutes = (tzQuarters + dstQuarters) * 15
+            val tz = java.util.SimpleTimeZone(offsetMinutes * 60_000, "CGM3")
+            val cal = java.util.Calendar.getInstance(tz)
+            cal.clear()
+            cal.set(year, month - 1, day, hour, minute, second)
+            return cal.timeInMillis
+        }
+    }
+
+    /**
+     * Parse a `GET_START_TIME (0x01)` payload (9 bytes, after opcode/status stripped).
+     * Auto-detects LE vs BE year to handle either wire convention safely.
+     */
+    fun parseStartTime(payload: ByteArray): StartTime? {
+        if (payload.size < 9) return null
+        val yLe = (payload[0].toInt() and 0xFF) or ((payload[1].toInt() and 0xFF) shl 8)
+        val yBe = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
+        val month = payload[2].toInt() and 0xFF
+        val day = payload[3].toInt() and 0xFF
+        val hour = payload[4].toInt() and 0xFF
+        val minute = payload[5].toInt() and 0xFF
+        val second = payload[6].toInt() and 0xFF
+        val tzQ = payload[7].toInt()
+        val dstQ = payload[8].toInt()
+        if (yLe == 0 && month == 0 && day == 0 && hour == 0 && minute == 0 && second == 0) {
+            return StartTime(0, 0, 0, 0, 0, 0, tzQ, dstQ, ByteOrder.LITTLE_ENDIAN)
+        }
+        val (year, order) = when {
+            yLe in 2020..2099 -> yLe to ByteOrder.LITTLE_ENDIAN
+            yBe in 2020..2099 -> yBe to ByteOrder.BIG_ENDIAN
+            else -> return null
+        }
+        if (month !in 1..12 || day !in 1..31 || hour !in 0..23 || minute !in 0..59 || second !in 0..59) {
+            return null
+        }
+        return StartTime(year, month, day, hour, minute, second, tzQ, dstQ, order)
+    }
+
+    /** Parsed history range (`0x08` response). */
+    data class HistoryRange(
+        val startOffsetMinutes: Int,
+        val endOffsetMinutes: Int,
+        val byteOrder: ByteOrder,
+    )
+
+    /** Parse `GET_HISTORY_RANGE (0x08)` payload (≥4 bytes: two u16 minute offsets). */
+    fun parseHistoryRange(payload: ByteArray): HistoryRange? {
+        if (payload.size < 4) return null
+        val maxReasonableOffset = 30 * 24 * 60 // 30 days
+        val startLe = u16LE(payload, 0)
+        val endLe = u16LE(payload, 2)
+        if (endLe in startLe..maxReasonableOffset && endLe > 0) {
+            return HistoryRange(startLe, endLe, ByteOrder.LITTLE_ENDIAN)
+        }
+        val startBe = u16BE(payload, 0)
+        val endBe = u16BE(payload, 2)
+        if (endBe in startBe..maxReasonableOffset && endBe > 0) {
+            return HistoryRange(startBe, endBe, ByteOrder.BIG_ENDIAN)
+        }
+        return null
+    }
+
+    /** One decoded history entry from `0x09` (2-byte X-family-compatible row hypothesis). */
+    data class HistoryEntry(
+        val timeOffsetMinutes: Int,
+        val glucoseMgDl: Int,
+        val isValid: Boolean,
+    )
+
+    /**
+     * Best-effort 2-byte history row parser for `GET_HISTORIES (0x09)` payload
+     * (after opcode/status and CRC stripped). Reuses the AiDEX X row shape
+     * (`startOffset u16 + N * 2-byte rows`) pending live capture confirmation.
+     */
+    fun parseHistoryEntries(
+        payload: ByteArray,
+        byteOrder: ByteOrder = ByteOrder.LITTLE_ENDIAN,
+    ): List<HistoryEntry> {
+        if (payload.size < 4) return emptyList()
+        val startOffset = if (byteOrder == ByteOrder.LITTLE_ENDIAN) u16LE(payload, 0) else u16BE(payload, 0)
+        val count = (payload.size - 2) / 2
+        if (count <= 0) return emptyList()
+        return (0 until count).map { i ->
+            val off = 2 + i * 2
+            val raw = if (byteOrder == ByteOrder.LITTLE_ENDIAN) u16LE(payload, off) else u16BE(payload, off)
+            val glucose = raw and Cgm3Opcodes.GLUCOSE_MASK_10BIT
+            val valid = raw != Cgm3Opcodes.SENTINEL_BROADCAST &&
+                glucose != 0x03FF &&
+                glucose in Cgm3Opcodes.MIN_VALID_GLUCOSE_MGDL..Cgm3Opcodes.MAX_VALID_GLUCOSE_MGDL
+            HistoryEntry(
+                timeOffsetMinutes = startOffset + i,
+                glucoseMgDl = glucose,
+                isValid = valid,
+            )
+        }
+    }
+
+    /**
+     * Decoded live glucose reading from an F003 notification or passive broadcast.
+     * [decoder] identifies which layout matched so live diagnostic logs show
+     * immediately whether BE broadcast, LE broadcast, or X-style 17-B F003 landed.
+     */
+    data class LiveGlucoseReading(
+        val glucoseMgDl: Float,
+        val trend: Float,
+        val timeOffsetMinutes: Int,
+        val decoder: String,
+    )
+
+    /**
+     * Try decoding a decrypted F003 frame or passive broadcast payload into a plausible
+     * glucose reading (`20..500 mg/dL`). Tries:
+     * 1. CGM3 broadcast layout (big-endian)
+     * 2. CGM3 broadcast layout (little-endian)
+     * 3. 17-byte X-family F003 data frame (`bytes[4..5]` u16LE offset, `bytes[6..7]` u16LE & 0x3FF)
+     */
+    fun parseLiveFrame(data: ByteArray): LiveGlucoseReading? {
+        // 1. CGM3 Broadcast (big-endian)
+        parseBroadcast(data, ByteOrder.BIG_ENDIAN)?.let { bc ->
+            bc.entries.firstOrNull {
+                it.isValid && it.glucoseMgDl in Cgm3Opcodes.MIN_VALID_GLUCOSE_MGDL..Cgm3Opcodes.MAX_VALID_GLUCOSE_MGDL
+            }?.let { entry ->
+                return LiveGlucoseReading(
+                    glucoseMgDl = entry.glucoseMgDl.toFloat(),
+                    trend = entry.channel,
+                    timeOffsetMinutes = bc.status.word0,
+                    decoder = "cgm3-broadcast-be",
+                )
+            }
+        }
+        // 2. CGM3 Broadcast (little-endian fallback)
+        parseBroadcast(data, ByteOrder.LITTLE_ENDIAN)?.let { bc ->
+            bc.entries.firstOrNull {
+                it.isValid && it.glucoseMgDl in Cgm3Opcodes.MIN_VALID_GLUCOSE_MGDL..Cgm3Opcodes.MAX_VALID_GLUCOSE_MGDL
+            }?.let { entry ->
+                return LiveGlucoseReading(
+                    glucoseMgDl = entry.glucoseMgDl.toFloat(),
+                    trend = entry.channel,
+                    timeOffsetMinutes = bc.status.word0,
+                    decoder = "cgm3-broadcast-le",
+                )
+            }
+        }
+        // 3. 17-byte X-compatible F003 frame fallback
+        if (data.size == Cgm3Opcodes.SHORT_FRAME_17) {
+            val offsetMin = u16LE(data, 4)
+            val packed = u16LE(data, 6)
+            val rawGlucose = packed and Cgm3Opcodes.GLUCOSE_MASK_10BIT
+            if (packed != Cgm3Opcodes.SENTINEL_BROADCAST &&
+                rawGlucose != 0x03FF &&
+                rawGlucose in Cgm3Opcodes.MIN_VALID_GLUCOSE_MGDL..Cgm3Opcodes.MAX_VALID_GLUCOSE_MGDL
+            ) {
+                return LiveGlucoseReading(
+                    glucoseMgDl = rawGlucose.toFloat(),
+                    trend = Float.NaN,
+                    timeOffsetMinutes = offsetMin,
+                    decoder = "aidex-x-f003-17b",
+                )
+            }
+        }
+        return null
+    }
+
+    /** Extract a printable ASCII probe serial from a `GET_SENSOR_SN (0x02)` payload, if present. */
+    fun parseSensorSnResponse(payload: ByteArray): String? {
+        if (payload.isEmpty()) return null
+        val text = buildString {
+            for (b in payload) {
+                val c = b.toInt() and 0xFF
+                if (c in 0x30..0x39 || c in 0x41..0x5A || c in 0x61..0x7A || c == '-'.code) {
+                    append(c.toChar())
+                } else if (isNotEmpty()) {
+                    break
+                }
+            }
+        }
+        return text.takeIf { it.length >= 8 }
+    }
+
+    /** Format bytes as compact uppercase hex for key-safe diagnostic logs. */
+    fun hexSummary(data: ByteArray, maxBytes: Int = 32): String {
+        val count = minOf(data.size, maxBytes)
+        val hex = (0 until count).joinToString(" ") { i ->
+            "%02X".format(java.util.Locale.ROOT, data[i].toInt() and 0xFF)
+        }
+        return if (data.size > maxBytes) "$hex …(${data.size}B)" else "$hex (${data.size}B)"
+    }
+
+    private fun u16LE(data: ByteArray, offset: Int): Int =
+        (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun u16BE(data: ByteArray, offset: Int): Int =
+        ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
+
     /**
      * History (`0x09`/`0x0A`) and calibration (`0x0C`) row layouts are NOT
      * recovered statically — the row decoders live behind `LongAttribute`
      * chunking and entity builders that need one live sample to pin down.
      * The vendor reuses `AidexXHistoryEntity`/`AidexXRawHistoryEntity` shapes
-     * when saving Cgm3 histories, so the X row formats
-     * (`AiDexParser.parseHistoryResponse` / `parseBriefHistoryResponse`)
-     * are the prime suspects. Deliberately no guessing decoders here.
+     * when saving Cgm3 histories, so `parseHistoryEntries` above uses the X
+     * row format as its initial hypothesis.
      */
     object HistoryRows {
         const val TODO_CAPTURE_LIVE_SAMPLE = true

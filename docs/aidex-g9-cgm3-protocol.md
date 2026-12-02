@@ -560,14 +560,23 @@ as its own manager sharing only crypto/store utilities.
 1. **~~Seed derivation~~ — closed**: replicate `setSn`/`setKey`/`pairWithType(1)`
    per 5.5; no seed math needed. Remaining cloud-field mapping (phase 4) is
    read-only RE of already-dumped callers.
-2. **Driver layer** (`tk.glucodata.drivers.aidex.cgm3`, implemented +
-   unit-tested, dependency-free): `Cgm3Opcodes` (wire/wrapper IDs, UUIDs,
-   framing), `Cgm3ActivationCode` (full codec + CRC), `Cgm3Parser`
-   (status/broadcast/deviceSpec/notification per 5.3.3),
-   `Cgm3Provisioning` (transmitter-scoped material, dynamic-key JSON,
-   test keys), `Cgm3Cloud` (endpoint paths), `Cgm3Session` (bring-up order,
-   lifecycle states). Tests: `Cgm3ActivationCodeTests` (16 tests, green).
-   Remaining: `Cgm3BleManager` GATT session (needs one live session).
+2. **Driver layer** (`tk.glucodata.drivers.aidex.cgm3`, Stage 1 live driver
+   implemented + unit-tested):
+   - Pure-JVM protocol foundation: `Cgm3Opcodes` (wire/wrapper IDs, UUIDs,
+     framing), `Cgm3ActivationCode` (full codec + CRC), `Cgm3Parser`
+     (status/broadcast/deviceSpec/startTime/history/live-frame decoders with
+     BE/LE fallback), `Cgm3Provisioning` (transmitter-scoped material,
+     dynamic-key JSON, test keys), `Cgm3Cloud` (endpoint paths), `Cgm3Session`
+     (bring-up order, lifecycle states), `Cgm3SerialIdentity` (`G9-` namespace),
+     `Cgm3KeyExchange` (17-B F001 pair + 16-B fallback + 17-B BOND + session
+     key), `Cgm3CommandBuilder`.
+   - Live Android GATT driver & wiring: `Cgm3BleManager`, `Cgm3Persistence`
+     (Keystore vault + fallback to `AiDexProvisioningStore`),
+     `Cgm3IdentityAdapter` (`ManagedSensorUiFamily.AIDEX`, `G9-*`),
+     `Cgm3Registry`, plus `AiDEX G9 (CGM3)` toggle/auto-detect in
+     `AiDexSetupWizard`. Key-safe hex logging on `F002`/`F003`/adv frames
+     enables live iteration on a real G9 sensor from ordinary Juggluco logs.
+   - Tests: `Cgm3ActivationCodeTests` + `Cgm3DriverTests`.
 3. **Provisioning**: extend CN client for transmitter/probe `getSnConfig`
    semantics; activation-code flow (format TBD from capture/H5 guide).
 4. **DP catalog**: 0x31-probe a G9, add row(s) keyed by fw `versionKey`

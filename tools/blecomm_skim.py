@@ -84,8 +84,9 @@ def main():
             continue
         def slot(rid):
             name = md.reg_name(rid)
-            digits = ''.join(c for c in name if c.isdigit())
-            return int(digits) if digits else None
+            if name and len(name) >= 2 and name[0] in ('x', 'w') and name[1:].isdigit():
+                return int(name[1:])
+            return None
 
         for ins in insns:
             if ins.mnemonic in ('mov', 'movz', 'movk', 'movn', 'add', 'adds',
