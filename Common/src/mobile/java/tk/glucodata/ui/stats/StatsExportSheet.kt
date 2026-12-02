@@ -146,7 +146,7 @@ internal val StatsExportRequestSaver: Saver<StatsExportRequest?, Any> = listSave
 )
 
 private sealed interface ExportPeriodChoice {
-    data class PresetDays(val days: Int) : ExportPeriodChoice
+    data class PresetDays(val days: Int, val labelResId: Int) : ExportPeriodChoice
     data object CustomDays : ExportPeriodChoice
 }
 
@@ -192,10 +192,10 @@ internal fun StatsExportSheetContent(
 ) {
     val presetChoices = remember {
         listOf(
-            ExportPeriodChoice.PresetDays(7),
-            ExportPeriodChoice.PresetDays(14),
-            ExportPeriodChoice.PresetDays(30),
-            ExportPeriodChoice.PresetDays(90),
+            ExportPeriodChoice.PresetDays(7, R.string.range_7d),
+            ExportPeriodChoice.PresetDays(14, R.string.range_14d),
+            ExportPeriodChoice.PresetDays(30, R.string.range_30d),
+            ExportPeriodChoice.PresetDays(90, R.string.range_90d),
             ExportPeriodChoice.CustomDays
         )
     }
@@ -302,9 +302,10 @@ internal fun StatsExportSheetContent(
         includeInsights
     ).count { it }
 
+    val patientIdLabel = stringResource(R.string.patient_id_label)
     val patientSummary = listOfNotNull(
         patientName.trim().takeIf { it.isNotEmpty() },
-        patientId.trim().takeIf { it.isNotEmpty() }?.let { "ID $it" },
+        patientId.trim().takeIf { it.isNotEmpty() }?.let { "$patientIdLabel: $it" },
         patientClinician.trim().takeIf { it.isNotEmpty() }
     ).joinToString(" · ")
 
@@ -378,6 +379,12 @@ internal fun StatsExportSheetContent(
                 }
 
                 val customLabel = stringResource(R.string.report_period_custom)
+                val choiceLabels = presetChoices.associateWith { choice ->
+                    when (choice) {
+                        is ExportPeriodChoice.PresetDays -> stringResource(choice.labelResId)
+                        ExportPeriodChoice.CustomDays -> customLabel
+                    }
+                }
                 ConnectedButtonGroup(
                     options = presetChoices,
                     selectedOption = selectedPeriodOption,
@@ -393,18 +400,10 @@ internal fun StatsExportSheetContent(
                             }
                         }
                     },
-                    labelText = { choice ->
-                        when (choice) {
-                            is ExportPeriodChoice.PresetDays -> "${choice.days}D"
-                            ExportPeriodChoice.CustomDays -> customLabel
-                        }
-                    },
+                    labelText = { choice -> choiceLabels[choice].orEmpty() },
                     label = { choice ->
                         Text(
-                            text = when (choice) {
-                                is ExportPeriodChoice.PresetDays -> "${choice.days}D"
-                                ExportPeriodChoice.CustomDays -> customLabel
-                            },
+                            text = choiceLabels[choice].orEmpty(),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             softWrap = false

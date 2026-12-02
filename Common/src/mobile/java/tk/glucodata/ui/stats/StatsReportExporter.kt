@@ -505,14 +505,7 @@ object StatsReportExporter {
 
         private fun formatDailyDuration(percent: Float): String {
             val totalMin = (24f * 60f * (percent.coerceIn(0f, 100f) / 100f)).roundToInt().coerceAtLeast(0)
-            val h = totalMin / 60
-            val m = totalMin % 60
-            return when {
-                h == 0 && m == 0 -> "0m/d"
-                h == 0 -> "${m}m/d"
-                m == 0 -> "${h}h/d"
-                else -> "${h}h ${m}m/d"
-            }
+            return cleanStr(R.string.report_avg_per_day, formatMinutes(totalMin))
         }
 
         private fun formatMinutes(minutes: Int): String {
@@ -520,9 +513,9 @@ object StatsReportExporter {
             val h = clamped / 60
             val m = clamped % 60
             return when {
-                h == 0 -> "${m}m"
-                m == 0 -> "${h}h"
-                else -> "${h}h ${m}m"
+                h == 0 -> cleanStr(R.string.stats_duration_minutes, m)
+                m == 0 -> cleanStr(R.string.stats_duration_hours, h)
+                else -> cleanStr(R.string.stats_duration_hours_minutes, h, m)
             }
         }
 
@@ -1448,7 +1441,7 @@ object StatsReportExporter {
                     contentLeft,
                     contentRight,
                     y,
-                    rightNote = "${spec.totalDays} days · $unitLabel"
+                    rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
                 )
                 drawDailyOutcomesTable(canvas, y, spec.dailySlice)
             }
@@ -1466,7 +1459,7 @@ object StatsReportExporter {
                 contentLeft,
                 contentRight,
                 y,
-                rightNote = "${spec.totalDays} days · $unitLabel"
+                rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
             )
             drawDailyOutcomesTable(canvas, y, spec.dailySlice)
         }
@@ -1593,7 +1586,7 @@ object StatsReportExporter {
                 canvas.drawText(row.thresholdLabel, xThresh + 14f, ty, valL)
                 canvas.drawText(row.totalEpisodes.toString(), xTotal, ty, valR)
                 canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.eventsPerDay), xEventsDay, ty, valR)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f h", row.hoursPerDay), xHoursDay, ty, valR)
+                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.hoursPerDay), xHoursDay, ty, valR)
                 val durText = if (row.totalEpisodes > 0) formatMinutes(row.avgDurationMinutes.roundToInt()) else "—"
                 canvas.drawText(durText, xAvgDur, ty, valR)
             }
