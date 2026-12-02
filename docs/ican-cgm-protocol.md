@@ -6,8 +6,8 @@ independent sources:
 1. the vendor Android SDK (`com.sinocare.cgm.cgm_sdk`, RU build 01.16.01.02 — plain-text dex);
 2. driver logs from two live sensor families (`iCGM-t6` sensors, one activated with the vendor app
    and one with ours);
-3. a PacketLogger capture of the **official iOS app** talking to a single `iCGM-t3` sensor for
-   ~2 h (2026-09-26/27) — the vendor client's own traffic, used to validate the crypto, the history
+3. a PacketLogger capture of the **official iOS app** talking to a single `iCGM-t3` sensor
+   (2026-09-26/27) — the vendor client's own traffic, used to validate the crypto, the history
    flow and the live-notification format.
 
 Written 2026-10-19; §6 and §7 were corrected the same day after a field report from a user whose
@@ -139,14 +139,11 @@ holes behind the live edge. In the capture, the counter already read 42 while th
 30, and one batch returned records 30, 33, 36, 39, 42. Subtypes 01 and 02 are tracked as two
 independent tails, so one can lag the other.
 
-Our driver catches up from `lastKnown + interval` (`ICanHealthHistoryPolicy`) and *does* repair
-known holes behind the live edge: when a live notification exposes a sequence gap,
-`automaticGlucoseHistoryStartSequence` prefers `pendingLiveGap.startSequence` (a regression test
-covers requesting 303 after the live counter reaches 312). What it does **not** do is reconstruct a
-session it has no stored records for: with no history at all it asks from offset 3, which is far
-behind the live edge of any session that has been running for a while — see §6 for why those
-requests come back `0x0A`. The policy was decided in PR #688: no blind overlap; only an observed
-live gap is re-read.
+NG requests from the earliest known missing slot, or from the first slot after its stored
+edge. It records gaps before publishing the latest live edge and uses existing stored timestamps
+to reconstruct interior gaps after a restart. Confirmed legacy timezone repair uses a separate
+request and can accept overlaps. See [the history and BLE investigation](ican-history-recovery.md)
+for release behavior, retry rules and the Android capture.
 
 ## 5. Live notifications
 
@@ -207,25 +204,13 @@ Decrypted with AES-128-CBC/PKCS7, session IV, glucose key:
   capture started.
 * On the sensor side a refusal is `RX 06 00 F1 0A` (legacy `01` family: `06 00 01 0A`), i.e. status
   `0x0A` = "operation failed" rather than `0x06` = "no records found". What can be said about the
-  cause is less than it used to be. **Every refusal on record pairs an `F6 == 0xFFFF` sensor with a
-  request far behind its live edge** (asked from offset 3 while the `0x2AA9` counter read 72…8598),
-  and **every successful request on record is a tail request** on a sensor with a code (from the
-  counter itself or a few minutes behind it — which is also all the vendor app ever asks for, §4.3).
-  Provisioning and request range are therefore perfectly confounded, and the earlier reading "a
-  sensor started with our app refuses history" is not established by those logs.
-* Two one-line experiments would separate the explanations; each needs one live sensor:
-  1. on an `F6 == 0xFFFF` sensor request the *tail* (counter or counter − 3) — served ⇒ the sensor
-     does not gate on the code, and the failures are a request-range/driver-policy matter;
-  2. on a provisioned sensor request a *very old* offset (offset 3 in a session that is days old) —
-     refused ⇒ the sensor limits how far back it will serve.
-  Experiment 1 has since been answered by accident, and more strongly than asked: in the 2026-10-27
-  trace of #744 an `F6 == 0xFFFF` `iCGM-t3` served a **full** pull from offset 3 (3171 records) on a
-  seven-day-old session. So `0xFFFF` does not by itself make the sensor refuse history, old ranges
-  included. Read `0x0A` as "the sensor would not serve that range" and do not treat `0xFFFF` as
-  proof of the reason. A driver that retried from the live edge after `0x0A` — instead of repeating
-  the same old offset, which is what produced the 59-attempt run in the logs — is both the experiment
-  and, if experiment 1 wins, the fix: filed in issue #676 and implemented in PR #678 (one live-edge
-  retry per connection, after both command families fail).
+  In the early logs, frequent refusals were correlated with an unprovisioned sensor and a request
+  from offset 3 on an advanced session. Those two conditions were confounded. The later #744
+  trace shows an unprovisioned iCGM-t3 at day seven returning 3,171 records from the same
+  offset. Identical i6 firmware also gave different outcomes on different transmitters (#242).
+  The response identifies a refused request. It gives no reason for the refusal. #678 used
+  a one-time live-edge retry, which could fill the tail while leaving the original hole.
+  NG now defers the original range after refusal.
 * Independent of that: the code table comes from the vendor's server, and the write into the sensor
   is implemented by packed (ijiami) native code — but both halves are more reachable than an earlier
   revision of this section claimed. The API paths and the data model are readable in the RU SDK

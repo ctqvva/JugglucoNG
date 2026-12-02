@@ -47,6 +47,13 @@ interface HistoryRepositoryBridge {
         rawValuesMgdl: FloatArray,
     ): Boolean
 
+    /** Returns the timestamps inserted in vacant minutes, or null on failure. */
+    fun storeMissingHistoryBatchBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+    ): LongArray? = null
+
     fun storeHistoryBatchWithSourceBlocking(
         sensorSerial: String,
         timestamps: LongArray,
@@ -81,6 +88,12 @@ interface HistoryRepositoryBridge {
         startTime: Long,
         endTime: Long,
     ): LongArray?
+
+    fun getDeletedHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? = null
 
     /** Whether the user deleted a reading of this sensor in the minute of [timestamp]; null when unknown. */
     fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean?

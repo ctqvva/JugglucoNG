@@ -44,7 +44,7 @@ class ICanHealthWearHistoryTests {
             .commit()
         ICanWearHistoryNatives.reset()
         manager = ICanHealthBleManager(sensor, 0L)
-        handler = get("handler") as Handler
+        handler = get("historyWorker") as Handler
         shadowOf(handler.looper).pause()
         gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
         SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
@@ -85,12 +85,74 @@ class ICanHealthWearHistoryTests {
         assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
     }
 
-    @Test fun oneRecordOutsideTheStoresCapacityDoesNotHoldBackTheRest() {
+    @Test fun aPartiallyRefusedNativeBatchKeepsTheMissingRecordForLocalRetry() {
         ICanWearHistoryNatives.refuses = { it == secondsOf(6) }
         transfer(3, 6, 9)
-        assertFalse(unsaved())
+        assertTrue(unsaved())
         assertEquals(listOf(3, 9).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
         assertEquals(9, get("persistedCoveredSequence"))
+        ICanWearHistoryNatives.refuses = { false }
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        assertFalse(unsaved())
+        assertEquals(listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
+    }
+
+    @Test fun repeatedNativeRefusalStopsLocalRetriesAndLeavesLaterHistoryWritable() {
+        ICanWearHistoryNatives.refuses = { it == secondsOf(6) }
+        transfer(3, 6, 9)
+        assertTrue(unsaved())
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(31))
+        assertTrue(unsaved())
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(61))
+        assertFalse(unsaved())
+        assertTrue(6 in (get("missingHistory") as Map<*, *>))
+        assertEquals(listOf(3, 9).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
+        val calls = ICanWearHistoryNatives.calls
+        shadowOf(handler.looper).idleFor(Duration.ofMinutes(10))
+        assertEquals(calls, ICanWearHistoryNatives.calls)
+        transfer(12, 15)
+        assertFalse(unsaved())
+        assertEquals(listOf(3, 9, 12, 15).map(::secondsOf), ICanWearHistoryNatives.rows.toList())
+    }
+
+    @Test fun storedNativeReadingsExposeAnInteriorGapAfterRestart() {
+        val tail = 480
+        val observedAt = System.currentTimeMillis()
+        val anchor = observedAt - observedAt % 1_000L
+        ICanWearHistoryNatives.rows += listOf(anchor / 1_000L - 540L, anchor / 1_000L)
+        set("persistedCoveredSequence", tail)
+        set("persistedCoveredTimestampMs", anchor)
+        set("currentSequenceNumber", tail)
+        set("currentSequenceObservedAtMs", observedAt)
+        set("sessionStartEpochMs", anchor - tail * 60_000L)
+        assertEquals(tail - 6, queryForStart())
+    }
+
+    @Test fun anEmptyNativeStoreAllowsTheInitialPull() {
+        val observed = System.currentTimeMillis()
+        set("currentSequenceNumber", 480)
+        set("currentSequenceObservedAtMs", observed)
+        set("sessionStartEpochMs", observed - 480 * 60_000L)
+        assertEquals(3, queryForStart())
+        assertEquals(true, get("historyCoverageChecked"))
+    }
+
+    @Test fun anEmptyNativeStoreCanRecoverThePersistedEdge() {
+        val observed = System.currentTimeMillis()
+        set("persistedCoveredSequence", 480)
+        set("persistedCoveredTimestampMs", observed)
+        set("currentSequenceNumber", 480)
+        set("currentSequenceObservedAtMs", observed)
+        set("sessionStartEpochMs", observed - 480 * 60_000L)
+        assertEquals(480, queryForStart())
+    }
+
+    private fun queryForStart(): Any? {
+        manager.javaClass.getDeclaredMethod("startHistoryCoverageQuery", BluetoothGatt::class.java)
+            .apply { isAccessible = true }.invoke(manager, gatt)
+        shadowOf(handler.looper).idle()
+        return manager.javaClass.getDeclaredMethod("resolveAutomaticGlucoseHistoryStartSequence")
+            .apply { isAccessible = true }.invoke(manager)
     }
 
     @Test fun aPendingTimezoneRepairLeavesTheReadingsAroundTheBatchAlone() {
@@ -129,6 +191,7 @@ class ICanHealthWearHistoryTests {
         val racp = BluetoothGattCharacteristic(ICanHealthConstants.RACP, BluetoothGattCharacteristic.PROPERTY_WRITE, 0)
         racp.value = byteArrayOf(0x06, 0x00, 0xF1.toByte(), ICanHealthConstants.RACP_RESULT_SUCCESS.toByte())
         manager.onCharacteristicChanged(gatt, racp)
+        shadowOf(handler.looper).idle()
     }
 
     private fun secondsOf(sequence: Int) = startMs / 1000L + sequence * 60L
@@ -161,6 +224,8 @@ class ICanWearHistoryNatives {
             rows.clear()
         }
 
+        @JvmStatic @Implementation fun getGlucoseHistoryForSensor(name: String, start: Long): LongArray? =
+            rows.filter { it > start }.flatMap { listOf(it, 1000L, 0L) }.toLongArray().takeIf { it.isNotEmpty() }
         @JvmStatic @Implementation fun __staticInitializer__() {}
 
         @JvmStatic @Implementation fun activeSensors(): Array<String> = arrayOf("7BF00099C663AABB")
