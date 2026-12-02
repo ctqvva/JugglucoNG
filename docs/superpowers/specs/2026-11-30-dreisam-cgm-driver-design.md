@@ -60,6 +60,19 @@ is a **managed BLE driver**, not a cloud follower.
 - Publish with `VirtualGlucoseSensorBridge` using `GlucoseReadingSource.DREISAM`,
   `nativeFamily = DREISAM` and `mirrorToNative = true` (no native sensor backing), stock lane.
 
+## Vendor onboarding parity (2026-12-02)
+
+| Path | Vendor class / evidence | What it does | Our driver |
+|---|---|---|---|
+| QR scan | `ActivateSensorActivity` → `IdentifySensorCodeActivity` → `QRCodeScanActivity` (`isBindingDevice=true`), `u7/t0.f()` | Cleans payload by `[^A-Za-z0-9_-]`, ≤20 bytes, asks BLE/location, binds SN in cloud, filters BLE scan by `device_sn` | **да**: `DreisamCode.fromQr()` + settings "Scan QR code" button via `rememberUnifiedQrScanLauncher` |
+| Manual code | `QRCodeScanActivity:350` → `InputConnectCodeActivity`; `strings.xml:858,1153` | Types device SN/code by hand | **да**: settings text field with the same 9-char validation |
+| NFC tap | Manifest and `com.dls.xt` have no NFC permission/tech handling | Path absent in the vendor app | **нет (не требуется)**: vendor has no NFC onboarding |
+| BLE scan list | `HomeActivity.b2()` (`startScanDevice`), `j8/w.q()` filters by `device_sn`, `BleDlsXTManager.Y0()` | Reconnect/connect to the already-bound transmitter; no free-form device picker, identity is the SN | **да**: scan filter `FFE0`, serial read + verification before handshake |
+| Auto-detect / restore | `DisconnectReconnectReceiver`, `HeartbeatFallbackWorker`, `BleDlsXTManager` inner reconnect at `:1054,:1098` | Reopens the bound link after reboot/drop | **да**: `ManagedSensorIdentityRegistry` restores `DreisamBleManager`; scan deadline + generation guard |
+| Rebind / replace | `BloodSugarDeviceHistoryActivity:443-444` unbind + `ActivateSensorActivity`, bind errors `41002/42001/42002` | Unbind old sensor, activate a new one; duplicate/already-activated errors | **да**: "Forget sensor" terminates the callback, `saveCode` on a changed code resets identity/cursor/activation |
+
+All static paths are accounted for. Live behaviour of the QR payload format remains unvalidated without a transmitter; that is a hardware check, not an unanalysed onboarding path.
+
 ## Open items
 
 - New-algorithm key branch (`"7D633B1A"`): exact coefficient derivation not yet traced; v1 uses the

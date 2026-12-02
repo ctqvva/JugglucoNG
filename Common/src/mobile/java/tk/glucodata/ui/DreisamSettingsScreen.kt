@@ -32,8 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
+import tk.glucodata.MainActivity
 import tk.glucodata.R
 import tk.glucodata.drivers.dreisam.DreisamCalibration
+import tk.glucodata.drivers.dreisam.DreisamCode
 import tk.glucodata.drivers.dreisam.DreisamRegistry
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
@@ -41,6 +43,7 @@ import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.cardShape
 import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.setup.rememberUnifiedQrScanLauncher
 
 @Composable
 fun DreisamSettingsScreen(navController: NavController) {
@@ -58,6 +61,18 @@ fun DreisamSettingsScreen(navController: NavController) {
             Toast.makeText(context, R.string.turn_on_nearby_devices_permission, Toast.LENGTH_LONG).show()
         }
     }
+
+    val launchQrScan = rememberUnifiedQrScanLauncher(
+        requestCode = MainActivity.REQUEST_BARCODE,
+        title = stringResource(R.string.scan_sensor_qr),
+        onScanResult = { raw ->
+            val parsed = DreisamCode.fromQr(raw)
+            if (parsed == null) invalid = true else {
+                code = parsed
+                invalid = false
+            }
+        },
+    )
 
     fun requestConnection() {
         val missing = requiredDreisamPermissions().filter {
@@ -98,6 +113,11 @@ fun DreisamSettingsScreen(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (invalid) Text(stringResource(R.string.dreisam_code_invalid), color = MaterialTheme.colorScheme.error)
+                        TextButton(
+                            shapes = ButtonDefaults.shapes(),
+                            onClick = launchQrScan,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.scan_qr_button)) }
                         Button(
                             shapes = ButtonDefaults.shapes(),
                             onClick = {
