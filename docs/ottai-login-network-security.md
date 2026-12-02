@@ -49,13 +49,18 @@ numeric nonce ID. Cipher owners and keys are scoped to one HTTP operation and
 cleared on completion. Successful responses must authenticate before parsing;
 failed responses cannot supply login credentials or sensor materials.
 
-Syai's current web response places its access token at `data.jwtToken.accessToken`.
-The login parser supports both nested and legacy direct tokens. The web token
-still has to resolve a username and upgrade to a mobile token **with** the
-`glucoseSecretKey`; a web-only token cannot count as signed in. Profile lookup
-stops after its first successful username. A rejected password is attempted once;
-only an explicitly rejected authorization token permits the existing retry
-without that authorization.
+Syai email sign-in follows the SyaiKit mobile flow. The Android client uses its
+stable `Syai Tag` device identity for both the anonymous `GET /user/apiToken`
+and `POST /user/mail/login`. This profile sends the Syai Tag app version and
+identifies the device with `cipherUserId` on encrypted requests. The mobile
+login response contains `data.jwtToken.accessToken` and `data.glucoseSecretKey`;
+`data.accessToken` can be null. The client stores both credentials and the
+issuing profile for subsequent requests. Previously issued watch sessions keep
+their original profile.
+
+The Syai web registration flow still upgrades its web token using the account
+username. A rejected password ends the attempt. An explicitly rejected web
+authorization token permits one retry without that authorization.
 
 ## Verification
 
