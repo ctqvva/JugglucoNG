@@ -311,6 +311,7 @@ class Cgm3DriverTests {
         assertTrue("handleHistoryPageResponse must persist to Room via submitSensorHistoryBatch", src.contains("HistorySyncAccess.submitSensorHistoryBatch("))
         assertTrue("storeCurrentReadingAsync must pass 0f for raw and safeTrend for rate", src.contains("HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, safeTrend, SerialNumber)"))
         assertTrue("Probe swap or new start time must reset persisted history offset", src.contains("Cgm3Persistence.resetProbeProgress("))
+        assertTrue("All-invalid history pages must advance past decoded offsets", src.contains("if (valid.isEmpty()) { advanceAndContinue() return }"))
         assertTrue("Live F003 handler must resolve timestamp from probe start + offset", src.contains("Cgm3Parser.resolveLiveTimestampMs("))
         val advBody = src.substringAfter("private fun handleBroadcastManufacturerPayload(").substringBefore("private fun updateStatus(")
         assertFalse("Unauthenticated advertisements must not call publishReading", advBody.contains("publishReading("))
