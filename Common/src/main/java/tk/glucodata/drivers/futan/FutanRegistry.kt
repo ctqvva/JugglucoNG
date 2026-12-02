@@ -19,11 +19,18 @@ object FutanRegistry {
         activationMs: Long? = null,
         calibration: FutanCalibration? = null,
     ): String? {
+        val sensorCandidate = FutanPersistence.canonicalSensorId(sn)
         if (!FutanPersistence.isValidSn(sn) || !FutanPersistence.isValidAuthKeyHex(authKeyHex) || mac.isBlank()) {
             Log.w(TAG, "addSensor: invalid arguments")
             return null
         }
-        val sensorId = FutanPersistence.canonicalSensorId(sn)
+        // A 14-character printable serial can still carry no usable calibration tail; saving it
+        // would report success and then fail every reading. Refuse it before anything is replaced.
+        if (FutanCalibration.fromSn(sensorCandidate) == null) {
+            Log.w(TAG, "addSensor: no calibration could be derived")
+            return null
+        }
+        val sensorId = sensorCandidate
         val previous = FutanPersistence.getSerialNumber(context)
         val replacing = previous.isNotBlank() && !previous.equals(sensorId, ignoreCase = true)
 

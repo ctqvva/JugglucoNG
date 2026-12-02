@@ -1,54 +1,48 @@
 package tk.glucodata.drivers.futan
 
 /**
- * The code printed on the box, read as GS1: `(01)` GTIN, `(11)` production date, `(17)` expiry,
- * `(10)` lot, `(21)` serial. The serial is the sensor's own identity — the GTIN is the same on
- * every box of the product, so it cannot stand in for one.
+ * The code on the box. The vendor's own reader takes no GS1 identifiers for this family: a
+ * payload of at least 60 characters, whose last 14 are the sensor's serial. Everything the
+ * radio needs follows from that serial — the auth key from its first five bytes and the
+ * device address from them reversed — so one scan is enough to activate.
  */
-data class FutanQrPayload(val serialNumber: String)
+data class FutanQrPayload(val serialNumber: String, val authKeyHex: String, val mac: String)
 
 object FutanQrCode {
-    private val fixedWidth = mapOf("01" to 14, "11" to 6, "17" to 6)
+    private const val MIN_LENGTH = 60
+    private const val GS_SEPARATOR = '\u001D'
+    private const val SERIAL_LENGTH = 14
+    private val EVEN_HEAD = intArrayOf(1, 3, 0, 2, 4)
+    private val ODD_HEAD = intArrayOf(0, 2, 4, 1, 3)
+    private val MASTER = intArrayOf(99, 111, 102, 111, 101, 67, 71, 77)
 
     fun parse(raw: String): FutanQrPayload? {
-        val code = raw.trim()
-        if (code.length < 4) return null
-        var at = 0
-        while (at + 2 <= code.length) {
-            val ai = code.substring(at, at + 2)
-            at += 2
-            val width = fixedWidth[ai]
-            if (width != null) {
-                at = (at + width).coerceAtMost(code.length)
-                continue
-            }
-            if (ai == "21") {
-                val serial = code.substring(at).takeIf { FutanPersistence.isValidSn(it) } ?: return null
-                return FutanQrPayload(serial)
-            }
-            if (ai == "10") {
-                at = skipLot(code, at) ?: return null
-                continue
-            }
-            return null
-        }
-        return null
+        val code = raw.replace(GS_SEPARATOR, ' ').trim().uppercase()
+        if (code.length < MIN_LENGTH) return null
+        val serial = code.takeLast(SERIAL_LENGTH)
+        if (!FutanPersistence.isValidSn(serial)) return null
+        val head = serial.take(10).chunked(2).mapNotNull { it.toIntOrNull(16) }
+        if (head.size != 5) return null
+        return FutanQrPayload(serial, authKeyHex(head), mac(serial))
     }
 
     /**
-     * The lot runs until the next element, which here is `(21)`. Its own bytes may spell a
-     * plausible-looking element identifier, so the next one is only believed when what follows
-     * it is a serial that isValidSn accepts.
+     * Five bytes of the serial, rearranged by the parity of their sum and padded to eight,
+     * exclusive-or'ed with the shifted master word.
      */
-    private fun skipLot(code: String, from: Int): Int? {
-        var at = from
-        while (at + 2 <= code.length) {
-            if (code.startsWith("21", at)) {
-                val serial = code.substring(at + 2)
-                if (FutanPersistence.isValidSn(serial)) return at
-            }
-            at++
-        }
-        return null
+    private fun authKeyHex(head: List<Int>): String {
+        val order = if (head.sum() % 2 == 0) EVEN_HEAD else ODD_HEAD
+        return order.map { head[it] }
+            .plus(listOf(0, 0, 0))
+            .mapIndexed { index, byte -> "%02X".format(byte xor master(index)) }
+            .joinToString("")
     }
+
+    private fun master(index: Int): Int {
+        val letter = MASTER[index]
+        return if (letter in 65..90) letter + 3 else letter + 6
+    }
+
+    private fun mac(serial: String): String =
+        "C0:" + listOf(8, 6, 4, 2, 0).map { serial.substring(it, it + 2) }.joinToString(":")
 }

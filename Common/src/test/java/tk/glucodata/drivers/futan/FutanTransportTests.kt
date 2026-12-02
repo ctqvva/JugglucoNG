@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.futan
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -140,6 +141,42 @@ class FutanTransportTests {
         val inFlight = source.indexOf("txInFlight = false", post)
         assertTrue("posted write completion must re-check the link before touching the queue",
             guard > post && inFlight > guard)
+    }
+
+    @Test
+    fun aLateReplyFromAReplacedLinkIsDropped() {
+        val source = sourceOf("FutanBleManager")
+        val changed = source.indexOf("override fun onCharacteristicChanged(")
+        val post = source.indexOf("handler.post {", changed)
+        val guard = source.indexOf("mBluetoothGatt !== gatt", post)
+        val session = source.indexOf("session !== current", post)
+        val apply = source.indexOf("execute(current.onPacket(packet))", post)
+        assertTrue(
+            "the posted packet must re-check both the link and the session",
+            post >= 0 && guard > post && session > post && apply > maxOf(guard, session),
+        )
+    }
+
+    @Test
+    fun setupRefusesASerialNoCalibrationCanBeReadFrom() {
+        assertNull("a serial without a decimal tail cannot calibrate", FutanCalibration.fromSn("CB1234567890AB"))
+        val registry = sourceOf("FutanRegistry")
+        val check = registry.indexOf("FutanCalibration.fromSn(")
+        val retire = registry.indexOf("retireOtherDrivers(sensorId)")
+        assertTrue("the check must come before anything is replaced", check >= 0 && retire > check)
+    }
+
+    @Test
+    fun connectionStatusesComeFromResources() {
+        val source = sourceOf("FutanBleManager")
+        listOf("Connected", "Disconnected", "Authenticating").forEach { label ->
+            assertFalse(
+                "$label must not be an English literal",
+                source.contains("connectionStatus = \"$label\""),
+            )
+        }
+        assertTrue(source.contains("ManagedSensorStatusText.get(R.string.status_connected"))
+        assertTrue(source.contains("ManagedSensorStatusText.get(R.string.sensor_status_authenticating"))
     }
 
     @Test

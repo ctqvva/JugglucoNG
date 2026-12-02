@@ -7,33 +7,39 @@ import org.junit.Test
 class FutanQrParsingTests {
 
     /**
-     * GS1 layout these codes use: (01) GTIN 14, (11) production date 6, (17) expiry 6,
-     * (10) lot variable, (21) serial variable. Both 14-character fields are printable, so the
-     * serial is what identifies one sensor — the GTIN is shared by every box of the product.
+     * The codes on the box are at least 60 characters; the vendor reads no GS1 identifiers and
+     * simply takes the last 14 as the sensor's serial.
      */
     private fun payload(serial: String, gtin: String = "06977200000011"): String =
         "01$gtin" + "11261014" + "17271013" + "10CC26101401" + "21$serial"
 
     @Test
-    fun theSensorSerialComesFromTheTwentyOneField() {
-        assertEquals("0000000000ABCD", FutanQrCode.parse(payload("0000000000ABCD"))!!.serialNumber)
+    fun theSerialIsTheLastFourteenCharacters() {
+        assertEquals("0000000000ABCD", FutanQrCode.parse(payload("0000000000abcd"))!!.serialNumber)
     }
 
     @Test
     fun codesAreAcceptedTrimmedAndInAnyCase() {
         assertEquals(
-            "0000000000abcd",
-            FutanQrCode.parse("  " + payload("0000000000abcd").lowercase() + "\n")!!.serialNumber,
+            "0000000000ABCD",
+            FutanQrCode.parse("  " + payload("0000000000abcd") + "\n")!!.serialNumber,
         )
     }
 
     @Test
-    fun aPayloadWithoutASerialIsRejected() {
-        assertNull(FutanQrCode.parse("0106977200000011" + "11261014" + "17271013"))
+    fun theAuthKeyAndMacAreDerivedFromTheSerial() {
+        val parsed = FutanQrCode.parse(payload("0001020304ABCD"))!!
+        assertEquals("68766C776F464A50", parsed.authKeyHex)
+        assertEquals("C0:04:03:02:01:00", parsed.mac)
     }
 
     @Test
-    fun aSerialThatIsNotFourteenPrintableCharactersIsRejected() {
-        assertNull(FutanQrCode.parse(payload("ABCD")))
+    fun aPayloadShorterThanTheUsedLengthIsRejected() {
+        assertNull(FutanQrCode.parse("01abcdefghijklmnopqrstuvwxyz"))
+    }
+
+    @Test
+    fun aSerialWhoseHeadIsNotHexYieldsNoCredentials() {
+        assertNull(FutanQrCode.parse(payload("ZZZZZZZZZZABCD")))
     }
 }

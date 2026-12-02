@@ -12,9 +12,11 @@ import java.util.ArrayDeque
 import java.util.UUID
 import tk.glucodata.Applic
 import tk.glucodata.Log
+import tk.glucodata.R
 import tk.glucodata.Natives
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.drivers.ManagedSensorStatusText
 import tk.glucodata.drivers.ManagedSensorUiFamily
 
 @SuppressLint("MissingPermission")
@@ -141,7 +143,7 @@ class FutanBleManager(
                     mActiveDeviceAddress = address
                     Applic.app?.let { FutanPersistence.setLastBtAddress(it, address) }
                 }
-                connectionStatus = "Connected"
+                connectionStatus = ManagedSensorStatusText.get(R.string.status_connected, "Connected")
                 handler.removeCallbacks(reconnectRunnable)
                 handler.postDelayed({
                     if (!stopped && mBluetoothGatt === gatt && !gatt.discoverServices()) {
@@ -153,7 +155,7 @@ class FutanBleManager(
             BluetoothProfile.STATE_DISCONNECTED -> {
                 val wasUp = linkUp
                 linkUp = false
-                connectionStatus = "Disconnected"
+                connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
                 resetTransport()
                 handler.post {
                     sink.flushPending().filterNot { it.isHistory }
@@ -239,7 +241,7 @@ class FutanBleManager(
             if (actions.any { it is FutanSession.Action.Status }) {
                 runCatching { gatt.disconnect() }
             } else {
-                connectionStatus = "Authenticating"
+                connectionStatus = ManagedSensorStatusText.get(R.string.sensor_status_authenticating, "Authenticating")
             }
             UiRefreshBus.requestStatusRefresh()
             return
@@ -304,7 +306,12 @@ class FutanBleManager(
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
         val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: return
         val current = session ?: return
-        handler.post { execute(current.onPacket(packet)) }
+        handler.post {
+            // A late notification must not touch the link that replaced it: its AuthFailed
+            // would stop the retry the replacement was started for.
+            if (stopped || mBluetoothGatt !== gatt || session !== current) return@post
+            execute(current.onPacket(packet))
+        }
     }
 
     private fun execute(actions: List<FutanSession.Action>) {
