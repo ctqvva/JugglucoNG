@@ -115,6 +115,7 @@ class Cgm3BleManager(
     @Volatile private var lastBroadcastPublishedMs: Long = 0L
     @Volatile private var lastPublishedOffsetMin: Int = -1
     @Volatile private var lastStatusOffsetMin: Int = -1
+    @Volatile private var probeSessionGen: Long = 0L
     @Volatile private var batteryMv: Int = 0
     @Volatile private var firmwareStr: String = ""
     @Volatile private var hardwareStr: String = ""
@@ -959,23 +960,22 @@ class Cgm3BleManager(
         if (startMs <= 0L) return
 
         val pageMaxOffset = entries.maxOf { it.timeOffsetMinutes }
-        val savedOffset = Applic.app?.let { Cgm3Persistence.loadRecord(it, SerialNumber)?.lastHistoryOffset } ?: -1
+        val capturedSessionGen = probeSessionGen
 
-        fun advanceAndContinue() {
-            if (pageMaxOffset <= savedOffset) return
+        fun advanceAndContinueOnHandler() {
+            if (stop || gatt !== mBluetoothGatt || probeSessionGen != capturedSessionGen) return
+            val currentSaved = Applic.app?.let { Cgm3Persistence.loadRecord(it, SerialNumber)?.lastHistoryOffset } ?: -1
+            if (pageMaxOffset <= currentSaved) return
             Applic.app?.let { Cgm3Persistence.updateLastHistoryOffset(it, SerialNumber, pageMaxOffset) }
-            handler.post {
-                if (stop || gatt !== mBluetoothGatt) return@post
-                if (historyRangeEnd > pageMaxOffset && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
-                    requestNextHistoryPage(gatt, pageMaxOffset + 1, historyRangeEnd)
-                }
+            if (historyRangeEnd > pageMaxOffset && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
+                requestNextHistoryPage(gatt, pageMaxOffset + 1, historyRangeEnd)
             }
         }
 
         // All-invalid/sentinel page (e.g. warmup or sensor dropout): advance past the decoded
         // offsets so later valid readings remain reachable without stalling on this page.
         if (valid.isEmpty()) {
-            advanceAndContinue()
+            advanceAndContinueOnHandler()
             return
         }
 
@@ -999,14 +999,17 @@ class Cgm3BleManager(
                 Log.w(TAG, "G9 Room history batch failed ($outcome) — not advancing lastHistoryOffset past $pageMaxOffset")
                 return
             }
-            VirtualGlucoseSensorBridge.mirrorToNative(
-                SerialNumber,
-                mirrorReadings,
-                "AiDexG9-History",
-                ManagedSensorUiFamily.AIDEX,
-            )
-            UiRefreshBus.requestDataRefresh()
-            advanceAndContinue()
+            handler.post {
+                if (stop || gatt !== mBluetoothGatt || probeSessionGen != capturedSessionGen) return@post
+                VirtualGlucoseSensorBridge.mirrorToNative(
+                    SerialNumber,
+                    mirrorReadings,
+                    "AiDexG9-History",
+                    ManagedSensorUiFamily.AIDEX,
+                )
+                UiRefreshBus.requestDataRefresh()
+                advanceAndContinueOnHandler()
+            }
         }
 
         val immediateOutcome = HistorySyncAccess.submitSensorHistoryBatch(
@@ -1023,6 +1026,7 @@ class Cgm3BleManager(
     }
 
     private fun onProbeSessionChanged() {
+        probeSessionGen++
         lastPublishedOffsetMin = -1
         lastStatusOffsetMin = -1
         historyRangeEnd = -1
