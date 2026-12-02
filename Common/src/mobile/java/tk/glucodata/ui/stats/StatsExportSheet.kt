@@ -380,7 +380,7 @@ internal fun StatsExportSheetContent(
             }
 
             // 2. Report Depth Preset
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = stringResource(R.string.report_preset_title),
                     style = MaterialTheme.typography.labelLarge,
@@ -434,14 +434,14 @@ internal fun StatsExportSheetContent(
 
             // 4. Paper Size inline row
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -486,7 +486,7 @@ internal fun StatsExportSheetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
@@ -536,7 +536,7 @@ internal fun StatsExportSheetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                 ) {
                     SectionToggleRow(
                         label = stringResource(R.string.report_section_patterns_risk),
@@ -568,7 +568,7 @@ internal fun StatsExportSheetContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             val canExport = !isExporting && effectiveDays != null
             AdaptiveButtonRow(
@@ -629,7 +629,7 @@ private fun ReportVisualStyleSelector(
     val styles = remember { StatsReportExporter.PdfVisualStyle.entries.toList() }
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         styles.forEach { style ->
             val selected = style == selectedStyle
@@ -659,7 +659,7 @@ private fun ReportVisualStyleSelector(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -668,7 +668,7 @@ private fun ReportVisualStyleSelector(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(swatch.paper))
                     ) {
                         val accentColor = Color(swatch.accent)
@@ -764,7 +764,7 @@ private fun CollapsibleSheetCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -773,7 +773,7 @@ private fun CollapsibleSheetCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
