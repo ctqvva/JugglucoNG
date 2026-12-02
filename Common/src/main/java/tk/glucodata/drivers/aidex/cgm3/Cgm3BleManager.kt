@@ -399,6 +399,7 @@ class Cgm3BleManager(
             Log.w(TAG, "onConnectionStateChange: stale callback, ignoring")
             return
         }
+        noteFirstGattCallback("onConnectionStateChange", gatt)
         Log.i(TAG, "G9 onConnectionStateChange status=$status newState=$newState ($SerialNumber)")
         if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
             linkUp = true

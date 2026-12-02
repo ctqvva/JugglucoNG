@@ -17,21 +17,19 @@ object Cgm3SerialIdentity {
 
     /** Explicit CGM3 / G9 advertisement prefixes (never steals AiDEX X / F / LinX). */
     private val explicitG9Name = Regex(
-        "(?:^|\\s)(?:AIDEX\\s+)?(?:G9|CGM3)\\s*[-_]?\\s*" +
-            "([A-Z0-9]{$MIN_SERIAL_LENGTH,$MAX_SERIAL_LENGTH})(?=$|\\s)",
+        "(?:^|\\s)(?:AIDEX\\s+)?(?:G9|CGM3)\\s*[-_]?\\s*([A-Z0-9]{8,16})(?=$|\\s)",
         RegexOption.IGNORE_CASE,
     )
 
     /** Vendor `AiDEX S` dynamic-secret family name (distinct from AiDEX F-series all-in-one). */
     private val sSeriesName = Regex(
-        "(?:^|\\s)AIDEX\\s+S(?:\\s*[-_]?\\s*([A-Z0-9]{$MIN_SERIAL_LENGTH,$MAX_SERIAL_LENGTH}))?(?=$|\\s)",
+        "(?:^|\\s)AIDEX\\s+S(?:\\s*[-_]?\\s*([A-Z0-9]{8,16}))?(?=$|\\s)",
         RegexOption.IGNORE_CASE,
     )
 
     /** Generic generation-prefixed name when user explicitly selected G9 mode. */
     private val anyPrefixedSerial = Regex(
-        "(?:^|\\s)(?:AIDEX\\s+)?(?:(?:G9|CGM3)\\s*[-_]?\\s*|[A-Z]\\s*[-_]\\s*)" +
-            "([A-Z0-9]{$MIN_SERIAL_LENGTH,$MAX_SERIAL_LENGTH})(?=$|\\s)",
+        "(?:^|\\s)(?:AIDEX\\s+)?(?:(?:G9|CGM3)\\s*[-_]?\\s*|[A-Z]\\s*[-_]\\s*)([A-Z0-9]{8,16})(?=$|\\s)",
         RegexOption.IGNORE_CASE,
     )
 
