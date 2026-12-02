@@ -521,7 +521,9 @@ internal fun AiDexScanStep(
                             else -> stringResource(R.string.aidex_not_recognized, device.address)
                         }
                         val isG9 = connectAsG9 || Cgm3SerialIdentity.isLikelyCgm3Advertisement(device.rawName)
-                        Text(if (isG9) "$base · G9 (CGM3)" else base)
+                        Text(
+                            if (isG9) stringResource(R.string.aidex_g9_cgm3_row_suffix, base) else base,
+                        )
                     },
                     leadingContent = { Icon(Symbols.BluetoothFilled, null) },
                     modifier = Modifier.clickable(enabled = canSelect) {

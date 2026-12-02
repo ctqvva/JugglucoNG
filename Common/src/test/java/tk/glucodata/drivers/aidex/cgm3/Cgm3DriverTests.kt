@@ -291,6 +291,13 @@ class Cgm3DriverTests {
         }
         assertTrue("Cgm3BleManager must claim local reading ownership", src.contains("markLocalReadingAccepted("))
         assertTrue("Cgm3BleManager must stamp AIDEX family", src.contains("ManagedSensorUiFamily.AIDEX"))
+        assertTrue("Cgm3BleManager must reject devices missing 0x181F/F00x", src.contains("rejectDevice(\"missing-0x181f\", gatt)") && src.contains("rejectDevice(\"missing-f00x\", gatt)"))
+        assertTrue("onDescriptorWrite must match activeCccdUuid before advancing", src.contains("charUuid == activeCccdUuid"))
+        assertTrue("handleF002Notify must abort on failed CRC-16", src.contains("if (!crcOk || plain.size < 4)"))
+        assertTrue("handleHistoryPageResponse must persist to Room via submitSensorHistoryBatch", src.contains("HistorySyncAccess.submitSensorHistoryBatch("))
+        assertTrue("storeCurrentReadingAsync must pass 0f for raw and safeTrend for rate", src.contains("HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, safeTrend, SerialNumber)"))
+        val advBody = src.substringAfter("private fun handleBroadcastManufacturerPayload(").substringBefore("private fun updateStatus(")
+        assertFalse("Unauthenticated advertisements must not call publishReading", advBody.contains("publishReading("))
         assertFalse("Cgm3BleManager must not hex-dump secrets", src.contains("hexSummary(kx.snSecret"))
         assertFalse("Cgm3BleManager must not hex-dump pairKey", src.contains("hexSummary(pk"))
         assertFalse("Cgm3BleManager must not hex-dump sessionKey", src.contains("hexSummary(sk"))

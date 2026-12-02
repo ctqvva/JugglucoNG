@@ -27,6 +27,7 @@ import android.os.HandlerThread
 import java.util.UUID
 import tk.glucodata.Applic
 import tk.glucodata.HistorySyncAccess
+import tk.glucodata.HistoryWriteOutcome
 import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -66,7 +67,6 @@ class Cgm3BleManager(
         private const val STREAM_WATCHDOG_MS = 10L * 60L * 1000L
         private const val BROADCAST_DEDUP_MS = 70_000L
         private const val MAX_HISTORY_PAGES_PER_SYNC = 12
-        private const val HISTORY_PAGE_STEP_MINUTES = 20
         private const val MGDL_PER_MMOL = 18.0182f
 
         internal fun liveLane(glucoseMgdl: Float, unit: Int): LiveReadingLanes =
@@ -102,6 +102,7 @@ class Cgm3BleManager(
         private set
 
     @Volatile private var linkUp: Boolean = false
+    @Volatile private var deviceRejected: Boolean = false
     @Volatile private var pausedState: Boolean = false
     @Volatile private var broadcastOnly: Boolean = false
     @Volatile private var detailedStatusText: String = "Idle"
@@ -328,6 +329,11 @@ class Cgm3BleManager(
         }
     }
 
+    /**
+     * Keep unauthenticated manufacturer advertisements strictly diagnostic-only:
+     * a nearby advertiser could spoof a saved name and company ID 0x0059 without
+     * possessing the transmitter's key, so never publish readings from plaintext ads.
+     */
     private fun handleBroadcastManufacturerPayload(payload: ByteArray) {
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastBroadcastPublishedMs < BROADCAST_DEDUP_MS) return
@@ -335,10 +341,9 @@ class Cgm3BleManager(
         lastBroadcastPublishedMs = nowMs
         Log.i(
             TAG,
-            "G9 passive broadcast decoded via ${decoded.decoder}: " +
+            "G9 adv diagnostic decode (not published, unauthenticated) via ${decoded.decoder}: " +
                 "${decoded.glucoseMgDl} mg/dL offset=${decoded.timeOffsetMinutes} trend=${decoded.trend}",
         )
-        publishReading(decoded.glucoseMgDl, decoded.trend, nowMs, fromBroadcast = true)
     }
 
     // ---- BLE Lifecycle ----
@@ -352,6 +357,10 @@ class Cgm3BleManager(
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
         if (stop || pausedState) return false
+        if (deviceRejected) {
+            Log.i(TAG, "Not connecting $SerialNumber: previous device was rejected; waiting for user reconnect")
+            return false
+        }
         if (broadcastOnly) {
             updateStatus(Phase.IDLE, "Broadcast-only")
             return false
@@ -413,12 +422,12 @@ class Cgm3BleManager(
                 clearTimers()
                 resetSessionState()
                 closeGattTransport()
-                if (!stop && !pausedState) {
+                if (!stop && !pausedState && !deviceRejected) {
                     consecutiveFailures++
                     val delay = computeReconnectDelayMs()
                     updateStatus(Phase.IDLE, "Disconnected (status=$status), retrying in ${delay / 1000}s")
                     scheduleReconnect(delay)
-                } else {
+                } else if (!deviceRejected) {
                     updateStatus(Phase.IDLE, "Paused")
                 }
             }
@@ -468,7 +477,7 @@ class Cgm3BleManager(
             val svc = gatt.getService(Cgm3Opcodes.SERVICE_UUID)
             if (svc == null) {
                 Log.e(TAG, "G9 service 0x181F missing on ${gatt.device?.address}")
-                dropAndReconnect("missing-0x181f")
+                rejectDevice("missing-0x181f", gatt)
                 return@post
             }
             charF001 = svc.getCharacteristic(Cgm3Opcodes.CHAR_PRIVATE)
@@ -480,7 +489,7 @@ class Cgm3BleManager(
                     "G9 missing characteristics: f001=${charF001 != null} " +
                         "f002=${charF002 != null} f003=${charF003 != null}",
                 )
-                dropAndReconnect("missing-f00x")
+                rejectDevice("missing-f00x", gatt)
                 return@post
             }
             startCccdChain(gatt)
@@ -558,11 +567,18 @@ class Cgm3BleManager(
             Log.w(TAG, "onDescriptorWrite: stale callback, ignoring")
             return
         }
-        Log.i(TAG, "G9 onDescriptorWrite ${shortUuid(descriptor.characteristic.uuid)} status=$status")
+        val charUuid = descriptor.characteristic.uuid
+        Log.i(TAG, "G9 onDescriptorWrite ${shortUuid(charUuid)} status=$status")
         handler.post {
             if (stop || gatt !== mBluetoothGatt) return@post
-            if (phase == Phase.CCCD_CHAIN) {
+            if (phase == Phase.CCCD_CHAIN && charUuid == activeCccdUuid) {
                 enableNextCccd(gatt)
+            } else if (phase == Phase.CCCD_CHAIN) {
+                Log.w(
+                    TAG,
+                    "G9 ignoring late/mismatched CCCD write for ${shortUuid(charUuid)} " +
+                        "(expected ${activeCccdUuid?.let(::shortUuid)})",
+                )
             }
         }
     }
@@ -651,12 +667,26 @@ class Cgm3BleManager(
         handler.postDelayed(gattOpTimeoutRunnable, GATT_OP_TIMEOUT_MS)
     }
 
-    private fun completeGattOp(gatt: BluetoothGatt) {
+    private fun completeGattOp(gatt: BluetoothGatt, uuid: UUID, isWrite: Boolean): Boolean {
         synchronized(stateLock) {
-            if (gatt !== mBluetoothGatt) return
+            if (gatt !== mBluetoothGatt) return false
+            val active = gattOpInFlight ?: return false
+            val matches = when (active) {
+                is GattOp.Write -> isWrite && active.characteristic.uuid == uuid
+                is GattOp.Read -> !isWrite && active.characteristic.uuid == uuid
+            }
+            if (!matches) {
+                Log.w(
+                    TAG,
+                    "G9 ignoring late/mismatched GATT completion (${shortUuid(uuid)}, write=$isWrite) " +
+                        "while awaiting ${opLabel(active)}",
+                )
+                return false
+            }
             gattOpInFlight = null
             handler.removeCallbacks(gattOpTimeoutRunnable)
             pumpGattQueueLocked(gatt)
+            return true
         }
     }
 
@@ -678,7 +708,7 @@ class Cgm3BleManager(
         Log.i(TAG, "G9 onCharacteristicWrite ${shortUuid(uuid)} status=$status")
         handler.post {
             if (stop || gatt !== mBluetoothGatt) return@post
-            completeGattOp(gatt)
+            if (!completeGattOp(gatt, uuid, isWrite = true)) return@post
             if (uuid == Cgm3Opcodes.CHAR_PRIVATE && status != BluetoothGatt.GATT_SUCCESS && phase == Phase.KEY_EXCHANGE) {
                 if (!attemptedLegacyPair) {
                     attemptedLegacyPair = true
@@ -705,7 +735,7 @@ class Cgm3BleManager(
         Log.i(TAG, "G9 onCharacteristicRead ${shortUuid(uuid)} status=$status len=${value.size}")
         handler.post {
             if (stop || gatt !== mBluetoothGatt) return@post
-            completeGattOp(gatt)
+            if (!completeGattOp(gatt, uuid, isWrite = false)) return@post
             if (uuid == Cgm3Opcodes.CHAR_COMMAND && phase == Phase.KEY_EXCHANGE) {
                 handleBondReadResponse(gatt, status, value)
             }
@@ -822,8 +852,12 @@ class Cgm3BleManager(
             TAG,
             "G9 F002 RX op=0x${op.toString(16)} crcOk=$crcOk plain=${Cgm3Parser.hexSummary(plain)}",
         )
-        // Strip leading [opcode, status] and trailing [CRC16] when present.
-        val bodyEnd = if (crcOk && plain.size >= 4) plain.size - 2 else plain.size
+        if (!crcOk || plain.size < 4) {
+            Log.w(TAG, "G9 F002 RX rejected: invalid CRC-16 or truncated payload (op=0x${op.toString(16)}, len=${plain.size})")
+            return
+        }
+        // Strip leading [opcode, status] and trailing [CRC16].
+        val bodyEnd = plain.size - 2
         val bodyFrom2 = if (bodyEnd > 2) plain.copyOfRange(2, bodyEnd) else ByteArray(0)
         val bodyFrom1 = if (bodyEnd > 1) plain.copyOfRange(1, bodyEnd) else ByteArray(0)
 
@@ -908,32 +942,54 @@ class Cgm3BleManager(
         val valid = entries.filter { it.isValid }
         Log.i(TAG, "G9 history page decoded ${valid.size}/${entries.size} valid rows")
         val startMs = sensorStartMs
-        if (startMs > 0L && valid.isNotEmpty()) {
-            val nowMs = System.currentTimeMillis()
-            val mirrorReadings = valid.mapNotNull { entry ->
-                val ts = startMs + entry.timeOffsetMinutes.toLong() * 60_000L
-                if (ts > nowMs + 5 * 60_000L) return@mapNotNull null
-                VirtualGlucoseSensorBridge.Reading(ts, entry.glucoseMgDl.toFloat())
+        if (startMs <= 0L || valid.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        val usable = valid.mapNotNull { entry ->
+            val ts = startMs + entry.timeOffsetMinutes.toLong() * 60_000L
+            if (ts > nowMs + 5 * 60_000L) return@mapNotNull null
+            entry to ts
+        }
+        if (usable.isEmpty()) return
+
+        val timestamps = LongArray(usable.size) { i -> usable[i].second }
+        val valuesMgdl = FloatArray(usable.size) { i -> usable[i].first.glucoseMgDl.toFloat() }
+        val rawValuesMgdl = FloatArray(usable.size) { 0f }
+        val mirrorReadings = usable.map { (entry, ts) ->
+            VirtualGlucoseSensorBridge.Reading(ts, entry.glucoseMgDl.toFloat())
+        }
+        val maxOffset = usable.maxOf { it.first.timeOffsetMinutes }
+
+        fun onRoomConfirmed(outcome: HistoryWriteOutcome) {
+            if (outcome != HistoryWriteOutcome.PERSISTED && outcome != HistoryWriteOutcome.SKIPPED) {
+                Log.w(TAG, "G9 Room history batch failed ($outcome) — not advancing lastHistoryOffset past $maxOffset")
+                return
             }
-            if (mirrorReadings.isNotEmpty()) {
-                VirtualGlucoseSensorBridge.mirrorToNative(
-                    SerialNumber,
-                    mirrorReadings,
-                    "AiDexG9-History",
-                    ManagedSensorUiFamily.AIDEX,
-                )
-                val maxOffset = valid.maxOf { it.timeOffsetMinutes }
-                Applic.app?.let { Cgm3Persistence.updateLastHistoryOffset(it, SerialNumber, maxOffset) }
-                UiRefreshBus.requestDataRefresh()
+            VirtualGlucoseSensorBridge.mirrorToNative(
+                SerialNumber,
+                mirrorReadings,
+                "AiDexG9-History",
+                ManagedSensorUiFamily.AIDEX,
+            )
+            Applic.app?.let { Cgm3Persistence.updateLastHistoryOffset(it, SerialNumber, maxOffset) }
+            UiRefreshBus.requestDataRefresh()
+            handler.post {
+                if (stop || gatt !== mBluetoothGatt) return@post
                 if (historyRangeEnd > maxOffset && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
                     requestNextHistoryPage(gatt, maxOffset + 1, historyRangeEnd)
                 }
             }
-        } else if (entries.isNotEmpty() && historyRangeEnd > 0 && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
-            val nextStart = entries.last().timeOffsetMinutes + HISTORY_PAGE_STEP_MINUTES
-            if (nextStart <= historyRangeEnd) {
-                requestNextHistoryPage(gatt, nextStart, historyRangeEnd)
-            }
+        }
+
+        val immediateOutcome = HistorySyncAccess.submitSensorHistoryBatch(
+            SerialNumber,
+            timestamps,
+            valuesMgdl,
+            rawValuesMgdl,
+        ) { finalOutcome ->
+            onRoomConfirmed(finalOutcome)
+        }
+        if (immediateOutcome != HistoryWriteOutcome.QUEUED) {
+            onRoomConfirmed(immediateOutcome)
         }
     }
 
@@ -957,22 +1013,20 @@ class Cgm3BleManager(
             "G9 live glucose (${decoded.decoder}): ${decoded.glucoseMgDl} mg/dL " +
                 "offset=${decoded.timeOffsetMinutes} trend=${decoded.trend}",
         )
-        publishReading(decoded.glucoseMgDl, decoded.trend, nowMs, fromBroadcast = false)
+        publishReading(decoded.glucoseMgDl, decoded.trend, nowMs)
     }
 
     private fun publishReading(
         mgdl: Float,
         trend: Float,
         timestampMs: Long,
-        fromBroadcast: Boolean,
     ) {
         synchronized(readingLock) {
-            if (stop) return
-            if (!fromBroadcast && !linkUp) return
+            if (stop || !linkUp) return
             lastReadingMs = timestampMs
             markLocalReadingAccepted(timestampMs)
             val safeTrend = if (trend.isFinite()) trend else 0f
-            HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, safeTrend, 0f, SerialNumber)
+            HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, safeTrend, SerialNumber)
             VirtualGlucoseSensorBridge.mirrorToNative(
                 SerialNumber,
                 listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = timestampMs, glucoseMgdl = mgdl)),
@@ -1084,6 +1138,7 @@ class Cgm3BleManager(
     }
 
     private fun scheduleReconnect(delayMs: Long) {
+        if (stop || pausedState || deviceRejected) return
         handler.removeCallbacks(reconnectRunnable)
         handler.postDelayed(reconnectRunnable, delayMs)
     }
@@ -1115,18 +1170,36 @@ class Cgm3BleManager(
         commandBuilder = null
     }
 
+    /**
+     * A device missing 0x181F or F001/F002/F003 is not a CGM3 transmitter:
+     * reject its address and stop retrying until the user explicitly reconnects
+     * or selects another device.
+     */
+    private fun rejectDevice(reason: String, gatt: BluetoothGatt) {
+        Log.e(TAG, "G9 rejecting device ${gatt.device?.address} ($SerialNumber): $reason")
+        deviceRejected = true
+        clearTimers()
+        linkUp = false
+        resetSessionState()
+        mActiveBluetoothDevice = null
+        mActiveDeviceAddress = null
+        Applic.app?.let { Cgm3Persistence.updateBtAddress(it, SerialNumber, "") }
+        runCatching { closeGattTransport() }
+        updateStatus(Phase.ERROR, "Wrong device ($reason)")
+    }
+
     private fun dropAndReconnect(reason: String) {
         Log.w(TAG, "G9 dropping link ($SerialNumber): $reason")
         clearTimers()
         linkUp = false
         resetSessionState()
         runCatching { closeGattTransport() }
-        if (!stop && !pausedState) {
+        if (!stop && !pausedState && !deviceRejected) {
             consecutiveFailures++
             val delay = computeReconnectDelayMs()
             updateStatus(Phase.ERROR, "Reconnecting ($reason)…")
             scheduleReconnect(delay)
-        } else {
+        } else if (!deviceRejected) {
             updateStatus(Phase.IDLE, "Paused")
         }
     }
@@ -1145,6 +1218,7 @@ class Cgm3BleManager(
 
     override fun manualReconnectNow() {
         pausedState = false
+        deviceRejected = false
         setPause(false)
         consecutiveFailures = 0
         clearTimers()
