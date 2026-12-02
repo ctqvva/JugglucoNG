@@ -315,22 +315,28 @@ Json decodeUserEvents(std::string_view wireBody) {
     return Json::array();
 }
 
-// Room Journal JSON snapshots drive create, edit, delete, since-window and
-// unavailable-source protection through Outbox::prepare.
+// Room Journal JSON snapshots drive create, edit, delete, since-window,
+// recoveryId stability, zero-correction deletion, unavailable-source protection,
+// and disabling journal uploads while a batch with events is pending.
 void journalSnapshotLifecycle() {
     const auto path = fresh("journal-events");
     Outbox box(path, account, installation);
     const int64_t since = base - 2 * day;
     const int64_t t1 = base - 3600, t2 = base - 3000, t3 = base - 2400, t4 = base - 1800, t5 = base - 1200;
+    const std::string k1 = "r:10000000000000000000000000000001";
+    const std::string k2 = "r:10000000000000000000000000000002";
+    const std::string k3 = "r:10000000000000000000000000000003";
+    const std::string k4 = "r:10000000000000000000000000000004";
+    const std::string k5 = "r:10000000000000000000000000000005";
 
     // 1. Create carbs, rapid insulin, long insulin, fingerstick BG and a text-only UTF-8 note.
     const std::string initialJson =
-        R"({"ids":[10,11,12,13,14],"events":[)"
-        R"({"id":10,"time":)" + std::to_string(t1) + R"(,"kind":3,"value":45,"label":"Lunch","textOnly":false},)"
-        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
-        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
-        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
-        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"({"keys":[")" + k1 + R"(",")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"("],"events":[)"
+        R"({"key":")" + k1 + R"(","time":)" + std::to_string(t1) + R"(,"kind":3,"value":45,"label":"Lunch","textOnly":false},)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
         R"(]})";
     Snapshot s1;
     assert(parseJournalSnapshot(initialJson, since, s1));
@@ -369,13 +375,14 @@ void journalSnapshotLifecycle() {
     // 2. Unchanged snapshot produces no new upload.
     assert(!box.prepare(s1, since, base, true));
 
-    // 3. Moving `since` forward past t1 while id=10 stays in `ids` must NOT delete id=10.
+    // 3. Moving `since` forward past t1 while k1 stays in `keys` (stable recoveryId
+    //    even after FULL_HISTORY recovery reassigns local Room IDs) must NOT delete k1.
     const std::string newerSinceJson =
-        R"({"ids":[10,11,12,13,14],"events":[)"
-        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
-        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
-        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
-        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"({"keys":[")" + k1 + R"(",")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"("],"events":[)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
         R"(]})";
     Snapshot sSince;
     assert(parseJournalSnapshot(newerSinceJson, t2, sSince));
@@ -384,18 +391,19 @@ void journalSnapshotLifecycle() {
     // 4. Absent or malformed journal snapshot (no inventory added) must NOT delete anything.
     Snapshot sMalformed;
     assert(!parseJournalSnapshot("{broken", since, sMalformed));
-    assert(!parseJournalSnapshot(R"({"ids":["bad"],"events":[]})", since, sMalformed));
+    assert(!parseJournalSnapshot(R"({"keys":["bad/slash"],"events":[]})", since, sMalformed));
+    assert(!parseJournalSnapshot(R"({"keys":[123],"events":[]})", since, sMalformed));
     assert(sMalformed.numberInventories.empty());
     assert(!box.prepare(sMalformed, since, base, true));
 
     // 5. Editing an entry sends RecordStatus=Updated with the same EventId.
     const std::string editedJson =
-        R"({"ids":[10,11,12,13,14],"events":[)"
-        R"({"id":10,"time":)" + std::to_string(t1) + R"(,"kind":3,"value":60,"label":"Lunch","textOnly":false},)"
-        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
-        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
-        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
-        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"({"keys":[")" + k1 + R"(",")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"("],"events":[)"
+        R"({"key":")" + k1 + R"(","time":)" + std::to_string(t1) + R"(,"kind":3,"value":60,"label":"Lunch","textOnly":false},)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
         R"(]})";
     Snapshot sEdited;
     assert(parseJournalSnapshot(editedJson, since, sEdited));
@@ -407,13 +415,14 @@ void journalSnapshotLifecycle() {
     assert(eventsEdited[0].at("Value") == "60");
     box.acknowledge("00000000-0000-4000-8000-000000000011");
 
-    // 6. Deleting id=10 from the Room table removes it from `ids` and emits Deleted.
+    // 6. Deleting k1 (or correcting it to 0 so ClarityJournalTransfer omits it from `keys`)
+    //    emits RecordStatus=Deleted for the same EventId.
     const std::string deletedOneJson =
-        R"({"ids":[11,12,13,14],"events":[)"
-        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
-        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
-        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
-        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"({"keys":[")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"("],"events":[)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
         R"(]})";
     Snapshot sDeletedOne;
     assert(parseJournalSnapshot(deletedOneJson, since, sDeletedOne));
@@ -424,16 +433,50 @@ void journalSnapshotLifecycle() {
     assert(eventsDel[0].at("EventId") == carbEventId);
     box.acknowledge("00000000-0000-4000-8000-000000000012");
 
-    // 7. An empty valid journal deletes the remaining 4 events.
+    // 7. Disabling journal uploads (`sendNumbers = false`) while a mixed glucose+journal
+    //    batch is pending must NOT retry the disabled journal events, and must immediately
+    //    allow glucose uploads to continue in a fresh glucose-only batch.
+    const int64_t sensorStart = base - 2 * day;
+    std::vector<Reading> readings;
+    stream(readings, "G7MIXED", sensorStart, 10, base - 15 * minute, base);
+    Snapshot sMixed = snapshotOf(readings);
+    const std::string k6 = "r:10000000000000000000000000000006";
+    const std::string mixedJournalJson =
+        R"({"keys":[")" + k2 + R"(",")" + k3 + R"(",")" + k4 + R"(",")" + k5 + R"(",")" + k6 + R"("],"events":[)"
+        R"({"key":")" + k2 + R"(","time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"key":")" + k3 + R"(","time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"key":")" + k4 + R"(","time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"key":")" + k5 + R"(","time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true},)"
+        R"({"key":")" + k6 + R"(","time":)" + std::to_string(base - 600) + R"(,"kind":3,"value":25,"label":"Snack","textOnly":false})"
+        R"(]})";
+    assert(parseJournalSnapshot(mixedJournalJson, since, sMixed));
+    assert(box.prepare(sMixed, since, base, true));
+    assert(box.pending().times.size() == readings.size());
+    assert(box.pending().events.size() == 1);
+    // Simulate upload failure followed by user disabling journal uploads (`sendNumbers = false`).
+    Snapshot sGlucoseOnly = snapshotOf(readings);
+    assert(box.prepare(sGlucoseOnly, since, base, false));
+    assert(box.pending().times.size() == readings.size());
+    assert(box.pending().events.empty());
+    assert(decodeUserEvents(box.pendingBody()).empty());
+    box.acknowledge("00000000-0000-4000-8000-000000000013");
+    // Re-enabling journal uploads sends the unacknowledged k6 event cleanly.
+    assert(box.prepare(sMixed, since, base, true));
+    assert(box.pending().times.empty());
+    const auto eventsReenabled = decodeUserEvents(box.pendingBody());
+    assert(eventsReenabled.size() == 1 && eventsReenabled[0].at("Value") == "25");
+    box.acknowledge("00000000-0000-4000-8000-000000000014");
+
+    // 8. An empty valid journal deletes all remaining 5 uploaded events.
     Snapshot sEmpty;
-    assert(parseJournalSnapshot(R"({"ids":[],"events":[]})", since, sEmpty));
+    assert(parseJournalSnapshot(R"({"keys":[],"events":[]})", since, sEmpty));
     assert(box.prepare(sEmpty, since, base, true));
     const auto eventsEmpty = decodeUserEvents(box.pendingBody());
-    assert(eventsEmpty.size() == 4);
+    assert(eventsEmpty.size() == 5);
     for (const auto &ev : eventsEmpty) assert(ev.at("RecordStatus") == "Deleted");
-    box.acknowledge("00000000-0000-4000-8000-000000000013");
+    box.acknowledge("00000000-0000-4000-8000-000000000015");
     assert(!box.prepare(sEmpty, since, base, true));
-    std::printf("journalSnapshot: create, update, since-protection, malformed-protection, delete\n");
+    std::printf("journalSnapshot: recoveryId, update, zero-delete, disable-pending, malformed-protection\n");
 }
 } // namespace
 

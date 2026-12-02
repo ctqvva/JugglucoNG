@@ -25,6 +25,7 @@ class ClarityJournalTransferTests {
         insulinCurveProfileId: String? = null,
         source: JournalEntrySource = JournalEntrySource.MANUAL,
         originSource: JournalEntrySource? = null,
+        recoveryId: String? = null,
     ) = JournalEntryEntity(
         id = id,
         timestamp = timestamp,
@@ -41,6 +42,7 @@ class ClarityJournalTransferTests {
         source = source.storageValue,
         originSource = originSource?.storageValue,
         sourceRecordId = null,
+        recoveryId = recoveryId,
         createdAt = timestamp,
         updatedAt = timestamp,
     )
@@ -213,22 +215,53 @@ class ClarityJournalTransferTests {
     }
 
     @Test
-    fun encodesPureAsciiSnapshotAndPreservesAllIds() {
+    fun usesDurableRecoveryIdAcrossLocalRowIdChanges() {
+        val recovery = "0123456789abcdef0123456789abcdef"
+        val beforeRecovery = ClarityJournalTransfer.toEvent(
+            entry(id = 7L, type = JournalEntryType.CARBS, amount = 40f, recoveryId = recovery),
+            emptyMap(),
+        )
+        val afterRecovery = ClarityJournalTransfer.toEvent(
+            entry(id = 999L, type = JournalEntryType.CARBS, amount = 40f, recoveryId = recovery.uppercase()),
+            emptyMap(),
+        )
+        assertNotNull(beforeRecovery)
+        assertNotNull(afterRecovery)
+        assertEquals("r:$recovery", beforeRecovery!!.key)
+        assertEquals(beforeRecovery.key, afterRecovery!!.key)
+        assertEquals("id:7", ClarityJournalTransfer.stableKey(7L, null))
+    }
+
+    @Test
+    fun encodesPureAsciiSnapshotPreservesOlderKeysAndDropsZeroCorrections() {
+        val olderKey = "r:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val emojiKey = "r:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val zeroedKey = "r:cccccccccccccccccccccccccccccccc"
         val emojiNote = entry(
             id = 50L,
             timestamp = baseTimeMs,
             type = JournalEntryType.NOTE,
             title = "Café",
             note = "Walk 🚶 \"quoted\" \\ line\n2",
+            recoveryId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )
+        val zeroedDose = entry(
+            id = 51L,
+            timestamp = baseTimeMs,
+            type = JournalEntryType.INSULIN,
+            title = "Bolus",
+            amount = 0f,
+            recoveryId = "cccccccccccccccccccccccccccccccc",
         )
         val json = ClarityJournalTransfer.encodeSnapshot(
-            allIds = listOf(10L, 20L, 50L),
-            entriesSince = listOf(emojiNote),
+            olderRetainedKeys = listOf(olderKey),
+            entriesSince = listOf(emojiNote, zeroedDose),
             presets = emptyMap(),
         )
         assertTrue("snapshot must be pure 7-bit ASCII for JNI modified UTF-8", json.all { it.code in 0x20..0x7E })
-        assertTrue(json.startsWith("{\"ids\":[10,20,50],\"events\":["))
-        assertTrue(json.contains("\"id\":50"))
+        assertTrue(json.startsWith("{\"keys\":[\"$olderKey\",\"$emojiKey\"],\"events\":["))
+        assertFalse("zero-corrected dose must be omitted from keys so Clarity deletes the old dose", json.contains(zeroedKey))
+        assertTrue(json.contains("\"key\":\"$emojiKey\""))
         assertTrue(json.contains("\"time\":${baseTimeMs / 1000L}"))
         assertTrue(json.contains("\\u00e9"))
         assertTrue(json.contains("\\ud83d\\udeb6"))

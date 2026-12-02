@@ -28,14 +28,15 @@ object ClarityJournalEntries : ClarityJournalBridge {
         val dao = db.journalDao()
         runBlocking {
             db.withTransaction {
-                val allIds = dao.getEntryIds()
+                val olderKeys = dao.getEntryKeysBefore(sinceMillis)
+                    .mapNotNull { ClarityJournalTransfer.stableKey(it.id, it.recoveryId) }
                 val entries = dao.getEntriesSince(sinceMillis)
                 val presets = if (entries.any { it.insulinPresetId != null }) {
                     dao.getInsulinPresets().associateBy { it.id }
                 } else {
                     emptyMap()
                 }
-                ClarityJournalTransfer.encodeSnapshot(allIds, entries, presets)
+                ClarityJournalTransfer.encodeSnapshot(olderKeys, entries, presets)
             }
         }
     } catch (t: Throwable) {

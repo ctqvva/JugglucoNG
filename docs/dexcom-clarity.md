@@ -47,10 +47,13 @@ requested in [issue 790](https://github.com/ctqvva/JugglucoNG/issues/790).
   activity and notes from the Room Journal as Clarity `UserEventRecord` v1.1
   entries via `ClarityJournal` / `ClarityJournalAccess` / `ClarityJournalEntries`.
   External mirror sources (`AAPS`, `NIGHTSCOUT`, `API`) and `TEMP_BASAL` rows are
-  excluded. Edits update the existing `EventId` (`RecordStatus: "Updated"`), and
-  row deletions reconcile via the complete table ID inventory (`RecordStatus: "Deleted"`)
-  without falsely deleting entries when the start date moves forward or when the
-  Journal feature is turned off.
+  excluded. Event identity uses the durable `recoveryId` so in-place recovery and
+  backup/restore preserve existing cloud events even when local Room IDs change.
+  Edits update the existing `EventId` (`RecordStatus: "Updated"`), row deletions
+  or edits that make an entry unsendable (such as zeroing a dose) emit
+  `RecordStatus: "Deleted"`, moving the start date forward retains older entries,
+  and turning off journal uploads discards any unacknowledged batch containing
+  journal events so glucose uploads continue without sending disabled entries.
 
 ## Crypto provider and key material
 

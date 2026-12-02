@@ -7,9 +7,11 @@ import java.util.Locale
  * Converts Room Journal entries into the ASCII JSON snapshot consumed by
  * `Common/src/main/cpp/net/clarity/journal_snapshot.hpp`.
  *
- * Non-ASCII characters are `\uXXXX`-escaped so JNI's modified UTF-8 transfers pure 7-bit
- * ASCII (avoiding surrogate-pair corruption for emojis or supplementary characters), and
- * `nlohmann::json::parse` in native code restores exact UTF-8.
+ * Entry identity uses the durable [JournalEntryEntity.recoveryId] (`r:<32-hex>`) so
+ * in-place `FULL_HISTORY` recovery and backup/restore — which clear and reinsert rows
+ * with fresh local Room IDs — never erase previously uploaded Clarity treatments or
+ * duplicate them. Non-ASCII characters are `\uXXXX`-escaped so JNI's modified UTF-8
+ * transfers pure 7-bit ASCII, and `nlohmann::json::parse` in native code restores UTF-8.
  */
 object ClarityJournalTransfer {
     // Matches `clarity::NumberKind` in `net/clarity/records.hpp`.
@@ -22,13 +24,24 @@ object ClarityJournalTransfer {
     private const val MAX_LABEL_CHARS = 200
 
     data class Event(
-        val id: Long,
+        val key: String,
         val timeSeconds: Long,
         val kind: Int,
         val valueText: String,
         val label: String,
         val textOnly: Boolean = false,
     )
+
+    /**
+     * Builds the stable Clarity key token for a journal row. Prefers the durable 32-hex
+     * [recoveryId] preserved across recovery and backup/restore, falling back to the
+     * local Room row [id] only if [recoveryId] is absent.
+     */
+    fun stableKey(id: Long, recoveryId: String?): String? {
+        val normalized = CloneJournalIdentity.normalizeRecoveryId(recoveryId)
+        if (normalized != null) return "r:$normalized"
+        return if (id > 0L) "id:$id" else null
+    }
 
     /**
      * External mirror sources are never re-uploaded to Clarity: forwarding AAPS,
@@ -41,7 +54,8 @@ object ClarityJournalTransfer {
         entry: JournalEntryEntity,
         presets: Map<Long, JournalInsulinPresetEntity>,
     ): Event? {
-        if (entry.id <= 0L || entry.timestamp <= 0L) return null
+        val key = stableKey(entry.id, entry.recoveryId) ?: return null
+        if (entry.timestamp <= 0L) return null
         if (isExternalMirrorSource(entry.source) || isExternalMirrorSource(entry.originSource)) return null
         val timeSeconds = entry.timestamp / 1000L
         if (timeSeconds <= 0L) return null
@@ -58,7 +72,7 @@ object ClarityJournalTransfer {
                         ?: entry.title.trim().ifEmpty { if (isLong) "Long-Acting" else "Fast-Acting" }
                 )
                 Event(
-                    id = entry.id,
+                    key = key,
                     timeSeconds = timeSeconds,
                     kind = if (isLong) KIND_LONG else KIND_RAPID,
                     valueText = formatNumber(units),
@@ -69,7 +83,7 @@ object ClarityJournalTransfer {
                 val grams = positive(entry.amount) ?: return null
                 val label = clamp(entry.title.trim().ifEmpty { "Carbs" })
                 Event(
-                    id = entry.id,
+                    key = key,
                     timeSeconds = timeSeconds,
                     kind = KIND_CARBS,
                     valueText = formatNumber(grams),
@@ -80,7 +94,7 @@ object ClarityJournalTransfer {
                 val mgdl = positive(entry.glucoseValueMgDl) ?: return null
                 val label = clamp(entry.title.trim().ifEmpty { "BG" })
                 Event(
-                    id = entry.id,
+                    key = key,
                     timeSeconds = timeSeconds,
                     kind = KIND_BLOOD,
                     valueText = formatNumber(mgdl),
@@ -91,7 +105,7 @@ object ClarityJournalTransfer {
                 val text = clamp(noteText(entry))
                 if (text.isEmpty()) return null
                 Event(
-                    id = entry.id,
+                    key = key,
                     timeSeconds = timeSeconds,
                     kind = KIND_NOTE,
                     valueText = "0",
@@ -103,7 +117,7 @@ object ClarityJournalTransfer {
                 val text = clamp(activityText(entry))
                 if (text.isEmpty()) return null
                 Event(
-                    id = entry.id,
+                    key = key,
                     timeSeconds = timeSeconds,
                     kind = KIND_NOTE,
                     valueText = "0",
@@ -115,26 +129,45 @@ object ClarityJournalTransfer {
         }
     }
 
+    /**
+     * Encodes the ASCII JSON snapshot for native Clarity.
+     *
+     * [olderRetainedKeys] lists stable keys for entries strictly older than `since`, so
+     * moving the upload start date forward never deletes previously uploaded events. For
+     * entries at or after `since` ([entriesSince]), only currently sendable events remain
+     * in `keys`; editing an uploaded dose to zero (or clearing a note) drops it from both
+     * `events` and `keys` so the outbox emits `RecordStatus: "Deleted"` to Clarity.
+     */
     fun encodeSnapshot(
-        allIds: List<Long>,
+        olderRetainedKeys: List<String>,
         entriesSince: List<JournalEntryEntity>,
         presets: Map<Long, JournalInsulinPresetEntity>,
     ): String {
-        val sb = StringBuilder(64 + allIds.size * 8 + entriesSince.size * 128)
-        sb.append("{\"ids\":[")
-        var firstId = true
-        for (id in allIds) {
-            if (id <= 0L) continue
-            if (!firstId) sb.append(',')
-            sb.append(id)
-            firstId = false
+        val events = ArrayList<Event>(entriesSince.size)
+        for (entry in entriesSince) {
+            toEvent(entry, presets)?.let(events::add)
+        }
+        val keys = LinkedHashSet<String>(olderRetainedKeys.size + events.size)
+        for (key in olderRetainedKeys) {
+            if (key.isNotEmpty()) keys.add(key)
+        }
+        for (event in events) {
+            keys.add(event.key)
+        }
+
+        val sb = StringBuilder(64 + keys.size * 40 + events.size * 144)
+        sb.append("{\"keys\":[")
+        var firstKey = true
+        for (key in keys) {
+            if (!firstKey) sb.append(',')
+            sb.append('"').append(escapeAscii(key)).append('"')
+            firstKey = false
         }
         sb.append("],\"events\":[")
         var firstEvent = true
-        for (entry in entriesSince) {
-            val event = toEvent(entry, presets) ?: continue
+        for (event in events) {
             if (!firstEvent) sb.append(',')
-            sb.append("{\"id\":").append(event.id)
+            sb.append("{\"key\":\"").append(escapeAscii(event.key)).append('"')
                 .append(",\"time\":").append(event.timeSeconds)
                 .append(",\"kind\":").append(event.kind)
                 .append(",\"value\":").append(event.valueText)

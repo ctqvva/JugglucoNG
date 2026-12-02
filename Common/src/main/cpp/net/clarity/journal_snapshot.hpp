@@ -11,14 +11,26 @@
 
 namespace clarity {
 
-inline std::string journalEventKey(int64_t id) {
-    return "journal/" + std::to_string(id) + "/0/0";
+inline bool isValidJournalKeyToken(std::string_view token) {
+    if (token.empty() || token.size() > 64)
+        return false;
+    for (unsigned char c : token) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                        (c >= 'A' && c <= 'Z') || c == ':' || c == '-' || c == '_';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+inline std::string journalEventKey(std::string_view token) {
+    return "journal/" + std::string(token);
 }
 
 // Parses the ASCII JSON snapshot exported by ClarityJournalTransfer.
 // Returns true and appends to `out.numbers` + `out.numberInventories` only when
-// the full inventory (`ids`) parsed cleanly, so malformed or partial payloads
-// never trigger false deletions in Dexcom Clarity.
+// the full retained key inventory (`keys`) parsed cleanly, so malformed or
+// partial payloads never trigger false deletions in Dexcom Clarity.
 inline bool parseJournalSnapshot(std::string_view jsonText, int64_t since, Snapshot &out) {
     if (jsonText.empty())
         return false;
@@ -31,9 +43,9 @@ inline bool parseJournalSnapshot(std::string_view jsonText, int64_t since, Snaps
     }
     if (!root.is_object())
         return false;
-    const auto idsIt = root.find("ids");
+    const auto keysIt = root.find("keys");
     const auto eventsIt = root.find("events");
-    if (idsIt == root.end() || !idsIt->is_array() ||
+    if (keysIt == root.end() || !keysIt->is_array() ||
         eventsIt == root.end() || !eventsIt->is_array())
         return false;
 
@@ -55,11 +67,14 @@ inline bool parseJournalSnapshot(std::string_view jsonText, int64_t since, Snaps
     };
 
     NumberInventory inventory{"journal", 0, 0};
-    for (const auto &entry : *idsIt) {
-        int64_t id = 0;
-        if (!readPositiveInt64(entry, id))
+    inventory.opaqueKeys = true;
+    for (const auto &entry : *keysIt) {
+        if (!entry.is_string())
             return false;
-        inventory.keys.insert(journalEventKey(id));
+        const auto token = entry.get<std::string>();
+        if (!isValidJournalKeyToken(token))
+            return false;
+        inventory.keys.insert(journalEventKey(token));
     }
 
     std::vector<Number> parsed;
@@ -67,19 +82,20 @@ inline bool parseJournalSnapshot(std::string_view jsonText, int64_t since, Snaps
     for (const auto &item : *eventsIt) {
         if (!item.is_object())
             continue;
-        const auto idIt = item.find("id");
+        const auto keyIt = item.find("key");
         const auto timeIt = item.find("time");
         const auto kindIt = item.find("kind");
         const auto valueIt = item.find("value");
         const auto labelIt = item.find("label");
-        if (idIt == item.end() || timeIt == item.end() ||
+        if (keyIt == item.end() || !keyIt->is_string() ||
+            timeIt == item.end() ||
             kindIt == item.end() || !kindIt->is_number_integer() ||
             valueIt == item.end() || !valueIt->is_number() ||
             labelIt == item.end() || !labelIt->is_string())
             continue;
-        int64_t id = 0;
+        const auto token = keyIt->get<std::string>();
         int64_t eventTime = 0;
-        if (!readPositiveInt64(*idIt, id) || !readPositiveInt64(*timeIt, eventTime))
+        if (!isValidJournalKeyToken(token) || !readPositiveInt64(*timeIt, eventTime))
             continue;
         const int64_t kindVal = kindIt->is_number_unsigned()
             ? (kindIt->get<uint64_t>() <= 5 ? static_cast<int64_t>(kindIt->get<uint64_t>()) : -1)
@@ -99,7 +115,7 @@ inline bool parseJournalSnapshot(std::string_view jsonText, int64_t since, Snaps
             continue;
         if (kind == NumberKind::Note && textOnly && label.empty())
             continue;
-        auto key = journalEventKey(id);
+        auto key = journalEventKey(token);
         inventory.keys.insert(key);
         if (eventTime < since)
             continue;

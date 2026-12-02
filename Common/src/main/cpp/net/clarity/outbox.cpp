@@ -300,8 +300,20 @@ struct Outbox::Impl {
             remember({v.sensor,v.start,v.start+v.sessionLength,v.time});
         if (r.sources != state.get().sources) commit(r, &discovery);
         if(r.pending) {
-            auto p=pending(); diagnostic("retrying the persisted pending batch");
-            log("retry",p); logGlucose("pending glucose",range(p.times)); return true;
+            auto p=pending();
+            if(!sendNumbers && !p.events.empty()) {
+                // The user disabled journal uploads while a batch carrying
+                // journal events was still unacknowledged. Discard the
+                // unacknowledged batch without committing any of its records
+                // so disabled journal data is never uploaded and glucose
+                // uploads can continue immediately in a glucose-only batch.
+                r.pending = 0;
+                commit(r);
+                diagnostic("discarded pending batch with journal events because journal uploads are disabled");
+            } else {
+                diagnostic("retrying the persisted pending batch");
+                log("retry",p); logGlucose("pending glucose",range(p.times)); return true;
+            }
         }
         // Retention proofs change independently of uploads. Append only those
         // records whose retained source position actually changed.

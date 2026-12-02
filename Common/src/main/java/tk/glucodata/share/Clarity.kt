@@ -25,9 +25,14 @@ object Clarity {
     @JvmStatic
     fun status(): ClarityStatus? = guarded("Read status") { Natives.clarityStatus() }
 
-    /** Whether an account is signed in, for showing the Settings entry. */
+    /** Whether an account is signed in. */
     @JvmStatic
     fun isSignedIn(): Boolean = status()?.let { it.available && it.account.isNotEmpty() } ?: false
+
+    /** Whether an account is signed in or has a pending sign-in waiting to finish. */
+    @JvmStatic
+    fun hasAccountOrPendingLogin(): Boolean =
+        status()?.let { it.available && (it.account.isNotEmpty() || it.loginPending) } ?: false
 
     /** Saves the options and returns an error message, or "" when saved. */
     @JvmStatic

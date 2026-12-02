@@ -17,6 +17,7 @@ struct NumberInventory {
     int firstPosition = 0;
     std::set<std::string, std::less<>> keys, unreadablePrefixes;
     std::map<std::string, unsigned> occurrences;
+    bool opaqueKeys = false;
 
     std::string prefix(int64_t time, uint32_t type) const {
         return source + "/" + std::to_string(time) + "/" + std::to_string(type);
@@ -34,6 +35,8 @@ struct NumberInventory {
         const auto p = source + "/";
         if (!key.starts_with(p) || keys.contains(key))
             return false;
+        if (opaqueKeys)
+            return key.size() > p.size();
         const auto endTime = key.find('/', p.size());
         if (endTime == key.npos)
             return false;

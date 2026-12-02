@@ -8,6 +8,11 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+data class JournalEntryKeyRow(
+    val id: Long,
+    val recoveryId: String?,
+)
+
 @Dao
 interface JournalDao {
     @Query("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'journal_foods'), 0) + 1")
@@ -43,8 +48,8 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries ORDER BY timestamp ASC, id ASC")
     suspend fun getEntries(): List<JournalEntryEntity>
 
-    @Query("SELECT id FROM journal_entries ORDER BY id ASC")
-    suspend fun getEntryIds(): List<Long>
+    @Query("SELECT id, recoveryId FROM journal_entries WHERE timestamp < :sinceMillis ORDER BY id ASC")
+    suspend fun getEntryKeysBefore(sinceMillis: Long): List<JournalEntryKeyRow>
 
     @Query("SELECT * FROM journal_entries WHERE timestamp >= :sinceMillis ORDER BY timestamp ASC, id ASC")
     suspend fun getEntriesSince(sinceMillis: Long): List<JournalEntryEntity>

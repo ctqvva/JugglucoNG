@@ -127,9 +127,11 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
-    // Dexcom Clarity: shown while a Dexcom sensor is active, or once an account is signed in.
+    // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
+    // or while a pending sign-in is waiting to finish discovery.
     val showClarity = remember {
-        hasActiveDexcomSensor() || runCatching { tk.glucodata.share.Clarity.isSignedIn() }.getOrDefault(false)
+        hasActiveDexcomSensor() ||
+            runCatching { tk.glucodata.share.Clarity.hasAccountOrPendingLogin() }.getOrDefault(false)
     }
     val showOttaiSettings = remember {
         SensorBluetooth.mygatts().any { callback ->
