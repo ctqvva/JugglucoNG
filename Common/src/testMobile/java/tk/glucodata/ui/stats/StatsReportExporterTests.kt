@@ -488,6 +488,75 @@ class StatsReportExporterTests {
         assertEquals(null, savedNull)
     }
 
+    @Test
+    fun emptyTirBarLeavesTrackNeutralInsteadOfPaintingVeryLow() {
+        assertEquals(
+            listOf(0f, 0f, 0f, 0f, 0f),
+            StatsReportCharts.computeStackedSegmentLengths(listOf(0f, 0f, 0f, 0f, 0f), 240f)
+        )
+        val inRangeOnly = StatsReportCharts.computeStackedSegmentLengths(listOf(0f, 0f, 100f, 0f, 0f), 240f)
+        assertEquals(0f, inRangeOnly[0], 0.01f)
+        assertEquals(0f, inRangeOnly[1], 0.01f)
+        assertEquals(240f, inRangeOnly[2], 0.01f)
+        assertEquals(0f, inRangeOnly[3], 0.01f)
+        assertEquals(0f, inRangeOnly[4], 0.01f)
+
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val palette = StatsReportExporter.resolvePalette(StatsReportExporter.PdfVisualStyle.CLINICAL)
+        val typefaces = StatsReportExporter.resolveTypefaces(context, StatsReportExporter.PdfVisualStyle.CLINICAL)
+        val bmp = Bitmap.createBitmap(560, 320, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(palette.paper)
+        StatsReportCharts.drawTirDistributionBlock(
+            canvas = Canvas(bmp),
+            bounds = android.graphics.RectF(16f, 16f, 544f, 304f),
+            tir = TimeInRangeBreakdown(),
+            targets = StatsTargets(),
+            palette = palette,
+            typefaces = typefaces,
+            bandLabels = listOf("Very high", "High", "In range", "Low", "Very low"),
+            formatGlucose = { "${it.roundToInt()} mg/dL" },
+            formatPercent = { "${it.roundToInt()}%" },
+            formatDailyDuration = { "0m" },
+            goalMetText = "Goal met",
+            belowGoalText = "Below goal",
+            belowSummaryText = "Below 0%",
+            aboveSummaryText = "Above 0%"
+        )
+        // Center of the vertical TIR bar (left = 16, width = 42 -> x = 37; barTop = 20, barBottom = 264 -> y = 142)
+        val barCenterPixel = bmp.getPixel(37, 142)
+        assertEquals(
+            "Empty TIR bar should stay neutral track color instead of painting Very Low",
+            palette.surfaceSubtle,
+            barCenterPixel
+        )
+        bmp.recycle()
+    }
+
+    @Test
+    fun pageSizeUsesExactPostScriptPointsForA4AndLetter() {
+        assertEquals(595, StatsReportExporter.PageSize.A4.widthPt)
+        assertEquals(842, StatsReportExporter.PageSize.A4.heightPt)
+        assertEquals(612, StatsReportExporter.PageSize.LETTER.widthPt)
+        assertEquals(792, StatsReportExporter.PageSize.LETTER.heightPt)
+
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val state = buildSyntheticStatsUiState(daysCount = 7, unit = GlucoseUnit.MGDL)
+        val letterRenderer = StatsReportExporter.buildDocumentRenderer(
+            context = context,
+            uiState = state,
+            reportDays = 7,
+            options = StatsReportExporter.ReportOptions.forPreset(
+                StatsReportExporter.ReportPreset.AGP_SUMMARY,
+                StatsReportExporter.PdfVisualStyle.CLINICAL,
+                StatsReportExporter.PageSize.LETTER
+            )
+        )
+        assertEquals(612, letterRenderer.pdfPageWidthPt)
+        assertEquals(792, letterRenderer.pdfPageHeightPt)
+        assertEquals(1275, letterRenderer.pageWidth)
+        assertEquals(1650, letterRenderer.pageHeight)
+    }
+
     // --------------------------------------------------- synthetic CGM fixture
 
     private fun buildSyntheticStatsUiState(daysCount: Int, unit: GlucoseUnit): StatsUiState {

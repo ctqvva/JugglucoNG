@@ -237,6 +237,34 @@ internal object StatsReportCharts {
         matchesClinicalLow(targets) && matchesClinicalHigh(targets)
 
     /**
+     * Converts stacked band percentages into pixel lengths across [totalSpan].
+     * Returns all zeros when the total percentage is <= 0 (empty report / no readings) so
+     * no band ever fills an empty track, and snaps any rounding residual only to the last
+     * non-zero band rather than an empty trailing band.
+     */
+    internal fun computeStackedSegmentLengths(
+        percents: List<Float>,
+        totalSpan: Float
+    ): List<Float> {
+        if (percents.isEmpty() || totalSpan <= 0f) return List(percents.size) { 0f }
+        val sanitized = percents.map { it.coerceAtLeast(0f) }
+        val rawTotal = sanitized.sum()
+        if (rawTotal <= 0f) return List(percents.size) { 0f }
+        val denom = rawTotal.coerceAtLeast(100f)
+        val lastNonZero = sanitized.indexOfLast { it > 0f }
+        var used = 0f
+        return sanitized.mapIndexed { idx, pct ->
+            if (pct <= 0f) {
+                0f
+            } else if (idx == lastNonZero && rawTotal >= 99.5f) {
+                (totalSpan - used).coerceAtLeast(0f).also { used += it }
+            } else {
+                (totalSpan * (pct / denom)).also { used += it }
+            }
+        }
+    }
+
+    /**
      * Fritsch-Carlson monotone cubic Hermite spline.
      * Smooths hourly AGP curves without ever overshooting local extrema or crossing adjacent bands.
      */
@@ -563,17 +591,14 @@ internal object StatsReportCharts {
         canvas.drawRoundRect(barRect, 4f, 4f, fillPaint)
 
         // Draw stacked segments top (Very High) to bottom (Very Low)
-        val total = rows.sumOf { it.percent.coerceAtLeast(0f).toDouble() }.toFloat().coerceAtLeast(100f)
+        val rawTotal = rows.sumOf { it.percent.coerceAtLeast(0f).toDouble() }.toFloat()
+        val segmentHeights = computeStackedSegmentLengths(rows.map { it.percent }, barRect.height())
         var segTop = barRect.top
         canvas.save()
         val clipPath = Path().apply { addRoundRect(barRect, 4f, 4f, Path.Direction.CW) }
         canvas.clipPath(clipPath)
         rows.forEachIndexed { index, row ->
-            val h = if (index == rows.lastIndex) {
-                (barRect.bottom - segTop).coerceAtLeast(0f)
-            } else {
-                barRect.height() * (row.percent.coerceAtLeast(0f) / total)
-            }
+            val h = segmentHeights[index]
             if (h > 0.4f) {
                 val segRect = RectF(barRect.left, segTop, barRect.right, segTop + h)
                 fillPaint.color = row.color
@@ -709,7 +734,7 @@ internal object StatsReportCharts {
         // Bottom goal status strip
         val stripTop = barBottom + 10f
         canvas.drawLine(bounds.left, stripTop, bounds.right, stripTop, rulePaint)
-        if (showTargetGoal) {
+        if (showTargetGoal && rawTotal > 0f) {
             val goalMet = tir.inRangePercent >= 70f
             val statusColor = if (palette.isMonochrome) palette.ink else if (goalMet) palette.positive else palette.attention
             val statusDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = statusColor }
@@ -1059,11 +1084,9 @@ internal object StatsReportCharts {
                 stats.tir.lowPercent,
                 stats.tir.veryLowPercent
             )
-            val total = pcts.sum().coerceAtLeast(100f)
+            val segmentHeights = computeStackedSegmentLengths(pcts, plotRect.height())
             var top = plotRect.top
-            pcts.forEachIndexed { idx, pct ->
-                val h = if (idx == pcts.lastIndex) (plotRect.bottom - top).coerceAtLeast(0f)
-                else plotRect.height() * (pct.coerceAtLeast(0f) / total)
+            segmentHeights.forEachIndexed { idx, h ->
                 if (h > 0.3f) {
                     fillPaint.color = bandColors[idx]
                     canvas.drawRect(left, top, right, top + h, fillPaint)
@@ -1238,11 +1261,9 @@ internal object StatsReportCharts {
                 day.tir.lowPercent,
                 day.tir.veryLowPercent
             )
-            val total = pcts.sum().coerceAtLeast(100f)
+            val segmentHeights = computeStackedSegmentLengths(pcts, stripRect.height())
             var top = stripRect.top
-            pcts.forEachIndexed { bIdx, pct ->
-                val h = if (bIdx == pcts.lastIndex) (stripRect.bottom - top).coerceAtLeast(0f)
-                else stripRect.height() * (pct.coerceAtLeast(0f) / total)
+            segmentHeights.forEachIndexed { bIdx, h ->
                 if (h > 0.3f) {
                     segPaint.color = colors[bIdx]
                     canvas.drawRect(left, top, right, top + h, segPaint)
@@ -1324,14 +1345,12 @@ internal object StatsReportCharts {
                     item.tir.highPercent,
                     item.tir.veryHighPercent
                 )
-                val total = pcts.sum().coerceAtLeast(100f)
+                val segmentWidths = computeStackedSegmentLengths(pcts, barRect.width())
                 canvas.save()
                 val clip = Path().apply { addRoundRect(barRect, 3f, 3f, Path.Direction.CW) }
                 canvas.clipPath(clip)
                 var x = barRect.left
-                pcts.forEachIndexed { bIdx, pct ->
-                    val w = if (bIdx == pcts.lastIndex) (barRect.right - x).coerceAtLeast(0f)
-                    else barRect.width() * (pct.coerceAtLeast(0f) / total)
+                segmentWidths.forEachIndexed { bIdx, w ->
                     if (w > 0.4f) {
                         fillPaint.color = colors[bIdx]
                         canvas.drawRect(x, barRect.top, x + w, barRect.bottom, fillPaint)
@@ -1640,15 +1659,13 @@ internal object StatsReportCharts {
         canvas.drawRoundRect(rect, 3f, 3f, fillPaint)
         val pcts = listOf(tir.veryLowPercent, tir.lowPercent, tir.inRangePercent, tir.highPercent, tir.veryHighPercent)
         val colors = listOf(palette.tirVeryLow, palette.tirLow, palette.tirInRange, palette.tirHigh, palette.tirVeryHigh)
-        val total = pcts.sum().coerceAtLeast(100f)
+        val segmentWidths = computeStackedSegmentLengths(pcts, rect.width())
 
         canvas.save()
         val clip = Path().apply { addRoundRect(rect, 3f, 3f, Path.Direction.CW) }
         canvas.clipPath(clip)
         var x = rect.left
-        pcts.forEachIndexed { idx, pct ->
-            val w = if (idx == pcts.lastIndex) (rect.right - x).coerceAtLeast(0f)
-            else rect.width() * (pct.coerceAtLeast(0f) / total)
+        segmentWidths.forEachIndexed { idx, w ->
             if (w > 0.3f) {
                 fillPaint.color = colors[idx]
                 canvas.drawRect(x, rect.top, x + w, rect.bottom, fillPaint)

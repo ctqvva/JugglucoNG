@@ -79,12 +79,18 @@ object StatsReportExporter {
 
     enum class PageSize(
         val prefValue: String,
+        /** Physical PDF page width in PostScript points (1/72 inch). */
         val widthPt: Int,
+        /** Physical PDF page height in PostScript points (1/72 inch). */
         val heightPt: Int,
+        /** Logical 150-DPI canvas width used for vector layout coordinates. */
+        val layoutWidth: Int,
+        /** Logical 150-DPI canvas height used for vector layout coordinates. */
+        val layoutHeight: Int,
         @param:StringRes val labelResId: Int
     ) {
-        A4("a4", 1240, 1754, R.string.report_paper_a4),
-        LETTER("letter", 1275, 1650, R.string.report_paper_letter);
+        A4("a4", 595, 842, 1240, 1754, R.string.report_paper_a4),
+        LETTER("letter", 612, 792, 1275, 1650, R.string.report_paper_letter);
 
         companion object {
             fun fromPref(raw: String?): PageSize =
@@ -280,14 +286,19 @@ object StatsReportExporter {
     internal fun writePdf(renderer: ReportDocumentRenderer, outputStream: OutputStream) {
         val doc = PdfDocument()
         try {
+            val scaleX = renderer.pdfPageWidthPt.toFloat() / renderer.pageWidth.toFloat()
+            val scaleY = renderer.pdfPageHeightPt.toFloat() / renderer.pageHeight.toFloat()
             for (index in 0 until renderer.pageCount) {
                 val info = PdfDocument.PageInfo.Builder(
-                    renderer.pageWidth,
-                    renderer.pageHeight,
+                    renderer.pdfPageWidthPt,
+                    renderer.pdfPageHeightPt,
                     index + 1
                 ).create()
                 val page = doc.startPage(info)
+                page.canvas.save()
+                page.canvas.scale(scaleX, scaleY)
                 renderer.renderPage(index, page.canvas)
+                page.canvas.restore()
                 doc.finishPage(page)
             }
             doc.writeTo(outputStream)
@@ -392,7 +403,7 @@ object StatsReportExporter {
         }
     }
 
-    private fun resolveTypefaces(context: Context, style: PdfVisualStyle): ReportTypefaces {
+    internal fun resolveTypefaces(context: Context, style: PdfVisualStyle): ReportTypefaces {
         val sansBase = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_var) }
             .onFailure { Log.w(TAG, "Unable to load ibm_plex_sans_var, using system sans-serif", it) }
             .getOrNull()
@@ -462,8 +473,10 @@ object StatsReportExporter {
         private val typefaces: ReportTypefaces,
         val pages: List<ReportPageSpec>
     ) {
-        val pageWidth: Int = options.pageSize.widthPt
-        val pageHeight: Int = options.pageSize.heightPt
+        val pageWidth: Int = options.pageSize.layoutWidth
+        val pageHeight: Int = options.pageSize.layoutHeight
+        val pdfPageWidthPt: Int = options.pageSize.widthPt
+        val pdfPageHeightPt: Int = options.pageSize.heightPt
         val pageCount: Int = pages.size
 
         private val marginX = 64f
