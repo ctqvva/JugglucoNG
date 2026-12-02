@@ -1263,6 +1263,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/lumiflex") { LumiflexCloudSettingsScreen(navController) }
     gatedComposable("settings/lumiflex/followers") { LumiflexCloudFollowersScreen(navController) }
     gatedComposable("settings/api-source") { ApiSourceSettingsScreen(navController) }
+    gatedComposable("settings/dreisam") { DreisamSettingsScreen(navController) }
     gatedComposable("settings/glucose-meters") { GlucoseMeterSettingsScreen(navController) }
     gatedComposable("settings/insulin-pens") { InsulinPenSettingsScreen(navController) }
     gatedComposable("settings/watch") { WatchSettingsScreen(navController) }

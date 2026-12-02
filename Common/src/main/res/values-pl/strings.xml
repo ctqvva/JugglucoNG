@@ -3534,4 +3534,22 @@
     <string name="ottai_status_needs_cloud_bind">Wymaga powiązania w chmurze</string>
     <string name="anytime_status_fetching_history">Pobieranie historii %1$d/%2$d</string>
     <string name="language_available_title">Dostępne języki</string>
+    <string name="sensor_vendor_dreisam">Dreisam</string>
+    <string name="sensor_type_dreisam">Dreisam CGM</string>
+    <string name="dreisam_title">Dreisam CGM</string>
+    <string name="dreisam_status_idle">Dreisam nieaktywny</string>
+    <string name="dreisam_status_scanning">Szukanie nadajnika Dreisam</string>
+    <string name="dreisam_status_connecting">Łączenie z Dreisam</string>
+    <string name="dreisam_status_syncing">Synchronizacja historii Dreisam</string>
+    <string name="dreisam_status_following">Śledzenie Dreisam</string>
+    <string name="dreisam_status_paused">Dreisam wstrzymany</string>
+    <string name="dreisam_status_unsupported">Nie znaleziono usług Dreisam</string>
+    <string name="dreisam_status_wrong_sensor">Podłączony nadajnik nie pasuje do skonfigurowanego czujnika</string>
+    <string name="dreisam_status_code_needed">Wpisz kod czujnika Dreisam</string>
+    <string name="dreisam_settings_title">Kod czujnika Dreisam</string>
+    <string name="dreisam_settings_desc">Bezpośrednie połączenie z nadajnikiem Dreisam CGM</string>
+    <string name="dreisam_code_label">9-znakowy kod czujnika</string>
+    <string name="dreisam_code_invalid">Wpisz prawidłowy 9-znakowy kod</string>
+    <string name="dreisam_save">Zapisz i połącz</string>
+    <string name="dreisam_forget">Zapomnij czujnik</string>
 </resources>
