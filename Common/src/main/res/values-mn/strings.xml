@@ -1428,55 +1428,55 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="report_generated_page">Generated %1$s · Page %2$d</string>
     <string name="report_patient_information">Patient information</string>
     <string name="report_not_enough_agp">Not enough readings to render AGP profile.</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10–90 %</string>
+    <string name="report_iqr_short" formatted="false">25–75 % (IQR)</string>
     <string name="report_not_enough_daily_trend">Not enough daily data to render trend.</string>
     <string name="report_no_readings_day">No readings for this day.</string>
-    <string name="report_page1_title">JugglucoNG CGM Clinical Report</string>
+    <string name="report_page1_title">Глюкозын хураангуй ба AGP</string>
     <string name="report_page1_subtitle">Range %1$s · Readings %2$d · Window %3$s to %4$s</string>
     <string name="report_estimated_a1c">Estimated A1C</string>
     <string name="report_below_target">Зорилтоос доогуур</string>
     <string name="report_above_target">Above target</string>
-    <string name="report_data_density">Data density</string>
+    <string name="report_data_density">CGM идэвхтэй хугацаа</string>
     <string name="report_capture_cadence">%1$s of 5-min cadence</string>
-    <string name="report_tir_distribution">Time in range distribution</string>
-    <string name="report_goal_met">Goal met</string>
-    <string name="report_below_goal">Below goal</string>
-    <string name="report_tir_target" formatted="false">TIR target (70%):</string>
+    <string name="report_tir_distribution">Хязгаар дахь хугацаа</string>
+    <string name="report_goal_met">Зорилтод хүрсэн</string>
+    <string name="report_below_goal" formatted="false">70% зорилтоос доогуур</string>
+    <string name="report_tir_target" formatted="false">Зорилт ≥ 70%</string>
     <string name="report_below_duration">Below: %1$s</string>
     <string name="report_above_duration">Above: %1$s</string>
-    <string name="report_agp_section_title">Ambulatory glucose profile (24h percentile bands)</string>
-    <string name="report_reference_targets" formatted="false">Reference targets: GMI &lt; 7.0%, CV &lt;= 36%, Time in range &gt;= 70%.</string>
-    <string name="report_page2_title">JugglucoNG CGM Daily Trends and Interpretation</string>
-    <string name="report_page2_subtitle">Daily variability, metric breakdown, and interpretation notes</string>
-    <string name="report_daily_average_trend">Daily average trend</string>
-    <string name="report_detailed_metrics">Detailed metrics</string>
+    <string name="report_agp_section_title">Амбулаторийн глюкозын профайл (24 цаг)</string>
+    <string name="report_reference_targets" formatted="false">Олон улсын зорилт: TIR ≥ 70%, GMI &lt; 7.0%, CV ≤ 36%, &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%.</string>
+    <string name="report_page2_title">Хэв маяг, хэлбэлзэл ба эрсдэл</string>
+    <string name="report_page2_subtitle">Өдрийн хандлага, цагийн хэв маяг, эрсдэл ба клиник тэмдэглэл</string>
+    <string name="report_daily_average_trend">Өдрийн дундаж глюкоз ба хүрээ</string>
+    <string name="report_detailed_metrics">Хэлбэлзэл ба тогтвортой байдал</string>
     <string name="report_std_deviation">Std deviation</string>
     <string name="report_psg_baseline">PSG baseline</string>
     <string name="report_confidence_value">Confidence %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
-    <string name="report_target_low_high">Target low / high</string>
+    <string name="report_target_low_high">Зорилтот хязгаар</string>
     <string name="report_very_low_high">Very low / very high</string>
     <string name="report_clinical_insights">Clinical insights</string>
-    <string name="report_no_generated_insights_title">No generated insights</string>
+    <string name="report_no_generated_insights_title">Анхааруулга байхгүй</string>
     <string name="report_no_generated_insights_message">No additional pattern warnings were generated for this time range.</string>
     <string name="report_agp_consensus_title">AGP consensus reference</string>
-    <string name="report_agp_consensus_body" formatted="false">Targets referenced in this report follow AGP international consensus style: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 and &lt;54 mg/dL, TAR &gt;180 and &gt;250 mg/dL, with CV goal &lt;=36%.</string>
-    <string name="report_page3_title">JugglucoNG Appendix I - AGP and Daily Tables</string>
-    <string name="report_page3_subtitle">Hourly percentiles and day-level outcomes</string>
-    <string name="report_hourly_agp_table">Hourly AGP profile table</string>
+    <string name="report_agp_consensus_body" formatted="false">Олон улсын зорилт: TIR 70–180 mg/dL (3.9–10.0 mmol/L) ≥ 70%, TBR &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%, TAR &gt; 180 mg/dL &lt; 25%, &gt; 250 mg/dL &lt; 5%, CV ≤ 36%.</string>
+    <string name="report_page3_title">Өгөгдлийн хүснэгт ба өртөлт</string>
+    <string name="report_page3_subtitle">Цагийн AGP хувь, босго өртөлт ба өдрийн үр дүн</string>
+    <string name="report_hourly_agp_table">Цагийн AGP хувь</string>
     <string name="report_hour">Hour</string>
-    <string name="report_samples">Samples</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">No hourly AGP bins available in this range.</string>
-    <string name="report_daily_outcomes_table">Daily outcomes table</string>
-    <string name="report_showing_latest_days">Showing latest %1$d of %2$d days.</string>
-    <string name="report_page4_title">JugglucoNG Appendix II - Events and Daily Profiles</string>
-    <string name="report_page4_subtitle">Hypo/hyper exposure metrics and day-level profile charts</string>
-    <string name="report_hypo_hyper_events" formatted="false">Hypo / hyper exposure events</string>
+    <string name="report_daily_outcomes_table">Өдрийн үр дүнгийн бүртгэл</string>
+    <string name="report_showing_latest_days">Хэмжилттэй %2$d хоногоос сүүлийн %1$d хоногийг харуулав.</string>
+    <string name="report_page4_title">Өдрийн глюкозын графикууд</string>
+    <string name="report_page4_subtitle">Зорилтот хязгаар ба хазайлттай 24 цагийн өдрийн графикууд</string>
+    <string name="report_hypo_hyper_events" formatted="false">Босго өртөлт (≥ 15 мин тохиолдлууд)</string>
     <string name="report_hours_per_day">Hours/day</string>
     <string name="report_events_per_day">Events/day</string>
-    <string name="report_avg_duration_h">Avg duration (h)</string>
+    <string name="report_avg_duration_h">Дундаж хугацаа</string>
     <string name="report_daily_glucose_profiles">Daily glucose profiles</string>
     <string name="calibration_hide_initial_values">Hide source values</string>
     <string name="calibration_hide_initial_values_subtitle">Show only calibrated values when calibration is enabled.</string>
@@ -3506,4 +3506,52 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="floating_layout_camera_desc">Дээрх зүйлс камерын өмнө, бусад нь ард байрлана</string>
     <string name="floating_layout_hidden">Нуугдсан</string>
     <string name="floating_layout_order_desc">Зүйлийг зөөхийн тулд бариулаас чирнэ үү</string>
+
+    <string name="report_style_clinical">Клиник</string>
+    <string name="report_style_editorial">Хэвлэлийн</string>
+    <string name="report_style_monochrome">Хар цагаан</string>
+    <string name="report_export_title">AGP тайлан экспортлох</string>
+    <string name="report_export_subtitle_days">%1$d хоног · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">Тайлангийн хугацаа</string>
+    <string name="report_period_custom">Өөрөө</string>
+    <string name="report_period_use_active">Идэвхтэй хугацааг ашиглах (%1$s)</string>
+    <string name="report_preset_title">Тайлангийн нарийвчлал</string>
+    <string name="report_preset_agp">1 хуудас AGP</string>
+    <string name="report_preset_standard">Стандарт</string>
+    <string name="report_preset_detailed">Дэлгэрэнгүй</string>
+    <string name="report_preset_agp_desc">TIR болон 24 цагийн AGP бүхий нэг хуудас клиник хураангуй.</string>
+    <string name="report_preset_standard_desc">AGP хураангуй, хэв маяг ба эрсдэлийн шинжилгээ, өдрийн графикууд.</string>
+    <string name="report_preset_detailed_desc">Өргөтгөсөн өдрийн графикууд болон цаг, өдрийн хүснэгттэй бүрэн тайлан.</string>
+    <string name="report_paper_size">Цаасны хэмжээ</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">US Letter</string>
+    <string name="report_customize_sections">Хэсгүүдийг тохируулах</string>
+    <string name="report_sections_summary_count">%2$d нэмэлт хэсгээс %1$d нь</string>
+    <string name="report_section_patterns_risk">Хэв маяг, хэлбэлзэл ба эрсдэл</string>
+    <string name="report_section_daily_profiles">Өдрийн глюкозын графикууд</string>
+    <string name="report_section_data_tables">Цаг ба өдрийн өгөгдлийн хүснэгт</string>
+    <string name="report_section_insights">Клиник дүгнэлт</string>
+    <string name="report_action_save_pdf">PDF хадгалах</string>
+    <string name="report_action_share_pdf">PDF хуваалцах</string>
+    <string name="report_generating">PDF үүсгэж байна…</string>
+    <string name="report_kicker">АМБУЛАТОРИЙН ГЛЮКОЗЫН ПРОФАЙЛ · CGM КЛИНИК ТАЙЛАН</string>
+    <string name="report_generated_at">Үүсгэсэн: %1$s</string>
+    <string name="report_page_of">Хуудас %1$d / %2$d</string>
+    <string name="report_masthead_meta">%1$s (%2$d хоног) · %3$s хэмжилт · %4$s</string>
+    <string name="report_glucose_metrics_heading">Глюкозын үзүүлэлт ба мэдрэгчийн идэвх</string>
+    <string name="report_sensor_active_detail">%2$d хоногоос %1$d · %3$d мин давтамж</string>
+    <string name="report_hourly_exposure_title">24 цагийн хязгаарын тархалт</string>
+    <string name="report_day_parts_heading">Өдрийн цаг</string>
+    <string name="report_weekdays_heading">Гарагийн өдрүүд</string>
+    <string name="report_risk_episodes_heading">Эрсдэлийн индекс ба тохиолдлууд</string>
+    <string name="report_vs_prior">өмнөх %1$d хон.</string>
+    <string name="report_active_pct">Идэвх</string>
+    <string name="report_min_max_short">Мин–Макс</string>
+    <string name="report_low_short">Бага</string>
+    <string name="report_high_short">Өндөр</string>
+    <string name="report_avg_per_day">%1$s/х</string>
+    <string name="report_risk_low">Бага эрсдэл</string>
+    <string name="report_risk_moderate">Дунд</string>
+    <string name="report_risk_high">Өндөр эрсдэл</string>
 </resources>

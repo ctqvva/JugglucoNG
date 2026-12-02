@@ -1405,55 +1405,55 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">Створено %1$s · Сторінка %2$d</string>
     <string name="report_patient_information">Інформація про пацієнта</string>
     <string name="report_not_enough_agp">Недостатньо показань для відтворення профілю AGP.</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10–90 %</string>
+    <string name="report_iqr_short" formatted="false">25–75 % (IQR)</string>
     <string name="report_not_enough_daily_trend">Недостатньо щоденних даних для відображення тенденції.</string>
     <string name="report_no_readings_day">Немає читань на цей день.</string>
-    <string name="report_page1_title">Клінічний звіт JugglucoNG CGM</string>
+    <string name="report_page1_title">Зведення глюкози та AGP</string>
     <string name="report_page1_subtitle">Діапазон %1$s · Показання %2$d · Вікно від %3$s до %4$s</string>
     <string name="report_estimated_a1c">Розрахунковий A1C</string>
     <string name="report_below_target">Нижче цілі</string>
     <string name="report_above_target">Вище цільового</string>
-    <string name="report_data_density">Щільність даних</string>
+    <string name="report_data_density">Активність НМГ</string>
     <string name="report_capture_cadence">%1$s 5-хвилинної частоти</string>
-    <string name="report_tir_distribution">Час у розподілі діапазону</string>
-    <string name="report_goal_met">Мета досягнута</string>
-    <string name="report_below_goal">Нижче цілі</string>
-    <string name="report_tir_target" formatted="false">Мета МДП (70%):</string>
+    <string name="report_tir_distribution">Час у діапазонах</string>
+    <string name="report_goal_met">Ціль досягнута</string>
+    <string name="report_below_goal" formatted="false">Нижче цілі 70%</string>
+    <string name="report_tir_target" formatted="false">Ціль ≥ 70%</string>
     <string name="report_below_duration">Нижче: %1$s</string>
     <string name="report_above_duration">Вгорі: %1$s</string>
-    <string name="report_agp_section_title">Амбулаторний профіль глюкози (24-годинний процентиль)</string>
-    <string name="report_reference_targets" formatted="false">Контрольні цілі: GMI &lt; 7,0%, CV &lt;= 36%, Час у діапазоні &gt;= 70%.</string>
-    <string name="report_page2_title">Щоденні тенденції та інтерпретація JugglucoNG CGM</string>
-    <string name="report_page2_subtitle">Щоденна мінливість, розподіл показників та примітки до інтерпретації</string>
-    <string name="report_daily_average_trend">Середньоденний тренд</string>
-    <string name="report_detailed_metrics">Детальні показники</string>
+    <string name="report_agp_section_title">Амбулаторний профіль глюкози (24 год)</string>
+    <string name="report_reference_targets" formatted="false">Цілі консенсусу: TIR ≥ 70%, GMI &lt; 7,0%, CV ≤ 36%, &lt; 70 мг/дл &lt; 4%, &lt; 54 мг/дл &lt; 1%.</string>
+    <string name="report_page2_title">Патерни, варіабельність і ризик</string>
+    <string name="report_page2_subtitle">Денна динаміка, час доби, глікемічний ризик і нотатки</string>
+    <string name="report_daily_average_trend">Середньодобова глюкоза та діапазон</string>
+    <string name="report_detailed_metrics">Варіабельність і стабільність</string>
     <string name="report_std_deviation">Стандартне відхилення</string>
     <string name="report_psg_baseline">Базова лінія PSG</string>
     <string name="report_confidence_value">Впевненість %1$s</string>
     <string name="report_min_max_glucose">Мін / Макс глюкози</string>
-    <string name="report_target_low_high">Цільова низька / висока</string>
+    <string name="report_target_low_high">Цільовий діапазон</string>
     <string name="report_very_low_high">Дуже низький / дуже високий</string>
     <string name="report_clinical_insights">Клінічні висновки</string>
-    <string name="report_no_generated_insights_title">Немає згенерованих статистичних даних</string>
+    <string name="report_no_generated_insights_title">Попереджень немає</string>
     <string name="report_no_generated_insights_message">Для цього періоду часу не було створено додаткових попереджень про шаблони.</string>
     <string name="report_agp_consensus_title">Посилання на консенсус AGP</string>
-    <string name="report_agp_consensus_body" formatted="false">Цілі, згадані в цьому звіті, відповідають міжнародному узгодженому стилю AGP: TIR 70-180 мг/дл (3,9-10,0 ммоль/л), TBR &lt;70 і &lt;54 мг/дл, TAR &gt;180 і &gt;250 мг/дл, з цільовим CV &lt;=36%.</string>
-    <string name="report_page3_title">JugglucoNG Додаток I - AGP і щоденні таблиці</string>
-    <string name="report_page3_subtitle">Погодинні процентилі та результати на денному рівні</string>
-    <string name="report_hourly_agp_table">Погодинна таблиця профілю AGP</string>
+    <string name="report_agp_consensus_body" formatted="false">Міжнародні цілі: TIR 70–180 мг/дл (3,9–10,0 ммоль/л) ≥ 70%, TBR &lt; 70 мг/дл &lt; 4%, &lt; 54 мг/дл &lt; 1%, TAR &gt; 180 мг/дл &lt; 25%, &gt; 250 мг/дл &lt; 5%, CV ≤ 36%.</string>
+    <string name="report_page3_title">Таблиці даних та експозиція</string>
+    <string name="report_page3_subtitle">Погодинні перцентилі AGP, порогова експозиція та денні підсумки</string>
+    <string name="report_hourly_agp_table">Погодинні перцентилі AGP</string>
     <string name="report_hour">Година</string>
-    <string name="report_samples">Зразки</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">У цьому діапазоні немає погодинних контейнерів AGP.</string>
-    <string name="report_daily_outcomes_table">Таблиця щоденних результатів</string>
-    <string name="report_showing_latest_days">Показано останні %1$d з %2$d днів.</string>
-    <string name="report_page4_title">JugglucoNG Додаток II - Події та щоденні профілі</string>
-    <string name="report_page4_subtitle">Показники гіпо/гіпер експозиції та діаграми профілів на денному рівні</string>
-    <string name="report_hypo_hyper_events" formatted="false">Події гіпо/гіперопромінення</string>
+    <string name="report_daily_outcomes_table">Денний журнал показників</string>
+    <string name="report_showing_latest_days">Показано останні %1$d із %2$d днів із даними.</string>
+    <string name="report_page4_title">Добові профілі глюкози</string>
+    <string name="report_page4_subtitle">Подобові 24-годинні графіки з цільовою зоною та відхиленнями</string>
+    <string name="report_hypo_hyper_events" formatted="false">Порогова експозиція (епізоди ≥ 15 хв)</string>
     <string name="report_hours_per_day">Годин/день</string>
     <string name="report_events_per_day">Події/день</string>
-    <string name="report_avg_duration_h">Середня тривалість (год)</string>
+    <string name="report_avg_duration_h">Сер. трив.</string>
     <string name="report_daily_glucose_profiles">Добові профілі глюкози</string>
     <string name="calibration_hide_initial_values">Приховати початкові/вихідні значення</string>
     <string name="calibration_hide_initial_values_subtitle">Показувати лише калібровані значення, якщо калібрування ввімкнено.</string>
@@ -3502,4 +3502,52 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Елементи вище стоять перед камерою, решта — після</string>
     <string name="floating_layout_hidden">Приховано</string>
     <string name="floating_layout_order_desc">Перетягніть маркер, щоб перемістити елемент</string>
+
+    <string name="report_style_clinical">Клінічний</string>
+    <string name="report_style_editorial">Видавничий</string>
+    <string name="report_style_monochrome">Ч/Б друк</string>
+    <string name="report_export_title">Експорт звіту AGP</string>
+    <string name="report_export_subtitle_days">%1$d дн. · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">Період звіту</string>
+    <string name="report_period_custom">Власний</string>
+    <string name="report_period_use_active">Поточний період (%1$s)</string>
+    <string name="report_preset_title">Повнота звіту</string>
+    <string name="report_preset_agp">1 стор. AGP</string>
+    <string name="report_preset_standard">Стандартний</string>
+    <string name="report_preset_detailed">Детальний</string>
+    <string name="report_preset_agp_desc">Односторінкове клінічне зведення з TIR і 24-годинним AGP.</string>
+    <string name="report_preset_standard_desc">Зведення AGP, патерни та ризики, а також добові профілі глюкози.</string>
+    <string name="report_preset_detailed_desc">Повний звіт із розширеними добовими профілями та погодинними й денними таблицями.</string>
+    <string name="report_paper_size">Формат паперу</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">US Letter</string>
+    <string name="report_customize_sections">Налаштувати розділи</string>
+    <string name="report_sections_summary_count">%1$d із %2$d дод. розділів</string>
+    <string name="report_section_patterns_risk">Патерни, варіабельність і ризик</string>
+    <string name="report_section_daily_profiles">Добові профілі глюкози</string>
+    <string name="report_section_data_tables">Погодинні та денні таблиці</string>
+    <string name="report_section_insights">Клінічні висновки</string>
+    <string name="report_action_save_pdf">Зберегти PDF</string>
+    <string name="report_action_share_pdf">Поділитися PDF</string>
+    <string name="report_generating">Створення PDF…</string>
+    <string name="report_kicker">АМБУЛАТОРНИЙ ПРОФІЛЬ ГЛЮКОЗИ · КЛІНІЧНИЙ ЗВІТ НМГ</string>
+    <string name="report_generated_at">Створено %1$s</string>
+    <string name="report_page_of">Стор. %1$d з %2$d</string>
+    <string name="report_masthead_meta">%1$s (%2$d дн.) · %3$s вим. · %4$s</string>
+    <string name="report_glucose_metrics_heading">Показники глюкози та активність сенсора</string>
+    <string name="report_sensor_active_detail">%1$d із %2$d дн. · крок %3$d хв</string>
+    <string name="report_hourly_exposure_title">Погодинний час у діапазонах (24 год)</string>
+    <string name="report_day_parts_heading">Час доби</string>
+    <string name="report_weekdays_heading">Дні тижня</string>
+    <string name="report_risk_episodes_heading">Індекси ризику та епізоди</string>
+    <string name="report_vs_prior">до попер. %1$d дн.</string>
+    <string name="report_active_pct">Активн.</string>
+    <string name="report_min_max_short">Мін–Макс</string>
+    <string name="report_low_short">Нижче</string>
+    <string name="report_high_short">Вище</string>
+    <string name="report_avg_per_day">%1$s/д</string>
+    <string name="report_risk_low">Низький ризик</string>
+    <string name="report_risk_moderate">Помірний</string>
+    <string name="report_risk_high">Високий ризик</string>
 </resources>

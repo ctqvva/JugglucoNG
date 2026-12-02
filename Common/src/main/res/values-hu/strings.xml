@@ -1668,55 +1668,55 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_generated_page">Létrehozva: %1$s · %2$d. oldal</string>
     <string name="report_patient_information">Betegadatok</string>
     <string name="report_not_enough_agp">Nincs elég mérés az AGP-profil megjelenítéséhez.</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10–90. %</string>
+    <string name="report_iqr_short" formatted="false">25–75. % (IQR)</string>
     <string name="report_not_enough_daily_trend">Nincs elég napi adat a trend megjelenítéséhez.</string>
     <string name="report_no_readings_day">Erre a napra nincsenek mérések.</string>
-    <string name="report_page1_title">JugglucoNG CGM klinikai jelentés</string>
+    <string name="report_page1_title">Glükózösszefoglaló és AGP</string>
     <string name="report_page1_subtitle">Tartomány %1$s · Mérések %2$d · Időablak %3$s – %4$s</string>
     <string name="report_estimated_a1c">Becsült A1C</string>
     <string name="report_below_target">Céltartomány alatt</string>
     <string name="report_above_target">Céltartomány felett</string>
-    <string name="report_data_density">Adatsűrűség</string>
+    <string name="report_data_density">CGM aktív ideje</string>
     <string name="report_capture_cadence">%1$s az 5 perces mérési gyakorisághoz képest</string>
-    <string name="report_tir_distribution">Tartományban töltött idő megoszlása</string>
-    <string name="report_goal_met">Cél teljesült</string>
-    <string name="report_below_goal">Cél alatt</string>
-    <string name="report_tir_target" formatted="false">TIR-cél (70%):</string>
+    <string name="report_tir_distribution">Tartományban töltött idő</string>
+    <string name="report_goal_met">Cél teljesítve</string>
+    <string name="report_below_goal" formatted="false">70%-os cél alatt</string>
+    <string name="report_tir_target" formatted="false">Cél ≥ 70%</string>
     <string name="report_below_duration">Alatta: %1$s</string>
     <string name="report_above_duration">Felette: %1$s</string>
-    <string name="report_agp_section_title">Ambuláns glükózprofil (24 órás percentilissávok)</string>
-    <string name="report_reference_targets" formatted="false">Referencia-célértékek: GMI &lt; 7.0%, CV &lt;= 36%, tartományban töltött idő &gt;= 70%.</string>
-    <string name="report_page2_title">JugglucoNG CGM napi trendek és értelmezés</string>
-    <string name="report_page2_subtitle">Napi ingadozás, mutatók részletezése és értelmező megjegyzések</string>
-    <string name="report_daily_average_trend">Napi átlag trendje</string>
-    <string name="report_detailed_metrics">Részletes mutatók</string>
+    <string name="report_agp_section_title">Ambuláns glükózprofil (24 óra)</string>
+    <string name="report_reference_targets" formatted="false">Konszenzus célok: TIR ≥ 70%, GMI &lt; 7,0%, CV ≤ 36%, &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%.</string>
+    <string name="report_page2_title">Mintázatok, variabilitás és kockázat</string>
+    <string name="report_page2_subtitle">Napi trendek, napszakos mintázatok, glikémiás kockázat és megjegyzések</string>
+    <string name="report_daily_average_trend">Napi átlagos glükóz és tartomány</string>
+    <string name="report_detailed_metrics">Variabilitás és stabilitás</string>
     <string name="report_std_deviation">Szórás</string>
     <string name="report_psg_baseline">PSG-alapérték</string>
     <string name="report_confidence_value">Megbízhatóság %1$s</string>
     <string name="report_min_max_glucose">Min. / max. glükóz</string>
-    <string name="report_target_low_high">Alsó / felső célérték</string>
+    <string name="report_target_low_high">Céltartomány</string>
     <string name="report_very_low_high">Nagyon alacsony / nagyon magas</string>
     <string name="report_clinical_insights">Klinikai megállapítások</string>
-    <string name="report_no_generated_insights_title">Nincsenek automatikus megállapítások</string>
+    <string name="report_no_generated_insights_title">Nincs mintázati riasztás</string>
     <string name="report_no_generated_insights_message">Ehhez az időszakhoz nem keletkeztek további, mintázatokra vonatkozó figyelmeztetések.</string>
     <string name="report_agp_consensus_title">AGP-konszenzus referencia</string>
-    <string name="report_agp_consensus_body" formatted="false">A jelentés célértékei az AGP nemzetközi konszenzusát követik: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 és &lt;54 mg/dL, TAR &gt;180 és &gt;250 mg/dL, CV-cél &lt;=36%.</string>
-    <string name="report_page3_title">JugglucoNG I. függelék - AGP és napi táblázatok</string>
-    <string name="report_page3_subtitle">Óránkénti percentilisek és napi eredmények</string>
-    <string name="report_hourly_agp_table">Óránkénti AGP-profil táblázata</string>
+    <string name="report_agp_consensus_body" formatted="false">Nemzetközi célok: TIR 70–180 mg/dL (3,9–10,0 mmol/L) ≥ 70%, TBR &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%, TAR &gt; 180 mg/dL &lt; 25%, &gt; 250 mg/dL &lt; 5%, CV ≤ 36%.</string>
+    <string name="report_page3_title">Adattáblák és kitettség</string>
+    <string name="report_page3_subtitle">Óránkénti AGP-percentilisek, küszöbérték-kitettség és napi eredmények</string>
+    <string name="report_hourly_agp_table">Óránkénti AGP-percentilisek</string>
     <string name="report_hour">Óra</string>
-    <string name="report_samples">Minták</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">Ebben a tartományban nincsenek óránkénti AGP-adatcsoportok.</string>
-    <string name="report_daily_outcomes_table">Napi eredmények táblázata</string>
-    <string name="report_showing_latest_days">A legutóbbi %1$d nap látható összesen %2$d napból.</string>
-    <string name="report_page4_title">JugglucoNG II. függelék - Események és napi profilok</string>
-    <string name="report_page4_subtitle">Alacsony/magas glükózszintek mutatói és napi profildiagramok</string>
-    <string name="report_hypo_hyper_events" formatted="false">Alacsony / magas glükózszintű események</string>
+    <string name="report_daily_outcomes_table">Napi eredmények naplója</string>
+    <string name="report_showing_latest_days">A legutóbbi %1$d / %2$d mérést tartalmazó nap.</string>
+    <string name="report_page4_title">Napi glükózprofilok</string>
+    <string name="report_page4_subtitle">Napi 24 órás görbék céltartománnyal és kilengésekkel</string>
+    <string name="report_hypo_hyper_events" formatted="false">Küszöbérték-kitettség (≥ 15 perces epizódok)</string>
     <string name="report_hours_per_day">Óra/nap</string>
     <string name="report_events_per_day">Esemény/nap</string>
-    <string name="report_avg_duration_h">Átlagos időtartam (h)</string>
+    <string name="report_avg_duration_h">Átl. időtartam</string>
     <string name="report_daily_glucose_profiles">Napi glükózprofilok</string>
     <string name="calibration_hide_initial_values">Forrásértékek elrejtése</string>
     <string name="calibration_hide_initial_values_subtitle">Engedélyezett kalibráció esetén csak a kalibrált értékek megjelenítése.</string>
@@ -3474,4 +3474,52 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="floating_layout_camera_desc">A fölötte lévő elemek a kamera elé, a többi mögé kerül</string>
     <string name="floating_layout_hidden">Rejtett</string>
     <string name="floating_layout_order_desc">Húzzon egy fogantyút az elem áthelyezéséhez</string>
+
+    <string name="report_style_clinical">Klinikai</string>
+    <string name="report_style_editorial">Szerkesztői</string>
+    <string name="report_style_monochrome">Fekete-fehér</string>
+    <string name="report_export_title">AGP-jelentés exportálása</string>
+    <string name="report_export_subtitle_days">%1$d nap · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">Jelentési időszak</string>
+    <string name="report_period_custom">Egyéni</string>
+    <string name="report_period_use_active">Aktív időszak használata (%1$s)</string>
+    <string name="report_preset_title">Jelentés részletessége</string>
+    <string name="report_preset_agp">1 oldalas AGP</string>
+    <string name="report_preset_standard">Normál</string>
+    <string name="report_preset_detailed">Részletes</string>
+    <string name="report_preset_agp_desc">Egyoldalas klinikai összefoglaló TIR-rel és 24 órás AGP-vel.</string>
+    <string name="report_preset_standard_desc">AGP-összefoglaló, mintázatok és kockázatelemzés, valamint napi profilok.</string>
+    <string name="report_preset_detailed_desc">Teljes klinikai jelentés kibővített napi profilokkal, óránkénti és napi táblázatokkal.</string>
+    <string name="report_paper_size">Papírméret</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">US Letter</string>
+    <string name="report_customize_sections">Szakaszok testreszabása</string>
+    <string name="report_sections_summary_count">%1$d / %2$d választható szakasz</string>
+    <string name="report_section_patterns_risk">Mintázatok, variabilitás és kockázat</string>
+    <string name="report_section_daily_profiles">Napi glükózprofilok</string>
+    <string name="report_section_data_tables">Óránkénti és napi adattáblák</string>
+    <string name="report_section_insights">Klinikai észrevételek</string>
+    <string name="report_action_save_pdf">PDF mentése</string>
+    <string name="report_action_share_pdf">PDF megosztása</string>
+    <string name="report_generating">PDF létrehozása…</string>
+    <string name="report_kicker">AMBULÁNS GLÜKÓZPROFIL · KLINIKAI CGM-JELENTÉS</string>
+    <string name="report_generated_at">Létrehozva: %1$s</string>
+    <string name="report_page_of">%1$d / %2$d. oldal</string>
+    <string name="report_masthead_meta">%1$s (%2$d nap) · %3$s mérés · %4$s</string>
+    <string name="report_glucose_metrics_heading">Glükózmutatók és szenzoraktivitás</string>
+    <string name="report_sensor_active_detail">%1$d / %2$d nap · %3$d perces ritmus</string>
+    <string name="report_hourly_exposure_title">24 órás tartományeloszlás</string>
+    <string name="report_day_parts_heading">Napszak</string>
+    <string name="report_weekdays_heading">Hét napja</string>
+    <string name="report_risk_episodes_heading">Kockázati indexek és epizódok</string>
+    <string name="report_vs_prior">előző %1$dn-hez</string>
+    <string name="report_active_pct">Aktív</string>
+    <string name="report_min_max_short">Min–Max</string>
+    <string name="report_low_short">Alacsony</string>
+    <string name="report_high_short">Magas</string>
+    <string name="report_avg_per_day">%1$s/nap</string>
+    <string name="report_risk_low">Alacsony kockázat</string>
+    <string name="report_risk_moderate">Mérsékelt</string>
+    <string name="report_risk_high">Magas kockázat</string>
 </resources>

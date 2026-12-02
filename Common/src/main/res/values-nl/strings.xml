@@ -1434,55 +1434,55 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_generated_page">%1$s gegenereerd · Pagina %2$d</string>
     <string name="report_patient_information">Patiëntinformatie</string>
     <string name="report_not_enough_agp">Niet genoeg metingen om het AGP-profiel weer te geven.</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10e–90e %</string>
+    <string name="report_iqr_short" formatted="false">25e–75e % (IQR)</string>
     <string name="report_not_enough_daily_trend">Niet genoeg dagelijkse gegevens om de trend weer te geven.</string>
     <string name="report_no_readings_day">Geen lezingen voor deze dag.</string>
-    <string name="report_page1_title">JugglucoNG CGM klinisch rapport</string>
+    <string name="report_page1_title">Glucoseoverzicht &amp; AGP</string>
     <string name="report_page1_subtitle">Bereik %1$s · Uitlezingen %2$d · Venster %3$s tot %4$s</string>
     <string name="report_estimated_a1c">Geschatte A1C</string>
     <string name="report_below_target">Onder doel</string>
     <string name="report_above_target">Boven doel</string>
-    <string name="report_data_density">Gegevensdichtheid</string>
+    <string name="report_data_density">CGM-actieve tijd</string>
     <string name="report_capture_cadence">%1$s van 5 minuten cadans</string>
-    <string name="report_tir_distribution">Tijd binnen bereikdistributie</string>
+    <string name="report_tir_distribution">Tijd in bereiken</string>
     <string name="report_goal_met">Doel behaald</string>
-    <string name="report_below_goal">Onder doel</string>
-    <string name="report_tir_target" formatted="false">TIR-doelstelling (70%):</string>
+    <string name="report_below_goal" formatted="false">Onder 70%-doel</string>
+    <string name="report_tir_target" formatted="false">Doel ≥ 70%</string>
     <string name="report_below_duration">Onder: %1$s</string>
     <string name="report_above_duration">Boven: %1$s</string>
-    <string name="report_agp_section_title">Ambulant glucoseprofiel (24-uurs percentielbanden)</string>
-    <string name="report_reference_targets" formatted="false">Referentiedoelstellingen: GMI &lt; 7,0%, CV &lt;= 36%, Tijd binnen bereik &gt;= 70%.</string>
-    <string name="report_page2_title">JugglucoNG CGM dagelijkse trends en interpretatie</string>
-    <string name="report_page2_subtitle">Dagelijkse variabiliteit, metrische uitsplitsing en interpretatienotities</string>
-    <string name="report_daily_average_trend">Dagelijkse gemiddelde trend</string>
-    <string name="report_detailed_metrics">Gedetailleerde statistieken</string>
+    <string name="report_agp_section_title">Ambulant glucoseprofiel (24 u)</string>
+    <string name="report_reference_targets" formatted="false">Consensusdoelen: TIR ≥ 70%, GMI &lt; 7,0%, CV ≤ 36%, &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%.</string>
+    <string name="report_page2_title">Patronen, variabiliteit &amp; risico</string>
+    <string name="report_page2_subtitle">Dagtrends, dagdeelpatronen, glycemisch risico en klinische notities</string>
+    <string name="report_daily_average_trend">Dagelijks gemiddelde &amp; bereik</string>
+    <string name="report_detailed_metrics">Variabiliteit &amp; stabiliteit</string>
     <string name="report_std_deviation">Std-afwijking</string>
     <string name="report_psg_baseline">PSG-basislijn</string>
     <string name="report_confidence_value">Vertrouwen %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
-    <string name="report_target_low_high">Doel laag / hoog</string>
+    <string name="report_target_low_high">Doelbereik</string>
     <string name="report_very_low_high">Zeer laag / zeer hoog</string>
     <string name="report_clinical_insights">Klinische inzichten</string>
-    <string name="report_no_generated_insights_title">Geen gegenereerde inzichten</string>
+    <string name="report_no_generated_insights_title">Geen patroonmeldingen</string>
     <string name="report_no_generated_insights_message">Er zijn voor deze periode geen aanvullende patroonwaarschuwingen gegenereerd.</string>
     <string name="report_agp_consensus_title">AGP-consensusreferentie</string>
-    <string name="report_agp_consensus_body" formatted="false">De doelstellingen waarnaar in dit rapport wordt verwezen, volgen de internationale consensusstijl van AGP: TIR 70-180 mg/dl (3,9-10,0 mmol/l), TBR &lt;70 en &lt;54 mg/dl, TAR &gt;180 en &gt;250 mg/dl, met CV-doel &lt;=36%.</string>
-    <string name="report_page3_title">JugglucoNG Bijlage I - AGP en dagtabellen</string>
-    <string name="report_page3_subtitle">Percentielen per uur en uitkomsten op dagniveau</string>
-    <string name="report_hourly_agp_table">AGP-profieltabel per uur</string>
+    <string name="report_agp_consensus_body" formatted="false">Internationale consensusdoelen: TIR 70–180 mg/dL (3,9–10,0 mmol/L) ≥ 70%, TBR &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%, TAR &gt; 180 mg/dL &lt; 25%, &gt; 250 mg/dL &lt; 5%, CV ≤ 36%.</string>
+    <string name="report_page3_title">Datatabellen &amp; blootstelling</string>
+    <string name="report_page3_subtitle">Uurlijkse AGP-percentielen, drempelblootstelling en dagresultaten</string>
+    <string name="report_hourly_agp_table">Uurlijkse AGP-percentielen</string>
     <string name="report_hour">Uur</string>
-    <string name="report_samples">Monsters</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">Er zijn geen AGP-bakken per uur beschikbaar in dit assortiment.</string>
-    <string name="report_daily_outcomes_table">Tabel met dagelijkse resultaten</string>
-    <string name="report_showing_latest_days">Laatste %1$d van %2$d dagen weergeven.</string>
-    <string name="report_page4_title">JugglucoNG Bijlage II - Evenementen en dagelijkse profielen</string>
-    <string name="report_page4_subtitle">Hypo-/hyperblootstellingsstatistieken en profielgrafieken op dagniveau</string>
-    <string name="report_hypo_hyper_events" formatted="false">Hypo-/hyperblootstellingsgebeurtenissen</string>
+    <string name="report_daily_outcomes_table">Dagelijks resultatenlogboek</string>
+    <string name="report_showing_latest_days">Laatste %1$d van %2$d dagen met metingen.</string>
+    <string name="report_page4_title">Dagelijkse glucoseprofielen</string>
+    <string name="report_page4_subtitle">24-uurs dagcurves met doelbereik en uitschieters</string>
+    <string name="report_hypo_hyper_events" formatted="false">Drempelblootstelling (episodes ≥ 15 min)</string>
     <string name="report_hours_per_day">Uren/dag</string>
     <string name="report_events_per_day">Evenementen/dag</string>
-    <string name="report_avg_duration_h">Gem. duur (u)</string>
+    <string name="report_avg_duration_h">Gem. duur</string>
     <string name="report_daily_glucose_profiles">Dagelijkse glucoseprofielen</string>
     <string name="calibration_hide_initial_values">Initiële/bronwaarden verbergen</string>
     <string name="calibration_hide_initial_values_subtitle">Toon alleen gekalibreerde waarden als kalibratie is ingeschakeld.</string>
@@ -3449,4 +3449,52 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="floating_layout_camera_desc">Items erboven staan vóór de camera, de rest erna</string>
     <string name="floating_layout_hidden">Verborgen</string>
     <string name="floating_layout_order_desc">Sleep een greep om een item te verplaatsen</string>
+
+    <string name="report_style_clinical">Klinisch</string>
+    <string name="report_style_editorial">Redactioneel</string>
+    <string name="report_style_monochrome">Zwart-wit</string>
+    <string name="report_export_title">AGP-rapport exporteren</string>
+    <string name="report_export_subtitle_days">%1$d dagen · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">Rapportperiode</string>
+    <string name="report_period_custom">Aangep.</string>
+    <string name="report_period_use_active">Actieve periode gebruiken (%1$s)</string>
+    <string name="report_preset_title">Rapportdiepte</string>
+    <string name="report_preset_agp">1-pag. AGP</string>
+    <string name="report_preset_standard">Standaard</string>
+    <string name="report_preset_detailed">Uitgebreid</string>
+    <string name="report_preset_agp_desc">Klinisch overzicht op één pagina met TIR en 24-uurs AGP.</string>
+    <string name="report_preset_standard_desc">AGP-overzicht, patronen &amp; risicoanalyse en dagprofielen.</string>
+    <string name="report_preset_detailed_desc">Volledig klinisch rapport met extra dagprofielen en uur- en dagtabellen.</string>
+    <string name="report_paper_size">Papierformaat</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">US Letter</string>
+    <string name="report_customize_sections">Secties aanpassen</string>
+    <string name="report_sections_summary_count">%1$d van %2$d optionele secties</string>
+    <string name="report_section_patterns_risk">Patronen, variabiliteit &amp; risico</string>
+    <string name="report_section_daily_profiles">Dagelijkse glucoseprofielen</string>
+    <string name="report_section_data_tables">Uur- &amp; dagdatatabellen</string>
+    <string name="report_section_insights">Klinische inzichten</string>
+    <string name="report_action_save_pdf">PDF opslaan</string>
+    <string name="report_action_share_pdf">PDF delen</string>
+    <string name="report_generating">PDF genereren…</string>
+    <string name="report_kicker">AMBULANT GLUCOSEPROFIEL · KLINISCH CGM-RAPPORT</string>
+    <string name="report_generated_at">Gegenereerd %1$s</string>
+    <string name="report_page_of">Pagina %1$d van %2$d</string>
+    <string name="report_masthead_meta">%1$s (%2$d dagen) · %3$s metingen · %4$s</string>
+    <string name="report_glucose_metrics_heading">Glucosewaarden &amp; sensoractiviteit</string>
+    <string name="report_sensor_active_detail">%1$d van %2$d dagen · %3$d-min interval</string>
+    <string name="report_hourly_exposure_title">24-uurs bereikverdeling</string>
+    <string name="report_day_parts_heading">Dagdeel</string>
+    <string name="report_weekdays_heading">Dag van de week</string>
+    <string name="report_risk_episodes_heading">Risico-indices &amp; episodes</string>
+    <string name="report_vs_prior">vs vorige %1$dd</string>
+    <string name="report_active_pct">Actief</string>
+    <string name="report_min_max_short">Min–Max</string>
+    <string name="report_low_short">Laag</string>
+    <string name="report_high_short">Hoog</string>
+    <string name="report_avg_per_day">%1$s/d</string>
+    <string name="report_risk_low">Laag risico</string>
+    <string name="report_risk_moderate">Matig</string>
+    <string name="report_risk_high">Hoog risico</string>
 </resources>

@@ -358,6 +358,37 @@ class StatsReportExporterTests {
         assertFalse(shared.options.style.prefValue.isEmpty())
     }
 
+    @Test
+    fun exportRequestSaverSurvivesRecreation() {
+        val original = StatsExportRequest(
+            reportDays = 30,
+            customDateRange = StatsDateRange(1_700_000_000_000L, 1_702_592_000_000L),
+            patientInfo = StatsReportExporter.PatientInfo(
+                name = "Alex Rivera",
+                identifier = "MRN-48291",
+                dateOfBirth = "1991-04-18",
+                clinician = "Dr. Chen"
+            ),
+            options = StatsReportExporter.ReportOptions(
+                preset = StatsReportExporter.ReportPreset.DETAILED,
+                style = StatsReportExporter.PdfVisualStyle.EDITORIAL,
+                pageSize = StatsReportExporter.PageSize.LETTER,
+                includePatternsAndRisk = true,
+                includeDailyProfiles = false,
+                includeDataTables = true,
+                includeInsights = false,
+                maxDailyProfileDays = 28
+            )
+        )
+        val scope = androidx.compose.runtime.saveable.SaverScope { true }
+        val saved = with(StatsExportRequestSaver) { scope.save(original) }
+        val restored = StatsExportRequestSaver.restore(requireNotNull(saved))
+        assertEquals(original, restored)
+
+        val savedNull = with(StatsExportRequestSaver) { scope.save(null) }
+        assertEquals(null, savedNull)
+    }
+
     // --------------------------------------------------- synthetic CGM fixture
 
     private fun buildSyntheticStatsUiState(daysCount: Int, unit: GlucoseUnit): StatsUiState {

@@ -1879,7 +1879,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_sensor_active_detail">%1$d of %2$d days · %3$d-min cadence</string>
     <string name="report_tir_distribution">Time in ranges</string>
     <string name="report_goal_met">Target met</string>
-    <string name="report_below_goal">Below 70% goal</string>
+    <string name="report_below_goal" formatted="false">Below 70% goal</string>
     <string name="report_tir_target" formatted="false">Goal ≥ 70%</string>
     <string name="report_below_duration">Below: %1$s</string>
     <string name="report_above_duration">Above: %1$s</string>

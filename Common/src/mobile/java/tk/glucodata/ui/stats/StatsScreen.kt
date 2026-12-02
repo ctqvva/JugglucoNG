@@ -190,7 +190,9 @@ fun StatsScreen(
     }
     var showShareSheet by rememberSaveable { mutableStateOf(false) }
     var initialReportDays by rememberSaveable { mutableIntStateOf(14) }
-    var pendingExportRequest by remember { mutableStateOf<StatsExportRequest?>(null) }
+    var pendingExportRequest by rememberSaveable(stateSaver = StatsExportRequestSaver) {
+        mutableStateOf<StatsExportRequest?>(null)
+    }
     var isExportingPdf by remember { mutableStateOf(false) }
     val view = LocalView.current
     LaunchedEffect(context) { StatsLayoutStore.ensureLoaded(context) }

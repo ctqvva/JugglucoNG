@@ -46,6 +46,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +83,66 @@ internal data class StatsExportRequest(
     val customDateRange: StatsDateRange?,
     val patientInfo: StatsReportExporter.PatientInfo?,
     val options: StatsReportExporter.ReportOptions
+)
+
+/**
+ * Preserves a pending Save-PDF request across Activity recreation while the system
+ * SAF document picker is open.
+ */
+internal val StatsExportRequestSaver: Saver<StatsExportRequest?, Any> = listSaver(
+    save = { req ->
+        if (req == null) {
+            emptyList()
+        } else {
+            listOf(
+                req.reportDays,
+                req.customDateRange?.startMillis,
+                req.customDateRange?.endMillis,
+                req.patientInfo?.name,
+                req.patientInfo?.identifier,
+                req.patientInfo?.dateOfBirth,
+                req.patientInfo?.clinician,
+                req.options.preset.prefValue,
+                req.options.style.prefValue,
+                req.options.pageSize.prefValue,
+                req.options.includePatternsAndRisk,
+                req.options.includeDailyProfiles,
+                req.options.includeDataTables,
+                req.options.includeInsights,
+                req.options.maxDailyProfileDays
+            )
+        }
+    },
+    restore = { list ->
+        if (list.size < 15) {
+            null
+        } else {
+            val start = list[1] as? Long
+            val end = list[2] as? Long
+            val range = if (start != null && end != null) StatsDateRange(start, end) else null
+            val patient = StatsReportExporter.PatientInfo(
+                name = (list[3] as? String).orEmpty(),
+                identifier = (list[4] as? String).orEmpty(),
+                dateOfBirth = (list[5] as? String).orEmpty(),
+                clinician = (list[6] as? String).orEmpty()
+            ).takeIf { it.hasContent() }
+            StatsExportRequest(
+                reportDays = (list[0] as? Int) ?: 14,
+                customDateRange = range,
+                patientInfo = patient,
+                options = StatsReportExporter.ReportOptions(
+                    preset = StatsReportExporter.ReportPreset.fromPref(list[7] as? String),
+                    style = StatsReportExporter.PdfVisualStyle.fromPref(list[8] as? String),
+                    pageSize = StatsReportExporter.PageSize.fromPref(list[9] as? String),
+                    includePatternsAndRisk = (list[10] as? Boolean) ?: true,
+                    includeDailyProfiles = (list[11] as? Boolean) ?: true,
+                    includeDataTables = (list[12] as? Boolean) ?: false,
+                    includeInsights = (list[13] as? Boolean) ?: true,
+                    maxDailyProfileDays = (list[14] as? Int) ?: 14
+                )
+            )
+        }
+    }
 )
 
 private sealed interface ExportPeriodChoice {

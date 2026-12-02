@@ -1398,55 +1398,55 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">%1$s généré · Page %2$d</string>
     <string name="report_patient_information">Informations pour les patients</string>
     <string name="report_not_enough_agp">Pas assez de lectures pour afficher le profil AGP.</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10e–90e %</string>
+    <string name="report_iqr_short" formatted="false">25e–75e % (IQR)</string>
     <string name="report_not_enough_daily_trend">Pas assez de données quotidiennes pour afficher la tendance.</string>
     <string name="report_no_readings_day">Aucune lecture pour ce jour.</string>
-    <string name="report_page1_title">Rapport clinique JugglucoNG CGM</string>
+    <string name="report_page1_title">Synthèse glycémique &amp; AGP</string>
     <string name="report_page1_subtitle">Plage %1$s · Lectures %2$d · Fenêtre %3$s à %4$s</string>
     <string name="report_estimated_a1c">A1C estimé</string>
     <string name="report_below_target">En dessous de l\'objectif</string>
     <string name="report_above_target">Au-dessus de la cible</string>
-    <string name="report_data_density">Densité des données</string>
+    <string name="report_data_density">Temps CGM actif</string>
     <string name="report_capture_cadence">%1$s de cadence de 5 minutes</string>
-    <string name="report_tir_distribution">Distribution du temps dans la plage</string>
+    <string name="report_tir_distribution">Temps dans les plages</string>
     <string name="report_goal_met">Objectif atteint</string>
-    <string name="report_below_goal">En dessous de l\'objectif</string>
-    <string name="report_tir_target" formatted="false">Objectif TIR (70%) :</string>
+    <string name="report_below_goal" formatted="false">Sous l\'objectif 70%</string>
+    <string name="report_tir_target" formatted="false">Objectif ≥ 70%</string>
     <string name="report_below_duration">Ci-dessous : %1$s</string>
     <string name="report_above_duration">Ci-dessus : %1$s</string>
-    <string name="report_agp_section_title">Profil de glycémie ambulatoire (bandes centiles sur 24 h)</string>
-    <string name="report_reference_targets" formatted="false">Cibles de référence : GMI &lt; 7,0 %, CV &lt;= 36 %, Temps dans la plage &gt;= 70 %.</string>
-    <string name="report_page2_title">JugglucoNG CGM Tendances quotidiennes et interprétation</string>
-    <string name="report_page2_subtitle">Variabilité quotidienne, répartition des métriques et notes d\'interprétation</string>
-    <string name="report_daily_average_trend">Tendance moyenne quotidienne</string>
-    <string name="report_detailed_metrics">Métriques détaillées</string>
+    <string name="report_agp_section_title">Profil ambulatoire du glucose (24 h)</string>
+    <string name="report_reference_targets" formatted="false">Objectifs consensus : TIR ≥ 70%, GMI &lt; 7,0%, CV ≤ 36%, &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%.</string>
+    <string name="report_page2_title">Tendances, variabilité &amp; risque</string>
+    <string name="report_page2_subtitle">Tendances journalières, rythmes horaires, risque glycémique et notes</string>
+    <string name="report_daily_average_trend">Moyenne et étendue quotidiennes</string>
+    <string name="report_detailed_metrics">Variabilité et stabilité</string>
     <string name="report_std_deviation">Écart type</string>
     <string name="report_psg_baseline">Base de référence du PSG</string>
     <string name="report_confidence_value">Confiance %1$s</string>
     <string name="report_min_max_glucose">Glycémie min/max</string>
-    <string name="report_target_low_high">Cible basse/haute</string>
+    <string name="report_target_low_high">Plage cible</string>
     <string name="report_very_low_high">Très faible / très élevé</string>
     <string name="report_clinical_insights">Aperçus cliniques</string>
-    <string name="report_no_generated_insights_title">Aucune information générée</string>
+    <string name="report_no_generated_insights_title">Aucune alerte de tendance</string>
     <string name="report_no_generated_insights_message">Aucun avertissement de modèle supplémentaire n\'a été généré pour cette plage horaire.</string>
     <string name="report_agp_consensus_title">Référence consensuelle de l\'AGP</string>
-    <string name="report_agp_consensus_body" formatted="false">Les cibles référencées dans ce rapport suivent le style de consensus international AGP : TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 et &lt;54 mg/dL, TAR &gt;180 et &gt;250 mg/dL, avec un objectif CV &lt;=36 %.</string>
-    <string name="report_page3_title">JugglucoNG Annexe I - AGP et tableaux quotidiens</string>
-    <string name="report_page3_subtitle">Centiles horaires et résultats au niveau journalier</string>
-    <string name="report_hourly_agp_table">Tableau de profil horaire AGP</string>
+    <string name="report_agp_consensus_body" formatted="false">Objectifs internationaux : TIR 70–180 mg/dL (3,9–10,0 mmol/L) ≥ 70%, TBR &lt; 70 mg/dL &lt; 4%, &lt; 54 mg/dL &lt; 1%, TAR &gt; 180 mg/dL &lt; 25%, &gt; 250 mg/dL &lt; 5%, CV ≤ 36%.</string>
+    <string name="report_page3_title">Tableaux de données &amp; exposition</string>
+    <string name="report_page3_subtitle">Percentiles AGP horaires, exposition par seuil et résultats quotidiens</string>
+    <string name="report_hourly_agp_table">Percentiles AGP horaires</string>
     <string name="report_hour">Heure</string>
-    <string name="report_samples">Échantillons</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">Aucun bac AGP horaire disponible dans cette gamme.</string>
-    <string name="report_daily_outcomes_table">Tableau des résultats quotidiens</string>
-    <string name="report_showing_latest_days">Affichage des %1$d derniers jours sur %2$d.</string>
-    <string name="report_page4_title">JugglucoNG Annexe II - Événements et profils quotidiens</string>
-    <string name="report_page4_subtitle">Mesures d\'hypo/hyperexposition et graphiques de profil au niveau journalier</string>
-    <string name="report_hypo_hyper_events" formatted="false">Événements d’hypo/hyper exposition</string>
+    <string name="report_daily_outcomes_table">Journal des résultats quotidiens</string>
+    <string name="report_showing_latest_days">%1$d derniers jours sur %2$d avec mesures.</string>
+    <string name="report_page4_title">Profils glycémiques quotidiens</string>
+    <string name="report_page4_subtitle">Tracés quotidiens sur 24 h avec plage cible et zones d\'excursion</string>
+    <string name="report_hypo_hyper_events" formatted="false">Exposition par seuil (épisodes ≥ 15 min)</string>
     <string name="report_hours_per_day">Heures/jour</string>
     <string name="report_events_per_day">Événements/jour</string>
-    <string name="report_avg_duration_h">Durée moyenne (h)</string>
+    <string name="report_avg_duration_h">Durée moy.</string>
     <string name="report_daily_glucose_profiles">Profils de glycémie quotidiens</string>
     <string name="calibration_hide_initial_values">Masquer les valeurs initiales/source</string>
     <string name="calibration_hide_initial_values_subtitle">Afficher uniquement les valeurs étalonnées lorsque l\'étalonnage est activé.</string>
@@ -3414,4 +3414,52 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Les éléments au-dessus se placent avant la caméra, les autres après</string>
     <string name="floating_layout_hidden">Masqué</string>
     <string name="floating_layout_order_desc">Faites glisser une poignée pour déplacer un élément</string>
+
+    <string name="report_style_clinical">Clinique</string>
+    <string name="report_style_editorial">Éditorial</string>
+    <string name="report_style_monochrome">N&amp;B impr.</string>
+    <string name="report_export_title">Exporter le rapport AGP</string>
+    <string name="report_export_subtitle_days">%1$d jours · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">Période du rapport</string>
+    <string name="report_period_custom">Perso</string>
+    <string name="report_period_use_active">Utiliser la période active (%1$s)</string>
+    <string name="report_preset_title">Niveau de détail</string>
+    <string name="report_preset_agp">AGP 1 page</string>
+    <string name="report_preset_standard">Standard</string>
+    <string name="report_preset_detailed">Détaillé</string>
+    <string name="report_preset_agp_desc">Synthèse clinique sur une page avec TIR et AGP sur 24 heures.</string>
+    <string name="report_preset_standard_desc">Synthèse AGP, tendances et risques, plus courbes journalières.</string>
+    <string name="report_preset_detailed_desc">Rapport complet avec courbes étendues ainsi que tableaux horaires et quotidiens.</string>
+    <string name="report_paper_size">Format papier</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">US Letter</string>
+    <string name="report_customize_sections">Personnaliser les sections</string>
+    <string name="report_sections_summary_count">%1$d sur %2$d sections optionnelles</string>
+    <string name="report_section_patterns_risk">Tendances, variabilité et risque</string>
+    <string name="report_section_daily_profiles">Profils glycémiques quotidiens</string>
+    <string name="report_section_data_tables">Tableaux horaires et quotidiens</string>
+    <string name="report_section_insights">Observations cliniques</string>
+    <string name="report_action_save_pdf">Enregistrer PDF</string>
+    <string name="report_action_share_pdf">Partager PDF</string>
+    <string name="report_generating">Génération du PDF…</string>
+    <string name="report_kicker">PROFIL AMBULATOIRE DU GLUCOSE · RAPPORT CLINIQUE CGM</string>
+    <string name="report_generated_at">Généré le %1$s</string>
+    <string name="report_page_of">Page %1$d sur %2$d</string>
+    <string name="report_masthead_meta">%1$s (%2$d jours) · %3$s mesures · %4$s</string>
+    <string name="report_glucose_metrics_heading">Indicateurs glycémiques et activité capteur</string>
+    <string name="report_sensor_active_detail">%1$d sur %2$d jours · pas %3$d min</string>
+    <string name="report_hourly_exposure_title">Exposition horaire par plage (24 h)</string>
+    <string name="report_day_parts_heading">Moment de la journée</string>
+    <string name="report_weekdays_heading">Jour de la semaine</string>
+    <string name="report_risk_episodes_heading">Indices de risque et épisodes</string>
+    <string name="report_vs_prior">vs %1$dj préc.</string>
+    <string name="report_active_pct">Actif</string>
+    <string name="report_min_max_short">Min–Max</string>
+    <string name="report_low_short">Bas</string>
+    <string name="report_high_short">Haut</string>
+    <string name="report_avg_per_day">%1$s/j</string>
+    <string name="report_risk_low">Risque faible</string>
+    <string name="report_risk_moderate">Modéré</string>
+    <string name="report_risk_high">Risque élevé</string>
 </resources>

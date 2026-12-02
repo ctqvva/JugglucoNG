@@ -509,9 +509,9 @@ internal object StatsReportCharts {
 
         val rows = listOf(
             TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, "< 5%", 1),
-            TirRow(bandLabels[1], "${formatGlucose(targets.highMgDl)}–${formatGlucose(targets.veryHighMgDl)}", tir.highPercent, palette.tirHigh, "< 25%", 0),
+            TirRow(bandLabels[1], "${formatGlucose(targets.highMgDl)}–${formatGlucose(targets.veryHighMgDl)}", tir.highPercent, palette.tirHigh, "", 0),
             TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, "≥ 70%", 0),
-            TirRow(bandLabels[3], "${formatGlucose(targets.veryLowMgDl)}–${formatGlucose(targets.lowMgDl)}", tir.lowPercent, palette.tirLow, "< 4%", 0),
+            TirRow(bandLabels[3], "${formatGlucose(targets.veryLowMgDl)}–${formatGlucose(targets.lowMgDl)}", tir.lowPercent, palette.tirLow, "", 0),
             TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, "< 1%", 2)
         )
 
@@ -562,25 +562,26 @@ internal object StatsReportCharts {
         }
         canvas.drawRoundRect(barRect, 4f, 4f, borderPaint)
 
-        // Breakdown rows on right of bar
-        val tableLeft = barRect.right + 18f
+        // Breakdown rows on right of bar with IDC-style combined brackets for TAR (<25%) & TBR (<4%)
+        val tableLeft = barRect.right + 16f
         val tableRight = bounds.right
         val rowHeight = (barBottom - barTop) / rows.size.toFloat()
 
-        val labelPaint = tabularPaint(typefaces.bodyBold, 15.5f, palette.ink)
-        val subPaint = tabularPaint(typefaces.bodyRegular, 13f, palette.inkMuted)
-        val pctPaint = tabularPaint(typefaces.bodyBold, 16.5f, palette.ink, Paint.Align.RIGHT)
-        val durPaint = tabularPaint(typefaces.bodyRegular, 13.5f, palette.inkSecondary, Paint.Align.RIGHT)
-        val goalPaint = tabularPaint(typefaces.bodyRegular, 12.5f, palette.inkMuted, Paint.Align.RIGHT)
+        val labelPaint = tabularPaint(typefaces.bodyBold, 15f, palette.ink)
+        val subPaint = tabularPaint(typefaces.bodyRegular, 12.5f, palette.inkMuted)
+        val pctPaint = tabularPaint(typefaces.bodyBold, 16f, palette.ink, Paint.Align.RIGHT)
+        val durPaint = tabularPaint(typefaces.bodyRegular, 13f, palette.inkSecondary, Paint.Align.RIGHT)
+        val goalPaint = tabularPaint(typefaces.bodyRegular, 12f, palette.inkMuted, Paint.Align.RIGHT)
         val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 0.8f
             color = palette.rule
         }
 
-        val colGoalRight = tableRight
-        val colDurRight = tableRight - 64f
-        val colPctRight = tableRight - 146f
+        val bracketX = tableRight - 66f
+        val colIndGoalRight = bracketX - 10f
+        val colDurRight = colIndGoalRight - 46f
+        val colPctRight = colDurRight - 72f
 
         rows.forEachIndexed { index, row ->
             val rowTop = barTop + index * rowHeight
@@ -601,11 +602,12 @@ internal object StatsReportCharts {
             }
 
             if (index > 0) {
-                canvas.drawLine(tableLeft, rowTop, tableRight, rowTop, rulePaint)
+                val dividerRight = if (index == 1 || index == 4) bracketX - 6f else tableRight
+                canvas.drawLine(tableLeft, rowTop, dividerRight, rowTop, rulePaint)
             }
 
             // Color swatch square
-            val swatchRect = RectF(tableLeft, rowCenter - 6f, tableLeft + 12f, rowCenter + 6f)
+            val swatchRect = RectF(tableLeft, rowCenter - 5.5f, tableLeft + 11f, rowCenter + 5.5f)
             fillPaint.color = row.color
             canvas.drawRoundRect(swatchRect, 2.5f, 2.5f, fillPaint)
             if (palette.isMonochrome && row.hatchKind != 0) {
@@ -613,15 +615,55 @@ internal object StatsReportCharts {
             }
 
             // Band name + threshold stacked cleanly
-            canvas.drawText(row.label, tableLeft + 19f, rowCenter - 2f, labelPaint)
-            canvas.drawText(row.threshold, tableLeft + 19f, rowCenter + 14f, subPaint)
+            canvas.drawText(row.label, tableLeft + 17f, rowCenter - 2f, labelPaint)
+            canvas.drawText(row.threshold, tableLeft + 17f, rowCenter + 13.5f, subPaint)
 
-            // Percent, avg time/day, consensus target
-            pctPaint.color = if (index == 2) palette.ink else palette.ink
+            // Percent, avg time/day, and individual consensus threshold (Very High <5%, In Range >=70%, Very Low <1%)
             canvas.drawText(formatPercent(row.percent), colPctRight, rowCenter + 5f, pctPaint)
             canvas.drawText(formatDailyDuration(row.percent), colDurRight, rowCenter + 5f, durPaint)
-            canvas.drawText(row.goal, colGoalRight, rowCenter + 5f, goalPaint)
+            if (row.goal.isNotEmpty()) {
+                val goalRightX = if (index == 2) tableRight else colIndGoalRight
+                canvas.drawText(row.goal, goalRightX, rowCenter + 5f, goalPaint)
+            }
         }
+
+        // Combined TAR (> high: High + Very High, goal < 25%) and TBR (< low: Low + Very Low, goal < 4%) brackets
+        val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+            color = palette.ruleStrong
+        }
+        val combinedValPaint = tabularPaint(typefaces.bodyBold, 13.5f, palette.ink, Paint.Align.RIGHT)
+        val combinedGoalPaint = tabularPaint(typefaces.bodyRegular, 11.5f, palette.inkMuted, Paint.Align.RIGHT)
+
+        fun drawCombinedBracket(firstRow: Int, lastRow: Int, combinedPct: Float, goalText: String, goalExceeded: Boolean) {
+            val top = barTop + firstRow * rowHeight + 10f
+            val bottom = barTop + (lastRow + 1) * rowHeight - 10f
+            val midY = (top + bottom) * 0.5f
+            val tickW = 5f
+            canvas.drawLine(bracketX - tickW, top, bracketX, top, bracketPaint)
+            canvas.drawLine(bracketX, top, bracketX, bottom, bracketPaint)
+            canvas.drawLine(bracketX - tickW, bottom, bracketX, bottom, bracketPaint)
+
+            combinedValPaint.color = if (!palette.isMonochrome && goalExceeded) palette.caution else palette.ink
+            canvas.drawText(formatPercent(combinedPct), tableRight, midY - 1.5f, combinedValPaint)
+            canvas.drawText(goalText, tableRight, midY + 13f, combinedGoalPaint)
+        }
+
+        drawCombinedBracket(
+            firstRow = 0,
+            lastRow = 1,
+            combinedPct = tir.aboveRangePercent,
+            goalText = "< 25%",
+            goalExceeded = tir.aboveRangePercent >= 25f
+        )
+        drawCombinedBracket(
+            firstRow = 3,
+            lastRow = 4,
+            combinedPct = tir.belowRangePercent,
+            goalText = "< 4%",
+            goalExceeded = tir.belowRangePercent >= 4f
+        )
 
         // Bottom goal status strip
         val stripTop = barBottom + 10f

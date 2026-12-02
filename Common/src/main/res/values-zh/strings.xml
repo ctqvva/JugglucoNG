@@ -1408,55 +1408,55 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">已生成 %1$s · 页 %2$d</string>
     <string name="report_patient_information">患者信息</string>
     <string name="report_not_enough_agp">读数不足，无法渲染 AGP 配置文件。</string>
-    <string name="report_p10_p90" formatted="false">P10-P90</string>
-    <string name="report_iqr_short" formatted="false">IQR</string>
+    <string name="report_p10_p90" formatted="false">10–90 百分位 %</string>
+    <string name="report_iqr_short" formatted="false">25–75 百分位 (IQR)</string>
     <string name="report_not_enough_daily_trend">没有足够的每日数据来呈现趋势。</string>
     <string name="report_no_readings_day">这一天没有读数。</string>
-    <string name="report_page1_title">JugglucoNG CGM 临床报告</string>
+    <string name="report_page1_title">血糖摘要与 AGP</string>
     <string name="report_page1_subtitle">范围 %1$s · 读数 %2$d · 窗口 %3$s 至 %4$s</string>
     <string name="report_estimated_a1c">估计 A1C</string>
     <string name="report_below_target">低于目标</string>
     <string name="report_above_target">高于目标</string>
-    <string name="report_data_density">数据密度</string>
+    <string name="report_data_density">CGM 活跃时间</string>
     <string name="report_capture_cadence">%1$s 5 分钟节奏</string>
-    <string name="report_tir_distribution">时间范围分布</string>
-    <string name="report_goal_met">目标达成</string>
-    <string name="report_below_goal">低于目标</string>
-    <string name="report_tir_target" formatted="false">TIR 目标（70%）：</string>
+    <string name="report_tir_distribution">各范围时间占比</string>
+    <string name="report_goal_met">已达标</string>
+    <string name="report_below_goal" formatted="false">低于 70% 目标</string>
+    <string name="report_tir_target" formatted="false">目标 ≥ 70%</string>
     <string name="report_below_duration">下面：%1$s</string>
     <string name="report_above_duration">上图：%1$s</string>
-    <string name="report_agp_section_title">动态血糖曲线（24 小时百分位带）</string>
-    <string name="report_reference_targets" formatted="false">参考目标：GMI &lt; 7.0%，CV &lt;= 36%，范围时间&gt;= 70%。</string>
-    <string name="report_page2_title">JugglucoNG CGM 每日趋势与解读</string>
-    <string name="report_page2_subtitle">每日变化、指标细分和解释说明</string>
-    <string name="report_daily_average_trend">日均趋势</string>
-    <string name="report_detailed_metrics">详细指标</string>
+    <string name="report_agp_section_title">动态葡萄糖图谱 (24 小时)</string>
+    <string name="report_reference_targets" formatted="false">国际共识目标：TIR ≥ 70%，GMI &lt; 7.0%，CV ≤ 36%，&lt; 70 mg/dL &lt; 4%，&lt; 54 mg/dL &lt; 1%。</string>
+    <string name="report_page2_title">模式、波动与风险</string>
+    <string name="report_page2_subtitle">每日趋势、时段模式、血糖风险与临床说明</string>
+    <string name="report_daily_average_trend">每日平均血糖与范围</string>
+    <string name="report_detailed_metrics">波动性与稳定性</string>
     <string name="report_std_deviation">标准偏差</string>
     <string name="report_psg_baseline">PSG 基线</string>
     <string name="report_confidence_value">置信度 %1$s</string>
     <string name="report_min_max_glucose">最小/最大葡萄糖</string>
-    <string name="report_target_low_high">目标低/高</string>
+    <string name="report_target_low_high">目标范围</string>
     <string name="report_very_low_high">非常低/非常高</string>
     <string name="report_clinical_insights">临床见解</string>
-    <string name="report_no_generated_insights_title">没有生成见解</string>
+    <string name="report_no_generated_insights_title">无异常模式提醒</string>
     <string name="report_no_generated_insights_message">在此时间范围内没有生成其他模式警告。</string>
     <string name="report_agp_consensus_title">AGP共识参考</string>
-    <string name="report_agp_consensus_body" formatted="false">本报告中引用的目标遵循 AGP 国际共识风格：TIR 70-180 mg/dL (3.9-10.0 mmol/L)、TBR &lt;70 和 &lt;54 mg/dL、TAR &gt;180 和 &gt;250 mg/dL，CV 目标 &lt;=36%。</string>
-    <string name="report_page3_title">JugglucoNG 附录 I - AGP 和每日表格</string>
-    <string name="report_page3_subtitle">每小时百分位数和日级结果</string>
-    <string name="report_hourly_agp_table">每小时 AGP 配置文件表</string>
+    <string name="report_agp_consensus_body" formatted="false">国际共识目标：TIR 70–180 mg/dL (3.9–10.0 mmol/L) ≥ 70%，TBR &lt; 70 mg/dL &lt; 4%，&lt; 54 mg/dL &lt; 1%，TAR &gt; 180 mg/dL &lt; 25%，&gt; 250 mg/dL &lt; 5%，CV ≤ 36%。</string>
+    <string name="report_page3_title">数据表与阈值暴露</string>
+    <string name="report_page3_subtitle">逐小时 AGP 百分位、阈值暴露统计与每日记录</string>
+    <string name="report_hourly_agp_table">逐小时 AGP 百分位</string>
     <string name="report_hour">小时</string>
-    <string name="report_samples">样品</string>
-    <string name="report_iqr">IQR (P25-P75)</string>
+    <string name="report_samples">N</string>
+    <string name="report_iqr">IQR (25–75)</string>
     <string name="report_no_hourly_agp">此范围内没有可用的每小时 AGP 垃圾箱。</string>
-    <string name="report_daily_outcomes_table">每日结果表</string>
-    <string name="report_showing_latest_days">显示最近 %1$d 天，共 %2$d 天。</string>
-    <string name="report_page4_title">JugglucoNG 附录 II - 活动和每日概况</string>
-    <string name="report_page4_subtitle">低/高暴露指标和日级概况图表</string>
-    <string name="report_hypo_hyper_events" formatted="false">低/过度暴露事件</string>
+    <string name="report_daily_outcomes_table">每日结果记录</string>
+    <string name="report_showing_latest_days">显示最近 %1$d 天（共 %2$d 天有读数）。</string>
+    <string name="report_page4_title">每日血糖曲线</string>
+    <string name="report_page4_subtitle">按日展示 24 小时血糖曲线、目标范围与偏离区域</string>
+    <string name="report_hypo_hyper_events" formatted="false">阈值暴露（持续 ≥ 15 分钟事件）</string>
     <string name="report_hours_per_day">小时/天</string>
     <string name="report_events_per_day">活动/天</string>
-    <string name="report_avg_duration_h">平均持续时间（小时）</string>
+    <string name="report_avg_duration_h">平均时长</string>
     <string name="report_daily_glucose_profiles">每日血糖曲线</string>
     <string name="calibration_hide_initial_values">隐藏初始/源值</string>
     <string name="calibration_hide_initial_values_subtitle">启用校准时仅显示校准值。</string>
@@ -3413,4 +3413,52 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
+
+    <string name="report_style_clinical">临床风</string>
+    <string name="report_style_editorial">期刊风</string>
+    <string name="report_style_monochrome">黑白打印</string>
+    <string name="report_export_title">导出 AGP 报告</string>
+    <string name="report_export_subtitle_days">%1$d 天 · %2$s · %3$s</string>
+    <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
+    <string name="report_period_title">报告周期</string>
+    <string name="report_period_custom">自定义</string>
+    <string name="report_period_use_active">使用当前范围 (%1$s)</string>
+    <string name="report_preset_title">报告详略</string>
+    <string name="report_preset_agp">单页 AGP</string>
+    <string name="report_preset_standard">标准</string>
+    <string name="report_preset_detailed">详细</string>
+    <string name="report_preset_agp_desc">包含 TIR 与 24 小时 AGP 曲线的单页临床摘要。</string>
+    <string name="report_preset_standard_desc">包含 AGP 摘要、模式与风险分析及每日血糖曲线。</string>
+    <string name="report_preset_detailed_desc">完整临床报告，含扩展每日曲线以及逐小时与每日数据表。</string>
+    <string name="report_paper_size">纸张尺寸</string>
+    <string name="report_paper_a4">A4</string>
+    <string name="report_paper_letter">美式信纸</string>
+    <string name="report_customize_sections">自定义章节</string>
+    <string name="report_sections_summary_count">已选 %1$d / %2$d 个可选章节</string>
+    <string name="report_section_patterns_risk">模式、波动与风险</string>
+    <string name="report_section_daily_profiles">每日血糖曲线</string>
+    <string name="report_section_data_tables">逐小时与每日数据表</string>
+    <string name="report_section_insights">临床洞察</string>
+    <string name="report_action_save_pdf">保存 PDF</string>
+    <string name="report_action_share_pdf">分享 PDF</string>
+    <string name="report_generating">正在生成 PDF…</string>
+    <string name="report_kicker">动态葡萄糖图谱 · CGM 临床报告</string>
+    <string name="report_generated_at">生成于 %1$s</string>
+    <string name="report_page_of">第 %1$d / %2$d 页</string>
+    <string name="report_masthead_meta">%1$s (%2$d 天) · %3$s 条读数 · %4$s</string>
+    <string name="report_glucose_metrics_heading">血糖指标与传感器活动</string>
+    <string name="report_sensor_active_detail">%1$d / %2$d 天 · %3$d 分钟间隔</string>
+    <string name="report_hourly_exposure_title">24 小时范围分布</string>
+    <string name="report_day_parts_heading">时段分布</string>
+    <string name="report_weekdays_heading">星期分布</string>
+    <string name="report_risk_episodes_heading">风险指数与高低血糖事件</string>
+    <string name="report_vs_prior">较前 %1$d 天</string>
+    <string name="report_active_pct">活跃</string>
+    <string name="report_min_max_short">最低–最高</string>
+    <string name="report_low_short">偏低</string>
+    <string name="report_high_short">偏高</string>
+    <string name="report_avg_per_day">%1$s/天</string>
+    <string name="report_risk_low">低风险</string>
+    <string name="report_risk_moderate">中等风险</string>
+    <string name="report_risk_high">高风险</string>
 </resources>
