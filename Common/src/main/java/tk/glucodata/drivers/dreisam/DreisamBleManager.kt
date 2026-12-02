@@ -48,8 +48,9 @@ class DreisamBleManager(
     private enum class Phase { IDLE, SCANNING, CONNECTING, SYNCING, FOLLOWING }
 
     private enum class Reject(val reason: String) {
-        WRONG_SENSOR("dreisam_status_unsupported"),
-        SERVICES("dreisam_status_unsupported"),
+        WRONG_SENSOR("Connected transmitter does not match the configured sensor"),
+        SERVICES_MISSING("Dreisam services not found"),
+        GATT_TEMPORARY("Dreisam temporarily unavailable"),
     }
 
     private val sessionThread = HandlerThread("Dreisam-session-$serial").also { it.start() }
@@ -275,7 +276,7 @@ class DreisamBleManager(
             sessionHandler.post {
                 if (stop || this@DreisamBleManager.gatt !== gatt) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    reject(Reject.SERVICES, gatt)
+                    reject(Reject.GATT_TEMPORARY, gatt)
                     return@post
                 }
                 val notifyService = gatt.getService(UUID.fromString(DreisamConstants.SERVICE_NOTIFY))
@@ -283,10 +284,10 @@ class DreisamBleManager(
                 notifyCharacteristic = notifyService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_NOTIFY))
                 writeCharacteristic = writeService?.getCharacteristic(UUID.fromString(DreisamConstants.CHAR_WRITE))
                 if (notifyCharacteristic == null || writeCharacteristic == null) {
-                    reject(Reject.SERVICES, gatt)
+                    reject(Reject.SERVICES_MISSING, gatt)
                     return@post
                 }
-                if (!enableNotifications(gatt, notifyCharacteristic!!)) reject(Reject.SERVICES, gatt)
+                if (!enableNotifications(gatt, notifyCharacteristic!!)) reject(Reject.GATT_TEMPORARY, gatt)
             }
         }
 
@@ -294,10 +295,10 @@ class DreisamBleManager(
             sessionHandler.post {
                 if (stop || this@DreisamBleManager.gatt !== gatt) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    reject(Reject.SERVICES, gatt)
+                    reject(Reject.GATT_TEMPORARY, gatt)
                     return@post
                 }
-                if (!readSerial(gatt)) reject(Reject.SERVICES, gatt)
+                if (!readSerial(gatt)) reject(Reject.GATT_TEMPORARY, gatt)
             }
         }
 
@@ -305,7 +306,7 @@ class DreisamBleManager(
             sessionHandler.post {
                 if (stop || this@DreisamBleManager.gatt !== gatt) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    reject(Reject.SERVICES, gatt)
+                    reject(Reject.GATT_TEMPORARY, gatt)
                     return@post
                 }
                 val serial = characteristic.getStringValue(0)?.trim().orEmpty()
@@ -339,7 +340,9 @@ class DreisamBleManager(
     }
 
     private fun reject(reason: Reject, gatt: BluetoothGatt) {
-        rejectedAddresses.add(gatt.device.address)
+        if (reason == Reject.WRONG_SENSOR || reason == Reject.SERVICES_MISSING) {
+            rejectedAddresses.add(gatt.device.address)
+        }
         setPhase(Phase.SCANNING, localized(resIdFor(reason), reason.reason))
         closeMatchingGatt(gatt)
         val token = generation.get()
@@ -350,7 +353,7 @@ class DreisamBleManager(
 
     private fun resIdFor(reason: Reject): Int = when (reason) {
         Reject.WRONG_SENSOR -> R.string.dreisam_status_wrong_sensor
-        Reject.SERVICES -> R.string.dreisam_status_unsupported
+        Reject.SERVICES_MISSING, Reject.GATT_TEMPORARY -> R.string.dreisam_status_unsupported
     }
 
     private fun scheduleConnectionTimeout(handle: BluetoothGatt) {
