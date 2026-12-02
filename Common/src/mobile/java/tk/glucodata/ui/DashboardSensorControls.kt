@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -43,18 +46,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -67,7 +68,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.calvin.reorderable.ReorderableColumn
@@ -83,10 +83,26 @@ import tk.glucodata.ui.viewmodel.SensorViewModel
 internal data class DashboardSensorControlsAnchor(
     val bounds: IntRect,
     val extendTowardEnd: Boolean,
-    val shape: RoundedCornerShape,
     val containerColor: Color,
     val contentColor: Color
 )
+
+// Use the original top-anchored expansion spring for both the card edge and its body.
+@Composable
+internal fun rememberSensorCardExpansion(expanded: Boolean): State<Float> = animateFloatAsState(
+    targetValue = if (expanded) 1f else 0f,
+    animationSpec = ExpressiveMotion.defaultSpatial(),
+    label = "SensorCardExpansion"
+)
+
+// Finish the corner transition before the body reaches the shared edge.
+private const val SensorCardJoinPhase = 0.18f
+
+internal fun sensorCardBottomCornerScale(progress: Float): Float =
+    (1f - progress / SensorCardJoinPhase).coerceIn(0f, 1f)
+
+private fun sensorControlsHeightFraction(progress: Float): Float =
+    ((progress - SensorCardJoinPhase) / (1f - SensorCardJoinPhase)).coerceIn(0f, 1f)
 
 /** Extends the visible card in the dashboard's own layout layer, above the chart. */
 @Composable
@@ -94,14 +110,10 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     anchor: () -> DashboardSensorControlsAnchor?,
     origin: () -> IntOffset,
     expanded: Boolean,
+    expansion: State<Float>,
     onDismiss: () -> Unit,
-    content: @Composable () -> Unit
+    content: @Composable (State<Float>) -> Unit
 ) {
-    val expansion = animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "SensorCardExpansion"
-    )
     if (!expanded && expansion.value <= 0f) return
 
     val geometry = anchor() ?: return
@@ -113,6 +125,14 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
         val left = bounds.left - root.x
         val right = bounds.right - root.x
         val top = bounds.bottom - root.y
+        var bodyHeight by remember { mutableIntStateOf(0) }
+        val revealBottom = remember(bounds.bottom, expansion) {
+            derivedStateOf {
+                val fraction = sensorControlsHeightFraction(expansion.value)
+                // Once open, scrolling can show partial rows at the viewport edge.
+                if (fraction == 1f) Float.POSITIVE_INFINITY else bounds.bottom + bodyHeight * fraction
+            }
+        }
         val shoulder = 8.dp
         val widthPx = with(density) {
             val room = if (fromLeft) constraints.maxWidth - left else right
@@ -124,7 +144,7 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
             GenericShape { size, _ ->
                 if (size.height > 0f) {
                     with(density) {
-                        sensorCardOutline(size, bounds.width.toFloat(), 1f, 0f, 0f, shoulder.toPx(), 16.dp.toPx(), fromLeft)
+                        sensorControlsOutline(size, bounds.width.toFloat(), shoulder.toPx(), 16.dp.toPx(), fromLeft)
                     }
                 }
             }
@@ -141,112 +161,72 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
             Modifier.absoluteOffset { IntOffset(panelX, top) }
                 .width(with(density) { widthPx.toDp() })
                 .drawWithCache {
-                    val header = Size(bounds.width.toFloat(), bounds.height.toFloat())
-                    val collapsedOutline = geometry.shape.createOutline(header, layoutDirection, this)
-                    val collapsedPath = Path().apply {
-                        addOutline(collapsedOutline)
-                        translate(Offset((left - panelX).toFloat(), -header.height))
-                    }
-                    val corners = (collapsedOutline as? Outline.Rounded)?.roundRect
-                    val leftRadius = corners?.bottomLeftCornerRadius?.x ?: 0f
-                    val rightRadius = corners?.bottomRightCornerRadius?.x ?: 0f
-                    val innerRadius = if (fromLeft) rightRadius else leftRadius
-                    val outerRadius = if (fromLeft) leftRadius else rightRadius
                     val shoulderPx = shoulder.toPx()
                     val radiusPx = 16.dp.toPx()
                     val outline = Path()
                     onDrawBehind {
-                        val fraction = expansion.value.coerceIn(0f, 1f)
-                        if (fraction > 0f && size.height > 0f) {
-                            outline.sensorCardOutline(
-                                size, header.width, fraction, innerRadius, outerRadius, shoulderPx, radiusPx, fromLeft
+                        val height = size.height * sensorControlsHeightFraction(expansion.value)
+                        if (height > 0f) {
+                            // Stay below the live card, including if its width changes
+                            // while the user switches sensors.
+                            outline.sensorControlsOutline(
+                                Size(size.width, height), bounds.width.toFloat(), shoulderPx, radiusPx, fromLeft
                             )
-                            // The live header underneath already draws the collapsed portion,
-                            // including the progress fill and the sensor readouts.
-                            clipPath(collapsedPath, ClipOp.Difference) {
-                                drawPath(outline, geometry.containerColor)
-                            }
+                            drawPath(outline, geometry.containerColor)
                         }
                     }
                 }
                 .clip(controlsShape)
                 .heightIn(max = availableHeight)
+                .onSizeChanged { bodyHeight = it.height }
                 .pointerInput(Unit) { detectTapGestures {} }
         ) {
             CompositionLocalProvider(LocalContentColor provides geometry.contentColor) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .graphicsLayer {
-                            // Bring in the whole control group once its surface can hold it.
-                            val rise = shoulder.toPx()
-                            val remaining = size.height * (1f - expansion.value.coerceIn(0f, 1f))
-                            translationY = -remaining.coerceAtMost(rise)
-                            alpha = (1f - remaining / rise).coerceIn(0f, 1f)
-                        }
                         .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
                         .verticalScroll(rememberScrollState())
-                ) { content() }
+                ) { content(revealBottom) }
             }
         }
     }
 }
 
-/** Extends the card's lower outline before widening its shoulder below the glucose card. */
-private fun Path.sensorCardOutline(
+/** Keeps the wing below the shared edge and rounds the bottom throughout the reveal. */
+private fun Path.sensorControlsOutline(
     size: Size,
     headerWidth: Float,
-    fraction: Float,
-    innerRadius: Float,
-    outerRadius: Float,
     clearance: Float,
     corner: Float,
     fromLeft: Boolean
 ) {
-    val right = size.width
-    val bottom = size.height * fraction
-    val stem = (right - headerWidth).coerceAtLeast(0f)
-    val shoulderStart = minOf(maxOf(innerRadius, corner) + clearance, size.height / 3f)
-    val spread = ((bottom - shoulderStart) / (size.height - shoulderStart)).coerceIn(0f, 1f)
-    val wing = stem * spread
-    val left = stem - wing
-    val shoulder = minOf(clearance, bottom / 3f, wing)
-    val inside = minOf(shoulder, wing / 2f)
-    val outside = minOf(corner, wing - inside, (bottom - shoulder) / 3f)
-    val top = -maxOf(innerRadius, outerRadius)
-    val leftCorner = lerp(innerRadius, corner, fraction)
-        .coerceAtMost(if (wing > 0f) bottom - shoulder - outside else headerWidth / 2f)
-    val rightCorner = lerp(outerRadius, corner, fraction).coerceAtMost(headerWidth / 2f)
-    // Control point distance for a cubic approximation of a quarter circle.
-    val arc = 0.5522848f
-    fun x(value: Float) = if (fromLeft) right - value else value
+    val width = size.width
+    val height = size.height
+    val stem = (width - headerWidth).coerceAtLeast(0f)
+    val shoulder = if (stem > 0f) minOf(clearance, height) else 0f
+    val radius = minOf(corner, width / 2f, (height - shoulder) / 2f)
+    val outside = minOf(radius, stem / 2f)
+    val inside = minOf(shoulder, stem - outside, radius)
+    fun x(value: Float) = if (fromLeft) width - value else value
 
     rewind()
-    moveTo(x(stem), top)
-    lineTo(x(right), top)
-    lineTo(x(right), bottom - rightCorner)
-    cubicTo(
-        x(right), bottom - rightCorner * (1f - arc),
-        x(right - rightCorner * (1f - arc)), bottom,
-        x(right - rightCorner), bottom
-    )
-    lineTo(x(left + leftCorner), bottom)
-    cubicTo(
-        x(left + leftCorner * (1f - arc)), bottom,
-        x(left), bottom - leftCorner * (1f - arc),
-        x(left), bottom - leftCorner
-    )
-    if (wing > 0f) {
-        lineTo(x(left), shoulder + outside)
-        quadraticTo(x(left), shoulder, x(left + outside), shoulder)
-        lineTo(x(stem - inside), shoulder)
-        quadraticTo(x(stem), shoulder, x(stem), shoulder - inside)
-    }
+    moveTo(x(stem), 0f)
+    lineTo(x(width), 0f)
+    lineTo(x(width), height - radius)
+    quadraticTo(x(width), height, x(width - radius), height)
+    lineTo(x(radius), height)
+    quadraticTo(x(0f), height, x(0f), height - radius)
+    lineTo(x(0f), shoulder + outside)
+    quadraticTo(x(0f), shoulder, x(outside), shoulder)
+    lineTo(x(stem - inside), shoulder)
+    quadraticTo(x(stem), shoulder, x(stem), shoulder - inside)
     close()
 }
 
 @Composable
 internal fun DashboardSensorControls(
     availableIds: List<String>,
+    revealBottom: State<Float>,
     viewModel: SensorViewModel = viewModel()
 ) {
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
@@ -283,7 +263,8 @@ internal fun DashboardSensorControls(
         },
         onColorChange = { serial, argb ->
             if (!RestrictedMode.current().locked) viewModel.setSensorColor(serial, argb)
-        }
+        },
+        revealBottom = revealBottom
     )
 }
 
@@ -300,7 +281,8 @@ internal fun DashboardSensorControlsContent(
     visible: List<DashboardSensorChoice>,
     onReorder: (String, String) -> Unit,
     onToggle: (String) -> Unit,
-    onColorChange: (String, Int?) -> Unit
+    onColorChange: (String, Int?) -> Unit,
+    revealBottom: State<Float>? = null
 ) {
     val shown = visible.filter { it.shown }
     val currentOrder by rememberUpdatedState(visible)
@@ -318,7 +300,11 @@ internal fun DashboardSensorControlsContent(
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val onColorClick: (String) -> Unit = { colorSensorId = it }
         if (visible.isEmpty()) {
-            Text(stringResource(R.string.loading_data), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.loading_data),
+                modifier = Modifier.revealSensorControl(revealBottom),
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
         LookaheadScope {
             ReorderableColumn(
@@ -350,10 +336,10 @@ internal fun DashboardSensorControlsContent(
                                 contentDescription = sensor.name
                                 customActions = actions
                             } else null,
-                            modifier = if (dragging) Modifier else Modifier.animateBounds(
+                            modifier = (if (dragging) Modifier else Modifier.animateBounds(
                                 lookaheadScope = this@LookaheadScope,
                                 boundsTransform = BoundsTransform { _, _ -> ExpressiveMotion.defaultSpatial() }
-                            )
+                            )).revealSensorControl(revealBottom)
                         )
                     }
                 }
@@ -378,6 +364,18 @@ internal fun DashboardSensorControlsContent(
             }
         )
     }
+}
+
+/** Fade each whole row as the moving bottom edge passes it. */
+@Composable
+private fun Modifier.revealSensorControl(revealBottom: State<Float>?): Modifier {
+    if (revealBottom == null) return this
+    var rowBottom by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    return onGloballyPositioned { rowBottom = it.positionInWindow().y + it.size.height }
+        .graphicsLayer {
+            val edge = revealBottom.value
+            alpha = if (edge == Float.POSITIVE_INFINITY) 1f else ((edge - rowBottom) / 8.dp.toPx()).coerceIn(0f, 1f)
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

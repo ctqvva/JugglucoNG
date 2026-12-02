@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.LayoutDirection
 import tk.glucodata.ui.util.ExpressiveMotion
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,7 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.constrainHeight
@@ -291,6 +296,7 @@ internal fun DashboardSensorPanel(
     /** Shared with the header, which squeezes the panel's corners while it is pressed. */
     interactionSource: MutableInteractionSource? = null,
     controlsExpanded: Boolean? = null,
+    controlsExpansion: State<Float>? = null,
     controlsTowardEnd: Boolean = false,
     onControlsAnchor: ((DashboardSensorControlsAnchor) -> Unit)? = null
 ) {
@@ -322,7 +328,6 @@ internal fun DashboardSensorPanel(
                     DashboardSensorControlsAnchor(
                         bounds = bounds,
                         extendTowardEnd = controlsTowardEnd,
-                        shape = shape,
                         containerColor = animatedContainerColor,
                         contentColor = animatedContentColor
                     )
@@ -330,13 +335,22 @@ internal fun DashboardSensorPanel(
             }
         }
     }
+    val cornerScale by remember(controlsExpansion) {
+        derivedStateOf { sensorCardBottomCornerScale(controlsExpansion?.value ?: 0f) }
+    }
+    val panelShape = remember(shape, cornerScale) {
+        if (cornerScale == 1f) shape else shape.copy(
+            bottomStart = shape.bottomStart.scaledBy(cornerScale),
+            bottomEnd = shape.bottomEnd.scaledBy(cornerScale)
+        )
+    }
     Card(
         onClick = onClick,
         modifier = if (expandLabel == null) modifier else modifier.semantics {
             onClick(label = expandLabel) { onClick(); true }
         },
         colors = CardDefaults.cardColors(containerColor = animatedContainerColor, contentColor = animatedContentColor),
-        shape = shape,
+        shape = panelShape,
         interactionSource = interactionSource
     ) {
         Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
@@ -423,6 +437,12 @@ internal fun DashboardSensorPanel(
         }
     }
 }
+
+private fun CornerSize.scaledBy(scale: Float): CornerSize =
+    object : CornerSize {
+        override fun toPx(shapeSize: Size, density: Density): Float =
+            this@scaledBy.toPx(shapeSize, density) * scale
+    }
 
 /**
  * The share of the sensor's lifetime used, as a tint across the panel from its start edge.

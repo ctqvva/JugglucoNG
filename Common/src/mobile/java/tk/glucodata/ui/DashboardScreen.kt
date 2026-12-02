@@ -390,6 +390,7 @@ fun DashboardScreen(
     val availableSensors by viewModel.availableSensorIds.collectAsStateWithLifecycle()
     val canManageSensorsHere = !restrictedMode.locked && availableSensors.size > 1
     var sensorControlsExpanded by remember { mutableStateOf(false) }
+    val sensorControlsExpansion = rememberSensorCardExpansion(canManageSensorsHere && sensorControlsExpanded)
     var sensorControlsAnchor by remember { mutableStateOf<DashboardSensorControlsAnchor?>(null) }
     var dashboardOrigin by remember { mutableStateOf(IntOffset.Zero) }
     LaunchedEffect(canManageSensorsHere) {
@@ -1658,6 +1659,7 @@ fun DashboardScreen(
                                 onAddSensorClick = onNavigateToSensors,
                                 onSensorCardClick = onSensorHeaderClick,
                                 sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
+                                sensorControlsExpansion = sensorControlsExpansion.takeIf { canManageSensorsHere },
                                 onSensorControlsAnchor = if (canManageSensorsHere) {
                                     { sensorControlsAnchor = it }
                                 } else null,
@@ -1995,6 +1997,7 @@ fun DashboardScreen(
                                 onAddSensorClick = onNavigateToSensors,
                                 onSensorCardClick = onSensorHeaderClick,
                                 sensorControlsExpanded = sensorControlsExpanded.takeIf { canManageSensorsHere },
+                                sensorControlsExpansion = sensorControlsExpansion.takeIf { canManageSensorsHere },
                                 onSensorControlsAnchor = if (canManageSensorsHere) {
                                     { sensorControlsAnchor = it }
                                 } else null,
@@ -2394,9 +2397,10 @@ fun DashboardScreen(
                     anchor = { sensorControlsAnchor },
                     origin = { dashboardOrigin },
                     expanded = sensorControlsExpanded,
+                    expansion = sensorControlsExpansion,
                     onDismiss = dismissSensorControls
-                ) {
-                    DashboardSensorControls(availableSensors)
+                ) { revealBottom ->
+                    DashboardSensorControls(availableSensors, revealBottom)
                 }
             }
         }

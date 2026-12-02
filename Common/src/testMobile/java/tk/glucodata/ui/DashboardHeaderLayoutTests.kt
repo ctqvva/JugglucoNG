@@ -190,6 +190,7 @@ class DashboardHeaderLayoutTests {
         widthDp: Int = HEADER_WIDTH_DP,
         fontScale: Float = 1f,
         testControls: Boolean = false,
+        showPeer: () -> Boolean = { paired },
         status: () -> String = { "" }
     ) {
         val now = System.currentTimeMillis()
@@ -214,6 +215,7 @@ class DashboardHeaderLayoutTests {
             JugglucoTheme(ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
                     var expanded by remember { mutableStateOf(false) }
+                    val expansion = rememberSensorCardExpansion(expanded)
                     var anchor by remember { mutableStateOf<DashboardSensorControlsAnchor?>(null) }
                     var origin by remember { mutableStateOf(IntOffset.Zero) }
                     Box(Modifier.width(widthDp.dp).onGloballyPositioned {
@@ -227,26 +229,27 @@ class DashboardHeaderLayoutTests {
                                 viewMode = 0,
                                 latestPoint = history.last(),
                                 sensorName = sensorName,
-                                activeSensors = if (paired) listOf(sensorName, peer.sensorId) else emptyList(),
+                                activeSensors = if (showPeer()) listOf(sensorName, peer.sensorId) else emptyList(),
                                 daysRemaining = "5 / 15",
                                 sensorStatus = status(),
                                 sensorProgress = 0.33f,
                                 currentDay = 5,
                                 history = history,
                                 currentSnapshot = snapshot,
-                                peerReadings = if (paired) listOf(peer) else emptyList(),
+                                peerReadings = if (showPeer()) listOf(peer) else emptyList(),
                                 dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
                                 isMmol = true,
                                 showDelta = true,
                                 showReadingAge = showReadingAge,
                                 onSensorCardClick = { expanded = true },
                                 sensorControlsExpanded = expanded.takeIf { testControls },
+                                sensorControlsExpansion = expansion.takeIf { testControls },
                                 onSensorControlsAnchor = { anchor = it }
                             )
                             if (testControls) Box(Modifier.width(widthDp.dp).height(160.dp).testTag("chart"))
                         }
                         if (testControls) {
-                            DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, { expanded = false }) {
+                            DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, expansion, { expanded = false }) {
                                 Column {
                                     Text("Sensor controls")
                                     Text("Another sensor")
@@ -393,6 +396,25 @@ class DashboardHeaderLayoutTests {
         compose.onRoot().performTouchInput { click(Offset(10f, chartTop + 40f)) }
         controls.assertDoesNotExist()
         assertEquals(chartTop, chart.fetchSemanticsNode().boundsInRoot.top, 0f)
+    }
+
+    @Test fun openControlsStayBelowTheCardWhenItsWidthChanges() {
+        var peerVisible by mutableStateOf(true)
+        val name = "X-222227JPEB"
+        header(showReadingAge = true, sensorName = name, widthDp = 360, testControls = true, showPeer = { peerVisible })
+        val before = panelBounds(name)
+        compose.onNodeWithText(name).performClick()
+        compose.runOnIdle { peerVisible = false }
+
+        val panel = panelBounds(name)
+        assertTrue("switching sensors changed the card width", before.width != panel.width)
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        val x = panel.left.roundToInt() - HeroSensorGap.value.roundToInt()
+        val background = pixels[x, panel.center.y.roundToInt()]
+        for (y in panel.center.y.roundToInt() until panel.bottom.roundToInt()) {
+            assertEquals("chart gap at y=$y", background, pixels[x, y])
+        }
+        compose.onNodeWithText("Another sensor").assertExists()
     }
 
     @Test fun openingKeepsTheBottomControlWhole() {

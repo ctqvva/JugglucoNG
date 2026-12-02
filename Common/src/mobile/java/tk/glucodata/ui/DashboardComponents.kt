@@ -46,6 +46,7 @@ import tk.glucodata.ui.theme.labelLargeExpressive
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
@@ -266,6 +267,7 @@ internal fun DashboardCombinedHeader(
     quietWindowUntilMs: Long = 0L,
     onQuietWindowClick: () -> Unit = {},
     sensorControlsExpanded: Boolean? = null,
+    sensorControlsExpansion: State<Float>? = null,
     onSensorControlsAnchor: ((DashboardSensorControlsAnchor) -> Unit)? = null
 ) {
     // Determine Colors based on logic
@@ -670,6 +672,7 @@ internal fun DashboardCombinedHeader(
                 onClick = onSensorCardClick,
                 onQuietWindowClick = onQuietWindowClick,
                 controlsExpanded = sensorControlsExpanded,
+                controlsExpansion = sensorControlsExpansion,
                 controlsTowardEnd = stacked,
                 onControlsAnchor = onSensorControlsAnchor,
                 modifier = modifier
