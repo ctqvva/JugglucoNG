@@ -3,9 +3,8 @@
 package tk.glucodata.ui.stats
 
 import androidx.compose.material3.LinearWavyProgressIndicator
-import tk.glucodata.ui.components.IconButtonTooltip
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -128,6 +127,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
@@ -318,6 +318,14 @@ fun StatsScreen(
             }
     ) {
         val showLoadingPlaceholder = uiState.isLoading && uiState.summary.readingCount == 0
+        val openExportSheet = {
+            initialReportDays = uiState.selectedRange?.days
+                ?.takeIf { it > 0 }
+                ?: uiState.activeRange?.daySpan
+                ?.takeIf { it > 0 }
+                ?: 14
+            showShareSheet = true
+        }
 
         LazyColumn(
             state = listState,
@@ -325,14 +333,7 @@ fun StatsScreen(
             contentPadding = TabScreenDefaults.contentPadding()
         ) {
             item(key = "header") {
-                HeaderBlock(onShareClick = {
-                    initialReportDays = uiState.selectedRange?.days
-                        ?.takeIf { it > 0 }
-                        ?: uiState.activeRange?.daySpan
-                        ?.takeIf { it > 0 }
-                        ?: 14
-                    showShareSheet = true
-                })
+                HeaderBlock(onExportClick = openExportSheet)
             }
 
             item(key = "range") {
@@ -429,9 +430,31 @@ fun StatsScreen(
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    StatsEditLayoutButton(onClick = { StatsArrangeMode.open() })
+                item(key = "bottom_actions") {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        FilledTonalButton(
+                            onClick = openExportSheet,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.ContentPadding,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("stats_bottom_export_button")
+                        ) {
+                            Icon(
+                                imageVector = Symbols.PictureAsPdfFilled,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.report_export_title))
+                        }
+                        StatsEditLayoutButton(onClick = { StatsArrangeMode.open() })
+                    }
                 }
             }
         }
@@ -923,17 +946,27 @@ internal val StatsCardShape = RoundedCornerShape(topStart = 28.dp, topEnd = 16.d
 
 @Composable
 private fun HeaderBlock(
-    onShareClick: () -> Unit
+    onExportClick: () -> Unit
 ) {
     TabScreenHeader(title = stringResource(R.string.statistics_title)) {
-        IconButtonTooltip(stringResource(R.string.export)) {
-            IconButton(onClick = onShareClick, shapes = IconButtonDefaults.shapes()) {
-                Icon(
-                    imageVector = Symbols.ShareFilled,
-                    contentDescription = stringResource(R.string.export),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+        FilledTonalButton(
+            onClick = onExportClick,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .testTag("stats_header_export_button")
+        ) {
+            Icon(
+                imageVector = Symbols.PictureAsPdfFilled,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.report_pdf_short),
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }

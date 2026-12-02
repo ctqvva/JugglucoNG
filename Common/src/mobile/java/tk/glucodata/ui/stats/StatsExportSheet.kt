@@ -7,30 +7,32 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -53,15 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +68,6 @@ import tk.glucodata.R
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
-import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import java.time.Instant
@@ -597,24 +594,24 @@ internal fun StatsExportSheetContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                        .padding(bottom = 8.dp)
                 ) {
-                    SectionToggleRow(
+                    SectionCheckboxRow(
                         label = stringResource(R.string.report_section_patterns_risk),
                         checked = includePatternsAndRisk,
                         onCheckedChange = { includePatternsAndRisk = it }
                     )
-                    SectionToggleRow(
+                    SectionCheckboxRow(
                         label = stringResource(R.string.report_section_daily_profiles),
                         checked = includeDailyProfiles,
                         onCheckedChange = { includeDailyProfiles = it }
                     )
-                    SectionToggleRow(
+                    SectionCheckboxRow(
                         label = stringResource(R.string.report_section_data_tables),
                         checked = includeDataTables,
                         onCheckedChange = { includeDataTables = it }
                     )
-                    SectionToggleRow(
+                    SectionCheckboxRow(
                         label = stringResource(R.string.report_section_insights),
                         checked = includeInsights,
                         onCheckedChange = { includeInsights = it }
@@ -704,109 +701,88 @@ private fun ReportVisualStyleSelector(
                 color = if (selected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    MaterialTheme.colorScheme.surfaceContainerHighest
                 },
                 contentColor = if (selected) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                border = if (selected) {
-                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                } else {
-                    null
-                }
+                tonalElevation = if (selected) 3.dp else 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Crisp miniature AGP page preview reflecting the real PDF design
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(swatch.paper))
                     ) {
-                        val accentColor = Color(swatch.accent)
-                        val inkColor = Color(swatch.ink)
-                        val bandColor = Color(swatch.targetBand)
-                        Canvas(modifier = Modifier.matchParentSize()) {
-                            val pad = 6.dp.toPx()
-                            val w = size.width - pad * 2f
-                            // Top accent masthead bar
-                            drawRect(
-                                color = accentColor,
-                                topLeft = Offset(pad, pad),
-                                size = Size(w, 2.5.dp.toPx())
-                            )
-                            // Masthead title bar
-                            drawRoundRect(
-                                color = inkColor.copy(alpha = 0.85f),
-                                topLeft = Offset(pad, pad + 6.dp.toPx()),
-                                size = Size(w * 0.56f, 3.5.dp.toPx()),
-                                cornerRadius = CornerRadius(2f, 2f)
-                            )
-                            // Tiny vertical TIR bar on right
-                            val tirLeft = size.width - pad - 5.dp.toPx()
-                            drawRoundRect(
-                                color = bandColor.copy(alpha = if (swatch.isMonochrome) 0.55f else 0.9f),
-                                topLeft = Offset(tirLeft, pad + 6.dp.toPx()),
-                                size = Size(5.dp.toPx(), 13.dp.toPx()),
-                                cornerRadius = CornerRadius(2f, 2f)
-                            )
-                            // Miniature AGP chart target band + smooth median curve
-                            val chartTop = pad + 23.dp.toPx()
-                            val chartBottom = size.height - pad
-                            val chartH = (chartBottom - chartTop).coerceAtLeast(8f)
-                            drawRect(
-                                color = bandColor.copy(alpha = if (swatch.isMonochrome) 0.14f else 0.18f),
-                                topLeft = Offset(pad, chartTop + chartH * 0.25f),
-                                size = Size(w, chartH * 0.5f)
-                            )
-                            val curve = Path().apply {
-                                moveTo(pad, chartTop + chartH * 0.62f)
-                                cubicTo(
-                                    pad + w * 0.30f, chartTop + chartH * 0.30f,
-                                    pad + w * 0.65f, chartTop + chartH * 0.72f,
-                                    pad + w, chartTop + chartH * 0.42f
-                                )
-                            }
-                            drawPath(
-                                path = curve,
-                                color = accentColor,
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                        if (selected) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(4.dp)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Symbols.CheckFilled,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(11.dp)
-                                )
+                        // Bold left accent stripe matching the PDF masthead colour
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxHeight()
+                                .width(8.dp)
+                                .background(Color(swatch.accent))
+                        )
+                        // Top-right visual theme block (with laser-safe diagonal hatching for B&W)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .fillMaxWidth(0.54f)
+                                .height(16.dp)
+                                .background(Color(swatch.headerBlock).copy(alpha = if (swatch.isMonochrome) 0.9f else 0.85f))
+                        ) {
+                            if (swatch.isMonochrome) {
+                                val paperColor = Color(swatch.paper)
+                                Canvas(modifier = Modifier.matchParentSize()) {
+                                    val step = 6.dp.toPx()
+                                    val stroke = 1.5.dp.toPx()
+                                    var x = -size.height
+                                    while (x < size.width + size.height) {
+                                        drawLine(
+                                            color = paperColor.copy(alpha = 0.75f),
+                                            start = Offset(x, size.height),
+                                            end = Offset(x + size.height, 0f),
+                                            strokeWidth = stroke
+                                        )
+                                        x += step
+                                    }
+                                }
                             }
                         }
+                        // Two clean geometric body bars
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 16.dp, top = 4.dp, end = 8.dp)
+                                .fillMaxWidth(0.84f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(swatch.ink).copy(alpha = 0.72f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 16.dp, bottom = 8.dp, end = 16.dp)
+                                .fillMaxWidth(0.56f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(swatch.ink).copy(alpha = 0.42f))
+                        )
                     }
-
                     Text(
                         text = stringResource(style.labelResId),
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
@@ -878,22 +854,21 @@ private fun CollapsibleSheetCard(
 }
 
 @Composable
-private fun SectionToggleRow(
+private fun SectionCheckboxRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = { onCheckedChange(!checked) }
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange
             )
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -904,10 +879,9 @@ private fun SectionToggleRow(
                 .weight(1f)
                 .padding(end = 12.dp)
         )
-        StyledSwitch(
+        Checkbox(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            interactionSource = interactionSource
+            onCheckedChange = null
         )
     }
 }

@@ -1652,6 +1652,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_style_editorial">Editorial</string>
     <string name="report_style_monochrome">Print B&amp;W</string>
     <string name="report_export_title">Export AGP report</string>
+    <string name="report_pdf_short" translatable="false">PDF</string>
     <string name="report_export_subtitle_days">%1$d days · %2$s · %3$s</string>
     <string name="report_export_subtitle_range">%1$s · %2$s · %3$s</string>
     <string name="report_period_title">Report period</string>

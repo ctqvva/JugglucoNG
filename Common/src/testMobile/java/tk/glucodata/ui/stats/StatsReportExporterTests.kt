@@ -440,6 +440,18 @@ class StatsReportExporterTests {
         compose.onNodeWithTag("export_patient_info_card").performScrollTo().performClick()
         compose.onNodeWithText("Care team").performScrollTo().assertIsDisplayed()
 
+        // Expand customize sections card and verify checkboxes toggle cleanly
+        compose.onNodeWithTag("export_customize_sections_card").performScrollTo().performClick()
+        val tablesRow = compose.onNodeWithText("Hourly & daily data tables").performScrollTo()
+        tablesRow.assertIsDisplayed()
+        if (dumpDir != null) {
+            val bmp = compose.onNodeWithTag("export_sheet_root").captureToImage().asAndroidBitmap()
+            FileOutputStream(File(dumpDir, "export_sheet_sections.png")).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+        }
+        tablesRow.performClick()
+
         // Trigger Save PDF and verify all chosen options propagated
         compose.onNodeWithTag("export_save_pdf_button").assertIsEnabled().performClick()
         val saved = requireNotNull(savedRequest)
@@ -447,7 +459,7 @@ class StatsReportExporterTests {
         assertEquals(StatsReportExporter.ReportPreset.DETAILED, saved.options.preset)
         assertEquals(StatsReportExporter.PdfVisualStyle.MONOCHROME, saved.options.style)
         assertEquals(StatsReportExporter.PageSize.LETTER, saved.options.pageSize)
-        assertTrue(saved.options.includeDataTables)
+        assertFalse(saved.options.includeDataTables)
         assertEquals("Alex Rivera", saved.patientInfo?.name)
 
         // Trigger Share PDF
