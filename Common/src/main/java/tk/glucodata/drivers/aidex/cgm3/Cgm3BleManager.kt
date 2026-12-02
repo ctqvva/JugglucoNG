@@ -954,49 +954,46 @@ class Cgm3BleManager(
         if (op != Cgm3Opcodes.GET_HISTORIES || body.size < 4) return
         val entries = Cgm3Parser.parseHistoryEntries(body)
         if (entries.isEmpty()) return
-        val valid = entries.filter { it.isValid }
-        Log.i(TAG, "G9 history page decoded ${valid.size}/${entries.size} valid rows")
         val startMs = sensorStartMs
         if (startMs <= 0L) return
 
-        val pageMaxOffset = entries.maxOf { it.timeOffsetMinutes }
+        val nowMs = System.currentTimeMillis()
+        val plan = Cgm3Parser.planHistoryPage(entries, startMs, nowMs)
+        Log.i(
+            TAG,
+            "G9 history page decoded ${plan.usable.size}/${entries.size} usable rows " +
+                "(cursor=${plan.cursorOffset}, stoppedAtFuture=${plan.stoppedAtFuture})",
+        )
+        val cursorOffset = plan.cursorOffset ?: return
         val capturedSessionGen = probeSessionGen
 
         fun advanceAndContinueOnHandler() {
             if (stop || gatt !== mBluetoothGatt || probeSessionGen != capturedSessionGen) return
             val currentSaved = Applic.app?.let { Cgm3Persistence.loadRecord(it, SerialNumber)?.lastHistoryOffset } ?: -1
-            if (pageMaxOffset <= currentSaved) return
-            Applic.app?.let { Cgm3Persistence.updateLastHistoryOffset(it, SerialNumber, pageMaxOffset) }
-            if (historyRangeEnd > pageMaxOffset && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
-                requestNextHistoryPage(gatt, pageMaxOffset + 1, historyRangeEnd)
+            if (cursorOffset <= currentSaved) return
+            Applic.app?.let { Cgm3Persistence.updateLastHistoryOffset(it, SerialNumber, cursorOffset) }
+            if (!plan.stoppedAtFuture && historyRangeEnd > cursorOffset && historyPagesRequested < MAX_HISTORY_PAGES_PER_SYNC) {
+                requestNextHistoryPage(gatt, cursorOffset + 1, historyRangeEnd)
             }
         }
 
-        // All-invalid/sentinel page (e.g. warmup or sensor dropout): advance past the decoded
-        // offsets so later valid readings remain reachable without stalling on this page.
-        if (valid.isEmpty()) {
+        // Page with only invalid/sentinel rows before any future horizon: advance past them
+        // so later valid readings remain reachable without stalling on warmup/dropout pages.
+        if (plan.usable.isEmpty()) {
             advanceAndContinueOnHandler()
             return
         }
 
-        val nowMs = System.currentTimeMillis()
-        val usable = valid.mapNotNull { entry ->
-            val ts = startMs + entry.timeOffsetMinutes.toLong() * 60_000L
-            if (ts > nowMs + 5 * 60_000L) return@mapNotNull null
-            entry to ts
-        }
-        if (usable.isEmpty()) return
-
-        val timestamps = LongArray(usable.size) { i -> usable[i].second }
-        val valuesMgdl = FloatArray(usable.size) { i -> usable[i].first.glucoseMgDl.toFloat() }
-        val rawValuesMgdl = FloatArray(usable.size) { 0f }
-        val mirrorReadings = usable.map { (entry, ts) ->
+        val timestamps = LongArray(plan.usable.size) { i -> plan.usable[i].second }
+        val valuesMgdl = FloatArray(plan.usable.size) { i -> plan.usable[i].first.glucoseMgDl.toFloat() }
+        val rawValuesMgdl = FloatArray(plan.usable.size) { 0f }
+        val mirrorReadings = plan.usable.map { (entry, ts) ->
             VirtualGlucoseSensorBridge.Reading(ts, entry.glucoseMgDl.toFloat())
         }
 
         fun onRoomConfirmed(outcome: HistoryWriteOutcome) {
             if (outcome != HistoryWriteOutcome.PERSISTED && outcome != HistoryWriteOutcome.SKIPPED) {
-                Log.w(TAG, "G9 Room history batch failed ($outcome) — not advancing lastHistoryOffset past $pageMaxOffset")
+                Log.w(TAG, "G9 Room history batch failed ($outcome) — not advancing lastHistoryOffset past $cursorOffset")
                 return
             }
             handler.post {

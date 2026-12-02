@@ -309,6 +309,55 @@ object Cgm3Parser {
     }
 
     /**
+     * Planned storage + cursor update for one decoded history page:
+     * - [usable] holds valid rows whose timestamp is within the acceptable clock horizon.
+     * - [cursorOffset] is the highest decoded offset before the first unstored future-dated
+     *   valid row (null if the very first row was an unstored valid row).
+     * - [stoppedAtFuture] is true when any valid row on the page was skipped as future-dated.
+     */
+    data class HistoryPagePlan(
+        val usable: List<Pair<HistoryEntry, Long>>,
+        val cursorOffset: Int?,
+        val stoppedAtFuture: Boolean,
+    )
+
+    /**
+     * Partition a decoded history page into storable rows and the safe monotonic cursor.
+     * Advances across stored valid rows and decoded invalid/sentinel rows, but stops
+     * strictly before the first valid row whose timestamp exceeds `nowMs + 5 min` so
+     * clock-skewed valid readings are never permanently skipped.
+     */
+    fun planHistoryPage(
+        entries: List<HistoryEntry>,
+        sensorStartMs: Long,
+        nowMs: Long,
+    ): HistoryPagePlan {
+        if (entries.isEmpty() || sensorStartMs <= 0L) {
+            return HistoryPagePlan(emptyList(), null, false)
+        }
+        val horizonMs = nowMs + 5L * 60_000L
+        val usable = ArrayList<Pair<HistoryEntry, Long>>(entries.size)
+        var cursorOffset: Int? = null
+        var stoppedAtFuture = false
+        for (entry in entries) {
+            if (!entry.isValid) {
+                if (!stoppedAtFuture) {
+                    cursorOffset = entry.timeOffsetMinutes
+                }
+                continue
+            }
+            val ts = sensorStartMs + entry.timeOffsetMinutes.toLong() * 60_000L
+            if (ts > horizonMs) {
+                stoppedAtFuture = true
+                break
+            }
+            usable.add(entry to ts)
+            cursorOffset = entry.timeOffsetMinutes
+        }
+        return HistoryPagePlan(usable, cursorOffset, stoppedAtFuture)
+    }
+
+    /**
      * Decoded live glucose reading from an F003 notification or passive broadcast.
      * [decoder] identifies which layout matched so live diagnostic logs show
      * immediately whether BE broadcast, LE broadcast, or X-style 17-B F003 landed.

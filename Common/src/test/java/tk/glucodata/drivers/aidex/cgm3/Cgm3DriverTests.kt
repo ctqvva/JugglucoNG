@@ -267,6 +267,45 @@ class Cgm3DriverTests {
         assertNull(Cgm3Parser.resolveLiveTimestampMs(startMs, 0, nowMs))
     }
 
+    @Test
+    fun parser_planHistoryPageStopsBeforeFutureDatedValidRows() {
+        val startMs = 1_760_000_000_000L
+        val nowMs = startMs + 20L * 60_000L // horizon = offset 25 min
+
+        // Mixed: valid@18, invalid@19, future-valid@30, trailing invalid@31
+        val mixed = listOf(
+            Cgm3Parser.HistoryEntry(18, 110, isValid = true),
+            Cgm3Parser.HistoryEntry(19, 0x3FF, isValid = false),
+            Cgm3Parser.HistoryEntry(30, 125, isValid = true),
+            Cgm3Parser.HistoryEntry(31, 0x3FF, isValid = false),
+        )
+        val planMixed = Cgm3Parser.planHistoryPage(mixed, startMs, nowMs)
+        assertEquals(1, planMixed.usable.size)
+        assertEquals(18, planMixed.usable[0].first.timeOffsetMinutes)
+        assertEquals(19, planMixed.cursorOffset) // stops before unstored future valid@30
+        assertTrue(planMixed.stoppedAtFuture)
+
+        // All-invalid page: advances cursor past decoded invalid rows without stopping at future
+        val allInvalid = listOf(
+            Cgm3Parser.HistoryEntry(10, 0x3FF, isValid = false),
+            Cgm3Parser.HistoryEntry(11, 0x3FF, isValid = false),
+        )
+        val planInvalid = Cgm3Parser.planHistoryPage(allInvalid, startMs, nowMs)
+        assertTrue(planInvalid.usable.isEmpty())
+        assertEquals(11, planInvalid.cursorOffset)
+        assertFalse(planInvalid.stoppedAtFuture)
+
+        // First row is future-dated valid: cursor stays null (nothing skipped)
+        val allFuture = listOf(
+            Cgm3Parser.HistoryEntry(30, 120, isValid = true),
+            Cgm3Parser.HistoryEntry(31, 122, isValid = true),
+        )
+        val planFuture = Cgm3Parser.planHistoryPage(allFuture, startMs, nowMs)
+        assertTrue(planFuture.usable.isEmpty())
+        assertNull(planFuture.cursorOffset)
+        assertTrue(planFuture.stoppedAtFuture)
+    }
+
     // ---- Source-level wiring invariants ----
 
     private fun repoRoot(): File {
@@ -311,7 +350,8 @@ class Cgm3DriverTests {
         assertTrue("handleHistoryPageResponse must persist to Room via submitSensorHistoryBatch", src.contains("HistorySyncAccess.submitSensorHistoryBatch("))
         assertTrue("storeCurrentReadingAsync must pass 0f for raw and safeTrend for rate", src.contains("HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, safeTrend, SerialNumber)"))
         assertTrue("Probe swap or new start time must reset persisted history offset", src.contains("Cgm3Persistence.resetProbeProgress("))
-        assertTrue("All-invalid history pages must advance past decoded offsets", src.contains("if (valid.isEmpty()) { advanceAndContinueOnHandler() return }"))
+        assertTrue("All-invalid history pages must advance past decoded offsets", src.contains("if (plan.usable.isEmpty()) { advanceAndContinueOnHandler() return }"))
+        assertTrue("History pages must stop cursor before future-dated valid rows", src.contains("Cgm3Parser.planHistoryPage("))
         assertTrue("Async Room completion must verify probeSessionGen on handler before updating progress", src.contains("probeSessionGen != capturedSessionGen"))
         assertTrue("Live F003 handler must resolve timestamp from probe start + offset", src.contains("Cgm3Parser.resolveLiveTimestampMs("))
         val advBody = src.substringAfter("private fun handleBroadcastManufacturerPayload(").substringBefore("private fun updateStatus(")
