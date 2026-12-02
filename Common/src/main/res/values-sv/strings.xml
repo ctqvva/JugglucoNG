@@ -3547,6 +3547,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_change_start_confirm">Använd %1$s? Ett tidigare datum skickar äldre data som ännu inte har bekräftats. Ett senare datum hoppar över äldre data som inte har skickats. Bekräftade data och väntande batcher behålls; Clarity-historiken raderas inte och återställs inte.</string>
     <string name="clarity_use_history">Använd Libre 3-historik</string>
     <string name="clarity_use_history_desc">Skicka Libre 3-historiken i stället för minutvärdena</string>
+    <string name="clarity_send_journal">Skicka journalanteckningar</string>
+    <string name="clarity_send_journal_desc">Skicka kolhydrater, insulin, blodsockermätningar, aktivitet och anteckningar från journalen</string>
     <string name="clarity_not_signed_in">Inte inloggad</string>
     <string name="clarity_signed_in_as">Inloggad (konto %1$s)</string>
     <string name="clarity_login_country">Landskod (2 bokstäver)</string>

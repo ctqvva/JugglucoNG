@@ -3730,6 +3730,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="clarity_change_start_confirm">Ma isticmaashaa %1$s? Taariikh hore waxay diraysaa xog hore oo aan weli la xaqiijin. Taariikh dambe waxay ka boodaysaa xog hore oo aan la dirin. Xogta la xaqiijiyay iyo dufcadaha sugaya waa la hayaa; taariikhda Clarity lama tirtiro dibna looma dejiyo.</string>
     <string name="clarity_use_history">Isticmaal taariikhda Libre 3</string>
     <string name="clarity_use_history_desc">U dir taariikhda Libre 3 halkii qiimayaasha daqiiqad kasta</string>
+    <string name="clarity_send_journal">U dir qoraallada joornaalka</string>
+    <string name="clarity_send_journal_desc">Ka dir karbohaydareedka, insuliinta, cabbirrada farta, dhaqdhaqaaqa iyo qoraallada joornaalka</string>
     <string name="clarity_not_signed_in">Lama gelin</string>
     <string name="clarity_signed_in_as">Waa la galay (akoon %1$s)</string>
     <string name="clarity_login_country">Koodhka dalka (2 xaraf)</string>

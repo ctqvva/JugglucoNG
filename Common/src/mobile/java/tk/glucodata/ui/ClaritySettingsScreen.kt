@@ -98,14 +98,15 @@ private val claritySaveMutex = Mutex()
  * tokens, the account's client certificate and the outbox never cross JNI. This screen only
  * changes the four upload options and shows what the uploader reports.
  *
- * Amount upload (insulin/carbs) exists natively but needs label categorisation that NG has no UI
- * for yet, so it is left as stored and never switched on from here.
+ * When the Journal feature is enabled, [ClarityStatus.numbers] toggles uploading Journal entries
+ * (carbs, rapid/long insulin, fingersticks, activity and notes) as Dexcom Clarity user events.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClaritySettingsScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val journalEnabled = remember(context) { tk.glucodata.JournalEnabled.isOn(context) }
     var status by remember { mutableStateOf(Clarity.status()) }
     var savingCount by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -124,9 +125,8 @@ fun ClaritySettingsScreen(navController: NavController) {
         }
     }
 
-    fun configure(enabled: Boolean, history: Boolean, since: Long) {
+    fun configure(enabled: Boolean, history: Boolean, numbers: Boolean, since: Long) {
         val current = status ?: return
-        val numbers = current.numbers
         status = ClarityStatus().apply {
             available = current.available
             this.enabled = enabled
@@ -149,7 +149,6 @@ fun ClaritySettingsScreen(navController: NavController) {
                 val result = withContext(NonCancellable) {
                     claritySaveMutex.withLock {
                         withContext(Dispatchers.IO) {
-                            // Amounts stay as stored: see the class comment.
                             Clarity.configure(enabled, history, numbers, since)
                         }
                     }
@@ -197,7 +196,7 @@ fun ClaritySettingsScreen(navController: NavController) {
                 title = stringResource(R.string.clarity_send_enabled),
                 subtitle = stringResource(R.string.clarity_active_desc),
                 checked = s.enabled,
-                onCheckedChange = { configure(it, s.libre3History, s.since) },
+                onCheckedChange = { configure(it, s.libre3History, s.numbers, s.since) },
                 icon = Symbols.CloudUploadFilled,
                 enabled = signedIn || s.enabled,
             )
@@ -222,11 +221,22 @@ fun ClaritySettingsScreen(navController: NavController) {
                     title = stringResource(R.string.clarity_use_history),
                     subtitle = stringResource(R.string.clarity_use_history_desc),
                     checked = s.libre3History,
-                    onCheckedChange = { configure(s.enabled, it, s.since) },
+                    onCheckedChange = { configure(s.enabled, it, s.numbers, s.since) },
                     icon = Symbols.HistoryFilled,
                     position = CardPosition.MIDDLE,
                     searchAnchor = SettingsSearchAnchors.forRow(R.string.clarity_use_history),
                 )
+                if (journalEnabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.clarity_send_journal),
+                        subtitle = stringResource(R.string.clarity_send_journal_desc),
+                        checked = s.numbers,
+                        onCheckedChange = { configure(s.enabled, s.libre3History, it, s.since) },
+                        icon = Symbols.EditNoteFilled,
+                        position = CardPosition.MIDDLE,
+                        searchAnchor = SettingsSearchAnchors.forRow(R.string.clarity_send_journal),
+                    )
+                }
                 SettingsItem(
                     title = stringResource(R.string.sendnow),
                     icon = Symbols.SendFilled,
@@ -358,7 +368,7 @@ fun ClaritySettingsScreen(navController: NavController) {
             confirmButton = {
                 TextButton(shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, onClick = {
                     confirmStart = null
-                    status?.let { configure(it.enabled, it.libre3History, since) }
+                    status?.let { configure(it.enabled, it.libre3History, it.numbers, since) }
                 }) { Text(stringResource(android.R.string.ok)) }
             },
             dismissButton = {

@@ -102,6 +102,15 @@ class ProguardKeepRulesTests {
     }
 
     @Test
+    fun theClarityJniContractsAreKept() {
+        // juggluco.cpp resolves ClarityJournal by FindClass/GetStaticMethodID and populates
+        // ClarityStatus fields by FindClass/GetFieldID, so both must survive R8.
+        val text = activeRules()
+        assertTrue(text.contains("-keep class tk.glucodata.ClarityJournal { *; }"))
+        assertTrue(text.contains("-keep class tk.glucodata.ClarityStatus { *; }"))
+    }
+
+    @Test
     fun theKeptCallbackIsStillDeclaredWithThatExactSignature() {
         // A rule that no longer matches the declaration is as good as no rule, and R8 does not
         // warn about a keep rule matching nothing.

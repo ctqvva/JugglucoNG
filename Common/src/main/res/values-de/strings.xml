@@ -3658,6 +3658,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="clarity_change_start_confirm">%1$s verwenden? Ein früheres Datum sendet ältere, noch nicht bestätigte Daten. Ein späteres Datum überspringt ältere, nicht gesendete Daten. Bestätigte Daten und ausstehende Pakete bleiben erhalten; der Clarity-Verlauf wird nicht gelöscht oder zurückgesetzt.</string>
     <string name="clarity_use_history">Libre-3-Verlauf verwenden</string>
     <string name="clarity_use_history_desc">Den Libre-3-Verlauf statt der Minutenwerte senden</string>
+    <string name="clarity_send_journal">Journal-Einträge senden</string>
+    <string name="clarity_send_journal_desc">Kohlenhydrate, Insulin, Blutzuckermessungen, Aktivitäten und Notizen aus dem Journal senden</string>
     <string name="clarity_not_signed_in">Nicht angemeldet</string>
     <string name="clarity_signed_in_as">Angemeldet (Konto %1$s)</string>
     <string name="clarity_login_country">Ländercode (2 Buchstaben)</string>

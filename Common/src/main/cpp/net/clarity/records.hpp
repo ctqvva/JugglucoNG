@@ -25,6 +25,7 @@ struct Number {
     NumberKind kind;
     double weight = 1;
     bool mmol = false;
+    bool textOnly = false;
 };
 struct SensorSource {
     std::string sensor;

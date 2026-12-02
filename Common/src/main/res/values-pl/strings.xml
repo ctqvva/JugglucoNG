@@ -3608,6 +3608,8 @@
     <string name="clarity_change_start_confirm">Użyć %1$s? Wcześniejsza data wysyła starsze dane, które nie zostały jeszcze potwierdzone. Późniejsza data pomija starsze, niewysłane dane. Potwierdzone dane i oczekujące pakiety zostają zachowane; historia Clarity nie jest usuwana ani resetowana.</string>
     <string name="clarity_use_history">Używaj historii Libre 3</string>
     <string name="clarity_use_history_desc">Wysyłaj historię Libre 3 zamiast wartości minutowych</string>
+    <string name="clarity_send_journal">Wysyłaj wpisy z dziennika</string>
+    <string name="clarity_send_journal_desc">Wysyłaj węglowodany, insulinę, pomiary z palca, aktywność i notatki z dziennika</string>
     <string name="clarity_not_signed_in">Nie zalogowano</string>
     <string name="clarity_signed_in_as">Zalogowano (konto %1$s)</string>
     <string name="clarity_login_country">Kod kraju (2 litery)</string>

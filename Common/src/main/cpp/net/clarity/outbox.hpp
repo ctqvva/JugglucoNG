@@ -44,6 +44,8 @@ class Outbox {
     Outbox(std::string path, const std::string &account, const std::string &installation);
     ~Outbox();
     static std::string savedInstallation(const std::string &path, const std::string &account);
+    static GlucoseProgress savedProgress(const std::string &path, const std::string &account,
+                                         const std::string &installation);
     bool prepare(const Snapshot &snapshot, int64_t since, int64_t now, bool numbers);
     PendingBatch pending() const;
     std::string_view pendingBody() const;

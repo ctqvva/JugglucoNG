@@ -3642,6 +3642,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_change_start_confirm">Використати %1$s? Раніша дата надішле старіші дані, які ще не підтверджені. Пізніша дата пропустить старіші ненадіслані дані. Підтверджені дані та пакети в черзі зберігаються; історія Clarity не видаляється і не скидається.</string>
     <string name="clarity_use_history">Використовувати історію Libre 3</string>
     <string name="clarity_use_history_desc">Надсилати історію Libre 3 замість похвилинних значень</string>
+    <string name="clarity_send_journal">Надсилати записи журналу</string>
+    <string name="clarity_send_journal_desc">Надсилати вуглеводи, інсулін, вимірювання з пальця, активність і нотатки з журналу</string>
     <string name="clarity_not_signed_in">Вхід не виконано</string>
     <string name="clarity_signed_in_as">Вхід виконано (обліковий запис %1$s)</string>
     <string name="clarity_login_country">Код країни (2 літери)</string>

@@ -1,6 +1,7 @@
 // Host tests for the Dexcom Clarity outbox and mapped storage (net/clarity).
 // Built and run by tools/test-clarity-native.py; no Dexcom provider is needed.
 #include "net/clarity/account_store.hpp"
+#include "net/clarity/journal_snapshot.hpp"
 #include "net/clarity/mapped.hpp"
 #include "net/clarity/outbox.hpp"
 #include <cassert>
@@ -255,6 +256,185 @@ void selectReadingsMatchesOutbox() {
     assert(moved.size() == late.size());
     std::printf("selectReadings: activation order and earliest first\n");
 }
+
+// Saved acknowledged and pending glucose counts must be readable without
+// creating an outbox file or needing uploads to be enabled first.
+void savedProgressReadsWithoutMutating() {
+    const auto path = fresh("saved-progress");
+    const auto missing = Outbox::savedProgress(path, account, installation);
+    assert(missing.acknowledged.count == 0 && missing.pending.count == 0);
+    assert(!fs::exists(path));
+
+    const int64_t start = base - 2 * day;
+    std::vector<Reading> readings;
+    stream(readings, "G7PROGRESS", start, 10, start + 10 * minute, start + 265 * 5 * minute);
+    const auto snap = snapshotOf(readings);
+    {
+        Outbox box(path, account, installation);
+        assert(box.prepare(snap, start, base, false));
+        const auto firstBatch = box.pending().times;
+        assert(firstBatch.size() == 256);
+        box.acknowledge("00000000-0000-4000-8000-000000000001");
+        assert(box.prepare(snap, start, base, false));
+        const auto secondBatch = box.pending().times;
+        assert(secondBatch.size() > 0);
+        // Must also work non-exclusively while Outbox is still open.
+        const auto live = Outbox::savedProgress(path, account, installation);
+        assert(live.acknowledged.count == 256);
+        assert(live.acknowledged.first == firstBatch.front());
+        assert(live.acknowledged.last == firstBatch.back());
+        assert(live.pending.count == static_cast<int64_t>(secondBatch.size()));
+        assert(live.pending.first == secondBatch.front());
+        assert(live.pending.last == secondBatch.back());
+    }
+    const auto reopened = Outbox::savedProgress(path, account, installation);
+    assert(reopened.acknowledged.count == 256);
+    assert(reopened.pending.count > 0);
+
+    bool mismatched = false;
+    try {
+        (void)Outbox::savedProgress(path, "99999999-2222-4333-8444-555555555555", installation);
+    } catch (const Error &) {
+        mismatched = true;
+    }
+    assert(mismatched);
+    std::printf("savedProgress: acknowledged=%lld pending=%lld (non-mutating)\n",
+                (long long)reopened.acknowledged.count, (long long)reopened.pending.count);
+}
+
+// Decodes the compressed UserEventRecord array from the Dexcom DataPost wire payload.
+Json decodeUserEvents(std::string_view wireBody) {
+    const auto envelope = Json::parse(wireBody.begin(), wireBody.end());
+    const auto wrapped = Json::parse(envelope.at("DataPost").at("PublicDataContent").get<std::string>());
+    const auto plain = text(gunzip(unbase64(wrapped.at("Content").get<std::string>())));
+    const auto content = Json::parse(plain);
+    for (const auto &entry : content.at("Entries")) {
+        if (entry.at("RecordType") == "UserEventRecord")
+            return Json::parse(entry.at("Records").get<std::string>());
+    }
+    return Json::array();
+}
+
+// Room Journal JSON snapshots drive create, edit, delete, since-window and
+// unavailable-source protection through Outbox::prepare.
+void journalSnapshotLifecycle() {
+    const auto path = fresh("journal-events");
+    Outbox box(path, account, installation);
+    const int64_t since = base - 2 * day;
+    const int64_t t1 = base - 3600, t2 = base - 3000, t3 = base - 2400, t4 = base - 1800, t5 = base - 1200;
+
+    // 1. Create carbs, rapid insulin, long insulin, fingerstick BG and a text-only UTF-8 note.
+    const std::string initialJson =
+        R"({"ids":[10,11,12,13,14],"events":[)"
+        R"({"id":10,"time":)" + std::to_string(t1) + R"(,"kind":3,"value":45,"label":"Lunch","textOnly":false},)"
+        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"(]})";
+    Snapshot s1;
+    assert(parseJournalSnapshot(initialJson, since, s1));
+    assert(s1.numbers.size() == 5);
+    assert(s1.numberInventories.size() == 1);
+    assert(box.prepare(s1, since, base, true));
+    const auto events1 = decodeUserEvents(box.pendingBody());
+    assert(events1.size() == 5);
+    std::string carbEventId;
+    bool sawCarbs = false, sawRapid = false, sawLong = false, sawBg = false, sawNote = false;
+    for (const auto &ev : events1) {
+        assert(ev.at("RecordStatus") == "New");
+        const auto name = ev.at("Name").get<std::string>();
+        if (name == "Carbs") {
+            assert(ev.at("Units") == "grams" && ev.at("Value") == "45");
+            carbEventId = ev.at("EventId").get<std::string>();
+            sawCarbs = true;
+        } else if (name == "Insulin" && ev.at("SubType") == "Fast-Acting") {
+            assert(ev.at("Value") == "450" && ev.at("ValueDescription") == "NovoRapid 4.5");
+            sawRapid = true;
+        } else if (name == "Insulin" && ev.at("SubType") == "Long-Acting") {
+            assert(ev.at("Value") == "1200" && ev.at("ValueDescription") == "Tresiba 12");
+            sawLong = true;
+        } else if (name == "BG") {
+            assert(ev.at("Units") == "mgdl" && ev.at("Value") == "112");
+            assert(ev.at("ValueDescription") == "Meter 112 mg/dL");
+            sawBg = true;
+        } else if (name == "Note") {
+            assert(ev.at("Value") == "Caf\xC3\xA9 walk \xF0\x9F\x9A\xB6");
+            sawNote = true;
+        }
+    }
+    assert(sawCarbs && sawRapid && sawLong && sawBg && sawNote && !carbEventId.empty());
+    box.acknowledge("00000000-0000-4000-8000-000000000010");
+
+    // 2. Unchanged snapshot produces no new upload.
+    assert(!box.prepare(s1, since, base, true));
+
+    // 3. Moving `since` forward past t1 while id=10 stays in `ids` must NOT delete id=10.
+    const std::string newerSinceJson =
+        R"({"ids":[10,11,12,13,14],"events":[)"
+        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"(]})";
+    Snapshot sSince;
+    assert(parseJournalSnapshot(newerSinceJson, t2, sSince));
+    assert(!box.prepare(sSince, t2, base, true));
+
+    // 4. Absent or malformed journal snapshot (no inventory added) must NOT delete anything.
+    Snapshot sMalformed;
+    assert(!parseJournalSnapshot("{broken", since, sMalformed));
+    assert(!parseJournalSnapshot(R"({"ids":["bad"],"events":[]})", since, sMalformed));
+    assert(sMalformed.numberInventories.empty());
+    assert(!box.prepare(sMalformed, since, base, true));
+
+    // 5. Editing an entry sends RecordStatus=Updated with the same EventId.
+    const std::string editedJson =
+        R"({"ids":[10,11,12,13,14],"events":[)"
+        R"({"id":10,"time":)" + std::to_string(t1) + R"(,"kind":3,"value":60,"label":"Lunch","textOnly":false},)"
+        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"(]})";
+    Snapshot sEdited;
+    assert(parseJournalSnapshot(editedJson, since, sEdited));
+    assert(box.prepare(sEdited, since, base, true));
+    const auto eventsEdited = decodeUserEvents(box.pendingBody());
+    assert(eventsEdited.size() == 1);
+    assert(eventsEdited[0].at("RecordStatus") == "Updated");
+    assert(eventsEdited[0].at("EventId") == carbEventId);
+    assert(eventsEdited[0].at("Value") == "60");
+    box.acknowledge("00000000-0000-4000-8000-000000000011");
+
+    // 6. Deleting id=10 from the Room table removes it from `ids` and emits Deleted.
+    const std::string deletedOneJson =
+        R"({"ids":[11,12,13,14],"events":[)"
+        R"({"id":11,"time":)" + std::to_string(t2) + R"(,"kind":1,"value":4.5,"label":"NovoRapid","textOnly":false},)"
+        R"({"id":12,"time":)" + std::to_string(t3) + R"(,"kind":2,"value":12,"label":"Tresiba","textOnly":false},)"
+        R"({"id":13,"time":)" + std::to_string(t4) + R"(,"kind":5,"value":112,"label":"Meter","textOnly":false},)"
+        R"({"id":14,"time":)" + std::to_string(t5) + R"(,"kind":4,"value":0,"label":"Caf\u00e9 walk \ud83d\udeb6","textOnly":true})"
+        R"(]})";
+    Snapshot sDeletedOne;
+    assert(parseJournalSnapshot(deletedOneJson, since, sDeletedOne));
+    assert(box.prepare(sDeletedOne, since, base, true));
+    const auto eventsDel = decodeUserEvents(box.pendingBody());
+    assert(eventsDel.size() == 1);
+    assert(eventsDel[0].at("RecordStatus") == "Deleted");
+    assert(eventsDel[0].at("EventId") == carbEventId);
+    box.acknowledge("00000000-0000-4000-8000-000000000012");
+
+    // 7. An empty valid journal deletes the remaining 4 events.
+    Snapshot sEmpty;
+    assert(parseJournalSnapshot(R"({"ids":[],"events":[]})", since, sEmpty));
+    assert(box.prepare(sEmpty, since, base, true));
+    const auto eventsEmpty = decodeUserEvents(box.pendingBody());
+    assert(eventsEmpty.size() == 4);
+    for (const auto &ev : eventsEmpty) assert(ev.at("RecordStatus") == "Deleted");
+    box.acknowledge("00000000-0000-4000-8000-000000000013");
+    assert(!box.prepare(sEmpty, since, base, true));
+    std::printf("journalSnapshot: create, update, since-protection, malformed-protection, delete\n");
+}
 } // namespace
 
 int main() {
@@ -266,6 +446,8 @@ int main() {
     unsupportedExportedValueIsSkipped();
     interruptedCreationRecovers();
     selectReadingsMatchesOutbox();
+    savedProgressReadsWithoutMutating();
+    journalSnapshotLifecycle();
     fs::remove_all(scratch);
     std::puts("PASS: Clarity outbox and mapped storage");
 }

@@ -3554,6 +3554,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_change_start_confirm">Utiliser le %1$s ? Une date plus ancienne envoie les données antérieures pas encore confirmées. Une date plus récente ignore les données antérieures non envoyées. Les données confirmées et les lots en attente sont conservés ; l\'historique Clarity n\'est ni effacé ni réinitialisé.</string>
     <string name="clarity_use_history">Utiliser l\'historique Libre 3</string>
     <string name="clarity_use_history_desc">Envoyer l\'historique Libre 3 au lieu des valeurs à la minute</string>
+    <string name="clarity_send_journal">Envoyer les entrées du journal</string>
+    <string name="clarity_send_journal_desc">Envoyer les glucides, l\'insuline, les glycémies capillaires, l\'activité et les notes du journal</string>
     <string name="clarity_not_signed_in">Non connecté</string>
     <string name="clarity_signed_in_as">Connecté (compte %1$s)</string>
     <string name="clarity_login_country">Code pays (2 lettres)</string>

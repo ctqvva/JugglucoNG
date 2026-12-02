@@ -245,6 +245,7 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.LIBREVIEW -> showLibreView
                 SettingsSearchCondition.DEXCOM_SHARE -> showDexcomShare
                 SettingsSearchCondition.CLARITY -> showClarity
+                SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
                 SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported

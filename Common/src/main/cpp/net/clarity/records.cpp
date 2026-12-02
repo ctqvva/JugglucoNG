@@ -214,7 +214,8 @@ EventContent eventContent(const Number &n, const std::string &id) {
         e.description = description + (n.mmol ? " mmol/L" : " mg/dL");
         break;
     case NumberKind::Note:
-        e.value = description;
+        if (n.textOnly && n.label.empty()) throw Error("Invalid note value");
+        e.value = n.textOnly ? n.label : description;
         break;
     default: throw Error("Unmapped number category");
     }

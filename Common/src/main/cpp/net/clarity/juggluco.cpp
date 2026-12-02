@@ -26,6 +26,7 @@ struct Status {
 #include "nums/numdata.hpp"
 #include "outbox.hpp"
 #include "account_store.hpp"
+#include "journal_snapshot.hpp"
 #include "number_categories.hpp"
 #include "datbackup.hpp"
 #include "received.hpp"
@@ -34,14 +35,43 @@ struct Status {
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <optional>
 #include <sys/stat.h>
 #include <thread>
 extern Sensoren *sensors;
 extern Backup *backup;
+extern JNIEnv *getenv();
 // resolveExportedMgdl*: the value every other export sends (the user's
 // calibration and chosen lane), so the clinic sees what the app shows.
 #include "net/watchserver/common.hpp"
+namespace {
+jclass clarityJournalClass = nullptr;
+jmethodID clarityJournalSnapshotMethod = nullptr;
+}
 namespace clarity {
+static std::optional<std::string> fetchJournalSnapshot(int64_t since) {
+    if (!clarityJournalClass || !clarityJournalSnapshotMethod)
+        return std::nullopt;
+    JNIEnv *env = getenv();
+    if (!env)
+        return std::nullopt;
+    auto jstr = static_cast<jstring>(env->CallStaticObjectMethod(
+        clarityJournalClass, clarityJournalSnapshotMethod, static_cast<jlong>(since)));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        diagnostic("error: ClarityJournal.snapshot threw an exception");
+        return std::nullopt;
+    }
+    if (!jstr)
+        return std::nullopt;
+    std::string out;
+    if (const char *chars = env->GetStringUTFChars(jstr, nullptr)) {
+        out.assign(chars, static_cast<size_t>(env->GetStringUTFLength(jstr)));
+        env->ReleaseStringUTFChars(jstr, chars);
+    }
+    env->DeleteLocalRef(jstr);
+    return out;
+}
 class Worker {
     std::mutex mutex, sourcesMutex, networkMutex;
     std::condition_variable condition;
@@ -142,96 +172,26 @@ class Worker {
                 mergeReadingRun(result.readings, runBegin);
             }
         result.exported = exportedValue;
-        struct Category { NumberKind kind; double weight; std::string label; };
-        std::vector<Category> categories;
-        bool mmol = false;
+        // JugglucoNG stores journal entries (carbs, insulin, fingersticks,
+        // activity, notes) in Room rather than legacy Numdata. Reading only
+        // the Room journal avoids duplicating Bluetooth meter readings and
+        // does not require legacy librenums label categorization.
         if (o.numbers) {
-            // Do not hold the worker mutex while taking a number-database
-            // lock: a producer can wake the worker while holding that lock.
-            std::lock_guard categoryLock(mutex);
-            mmol = settings->data()->unit == 1;
-            for (int i = 0; i < settings->varcount(); ++i) {
-                NumberKind kind = NumberKind::Ignore;
-                double weight = 1;
-                if (i == settings->data()->bloodvar)
-                    kind = NumberKind::Blood;
-                else if (rapidWeight(i))
-                    kind = NumberKind::Rapid;
-                else if (longWeight(i))
-                    kind = NumberKind::Long;
-                else if ((weight = carboWeight(i)) > 0)
-                    kind = NumberKind::Carbs;
-                else if (isNote(i))
-                    kind = NumberKind::Note;
-                categories.push_back({kind, weight, std::string(settings->getlabel(i))});
+            if (auto json = fetchJournalSnapshot(o.since)) {
+                if (parseJournalSnapshot(*json, o.since, result)) {
+                    const auto &inv = result.numberInventories.back();
+                    const std::array<int64_t, 7> detail{
+                        0, static_cast<int64_t>(inv.keys.size()),
+                        static_cast<int64_t>(result.numbers.size()), 0, 0, 0, 1};
+                    auto prior = numberDiagnostics.find(inv.source);
+                    if (prior == numberDiagnostics.end() || prior->second != detail) {
+                        diagnostic("journal inventory: totalIds=%zu eligible=%zu deletionCheck=enabled",
+                                   inv.keys.size(), result.numbers.size());
+                        numberDiagnostics[inv.source] = detail;
+                    }
+                }
             }
         }
-        // Hold the registry until the copy is complete. closeNums removes its
-        // pointer under this same mutex before destroying the database.
-        std::lock_guard registry(sourcesMutex);
-        if (o.numbers)
-            for (auto *source : sources) {
-                std::lock_guard lock(source->nummutex);
-                const int first = source->getfirstpos(), last = source->getlastpos();
-                if (first < 0 || last < first) {
-                    diagnostic("error: invalid amount source bounds first=%d last=%d", first, last);
-                    continue;
-                }
-                // A mirror may retain only a suffix. Do not reconcile its
-                // pruned prefix (including timestamps shared with the boundary).
-                // An empty pruned source proves deletion only for an event
-                // previously seen with this same retention position.
-                NumberInventory inventory{std::to_string(source->getnewident()),
-                    first == 0 ? 0 : INT64_MAX, first};
-                int64_t live = 0, removed = 0, zeroTime = 0;
-                for (const auto *n = source->begin(), *end = source->end(); n < end; ++n) {
-                    // Inventory membership uses keys, not chronological order.
-                    // A zero-time placeholder or a tombstone must not disable
-                    // deletions for the entire database. No rows are re-sorted.
-                    if (first && n->time)
-                        inventory.firstTime = std::min(inventory.firstTime, int64_t(n->time) + 1);
-                    // Juggluco tombstones are genuine removals, not labels.
-                    if (n->type & Numdata::removedbit) {
-                        ++removed;
-                        continue;
-                    }
-                    if (!n->time) {
-                        ++zeroTime;
-                        continue;
-                    }
-                    ++live;
-                    if (!std::isfinite(n->value)) {
-                        inventory.unreadable(n->time, n->type);
-                        diagnostic("error: skipping non-finite number amount");
-                        continue;
-                    }
-                    auto key = inventory.add(n->time, n->type);
-                    if (n->time < o.since || n->type >= categories.size())
-                        continue;
-                    const auto &category = categories[n->type];
-                    // Only unmapped and Do not send labels are excluded.
-                    if (category.kind == NumberKind::Ignore)
-                        continue;
-                    result.numbers.push_back({key, category.label, n->time, n->value,
-                                              category.kind, category.weight, mmol});
-                }
-                // A nonempty range consisting solely of uninitialized slots
-                // provides no deletion evidence. Empty ranges and tombstones
-                // do: the last genuine amount can have been deleted.
-                const bool inventoryAvailable = first == last || live || removed;
-                const std::array<int64_t, 7> detail{first, last, live, removed, zeroTime,
-                                                    inventory.firstTime, inventoryAvailable};
-                auto prior = numberDiagnostics.find(inventory.source);
-                if (prior == numberDiagnostics.end() || prior->second != detail) {
-                    diagnostic("amount inventory: source=%s first=%d last=%d live=%lld removed=%lld "
-                               "zeroTime=%lld deletionCheck=%s", inventory.source.c_str(), first, last,
-                               (long long)live, (long long)removed, (long long)zeroTime,
-                               inventoryAvailable ? "enabled" : "deferred (only zero-time slots)");
-                    numberDiagnostics[inventory.source] = detail;
-                }
-                if (inventoryAvailable)
-                    result.numberInventories.push_back(std::move(inventory));
-            }
         return result;
     }
     void run() {
@@ -249,7 +209,6 @@ class Worker {
             if (stopping)
                 break;
             dirty = false;
-            checkCategoriesLocked();
             auto options = settings->data()->clarity;
             if (observedGeneration != generation) {
                 observedGeneration = generation;
@@ -363,6 +322,16 @@ class Worker {
         diagnostic("upload worker stopped");
     }
 
+    void loadSavedProgressLocked() {
+        glucoseProgress = {};
+        if (config.is_null())
+            return;
+        const std::string account = config.at("account");
+        const std::string installation = config.at("installationId");
+        const auto path = root + "/" + account + "/outbox.map";
+        glucoseProgress = Outbox::savedProgress(path, account, installation);
+    }
+
   public:
     ~Worker() {
         {
@@ -401,8 +370,14 @@ class Worker {
         }
         try {
             config = AccountStore(root + "/account.map").load();
-            if (!config.is_null()) validateConfig(config);
-            else {
+            if (!config.is_null()) {
+                validateConfig(config);
+                try {
+                    loadSavedProgressLocked();
+                } catch (...) {
+                    caught("load Clarity upload progress");
+                }
+            } else {
                 o.enabled = 0;
                 status = "Sign in to Dexcom";
                 diagnostic("native Clarity storage has no account; uploads disabled until sign-in");
@@ -505,7 +480,6 @@ class Worker {
     }
     Status view() {
         std::lock_guard lock(mutex);
-        checkCategoriesLocked();
         const auto o = settings->data()->clarity;
         return {true, bool(o.enabled), bool(o.libre3History), bool(o.numbers), loginPending, o.since,
                 lastSuccess, glucoseProgress.acknowledged.count, glucoseProgress.acknowledged.last,
@@ -523,12 +497,6 @@ class Worker {
         if (enabled && config.is_null()) {
             diagnostic("error: enabling upload without a signed-in account");
             return "Sign in to Dexcom first";
-        }
-        if (numbers) {
-            if (auto error = categoryErrorLocked()) {
-                diagnostic("error: %s", error);
-                return error;
-            }
         }
         auto &o = settings->data()->clarity;
         o.enabled = enabled;
@@ -560,6 +528,11 @@ class Worker {
             glucoseProgress = {};
         }
         config = std::move(c);
+        try {
+            loadSavedProgressLocked();
+        } catch (...) {
+            caught("load Clarity upload progress");
+        }
         ++generation;
     }
     std::array<std::string, 2> loginBegin(const std::array<std::string, 5> &input) {
@@ -712,6 +685,27 @@ void wakeclarity() { clarity::worker().wake(); }
 void claritynums(Numdata *n) { clarity::worker().add(n); }
 void claritynumsremove(Numdata *n) { clarity::worker().remove(n); }
 #endif
+void initclarityjni(JNIEnv *env) {
+#ifdef JUGGLUCO_CLARITY
+    if (!env || clarityJournalClass != nullptr)
+        return;
+    if (jclass cl = env->FindClass("tk/glucodata/ClarityJournal")) {
+        jmethodID method = env->GetStaticMethodID(cl, "snapshot", "(J)Ljava/lang/String;");
+        if (method != nullptr) {
+            clarityJournalClass = static_cast<jclass>(env->NewGlobalRef(cl));
+            if (clarityJournalClass != nullptr)
+                clarityJournalSnapshotMethod = method;
+        }
+        env->DeleteLocalRef(cl);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        clarity::diagnostic("error: ClarityJournal JNI lookup failed");
+    }
+#else
+    (void)env;
+#endif
+}
 namespace {
 // No C++ exception may escape a JNI entry point. Never log input strings or
 // parser messages: the login callback and import file contain credentials.

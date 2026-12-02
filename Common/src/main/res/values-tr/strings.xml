@@ -3574,6 +3574,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_change_start_confirm">%1$s kullanılsın mı? Daha erken bir tarih, henüz onaylanmamış eski verileri gönderir. Daha geç bir tarih, gönderilmemiş eski verileri atlar. Onaylanmış veriler ve bekleyen paketler korunur; Clarity geçmişi silinmez veya sıfırlanmaz.</string>
     <string name="clarity_use_history">Libre 3 geçmişini kullan</string>
     <string name="clarity_use_history_desc">Dakikalık değerler yerine Libre 3 geçmişini gönder</string>
+    <string name="clarity_send_journal">Günlük kayıtlarını gönder</string>
+    <string name="clarity_send_journal_desc">Günlükteki karbonhidrat, insülin, parmak ölçümleri, aktivite ve notları gönder</string>
     <string name="clarity_not_signed_in">Oturum açılmadı</string>
     <string name="clarity_signed_in_as">Oturum açıldı (hesap %1$s)</string>
     <string name="clarity_login_country">Ülke kodu (2 harf)</string>

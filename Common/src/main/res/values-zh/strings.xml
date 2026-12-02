@@ -3709,6 +3709,8 @@
     <string name="clarity_change_start_confirm">使用 %1$s？较早的日期会发送尚未确认的较旧数据。较晚的日期会跳过未发送的较旧数据。已确认的数据和待发送批次会保留；不会清除或重置 Clarity 历史记录。</string>
     <string name="clarity_use_history">使用 Libre 3 历史数据</string>
     <string name="clarity_use_history_desc">发送 Libre 3 历史数据，而不是每分钟数值</string>
+    <string name="clarity_send_journal">上传日志条目</string>
+    <string name="clarity_send_journal_desc">从日志发送碳水化合物、胰岛素、指血测量、活动和备注</string>
     <string name="clarity_not_signed_in">未登录</string>
     <string name="clarity_signed_in_as">已登录（账户 %1$s）</string>
     <string name="clarity_login_country">国家代码（2 个字母）</string>

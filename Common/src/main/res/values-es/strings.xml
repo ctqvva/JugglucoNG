@@ -3813,6 +3813,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_change_start_confirm">¿Usar el %1$s? Una fecha anterior envía datos antiguos que aún no se han confirmado. Una fecha posterior omite datos antiguos sin enviar. Los datos confirmados y los lotes pendientes se conservan; el historial de Clarity no se borra ni se restablece.</string>
     <string name="clarity_use_history">Usar el historial de Libre 3</string>
     <string name="clarity_use_history_desc">Enviar el historial de Libre 3 en lugar de los valores por minuto</string>
+    <string name="clarity_send_journal">Enviar entradas del diario</string>
+    <string name="clarity_send_journal_desc">Enviar carbohidratos, insulina, mediciones capilares, actividad y notas del diario</string>
     <string name="clarity_not_signed_in">Sin iniciar sesión</string>
     <string name="clarity_signed_in_as">Sesión iniciada (cuenta %1$s)</string>
     <string name="clarity_login_country">Código de país (2 letras)</string>

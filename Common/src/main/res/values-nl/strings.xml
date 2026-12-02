@@ -3589,6 +3589,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_change_start_confirm">%1$s gebruiken? Een eerdere datum stuurt oudere gegevens die nog niet bevestigd zijn. Een latere datum slaat oudere, niet verzonden gegevens over. Bevestigde gegevens en wachtende batches blijven bewaard; de Clarity-geschiedenis wordt niet gewist of gereset.</string>
     <string name="clarity_use_history">Libre 3-geschiedenis gebruiken</string>
     <string name="clarity_use_history_desc">De Libre 3-geschiedenis sturen in plaats van de minuutwaarden</string>
+    <string name="clarity_send_journal">Dagboekitems verzenden</string>
+    <string name="clarity_send_journal_desc">Koolhydraten, insuline, vingerprikken, activiteit en notities uit het dagboek verzenden</string>
     <string name="clarity_not_signed_in">Niet aangemeld</string>
     <string name="clarity_signed_in_as">Aangemeld (account %1$s)</string>
     <string name="clarity_login_country">Landcode (2 letters)</string>

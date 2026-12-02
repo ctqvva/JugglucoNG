@@ -3538,6 +3538,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_change_start_confirm">Usare %1$s? Una data precedente invia i dati più vecchi non ancora confermati. Una data successiva salta i dati più vecchi non inviati. I dati confermati e i lotti in attesa vengono mantenuti; la cronologia di Clarity non viene cancellata né azzerata.</string>
     <string name="clarity_use_history">Usa la cronologia Libre 3</string>
     <string name="clarity_use_history_desc">Invia la cronologia Libre 3 invece dei valori al minuto</string>
+    <string name="clarity_send_journal">Invia voci del diario</string>
+    <string name="clarity_send_journal_desc">Invia carboidrati, insulina, glicemie capillari, attività e note dal diario</string>
     <string name="clarity_not_signed_in">Accesso non effettuato</string>
     <string name="clarity_signed_in_as">Accesso effettuato (account %1$s)</string>
     <string name="clarity_login_country">Codice paese (2 lettere)</string>

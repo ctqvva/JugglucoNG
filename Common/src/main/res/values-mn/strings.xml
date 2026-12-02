@@ -3646,6 +3646,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_change_start_confirm">%1$s-г ашиглах уу? Эрт огноо нь хараахан баталгаажаагүй хуучин өгөгдлийг илгээнэ. Хожуу огноо нь илгээгээгүй хуучин өгөгдлийг алгасна. Баталгаажсан өгөгдөл болон хүлээгдэж буй багцууд хадгалагдана; Clarity-ийн түүх устахгүй, дахин тохируулагдахгүй.</string>
     <string name="clarity_use_history">Libre 3 түүхийг ашиглах</string>
     <string name="clarity_use_history_desc">Минут тутмын утгын оронд Libre 3 түүхийг илгээх</string>
+    <string name="clarity_send_journal">Тэмдэглэлийн бичлэгүүд илгээх</string>
+    <string name="clarity_send_journal_desc">Нүүрс ус, инсулин, хурууны хэмжилт, хөдөлгөөн болон тэмдэглэлүүдийг илгээх</string>
     <string name="clarity_not_signed_in">Нэвтрээгүй</string>
     <string name="clarity_signed_in_as">Нэвтэрсэн (бүртгэл %1$s)</string>
     <string name="clarity_login_country">Улсын код (2 үсэг)</string>

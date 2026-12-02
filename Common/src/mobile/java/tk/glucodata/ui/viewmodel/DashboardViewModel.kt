@@ -1787,6 +1787,7 @@ class DashboardViewModel(
         if (enabled) {
             ensureJournalEntriesObserved()
             tk.glucodata.NightscoutUploadWake.afterJournalEnabled()
+            tk.glucodata.share.Clarity.wake()
         } else {
             stopJournalEntriesObservation()
         }

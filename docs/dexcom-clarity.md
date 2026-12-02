@@ -39,9 +39,18 @@ requested in [issue 790](https://github.com/ctqvva/JugglucoNG/issues/790).
   than forget acknowledgments.
 - **Options** live at the end of `Tings` (`settings->data()->clarity`): enabled,
   start date (default: 14 days before first start), Libre 3 history instead of
-  stream, and amounts.
-- **Amounts** (insulin/carbs/finger sticks) exist natively but need label
-  categories, which NG has no screen for yet. The NG screen never turns them on.
+  stream, and journal entries (`numbers`). Saved acknowledged and pending glucose
+  counts are loaded from `outbox.map` at startup and on account switch even while
+  uploads are turned off.
+- **Journal entries** (`Upload journal entries`, shown when the Journal feature
+  is enabled) upload carbs, rapid and long-acting insulin doses, fingersticks,
+  activity and notes from the Room Journal as Clarity `UserEventRecord` v1.1
+  entries via `ClarityJournal` / `ClarityJournalAccess` / `ClarityJournalEntries`.
+  External mirror sources (`AAPS`, `NIGHTSCOUT`, `API`) and `TEMP_BASAL` rows are
+  excluded. Edits update the existing `EventId` (`RecordStatus: "Updated"`), and
+  row deletions reconcile via the complete table ID inventory (`RecordStatus: "Deleted"`)
+  without falsely deleting entries when the start date moves forward or when the
+  Journal feature is turned off.
 
 ## Crypto provider and key material
 

@@ -4,9 +4,11 @@
 #include "mapped_index.hpp"
 #include "protocol.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <tuple>
+#include <unistd.h>
 namespace clarity {
 namespace {
 struct alignas(8) Root {
@@ -72,11 +74,12 @@ std::string quoted(std::string value) {
 }
 void logEvent(const char *phase,const std::string &batch,const char *action,const SavedEvent &e) {
     const auto r=eventRecord(e.content,0,action); // Log escaping only; not persisted.
+    const auto loggedValue = e.content.kind == NumberKind::Note ? std::string("\"<redacted>\"") : quoted(e.content.value);
     diagnostic("%s event: batch=%s action=%s id=%s key=%s type=%s subtype=%s time=%s display=%s value=%s units=%s",
         phase,batch.c_str(),action,e.content.id.c_str(),e.key.c_str(),
         quoted(r.value("Name","")).c_str(),quoted(r.value("SubType","")).c_str(),
         quoted(timestamp(e.content.time)).c_str(),quoted(e.content.displayTime).c_str(),
-        quoted(e.content.value).c_str(),quoted(r.value("Units","")).c_str());
+        loggedValue.c_str(),quoted(r.value("Units","")).c_str());
 }
 void logGlucose(const char *phase,GlucoseRange r) {
     if (!r.count) diagnostic("%s: count=0",phase);
@@ -380,7 +383,8 @@ struct Outbox::Impl {
                 if(!std::isfinite(n.value) ||
                    ((n.kind==NumberKind::Rapid || n.kind==NumberKind::Long || n.kind==NumberKind::Carbs) && n.value<0) ||
                    (n.kind==NumberKind::Blood && n.value<=0) ||
-                   (n.kind==NumberKind::Carbs && (!std::isfinite(n.weight) || n.weight<=0))) {
+                   (n.kind==NumberKind::Carbs && (!std::isfinite(n.weight) || n.weight<=0)) ||
+                   (n.kind==NumberKind::Note && n.textOnly && n.label.empty())) {
                     diagnostic("error: skipping invalid number amount or category weight (kind=%d)",int(n.kind)); continue;
                 }
                 EventNode old{};
@@ -464,6 +468,31 @@ std::string Outbox::savedInstallation(const std::string &path,const std::string 
     MappedCheckpoint<Root> saved(path,"G7OUTB02",initial(account,uuid()),false);
     if(uuidString(saved.get().account)!=account) throw Error("Clarity outbox identity mismatch");
     return uuidString(saved.get().installation);
+}
+GlucoseProgress Outbox::savedProgress(const std::string &path,const std::string &account,
+                                      const std::string &installation) {
+    if (access(path.c_str(), F_OK) != 0) {
+        if (errno == ENOENT) return {};
+        throw Error("Cannot access mapped Clarity outbox");
+    }
+    MappedCheckpoint<Root> saved(path,"G7OUTB02",initial(account,installation),false);
+    const auto &r = saved.get();
+    if (uuidString(r.account) != account || uuidString(r.installation) != installation)
+        throw Error("Clarity outbox identity mismatch");
+    if (r.count < 0 || bool(r.count) != bool(r.timeIndex) ||
+        (r.count && (r.first <= 0 || r.last < r.first)))
+        throw Error("Invalid mapped Clarity glucose progress");
+    if (!r.pending)
+        return {{r.count, r.first, r.last}, {}};
+    const auto dataPath = path + ".data";
+    if (access(dataPath.c_str(), F_OK) != 0)
+        throw Error("Clarity mapped data is missing");
+    MappedArena data(dataPath);
+    data.checkEnd(r.end);
+    const auto &p = data.get<PendingNode>(r.pending, r.end);
+    if (p.count < 0 || (p.count && (p.first <= 0 || p.last < p.first)))
+        throw Error("Invalid mapped Clarity pending glucose progress");
+    return {{r.count, r.first, r.last}, {p.count, p.first, p.last}};
 }
 bool Outbox::prepare(const Snapshot &s,int64_t since,int64_t now,bool numbers) {return impl->prepare(s,since,now,numbers);}
 PendingBatch Outbox::pending() const {return impl->pending();}

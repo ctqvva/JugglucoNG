@@ -3614,6 +3614,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_change_start_confirm">Legyen %1$s? Korábbi dátum esetén a még nem nyugtázott régebbi adatok is elküldésre kerülnek. Későbbi dátum esetén a régebbi, el nem küldött adatok kimaradnak. A nyugtázott adatok és a várakozó csomagok megmaradnak; a Clarity-előzmények nem törlődnek és nem állnak vissza.</string>
     <string name="clarity_use_history">Libre 3 előzmények használata</string>
     <string name="clarity_use_history_desc">A Libre 3 előzményeinek küldése a percenkénti értékek helyett</string>
+    <string name="clarity_send_journal">Naplóbejegyzések küldése</string>
+    <string name="clarity_send_journal_desc">Szénhidrátok, inzulin, ujjbegyes mérések, aktivitás és jegyzetek küldése a naplóból</string>
     <string name="clarity_not_signed_in">Nincs bejelentkezve</string>
     <string name="clarity_signed_in_as">Bejelentkezve (fiók: %1$s)</string>
     <string name="clarity_login_country">Országkód (2 betű)</string>

@@ -43,6 +43,12 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries ORDER BY timestamp ASC, id ASC")
     suspend fun getEntries(): List<JournalEntryEntity>
 
+    @Query("SELECT id FROM journal_entries ORDER BY id ASC")
+    suspend fun getEntryIds(): List<Long>
+
+    @Query("SELECT * FROM journal_entries WHERE timestamp >= :sinceMillis ORDER BY timestamp ASC, id ASC")
+    suspend fun getEntriesSince(sinceMillis: Long): List<JournalEntryEntity>
+
     @Query("SELECT * FROM journal_entries WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
     suspend fun getRecoveryEntriesPage(afterId: Long, limit: Int): List<JournalEntryEntity>
 
