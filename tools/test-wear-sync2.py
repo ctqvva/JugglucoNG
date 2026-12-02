@@ -37,7 +37,11 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 import java.util.TreeMap
 
-object Applic { var isWearable = false }
+object Applic { var isWearable = false; var app: Any? = null }
+object Libre3Persistence {
+    fun historyGrid(context: Any, serial: String) = 0L
+    fun acceptsPeerHistory(context: Any, serial: String, peerZeroMs: Long) = true
+}
 object SensorIdentity {
     var managed = false
     fun usesNativeDirectStreamShell(serial: String) = managed
@@ -179,6 +183,7 @@ object WearSync2 {
     private const val INCREMENTAL_OVERLAP_SEC = 15L * 60L
     private const val DEEP_SERVE_MIN_INTERVAL_MS = 30L * 60L * 1000L
     private const val MAX_TRIPLES_PER_CHUNK = 360
+    private const val LIBRE3_GRID_TRAILER = 0x4C33475A
     const val TAIL = -1L
     private val lastDeepServeMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
@@ -206,6 +211,7 @@ kotlin += method('private fun sanitizeFrom(') + '\n'
 kotlin += method('private fun allowDeepServe(') + '\n'
 kotlin += method('fun requestSync(') + '\n'
 kotlin += method('private fun serveSensorSince(').replace('private fun', 'fun', 1) + '\n'
+# sendChunk has an expression body, so this also takes encodeChunk, the next function.
 kotlin += method('private fun sendChunk(') + '\n}\n'
 kotlin += (root / 'Common/src/main/java/tk/glucodata/NotificationHistorySource.kt').read_text().replace(
     'package tk.glucodata', '').replace('import android.util.Log', '').replace('import java.util.TreeMap', '')

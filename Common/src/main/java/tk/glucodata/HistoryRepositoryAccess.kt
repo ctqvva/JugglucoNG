@@ -167,6 +167,24 @@ object HistoryRepositoryAccess {
         endTime: Long,
     ): LongArray = getHistoryTimestampsForSensorOrNull(sensorSerial, startTime, endTime) ?: LongArray(0)
 
+    fun storeMissingHistoryBatchBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+    ): LongArray? =
+        runCatching { bridge?.storeMissingHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl) }
+            .onFailure { Log.stack(TAG, "storeMissingHistoryBatchBlocking failed", it) }
+            .getOrNull()
+
+    fun getDeletedHistoryTimestampsForSensorOrNull(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? =
+        runCatching { bridge?.getDeletedHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime) }
+            .onFailure { Log.stack(TAG, "getDeletedHistoryTimestampsForSensorOrNull failed", it) }
+            .getOrNull()
+
     @JvmStatic
     fun isMinuteDeletedByUserOrNull(sensorSerial: String, timestamp: Long): Boolean? =
         runCatching { bridge?.isMinuteDeletedByUserBlocking(sensorSerial, timestamp) }

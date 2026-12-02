@@ -1220,6 +1220,7 @@ class DashboardViewModel(
                 }
                 _glucoseHistory.value = resolveHistoryDisplayList(rawHistory, unitStr, signature)
                 _isLoading.value = false
+                rawHistory.lastOrNull()?.let { tk.glucodata.ReadingPipelineTrace.historyEmitted(it.timestamp, rawHistory.size) }
             }
         }
     }
@@ -1786,8 +1787,10 @@ class DashboardViewModel(
         if (enabled) {
             ensureJournalEntriesObserved()
             tk.glucodata.NightscoutUploadWake.afterJournalEnabled()
+            tk.glucodata.share.Clarity.wake()
         } else {
             stopJournalEntriesObservation()
+            tk.glucodata.share.Clarity.wake()
         }
         refreshNotificationPredictionSurfaces(context)
     }
