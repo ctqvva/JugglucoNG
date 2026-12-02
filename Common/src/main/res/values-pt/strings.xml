@@ -1243,11 +1243,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="export_profile">Exportar perfil</string>
     <string name="export_readable_report">Exportar relatório legível</string>
     <string name="report_style_title">Estilo visual do relatório</string>
-    <string name="report_style_current">Atual</string>
-    <string name="report_style_minimal_swiss">Suíço minimalista</string>
-    <string name="report_style_medical_journal">Revista médica</string>
-    <string name="report_style_dark_ink">Tinta escura premium</string>
-    <string name="report_style_elegant_typography">Tipografia elegante</string>
     <string name="export_successful">Exportação bem-sucedida</string>
     <string name="filled">Preenchido</string>
     <string name="firmware">Firmware</string>
@@ -1398,8 +1393,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">Gerado %1$s · Página %2$d</string>
     <string name="report_patient_information">Informações do paciente</string>
     <string name="report_not_enough_agp">Leituras insuficientes para renderizar o perfil AGP.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">AIQ</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">AIQ</string>
     <string name="report_not_enough_daily_trend">Não há dados diários suficientes para renderizar a tendência.</string>
     <string name="report_no_readings_day">Não há leituras para este dia.</string>
     <string name="report_page1_title">Relatório clínico JugglucoNG CGM</string>
@@ -1412,11 +1407,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_tir_distribution">Tempo na distribuição do intervalo</string>
     <string name="report_goal_met">Meta atingida</string>
     <string name="report_below_goal">Abaixo da meta</string>
-    <string name="report_tir_target">Meta TIR (70%%):</string>
+    <string name="report_tir_target" formatted="false">Meta TIR (70%):</string>
     <string name="report_below_duration">Abaixo: %1$s</string>
     <string name="report_above_duration">Acima: %1$s</string>
     <string name="report_agp_section_title">Perfil glicêmico ambulatorial (faixas percentuais de 24h)</string>
-    <string name="report_reference_targets">Metas de referência: GMI &lt; 7,0%%, CV &lt;= 36%%, Tempo dentro do intervalo &gt;= 70%%.</string>
+    <string name="report_reference_targets" formatted="false">Metas de referência: GMI &lt; 7,0%, CV &lt;= 36%, Tempo dentro do intervalo &gt;= 70%.</string>
     <string name="report_page2_title">JugglucoNG CGM Tendências Diárias e Interpretação</string>
     <string name="report_page2_subtitle">Variabilidade diária, discriminação de métricas e notas de interpretação</string>
     <string name="report_daily_average_trend">Tendência média diária</string>
@@ -1431,7 +1426,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_no_generated_insights_title">Nenhum insight gerado</string>
     <string name="report_no_generated_insights_message">Nenhum aviso de padrão adicional foi gerado para esse intervalo de tempo.</string>
     <string name="report_agp_consensus_title">Referência de consenso AGP</string>
-    <string name="report_agp_consensus_body">As metas referenciadas neste relatório seguem o estilo de consenso internacional da AGP: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 e &lt;54 mg/dL, TAR &gt;180 e &gt;250 mg/dL, com meta CV &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">As metas referenciadas neste relatório seguem o estilo de consenso internacional da AGP: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 e &lt;54 mg/dL, TAR &gt;180 e &gt;250 mg/dL, com meta CV &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Apêndice I - AGP e tabelas diárias</string>
     <string name="report_page3_subtitle">Percentis horários e resultados diários</string>
     <string name="report_hourly_agp_table">Tabela de perfil AGP por hora</string>
@@ -1443,7 +1438,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_showing_latest_days">Mostrando os últimos %1$d de %2$d dias.</string>
     <string name="report_page4_title">JugglucoNG Apêndice II - Eventos e Perfis Diários</string>
     <string name="report_page4_subtitle">Métricas de hipo/hiperexposição e gráficos de perfil diário</string>
-    <string name="report_hypo_hyper_events">Eventos de hipo/hiperexposição</string>
+    <string name="report_hypo_hyper_events" formatted="false">Eventos de hipo/hiperexposição</string>
     <string name="report_hours_per_day">Horas/dia</string>
     <string name="report_events_per_day">Eventos/dia</string>
     <string name="report_avg_duration_h">Duração média (h)</string>

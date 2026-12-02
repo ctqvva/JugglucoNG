@@ -1242,11 +1242,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="export_profile">Exportera profil</string>
     <string name="export_readable_report">Exportera läsbar rapport</string>
     <string name="report_style_title">Rapportens visuella stil</string>
-    <string name="report_style_current">Nuvarande</string>
-    <string name="report_style_minimal_swiss">Minimalistisk schweizisk</string>
-    <string name="report_style_medical_journal">Medicinsk tidskrift</string>
-    <string name="report_style_dark_ink">Premium mörkt bläck</string>
-    <string name="report_style_elegant_typography">Elegant typografi</string>
     <string name="export_successful">Exporten lyckades</string>
     <string name="filled">Fylld</string>
     <string name="firmware">Firmware</string>
@@ -1397,8 +1392,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">Genererade %1$s · Sida %2$d</string>
     <string name="report_patient_information">Patientinformation</string>
     <string name="report_not_enough_agp">Inte tillräckligt med avläsningar för att återge AGP-profilen.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Inte tillräckligt med daglig data för att rendera trend.</string>
     <string name="report_no_readings_day">Inga läsningar för denna dag.</string>
     <string name="report_page1_title">JugglucoNG CGM klinisk rapport</string>
@@ -1411,11 +1406,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_tir_distribution">Tid i intervallfördelning</string>
     <string name="report_goal_met">Målet uppfyllt</string>
     <string name="report_below_goal">Under mål</string>
-    <string name="report_tir_target">TIR-mål (70%%):</string>
+    <string name="report_tir_target" formatted="false">TIR-mål (70%):</string>
     <string name="report_below_duration">Nedan: %1$s</string>
     <string name="report_above_duration">Ovan: %1$s</string>
     <string name="report_agp_section_title">Ambulatorisk glukosprofil (24h percentilband)</string>
-    <string name="report_reference_targets">Referensmål: GMI &lt; 7,0 %%, CV &lt;= 36 %%, Tid inom intervallet &gt;= 70 %%.</string>
+    <string name="report_reference_targets" formatted="false">Referensmål: GMI &lt; 7,0 %, CV &lt;= 36 %, Tid inom intervallet &gt;= 70 %.</string>
     <string name="report_page2_title">JugglucoNG CGM Dagliga trender och tolkning</string>
     <string name="report_page2_subtitle">Daglig variation, metrisk uppdelning och tolkningsanteckningar</string>
     <string name="report_daily_average_trend">Daglig genomsnittlig trend</string>
@@ -1430,7 +1425,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_no_generated_insights_title">Inga genererade insikter</string>
     <string name="report_no_generated_insights_message">Inga ytterligare mönstervarningar genererades för detta tidsintervall.</string>
     <string name="report_agp_consensus_title">AGP konsensusreferens</string>
-    <string name="report_agp_consensus_body">Mål som hänvisas till i denna rapport följer AGPs internationella konsensusstil: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 och &lt;54 mg/dL, TAR &gt;180 och &gt;250 mg/dL, med CV-mål &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">Mål som hänvisas till i denna rapport följer AGPs internationella konsensusstil: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 och &lt;54 mg/dL, TAR &gt;180 och &gt;250 mg/dL, med CV-mål &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Bilaga I - AGP och dagliga tabeller</string>
     <string name="report_page3_subtitle">Timpercentiler och resultat på dagnivå</string>
     <string name="report_hourly_agp_table">Timvis AGP-profiltabell</string>
@@ -1442,7 +1437,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_showing_latest_days">Visar senaste %1$d av %2$d dagar.</string>
     <string name="report_page4_title">JugglucoNG Appendix II - Händelser och dagliga profiler</string>
     <string name="report_page4_subtitle">Hypo/hyperexponeringsmått och profildiagram på dagnivå</string>
-    <string name="report_hypo_hyper_events">Hypo/hyperexponeringshändelser</string>
+    <string name="report_hypo_hyper_events" formatted="false">Hypo/hyperexponeringshändelser</string>
     <string name="report_hours_per_day">Timmar/dag</string>
     <string name="report_events_per_day">Händelser/dag</string>
     <string name="report_avg_duration_h">Genomsnittlig varaktighet (h)</string>

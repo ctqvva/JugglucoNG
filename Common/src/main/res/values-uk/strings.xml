@@ -1255,11 +1255,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="export_profile">Експорт профілю</string>
     <string name="export_readable_report">Експорт читабельного звіту</string>
     <string name="report_style_title">Візуальний стиль звіту</string>
-    <string name="report_style_current">Поточний</string>
-    <string name="report_style_minimal_swiss">Мінімалістичний швейцарський</string>
-    <string name="report_style_medical_journal">Медичний журнал</string>
-    <string name="report_style_dark_ink">Преміальні темні чорнила</string>
-    <string name="report_style_elegant_typography">Елегантна типографіка</string>
     <string name="export_successful">Експорт успішно</string>
     <string name="filled">Заповнений</string>
     <string name="firmware">Прошивка</string>
@@ -1410,8 +1405,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">Створено %1$s · Сторінка %2$d</string>
     <string name="report_patient_information">Інформація про пацієнта</string>
     <string name="report_not_enough_agp">Недостатньо показань для відтворення профілю AGP.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Недостатньо щоденних даних для відображення тенденції.</string>
     <string name="report_no_readings_day">Немає читань на цей день.</string>
     <string name="report_page1_title">Клінічний звіт JugglucoNG CGM</string>
@@ -1424,11 +1419,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_tir_distribution">Час у розподілі діапазону</string>
     <string name="report_goal_met">Мета досягнута</string>
     <string name="report_below_goal">Нижче цілі</string>
-    <string name="report_tir_target">Мета МДП (70%%):</string>
+    <string name="report_tir_target" formatted="false">Мета МДП (70%):</string>
     <string name="report_below_duration">Нижче: %1$s</string>
     <string name="report_above_duration">Вгорі: %1$s</string>
     <string name="report_agp_section_title">Амбулаторний профіль глюкози (24-годинний процентиль)</string>
-    <string name="report_reference_targets">Контрольні цілі: GMI &lt; 7,0%%, CV &lt;= 36%%, Час у діапазоні &gt;= 70%%.</string>
+    <string name="report_reference_targets" formatted="false">Контрольні цілі: GMI &lt; 7,0%, CV &lt;= 36%, Час у діапазоні &gt;= 70%.</string>
     <string name="report_page2_title">Щоденні тенденції та інтерпретація JugglucoNG CGM</string>
     <string name="report_page2_subtitle">Щоденна мінливість, розподіл показників та примітки до інтерпретації</string>
     <string name="report_daily_average_trend">Середньоденний тренд</string>
@@ -1443,7 +1438,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_no_generated_insights_title">Немає згенерованих статистичних даних</string>
     <string name="report_no_generated_insights_message">Для цього періоду часу не було створено додаткових попереджень про шаблони.</string>
     <string name="report_agp_consensus_title">Посилання на консенсус AGP</string>
-    <string name="report_agp_consensus_body">Цілі, згадані в цьому звіті, відповідають міжнародному узгодженому стилю AGP: TIR 70-180 мг/дл (3,9-10,0 ммоль/л), TBR &lt;70 і &lt;54 мг/дл, TAR &gt;180 і &gt;250 мг/дл, з цільовим CV &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">Цілі, згадані в цьому звіті, відповідають міжнародному узгодженому стилю AGP: TIR 70-180 мг/дл (3,9-10,0 ммоль/л), TBR &lt;70 і &lt;54 мг/дл, TAR &gt;180 і &gt;250 мг/дл, з цільовим CV &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Додаток I - AGP і щоденні таблиці</string>
     <string name="report_page3_subtitle">Погодинні процентилі та результати на денному рівні</string>
     <string name="report_hourly_agp_table">Погодинна таблиця профілю AGP</string>
@@ -1455,7 +1450,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_showing_latest_days">Показано останні %1$d з %2$d днів.</string>
     <string name="report_page4_title">JugglucoNG Додаток II - Події та щоденні профілі</string>
     <string name="report_page4_subtitle">Показники гіпо/гіпер експозиції та діаграми профілів на денному рівні</string>
-    <string name="report_hypo_hyper_events">Події гіпо/гіперопромінення</string>
+    <string name="report_hypo_hyper_events" formatted="false">Події гіпо/гіперопромінення</string>
     <string name="report_hours_per_day">Годин/день</string>
     <string name="report_events_per_day">Події/день</string>
     <string name="report_avg_duration_h">Середня тривалість (год)</string>

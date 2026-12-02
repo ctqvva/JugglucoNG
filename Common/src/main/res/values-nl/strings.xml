@@ -1284,16 +1284,11 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="export_profile">Profiel exporteren</string>
     <string name="export_readable_report">Leesbaar rapport exporteren</string>
     <string name="report_style_title">Visuele rapportstijl</string>
-    <string name="report_style_current">Huidig</string>
-    <string name="report_style_minimal_swiss">Minimalistisch Zwitsers</string>
-    <string name="report_style_medical_journal">Medisch tijdschrift</string>
-    <string name="report_style_dark_ink">Premium donkere inkt</string>
     <string name="retry_constantly">Voortdurend</string>
     <string name="retry_forever">Blijf herhalen</string>
     <string name="retry_summary_constant">Voortdurend • %1$d herhalingen</string>
     <string name="retry_summary_constant_forever">Voortdurend • onbeperkt</string>
     <string name="retry_summary_forever">Elke %1$d min • onbeperkt</string>
-    <string name="report_style_elegant_typography">Elegante typografie</string>
     <string name="export_successful">Exporteren succesvol</string>
     <string name="filled">Gevuld</string>
     <string name="firmware">Firmware</string>
@@ -1439,8 +1434,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_generated_page">%1$s gegenereerd · Pagina %2$d</string>
     <string name="report_patient_information">Patiëntinformatie</string>
     <string name="report_not_enough_agp">Niet genoeg metingen om het AGP-profiel weer te geven.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Niet genoeg dagelijkse gegevens om de trend weer te geven.</string>
     <string name="report_no_readings_day">Geen lezingen voor deze dag.</string>
     <string name="report_page1_title">JugglucoNG CGM klinisch rapport</string>
@@ -1453,11 +1448,11 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_tir_distribution">Tijd binnen bereikdistributie</string>
     <string name="report_goal_met">Doel behaald</string>
     <string name="report_below_goal">Onder doel</string>
-    <string name="report_tir_target">TIR-doelstelling (70%%):</string>
+    <string name="report_tir_target" formatted="false">TIR-doelstelling (70%):</string>
     <string name="report_below_duration">Onder: %1$s</string>
     <string name="report_above_duration">Boven: %1$s</string>
     <string name="report_agp_section_title">Ambulant glucoseprofiel (24-uurs percentielbanden)</string>
-    <string name="report_reference_targets">Referentiedoelstellingen: GMI &lt; 7,0%%, CV &lt;= 36%%, Tijd binnen bereik &gt;= 70%%.</string>
+    <string name="report_reference_targets" formatted="false">Referentiedoelstellingen: GMI &lt; 7,0%, CV &lt;= 36%, Tijd binnen bereik &gt;= 70%.</string>
     <string name="report_page2_title">JugglucoNG CGM dagelijkse trends en interpretatie</string>
     <string name="report_page2_subtitle">Dagelijkse variabiliteit, metrische uitsplitsing en interpretatienotities</string>
     <string name="report_daily_average_trend">Dagelijkse gemiddelde trend</string>
@@ -1472,7 +1467,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_no_generated_insights_title">Geen gegenereerde inzichten</string>
     <string name="report_no_generated_insights_message">Er zijn voor deze periode geen aanvullende patroonwaarschuwingen gegenereerd.</string>
     <string name="report_agp_consensus_title">AGP-consensusreferentie</string>
-    <string name="report_agp_consensus_body">De doelstellingen waarnaar in dit rapport wordt verwezen, volgen de internationale consensusstijl van AGP: TIR 70-180 mg/dl (3,9-10,0 mmol/l), TBR &lt;70 en &lt;54 mg/dl, TAR &gt;180 en &gt;250 mg/dl, met CV-doel &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">De doelstellingen waarnaar in dit rapport wordt verwezen, volgen de internationale consensusstijl van AGP: TIR 70-180 mg/dl (3,9-10,0 mmol/l), TBR &lt;70 en &lt;54 mg/dl, TAR &gt;180 en &gt;250 mg/dl, met CV-doel &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Bijlage I - AGP en dagtabellen</string>
     <string name="report_page3_subtitle">Percentielen per uur en uitkomsten op dagniveau</string>
     <string name="report_hourly_agp_table">AGP-profieltabel per uur</string>
@@ -1484,7 +1479,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_showing_latest_days">Laatste %1$d van %2$d dagen weergeven.</string>
     <string name="report_page4_title">JugglucoNG Bijlage II - Evenementen en dagelijkse profielen</string>
     <string name="report_page4_subtitle">Hypo-/hyperblootstellingsstatistieken en profielgrafieken op dagniveau</string>
-    <string name="report_hypo_hyper_events">Hypo-/hyperblootstellingsgebeurtenissen</string>
+    <string name="report_hypo_hyper_events" formatted="false">Hypo-/hyperblootstellingsgebeurtenissen</string>
     <string name="report_hours_per_day">Uren/dag</string>
     <string name="report_events_per_day">Evenementen/dag</string>
     <string name="report_avg_duration_h">Gem. duur (u)</string>

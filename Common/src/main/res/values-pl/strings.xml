@@ -1276,11 +1276,6 @@
     <string name="export_profile">Eksportuj profil</string>
     <string name="export_readable_report">Eksportuj czytelny raport</string>
     <string name="report_style_title">Styl wizualny raportu</string>
-    <string name="report_style_current">Bieżący</string>
-    <string name="report_style_minimal_swiss">Minimalny szwajcarski</string>
-    <string name="report_style_medical_journal">Czasopismo medyczne</string>
-    <string name="report_style_dark_ink">Premium ciemny tusz</string>
-    <string name="report_style_elegant_typography">Elegancka typografia</string>
     <string name="export_successful">Eksport udany</string>
     <string name="filled">Wypełniony</string>
     <string name="firmware">Oprogramowanie sprzętowe</string>
@@ -1431,8 +1426,8 @@
     <string name="report_generated_page">Wygenerowano %1$s · Strona %2$d</string>
     <string name="report_patient_information">Informacje o pacjencie</string>
     <string name="report_not_enough_agp">Za mało odczytów, aby wyrenderować profil AGP.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Za mało danych dziennych, aby wygenerować trend.</string>
     <string name="report_no_readings_day">Brak odczytów na ten dzień.</string>
     <string name="report_page1_title">Raport kliniczny JugglucoNG CGM</string>
@@ -1445,11 +1440,11 @@
     <string name="report_tir_distribution">Czas w rozkładzie zasięgu</string>
     <string name="report_goal_met">Cel osiągnięty</string>
     <string name="report_below_goal">Poniżej bramki</string>
-    <string name="report_tir_target">Cel TIR (70 %%):</string>
+    <string name="report_tir_target" formatted="false">Cel TIR (70 %):</string>
     <string name="report_below_duration">Poniżej: %1$s</string>
     <string name="report_above_duration">Powyżej: %1$s</string>
     <string name="report_agp_section_title">Ambulatoryjny profil glukozy (24-godzinne pasma percentylowe)</string>
-    <string name="report_reference_targets">Cele referencyjne: GMI &lt; 7,0%%, CV &lt;= 36%%, Czas w zakresie &gt;= 70%%.</string>
+    <string name="report_reference_targets" formatted="false">Cele referencyjne: GMI &lt; 7,0%, CV &lt;= 36%, Czas w zakresie &gt;= 70%.</string>
     <string name="report_page2_title">Codzienne trendy i interpretacja JugglucoNG CGM</string>
     <string name="report_page2_subtitle">Dzienna zmienność, podział miar i uwagi dotyczące interpretacji</string>
     <string name="report_daily_average_trend">Średni dzienny trend</string>
@@ -1464,7 +1459,7 @@
     <string name="report_no_generated_insights_title">Brak wygenerowanych spostrzeżeń</string>
     <string name="report_no_generated_insights_message">Dla tego zakresu czasu nie wygenerowano żadnych dodatkowych ostrzeżeń o wzorcach.</string>
     <string name="report_agp_consensus_title">Odniesienie do konsensusu AGP</string>
-    <string name="report_agp_consensus_body">Cele wymienione w tym raporcie są zgodne z międzynarodowym konsensusem AGP: TIR 70–180 mg/dl (3,9–10,0 mmol/l), TBR &lt;70 i &lt;54 mg/dl, TAR &gt;180 i &gt;250 mg/dl, z docelowym współczynnikiem CV &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">Cele wymienione w tym raporcie są zgodne z międzynarodowym konsensusem AGP: TIR 70–180 mg/dl (3,9–10,0 mmol/l), TBR &lt;70 i &lt;54 mg/dl, TAR &gt;180 i &gt;250 mg/dl, z docelowym współczynnikiem CV &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Załącznik I - AGP i tabele dzienne</string>
     <string name="report_page3_subtitle">Percentyle godzinowe i wyniki na poziomie dnia</string>
     <string name="report_hourly_agp_table">Godzinowa tabela profili AGP</string>
@@ -1476,7 +1471,7 @@
     <string name="report_showing_latest_days">Wyświetlanie ostatnich %1$d z %2$d dni.</string>
     <string name="report_page4_title">JugglucoNG Załącznik II - Wydarzenia i codzienne profile</string>
     <string name="report_page4_subtitle">Wskaźniki hipo/nadmiernej ekspozycji i wykresy profili na poziomie dnia</string>
-    <string name="report_hypo_hyper_events">Zdarzenia hipo/nadmiernej ekspozycji</string>
+    <string name="report_hypo_hyper_events" formatted="false">Zdarzenia hipo/nadmiernej ekspozycji</string>
     <string name="report_hours_per_day">Godziny/dzień</string>
     <string name="report_events_per_day">Wydarzenia/dzień</string>
     <string name="report_avg_duration_h">Średni czas trwania (h)</string>

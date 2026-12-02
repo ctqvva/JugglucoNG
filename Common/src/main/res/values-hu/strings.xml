@@ -1469,11 +1469,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="export_profile">Profil exportálása</string>
     <string name="export_readable_report">Olvasható jelentés exportálása</string>
     <string name="report_style_title">Jelentés megjelenési stílusa</string>
-    <string name="report_style_current">Jelenlegi</string>
-    <string name="report_style_minimal_swiss">Minimál svájci</string>
-    <string name="report_style_medical_journal">Orvosi folyóirat</string>
-    <string name="report_style_dark_ink">Prémium sötét tinta</string>
-    <string name="report_style_elegant_typography">Elegáns tipográfia</string>
     <string name="export_successful">Sikeres exportálás</string>
     <string name="filled">Kitöltött</string>
     <string name="firmware">Firmware</string>
@@ -1673,8 +1668,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_generated_page">Létrehozva: %1$s · %2$d. oldal</string>
     <string name="report_patient_information">Betegadatok</string>
     <string name="report_not_enough_agp">Nincs elég mérés az AGP-profil megjelenítéséhez.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Nincs elég napi adat a trend megjelenítéséhez.</string>
     <string name="report_no_readings_day">Erre a napra nincsenek mérések.</string>
     <string name="report_page1_title">JugglucoNG CGM klinikai jelentés</string>
@@ -1687,11 +1682,11 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_tir_distribution">Tartományban töltött idő megoszlása</string>
     <string name="report_goal_met">Cél teljesült</string>
     <string name="report_below_goal">Cél alatt</string>
-    <string name="report_tir_target">TIR-cél (70%%):</string>
+    <string name="report_tir_target" formatted="false">TIR-cél (70%):</string>
     <string name="report_below_duration">Alatta: %1$s</string>
     <string name="report_above_duration">Felette: %1$s</string>
     <string name="report_agp_section_title">Ambuláns glükózprofil (24 órás percentilissávok)</string>
-    <string name="report_reference_targets">Referencia-célértékek: GMI &lt; 7.0%%, CV &lt;= 36%%, tartományban töltött idő &gt;= 70%%.</string>
+    <string name="report_reference_targets" formatted="false">Referencia-célértékek: GMI &lt; 7.0%, CV &lt;= 36%, tartományban töltött idő &gt;= 70%.</string>
     <string name="report_page2_title">JugglucoNG CGM napi trendek és értelmezés</string>
     <string name="report_page2_subtitle">Napi ingadozás, mutatók részletezése és értelmező megjegyzések</string>
     <string name="report_daily_average_trend">Napi átlag trendje</string>
@@ -1706,7 +1701,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_no_generated_insights_title">Nincsenek automatikus megállapítások</string>
     <string name="report_no_generated_insights_message">Ehhez az időszakhoz nem keletkeztek további, mintázatokra vonatkozó figyelmeztetések.</string>
     <string name="report_agp_consensus_title">AGP-konszenzus referencia</string>
-    <string name="report_agp_consensus_body">A jelentés célértékei az AGP nemzetközi konszenzusát követik: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 és &lt;54 mg/dL, TAR &gt;180 és &gt;250 mg/dL, CV-cél &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">A jelentés célértékei az AGP nemzetközi konszenzusát követik: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 és &lt;54 mg/dL, TAR &gt;180 és &gt;250 mg/dL, CV-cél &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG I. függelék - AGP és napi táblázatok</string>
     <string name="report_page3_subtitle">Óránkénti percentilisek és napi eredmények</string>
     <string name="report_hourly_agp_table">Óránkénti AGP-profil táblázata</string>
@@ -1718,7 +1713,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_showing_latest_days">A legutóbbi %1$d nap látható összesen %2$d napból.</string>
     <string name="report_page4_title">JugglucoNG II. függelék - Események és napi profilok</string>
     <string name="report_page4_subtitle">Alacsony/magas glükózszintek mutatói és napi profildiagramok</string>
-    <string name="report_hypo_hyper_events">Alacsony / magas glükózszintű események</string>
+    <string name="report_hypo_hyper_events" formatted="false">Alacsony / magas glükózszintű események</string>
     <string name="report_hours_per_day">Óra/nap</string>
     <string name="report_events_per_day">Esemény/nap</string>
     <string name="report_avg_duration_h">Átlagos időtartam (h)</string>

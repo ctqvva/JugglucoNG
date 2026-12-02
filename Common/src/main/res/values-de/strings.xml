@@ -1350,11 +1350,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="export_profile">Profil exportieren</string>
     <string name="export_readable_report">Lesbaren Bericht exportieren</string>
     <string name="report_style_title">Visueller Berichtsstil</string>
-    <string name="report_style_current">Aktuell</string>
-    <string name="report_style_minimal_swiss">Minimaler Schweizer Stil</string>
-    <string name="report_style_medical_journal">Medizinjournal</string>
-    <string name="report_style_dark_ink">Dunkle Tinte (Premium)</string>
-    <string name="report_style_elegant_typography">Elegante Typografie</string>
     <string name="export_successful">Export erfolgreich</string>
     <string name="filled">Gefüllt</string>
     <string name="firmware">Firmware</string>
@@ -1509,8 +1504,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_generated_page">Generiert %1$s · Seite %2$d</string>
     <string name="report_patient_information">Patienteninformationen</string>
     <string name="report_not_enough_agp">Nicht genügend Messwerte zum Rendern des AGP-Profils.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Nicht genügend tägliche Daten, um einen Trend darzustellen.</string>
     <string name="report_no_readings_day">Für diesen Tag liegen keine Messwerte vor.</string>
     <string name="report_page1_title">Klinischer JugglucoNG CGM-Bericht</string>
@@ -1523,11 +1518,11 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_tir_distribution">Verteilung der Zeit im Bereich</string>
     <string name="report_goal_met">Ziel erreicht</string>
     <string name="report_below_goal">Unterhalb des Ziels</string>
-    <string name="report_tir_target">TIR-Ziel (70 %%):</string>
+    <string name="report_tir_target" formatted="false">TIR-Ziel (70 %):</string>
     <string name="report_below_duration">Unten: %1$s</string>
     <string name="report_above_duration">Oben: %1$s</string>
     <string name="report_agp_section_title">Ambulantes Glukoseprofil (24-Stunden-Perzentilbänder)</string>
-    <string name="report_reference_targets">Referenzziele: GMI &lt; 7,0 %%, CV &lt;= 36 %%, Zeit im Bereich &gt;= 70 %%.</string>
+    <string name="report_reference_targets" formatted="false">Referenzziele: GMI &lt; 7,0 %, CV &lt;= 36 %, Zeit im Bereich &gt;= 70 %.</string>
     <string name="report_page2_title">JugglucoNG CGM Tägliche Trends und Interpretation</string>
     <string name="report_page2_subtitle">Tägliche Variabilität, metrische Aufschlüsselung und Interpretationshinweise</string>
     <string name="report_daily_average_trend">Täglicher durchschnittlicher Trend</string>
@@ -1542,7 +1537,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_no_generated_insights_title">Keine generierten Erkenntnisse</string>
     <string name="report_no_generated_insights_message">Für diesen Zeitraum wurden keine zusätzlichen Musterwarnungen generiert.</string>
     <string name="report_agp_consensus_title">AGP-Konsensreferenz</string>
-    <string name="report_agp_consensus_body">Die in diesem Bericht genannten Ziele folgen dem internationalen AGP-Konsensstil: TIR 70–180 mg/dl (3,9–10,0 mmol/l), TBR &lt;70 und &lt;54 mg/dl, TAR &gt;180 und &gt;250 mg/dl, mit CV-Ziel &lt;= 36 %%.</string>
+    <string name="report_agp_consensus_body" formatted="false">Die in diesem Bericht genannten Ziele folgen dem internationalen AGP-Konsensstil: TIR 70–180 mg/dl (3,9–10,0 mmol/l), TBR &lt;70 und &lt;54 mg/dl, TAR &gt;180 und &gt;250 mg/dl, mit CV-Ziel &lt;= 36 %.</string>
     <string name="report_page3_title">JugglucoNG Anhang I – AGP und Tagestabellen</string>
     <string name="report_page3_subtitle">Stündliche Perzentile und Ergebnisse auf Tagesebene</string>
     <string name="report_hourly_agp_table">Stündliche AGP-Profiltabelle</string>
@@ -1554,7 +1549,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_showing_latest_days">Zeigt die letzten %1$d von %2$d Tagen an.</string>
     <string name="report_page4_title">JugglucoNG Anhang II – Ereignisse und Tagesprofile</string>
     <string name="report_page4_subtitle">Hypo-/Hyper-Expositionsmetriken und Profildiagramme auf Tagesebene</string>
-    <string name="report_hypo_hyper_events">Hypo-/Hyperexpositionsereignisse</string>
+    <string name="report_hypo_hyper_events" formatted="false">Hypo-/Hyperexpositionsereignisse</string>
     <string name="report_hours_per_day">Stunden/Tag</string>
     <string name="report_events_per_day">Ereignisse/Tag</string>
     <string name="report_avg_duration_h">Durchschnittliche Dauer (h)</string>

@@ -1471,11 +1471,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="export_profile">Dhoofinta profile</string>
     <string name="export_readable_report">Dhoofinta Warbixinta la akhriyi karo</string>
     <string name="report_style_title">Ka warbixi qaabka muuqaalka</string>
-    <string name="report_style_current">Hadda</string>
-    <string name="report_style_minimal_swiss">Swiss ugu yar</string>
-    <string name="report_style_medical_journal">Joornaalka Caafimaadka</string>
-    <string name="report_style_dark_ink">Khad madow oo qaali ah</string>
-    <string name="report_style_elegant_typography">Qoraalka xarrago leh</string>
     <string name="export_successful">Dhoofinta guul</string>
     <string name="filled">Buuxsaday</string>
     <string name="firmware">Firmware</string>
@@ -1672,8 +1667,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_generated_page">La sameeyay %1$s · Bogga %2$d</string>
     <string name="report_patient_information">Macluumaadka bukaanka</string>
     <string name="report_not_enough_agp">Akhris ku filan kuma filna in la sameeyo astaanta AGP.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Xog maalmeed kuma filna in la sameeyo isbeddel.</string>
     <string name="report_no_readings_day">Akhris ma jiro maalintan.</string>
     <string name="report_page1_title">JugglucoNG CGM Warbixinta Caafimaadka</string>
@@ -1686,11 +1681,11 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_tir_distribution">Waqtiga kala qaybinta</string>
     <string name="report_goal_met">Goolkii waa la kulmay</string>
     <string name="report_below_goal">Goolka hoose</string>
-    <string name="report_tir_target">Bartilmaameedka TIR (70%):</string>
+    <string name="report_tir_target" formatted="false">Bartilmaameedka TIR (70%):</string>
     <string name="report_below_duration">Hoosta: %1$s</string>
     <string name="report_above_duration">Kor: %1$s</string>
     <string name="report_agp_section_title">Xogta gulukooska ambalaaska ah (boqolkiiba 24)</string>
-    <string name="report_reference_targets">Tixraaca yoolalka: GMI &lt;7.0%%, CV &lt;= 36%%, Time in range&gt;= 70%%</string>
+    <string name="report_reference_targets" formatted="false">Tixraaca yoolalka: GMI &lt;7.0%, CV &lt;= 36%, Time in range&gt;= 70%</string>
     <string name="report_page2_title">JugglucoNG CGM Isbeddellada Maalinlaha ah iyo Fasiraadda</string>
     <string name="report_page2_subtitle">Kala duwanaanshiyaha maalinlaha ah, burburka cabbirka, iyo qoraallada tarjumaada</string>
     <string name="report_daily_average_trend">Dhaqdhaqaaqa celceliska maalinlaha ah</string>
@@ -1705,7 +1700,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_no_generated_insights_title">Ma jiro fikrado la soo saaray</string>
     <string name="report_no_generated_insights_message">Ma jiraan digniino qaabaysan oo dheeraad ah oo loo sameeyay muddadan.</string>
     <string name="report_agp_consensus_title">Tixraaca la isku raacsan yahay ee AGP</string>
-    <string name="report_agp_consensus_body">Bartilmaameedyada lagu sheegay warbixintan waxay raacaan qaabka AGP-ga heshiis caalami ah: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 iyo &lt;54 mg/dL, TAR&gt;180 and&gt;250 mg/dL, with CV goal &lt;=36%%.</string>
+    <string name="report_agp_consensus_body" formatted="false">Bartilmaameedyada lagu sheegay warbixintan waxay raacaan qaabka AGP-ga heshiis caalami ah: TIR 70-180 mg/dL (3.9-10.0 mmol/L), TBR &lt;70 iyo &lt;54 mg/dL, TAR&gt;180 and&gt;250 mg/dL, with CV goal &lt;=36%.</string>
     <string name="report_page3_title">JugglucoNG Lifaaqa I - AGP iyo Miisaska maalinlaha ah</string>
     <string name="report_page3_subtitle">Boqolleyda saacadle ah iyo natiijooyinka heerka maalinta</string>
     <string name="report_hourly_agp_table">Shaxda profile AGP ee saacadle ah</string>
@@ -1717,7 +1712,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_showing_latest_days">Muujinaya %1$d ugu dambeeyay ee %2$d maalmood.</string>
     <string name="report_page4_title">JugglucoNG Lifaaqa II - Dhacdooyinka iyo Xogaha Maalinlaha ah</string>
     <string name="report_page4_subtitle">Halbeegyada muujinta Hypo/hyper iyo jaantusyada profile-heer-maalin</string>
-    <string name="report_hypo_hyper_events">Dhacdooyinka soo-gaadhista hypo/hyper</string>
+    <string name="report_hypo_hyper_events" formatted="false">Dhacdooyinka soo-gaadhista hypo/hyper</string>
     <string name="report_hours_per_day">Saacadaha/maalintii</string>
     <string name="report_events_per_day">Dhacdooyinka/maalintii</string>
     <string name="report_avg_duration_h">Celceliska muddada (h)</string>

@@ -1269,11 +1269,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="export_profile">Profili dışa aktar</string>
     <string name="export_readable_report">Okunabilir Raporu Dışa Aktar</string>
     <string name="report_style_title">Rapor görsel stili</string>
-    <string name="report_style_current">Mevcut</string>
-    <string name="report_style_minimal_swiss">Minimal İsviçre</string>
-    <string name="report_style_medical_journal">Tıp dergisi</string>
-    <string name="report_style_dark_ink">Premium koyu mürekkep</string>
-    <string name="report_style_elegant_typography">Zarif tipografi</string>
     <string name="export_successful">Dışa aktarma başarılı</string>
     <string name="filled">Dolu</string>
     <string name="firmware">Firmware</string>
@@ -1424,8 +1419,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="report_generated_page">%1$s oluşturuldu · Sayfa %2$d</string>
     <string name="report_patient_information">Hasta bilgisi</string>
     <string name="report_not_enough_agp">AGP profilini oluşturmak için yeterli okuma yok.</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">Trendi oluşturmak için yeterli günlük veri yok.</string>
     <string name="report_no_readings_day">Bu gün için okuma yok.</string>
     <string name="report_page1_title">JugglucoNG CGM Klinik Raporu</string>
@@ -1438,11 +1433,11 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="report_tir_distribution">Aralık dağılımındaki süre</string>
     <string name="report_goal_met">Hedefe ulaşıldı</string>
     <string name="report_below_goal">Kale altı</string>
-    <string name="report_tir_target">TIR hedefi (%%70):</string>
+    <string name="report_tir_target" formatted="false">TIR hedefi (%70):</string>
     <string name="report_below_duration">Aşağıda: %1$s</string>
     <string name="report_above_duration">Üstte: %1$s</string>
     <string name="report_agp_section_title">Ambulatuvar glikoz profili (24 saatlik yüzdelik bantlar)</string>
-    <string name="report_reference_targets">Referans hedefleri: GMI &lt; %%7,0, CV &lt;= %%36, Aralıktaki süre &gt;= %%70.</string>
+    <string name="report_reference_targets" formatted="false">Referans hedefleri: GMI &lt; %7,0, CV &lt;= %36, Aralıktaki süre &gt;= %70.</string>
     <string name="report_page2_title">JugglucoNG CGM Günlük Trendler ve Yorumlama</string>
     <string name="report_page2_subtitle">Günlük değişkenlik, metrik döküm ve yorumlama notları</string>
     <string name="report_daily_average_trend">Günlük ortalama trend</string>
@@ -1457,7 +1452,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="report_no_generated_insights_title">Oluşturulan öngörü yok</string>
     <string name="report_no_generated_insights_message">Bu zaman aralığı için ek kalıp uyarısı oluşturulmadı.</string>
     <string name="report_agp_consensus_title">AGP fikir birliği referansı</string>
-    <string name="report_agp_consensus_body">Bu raporda atıfta bulunulan hedefler AGP uluslararası fikir birliği stilini takip etmektedir: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 ve &lt;54 mg/dL, TAR &gt;180 ve &gt;250 mg/dL, CV hedefi &lt;=%%36.</string>
+    <string name="report_agp_consensus_body" formatted="false">Bu raporda atıfta bulunulan hedefler AGP uluslararası fikir birliği stilini takip etmektedir: TIR 70-180 mg/dL (3,9-10,0 mmol/L), TBR &lt;70 ve &lt;54 mg/dL, TAR &gt;180 ve &gt;250 mg/dL, CV hedefi &lt;=%36.</string>
     <string name="report_page3_title">JugglucoNG Ek I - AGP ve Günlük Tablolar</string>
     <string name="report_page3_subtitle">Saatlik yüzdelikler ve gün düzeyinde sonuçlar</string>
     <string name="report_hourly_agp_table">Saatlik AGP profil tablosu</string>
@@ -1469,7 +1464,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="report_showing_latest_days">%2$d günün en son %1$d günü gösteriliyor.</string>
     <string name="report_page4_title">JugglucoNG Ek II - Etkinlikler ve Günlük Profiller</string>
     <string name="report_page4_subtitle">Hipo/hiper maruz kalma ölçümleri ve gün düzeyinde profil grafikleri</string>
-    <string name="report_hypo_hyper_events">Hipo/hiper maruz kalma olayları</string>
+    <string name="report_hypo_hyper_events" formatted="false">Hipo/hiper maruz kalma olayları</string>
     <string name="report_hours_per_day">Saat/gün</string>
     <string name="report_events_per_day">Etkinlik/gün</string>
     <string name="report_avg_duration_h">Ortalama süre (saat)</string>

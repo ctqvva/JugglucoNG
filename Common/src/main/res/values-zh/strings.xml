@@ -1258,11 +1258,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="export_profile">导出配置文件</string>
     <string name="export_readable_report">导出可读报告</string>
     <string name="report_style_title">报告视觉风格</string>
-    <string name="report_style_current">当前</string>
-    <string name="report_style_minimal_swiss">极简瑞士风</string>
-    <string name="report_style_medical_journal">医学期刊</string>
-    <string name="report_style_dark_ink">高级深色墨印</string>
-    <string name="report_style_elegant_typography">优雅排版</string>
     <string name="export_successful">导出成功</string>
     <string name="filled">充满</string>
     <string name="firmware">固件</string>
@@ -1413,8 +1408,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_generated_page">已生成 %1$s · 页 %2$d</string>
     <string name="report_patient_information">患者信息</string>
     <string name="report_not_enough_agp">读数不足，无法渲染 AGP 配置文件。</string>
-    <string name="report_p10_p90">P10-P90</string>
-    <string name="report_iqr_short">IQR</string>
+    <string name="report_p10_p90" formatted="false">P10-P90</string>
+    <string name="report_iqr_short" formatted="false">IQR</string>
     <string name="report_not_enough_daily_trend">没有足够的每日数据来呈现趋势。</string>
     <string name="report_no_readings_day">这一天没有读数。</string>
     <string name="report_page1_title">JugglucoNG CGM 临床报告</string>
@@ -1427,11 +1422,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_tir_distribution">时间范围分布</string>
     <string name="report_goal_met">目标达成</string>
     <string name="report_below_goal">低于目标</string>
-    <string name="report_tir_target">TIR 目标（70%%）：</string>
+    <string name="report_tir_target" formatted="false">TIR 目标（70%）：</string>
     <string name="report_below_duration">下面：%1$s</string>
     <string name="report_above_duration">上图：%1$s</string>
     <string name="report_agp_section_title">动态血糖曲线（24 小时百分位带）</string>
-    <string name="report_reference_targets">参考目标：GMI &lt; 7.0%%，CV &lt;= 36%%，范围时间&gt;= 70%%。</string>
+    <string name="report_reference_targets" formatted="false">参考目标：GMI &lt; 7.0%，CV &lt;= 36%，范围时间&gt;= 70%。</string>
     <string name="report_page2_title">JugglucoNG CGM 每日趋势与解读</string>
     <string name="report_page2_subtitle">每日变化、指标细分和解释说明</string>
     <string name="report_daily_average_trend">日均趋势</string>
@@ -1446,7 +1441,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_no_generated_insights_title">没有生成见解</string>
     <string name="report_no_generated_insights_message">在此时间范围内没有生成其他模式警告。</string>
     <string name="report_agp_consensus_title">AGP共识参考</string>
-    <string name="report_agp_consensus_body">本报告中引用的目标遵循 AGP 国际共识风格：TIR 70-180 mg/dL (3.9-10.0 mmol/L)、TBR &lt;70 和 &lt;54 mg/dL、TAR &gt;180 和 &gt;250 mg/dL，CV 目标 &lt;=36%%。</string>
+    <string name="report_agp_consensus_body" formatted="false">本报告中引用的目标遵循 AGP 国际共识风格：TIR 70-180 mg/dL (3.9-10.0 mmol/L)、TBR &lt;70 和 &lt;54 mg/dL、TAR &gt;180 和 &gt;250 mg/dL，CV 目标 &lt;=36%。</string>
     <string name="report_page3_title">JugglucoNG 附录 I - AGP 和每日表格</string>
     <string name="report_page3_subtitle">每小时百分位数和日级结果</string>
     <string name="report_hourly_agp_table">每小时 AGP 配置文件表</string>
@@ -1458,7 +1453,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_showing_latest_days">显示最近 %1$d 天，共 %2$d 天。</string>
     <string name="report_page4_title">JugglucoNG 附录 II - 活动和每日概况</string>
     <string name="report_page4_subtitle">低/高暴露指标和日级概况图表</string>
-    <string name="report_hypo_hyper_events">低/过度暴露事件</string>
+    <string name="report_hypo_hyper_events" formatted="false">低/过度暴露事件</string>
     <string name="report_hours_per_day">小时/天</string>
     <string name="report_events_per_day">活动/天</string>
     <string name="report_avg_duration_h">平均持续时间（小时）</string>
