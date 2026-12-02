@@ -2724,6 +2724,7 @@
     <string name="sensor_vendor_medtrum">Medtrum</string>
     <string name="sensor_type_libre_2">Libre 2</string>
     <string name="sensor_type_libre_3">Libre 3</string>
+    <string name="sensor_type_lingo">Lingo</string>
     <string name="sensor_type_sibionics_gs1">Sibionics GS1</string>
     <string name="sensor_type_sibionics_2">Sibionics 2</string>
     <string name="sensor_type_sibionics_gs3">Sibionics GS3</string>
@@ -3550,9 +3551,12 @@
     <string name="libre3_managed_identity_imported">%1$d identidades do app importadas</string>
     <string name="libre3_managed_identity_import_failed">Não foi possível carregar as credenciais de conexão: %1$s</string>
     <string name="libre3_managed_identity_missing">Credenciais de conexão indisponíveis. Abra Configurações → Libre 3, verifique a conexão com a internet e tente baixar novamente. O sensor não foi alterado.</string>
+    <string name="libre3_lingo_identity_missing">Importe uma identidade do app Lingo em Configurações → Libre 3 antes de escanear este sensor.</string>
+    <string name="libre3_lingo_version_unsupported">Este sensor Lingo usa uma versão do protocolo de segurança que não é compatível.</string>
     <string name="libre3_status_services_missing">Serviços do sensor não encontrados. Tentando novamente</string>
     <string name="libre3_status_certificate_rejected">Certificado do sensor não reconhecido. Escaneie o sensor novamente</string>
     <string name="libre3_status_identity_missing">Nenhuma identidade do app Libre 3 importada</string>
+    <string name="libre3_status_lingo_identity_missing">Nenhuma identidade do app Lingo importada</string>
     <string name="libre3_status_identity_rejected">O sensor não aceitou a identidade do app</string>
     <string name="libre3_managed_receiver_save_failed">Não foi possível salvar o ID do receptor. Verifique o armazenamento do dispositivo e tente novamente. O pareamento por NFC fica bloqueado até que o ID seja salvo.</string>
 
