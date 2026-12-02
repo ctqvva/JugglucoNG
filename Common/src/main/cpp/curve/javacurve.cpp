@@ -151,6 +151,7 @@ jmethodID jsetinittext = nullptr;
 jmethodID jrminitlayout = nullptr;
 #endif
 extern void initlibreviewjni(JNIEnv *env);
+extern void initclarityjni(JNIEnv *env);
 
 extern bool jinitmessages(JNIEnv *env);
 #ifndef NOLOG
@@ -564,6 +565,7 @@ return JNI_ERR;
 */
 #ifndef WEAROS
   initlibreviewjni(env);
+  initclarityjni(env);
 #endif
 
 #ifdef WEAROS_MESSAGES

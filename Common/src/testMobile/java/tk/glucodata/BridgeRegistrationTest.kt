@@ -49,6 +49,7 @@ class BridgeRegistrationTest {
         // This one is real on both flavours, unlike the shells above.
         assertTrue("FloatingConfigScreenAccess", FloatingConfigScreenAccess.isRegistered())
         assertTrue("LibreviewJournalEntriesAccess", LibreviewJournalEntriesAccess.isRegistered())
+        assertTrue("ClarityJournalAccess", ClarityJournalAccess.isRegistered())
         assertTrue("HistoryRepositoryAccess", HistoryRepositoryAccess.isRegistered())
         assertTrue("HistorySyncBridgeAccess", HistorySyncBridgeAccess.isRegistered())
         assertTrue("CloneRecoveryAccessBridge", CloneRecoveryAccessBridge.isRegistered())

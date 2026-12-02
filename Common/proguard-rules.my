@@ -69,6 +69,12 @@
 # through the registered LibreviewJournalEntriesBridge -- so those rules are gone.
 -keep class tk.glucodata.LibreviewJournal { *; }
 
+# Keep the Dexcom Clarity JNI contracts stable. juggluco.cpp resolves
+# ClarityJournal by FindClass/GetStaticMethodID and populates ClarityStatus
+# fields by FindClass/GetFieldID, so their names and members must survive R8.
+-keep class tk.glucodata.ClarityJournal { *; }
+-keep class tk.glucodata.ClarityStatus { *; }
+
 # Keep TrendEngine names and reflected members stable.
 # TrendAccess in src/main resolves these mobile-only methods by name for
 # notification/dashboard/AOD trend arrows in minified builds.
