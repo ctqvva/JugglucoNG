@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
+import tk.glucodata.ui.theme.AppTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -299,6 +300,12 @@ class DashboardHeaderLayoutTests {
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
         assertEquals(name.left + iconAndGap, lifetime.left, 1f)
+        val label = textLayout("5 / 15").layoutInput
+        assertEquals(AppTypography.labelLarge.fontSize, label.style.fontSize)
+        val emphasis = label.text.spanStyles.single()
+        assertEquals(AppTypography.titleMediumEmphasized.fontSize, emphasis.item.fontSize)
+        assertEquals(0, emphasis.start)
+        assertEquals(1, emphasis.end)
     }
 
     @Test fun earlyLifetimeFillKeepsItsNormalTint() {

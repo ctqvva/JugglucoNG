@@ -65,7 +65,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -603,24 +602,23 @@ private fun SensorLifetimeLine(
                 },
                 label = "SensorLifetime"
             ) { shown ->
+                val typography = MaterialTheme.typography
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
-                val suffixSize = MaterialTheme.typography.labelLarge.fontSize
-                val label = remember(shown, countEnd, suffixSize) {
+                val countStyle = typography.titleMediumEmphasized
+                val label = remember(shown, countEnd, countStyle) {
                     buildAnnotatedString {
                         append(shown)
-                        if (countEnd in 1 until shown.length) {
-                            addStyle(SpanStyle(fontSize = suffixSize), countEnd, shown.length)
-                        }
+                        if (countEnd > 0) addStyle(countStyle.toSpanStyle(), 0, countEnd)
                     }
                 }
                 Text(
                     text = label,
-                    style = (if (countEnd > 0) MaterialTheme.typography.titleLargeEmphasized
-                        else MaterialTheme.typography.labelLarge).copy(
+                    style = typography.labelLarge.copy(
+                        lineHeight = if (countEnd > 0) countStyle.lineHeight else typography.labelLarge.lineHeight,
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = color,
+                    color = if (countEnd > 0) color.copy(alpha = color.alpha * 0.9f) else color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
