@@ -40,6 +40,37 @@ class LumiflexCloudClientTests {
         } finally { java.util.TimeZone.setDefault(original) }
     }
 
+    @Test fun saveTrendPostsTheVendorTrendFields() {
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            val posts = mutableListOf<Pair<String, String>>()
+            val transport = FakeTransport { url, body ->
+                posts += url to body
+                LumiflexCloudClient.HttpResult(200, """{"code":200}""")
+            }
+            val client = LumiflexCloudClient(
+                transport,
+                encrypt = { LumiflexCloudCrypto.encryptEnvelope(it, keys.first) },
+                decrypt = { LumiflexCloudCrypto.decryptEnvelope(it, keys.second) },
+            )
+            val time = java.time.Instant.parse("2026-11-29T16:47:00Z").toEpochMilli()
+            val trend = LumiflexTrend(trendId = "trend-1", timeMs = time, trend = 2, trendValue = 2)
+            assertEquals(LumiflexCloudClient.SyncResult.Ok, client.saveTrend("tok", "u1", trend))
+            val (url, body) = posts.single()
+            assertTrue(url.endsWith("/userTrend/saveOrUpdateUserTrend"))
+            assertEquals("tok", transport.headers.single()[LumiflexCloudConstants.HEADER_TOKEN])
+            val json = JSONObject(LumiflexCloudCrypto.decryptEnvelope(body, keys.second)!!)
+            assertEquals("trend-1", json.getString("trendId"))
+            assertEquals("u1", json.getString("userId"))
+            assertEquals(2, json.getInt("trend"))
+            assertEquals(2, json.getInt("trendValue"))
+            assertEquals("2026-11-29 16:47:00", json.getString("appTime"))
+            assertEquals("UTC", json.getString("appTimeZone"))
+            assertEquals("0", json.getString("dstOffset"))
+        } finally { java.util.TimeZone.setDefault(original) }
+    }
+
     private class FakeTransport(var handler: (String, String) -> LumiflexCloudClient.HttpResult) :
         LumiflexCloudClient.Transport {
         val urls = mutableListOf<String>()

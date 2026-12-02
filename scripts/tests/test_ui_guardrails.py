@@ -73,3 +73,19 @@ class TextControlHeightTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TextPropertyLiteralTests(unittest.TestCase):
+    def hits(self, source):
+        return GUARDRAILS.RULES["text_property_literal"](source, "Example.kt")
+
+    def test_english_handed_to_a_row_or_state_is_rejected(self):
+        for prop in ("title", "subtitle", "summary", "description", "supportingText", "error", "message"):
+            with self.subTest(prop=prop):
+                self.assertEqual(1, len(self.hits(f'SettingsItem({prop} = "Connected")')))
+
+    def test_resources_templates_and_animation_labels_pass(self):
+        self.assertEqual([], self.hits('SettingsItem(title = stringResource(R.string.status_connected))'))
+        self.assertEqual([], self.hits('Row(subtitle = "$count")'))
+        self.assertEqual([], self.hits('animateColorAsState(target, label = "rowContainer")'))
+        self.assertEqual([], self.hits('val pageTitle = "x"'))

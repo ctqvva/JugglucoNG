@@ -550,7 +550,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="select_unit">Select unit</string>
     <string name="select_theme">Select Theme</string>
     <string name="select_language">Select language</string>
-    <string name="system_default">System Default</string>
+    <string name="system_default">System default</string>
     <string name="scanner_label">Scanner</string>
 
     <!-- Debug Settings Strings -->
@@ -772,6 +772,27 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_nfc_command_activate_desc">Force the A0 Activate command during the scan</string>
     <string name="libre3_nfc_command_switch_receiver">A8 Switch Receiver</string>
     <string name="libre3_nfc_command_switch_receiver_desc">Force the A8 Switch Receiver command during the scan</string>
+    <string name="libre3_managed_title">Libre 3</string>
+    <string name="libre3_managed_settings_desc">Receiver ID and connection credentials</string>
+    <string name="libre3_managed_receiver_account">Use LibreView account as receiver ID</string>
+    <string name="libre3_managed_receiver_desc">Receiver ID sent in the NFC command: %1$s. Keep the account value for sensors started by Juggluco before; turn off to use an ID of this phone\'s own.</string>
+    <string name="libre3_managed_identity_none">Connection credentials are not downloaded yet. Select Download identities, then scan the sensor.</string>
+    <string name="libre3_managed_identity_list">App identity set %1$s: %2$s</string>
+    <string name="libre3_managed_identity_desc">The app downloads and verifies connection credentials automatically, then stores them encrypted on this phone for offline use. File import and custom sources are optional advanced settings.</string>
+    <string name="libre3_managed_identity_source">Source %1$s (sha256 %2$s…) from %3$s</string>
+    <string name="libre3_managed_identity_download">Download identities</string>
+    <string name="libre3_managed_source_url">Identity source URL (https)</string>
+    <string name="libre3_managed_source_digest">Identity file SHA-256</string>
+    <string name="libre3_managed_source_save">Use this source</string>
+    <string name="libre3_managed_source_invalid">Enter an https URL and the 64-character SHA-256 of the identity file</string>
+    <string name="libre3_managed_receiver_none">no LibreView account ID yet</string>
+    <string name="libre3_managed_identity_import">Import identity file</string>
+    <string name="libre3_managed_identity_remove">Remove</string>
+    <string name="libre3_managed_identity_imported">Imported %1$d app identities</string>
+    <string name="libre3_managed_identity_import_failed">Could not load connection credentials: %1$s</string>
+    <string name="libre3_managed_identity_missing">Connection credentials are unavailable. Open Settings → Libre 3, check internet access and retry the download. The sensor was not changed.</string>
+    <string name="libre3_lingo_identity_missing">Import a Lingo app identity in Settings → Libre 3 before scanning this sensor.</string>
+    <string name="libre3_lingo_version_unsupported">This Lingo sensor uses an unsupported security version.</string>
     <string name="libre3_activation_legacy_fallback">The open-source Libre 3 activation could not be verified; using the established method.</string>
     <string name="libreview_account_ready">Account ID ready</string>
     <string name="libreview_account_missing">Account ID missing</string>
@@ -2138,7 +2159,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_api_url_label">API URL</string>
     <string name="mq_api_url_desc">Defaults to the HTTPS Glutec API. Change this only for a custom server or plain HTTP.</string>
     <string name="mq_account_title">MQ / Glutec account</string>
-    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore, optional Glutec sync, and SMS account actions.</string>
+    <string name="mq_account_desc">Shared across MQ sensors. Used for vendor restore and optional Glutec sync.</string>
     <string name="mq_account_linked_desc">Manage the shared MQ / Glutec account, API URL, and optional sync used by MQ sensors.</string>
     <string name="mq_account_sign_in_action">Sign in</string>
     <string name="mq_account_clear_action">Clear account</string>
@@ -3089,6 +3110,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_vendor_isens" translatable="false">i-SENS</string>
     <string name="sensor_type_libre_2">Libre 2</string>
     <string name="sensor_type_libre_3">Libre 3</string>
+    <string name="sensor_type_lingo">Lingo</string>
     <string name="sensor_type_sibionics_gs1">Sibionics GS1</string>
     <string name="sensor_type_sibionics_2">Sibionics 2</string>
     <string name="sensor_type_sibionics_gs3">Sibionics GS3</string>
@@ -3355,6 +3377,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="aidex_algorithm_failed">Unable to rebuild sensor history</string>
     <string name="voice_chime_title">Chime before glucose</string>
     <string name="voice_chime_desc">A short tone first, so you are listening when the value is spoken</string>
+    <string name="voice_speak_twice_title">Speak twice</string>
+    <string name="voice_speak_twice_desc">Repeat each glucose reading so it is easier to catch</string>
     <string name="choose_color">Choose color</string>
     <string name="data_smoothing_window_desc">Longer windows smooth out more fluctuations</string>
     <string name="data_smoothing_scope_all">Everywhere</string>
@@ -3563,6 +3587,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
         <item quantity="other">Included %d planned journal entries</item>
     </plurals>
     <string name="ican_calibration_marker">Calibration (F6)</string>
+    <string name="ican_calibration_status">Calibration</string>
+    <string name="ican_calibration_installed">Installed</string>
+    <string name="ican_calibration_not_installed">Not installed</string>
 
     <!-- Spoken glucose trend; no arrow symbols for the TTS engine. -->
     <string name="tts_trend_stable">stable</string>
@@ -3715,6 +3742,60 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_quick_dashboard_desc">One-tap switch at the top of the chart</string>
     <string name="voice_quick_notification">Show in notification</string>
     <string name="voice_quick_notification_desc">Voice button on the glucose notification</string>
+    <!-- Voice on Bluetooth & car audio (#653, #1002) -->
+    <string name="voice_bt_audio_title">Bluetooth &amp; car audio</string>
+    <string name="voice_bt_audio_desc">Speak readings automatically when connected to car or Bluetooth audio</string>
+    <string name="voice_bt_status_active">Active · %1$s</string>
+    <string name="voice_bt_status_paused">Paused for this connection · %1$s</string>
+    <string name="voice_bt_status_waiting_any">Ready · Any Bluetooth audio</string>
+    <string name="voice_bt_status_waiting_device">Ready · %1$s</string>
+    <string name="voice_bt_status_waiting_count">Ready · %1$d devices</string>
+    <string name="voice_bt_status_waiting_car_mode">Ready · Android Auto</string>
+    <string name="voice_bt_status_no_devices">Choose a device to start</string>
+    <string name="voice_bt_resume_session">Resume voice for this connection</string>
+    <string name="voice_bt_devices_title">Audio devices</string>
+    <string name="voice_bt_choose_devices">Choose devices</string>
+    <string name="voice_bt_devices_sheet_desc">Choose when voice readings start automatically</string>
+    <string name="voice_bt_devices_none_summary">Tap to choose car or Bluetooth devices</string>
+    <string name="voice_bt_devices_connected_hint">Connected: %1$s · Tap to select</string>
+    <string name="voice_bt_devices_more_format">%1$s + %2$d more</string>
+    <string name="voice_bt_devices_any_and_car">Any Bluetooth audio · Android Auto</string>
+    <string name="voice_bt_scope_selected">Selected devices</string>
+    <string name="voice_bt_scope_any">Any Bluetooth audio</string>
+    <string name="voice_bt_scope_any_desc">Automatically speak readings whenever any Bluetooth car stereo, headset, or speaker is connected.</string>
+    <string name="voice_bt_car_mode_title">Android Auto &amp; car mode</string>
+    <string name="voice_bt_car_mode_desc">Also activate when Android Auto or car mode is active</string>
+    <string name="voice_bt_car_mode_label">Android Auto</string>
+    <string name="voice_bt_audio_fallback_label">Bluetooth audio</string>
+    <string name="voice_bt_section_connected">Connected now</string>
+    <string name="voice_bt_section_paired">Paired Bluetooth audio</string>
+    <string name="voice_bt_section_saved">Saved devices</string>
+    <string name="voice_bt_device_connected">Connected</string>
+    <string name="voice_bt_device_connected_calls_only">Connected (calls only)</string>
+    <string name="voice_bt_device_paired">Paired</string>
+    <string name="voice_bt_device_not_paired">Not paired</string>
+    <string name="voice_bt_permission_desc">Allow Bluetooth access to pick from paired cars and headsets even when disconnected.</string>
+    <string name="voice_bt_grant_permission">Allow Bluetooth</string>
+    <string name="voice_bt_no_devices_found">No paired Bluetooth audio devices found. Pair your car or headset in Android Bluetooth settings, or connect it now.</string>
+    <string name="voice_bt_show_all_paired">Show all paired devices</string>
+    <string name="voice_bt_show_audio_only">Show audio devices only</string>
+    <string name="voice_bt_interval_title">Speak interval</string>
+    <string name="voice_bt_interval_same">Same as default (%1$s)</string>
+    <string name="voice_bt_speak_alarms_title">Speak alarms while connected</string>
+    <string name="voice_bt_speak_alarms_desc">Announce glucose alarms even when Speak alarms is off</string>
+    <string name="voice_bt_announce_connect_title">Announce on connect</string>
+    <string name="voice_bt_announce_connect_desc">Speak the current reading shortly after connecting</string>
+    <string name="talker_media_sound_desc">Use media volume instead of notification volume for phone announcements</string>
+    <string name="secondsbetween_desc">Minimum gap between new sensor readings</string>
+    <string name="voice_volume_title">Volume</string>
+    <string name="voice_volume_softer">Softer</string>
+    <string name="voice_volume_normal">Normal</string>
+    <string name="voice_volume_louder">Louder</string>
+    <string name="voice_volume_max">Max</string>
+    <string name="voice_bt_announce_delay_title">Connect delay</string>
+    <string name="voice_bt_announce_delay_value">%1$d s</string>
+    <string name="voice_bt_media_stream_title">Route through media audio</string>
+    <string name="voice_bt_media_stream_desc">Play over car stereo media audio so muted notifications do not silence it</string>
     <!-- food catalogue -->
     <string name="open_food_facts" translatable="false">Open Food Facts</string>
     <string name="food_count_of_unit" translatable="false">%1$s × %2$s</string>
@@ -3769,6 +3850,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="food_move_up">Move up</string>
     <string name="food_move_down">Move down</string>
     <string name="spanish">Spanish</string>
+    <string name="portuguese_portugal">Portuguese (Portugal)</string>
+    <string name="portuguese_brazil">Portuguese (Brazil)</string>
     <string name="floating_layout_reading">Reading</string>
     <string name="floating_layout_secondary">Secondary value</string>
     <string name="floating_layout_delta">Delta</string>
@@ -3777,4 +3860,40 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Items above it sit before the camera, the rest after it</string>
     <string name="floating_layout_hidden">Hidden</string>
     <string name="floating_layout_order_desc">Drag a handle to move an item</string>
+    <string name="libre3_status_services_missing">Sensor services missing; retrying</string>
+    <string name="libre3_status_certificate_rejected">Sensor certificate not recognised; scan the sensor again</string>
+    <string name="libre3_status_identity_missing">No Libre 3 app identity imported</string>
+    <string name="libre3_status_lingo_identity_missing">No Lingo app identity imported</string>
+    <string name="libre3_status_identity_rejected">Sensor did not accept the app identity</string>
+    <string name="libre3_managed_receiver_save_failed">Could not save the receiver ID. Check device storage and try again. NFC pairing is blocked until the ID is saved.</string>
+
+    <string name="font_weight_light">Light</string>
+    <string name="font_weight_regular">Regular</string>
+    <string name="font_weight_medium">Medium</string>
+    <string name="calibration_algorithm_sane_weighted_ols_title">Sane Weighted OLS</string>
+    <string name="calibration_algorithm_sane_weighted_ols_desc">Recency-weighted linear fit with slope guardrails</string>
+    <string name="calibration_algorithm_xdrip_median_slope_title">xDrip Median Slope</string>
+    <string name="calibration_algorithm_xdrip_median_slope_desc">Median pair-slope fit (Theil-Sen style), robust to outliers</string>
+    <string name="calibration_algorithm_time_weighted_robust_title">Time-Weighted Robust Regression</string>
+    <string name="calibration_algorithm_time_weighted_robust_desc">Huber-style weighted regression with temporal decay</string>
+    <string name="calibration_algorithm_elastic_interpolation_title">Elastic Time-Weighted Point Interpolation</string>
+    <string name="calibration_algorithm_elastic_interpolation_desc">Local anchor interpolation blended with global trend</string>
+    <string name="calibration_algorithm_adaptive_ensemble_title">Adaptive Ensemble (Recommended)</string>
+    <string name="calibration_algorithm_adaptive_ensemble_desc">Blends robust, elastic and median-slope predictions</string>
+    <string name="sensor_status_idle">Idle</string>
+    <string name="sensor_status_paused">Paused</string>
+    <string name="sensor_status_searching">Searching</string>
+    <string name="sensor_status_connecting">Connecting</string>
+    <string name="sensor_status_discovering">Discovering</string>
+    <string name="sensor_status_discovering_services">Discovering services</string>
+    <string name="sensor_status_subscribing">Subscribing</string>
+    <string name="sensor_status_authenticating">Authenticating</string>
+    <string name="sensor_status_handshaking">Handshaking</string>
+    <string name="sensor_status_syncing_time">Syncing time</string>
+    <string name="sensor_status_waiting_for_data">Waiting for data</string>
+    <string name="sensor_status_error">Error</string>
+    <string name="sensor_status_streaming_awaiting_data">Streaming (awaiting data)</string>
+    <string name="ottai_status_needs_cloud_bind">Needs cloud bind</string>
+    <string name="anytime_status_fetching_history">Fetching history %1$d/%2$d</string>
+    <string name="language_available_title">Available languages</string>
 </resources>

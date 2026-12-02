@@ -62,6 +62,7 @@ import static tk.glucodata.SensorBluetooth.blueone;
 
 public abstract class SuperGattCallback extends BluetoothGattCallback {
     volatile protected boolean stop = false;
+    private volatile boolean retired;
     public static boolean doWearInt = false;
     public static boolean doGadgetbridge = false;
     private static final String LOG_ID = "SuperGattCallback";
@@ -271,6 +272,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     public synchronized void setPause(boolean pause) {
+        if (!pause && retired) return;
         this.stop = pause;
         if (pause) {
             connectDeadline.cancel();
@@ -278,6 +280,18 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         }
         if (doLog)
             Log.i(LOG_ID, "setPause " + pause);
+    }
+
+    protected final boolean isRetired() {
+        return retired;
+    }
+
+    /** Permanently stops this callback instance before its transport or native data is released. */
+    protected final synchronized void retireCallback() {
+        retired = true;
+        stop = true;
+        connectDeadline.cancel();
+        clearPendingConnect();
     }
 
     /**
@@ -945,7 +959,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         previousglucosesensorid = SerialNumber;
         final var fview = Floating.floatview;
         // MainActivity.showmessage=null;
-        final boolean alarmSpeechStarted = glucoseAlertStarted && !DontTalk && Natives.speakalarms();
+        final boolean alarmSpeechStarted = glucoseAlertStarted && !DontTalk
+                && VoiceAudioTrigger.isAlarmSpeechEnabled(Applic.app);
         if (alarmSpeechStarted)
             Talker.nexttime = 0L;
         if (fview != null)
@@ -995,7 +1010,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         UiRefreshBus.requestDataRefresh();
 
         if (!DontTalk) {
-            if (dotalk && !alarmSpeechStarted) {
+            final boolean autoVoiceActive = VoiceAudioTrigger.refreshAndCheckReadingSpeech(Applic.app);
+            final boolean sessionPaused = VoiceAudioTrigger.isSessionPaused(Applic.app);
+            if (!sessionPaused && (dotalk || autoVoiceActive) && !alarmSpeechStarted) {
                 // `talker` is a plain static field that endtalk() can null from another thread
                 // between the dotalk check and the deref - read it into a local once.
                 final Talker currentTalker = talker;
@@ -1021,9 +1038,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     // notifications, and alarm speech) rather than the raw native value.
                     final CurrentDisplaySource.Snapshot speakcurrent =
                             CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout);
+                    final long speakTimeMs = speakcurrent != null ? speakcurrent.getTimeMillis() : timmsec;
                     currentTalker.selspeak(speakcurrent != null
                             ? GlucoseSpeech.format(Applic.app,speakcurrent)
-                            : GlucoseSpeech.format(Applic.app,sglucose.value,sglucose.rate));
+                            : GlucoseSpeech.format(Applic.app,sglucose.value,sglucose.rate), speakTimeMs);
                 }
             }
         }
@@ -1196,7 +1214,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         return Natives.getsensorptr(dataptr);
     }
 
-    private void exportToHealthConnect() {
+    protected final void exportToHealthConnect() {
         if (isWearable || !Natives.gethealthConnect() || Build.VERSION.SDK_INT < 28) {
             return;
         }
@@ -1208,6 +1226,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         }
         var health = HealthConnectAccess.get();
         if (health != null) health.writeAll(sensorptr, SerialNumber);
+    }
+
+    /** Export recovered records without claiming or changing live export ownership. */
+    protected final void exportHistoryToHealthConnect() {
+        if (isWearable || !Natives.gethealthConnect() || Build.VERSION.SDK_INT < 28) return;
+        final long sensorptr = nativeSensorPtr();
+        var health = HealthConnectAccess.get();
+        if (sensorptr != 0L && health != null) health.writeAll(sensorptr, SerialNumber);
     }
 
     /** Finish the accepted live path for a managed driver that publishes explicit lanes. */
@@ -1480,7 +1506,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      * SensorGlucoseData back to the allocator — taking that sensor's history with it.
      */
     synchronized void discard() {
-        stop = true;
+        retireCallback();
         if (doLog) {
             Log.i(LOG_ID, "discard " + SerialNumber);
         }
@@ -1489,7 +1515,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     synchronized void free() {
-        stop = true;
+        retireCallback();
         {
             if (doLog) {
                 Log.i(LOG_ID, "free " + SerialNumber);
