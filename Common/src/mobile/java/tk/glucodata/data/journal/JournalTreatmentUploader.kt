@@ -388,6 +388,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         var deleteFailureCode: Int? = null
         var uploadFailureCode: Int? = null
         var followUpNeeded = false
+        val unconfirmedV1Writes = mutableListOf<JSONObject>()
 
         // Deletes and creates are independent, so a refused delete must not cost us the
         // pending entries: it used to break out of the whole run and, since the tombstone
@@ -514,7 +515,10 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                     val uploadedAt = if (unchanged) now else minOf(entry.updatedAt, current.updatedAt - 1)
                     val storedId = if (unchanged) acceptedRemoteId else result.confirmedRemoteId ?: current.nsRemoteId
                     dao.markEntryUploadedToNightscout(entry.id, storedId, uploadedAt)
-                    if (!unchanged) followUpNeeded = true
+                    if (!unchanged) {
+                        followUpNeeded = true
+                        if (receiveEnabled && result.confirmedRemoteId == null) unconfirmedV1Writes.add(json)
+                    }
                     unchanged || result.confirmedRemoteId != null
                 }
                 if (canCleanOldCopy && oldCopyAction(entry.nsRemoteId, acceptedRemoteId) == OldCopyAction.DELETE) {
@@ -547,7 +551,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         }
 
         val receiveOk = if (receiveEnabled) {
-            receiveRemoteTreatments(baseUrl, rawSecret, useV3)
+            receiveRemoteTreatments(baseUrl, rawSecret, useV3, unconfirmedV1Writes)
         } else {
             true
         }
@@ -799,7 +803,12 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         optString("_id").trim().takeIf { it.isNotBlank() }
             ?: optString("id").trim().takeIf { it.isNotBlank() }
 
-    private fun receiveRemoteTreatments(baseUrl: String, secret: String, useV3: Boolean): Boolean {
+    private fun receiveRemoteTreatments(
+        baseUrl: String,
+        secret: String,
+        useV3: Boolean,
+        unconfirmedV1Writes: List<JSONObject>,
+    ): Boolean {
         val floorKey = "${if (useV3) "v3" else "v1"} ${NightscoutFollowerRegistry.normalizeUrl(baseUrl)}"
         val waitMillis = receiveFloor.waitMillis(floorKey, System.currentTimeMillis())
         if (waitMillis > 0L) {
@@ -811,7 +820,9 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
             receiveFloor.recordRead(floorKey, System.currentTimeMillis())
             if (body.isBlank() || body == "[]") return@runCatching true
             val sensorId = NightscoutFollowerRegistry.deriveSensorId(baseUrl)
-            val imported = NightscoutJournalFollowerImporter.importTreatments(sensorId, body)
+            val imported = NightscoutJournalFollowerImporter.importTreatments(
+                sensorId, withoutV1UploadEchoes(body, unconfirmedV1Writes)
+            )
             if (imported > 0) {
                 UiRefreshBus.requestDataRefresh()
                 Log.i(LOG_ID, "received $imported Nightscout treatment journal items")
@@ -827,6 +838,23 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 Log.e(LOG_ID, if (repeats == 0) message else "$message (repeated ${repeats + 1}x)")
             }
         }.getOrDefault(false)
+    }
+
+    private fun withoutV1UploadEchoes(body: String, sent: List<JSONObject>): String {
+        if (sent.isEmpty()) return body
+        val array = JSONArray(body)
+        val treatments = (0 until array.length()).mapNotNull(array::optJSONObject)
+        // v1 identifiers can collide across installs. Exclude only a unique match for this
+        // receive pass, without recording an ID for remote deletion.
+        val echoes = sent.mapNotNull { upload -> treatments.singleOrNull { it.matchesV1Upload(upload) } }.toSet()
+        return JSONArray(treatments.filterNot { it in echoes }).toString()
+    }
+
+    private fun JSONObject.matchesV1Upload(sent: JSONObject): Boolean = sent.keys().asSequence().all { key ->
+        val expected = sent.opt(key)
+        val actual = opt(key)
+        if (expected is Number && actual is Number) expected.toDouble() == actual.toDouble()
+        else expected == actual
     }
 
     private fun fetchTreatmentsJson(

@@ -160,6 +160,25 @@ class JournalUploadRaceTests {
     }
 
     @Test
+    fun anUnconfirmedV1WriteIsNotImportedOverAConcurrentEdit() {
+        add()
+        JournalTreatmentUploader.setReceiveTreatments(true)
+        server.omitV1Id = true
+        server.beforeAnswer = {
+            edit { copy(amount = 2f) }
+            val other = JSONObject(server.only().toString())
+                .put("_id", "f".repeat(24))
+                .put("insulin", 6.0)
+            server.documents.add(0, other)
+        }
+
+        assertTrue(upload(v3 = false))
+        assertTrue(isDue())
+        assertNull(row()!!.nsRemoteId)
+        assertEquals(listOf(2f, 6f), runBlocking { dao.getEntries().mapNotNull { it.amount }.sorted() })
+    }
+
+    @Test
     fun aTimeEditedDuringItsUploadReplacesTheAcceptedDocument() = onBothServers { v3 ->
         add()
         server.beforeAnswer = { edit { copy(timestamp = timestamp + 600_000L) } }
