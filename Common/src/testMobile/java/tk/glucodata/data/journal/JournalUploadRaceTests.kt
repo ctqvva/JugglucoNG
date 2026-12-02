@@ -1,5 +1,6 @@
 package tk.glucodata.data.journal
 
+import android.os.Looper
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +16,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
@@ -23,10 +25,14 @@ import tk.glucodata.Applic
 import tk.glucodata.Natives
 import tk.glucodata.NightPost
 import tk.glucodata.data.HistoryDatabase
+import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URLDecoder
+import java.time.Duration
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -65,6 +71,7 @@ class JournalUploadRaceTests {
         UploadRaceNightPost.server = server
         UploadRaceNatives.url = server.url
         UploadRaceNatives.wakes = 0
+        UploadRaceNatives.useUploader = true
         resetBackoff()
     }
 
@@ -176,6 +183,72 @@ class JournalUploadRaceTests {
         assertTrue(isDue())
         assertNull(row()!!.nsRemoteId)
         assertEquals(listOf(2f, 6f), runBlocking { dao.getEntries().mapNotNull { it.amount }.sorted() })
+    }
+
+    @Test
+    fun aDeferredReceiveSkipsTheV1EchoWhileTheCorrectionIsRefused() {
+        JournalTreatmentUploader.setReceiveTreatments(true)
+        assertTrue(upload(v3 = false))
+        assertEquals(1, server.v1Reads)
+
+        add()
+        server.omitV1Id = true
+        server.beforeAnswer = { edit { copy(amount = 2f) } }
+        assertTrue(upload(v3 = false))
+        assertTrue(isDue())
+        assertEquals("only the post-write ID lookup ran", 2, server.v1Reads)
+
+        server.refuseV1Writes = true
+        val receiveFloor = JournalTreatmentUploader::class.java.getDeclaredField("receiveFloor")
+            .apply { isAccessible = true }
+            .get(JournalTreatmentUploader) as JournalTreatmentUploader.ReceiveFloor
+        val receiveInterval = Duration.ofMinutes(5)
+        // The handler uses Android's clock, while the receive floor uses wall time.
+        receiveFloor.recordRead("v1 ${server.url}", System.currentTimeMillis() - receiveInterval.toMillis())
+        val wakesBeforeReceive = UploadRaceNatives.wakes
+        shadowOf(Looper.getMainLooper()).idleFor(receiveInterval)
+        assertEquals(wakesBeforeReceive + 1, UploadRaceNatives.wakes)
+        assertFalse(upload(v3 = false))
+
+        assertEquals("the deferred treatment fetch ran", 3, server.v1Reads)
+        assertEquals(4.0, server.only().getDouble("insulin"), 0.0)
+        assertTrue(isDue())
+        assertNull(row()!!.nsRemoteId)
+        assertEquals(listOf(2f), runBlocking { dao.getEntries().mapNotNull { it.amount } })
+    }
+
+    @Test
+    fun followerPollsSkipTheV1EchoFromTheirSendOnlyPass() {
+        val context = Applic.app
+        UploadRaceNatives.useUploader = false
+        NightscoutFollowerRegistry.saveConfig(context, true, server.url, "secret", useV3 = false)
+        NightscoutFollowerRegistry.saveSendTreatments(context, true)
+        add()
+        server.omitV1Id = true
+        server.beforeAnswer = {
+            edit { copy(amount = 2f) }
+            server.refuseV1Writes = true
+        }
+
+        val executor = JournalTreatmentUploader::class.java.getDeclaredField("followerExecutor")
+            .apply { isAccessible = true }
+            .get(JournalTreatmentUploader) as ExecutorService
+        JournalTreatmentUploader.sendAsFollower()
+        executor.submit {}.get(10, TimeUnit.SECONDS)
+
+        assertEquals(1, server.writes)
+        assertEquals("the follower send only did the ID lookup", 1, server.v1Reads)
+        assertTrue(isDue())
+        assertNull(row()!!.nsRemoteId)
+        val batch = JSONArray(server.documents).toString()
+        val sensorId = NightscoutFollowerRegistry.loadConfig(context).sensorId
+        repeat(2) {
+            assertEquals(0, NightscoutJournalFollowerImporter.importTreatments(sensorId, batch))
+        }
+        assertEquals(listOf(2f), runBlocking { dao.getEntries().mapNotNull { it.amount } })
+
+        val otherSensorId = NightscoutFollowerRegistry.deriveSensorId("https://another.example")
+        assertEquals(1, NightscoutJournalFollowerImporter.importTreatments(otherSensorId, batch))
     }
 
     @Test
@@ -376,6 +449,8 @@ class FakeNightscout {
     var beforeDeleteAnswer: () -> Unit = {}
     var refuseDeletes = false
     var omitV1Id = false
+    @Volatile var refuseV1Writes = false
+    @Volatile var v1Reads = 0
     var writes = 0
     var lastBody = ""
     private var nextId = 1
@@ -400,6 +475,8 @@ class FakeNightscout {
         beforeDeleteAnswer = {}
         refuseDeletes = false
         omitV1Id = false
+        refuseV1Writes = false
+        v1Reads = 0
         writes = 0
     }
 
@@ -463,7 +540,12 @@ class FakeNightscout {
             if (header.startsWith("Content-Length:", ignoreCase = true)) length = header.substringAfter(':').trim().toInt()
         }
         val body = ByteArray(length).also { var read = 0; while (read < length) read += input.read(it, read, length - read) }
-        val (code, answer) = if (method == "POST") v1Write(JSONObject(String(body))) else 200 to JSONArray(documents).toString()
+        val (code, answer) = if (method == "POST") {
+            if (refuseV1Writes) 403 to """{"message":"write refused"}""" else v1Write(JSONObject(String(body)))
+        } else {
+            v1Reads++
+            200 to JSONArray(documents).toString()
+        }
         val bytes = answer.toByteArray()
         output.write("HTTP/1.1 $code X\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
         output.flush()
@@ -486,10 +568,11 @@ class UploadRaceNatives {
     companion object {
         var url = ""
         var wakes = 0
+        var useUploader = true
 
         @JvmStatic @Implementation fun __staticInitializer__() {}
         @JvmStatic @Implementation fun getpostTreatments(): Boolean = true
-        @JvmStatic @Implementation fun getuseuploader(): Boolean = true
+        @JvmStatic @Implementation fun getuseuploader(): Boolean = useUploader
         @JvmStatic @Implementation fun getnightuploadurl(): String = url
         @JvmStatic @Implementation fun getnightuploadsecret(): String = "secret"
         @JvmStatic @Implementation fun waketreatments() { wakes++ }
