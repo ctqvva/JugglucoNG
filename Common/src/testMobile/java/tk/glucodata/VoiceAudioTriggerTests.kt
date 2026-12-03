@@ -16,6 +16,10 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.OperationCanceledException
 import android.speech.tts.TextToSpeech
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +38,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowTextToSpeech
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * End-to-end Robolectric verification of [VoiceAudioTrigger] + [VoiceReadings] + [Talker]:
@@ -1324,20 +1329,29 @@ class VoiceAudioTriggerTests {
         assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
         assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
+        val projectionLock = ReflectionHelpers.getStaticField<ReentrantLock>(
+            VoiceAudioTrigger::class.java, "carProjectionLock",
+        )
+        fun scheduledExpiry() = checkNotNull(ReflectionHelpers.getStaticField<ScheduledFuture<*>?>(
+            VoiceAudioTrigger::class.java, "carProjectionExpiryTask",
+        )) { "Projection failure within grace must schedule expiration" }
+        val failure = VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false)
+
         // 1) Failure schedules expiry, then recovery cancels it before deadline -> stays CONNECTED.
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
-            nowMs = fakeMonotonicMs,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        fakeMonotonicMs += 20L
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
-            nowMs = fakeMonotonicMs,
-        )
-        Thread.sleep(160L)
+        // Hold the transition lock to order recovery before expiry even if the scheduler wakes early.
+        val cancelledExpiry = projectionLock.withLock {
+            VoiceAudioTrigger.applyCarProjectionResult(app, failure, nowMs = fakeMonotonicMs)
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            val expiry = scheduledExpiry()
+            fakeMonotonicMs += 20L
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
+                nowMs = fakeMonotonicMs,
+            )
+            expiry
+        }
+        assertTrue("Definitive recovery must cancel the scheduled expiry", cancelledExpiry.isCancelled)
         assertEquals(
             "Definitive recovery must cancel any pending grace-expiry timer",
             VoiceAudioTrigger.CarProjectionStatus.CONNECTED,
@@ -1346,20 +1360,14 @@ class VoiceAudioTriggerTests {
         assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
         // 2) Persistent failure with ZERO subsequent refreshes automatically expires at deadline.
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
-            nowMs = fakeMonotonicMs,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        assertTrue(VoiceAudioTrigger.state.value.autoActive)
-
-        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2L)
-        while (VoiceAudioTrigger.carProjectionStatus == VoiceAudioTrigger.CarProjectionStatus.CONNECTED &&
-            System.nanoTime() < deadline
-        ) {
-            Thread.sleep(20L)
+        val expiry = projectionLock.withLock {
+            VoiceAudioTrigger.applyCarProjectionResult(app, failure, nowMs = fakeMonotonicMs)
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            assertTrue(VoiceAudioTrigger.state.value.autoActive)
+            scheduledExpiry()
         }
+        // UNKNOWN becomes visible before refreshState publishes. Wait for the whole callback.
+        expiry.get(2, TimeUnit.SECONDS)
         assertEquals(
             "Scheduled grace expiration must transition CONNECTED -> UNKNOWN without needing another query",
             VoiceAudioTrigger.CarProjectionStatus.UNKNOWN,
