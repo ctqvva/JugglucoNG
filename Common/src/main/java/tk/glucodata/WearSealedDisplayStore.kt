@@ -93,7 +93,10 @@ object WearSealedDisplayStore {
         val tmp = File(file.parentFile, "${file.name}.tmp")
         DataOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { out ->
             out.writeInt(MAGIC)
-            val entries = snapshot.entries.filter { it.value.isNotEmpty() }.take(MAX_SENSORS)
+            val entries = snapshot.entries
+                .filter { it.value.isNotEmpty() }
+                .sortedByDescending { it.value.keys.maxOrNull() ?: 0L }
+                .take(MAX_SENSORS)
             out.writeShort(entries.size)
             entries.forEach { (key, map) ->
                 val keyBytes = key.toByteArray(Charsets.UTF_8)
@@ -155,13 +158,14 @@ object WearSealedDisplayStore {
         val changed: Boolean
         synchronized(lock) {
             restoreLocked()
+            var mutated = false
             if (!freezeEnabled) {
                 val removed = bySensor.remove(key)
-                changed = removed != null && removed.isNotEmpty()
-                snapshotToPersist = if (changed) snapshotLocked() else null
+                if (removed != null && removed.isNotEmpty()) {
+                    mutated = true
+                }
             } else {
                 val map = bySensor.getOrPut(key) { HashMap() }
-                var mutated = false
                 if (fromMinute > 0L && toMinute >= fromMinute) {
                     val iter = map.entries.iterator()
                     while (iter.hasNext()) {
@@ -180,22 +184,40 @@ object WearSealedDisplayStore {
                         }
                     }
                 }
-                val cutoffMinute = (nowMs / MINUTE_MS) - RETENTION_MINUTES
-                if (cutoffMinute > 0L) {
-                    val iter = map.entries.iterator()
-                    while (iter.hasNext()) {
-                        if (iter.next().key < cutoffMinute) {
-                            iter.remove()
-                            mutated = true
-                        }
-                    }
-                }
                 if (map.isEmpty()) {
                     bySensor.remove(key)
                 }
-                changed = mutated
-                snapshotToPersist = if (mutated) snapshotLocked() else null
             }
+            val cutoffMinute = (nowMs / MINUTE_MS) - RETENTION_MINUTES
+            if (cutoffMinute > 0L) {
+                val sensorIter = bySensor.entries.iterator()
+                while (sensorIter.hasNext()) {
+                    val (_, sensorMap) = sensorIter.next()
+                    val entryIter = sensorMap.entries.iterator()
+                    while (entryIter.hasNext()) {
+                        if (entryIter.next().key < cutoffMinute) {
+                            entryIter.remove()
+                            mutated = true
+                        }
+                    }
+                    if (sensorMap.isEmpty()) {
+                        sensorIter.remove()
+                        mutated = true
+                    }
+                }
+            }
+            if (bySensor.size > MAX_SENSORS) {
+                val keep = bySensor.entries
+                    .sortedByDescending { it.value.keys.maxOrNull() ?: 0L }
+                    .take(MAX_SENSORS)
+                    .map { it.key }
+                    .toSet()
+                if (bySensor.keys.retainAll(keep)) {
+                    mutated = true
+                }
+            }
+            changed = mutated
+            snapshotToPersist = if (mutated) snapshotLocked() else null
         }
         if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
         return changed

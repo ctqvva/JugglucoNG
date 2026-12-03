@@ -431,23 +431,47 @@ internal object ComplicationRenderer {
             NotificationHistorySource.getDisplayHistory(from, isMmol, sensor)
                 .filter { it.timestamp in from..now }
                 .mapNotNull { point ->
-                    val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f }
-                    val value = sealed ?: if (lane) {
+                    val laneValue = if (lane) {
                         point.rawValue.takeIf { it.isFinite() && it > 0f } ?: point.value
                     } else {
                         point.value
                     }
-                    if (value.isFinite() && value > 0f) {
-                        GlucosePoint(point.timestamp, value, point.rawValue)
+                    val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f }
+                    val value = laneValue.takeIf { it.isFinite() && it > 0f } ?: sealed
+                    if (value != null && value.isFinite() && value > 0f) {
+                        GlucosePoint(point.timestamp, value, point.rawValue).also {
+                            it.sealedDisplayValue = point.sealedDisplayValue
+                            it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                        }
                     } else {
                         null
                     }
                 }
         }.getOrDefault(emptyList())
-        val smoothed = smooth(points)
+        val smoothed = applySealedSparkValues(smooth(points))
         sparkCache = smoothed
         sparkCacheAt = now
         return smoothed
+    }
+
+    /**
+     * Overlays sealed display values onto [GlucosePoint.value] after smoothing so
+     * frozen historical readings are drawn verbatim and do not smear neighbors.
+     */
+    internal fun applySealedSparkValues(points: List<GlucosePoint>): List<GlucosePoint> {
+        if (points.isEmpty()) return points
+        if (points.none { it.sealedDisplayValue.isFinite() && it.sealedDisplayValue > 0.1f }) return points
+        return points.map { point ->
+            val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f } ?: return@map point
+            if (point.value == sealed) {
+                point
+            } else {
+                GlucosePoint(point.timestamp, sealed, point.rawValue).also {
+                    it.sealedDisplayValue = point.sealedDisplayValue
+                    it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                }
+            }
+        }
     }
 
     /**
@@ -481,7 +505,12 @@ internal object ComplicationRenderer {
                 timestamp = { it.timestamp },
                 value = { it.value },
                 rawValue = { it.rawValue },
-                withValues = { point, auto, raw -> GlucosePoint(point.timestamp, auto, raw) },
+                withValues = { point, auto, raw ->
+                    GlucosePoint(point.timestamp, auto, raw).also {
+                        it.sealedDisplayValue = point.sealedDisplayValue
+                        it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                    }
+                },
             )
         }.getOrDefault(points)
     }

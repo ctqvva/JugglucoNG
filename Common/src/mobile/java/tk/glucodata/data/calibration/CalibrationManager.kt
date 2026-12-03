@@ -1570,7 +1570,12 @@ object CalibrationManager {
         }
         // A released minute may come back with the very value this guard
         // remembers, and it would never be recorded again in this process.
-        if (released > 0) tk.glucodata.ui.PresentedMinuteRecorder.reset()
+        // Force a deep WearSync2 serve so the watch drops released seals immediately
+        // instead of waiting out the 30-minute deep-serve throttle.
+        if (released > 0) {
+            tk.glucodata.ui.PresentedMinuteRecorder.reset()
+            tk.glucodata.WearSync2.onSealPolicyChanged()
+        }
     }
 
     @JvmOverloads

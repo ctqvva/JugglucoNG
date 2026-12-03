@@ -183,4 +183,73 @@ class WearSealedDisplaySyncTests {
         assertNull(WearSealedDisplayStore.lookup(serial, m1 * minuteMs))
         assertNull(WearSealedDisplayStore.lookup(serial, m3 * minuteMs))
     }
+
+    @Test
+    fun prunesExpiredSensorsAcrossAllEntriesAndRetainsNewestSixteenSensors() {
+        val minuteMs = 60_000L
+        val oldMinute = 29_000_000L
+        // Seed an old sensor that will never receive another chunk.
+        WearSealedDisplayStore.applyChunk(
+            serial = "EXPIRED_SENSOR",
+            fromMinute = oldMinute,
+            toMinute = oldMinute,
+            freezeEnabled = true,
+            sealedByMinute = mapOf(oldMinute to WearSealedDisplayStore.Entry(110f, 0)),
+            nowMs = (oldMinute + 5L) * minuteMs,
+        )
+        assertNotNull(WearSealedDisplayStore.lookup("EXPIRED_SENSOR", oldMinute * minuteMs))
+
+        // 20 days later, a new sensor syncs: EXPIRED_SENSOR must be pruned across all sensors.
+        val recentBaseMinute = oldMinute + 20L * 24L * 60L
+        val nowMs = (recentBaseMinute + 100L) * minuteMs
+        for (i in 1..20) {
+            val m = recentBaseMinute + i.toLong()
+            WearSealedDisplayStore.applyChunk(
+                serial = "SENSOR_$i",
+                fromMinute = m,
+                toMinute = m,
+                freezeEnabled = true,
+                sealedByMinute = mapOf(m to WearSealedDisplayStore.Entry(100f + i, 0)),
+                nowMs = nowMs,
+            )
+        }
+
+        // Expired sensor was pruned.
+        assertNull(WearSealedDisplayStore.lookup("EXPIRED_SENSOR", oldMinute * minuteMs))
+
+        // Newest 16 sensors (5..20) are retained; oldest 4 (1..4) were evicted instead of displacing newer ones.
+        for (i in 1..4) {
+            val m = recentBaseMinute + i.toLong()
+            assertNull("expected older SENSOR_$i to be evicted", WearSealedDisplayStore.lookup("SENSOR_$i", m * minuteMs))
+        }
+        for (i in 5..20) {
+            val m = recentBaseMinute + i.toLong()
+            val entry = WearSealedDisplayStore.lookup("SENSOR_$i", m * minuteMs)
+            assertNotNull("expected newer SENSOR_$i to be retained", entry)
+            assertEquals(100f + i, entry!!.displayMgdl, 0.01f)
+        }
+
+        // Disk writeFile also prioritizes newest 16 sensors regardless of map iteration order.
+        val snapshot = LinkedHashMap<String, Map<Long, WearSealedDisplayStore.Entry>>()
+        for (i in 1..20) {
+            val m = recentBaseMinute + i.toLong()
+            snapshot["sensor_$i"] = mapOf(m to WearSealedDisplayStore.Entry(100f + i, 0))
+        }
+        val tmpFile = File.createTempFile("wear_sealed_retention", ".bin")
+        try {
+            WearSealedDisplayStore.writeFile(tmpFile, snapshot)
+            WearSealedDisplayStore.clearForTests()
+            WearSealedDisplayStore.readFile(tmpFile)
+            for (i in 1..4) {
+                assertNull(WearSealedDisplayStore.lookup("SENSOR_$i", (recentBaseMinute + i.toLong()) * minuteMs))
+            }
+            for (i in 5..20) {
+                val entry = WearSealedDisplayStore.lookup("SENSOR_$i", (recentBaseMinute + i.toLong()) * minuteMs)
+                assertNotNull(entry)
+                assertEquals(100f + i, entry!!.displayMgdl, 0.01f)
+            }
+        } finally {
+            tmpFile.delete()
+        }
+    }
 }
