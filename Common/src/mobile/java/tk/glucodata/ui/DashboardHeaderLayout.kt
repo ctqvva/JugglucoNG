@@ -358,7 +358,7 @@ internal fun DashboardSensorPanel(
             Column(
                 modifier = Modifier.fillMaxSize()
                     .padding(horizontal = SensorPanelPadding, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(SensorPanelRowGap, Alignment.CenterVertically)
             ) {
                 // Quiet window: visible while it runs, so nobody forgets it.
                 if (quietWindowUntilMs > 0L) {
@@ -405,7 +405,6 @@ internal fun DashboardSensorPanel(
                         SensorLifetimeLine(
                             text = lifetimeText,
                             color = animatedContentColor,
-                            modifier = Modifier.padding(top = if (displayName.isNotEmpty()) 4.dp else 0.dp),
                             // The hourglass is the warning, so it always shows; the calendar
                             // is decoration and steps aside when the text needs its room.
                             iconIsDecorative = !showRemainingHours
@@ -485,6 +484,8 @@ private const val SensorLifeFillAlpha = 0.25f
 private val SensorLifeFillEdge = 16.dp
 
 internal val SensorPanelPadding = 12.dp
+// Share the extra space evenly across both gaps in the three-row summary.
+private val SensorPanelRowGap = 4.dp + 2.dp
 /**
  * Every line of the panel that leads with an icon uses this slot and this gap, so the
  * icons share one column and the text after them one left edge.
@@ -603,7 +604,7 @@ private fun SensorLifetimeLine(
             ) { shown ->
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
                 val typography = MaterialTheme.typography
-                val totalStyle = typography.bodyMedium.toSpanStyle().copy(
+                val totalStyle = typography.labelLarge.toSpanStyle().copy(
                     color = color.copy(alpha = color.alpha * 0.72f),
                     fontFeatureSettings = "tnum"
                 )

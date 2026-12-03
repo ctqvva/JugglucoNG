@@ -287,7 +287,7 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun sensorLifetimeHasItsOwnGapAndUsesTheDateAndTimeTypePairing() {
+    @Test fun sensorRowsHaveEqualSpacingAndUseMediumOrHeavierTextForLifetime() {
         header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
         val age = compose.onNodeWithText("s", substring = true, useUnmergedTree = true)
@@ -295,8 +295,8 @@ class DashboardHeaderLayoutTests {
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val lifetime = compose.onNodeWithText("5 / 15", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(age.top - panel.top, panel.bottom - lifetime.bottom, 2f)
-        assertEquals(8f, name.top - age.bottom, 2f)
-        assertEquals(16f, lifetime.top - name.bottom, 2f)
+        assertEquals(12f, name.top - age.bottom, 2f)
+        assertEquals(name.top - age.bottom, lifetime.top - name.bottom, 1f)
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
         assertEquals(name.left + iconAndGap, lifetime.left, 1f)
@@ -306,7 +306,7 @@ class DashboardHeaderLayoutTests {
         assertEquals(AppTypography.titleSmallEmphasized.lineHeight, label.style.lineHeight)
         val total = label.text.spanStyles.single()
         assertEquals(label.style.fontSize, total.item.fontSize)
-        assertEquals(AppTypography.bodyMedium.fontWeight, total.item.fontWeight)
+        assertEquals(AppTypography.labelLarge.fontWeight, total.item.fontWeight)
         assertTrue(total.item.color.alpha < label.style.color.alpha)
         assertEquals(1, total.start)
         assertEquals(label.text.length, total.end)
