@@ -54,6 +54,10 @@ class SettingsSearchCoverageTests {
             "mq_follower_settings_title", "sensor_handover_old_action_title", "sendnow",
         )
         because(
+            "credential status and actions on the Libre 3 screen, which is already indexed",
+            "libre3_managed_credentials",
+        )
+        because(
             "a Statistics filter, not a setting: the overview card's custom time-of-day window",
             "start", "end",
         )
