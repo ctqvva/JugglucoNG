@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -824,24 +823,30 @@ fun SelectTypeStep(
     onNext: () -> Unit,
 ) {
     val horizontalPadding = if (compact) 16.dp else 24.dp
-    val listGap = if (compact) 8.dp else 12.dp
+    val listGap = if (compact) 12.dp else 16.dp
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = horizontalPadding, vertical = 16.dp)
     ) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // Measure the space left after the top bar and Continue, including any larger text.
-            val compactArt = maxHeight < 520.dp || maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.3f
+            val compactArt = maxHeight < 320.dp || maxWidth < 280.dp
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
             ) {
+                // Center the art in any spare room above the choices. When content
+                // overflows, the spacers collapse and the whole body can scroll.
+                Spacer(Modifier.weight(1f))
                 SensorWizardHero(
                     SensorType.SIBIONICS,
                     modifier = Modifier.padding(bottom = 16.dp),
                     compact = compactArt,
                     pairLead = selectedType == SibionicsType.SIBIONICS2,
                 )
+                Spacer(Modifier.weight(1f))
                 tk.glucodata.ui.CgmReadinessSetupBanner(
                     modifier = Modifier.padding(bottom = 16.dp),
                     onOpenReadiness = onNavigateToReadiness,
@@ -913,9 +918,8 @@ private fun SibionicsVariantCard(
     ) {
         Row(
             modifier = Modifier
-                .heightIn(min = 56.dp)
-                .padding(horizontal = if (compact) 16.dp else 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxWidth()
+                .padding(if (compact) 16.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -924,12 +928,17 @@ private fun SibionicsVariantCard(
                 color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Icon(
-                imageVector = Symbols.CheckFilled,
-                contentDescription = null,
-                tint = colors.primary.copy(alpha = checkAlpha),
-                modifier = Modifier.size(24.dp),
-            )
+            Box(
+                modifier = Modifier.size(if (compact) 24.dp else 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Symbols.CheckFilled,
+                    contentDescription = null,
+                    tint = colors.primary.copy(alpha = checkAlpha),
+                    modifier = Modifier.size(if (compact) 20.dp else 24.dp),
+                )
+            }
         }
     }
 }

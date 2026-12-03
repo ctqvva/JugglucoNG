@@ -57,21 +57,41 @@ class SibionicsSetupLayoutTests {
 
     @Test
     fun allFourCardsFitOnARegularScreenWithoutTheReadinessBanner() {
-        showPicker(short = false)
+        showPicker(width = 448, height = 792)
         dismissReadiness()
 
         compose.onNodeWithText("Choose sensor variant").assertDoesNotExist()
-        for (type in SibionicsType.entries.filter { it.setupVisible }) {
-            card(type).assertFullyVisible()
-        }
+        assertChoicesAndContinueFit()
         card(SibionicsType.EU).assertIsSelected()
         capture("regular")
     }
 
     @Test
+    fun portraitWithEnlargedTextKeepsChoicesNextToContinue() {
+        showPicker(width = 408, height = 704, fontScale = 1.5f, dark = true)
+        dismissReadiness()
+
+        assertChoicesAndContinueFit()
+        capture("portrait-large-text")
+    }
+
+    private fun assertChoicesAndContinueFit() {
+        for (type in SibionicsType.entries.filter { it.setupVisible }) {
+            card(type).assertFullyVisible()
+        }
+        val lastCard = card(SibionicsType.SIBIONICS2).getBoundsInRoot()
+        val continueButton = compose.onNodeWithText(string(R.string.continue_action))
+        continueButton.assertFullyVisible()
+        val buttonBounds = continueButton.getBoundsInRoot()
+        assertEquals(16.dp, buttonBounds.top - lastCard.bottom)
+    }
+
+    @Test
     fun shortViewportWithLargeTextScrollsPastReadinessAndKeepsContinuePinned() {
         var continuedWith: SibionicsType? = null
-        showPicker(short = true, onNext = { continuedWith = it })
+        showPicker(width = 300, height = 280, fontScale = 2f, dark = true, compact = true, rtl = true) {
+            continuedWith = it
+        }
 
         val continueButton = compose.onNodeWithText(string(R.string.continue_action))
         continueButton.assertFullyVisible()
@@ -90,25 +110,32 @@ class SibionicsSetupLayoutTests {
         compose.runOnIdle { assertEquals(SibionicsType.SIBIONICS2, continuedWith) }
     }
 
-    private fun showPicker(short: Boolean, onNext: (SibionicsType) -> Unit = {}) {
+    private fun showPicker(
+        width: Int,
+        height: Int,
+        fontScale: Float = 1f,
+        dark: Boolean = false,
+        compact: Boolean = false,
+        rtl: Boolean = false,
+        onNext: (SibionicsType) -> Unit = {},
+    ) {
         compose.setContent {
             CompositionLocalProvider(
-                LocalDensity provides Density(1f, fontScale = if (short) 2f else 1f),
-                LocalLayoutDirection provides if (short) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalDensity provides Density(1f, fontScale = fontScale),
+                LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
                 MaterialTheme(
-                    colorScheme = if (short) darkColorScheme() else lightColorScheme(),
+                    colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
                     typography = AppTypography,
                 ) {
                     Box(
-                        Modifier.size(
-                            width = if (short) 300.dp else 400.dp,
-                            height = if (short) 280.dp else 640.dp,
-                        ).background(MaterialTheme.colorScheme.surface).testTag("picker")
+                        Modifier.size(width.dp, height.dp)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .testTag("picker")
                     ) {
                         var selected by remember { mutableStateOf(SibionicsType.EU) }
                         SelectTypeStep(
-                            compact = short,
+                            compact = compact,
                             selectedType = selected,
                             onNavigateToReadiness = {},
                             onTypeSelected = { selected = it },
