@@ -1,15 +1,12 @@
 package tk.glucodata
 
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 import tk.glucodata.alerts.AlertConfig
 import tk.glucodata.alerts.AlertDefaults
 import tk.glucodata.alerts.AlertDeliveryMode
 import tk.glucodata.alerts.AlertNotificationDismissAction
 import tk.glucodata.alerts.AlertRepository
-import tk.glucodata.alerts.AlertSoundVolume
 import tk.glucodata.alerts.AlertType
-import tk.glucodata.alerts.HapticProfile
 import tk.glucodata.alerts.sanitizeAlertDurationSeconds
 import tk.glucodata.alerts.sanitizeExpiryWarningMinutes
 import tk.glucodata.alerts.sanitizeSoundDelaySeconds
@@ -23,8 +20,8 @@ import tk.glucodata.alerts.sanitizeSoundDelaySeconds
  * 10.0 mmol/L on the phone, or audible alarms on the watch after sound was disabled on
  * the phone).
  *
- * The phone remains authoritative for configuration. Device-local fields that cannot
- * travel cleanly (custom ringtone content URIs and phone camera flash) are preserved on
+ * The phone remains authoritative for configuration. Device-local fields (custom ringtone
+ * content URIs, phone camera flash, sound volume, and haptic profile) are preserved on
  * the receiving watch.
  */
 object WearAlertConfigSync {
@@ -57,9 +54,7 @@ object WearAlertConfigSync {
     private const val F_DELIVERY = "delivery"
     private const val F_DND = "dnd"
     private const val F_SOUND = "sound"
-    private const val F_SOUND_VOL = "soundVol"
     private const val F_VIBRATION = "vibration"
-    private const val F_HAPTIC = "haptic"
     private const val F_SOUND_DELAY_ON = "soundDelayOn"
     private const val F_SOUND_DELAY_SEC = "soundDelaySec"
     private const val F_SNOOZE = "snooze"
@@ -133,9 +128,7 @@ object WearAlertConfigSync {
             line(F_DELIVERY, config.deliveryMode.name)
             line(F_DND, config.overrideDND)
             line(F_SOUND, config.soundEnabled)
-            line(F_SOUND_VOL, AlertSoundVolume.sanitize(config.soundVolumePercent))
             line(F_VIBRATION, config.vibrationEnabled)
-            line(F_HAPTIC, config.hapticProfile.name)
             line(F_SOUND_DELAY_ON, config.soundDelayEnabled)
             line(F_SOUND_DELAY_SEC, sanitizeSoundDelaySeconds(config.type, config.soundDelaySeconds))
             line(F_SNOOZE, config.defaultSnoozeMinutes)
@@ -221,11 +214,7 @@ object WearAlertConfigSync {
                 deliveryMode = parseEnum(fields[F_DELIVERY], base.deliveryMode),
                 overrideDND = fields[F_DND]?.toBooleanStrictOrNull() ?: base.overrideDND,
                 soundEnabled = fields[F_SOUND]?.toBooleanStrictOrNull() ?: base.soundEnabled,
-                soundVolumePercent = AlertSoundVolume.sanitize(
-                    fields[F_SOUND_VOL]?.toIntOrNull() ?: base.soundVolumePercent,
-                ),
                 vibrationEnabled = fields[F_VIBRATION]?.toBooleanStrictOrNull() ?: base.vibrationEnabled,
-                hapticProfile = parseEnum(fields[F_HAPTIC], base.hapticProfile),
                 soundDelayEnabled = fields[F_SOUND_DELAY_ON]?.toBooleanStrictOrNull() ?: base.soundDelayEnabled,
                 soundDelaySeconds = sanitizeSoundDelaySeconds(
                     type,
@@ -291,7 +280,7 @@ object WearAlertConfigSync {
 
     /**
      * Adapts one phone-authored [AlertConfig] for the watch: converts display-unit fields if
-     * needed and preserves device-local ringtone URI and flash settings.
+     * needed and preserves device-local ringtone URI, flash, volume, and haptic profile.
      */
     internal fun resolveForTarget(
         incoming: AlertConfig,
@@ -305,6 +294,8 @@ object WearAlertConfigSync {
         deltaBorder = convertDisplayUnit(incoming.deltaBorder, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
         customSoundUri = existingLocal.customSoundUri,
         flashEnabled = existingLocal.flashEnabled,
+        soundVolumePercent = existingLocal.soundVolumePercent,
+        hapticProfile = existingLocal.hapticProfile,
     )
 
     internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean): Int {
@@ -341,53 +332,28 @@ object WearAlertConfigSync {
 
     // ------------------------------------------------------------- phone side
 
-    private val lastSentHashByNode = ConcurrentHashMap<String, Int>()
+    // MessageClient completion does not acknowledge application on the watch. Answer every
+    // request with a snapshot: the next request retries a lost reply, independently per node.
+    internal val delivery = WearPrefsDelivery(
+        encode = { encode(currentSnapshot()) },
+        send = { node, payload ->
+            val sender = MessageSender.getMessageSender()
+            if (sender != null && MessageSender.outgoingAllowed()) {
+                if (node == null) sender.sendAlertConfig(payload) else sender.sendAlertConfig(node, payload)
+            }
+        },
+    )
 
     @JvmStatic
     fun pushTo(nodeName: String?) {
         if (Applic.isWearable) return
-        val target = nodeName ?: return
-        runCatching {
-            val payload = encode(currentSnapshot())
-            val sender = MessageSender.getMessageSender()
-            if (sender == null || !MessageSender.outgoingAllowed()) {
-                lastSentHashByNode.remove(target)
-                return
-            }
-            sender.sendAlertConfig(target, payload)
-            lastSentHashByNode[target] = payload.contentHashCode()
-        }.onFailure {
-            lastSentHashByNode.remove(target)
-            Log.stack(LOG_ID, "pushTo", it)
-        }
+        runCatching { delivery.pushTo(nodeName) }.onFailure { Log.stack(LOG_ID, "pushTo", it) }
     }
 
     @JvmStatic
     fun push() {
         if (Applic.isWearable) return
-        runCatching {
-            val payload = encode(currentSnapshot())
-            MessageSender.getMessageSender()?.sendAlertConfig(payload)
-            lastSentHashByNode.clear()
-        }.onFailure { Log.stack(LOG_ID, "push", it) }
-    }
-
-    @JvmStatic
-    fun pushIfChanged(nodeName: String?) {
-        if (Applic.isWearable) return
-        val target = nodeName ?: return
-        runCatching {
-            val payload = encode(currentSnapshot())
-            val hash = payload.contentHashCode()
-            if (lastSentHashByNode[target] == hash) return
-            val sender = MessageSender.getMessageSender() ?: return
-            if (!MessageSender.outgoingAllowed()) return
-            sender.sendAlertConfig(target, payload)
-            lastSentHashByNode[target] = hash
-        }.onFailure {
-            lastSentHashByNode.remove(target)
-            Log.stack(LOG_ID, "pushIfChanged", it)
-        }
+        runCatching { delivery.push() }.onFailure { Log.stack(LOG_ID, "push", it) }
     }
 
     private fun parseNullableFloat(fields: Map<String, String>, key: String, fallback: Float?): Float? {

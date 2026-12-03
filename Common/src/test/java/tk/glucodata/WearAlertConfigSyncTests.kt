@@ -17,6 +17,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import tk.glucodata.alerts.AlertConfig
+import tk.glucodata.alerts.AlertDefaults
 import tk.glucodata.alerts.AlertDeliveryMode
 import tk.glucodata.alerts.AlertNotificationDismissAction
 import tk.glucodata.alerts.AlertRepository
@@ -59,6 +60,7 @@ class WearAlertConfigSyncTests {
             val ringUri = HashMap<Int, String>()
             val duration = HashMap<Int, Int>()
             val suspension = HashMap<Int, Short>()
+            var lastGlucoseTimeMs = 0L
 
             fun reset() {
                 low = 3.6f
@@ -81,6 +83,7 @@ class WearAlertConfigSyncTests {
                 ringUri.clear()
                 duration.clear()
                 suspension.clear()
+                lastGlucoseTimeMs = 0L
             }
 
             @JvmStatic @Implementation fun alarmlow(): Float = low
@@ -167,6 +170,7 @@ class WearAlertConfigSyncTests {
             @JvmStatic @Implementation fun readalarmsuspension(type: Int): Short = suspension[type] ?: 30
             @JvmStatic @Implementation fun writealarmsuspension(type: Int, value: Short) { suspension[type] = value }
             @JvmStatic @Implementation fun writealarmduration(type: Int, value: Int) { duration[type] = value }
+            @JvmStatic @Implementation fun lastglucosetime(): Long = lastGlucoseTimeMs
             @JvmStatic @Implementation
             fun writering(type: Int, uri: String, hasSound: Boolean, hasFlash: Boolean, hasVibrate: Boolean) {
                 ringUri[type] = uri
@@ -178,12 +182,16 @@ class WearAlertConfigSyncTests {
     }
 
     private var savedUnit = 0
+    private var savedGlucoseAlarms: GlucoseAlarmHandler? = null
+    private var savedLastFoundL = 0L
 
     @Before
     fun setup() {
         val app = ApplicationProvider.getApplicationContext<TestApplication>()
         Applic.app = app
         savedUnit = Applic.unit
+        savedGlucoseAlarms = SuperGattCallback.glucosealarms
+        savedLastFoundL = SuperGattCallback.lastfoundL
         Applic.unit = 1
         Log.doLog = false
         NativeAlarmSink.reset()
@@ -194,6 +202,8 @@ class WearAlertConfigSyncTests {
     @After
     fun tearDown() {
         Applic.unit = savedUnit
+        SuperGattCallback.glucosealarms = savedGlucoseAlarms
+        SuperGattCallback.lastfoundL = savedLastFoundL
         Applic.app.getSharedPreferences("tk.glucodata.alerts", Context.MODE_PRIVATE).edit().clear().commit()
         resetAlertRepositoryFlags()
     }
@@ -211,8 +221,7 @@ class WearAlertConfigSyncTests {
 
     @Test
     fun roundTripsThresholdsSoundDeliveryEvaluationAndGlobals() {
-        val high = AlertConfig(
-            type = AlertType.HIGH,
+        val high = AlertDefaults.defaultConfig(AlertType.HIGH, isMmol = true).copy(
             enabled = true,
             threshold = 10.0f,
             rearmMargin = 0f,
@@ -220,9 +229,7 @@ class WearAlertConfigSyncTests {
             deliveryMode = AlertDeliveryMode.NOTIFICATION_ONLY,
             overrideDND = true,
             soundEnabled = false,
-            soundVolumePercent = 65,
             vibrationEnabled = true,
-            hapticProfile = HapticProfile.SOFT,
             soundDelayEnabled = true,
             soundDelaySeconds = 45,
             defaultSnoozeMinutes = 25,
@@ -236,8 +243,7 @@ class WearAlertConfigSyncTests {
             retryIntervalMinutes = 8,
             retryCount = 4,
         )
-        val falling = AlertConfig(
-            type = AlertType.FALLING_FAST,
+        val falling = AlertDefaults.defaultConfig(AlertType.FALLING_FAST, isMmol = true).copy(
             enabled = true,
             deltaThreshold = 0.8f,
             deltaCount = 4,
@@ -246,8 +252,7 @@ class WearAlertConfigSyncTests {
             earlyTriggerEnabled = true,
             soundEnabled = false,
         )
-        val expiry = AlertConfig(
-            type = AlertType.SENSOR_EXPIRY,
+        val expiry = AlertDefaults.defaultConfig(AlertType.SENSOR_EXPIRY, isMmol = true).copy(
             enabled = true,
             expiryWarningMinutes = setOf(1440, 360, 60),
         )
@@ -260,7 +265,10 @@ class WearAlertConfigSyncTests {
         )
 
         val encoded = WearAlertConfigSync.encode(snapshot)
-        assertTrue(encoded.toString(Charsets.UTF_8).startsWith("${WearProtocol.versionLine()}\n"))
+        val wire = encoded.toString(Charsets.UTF_8)
+        assertTrue(wire.startsWith("${WearProtocol.versionLine()}\n"))
+        assertFalse(wire.contains(":soundVol="))
+        assertFalse(wire.contains(":haptic="))
 
         val decoded = WearAlertConfigSync.decode(encoded)
         assertNotNull(decoded)
@@ -288,20 +296,33 @@ class WearAlertConfigSyncTests {
             deltaBorder = 10.0f,
             customSoundUri = "content://phone/ringtone/1",
             flashEnabled = true,
+            soundVolumePercent = 35,
+            hapticProfile = HapticProfile.STRONG,
+            soundEnabled = false,
+            vibrationEnabled = true,
         )
         val watchLocal = AlertConfig(
             type = AlertType.HIGH,
             customSoundUri = "content://watch/ringtone/local",
             flashEnabled = false,
+            soundVolumePercent = 85,
+            hapticProfile = HapticProfile.SOFT,
+            soundEnabled = true,
+            vibrationEnabled = false,
         )
 
-        // Same unit: verbatim threshold, local ringtone/flash preserved.
+        // Same unit: verbatim threshold; local ringtone, flash, volume, and haptic profile preserved,
+        // while phone sound/vibration enablement syncs.
         val sameUnit = WearAlertConfigSync.resolveForTarget(phoneHighMmol, watchLocal, sourceIsMmol = true, targetIsMmol = true)
         assertEquals(10.0f, sameUnit.threshold)
         assertEquals(0.6f, sameUnit.rearmMargin)
         assertEquals(1.5f, sameUnit.fallRateSuppress)
         assertEquals("content://watch/ringtone/local", sameUnit.customSoundUri)
         assertFalse(sameUnit.flashEnabled)
+        assertEquals(85, sameUnit.soundVolumePercent)
+        assertEquals(HapticProfile.SOFT, sameUnit.hapticProfile)
+        assertFalse(sameUnit.soundEnabled)
+        assertTrue(sameUnit.vibrationEnabled)
 
         // Different unit (mmol/L -> mg/dL): converts glucose fields, leaves fallRateSuppress intact.
         val toMgdl = WearAlertConfigSync.resolveForTarget(phoneHighMmol, watchLocal, sourceIsMmol = true, targetIsMmol = false)
@@ -389,5 +410,73 @@ class WearAlertConfigSyncTests {
         assertEquals(10, AlertRepository.loadSameDirectionSuppressionMinutes())
         assertFalse(AlertRepository.loadAcknowledgedHighCoverageEnabled())
         assertEquals(AlertNotificationDismissAction.SNOOZE, AlertRepository.loadNotificationDismissAction())
+    }
+
+    @Test
+    fun applyingSyncedLossConfigDoesNotResetLossTimerOrMutateLastFound() {
+        var setLossAlarmCalls = 0
+        SuperGattCallback.glucosealarms = object : GlucoseAlarmHandler {
+            override fun handlealarm() = Unit
+            override fun setLossAlarm() {
+                setLossAlarmCalls++
+            }
+            override fun setagealarm(numsec: Long, showtime: Long) = Unit
+        }
+        val oldReadingMs = System.currentTimeMillis() - 15 * 60 * 1000L
+        SuperGattCallback.lastfoundL = oldReadingMs
+        NativeAlarmSink.lastGlucoseTimeMs = oldReadingMs
+        NativeAlarmSink.hasLoss = true
+        NativeAlarmSink.suspension[AlertType.LOSS.id] = 20
+
+        // Routine sync repeating the same enabled LOSS config must not touch setLossAlarm or lastfoundL.
+        val sameLoss = WearAlertConfigSync.Snapshot(
+            sourceIsMmol = true,
+            configs = listOf(
+                AlertConfig(
+                    type = AlertType.LOSS,
+                    enabled = true,
+                    durationMinutes = 20,
+                    soundEnabled = false,
+                ),
+            ),
+        )
+        assertEquals(1, WearAlertConfigSync.apply(sameLoss, targetIsMmol = true))
+        assertEquals(0, setLossAlarmCalls)
+        assertEquals(oldReadingMs, SuperGattCallback.lastfoundL)
+
+        // Changing LOSS wait duration still must never reset lastfoundL to "now" or invoke setLossAlarm().
+        val shorterLoss = WearAlertConfigSync.Snapshot(
+            sourceIsMmol = true,
+            configs = listOf(
+                AlertConfig(
+                    type = AlertType.LOSS,
+                    enabled = true,
+                    durationMinutes = 10,
+                    soundEnabled = false,
+                ),
+            ),
+        )
+        assertEquals(1, WearAlertConfigSync.apply(shorterLoss, targetIsMmol = true))
+        assertEquals(0, setLossAlarmCalls)
+        assertEquals(oldReadingMs, SuperGattCallback.lastfoundL)
+        assertEquals(10.toShort(), NativeAlarmSink.suspension[AlertType.LOSS.id])
+    }
+
+    @Test
+    fun deliveryResendsIdenticalSnapshotOnSubsequentRequests() {
+        val sent = mutableListOf<Pair<String?, String>>()
+        val delivery = WearPrefsDelivery(
+            encode = { "v:1\nunit=1\na:1:enabled=true\n".toByteArray(Charsets.UTF_8) },
+            send = { node, bytes -> sent += node to bytes.toString(Charsets.UTF_8) },
+        )
+
+        delivery.pushTo("watch-1")
+        delivery.pushTo("watch-1")
+        delivery.push()
+
+        assertEquals(3, sent.size)
+        assertEquals("watch-1", sent[0].first)
+        assertEquals("watch-1", sent[1].first)
+        assertNull(sent[2].first)
     }
 }

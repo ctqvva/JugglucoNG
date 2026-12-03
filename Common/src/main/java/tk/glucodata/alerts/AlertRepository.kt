@@ -486,11 +486,17 @@ object AlertRepository {
                 defaultThresholdMigrationDone = true
             }
         }
+        val previousLoss = if (config.type == AlertType.LOSS) loadConfig(AlertType.LOSS) else null
         saveToPrefs(config)
         prefs.edit {
             putBoolean(keyOverrideDndFromPhone(config.type.id), true)
         }
-        syncNativeAlarmSettings(config)
+        syncNativeAlarmSettings(config, resetLossTimer = false)
+        if (config.type == AlertType.LOSS && config.enabled &&
+            previousLoss != null && (!previousLoss.enabled || previousLoss.durationMinutes != config.durationMinutes)
+        ) {
+            tk.glucodata.SuperGlucoseAlarms.rescheduleLossAlarmFromLastReading(!previousLoss.enabled)
+        }
     }
 
     /** Watch: applies phone-owned global alert evaluation/dismiss preferences without echoing. */
@@ -586,7 +592,7 @@ object AlertRepository {
         }
     }
     
-    private fun syncNativeAlarmSettings(config: AlertConfig) {
+    private fun syncNativeAlarmSettings(config: AlertConfig, resetLossTimer: Boolean = true) {
         val typeId = config.type.id
 
         // Compose alert settings must not silently toggle hidden legacy-only alert types
@@ -613,7 +619,7 @@ object AlertRepository {
                 config.flashEnabled,
                 config.vibrationEnabled
             );
-            if (config.type == AlertType.LOSS && config.enabled) {
+            if (resetLossTimer && config.type == AlertType.LOSS && config.enabled) {
                 SuperGattCallback.glucosealarms?.setLossAlarm()
             }
         } else if (typeId == AlertType.VERY_LOW.id || typeId == AlertType.VERY_HIGH.id ||

@@ -112,10 +112,10 @@ class MessageReceiver: WearableListenerService() {
                     // watch that missed the change-time push would keep the
                     // compiled-in defaults for good.
                     GlucoseColorSync.pushIfChanged(messageEvent.sourceNodeId)
-                    // A previous prefs reply may have been lost, even if sendMessage succeeded.
+                    // A previous prefs/alert-config reply may have been lost, even if sendMessage succeeded.
                     WearPrefsSync.pushTo(messageEvent.sourceNodeId)
                     WearToggleSync.pushIfChanged(messageEvent.sourceNodeId)
-                    WearAlertConfigSync.pushIfChanged(messageEvent.sourceNodeId)
+                    WearAlertConfigSync.pushTo(messageEvent.sourceNodeId)
                     // A watch armed for automatic switching needs the setup of
                     // the sensor being worn now, not of the one it was armed with.
                     AutoSensorSwitch.provisionIfNeeded(messageEvent.sourceNodeId)
