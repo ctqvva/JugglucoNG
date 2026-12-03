@@ -46,7 +46,7 @@ class UpdateSourceTests {
     }
 
     @Test
-    fun `the glucy.org preset resolves a versioned mirror artifact on the same host`() {
+    fun `the Glucy mirror preset resolves a versioned mirror artifact on the same host`() {
         val url = UpdateSource.GLUCY_ORG_MANIFEST
         assertEquals(UpdateSource.Resolved.Document(url), UpdateSource.resolve(url))
         assertEquals(
