@@ -1065,6 +1065,7 @@ fun InteractiveGlucoseChart(
         Color(GlucoseRangeColors.targetBackground(isDark)).copy(alpha = 0.12f)
 //    val targetBandColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
     val hoverLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val cursorMarkerSurface = MaterialTheme.colorScheme.surface
     val minMaxLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
     // Axis labels were android.graphics.Color.GRAY and the min/max labels DKGRAY, which is
     // near-invisible on a dark surface. Theme roles instead: quiet for the axis, full
@@ -3939,32 +3940,37 @@ fun InteractiveGlucoseChart(
                     drawMomentLine(hoverLineColor, cursorX, 2.dp.toPx())
 
                     selectedPoint?.let { p ->
-                        val dotRadius = 5.dp.toPx()
-                        // Every dot is read from the resolved model — the same points the
-                        // lines were stroked from — so a dot cannot sit on a line that was
-                        // not drawn: an uncalibrated source, an unsmoothed peer, a lane the
-                        // "hide source values" setting removed.
-                        fun dot(value: Float, color: Color, radius: Float) {
+                        val markerRadius = 5.dp.toPx()
+                        // The resolved chart model keeps the markers on the lines actually drawn.
+                        fun drawCursorMarker(value: Float, color: Color, radius: Float) {
                             if (!value.isFinite() || value <= 0.1f) return
                             val py = valToY(value)
-                            if (py.isFinite()) drawCircle(color, radius, Offset(cursorX, py))
+                            if (!py.isFinite()) return
+                            val center = Offset(cursorX, py)
+                            // Glucy's sensor rim and center dot. The opaque face keeps the
+                            // traces and crosshair from cutting through the small marker.
+                            drawCircle(cursorMarkerSurface, radius, center)
+                            drawCircle(color, radius * 0.86f, center, style = Stroke(width = radius * 0.28f))
+                            drawCircle(color, radius * 0.25f, center)
                         }
                         chartModel.primary?.cursorAt(p.timestamp)?.let { cursor ->
-                            cursor.lanes.forEach { lane -> dot(lane.value, secondaryColor, dotRadius) }
+                            cursor.lanes.forEach { lane -> drawCursorMarker(lane.value, secondaryColor, markerRadius) }
                             cursor.line?.let { line ->
                                 val color = if (line.look == tk.glucodata.chart.ChartLook.MAIN) primaryColor else secondaryColor
-                                dot(line.value, color, dotRadius)
+                                drawCursorMarker(line.value, color, markerRadius)
                             }
                         }
                         for (series in chartModel.peers) {
                             val cursor = series.cursorAt(p.timestamp) ?: continue
                             val peerColor = Color(series.colorArgb)
-                            cursor.lanes.forEach { lane -> dot(lane.value, peerColor.copy(alpha = 0.32f), dotRadius * 0.7f) }
+                            cursor.lanes.forEach { lane ->
+                                drawCursorMarker(lane.value, peerColor.copy(alpha = 0.32f), markerRadius * 0.7f)
+                            }
                             cursor.line?.let { line ->
                                 if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                    dot(line.value, primaryColor, dotRadius)
+                                    drawCursorMarker(line.value, primaryColor, markerRadius)
                                 } else {
-                                    dot(line.value, peerColor.copy(alpha = 0.46f), dotRadius * 0.75f)
+                                    drawCursorMarker(line.value, peerColor.copy(alpha = 0.46f), markerRadius * 0.75f)
                                 }
                             }
                         }
