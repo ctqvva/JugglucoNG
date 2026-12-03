@@ -3584,11 +3584,18 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Empfänger-ID und Verbindungsdaten</string>
-    <string name="libre3_managed_receiver_account">LibreView-Konto als Empfänger-ID verwenden</string>
-    <string name="libre3_managed_receiver_desc">Empfänger-ID im NFC-Befehl: %1$s. Für früher mit Juggluco gestartete Sensoren die Konto-ID beibehalten; ausschalten für eine eigene ID dieses Telefons.</string>
-    <string name="libre3_managed_identity_none">Verbindungsdaten noch nicht heruntergeladen. „Identitäten herunterladen“ wählen, dann den Sensor scannen.</string>
+    <string name="libre3_managed_receiver_account">LibreView-Konto-ID verwenden</string>
+    <string name="libre3_managed_receiver_desc">Empfänger-ID %1$s</string>
+    <string name="libre3_managed_identity_none">Nicht heruntergeladen</string>
     <string name="libre3_managed_identity_list">App-Identitätssatz %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Die App lädt und prüft Verbindungsdaten automatisch und speichert sie verschlüsselt auf diesem Telefon zur Offline-Nutzung. Dateiimport und eigene Quellen sind optionale erweiterte Einstellungen.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG lädt diese Daten normalerweise beim Scannen eines Libre-3-Sensors herunter.</string>
+    <string name="libre3_managed_receiver_own">Empfänger-ID des Telefons %1$s</string>
+    <string name="libre3_managed_receiver_help">Beim Übertragen eines aktiven Sensors dieselbe Empfänger-ID verwenden.</string>
+    <string name="libre3_managed_credentials">Verbindungsdaten</string>
+    <string name="libre3_managed_identity_ready">Auf diesem Telefon gespeichert</string>
+    <string name="libre3_managed_source_title">Benutzerdefinierte Quelle</string>
+    <string name="libre3_managed_remove_title">Verbindungsdaten entfernen?</string>
+    <string name="libre3_managed_remove_desc">Verbundene Sensoren senden möglicherweise keine Messwerte, bis die Verbindungsdaten wiederhergestellt sind.</string>
     <string name="libre3_managed_identity_source">Quelle %1$s (sha256 %2$s…) von %3$s</string>
     <string name="libre3_managed_identity_download">Identitäten herunterladen</string>
     <string name="libre3_managed_source_url">URL der Identitätsquelle (https)</string>
@@ -3600,9 +3607,9 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="libre3_managed_identity_remove">Entfernen</string>
     <string name="libre3_managed_identity_imported">%1$d App-Identitäten importiert</string>
     <string name="libre3_managed_identity_import_failed">Verbindungsdaten konnten nicht geladen werden: %1$s</string>
-    <string name="libre3_managed_identity_missing">Verbindungsdaten fehlen. Einstellungen → Libre 3 öffnen, Internetverbindung prüfen und Download wiederholen. Der Sensor wurde nicht verändert.</string>
+    <string name="libre3_managed_identity_missing">Öffne unter Sensoren „Sensor hinzufügen → Libre → Libre 3“, um die Verbindungsdaten herunterzuladen.</string>
     <string name="libre3_status_services_missing">Sensordienste fehlen; neuer Versuch</string>
-    <string name="libre3_lingo_identity_missing">Importieren Sie vor dem Scannen dieses Sensors unter Einstellungen → Libre 3 eine Lingo-App-Identität.</string>
+    <string name="libre3_lingo_identity_missing">Öffne unter Sensoren „Sensor hinzufügen → Libre → Libre 3“, um vor dem Scannen eine Lingo-Identitätsdatei zu importieren.</string>
     <string name="libre3_lingo_version_unsupported">Dieser Lingo-Sensor verwendet eine nicht unterstützte Sicherheitsversion.</string>
     <string name="libre3_status_certificate_rejected">Sensorzertifikat nicht erkannt; Sensor erneut scannen</string>
     <string name="libre3_status_identity_missing">Keine Libre-3-App-Identität importiert</string>
