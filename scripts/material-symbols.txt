@@ -83,6 +83,7 @@ expand_less fill
 expand_more fill
 fact_check fill
 file_download fill
+file_export fill
 file_upload fill
 fingerprint fill
 first_page fill

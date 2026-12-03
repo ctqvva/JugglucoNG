@@ -360,25 +360,46 @@ class StatsViewModel : ViewModel() {
         }
     }
 
-    suspend fun buildReportUiState(reportDays: Int): StatsUiState = withContext(Dispatchers.Default) {
+    suspend fun buildReportUiState(reportDays: Int): StatsUiState {
         val clampedDays = reportDays.coerceIn(1, MAX_REPORT_DAYS)
-        val cutoff = System.currentTimeMillis() - (clampedDays.toLong() * DAY_MS)
-        val reportHistory = resolveHistoryForStartTime(cutoff)
+        val endMillis = System.currentTimeMillis()
+        val startMillis = (endMillis - (clampedDays.toLong() * DAY_MS) + 1L).coerceAtLeast(0L)
+        return buildReportUiStateForWindow(StatsDateRange(startMillis = startMillis, endMillis = endMillis))
+    }
+
+    suspend fun buildReportUiState(range: StatsDateRange): StatsUiState =
+        buildReportUiStateForWindow(normalizeCustomRange(range.startMillis, range.endMillis))
+
+    private suspend fun buildReportUiStateForWindow(window: StatsDateRange): StatsUiState = withContext(Dispatchers.Default) {
+        val spanMillis = (window.endMillis - window.startMillis).coerceAtLeast(DAY_MS)
+        val fetchStart = if (spanMillis <= COMPARISON_MAX_RANGE_DAYS.toLong() * DAY_MS) {
+            (window.startMillis - spanMillis - 1L).coerceAtLeast(0L)
+        } else {
+            window.startMillis
+        }
+        val reportHistory = resolveHistoryForStartTime(fetchStart)
+        val inWindowRaw = filterHistoryForRange(reportHistory, window)
         val filteredHistory = resolveStatsDisplayHistory(
+            history = inWindowRaw,
+            viewMode = _viewMode.value,
+            unit = _unit.value,
+            useCache = false
+        ).filter { isStatsValueValid(it.value) }
+        val filteredTemperature = _temperaturePoints.value.filter {
+            it.timestamp in window.startMillis..window.endMillis
+        }
+        val previousScalars = resolvePreviousPeriodScalars(
             history = reportHistory,
             viewMode = _viewMode.value,
-            unit = _unit.value
-        ).filter {
-            it.timestamp >= cutoff && isStatsValueValid(it.value)
-        }
-        val filteredTemperature = _temperaturePoints.value.filter { it.timestamp >= cutoff }
+            unit = _unit.value,
+            targets = _targets.value,
+            activeRange = window,
+            currentReadingCount = filteredHistory.size
+        )
 
         StatsUiState(
             selectedRange = _selectedRange.value,
-            activeRange = StatsDateRange(
-                startMillis = cutoff,
-                endMillis = System.currentTimeMillis()
-            ),
+            activeRange = window,
             availableRange = _availableRange.value,
             unit = _unit.value,
             targets = _targets.value,
@@ -388,10 +409,8 @@ class StatsViewModel : ViewModel() {
                 history = filteredHistory,
                 targets = _targets.value,
                 unit = _unit.value,
-                activeRange = StatsDateRange(
-                    startMillis = cutoff,
-                    endMillis = System.currentTimeMillis()
-                )
+                activeRange = window,
+                previousScalars = previousScalars
             ),
             temperaturePoints = filteredTemperature,
             readings = filteredHistory
@@ -967,7 +986,7 @@ class StatsViewModel : ViewModel() {
     ): PeriodScalars? {
         if (activeRange == null || currentReadingCount < MIN_COMPARISON_READINGS) return null
         val spanMillis = activeRange.endMillis - activeRange.startMillis
-        if (spanMillis <= 0L || activeRange.daySpan > COMPARISON_MAX_RANGE_DAYS) return null
+        if (spanMillis <= 0L || spanMillis > COMPARISON_MAX_RANGE_DAYS.toLong() * DAY_MS) return null
 
         val previousRange = StatsDateRange(
             startMillis = (activeRange.startMillis - spanMillis - 1L).coerceAtLeast(0L),
