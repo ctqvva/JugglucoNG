@@ -24,11 +24,10 @@ object FutanRegistry {
             Log.w(TAG, "addSensor: invalid arguments")
             return null
         }
-        // A 14-character printable serial can still carry no usable calibration tail; saving it
-        // would report success and then fail every reading. Refuse it before anything is replaced.
+        // Some serial shapes carry no calibration tail at all (the global family does not).
+        // The sensor still connects and reports, so onboarding must not be blocked by it.
         if (FutanCalibration.fromSn(sensorCandidate) == null) {
-            Log.w(TAG, "addSensor: no calibration could be derived")
-            return null
+            Log.w(TAG, "addSensor: no calibration derived; readings stay unpublished")
         }
         val sensorId = sensorCandidate
         val previous = FutanPersistence.getSerialNumber(context)

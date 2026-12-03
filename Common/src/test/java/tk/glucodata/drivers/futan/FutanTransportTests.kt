@@ -158,12 +158,16 @@ class FutanTransportTests {
     }
 
     @Test
-    fun setupRefusesASerialNoCalibrationCanBeReadFrom() {
+    fun setupKeepsASerialWhoseCalibrationIsNotKnownYet() {
         assertNull("a serial without a decimal tail cannot calibrate", FutanCalibration.fromSn("CB1234567890AB"))
         val registry = sourceOf("FutanRegistry")
-        val check = registry.indexOf("FutanCalibration.fromSn(")
+        val warn = registry.indexOf("no calibration derived")
         val retire = registry.indexOf("retireOtherDrivers(sensorId)")
-        assertTrue("the check must come before anything is replaced", check >= 0 && retire > check)
+        assertTrue("the warning belongs before onboarding continues", warn >= 0 && retire > warn)
+        assertFalse(
+            "unknown calibration must not block onboarding",
+            registry.substring(warn, retire).contains("return null"),
+        )
     }
 
     @Test
