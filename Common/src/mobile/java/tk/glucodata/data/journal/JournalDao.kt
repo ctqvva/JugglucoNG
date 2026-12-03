@@ -254,7 +254,7 @@ interface JournalDao {
     suspend fun getEntriesNeedingNightscoutUpload(sinceMillis: Long): List<JournalEntryEntity>
 
     @Query("UPDATE journal_entries SET nsUploadedAt = :uploadedAt, nsRemoteId = :remoteId WHERE id = :id")
-    suspend fun markEntryUploadedToNightscout(id: Long, remoteId: String, uploadedAt: Long)
+    suspend fun markEntryUploadedToNightscout(id: Long, remoteId: String?, uploadedAt: Long)
 
     @Query("SELECT nsRemoteId FROM journal_entries WHERE nsUploadedAt IS NOT NULL AND nsRemoteId IS NOT NULL")
     suspend fun getOwnUploadedNightscoutRemoteIds(): List<String>
@@ -280,6 +280,9 @@ interface JournalDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingNightscoutDelete(tombstone: JournalPendingDeleteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueuePendingNightscoutDeleteIfAbsent(tombstone: JournalPendingDeleteEntity): Long
 
     @Query("DELETE FROM journal_pending_deletes WHERE entryId = :entryId")
     suspend fun clearPendingNightscoutDelete(entryId: Long)

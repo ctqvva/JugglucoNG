@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import tk.glucodata.Applic
 import tk.glucodata.Log
 import tk.glucodata.NightscoutTreatmentImportBridge
@@ -14,6 +15,18 @@ import tk.glucodata.data.HistoryDatabase
 @Keep
 object NightscoutJournalFollowerImporter : NightscoutTreatmentImportBridge {
     private const val LOG_ID = "NightscoutJournalFollowerImporter"
+    private const val MAX_V1_UPLOAD_ECHOES = 240
+
+    // Keep accepted payloads across reads: a refused correction leaves the original visible.
+    // The uploader records these only for a concurrent edit after a write without an ID.
+    private val v1UploadEchoes = ArrayDeque<Pair<String, JSONObject>>()
+
+    internal fun rememberV1UploadEcho(sensorId: String, payload: JSONObject) {
+        synchronized(v1UploadEchoes) {
+            if (v1UploadEchoes.size == MAX_V1_UPLOAD_ECHOES) v1UploadEchoes.removeFirst()
+            v1UploadEchoes.addLast(sensorId to payload)
+        }
+    }
 
     /**
      * Held while a follower posts its own entries to the server it reads. An import landing
@@ -49,7 +62,8 @@ object NightscoutJournalFollowerImporter : NightscoutTreatmentImportBridge {
         val trimmed = treatmentsJson.trim()
         if (trimmed.isEmpty()) return 0
         val array = JSONArray(trimmed)
-        if (array.length() == 0) return 0
+        val documents = withoutV1UploadEchoes(sensorId, (0 until array.length()).mapNotNull(array::optJSONObject))
+        if (documents.isEmpty()) return 0
 
         val repository = JournalRepository()
         repository.deleteAapsSenderOnlyNotesOnce()
@@ -73,8 +87,7 @@ object NightscoutJournalFollowerImporter : NightscoutTreatmentImportBridge {
         var deleted = 0
         val context = Applic.app
 
-        val treatments = (0 until array.length()).mapNotNull(array::optJSONObject)
-            .map { it to NightscoutInsulinIdentity.fromTreatment(it) }
+        val treatments = documents.map { it to NightscoutInsulinIdentity.fromTreatment(it) }
         // A failed remote delete can leave multiple revisions visible. Compare both the
         // current batch and the dose already stored from a previous poll.
         val newestInsulinRevisions = mutableMapOf<String, Long>()
@@ -123,5 +136,22 @@ object NightscoutJournalFollowerImporter : NightscoutTreatmentImportBridge {
             Log.i(LOG_ID, "Nightscout journal sync imported=$imported deleted=$deleted")
         }
         return imported
+    }
+
+    private fun withoutV1UploadEchoes(sensorId: String, treatments: List<JSONObject>): List<JSONObject> {
+        val sent = synchronized(v1UploadEchoes) {
+            v1UploadEchoes.mapNotNull { (source, payload) -> payload.takeIf { source == sensorId } }
+        }
+        if (sent.isEmpty()) return treatments
+        // v1 identifiers can collide across installs. Exclude only a unique payload match.
+        val echoes = sent.mapNotNull { upload -> treatments.singleOrNull { it.matchesV1Upload(upload) } }.toSet()
+        return treatments.filterNot { it in echoes }
+    }
+
+    private fun JSONObject.matchesV1Upload(sent: JSONObject): Boolean = sent.keys().asSequence().all { key ->
+        val expected = sent.opt(key)
+        val actual = opt(key)
+        if (expected is Number && actual is Number) expected.toDouble() == actual.toDouble()
+        else expected == actual
     }
 }
