@@ -18,6 +18,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import tk.glucodata.Log
 
 internal object Libre3SecretBox {
@@ -363,6 +368,16 @@ object Libre3Persistence {
 
     fun hasPairedSensors(context: Context): Boolean =
         !prefs(context).getStringSet(KEY_SENSORS, null).isNullOrEmpty()
+
+    fun observePairedSensors(context: Context): Flow<Boolean> = callbackFlow {
+        val prefs = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_SENSORS || key == null) trySend(hasPairedSensors(context))
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(hasPairedSensors(context))
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().distinctUntilChanged()
 
     fun sensorIds(context: Context): List<String> =
         prefs(context).getStringSet(KEY_SENSORS, emptySet()).orEmpty().sorted()
