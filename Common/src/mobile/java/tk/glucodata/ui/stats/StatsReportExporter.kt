@@ -1,292 +1,185 @@
 package tk.glucodata.ui.stats
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.annotation.StringRes
+import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.R
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.util.GlucoseFormatter
-import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.OutputStream
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
-import java.util.zip.GZIPOutputStream
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 object StatsReportExporter {
     private const val TAG = "StatsReportExporter"
+    private const val SHARE_CACHE_DIR = "exports"
+    private const val SHARE_FILE_PREFIX = "JugglucoNG_AGP_"
+    private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000L
+    private const val SHARE_CACHE_MAX_FILES = 10
 
     enum class PdfVisualStyle(
         val prefValue: String,
-        @StringRes val labelResId: Int
+        @param:StringRes val labelResId: Int
     ) {
-        CURRENT("current", R.string.report_style_current),
-        MINIMAL_SWISS("minimal_swiss", R.string.report_style_minimal_swiss),
-        MEDICAL_JOURNAL("medical_journal", R.string.report_style_medical_journal),
-        PREMIUM_DARK_INK("premium_dark_ink", R.string.report_style_dark_ink),
-        ELEGANT_TYPOGRAPHY("elegant_typography", R.string.report_style_elegant_typography);
+        CLINICAL("clinical", R.string.report_style_clinical),
+        EDITORIAL("editorial", R.string.report_style_editorial),
+        MONOCHROME("monochrome", R.string.report_style_monochrome);
 
         companion object {
-            fun fromPref(raw: String?): PdfVisualStyle =
-                entries.firstOrNull { it.prefValue == raw } ?: CURRENT
+            fun fromPref(raw: String?): PdfVisualStyle = when (raw) {
+                "clinical", "current", "minimal_swiss", "premium_dark_ink" -> CLINICAL
+                "editorial", "medical_journal", "elegant_typography" -> EDITORIAL
+                "monochrome" -> MONOCHROME
+                else -> CLINICAL
+            }
         }
     }
 
-    private data class PdfVisualTheme(
+    enum class ReportPreset(
+        val prefValue: String,
+        @param:StringRes val labelResId: Int,
+        @param:StringRes val descResId: Int
+    ) {
+        AGP_SUMMARY("agp_summary", R.string.report_preset_agp, R.string.report_preset_agp_desc),
+        STANDARD("standard", R.string.report_preset_standard, R.string.report_preset_standard_desc),
+        DETAILED("detailed", R.string.report_preset_detailed, R.string.report_preset_detailed_desc);
+
+        companion object {
+            fun fromPref(raw: String?): ReportPreset =
+                entries.firstOrNull { it.prefValue == raw } ?: STANDARD
+        }
+    }
+
+    enum class PageSize(
+        val prefValue: String,
+        /** Physical PDF page width in PostScript points (1/72 inch). */
+        val widthPt: Int,
+        /** Physical PDF page height in PostScript points (1/72 inch). */
+        val heightPt: Int,
+        /** Logical 150-DPI canvas width used for vector layout coordinates. */
+        val layoutWidth: Int,
+        /** Logical 150-DPI canvas height used for vector layout coordinates. */
+        val layoutHeight: Int,
+        @param:StringRes val labelResId: Int
+    ) {
+        A4("a4", 595, 842, 1240, 1754, R.string.report_paper_a4),
+        LETTER("letter", 612, 792, 1275, 1650, R.string.report_paper_letter);
+
+        companion object {
+            fun fromPref(raw: String?): PageSize =
+                entries.firstOrNull { it.prefValue == raw } ?: A4
+        }
+    }
+
+    data class ReportOptions(
+        val preset: ReportPreset = ReportPreset.STANDARD,
+        val style: PdfVisualStyle = PdfVisualStyle.CLINICAL,
+        val pageSize: PageSize = PageSize.A4,
+        val includePatternsAndRisk: Boolean = true,
+        val includeDailyProfiles: Boolean = true,
+        val includeDataTables: Boolean = false,
+        val includeInsights: Boolean = true,
+        val maxDailyProfileDays: Int = 14
+    ) {
+        companion object {
+            fun forPreset(
+                preset: ReportPreset,
+                style: PdfVisualStyle = PdfVisualStyle.CLINICAL,
+                pageSize: PageSize = PageSize.A4
+            ): ReportOptions = when (preset) {
+                ReportPreset.AGP_SUMMARY -> ReportOptions(
+                    preset = preset,
+                    style = style,
+                    pageSize = pageSize,
+                    includePatternsAndRisk = false,
+                    includeDailyProfiles = false,
+                    includeDataTables = false,
+                    includeInsights = true,
+                    maxDailyProfileDays = 0
+                )
+                ReportPreset.STANDARD -> ReportOptions(
+                    preset = preset,
+                    style = style,
+                    pageSize = pageSize,
+                    includePatternsAndRisk = true,
+                    includeDailyProfiles = true,
+                    includeDataTables = false,
+                    includeInsights = true,
+                    maxDailyProfileDays = 14
+                )
+                ReportPreset.DETAILED -> ReportOptions(
+                    preset = preset,
+                    style = style,
+                    pageSize = pageSize,
+                    includePatternsAndRisk = true,
+                    includeDailyProfiles = true,
+                    includeDataTables = true,
+                    includeInsights = true,
+                    maxDailyProfileDays = 28
+                )
+            }
+        }
+    }
+
+    /** Preview colours read by the Export bottom sheet so swatches stay in sync with PDFs. */
+    data class PdfStyleSwatch(
         val paper: Int,
-        val text: Int,
-        val muted: Int,
-        val primary: Int,
-        val primarySoft: Int,
-        val secondary: Int,
-        val secondarySoft: Int,
-        val emerald: Int,
-        val targetBand: Int,
-        val danger: Int,
-        val warn: Int,
-        val grid: Int,
         val surface: Int,
-        val surfaceSoft: Int,
-        val border: Int,
-        val shadow: Int,
-        val insightPositive: Int,
-        val insightAttention: Int,
-        val insightCaution: Int,
-        val titleTextSize: Float,
-        val sectionTextSize: Float,
-        val bodyTextSize: Float,
-        val metricValueTextSize: Float,
-        val metricLabelTextSize: Float,
-        val kickerTextSize: Float,
-        val footerTextSize: Float,
-        val heroRadius: Float,
-        val cardRadius: Float,
-        val chartRadius: Float,
-        val showTopGeometry: Boolean,
-        val showSideStripe: Boolean,
-        val sectionChipAlpha: Int,
-        val geometryHeight: Float,
-        val stripeWidth: Float,
-        val useSerifFont: Boolean,
-        val useOutfitFont: Boolean,
-        val shadowOffsetY: Float
+        val ink: Int,
+        val accent: Int,
+        val headerBlock: Int,
+        val targetBand: Int,
+        val isMonochrome: Boolean,
+        val usesSerif: Boolean
     )
 
-    /** The colours a style prints with, for the style picker's preview. */
-    data class PdfStyleSwatch(val paper: Int, val text: Int, val primary: Int, val secondary: Int)
-
-    fun swatch(style: PdfVisualStyle): PdfStyleSwatch =
-        resolveVisualTheme(style).let { PdfStyleSwatch(it.paper, it.text, it.primary, it.secondary) }
-
-    private fun resolveVisualTheme(style: PdfVisualStyle): PdfVisualTheme = when (style) {
-        PdfVisualStyle.CURRENT -> PdfVisualTheme(
-            paper = android.graphics.Color.rgb(245, 248, 253),
-            text = android.graphics.Color.rgb(20, 28, 40),
-            muted = android.graphics.Color.rgb(88, 102, 126),
-            primary = android.graphics.Color.rgb(26, 82, 176),
-            primarySoft = android.graphics.Color.argb(30, 26, 82, 176),
-            secondary = android.graphics.Color.rgb(214, 95, 63),
-            secondarySoft = android.graphics.Color.argb(28, 214, 95, 63),
-            emerald = android.graphics.Color.rgb(33, 131, 105),
-            targetBand = android.graphics.Color.argb(40, 63, 148, 92),
-            danger = android.graphics.Color.rgb(198, 45, 52),
-            warn = android.graphics.Color.rgb(232, 131, 35),
-            grid = android.graphics.Color.rgb(210, 221, 237),
-            surface = android.graphics.Color.WHITE,
-            surfaceSoft = android.graphics.Color.rgb(250, 252, 255),
-            border = android.graphics.Color.rgb(202, 214, 233),
-            shadow = android.graphics.Color.argb(30, 19, 31, 52),
-            insightPositive = android.graphics.Color.rgb(56, 142, 60),
-            insightAttention = android.graphics.Color.rgb(245, 124, 0),
-            insightCaution = android.graphics.Color.rgb(211, 47, 47),
-            titleTextSize = 50f,
-            sectionTextSize = 28f,
-            bodyTextSize = 21f,
-            metricValueTextSize = 36f,
-            metricLabelTextSize = 18f,
-            kickerTextSize = 15f,
-            footerTextSize = 14f,
-            heroRadius = 22f,
-            cardRadius = 18f,
-            chartRadius = 20f,
-            showTopGeometry = true,
-            showSideStripe = true,
-            sectionChipAlpha = 26,
-            geometryHeight = 286f,
-            stripeWidth = 16f,
-            useSerifFont = false,
-            useOutfitFont = false,
-            shadowOffsetY = 5f
-        )
-        PdfVisualStyle.MINIMAL_SWISS -> PdfVisualTheme(
-            paper = android.graphics.Color.rgb(250, 251, 253),
-            text = android.graphics.Color.rgb(24, 28, 34),
-            muted = android.graphics.Color.rgb(90, 95, 103),
-            primary = android.graphics.Color.rgb(24, 24, 24),
-            primarySoft = android.graphics.Color.argb(18, 24, 24, 24),
-            secondary = android.graphics.Color.rgb(187, 32, 37),
-            secondarySoft = android.graphics.Color.argb(22, 187, 32, 37),
-            emerald = android.graphics.Color.rgb(37, 121, 96),
-            targetBand = android.graphics.Color.argb(28, 37, 121, 96),
-            danger = android.graphics.Color.rgb(187, 32, 37),
-            warn = android.graphics.Color.rgb(188, 114, 26),
-            grid = android.graphics.Color.rgb(218, 221, 226),
-            surface = android.graphics.Color.WHITE,
-            surfaceSoft = android.graphics.Color.rgb(246, 247, 249),
-            border = android.graphics.Color.rgb(214, 217, 223),
-            shadow = android.graphics.Color.argb(10, 0, 0, 0),
-            insightPositive = android.graphics.Color.rgb(37, 121, 96),
-            insightAttention = android.graphics.Color.rgb(188, 114, 26),
-            insightCaution = android.graphics.Color.rgb(187, 32, 37),
-            titleTextSize = 46f,
-            sectionTextSize = 26f,
-            bodyTextSize = 20f,
-            metricValueTextSize = 34f,
-            metricLabelTextSize = 17f,
-            kickerTextSize = 14f,
-            footerTextSize = 13f,
-            heroRadius = 8f,
-            cardRadius = 6f,
-            chartRadius = 8f,
-            showTopGeometry = false,
-            showSideStripe = true,
-            sectionChipAlpha = 0,
-            geometryHeight = 0f,
-            stripeWidth = 8f,
-            useSerifFont = false,
-            useOutfitFont = false,
-            shadowOffsetY = 2f
-        )
-        PdfVisualStyle.MEDICAL_JOURNAL -> PdfVisualTheme(
-            paper = android.graphics.Color.rgb(248, 246, 241),
-            text = android.graphics.Color.rgb(35, 39, 47),
-            muted = android.graphics.Color.rgb(98, 102, 113),
-            primary = android.graphics.Color.rgb(41, 87, 137),
-            primarySoft = android.graphics.Color.argb(30, 41, 87, 137),
-            secondary = android.graphics.Color.rgb(119, 73, 53),
-            secondarySoft = android.graphics.Color.argb(28, 119, 73, 53),
-            emerald = android.graphics.Color.rgb(46, 113, 92),
-            targetBand = android.graphics.Color.argb(34, 46, 113, 92),
-            danger = android.graphics.Color.rgb(171, 56, 50),
-            warn = android.graphics.Color.rgb(172, 116, 46),
-            grid = android.graphics.Color.rgb(215, 213, 207),
-            surface = android.graphics.Color.rgb(255, 254, 252),
-            surfaceSoft = android.graphics.Color.rgb(245, 242, 236),
-            border = android.graphics.Color.rgb(207, 204, 195),
-            shadow = android.graphics.Color.argb(16, 44, 38, 31),
-            insightPositive = android.graphics.Color.rgb(46, 113, 92),
-            insightAttention = android.graphics.Color.rgb(172, 116, 46),
-            insightCaution = android.graphics.Color.rgb(171, 56, 50),
-            titleTextSize = 48f,
-            sectionTextSize = 27f,
-            bodyTextSize = 20f,
-            metricValueTextSize = 35f,
-            metricLabelTextSize = 17f,
-            kickerTextSize = 15f,
-            footerTextSize = 13f,
-            heroRadius = 14f,
-            cardRadius = 12f,
-            chartRadius = 14f,
-            showTopGeometry = true,
-            showSideStripe = false,
-            sectionChipAlpha = 18,
-            geometryHeight = 220f,
-            stripeWidth = 0f,
-            useSerifFont = true,
-            useOutfitFont = false,
-            shadowOffsetY = 3f
-        )
-        PdfVisualStyle.PREMIUM_DARK_INK -> PdfVisualTheme(
-            paper = android.graphics.Color.rgb(19, 23, 31),
-            text = android.graphics.Color.rgb(232, 237, 246),
-            muted = android.graphics.Color.rgb(159, 173, 196),
-            primary = android.graphics.Color.rgb(127, 171, 255),
-            primarySoft = android.graphics.Color.argb(36, 127, 171, 255),
-            secondary = android.graphics.Color.rgb(219, 158, 110),
-            secondarySoft = android.graphics.Color.argb(34, 219, 158, 110),
-            emerald = android.graphics.Color.rgb(109, 202, 172),
-            targetBand = android.graphics.Color.argb(44, 109, 202, 172),
-            danger = android.graphics.Color.rgb(255, 120, 122),
-            warn = android.graphics.Color.rgb(241, 190, 108),
-            grid = android.graphics.Color.rgb(64, 74, 94),
-            surface = android.graphics.Color.rgb(26, 32, 43),
-            surfaceSoft = android.graphics.Color.rgb(31, 38, 52),
-            border = android.graphics.Color.rgb(70, 81, 104),
-            shadow = android.graphics.Color.argb(60, 8, 10, 15),
-            insightPositive = android.graphics.Color.rgb(109, 202, 172),
-            insightAttention = android.graphics.Color.rgb(241, 190, 108),
-            insightCaution = android.graphics.Color.rgb(255, 120, 122),
-            titleTextSize = 50f,
-            sectionTextSize = 28f,
-            bodyTextSize = 21f,
-            metricValueTextSize = 36f,
-            metricLabelTextSize = 18f,
-            kickerTextSize = 15f,
-            footerTextSize = 14f,
-            heroRadius = 22f,
-            cardRadius = 18f,
-            chartRadius = 20f,
-            showTopGeometry = true,
-            showSideStripe = true,
-            sectionChipAlpha = 32,
-            geometryHeight = 300f,
-            stripeWidth = 18f,
-            useSerifFont = false,
-            useOutfitFont = false,
-            shadowOffsetY = 6f
-        )
-        PdfVisualStyle.ELEGANT_TYPOGRAPHY -> PdfVisualTheme(
-            paper = android.graphics.Color.rgb(252, 251, 249),
-            text = android.graphics.Color.rgb(33, 31, 44),
-            muted = android.graphics.Color.rgb(108, 101, 126),
-            primary = android.graphics.Color.rgb(86, 68, 139),
-            primarySoft = android.graphics.Color.argb(28, 86, 68, 139),
-            secondary = android.graphics.Color.rgb(176, 127, 87),
-            secondarySoft = android.graphics.Color.argb(24, 176, 127, 87),
-            emerald = android.graphics.Color.rgb(78, 136, 112),
-            targetBand = android.graphics.Color.argb(34, 78, 136, 112),
-            danger = android.graphics.Color.rgb(181, 76, 94),
-            warn = android.graphics.Color.rgb(192, 142, 79),
-            grid = android.graphics.Color.rgb(219, 214, 226),
-            surface = android.graphics.Color.rgb(255, 255, 255),
-            surfaceSoft = android.graphics.Color.rgb(247, 244, 250),
-            border = android.graphics.Color.rgb(217, 209, 227),
-            shadow = android.graphics.Color.argb(18, 41, 29, 68),
-            insightPositive = android.graphics.Color.rgb(78, 136, 112),
-            insightAttention = android.graphics.Color.rgb(192, 142, 79),
-            insightCaution = android.graphics.Color.rgb(181, 76, 94),
-            titleTextSize = 48f,
-            sectionTextSize = 28f,
-            bodyTextSize = 20f,
-            metricValueTextSize = 38f,
-            metricLabelTextSize = 18f,
-            kickerTextSize = 16f,
-            footerTextSize = 14f,
-            heroRadius = 24f,
-            cardRadius = 20f,
-            chartRadius = 22f,
-            showTopGeometry = true,
-            showSideStripe = false,
-            sectionChipAlpha = 24,
-            geometryHeight = 250f,
-            stripeWidth = 0f,
-            useSerifFont = true,
-            useOutfitFont = false,
-            shadowOffsetY = 4f
+    fun swatch(style: PdfVisualStyle): PdfStyleSwatch {
+        val p = resolvePalette(style)
+        val previewPaper = when (style) {
+            PdfVisualStyle.EDITORIAL -> Color.rgb(245, 238, 224)
+            else -> p.paper
+        }
+        val headerBlock = when (style) {
+            PdfVisualStyle.CLINICAL -> p.tirInRange
+            PdfVisualStyle.EDITORIAL -> Color.rgb(184, 126, 86)
+            PdfVisualStyle.MONOCHROME -> Color.rgb(122, 122, 122)
+        }
+        return PdfStyleSwatch(
+            paper = previewPaper,
+            surface = p.surface,
+            ink = p.ink,
+            accent = p.accent,
+            headerBlock = headerBlock,
+            targetBand = p.tirInRange,
+            isMonochrome = p.isMonochrome,
+            usesSerif = style == PdfVisualStyle.EDITORIAL
         )
     }
 
@@ -307,1592 +200,1593 @@ object StatsReportExporter {
         )
     }
 
+    fun suggestedFileName(reportDays: Int, dateRange: StatsDateRange? = null): String {
+        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val span = (dateRange?.daySpan ?: reportDays).coerceAtLeast(1)
+        return "${SHARE_FILE_PREFIX}${span}d_${dateStamp}.pdf"
+    }
+
     suspend fun exportComprehensivePdf(
         context: Context,
         uri: Uri,
         uiState: StatsUiState,
         reportDays: Int = uiState.selectedRange?.days?.takeIf { it > 0 }
             ?: uiState.activeRange?.daySpan?.takeIf { it > 0 }
-            ?: 90,
+            ?: 14,
         patientInfo: PatientInfo? = null,
-        reportStyle: PdfVisualStyle = PdfVisualStyle.CURRENT
+        options: ReportOptions = ReportOptions()
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val reportWindowDays = reportDays.coerceAtLeast(1)
-            val pageWidth = 1240
-            val pageHeight = 1754
-            val margin = 52f
-            val summary = uiState.summary
-            val generatedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
-            val firstReadingText = if (summary.firstTimestamp > 0L) {
-                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(summary.firstTimestamp))
-            } else "-"
-            val lastReadingText = if (summary.lastTimestamp > 0L) {
-                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(summary.lastTimestamp))
-            } else "-"
-            val rangeLabel = context.getString(R.string.auto_reset_days, reportWindowDays)
-            val reportPatientInfo = patientInfo?.sanitized()?.takeIf { it.hasContent() }
-            val unitLabel = if (uiState.unit == GlucoseUnit.MMOL) {
-                context.getString(R.string.unit_mmol)
-            } else {
-                context.getString(R.string.unit_mg)
-            }
-
-            val theme = resolveVisualTheme(reportStyle)
-            val colorPaper = theme.paper
-            val colorText = theme.text
-            val colorMuted = theme.muted
-            val colorPrimary = theme.primary
-            val colorPrimarySoft = theme.primarySoft
-            val colorSecondary = theme.secondary
-            val colorSecondarySoft = theme.secondarySoft
-            val colorEmerald = theme.emerald
-            val colorTargetBand = theme.targetBand
-            val colorDanger = theme.danger
-            val colorWarn = theme.warn
-            val colorGrid = theme.grid
-            val colorSurface = theme.surface
-            val colorSurfaceSoft = theme.surfaceSoft
-            val colorBorder = theme.border
-            val colorShadow = theme.shadow
-
-            fun mixColors(start: Int, end: Int, ratio: Float): Int {
-                val clamped = ratio.coerceIn(0f, 1f)
-                val inv = 1f - clamped
-                return android.graphics.Color.argb(
-                    ((android.graphics.Color.alpha(start) * inv) + (android.graphics.Color.alpha(end) * clamped)).roundToInt().coerceIn(0, 255),
-                    ((android.graphics.Color.red(start) * inv) + (android.graphics.Color.red(end) * clamped)).roundToInt().coerceIn(0, 255),
-                    ((android.graphics.Color.green(start) * inv) + (android.graphics.Color.green(end) * clamped)).roundToInt().coerceIn(0, 255),
-                    ((android.graphics.Color.blue(start) * inv) + (android.graphics.Color.blue(end) * clamped)).roundToInt().coerceIn(0, 255)
-                )
-            }
-
-            // Follow the active glucose palette + overrides (light variant for
-            // the printed/exported report, which has no dark theme).
-            val colorTirVeryLow = GlucoseRangeColors.veryLow(false)
-            val colorTirLow = GlucoseRangeColors.low(false)
-            val colorTirInRange = GlucoseRangeColors.inRange(false)
-            val colorTirHigh = GlucoseRangeColors.high(false)
-            val colorTirVeryHigh = GlucoseRangeColors.veryHigh(false)
-
-            fun loadFontSafely(fontRes: Int): android.graphics.Typeface? =
-                runCatching { ResourcesCompat.getFont(context, fontRes) }
-                    .onFailure { throwable ->
-                        Log.w(TAG, "Unable to load font resource $fontRes, falling back", throwable)
-                    }
-                    .getOrNull()
-
-            val preferredTypeface = when {
-                theme.useOutfitFont -> loadFontSafely(R.font.outfit)
-                theme.useSerifFont -> android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
-                else -> loadFontSafely(R.font.ibm_plex_sans_var)
-            }
-            val plexRegular = preferredTypeface ?: android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.NORMAL)
-            val plexMedium = android.graphics.Typeface.create(plexRegular, android.graphics.Typeface.NORMAL)
-            val plexBold = android.graphics.Typeface.create(plexRegular, android.graphics.Typeface.BOLD)
-
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorText
-                textSize = theme.titleTextSize
-                typeface = plexBold
-            }
-            val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorMuted
-                textSize = theme.bodyTextSize
-                typeface = plexRegular
-            }
-            val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorText
-                textSize = theme.sectionTextSize
-                typeface = plexBold
-            }
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorText
-                textSize = theme.bodyTextSize
-                typeface = plexMedium
-            }
-            val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorMuted
-                textSize = theme.metricLabelTextSize
-                typeface = plexRegular
-            }
-            val metricValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorText
-                textSize = theme.metricValueTextSize
-                typeface = plexBold
-            }
-            val metricLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorMuted
-                textSize = theme.metricLabelTextSize
-                typeface = plexRegular
-            }
-            val kickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorPrimary
-                textSize = theme.kickerTextSize
-                typeface = plexBold
-            }
-            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorMuted
-                textSize = theme.footerTextSize
-                typeface = plexRegular
-            }
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorGrid
-                strokeWidth = 2f
-                style = Paint.Style.STROKE
-            }
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = colorSurface
-            }
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = colorBorder
-            }
-            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = colorShadow
-            }
-            val agpMedianPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = colorPrimary
-                strokeWidth = 4.2f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            val agpPercentilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = android.graphics.Color.argb(190, android.graphics.Color.red(colorPrimary), android.graphics.Color.green(colorPrimary), android.graphics.Color.blue(colorPrimary))
-                strokeWidth = 2.2f
-                strokeCap = Paint.Cap.ROUND
-            }
-            val agpIqrFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = android.graphics.Color.argb(52, android.graphics.Color.red(colorPrimary), android.graphics.Color.green(colorPrimary), android.graphics.Color.blue(colorPrimary))
-            }
-            val dailyLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = colorPrimary
-                strokeWidth = 3.8f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            val dailyAreaFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = colorPrimarySoft
-            }
-            val pointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = colorPrimary
-            }
-            val tirSegmentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-            val hrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colorText
-                textSize = theme.metricLabelTextSize - 1f
-                typeface = plexRegular
-            }
-            val tableHeaderFillColor = mixColors(colorPrimarySoft, colorSurface, 0.45f)
-            val tableAltRowFillColor = mixColors(colorSurfaceSoft, colorPrimarySoft, 0.35f)
-            val tableValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mixColors(colorText, colorMuted, 0.22f)
-                textSize = theme.metricLabelTextSize
-                typeface = plexMedium
-            }
-
-            val doc = PdfDocument()
-            var pageNumber = 0
-
-            fun formatGlucose(valueMgDl: Float, withUnit: Boolean = true): String {
-                val isMmol = uiState.unit == GlucoseUnit.MMOL
-                val formatted = if (isMmol) {
-                    String.format(Locale.getDefault(), "%.1f", GlucoseFormatter.mgToMmol(valueMgDl))
-                } else {
-                    valueMgDl.roundToInt().toString()
-                }
-                return if (withUnit) "$formatted $unitLabel" else formatted
-            }
-
-            fun formatPercent(value: Float): String =
-                String.format(Locale.getDefault(), "%.1f%%", value)
-
-            fun formatHours(valuePercent: Float): String {
-                val hours = reportWindowDays * 24f * (valuePercent / 100f)
-                return String.format(Locale.getDefault(), "%.1f h", hours)
-            }
-
-            fun formatDailyDuration(valuePercent: Float): String {
-                val totalMinutes = (24f * 60f * (valuePercent / 100f)).roundToInt().coerceAtLeast(0)
-                val hours = totalMinutes / 60
-                val minutes = totalMinutes % 60
-                return if (minutes == 0) "${hours}h/day" else "${hours}h ${minutes}m/day"
-            }
-
-            fun formatNullableGlucose(valueMgDl: Float?): String =
-                valueMgDl?.let { formatGlucose(it, withUnit = false) } ?: "-"
-
-            fun drawWrappedText(
-                canvas: android.graphics.Canvas,
-                text: String,
-                left: Float,
-                top: Float,
-                maxWidth: Float,
-                lineHeight: Float,
-                paint: Paint
-            ): Float {
-                if (text.isBlank()) return top
-                var yCursor = top
-                var line = StringBuilder()
-                text.split(" ").forEach { word ->
-                    val candidate = if (line.isEmpty()) word else "$line $word"
-                    if (paint.measureText(candidate) > maxWidth) {
-                        canvas.drawText(line.toString(), left, yCursor, paint)
-                        yCursor += lineHeight
-                        line = StringBuilder(word)
-                    } else {
-                        line = StringBuilder(candidate)
-                    }
-                }
-                if (line.isNotEmpty()) {
-                    canvas.drawText(line.toString(), left, yCursor, paint)
-                    yCursor += lineHeight
-                }
-                return yCursor
-            }
-
-            fun fitTextSingleLine(
-                text: String,
-                maxWidth: Float,
-                paint: Paint
-            ): String {
-                if (text.isBlank()) return text
-                if (paint.measureText(text) <= maxWidth) return text
-                val ellipsis = "..."
-                var end = text.length
-                while (end > 0 && paint.measureText(text.substring(0, end) + ellipsis) > maxWidth) {
-                    end--
-                }
-                return if (end <= 0) ellipsis else text.substring(0, end) + ellipsis
-            }
-
-            fun fitTextLines(
-                text: String,
-                maxWidth: Float,
-                paint: Paint,
-                maxLines: Int
-            ): List<String> {
-                if (text.isBlank() || maxLines <= 0) return emptyList()
-                val words = text.trim().split(Regex("\\s+"))
-                if (words.isEmpty()) return emptyList()
-                val lines = mutableListOf<String>()
-                var current = ""
-                words.forEach { word ->
-                    val candidate = if (current.isEmpty()) word else "$current $word"
-                    if (paint.measureText(candidate) <= maxWidth) {
-                        current = candidate
-                    } else {
-                        if (current.isNotEmpty()) {
-                            lines += current
-                            if (lines.size == maxLines) {
-                                return lines.toMutableList().also { rendered ->
-                                    val last = rendered.last() + "..."
-                                    rendered[rendered.lastIndex] = fitTextSingleLine(last, maxWidth, paint)
-                                }
-                            }
-                        }
-                        current = word
-                    }
-                }
-                if (current.isNotEmpty()) lines += current
-                if (lines.size > maxLines) {
-                    val trimmed = lines.take(maxLines).toMutableList()
-                    trimmed[trimmed.lastIndex] = fitTextSingleLine(trimmed.last() + "...", maxWidth, paint)
-                    return trimmed
-                }
-                if (lines.isNotEmpty()) {
-                    val lastIndex = lines.lastIndex
-                    lines[lastIndex] = fitTextSingleLine(lines[lastIndex], maxWidth, paint)
-                }
-                return lines
-            }
-
-            fun drawCardShadow(canvas: android.graphics.Canvas, rect: RectF, radius: Float) {
-                val shadowRect = RectF(rect.left, rect.top + theme.shadowOffsetY, rect.right, rect.bottom + theme.shadowOffsetY)
-                canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint)
-            }
-
-            fun drawPageChrome(
-                canvas: android.graphics.Canvas,
-                accentColor: Int,
-                accentSoftColor: Int
-            ) {
-                fillPaint.color = colorPaper
-                canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), fillPaint)
-
-                if (theme.showTopGeometry) {
-                    fillPaint.color = colorSurfaceSoft
-                    canvas.drawRect(0f, 0f, pageWidth.toFloat(), 208f, fillPaint)
-
-                    val geometry = Path().apply {
-                        moveTo(pageWidth.toFloat(), 0f)
-                        lineTo(pageWidth.toFloat(), theme.geometryHeight)
-                        lineTo(pageWidth - 276f, 0f)
-                        close()
-                    }
-                    fillPaint.color = accentSoftColor
-                    canvas.drawPath(geometry, fillPaint)
-                }
-
-                if (theme.showSideStripe && theme.stripeWidth > 0f) {
-                    val stripe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = accentColor
-                    }
-                    canvas.drawRect(0f, 0f, theme.stripeWidth, pageHeight.toFloat(), stripe)
-                }
-            }
-
-            fun drawHeader(
-                canvas: android.graphics.Canvas,
-                pageTitle: String,
-                pageSubtitle: String,
-                accentColor: Int,
-                accentSoftColor: Int
-            ): Float {
-                drawPageChrome(canvas, accentColor, accentSoftColor)
-
-                val heroRect = RectF(margin, margin - 6f, pageWidth - margin, margin + 176f)
-                drawCardShadow(canvas, heroRect, theme.heroRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(heroRect, theme.heroRadius, theme.heroRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(heroRect, theme.heroRadius, theme.heroRadius, borderPaint)
-
-                val accentRail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = accentColor
-                }
-                canvas.drawRoundRect(RectF(heroRect.left + 14f, heroRect.top + 14f, heroRect.left + 24f, heroRect.bottom - 14f), 8f, 8f, accentRail)
-
-                val badgeWidth = 300f
-                val badgeRect = RectF(heroRect.right - badgeWidth - 20f, heroRect.top + 22f, heroRect.right - 20f, heroRect.top + 96f)
-                fillPaint.color = colorSurfaceSoft
-                canvas.drawRoundRect(badgeRect, 16f, 16f, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(badgeRect, 16f, 16f, borderPaint)
-
-                val textLeft = heroRect.left + 42f
-                val textRight = badgeRect.left - 20f
-                val titleWidth = (textRight - textLeft).coerceAtLeast(240f)
-                val headerTitlePaint = Paint(titlePaint)
-                val headerSubtitlePaint = Paint(subtitlePaint)
-                var titleLines = fitTextLines(pageTitle, titleWidth, headerTitlePaint, maxLines = 2).ifEmpty {
-                    listOf(fitTextSingleLine(pageTitle, titleWidth, headerTitlePaint))
-                }
-                var subtitleText = fitTextSingleLine(pageSubtitle, titleWidth, headerSubtitlePaint)
-                val maxTextHeight = heroRect.height() - 40f
-                while (headerTitlePaint.textSize > 34f) {
-                    val estimatedHeight =
-                        (titleLines.size * headerTitlePaint.textSize * 1.06f) + (headerSubtitlePaint.textSize * 1.14f)
-                    if (estimatedHeight <= maxTextHeight) break
-                    headerTitlePaint.textSize -= 2f
-                    headerSubtitlePaint.textSize = (headerSubtitlePaint.textSize - 1f).coerceAtLeast(15f)
-                    titleLines = fitTextLines(pageTitle, titleWidth, headerTitlePaint, maxLines = 2).ifEmpty {
-                        listOf(fitTextSingleLine(pageTitle, titleWidth, headerTitlePaint))
-                    }
-                    subtitleText = fitTextSingleLine(pageSubtitle, titleWidth, headerSubtitlePaint)
-                }
-
-                val titleLineHeight = headerTitlePaint.textSize * 1.06f
-                var yCursor = heroRect.top + 24f + headerTitlePaint.textSize
-                titleLines.forEach { line ->
-                    canvas.drawText(line, textLeft, yCursor, headerTitlePaint)
-                    yCursor += titleLineHeight
-                }
-                canvas.drawText(subtitleText, textLeft, yCursor, headerSubtitlePaint)
-
-                val badgeTextPaint = Paint(mutedPaint).apply {
-                    textSize = theme.kickerTextSize + 1f
-                    color = colorMuted
-                }
-                val badgeText = fitTextSingleLine(
-                    context.getString(R.string.report_generated_page, generatedAt, pageNumber),
-                    badgeRect.width() - 24f,
-                    badgeTextPaint
-                )
-                val badgeTextY = badgeRect.centerY() + (badgeTextPaint.textSize * 0.34f)
-                canvas.drawText(badgeText, badgeRect.left + 12f, badgeTextY, badgeTextPaint)
-
-                return heroRect.bottom + 24f
-            }
-
-            fun drawFooter(
-                canvas: android.graphics.Canvas,
-                accentColor: Int
-            ) {
-                val footerY = pageHeight - 26f
-                val footerLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accentColor
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2f
-                    alpha = 120
-                }
-                canvas.drawLine(margin, footerY - 20f, pageWidth - margin, footerY - 20f, footerLine)
-                canvas.drawText(
-                    context.getString(R.string.app_name) + " · " + context.getString(R.string.export_readable_report),
-                    margin,
-                    footerY,
-                    footerPaint
-                )
-                val pageText = pageNumber.toString()
-                val width = footerPaint.measureText(pageText)
-                canvas.drawText(pageText, pageWidth - margin - width, footerY, footerPaint)
-            }
-
-            fun drawSectionHeader(
-                canvas: android.graphics.Canvas,
-                title: String,
-                top: Float,
-                accentColor: Int
-            ): Float {
-                val labelText = fitTextSingleLine(
-                    title,
-                    pageWidth - (margin * 2f) - 28f,
-                    sectionTitlePaint
-                )
-                if (theme.sectionChipAlpha > 0) {
-                    val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = accentColor
-                        alpha = theme.sectionChipAlpha
-                    }
-                    val labelRect = RectF(margin, top - 26f, margin + 16f + sectionTitlePaint.measureText(labelText), top + 10f)
-                    canvas.drawRoundRect(labelRect, 12f, 12f, chipPaint)
-                }
-                sectionTitlePaint.color = colorText
-                canvas.drawText(labelText, margin + 12f, top, sectionTitlePaint)
-                val dividerPaint = Paint(linePaint).apply { color = accentColor; alpha = 92 }
-                canvas.drawLine(margin, top + 12f, pageWidth - margin, top + 12f, dividerPaint)
-                return top + 36f
-            }
-
-            fun drawPatientInfoCard(
-                canvas: android.graphics.Canvas,
-                info: PatientInfo,
-                top: Float,
-                accentColor: Int
-            ): Float {
-                val cardWidth = 420f
-                val rowHeight = 22f
-                val rows = listOfNotNull(
-                    info.name.takeIf { it.isNotBlank() }?.let { "${context.getString(R.string.patient_name_label)}: $it" },
-                    info.identifier.takeIf { it.isNotBlank() }?.let { "${context.getString(R.string.patient_id_label)}: $it" },
-                    info.dateOfBirth.takeIf { it.isNotBlank() }?.let { "${context.getString(R.string.patient_dob_label)}: $it" },
-                    info.clinician.takeIf { it.isNotBlank() }?.let { "${context.getString(R.string.patient_clinician_label)}: $it" }
-                )
-                if (rows.isEmpty()) return top
-                val cardHeight = 44f + (rows.size * rowHeight) + 18f
-                val left = pageWidth - margin - cardWidth
-                val rect = RectF(left, top, left + cardWidth, top + cardHeight)
-                drawCardShadow(canvas, rect, theme.cardRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(rect, theme.cardRadius, theme.cardRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(rect, theme.cardRadius, theme.cardRadius, borderPaint)
-                val topStrip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = accentColor
-                    alpha = 28
-                }
-                canvas.drawRoundRect(RectF(rect.left + 10f, rect.top + 10f, rect.right - 10f, rect.top + 34f), 10f, 10f, topStrip)
-                kickerPaint.color = accentColor
-                canvas.drawText(context.getString(R.string.report_patient_information), left + 18f, top + 28f, kickerPaint)
-                var yCursor = top + 56f
-                rows.forEach { row ->
-                    canvas.drawText(
-                        fitTextSingleLine(row, cardWidth - 34f, bodyPaint),
-                        left + 18f,
-                        yCursor,
-                        bodyPaint
-                    )
-                    yCursor += rowHeight
-                }
-                return rect.bottom
-            }
-
-            fun drawMetricCard(
-                canvas: android.graphics.Canvas,
-                left: Float,
-                top: Float,
-                width: Float,
-                height: Float,
-                title: String,
-                value: String,
-                subtitle: String,
-                accentColor: Int,
-                dense: Boolean = false
-            ) {
-                val rect = RectF(left, top, left + width, top + height)
-                drawCardShadow(canvas, rect, theme.cardRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(rect, theme.cardRadius, theme.cardRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(rect, theme.cardRadius, theme.cardRadius, borderPaint)
-
-                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accentColor
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRoundRect(RectF(left + 10f, top + 10f, left + 20f, top + height - 10f), 8f, 8f, accentPaint)
-
-                val textWidth = width - 44f
-                val titleText = fitTextSingleLine(title, textWidth, metricLabelPaint)
-                val subtitleText = fitTextSingleLine(subtitle, textWidth, metricLabelPaint)
-                val valuePaint = Paint(metricValuePaint)
-                val valueMinTextSize = if (dense) 22f else 26f
-                valuePaint.textSize = if (dense) 30f else metricValuePaint.textSize
-                while (valuePaint.textSize > valueMinTextSize && valuePaint.measureText(value) > textWidth) {
-                    valuePaint.textSize -= 1f
-                }
-                val titleY = top + if (dense) 31f else 35f
-                val subtitleY = top + height - if (dense) 13f else 18f
-                val valueY = minOf(top + if (dense) 65f else 84f, subtitleY - (valuePaint.textSize * 0.34f))
-                canvas.drawText(titleText, left + 28f, titleY, metricLabelPaint)
-                canvas.drawText(value, left + 28f, valueY, valuePaint)
-                canvas.drawText(subtitleText, left + 28f, subtitleY, metricLabelPaint)
-            }
-
-            fun drawAgpChart(
-                canvas: android.graphics.Canvas,
-                top: Float,
-                height: Float,
-                accentColor: Int
-            ) {
-                val chartRect = RectF(margin, top, pageWidth - margin, top + height)
-                drawCardShadow(canvas, chartRect, theme.chartRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(chartRect, theme.chartRadius, theme.chartRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(chartRect, theme.chartRadius, theme.chartRadius, borderPaint)
-
-                val bins = summary.agpByHour.filter { it.sampleCount > 0 }
-                if (bins.isEmpty()) {
-                    canvas.drawText(context.getString(R.string.report_not_enough_agp), chartRect.left + 24f, chartRect.top + 70f, mutedPaint)
-                    return
-                }
-
-                val plotRect = RectF(chartRect.left + 74f, chartRect.top + 52f, chartRect.right - 28f, chartRect.bottom - 80f)
-                val allValues = bins.flatMap { listOfNotNull(it.p10MgDl, it.p25MgDl, it.medianMgDl, it.p75MgDl, it.p90MgDl) }
-                val targetLow = uiState.targets.lowMgDl
-                val targetHigh = uiState.targets.highMgDl
-                val spanPadding = ((targetHigh - targetLow).coerceAtLeast(40f) * 0.2f).coerceIn(12f, 40f)
-                val minY = minOf(allValues.minOrNull() ?: targetLow, targetLow - spanPadding)
-                val maxY = maxOf(allValues.maxOrNull() ?: targetHigh, targetHigh + spanPadding).coerceAtLeast(minY + 10f)
-
-                fun xForHour(hour: Int): Float = plotRect.left + (hour / 23f) * plotRect.width()
-                fun yFor(value: Float): Float {
-                    val ratio = ((value - minY) / (maxY - minY)).coerceIn(0f, 1f)
-                    return plotRect.bottom - (ratio * plotRect.height())
-                }
-
-                val targetTop = yFor(targetHigh)
-                val targetBottom = yFor(targetLow)
-                val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = colorTargetBand
-                }
-                canvas.drawRoundRect(
-                    RectF(plotRect.left, targetTop, plotRect.right, targetBottom),
-                    9f,
-                    9f,
-                    targetPaint
-                )
-
-                val horizontalGuides = listOf(maxY, targetHigh, targetLow, minY).distinct().sortedDescending()
-                horizontalGuides.forEach { value ->
-                    val yLine = yFor(value)
-                    canvas.drawLine(plotRect.left, yLine, plotRect.right, yLine, linePaint)
-                    val axisLabel = formatGlucose(value, withUnit = false)
-                    canvas.drawText(axisLabel, chartRect.left + 8f, yLine + 6f, hrPaint)
-                }
-
-                val p10Path = Path()
-                val p90Path = Path()
-                val medianPath = Path()
-                val upperIqr = mutableListOf<Pair<Float, Float>>()
-                val lowerIqr = mutableListOf<Pair<Float, Float>>()
-                var p10Started = false
-                var p90Started = false
-                var medianStarted = false
-
-                bins.forEach { bin ->
-                    val x = xForHour(bin.hour)
-                    bin.p10MgDl?.let {
-                        val y = yFor(it)
-                        if (!p10Started) {
-                            p10Path.moveTo(x, y)
-                            p10Started = true
-                        } else {
-                            p10Path.lineTo(x, y)
-                        }
-                    } ?: run { p10Started = false }
-                    bin.p90MgDl?.let {
-                        val y = yFor(it)
-                        if (!p90Started) {
-                            p90Path.moveTo(x, y)
-                            p90Started = true
-                        } else {
-                            p90Path.lineTo(x, y)
-                        }
-                    } ?: run { p90Started = false }
-                    bin.medianMgDl?.let {
-                        val y = yFor(it)
-                        if (!medianStarted) {
-                            medianPath.moveTo(x, y)
-                            medianStarted = true
-                        } else {
-                            medianPath.lineTo(x, y)
-                        }
-                    } ?: run { medianStarted = false }
-                    bin.p75MgDl?.let { upperIqr += x to yFor(it) }
-                    bin.p25MgDl?.let { lowerIqr += x to yFor(it) }
-                }
-
-                if (upperIqr.size >= 2 && lowerIqr.size >= 2) {
-                    val iqrPath = Path().apply {
-                        moveTo(upperIqr.first().first, upperIqr.first().second)
-                        upperIqr.drop(1).forEach { (x, y) -> lineTo(x, y) }
-                        lowerIqr.asReversed().forEach { (x, y) -> lineTo(x, y) }
-                        close()
-                    }
-                    canvas.drawPath(iqrPath, agpIqrFillPaint)
-                }
-
-                canvas.drawPath(p10Path, agpPercentilePaint)
-                canvas.drawPath(p90Path, agpPercentilePaint)
-                canvas.drawPath(medianPath, agpMedianPaint)
-
-                listOf(0, 6, 12, 18, 23).forEach { hour ->
-                    val x = xForHour(hour)
-                    canvas.drawLine(x, plotRect.top, x, plotRect.bottom, linePaint)
-                    val label = String.format(Locale.getDefault(), "%02d:00", hour)
-                    val textWidth = metricLabelPaint.measureText(label)
-                    canvas.drawText(label, x - (textWidth / 2f), plotRect.bottom + 30f, metricLabelPaint)
-                }
-
-                val legendTop = chartRect.bottom - 30f
-                val legendItems = listOf(
-                    Triple(context.getString(R.string.gmi_target), colorTargetBand, false),
-                    Triple(context.getString(R.string.report_p10_p90), agpPercentilePaint.color, true),
-                    Triple(context.getString(R.string.report_iqr_short), agpIqrFillPaint.color, false),
-                    Triple(context.getString(R.string.median), accentColor, true)
-                )
-                var legendX = chartRect.left + 20f
-                legendItems.forEach { (label, color, stroke) ->
-                    val legendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        this.color = color
-                        style = if (stroke) Paint.Style.STROKE else Paint.Style.FILL
-                        strokeWidth = if (stroke) 3f else 0f
-                    }
-                    canvas.drawRoundRect(RectF(legendX, legendTop - 12f, legendX + 18f, legendTop + 6f), 5f, 5f, legendPaint)
-                    canvas.drawText(label, legendX + 24f, legendTop + 2f, metricLabelPaint)
-                    legendX += 24f + metricLabelPaint.measureText(label) + 26f
-                }
-            }
-
-            fun drawDailyChart(
-                canvas: android.graphics.Canvas,
-                top: Float,
-                height: Float
-            ) {
-                val chartRect = RectF(margin, top, pageWidth - margin, top + height)
-                drawCardShadow(canvas, chartRect, theme.chartRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(chartRect, theme.chartRadius, theme.chartRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(chartRect, theme.chartRadius, theme.chartRadius, borderPaint)
-
-                val days = summary.dailyStats
-                if (days.isEmpty()) {
-                    canvas.drawText(context.getString(R.string.report_not_enough_daily_trend), chartRect.left + 24f, chartRect.top + 70f, mutedPaint)
-                    return
-                }
-
-                val plotRect = RectF(chartRect.left + 70f, chartRect.top + 48f, chartRect.right - 26f, chartRect.bottom - 62f)
-                val values = days.map { it.averageMgDl }
-                val targetLow = uiState.targets.lowMgDl
-                val targetHigh = uiState.targets.highMgDl
-                val spanPadding = ((targetHigh - targetLow).coerceAtLeast(40f) * 0.2f).coerceIn(12f, 40f)
-                val minY = minOf(values.minOrNull() ?: targetLow, targetLow - spanPadding)
-                val maxY = maxOf(values.maxOrNull() ?: targetHigh, targetHigh + spanPadding).coerceAtLeast(minY + 10f)
-
-                fun xForIndex(index: Int): Float {
-                    val denominator = (days.size - 1).coerceAtLeast(1)
-                    return plotRect.left + (index.toFloat() / denominator.toFloat()) * plotRect.width()
-                }
-                fun yFor(value: Float): Float {
-                    val ratio = ((value - minY) / (maxY - minY)).coerceIn(0f, 1f)
-                    return plotRect.bottom - (ratio * plotRect.height())
-                }
-
-                val targetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = colorTargetBand
-                }
-                canvas.drawRoundRect(
-                    RectF(plotRect.left, yFor(targetHigh), plotRect.right, yFor(targetLow)),
-                    9f,
-                    9f,
-                    targetPaint
-                )
-
-                val linePath = Path()
-                val areaPath = Path()
-                days.forEachIndexed { index, day ->
-                    val x = xForIndex(index)
-                    val yPoint = yFor(day.averageMgDl)
-                    if (index == 0) {
-                        linePath.moveTo(x, yPoint)
-                        areaPath.moveTo(x, yPoint)
-                    } else {
-                        linePath.lineTo(x, yPoint)
-                        areaPath.lineTo(x, yPoint)
-                    }
-                }
-                areaPath.lineTo(plotRect.right, plotRect.bottom)
-                areaPath.lineTo(plotRect.left, plotRect.bottom)
-                areaPath.close()
-                canvas.drawPath(areaPath, dailyAreaFillPaint)
-                canvas.drawPath(linePath, dailyLinePaint)
-
-                days.forEachIndexed { index, day ->
-                    val x = xForIndex(index)
-                    val yPoint = yFor(day.averageMgDl)
-                    pointPaint.color = when {
-                        day.inRangePercent >= 70f -> colorEmerald
-                        day.inRangePercent >= 50f -> colorWarn
-                        else -> colorDanger
-                    }
-                    canvas.drawCircle(x, yPoint, if (index == days.lastIndex) 5f else 4f, pointPaint)
-                }
-
-                listOf(0, (days.lastIndex / 2).coerceAtLeast(0), days.lastIndex).distinct().forEach { index ->
-                    val x = xForIndex(index)
-                    canvas.drawLine(x, plotRect.top, x, plotRect.bottom, linePaint)
-                    val label = days[index].date.toString().substring(5)
-                    val textWidth = metricLabelPaint.measureText(label)
-                    canvas.drawText(label, x - (textWidth / 2f), plotRect.bottom + 28f, metricLabelPaint)
-                }
-
-                listOf(maxY, targetHigh, targetLow, minY).distinct().sortedDescending().forEach { value ->
-                    val yLine = yFor(value)
-                    canvas.drawLine(plotRect.left, yLine, plotRect.right, yLine, linePaint)
-                    canvas.drawText(formatGlucose(value, withUnit = false), chartRect.left + 8f, yLine + 6f, hrPaint)
-                }
-            }
-
-            data class ExposureTableRow(
-                val label: String,
-                val hoursPerDay: Float,
-                val eventsPerDay: Float,
-                val avgDurationHours: Float
+            val renderer = buildDocumentRenderer(
+                context = context,
+                uiState = uiState,
+                reportDays = reportDays,
+                patientInfo = patientInfo,
+                options = options
             )
-
-            fun buildExposureRows(daysWindow: Int): List<ExposureTableRow> {
-                val readings = uiState.readings.sortedBy { it.timestamp }
-                if (readings.isEmpty()) return emptyList()
-                val days = daysWindow.coerceAtLeast(1).toFloat()
-                val thresholds = listOf(
-                    "< ${formatGlucose(50f, withUnit = false)}" to { value: Float -> value < 50f },
-                    "< ${formatGlucose(60f, withUnit = false)}" to { value: Float -> value < 60f },
-                    "< ${formatGlucose(70f, withUnit = false)}" to { value: Float -> value < 70f },
-                    "> ${formatGlucose(180f, withUnit = false)}" to { value: Float -> value > 180f },
-                    "> ${formatGlucose(250f, withUnit = false)}" to { value: Float -> value > 250f },
-                    "> ${formatGlucose(400f, withUnit = false)}" to { value: Float -> value > 400f }
-                )
-
-                fun evaluate(predicate: (Float) -> Boolean): Triple<Float, Float, Float> {
-                    var episodeCount = 0
-                    var totalMinutes = 0f
-                    var runStart: Long? = null
-                    var lastMatch: Long? = null
-                    readings.forEach { point ->
-                        if (predicate(point.value)) {
-                            if (runStart == null) runStart = point.timestamp
-                            lastMatch = point.timestamp
-                        } else if (runStart != null && lastMatch != null) {
-                            val durationMinutes = ((lastMatch!! - runStart!!) / 60_000f + 5f).coerceAtLeast(5f)
-                            if (durationMinutes >= 10f) {
-                                episodeCount += 1
-                                totalMinutes += durationMinutes
-                            }
-                            runStart = null
-                            lastMatch = null
-                        }
-                    }
-                    if (runStart != null && lastMatch != null) {
-                        val durationMinutes = ((lastMatch!! - runStart!!) / 60_000f + 5f).coerceAtLeast(5f)
-                        if (durationMinutes >= 10f) {
-                            episodeCount += 1
-                            totalMinutes += durationMinutes
-                        }
-                    }
-                    val hoursPerDay = (totalMinutes / 60f) / days
-                    val eventsPerDay = episodeCount / days
-                    val avgDurationHours = if (episodeCount > 0) {
-                        (totalMinutes / 60f) / episodeCount.toFloat()
-                    } else {
-                        0f
-                    }
-                    return Triple(hoursPerDay, eventsPerDay, avgDurationHours)
-                }
-
-                return thresholds.map { (label, predicate) ->
-                    val (hoursPerDay, eventsPerDay, avgDurationHours) = evaluate(predicate)
-                    ExposureTableRow(
-                        label = label,
-                        hoursPerDay = hoursPerDay,
-                        eventsPerDay = eventsPerDay,
-                        avgDurationHours = avgDurationHours
-                    )
-                }
-            }
-
-            fun drawDailyProfileMiniChart(
-                canvas: android.graphics.Canvas,
-                dayLabel: String,
-                dayReadings: List<GlucosePoint>,
-                top: Float,
-                height: Float
-            ) {
-                val chartRect = RectF(margin, top, pageWidth - margin, top + height)
-                drawCardShadow(canvas, chartRect, theme.cardRadius)
-                fillPaint.color = colorSurface
-                canvas.drawRoundRect(chartRect, theme.cardRadius, theme.cardRadius, fillPaint)
-                borderPaint.color = colorBorder
-                canvas.drawRoundRect(chartRect, theme.cardRadius, theme.cardRadius, borderPaint)
-                canvas.drawText(dayLabel, chartRect.left + 16f, chartRect.top + 24f, bodyPaint)
-
-                if (dayReadings.isEmpty()) {
-                    canvas.drawText(context.getString(R.string.report_no_readings_day), chartRect.left + 16f, chartRect.top + 56f, mutedPaint)
-                    return
-                }
-
-                val plotRect = RectF(chartRect.left + 56f, chartRect.top + 36f, chartRect.right - 84f, chartRect.bottom - 24f)
-                val minY = 35f
-                val maxY = 300f
-
-                fun xFor(point: GlucosePoint): Float {
-                    val local = java.time.Instant.ofEpochMilli(point.timestamp).atZone(java.time.ZoneId.systemDefault())
-                    val hour = local.hour + (local.minute / 60f)
-                    return plotRect.left + (hour / 24f) * plotRect.width()
-                }
-                fun yFor(value: Float): Float {
-                    val ratio = ((value - minY) / (maxY - minY)).coerceIn(0f, 1f)
-                    return plotRect.bottom - (ratio * plotRect.height())
-                }
-
-                listOf(minY, 70f, 120f, 180f, 250f, maxY).forEach { value ->
-                    val yLine = yFor(value)
-                    canvas.drawLine(plotRect.left, yLine, plotRect.right, yLine, linePaint)
-                }
-                val targetLowY = yFor(uiState.targets.lowMgDl)
-                val targetHighY = yFor(uiState.targets.highMgDl)
-                val thresholdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2f
-                }
-                thresholdPaint.color = colorDanger
-                canvas.drawLine(plotRect.left, targetLowY, plotRect.right, targetLowY, thresholdPaint)
-                thresholdPaint.color = colorWarn
-                canvas.drawLine(plotRect.left, targetHighY, plotRect.right, targetHighY, thresholdPaint)
-
-                val path = Path()
-                dayReadings.sortedBy { it.timestamp }.forEachIndexed { index, point ->
-                    val x = xFor(point)
-                    val yPoint = yFor(point.value)
-                    if (index == 0) path.moveTo(x, yPoint) else path.lineTo(x, yPoint)
-                }
-                val profilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 3f
-                    color = colorPrimary
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                }
-                canvas.drawPath(path, profilePaint)
-
-                listOf(0, 6, 12, 18, 24).forEach { hour ->
-                    val x = plotRect.left + (hour / 24f) * plotRect.width()
-                    val label = String.format(Locale.getDefault(), "%02d:00", hour % 24)
-                    val textWidth = metricLabelPaint.measureText(label)
-                    canvas.drawText(label, x - (textWidth / 2f), plotRect.bottom + 18f, metricLabelPaint)
-                }
-            }
-
-            // Page 1
-            pageNumber += 1
-            var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            var canvas = page.canvas
-            val headerBottom = drawHeader(
-                canvas = canvas,
-                pageTitle = context.getString(R.string.report_page1_title),
-                pageSubtitle = context.getString(
-                    R.string.report_page1_subtitle,
-                    rangeLabel,
-                    summary.readingCount,
-                    firstReadingText,
-                    lastReadingText
-                ),
-                accentColor = colorPrimary,
-                accentSoftColor = colorSecondarySoft
-            )
-
-            val patientCardBottom = reportPatientInfo?.let { info ->
-                drawPatientInfoCard(canvas, info, headerBottom, colorPrimary)
-            } ?: 0f
-            var y = if (patientCardBottom > 0f) patientCardBottom + 24f else headerBottom + 6f
-            val cardGap = 14f
-            val cardWidth = ((pageWidth - (margin * 2f) - (cardGap * 3f)) / 4f)
-            val cardHeight = 124f
-            drawMetricCard(
-                canvas,
-                margin,
-                y,
-                cardWidth,
-                cardHeight,
-                context.getString(R.string.average_glucose),
-                formatGlucose(summary.avgMgDl, withUnit = false),
-                unitLabel,
-                colorEmerald
-            )
-            drawMetricCard(
-                canvas,
-                margin + cardWidth + cardGap,
-                y,
-                cardWidth,
-                cardHeight,
-                context.getString(R.string.a1c_gmi_label),
-                String.format(Locale.getDefault(), "%.1f%%", summary.gmiPercent),
-                context.getString(R.string.report_estimated_a1c),
-                colorSecondary
-            )
-            drawMetricCard(
-                canvas,
-                margin + (cardWidth + cardGap) * 2f,
-                y,
-                cardWidth,
-                cardHeight,
-                context.getString(R.string.time_in_range),
-                formatPercent(summary.tir.inRangePercent),
-                "${context.getString(R.string.gmi_target)} ${formatGlucose(uiState.targets.lowMgDl, false)}–${formatGlucose(uiState.targets.highMgDl, false)}",
-                colorEmerald
-            )
-            drawMetricCard(
-                canvas,
-                margin + (cardWidth + cardGap) * 3f,
-                y,
-                cardWidth,
-                cardHeight,
-                "${context.getString(R.string.variability)} (${context.getString(R.string.cv)})",
-                formatPercent(summary.cvPercent),
-                "${context.getString(R.string.std_dev_short)} ${formatGlucose(summary.stdDevMgDl, true)}",
-                colorWarn
-            )
-
-            val expectedReadings = (reportWindowDays * 288f).coerceAtLeast(1f)
-            val readingsPerDay = summary.readingCount / reportWindowDays.toFloat()
-            val capturePercent = (summary.readingCount / expectedReadings * 100f).coerceIn(0f, 100f)
-            val burdenCardGap = 14f
-            val burdenCardWidth = ((pageWidth - (margin * 2f) - (burdenCardGap * 2f)) / 3f)
-            val burdenCardHeight = 100f
-
-            y += cardHeight + 20f
-            drawMetricCard(
-                canvas,
-                margin,
-                y,
-                burdenCardWidth,
-                burdenCardHeight,
-                context.getString(R.string.report_below_target),
-                formatPercent(summary.tir.belowRangePercent),
-                formatDailyDuration(summary.tir.belowRangePercent),
-                colorDanger,
-                dense = true
-            )
-            drawMetricCard(
-                canvas,
-                margin + burdenCardWidth + burdenCardGap,
-                y,
-                burdenCardWidth,
-                burdenCardHeight,
-                context.getString(R.string.report_above_target),
-                formatPercent(summary.tir.aboveRangePercent),
-                formatDailyDuration(summary.tir.aboveRangePercent),
-                colorWarn,
-                dense = true
-            )
-            drawMetricCard(
-                canvas,
-                margin + (burdenCardWidth + burdenCardGap) * 2f,
-                y,
-                burdenCardWidth,
-                burdenCardHeight,
-                context.getString(R.string.report_data_density),
-                String.format(Locale.getDefault(), "%.0f/day", readingsPerDay),
-                context.getString(R.string.report_capture_cadence, formatPercent(capturePercent)),
-                colorPrimary,
-                dense = true
-            )
-
-            y += burdenCardHeight + 30f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_tir_distribution), y, colorPrimary)
-
-            val tirSegments = listOf(
-                Triple(summary.tir.veryLowPercent, colorTirVeryLow, context.getString(R.string.very_low)),
-                Triple(summary.tir.lowPercent, colorTirLow, context.getString(R.string.low)),
-                Triple(summary.tir.inRangePercent, colorTirInRange, context.getString(R.string.in_range)),
-                Triple(summary.tir.highPercent, colorTirHigh, context.getString(R.string.high)),
-                Triple(summary.tir.veryHighPercent, colorTirVeryHigh, context.getString(R.string.very_high))
-            )
-            val tirBarWidth = 88f
-            val tirBarHeight = 250f
-            val tirBarRect = RectF(margin + 10f, y, margin + 10f + tirBarWidth, y + tirBarHeight)
-            var segmentBottom = tirBarRect.bottom
-            tirSegments.forEach { (percent, color, _) ->
-                val height = tirBarRect.height() * (percent.coerceAtLeast(0f) / 100f)
-                if (height > 0f) {
-                    tirSegmentPaint.color = color
-                    canvas.drawRect(tirBarRect.left, segmentBottom - height, tirBarRect.right, segmentBottom, tirSegmentPaint)
-                    segmentBottom -= height
-                }
-            }
-            borderPaint.color = colorBorder
-            canvas.drawRoundRect(tirBarRect, 8f, 8f, borderPaint)
-
-            val legendX = tirBarRect.right + 28f
-            val legendColumnWidth = 320f
-            val legendRowHeight = 34f
-            val legendTop = y + 28f
-            tirSegments.asReversed().forEachIndexed { index, (percent, color, label) ->
-                val column = index / 3
-                val row = index % 3
-                val rowX = legendX + (column * legendColumnWidth)
-                val rowY = legendTop + (row * legendRowHeight)
-                tirSegmentPaint.color = color
-                canvas.drawCircle(rowX + 8f, rowY - 6f, 6f, tirSegmentPaint)
-                canvas.drawText(
-                    "$label  ${formatPercent(percent)}  ·  ${formatHours(percent)}",
-                    rowX + 22f,
-                    rowY,
-                    metricLabelPaint
-                )
-            }
-            val summaryX = legendX + (legendColumnWidth * 2f)
-            val summaryY = y + 42f
-            if (summaryX < pageWidth - margin - 180f) {
-                val tirGoalMet = if (summary.tir.inRangePercent >= 70f) {
-                    context.getString(R.string.report_goal_met)
-                } else {
-                    context.getString(R.string.report_below_goal)
-                }
-                canvas.drawText(context.getString(R.string.report_tir_target), summaryX, summaryY, metricLabelPaint)
-                canvas.drawText(formatPercent(summary.tir.inRangePercent), summaryX, summaryY + 34f, metricValuePaint)
-                canvas.drawText(tirGoalMet, summaryX, summaryY + 62f, mutedPaint)
-                canvas.drawText(
-                    context.getString(R.string.report_below_duration, formatDailyDuration(summary.tir.belowRangePercent)),
-                    summaryX,
-                    summaryY + 94f,
-                    metricLabelPaint
-                )
-                canvas.drawText(
-                    context.getString(R.string.report_above_duration, formatDailyDuration(summary.tir.aboveRangePercent)),
-                    summaryX,
-                    summaryY + 122f,
-                    metricLabelPaint
-                )
-            }
-
-            val tirSectionBottom = maxOf(tirBarRect.bottom, legendTop + (legendRowHeight * 3f), summaryY + 132f)
-            y = tirSectionBottom + 24f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_agp_section_title), y, colorPrimary)
-            drawAgpChart(canvas, top = y, height = 560f, accentColor = colorPrimary)
-            y += 590f
-
-            canvas.drawText(
-                context.getString(R.string.report_reference_targets),
-                margin,
-                y,
-                subtitlePaint
-            )
-            drawFooter(canvas, colorPrimary)
-            doc.finishPage(page)
-
-            // Page 2
-            pageNumber += 1
-            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            canvas = page.canvas
-            y = drawHeader(
-                canvas = canvas,
-                pageTitle = context.getString(R.string.report_page2_title),
-                pageSubtitle = context.getString(R.string.report_page2_subtitle),
-                accentColor = colorEmerald,
-                accentSoftColor = colorPrimarySoft
-            )
-            y = drawSectionHeader(canvas, context.getString(R.string.report_daily_average_trend), y, colorEmerald)
-            drawDailyChart(canvas, top = y, height = 460f)
-            y += 494f
-
-            y = drawSectionHeader(canvas, context.getString(R.string.report_detailed_metrics), y, colorEmerald)
-            val rows = listOf(
-                "${context.getString(R.string.median)} ${context.getString(R.string.glucose)}" to formatGlucose(summary.medianMgDl, true),
-                context.getString(R.string.report_std_deviation) to formatGlucose(summary.stdDevMgDl, true),
-                context.getString(R.string.gvi) to String.format(Locale.getDefault(), "%.2f (${context.getString(R.string.stability)} %.0f%%)", summary.gvi.value, summary.gvi.stability),
-                context.getString(R.string.report_psg_baseline) to "${formatGlucose(summary.psg.baselineMgDl, true)} (${context.getString(R.string.report_confidence_value, String.format(Locale.getDefault(), "%.0f%%", summary.psg.confidence))})",
-                context.getString(R.string.report_min_max_glucose) to "${formatGlucose(summary.minMgDl, true)} / ${formatGlucose(summary.maxMgDl, true)}",
-                context.getString(R.string.report_target_low_high) to "${formatGlucose(uiState.targets.lowMgDl, true)} / ${formatGlucose(uiState.targets.highMgDl, true)}",
-                context.getString(R.string.report_very_low_high) to "${formatGlucose(uiState.targets.veryLowMgDl, true)} / ${formatGlucose(uiState.targets.veryHighMgDl, true)}"
-            )
-            rows.forEach { (label, value) ->
-                canvas.drawText(label, margin, y, bodyPaint)
-                val valueWidth = bodyPaint.measureText(value)
-                canvas.drawText(value, pageWidth - margin - valueWidth, y, bodyPaint)
-                y += 30f
-            }
-
-            y += 14f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_clinical_insights), y, colorEmerald)
-            val insights = summary.insights.ifEmpty {
-                listOf(
-                    StatsInsight(
-                        context.getString(R.string.report_no_generated_insights_title),
-                        context.getString(R.string.report_no_generated_insights_message),
-                        InsightSeverity.POSITIVE
-                    )
-                )
-            }
-            insights.take(8).forEach { insight ->
-                val tone = when (insight.severity) {
-                    InsightSeverity.POSITIVE -> theme.insightPositive
-                    InsightSeverity.ATTENTION -> theme.insightAttention
-                    InsightSeverity.CAUTION -> theme.insightCaution
-                }
-                tirSegmentPaint.color = tone
-                canvas.drawCircle(margin + 8f, y - 8f, 6f, tirSegmentPaint)
-                canvas.drawText(insight.title, margin + 24f, y, bodyPaint)
-                y += 24f
-                val messageWords = insight.message.split(" ")
-                var line = StringBuilder()
-                val maxWidth = pageWidth - margin * 2f - 24f
-                messageWords.forEach { word ->
-                    val candidate = if (line.isEmpty()) word else "$line $word"
-                    if (mutedPaint.measureText(candidate) > maxWidth) {
-                        canvas.drawText(line.toString(), margin + 24f, y, mutedPaint)
-                        y += 22f
-                        line = StringBuilder(word)
-                    } else {
-                        line = StringBuilder(candidate)
-                    }
-                }
-                if (line.isNotEmpty()) {
-                    canvas.drawText(line.toString(), margin + 24f, y, mutedPaint)
-                    y += 24f
-                }
-                y += 6f
-            }
-
-            y += 6f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_agp_consensus_title), y, colorEmerald)
-            y = drawWrappedText(
-                canvas = canvas,
-                text = context.getString(R.string.report_agp_consensus_body),
-                left = margin,
-                top = y,
-                maxWidth = pageWidth - margin * 2f,
-                lineHeight = 22f,
-                paint = mutedPaint
-            )
-
-            drawFooter(canvas, colorEmerald)
-            doc.finishPage(page)
-
-            // Page 3
-            pageNumber += 1
-            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            canvas = page.canvas
-            y = drawHeader(
-                canvas = canvas,
-                pageTitle = context.getString(R.string.report_page3_title),
-                pageSubtitle = context.getString(R.string.report_page3_subtitle),
-                accentColor = colorSecondary,
-                accentSoftColor = colorSecondarySoft
-            )
-            y = drawSectionHeader(canvas, context.getString(R.string.report_hourly_agp_table), y, colorSecondary)
-
-            val tableLeft = margin
-            val tableRight = pageWidth - margin
-            val tableWidth = tableRight - tableLeft
-            val agpRowHeight = 28f
-            val agpHourX = tableLeft + 12f
-            val agpSamplesX = tableLeft + tableWidth * 0.18f
-            val agpMedianX = tableLeft + tableWidth * 0.32f
-            val agpIqrX = tableLeft + tableWidth * 0.50f
-            val agpBandX = tableLeft + tableWidth * 0.72f
-            fillPaint.color = tableHeaderFillColor
-            canvas.drawRoundRect(RectF(tableLeft, y, tableRight, y + agpRowHeight), 8f, 8f, fillPaint)
-            canvas.drawText(context.getString(R.string.report_hour), agpHourX, y + 20f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_samples), agpSamplesX, y + 20f, bodyPaint)
-            canvas.drawText(context.getString(R.string.median), agpMedianX, y + 20f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_iqr), agpIqrX, y + 20f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_p10_p90), agpBandX, y + 20f, bodyPaint)
-            y += agpRowHeight + 4f
-
-            val agpRows = summary.agpByHour.sortedBy { it.hour }
-            if (agpRows.isEmpty()) {
-                canvas.drawText(context.getString(R.string.report_no_hourly_agp), tableLeft + 8f, y + 20f, mutedPaint)
-                y += 42f
-            } else {
-                agpRows.forEachIndexed { index, bin ->
-                    if (index % 2 == 0) {
-                        fillPaint.color = tableAltRowFillColor
-                        canvas.drawRect(tableLeft, y, tableRight, y + agpRowHeight, fillPaint)
-                    }
-                    val iqrText = if (bin.p25MgDl != null && bin.p75MgDl != null) {
-                        "${formatGlucose(bin.p25MgDl, false)}–${formatGlucose(bin.p75MgDl, false)}"
-                    } else {
-                        "-"
-                    }
-                    val p10p90Text = if (bin.p10MgDl != null && bin.p90MgDl != null) {
-                        "${formatGlucose(bin.p10MgDl, false)}–${formatGlucose(bin.p90MgDl, false)}"
-                    } else {
-                        "-"
-                    }
-                    canvas.drawText(String.format(Locale.getDefault(), "%02d:00", bin.hour), agpHourX, y + 20f, tableValuePaint)
-                    canvas.drawText(bin.sampleCount.toString(), agpSamplesX, y + 20f, tableValuePaint)
-                    canvas.drawText(formatNullableGlucose(bin.medianMgDl), agpMedianX, y + 20f, tableValuePaint)
-                    canvas.drawText(iqrText, agpIqrX, y + 20f, tableValuePaint)
-                    canvas.drawText(p10p90Text, agpBandX, y + 20f, tableValuePaint)
-                    y += agpRowHeight
-                }
-            }
-
-            y += 16f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_daily_outcomes_table), y, colorSecondary)
-
-            val dailyRowHeight = 30f
-            val dailyDateX = tableLeft + 12f
-            val dailyAvgX = tableLeft + tableWidth * 0.42f
-            val dailyTirX = tableLeft + tableWidth * 0.62f
-            val dailyCountX = tableLeft + tableWidth * 0.80f
-            fillPaint.color = tableHeaderFillColor
-            canvas.drawRoundRect(RectF(tableLeft, y, tableRight, y + dailyRowHeight), 8f, 8f, fillPaint)
-            canvas.drawText(context.getString(R.string.date), dailyDateX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.average_glucose), dailyAvgX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.tir), dailyTirX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.readings), dailyCountX, y + 21f, bodyPaint)
-            y += dailyRowHeight + 4f
-
-            val dailyRows = summary.dailyStats.sortedByDescending { it.date }
-            val maxDailyRows = 26
-            dailyRows.take(maxDailyRows).forEachIndexed { index, day ->
-                if (index % 2 == 0) {
-                    fillPaint.color = tableAltRowFillColor
-                    canvas.drawRect(tableLeft, y, tableRight, y + dailyRowHeight, fillPaint)
-                }
-                canvas.drawText(day.date.toString(), dailyDateX, y + 21f, tableValuePaint)
-                canvas.drawText(formatGlucose(day.averageMgDl, withUnit = false), dailyAvgX, y + 21f, tableValuePaint)
-                canvas.drawText(formatPercent(day.inRangePercent), dailyTirX, y + 21f, tableValuePaint)
-                canvas.drawText(day.readingCount.toString(), dailyCountX, y + 21f, tableValuePaint)
-                y += dailyRowHeight
-            }
-            if (dailyRows.size > maxDailyRows) {
-                y += 8f
-                canvas.drawText(
-                    context.getString(R.string.report_showing_latest_days, maxDailyRows, dailyRows.size),
-                    margin,
-                    y,
-                    subtitlePaint
-                )
-            }
-            drawFooter(canvas, colorSecondary)
-            doc.finishPage(page)
-
-            // Page 4
-            pageNumber += 1
-            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            canvas = page.canvas
-            y = drawHeader(
-                canvas = canvas,
-                pageTitle = context.getString(R.string.report_page4_title),
-                pageSubtitle = context.getString(R.string.report_page4_subtitle),
-                accentColor = colorWarn,
-                accentSoftColor = colorPrimarySoft
-            )
-            y = drawSectionHeader(canvas, context.getString(R.string.report_hypo_hyper_events), y, colorWarn)
-
-            val eventRows = buildExposureRows(reportWindowDays)
-            val eventLeft = margin
-            val eventRight = pageWidth - margin
-            val eventWidth = eventRight - eventLeft
-            val eventRowHeight = 30f
-            val thresholdX = eventLeft + 12f
-            val hoursX = eventLeft + eventWidth * 0.40f
-            val eventsX = eventLeft + eventWidth * 0.62f
-            val durationX = eventLeft + eventWidth * 0.80f
-            fillPaint.color = tableHeaderFillColor
-            canvas.drawRoundRect(RectF(eventLeft, y, eventRight, y + eventRowHeight), 8f, 8f, fillPaint)
-            canvas.drawText(context.getString(R.string.threshold), thresholdX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_hours_per_day), hoursX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_events_per_day), eventsX, y + 21f, bodyPaint)
-            canvas.drawText(context.getString(R.string.report_avg_duration_h), durationX, y + 21f, bodyPaint)
-            y += eventRowHeight + 4f
-
-            eventRows.forEachIndexed { index, row ->
-                if (index % 2 == 0) {
-                    fillPaint.color = tableAltRowFillColor
-                    canvas.drawRect(eventLeft, y, eventRight, y + eventRowHeight, fillPaint)
-                }
-                canvas.drawText(row.label, thresholdX, y + 21f, tableValuePaint)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.hoursPerDay), hoursX, y + 21f, tableValuePaint)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.eventsPerDay), eventsX, y + 21f, tableValuePaint)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.avgDurationHours), durationX, y + 21f, tableValuePaint)
-                y += eventRowHeight
-            }
-
-            y += 16f
-            y = drawSectionHeader(canvas, context.getString(R.string.report_daily_glucose_profiles), y, colorWarn)
-
-            val zone = java.time.ZoneId.systemDefault()
-            val dayFormatter = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-            val dailyProfiles = uiState.readings
-                .groupBy { point ->
-                    java.time.Instant.ofEpochMilli(point.timestamp).atZone(zone).toLocalDate()
-                }
-                .toSortedMap()
-                .entries
-                .toList()
-                .takeLast(3)
-                .reversed()
-            val profileHeight = 240f
-            val profileGap = 16f
-            dailyProfiles.forEach { (date, points) ->
-                if (y + profileHeight > pageHeight - margin - 36f) return@forEach
-                drawDailyProfileMiniChart(
-                    canvas = canvas,
-                    dayLabel = date.format(dayFormatter),
-                    dayReadings = points,
-                    top = y,
-                    height = profileHeight
-                )
-                y += profileHeight + profileGap
-            }
-
-            drawFooter(canvas, colorWarn)
-            doc.finishPage(page)
             context.contentResolver.openOutputStream(uri)?.use { out ->
-                doc.writeTo(out)
+                writePdf(renderer, out)
             } ?: throw IOException("Unable to open destination file")
-            doc.close()
         }.onFailure {
             Log.e(TAG, "exportComprehensivePdf failed", it)
         }
     }
 
-    suspend fun publishInteractiveReport(
-        workerBaseUrl: String,
+    /**
+     * Generates the PDF into a unique file inside `cacheDir/exports/` so earlier shared
+     * drafts/viewers keep their URI intact, pruning only exports older than 24 hours (or
+     * beyond the newest [SHARE_CACHE_MAX_FILES] files).
+     */
+    suspend fun exportPdfToShareCache(
+        context: Context,
         uiState: StatsUiState,
-        reportDays: Int? = null,
-        patientInfo: PatientInfo? = null
-    ): Result<String> = withContext(Dispatchers.IO) {
+        reportDays: Int,
+        patientInfo: PatientInfo? = null,
+        options: ReportOptions = ReportOptions()
+    ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = workerBaseUrl.trim().trimEnd('/')
-            require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
-                "Invalid Cloudflare Worker URL"
-            }
-
-            val newResponse = requestJson("$baseUrl/api/reports/new", "POST", body = "{}")
-            val putUrl = newResponse.getString("putUrl")
-            val viewUrl = newResponse.getString("viewUrl")
-
-            val payload = buildInteractivePayload(uiState, reportDays, patientInfo)
-            val gzippedPayload = gzip(payload.toByteArray(Charsets.UTF_8))
-            putBinary(putUrl, gzippedPayload)
-
-            viewUrl
+            val renderer = buildDocumentRenderer(
+                context = context,
+                uiState = uiState,
+                reportDays = reportDays,
+                patientInfo = patientInfo,
+                options = options
+            )
+            val cacheDir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
+            val targetFile = createUniqueShareFile(cacheDir, reportDays, uiState.activeRange)
+            FileOutputStream(targetFile).use { out -> writePdf(renderer, out) }
+            pruneStaleShareFiles(cacheDir, keepFile = targetFile)
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
         }.onFailure {
-            Log.e(TAG, "publishInteractiveReport failed", it)
+            Log.e(TAG, "exportPdfToShareCache failed", it)
         }
     }
 
-    private fun buildInteractivePayload(uiState: StatsUiState, reportDays: Int?, patientInfo: PatientInfo?): String {
-        val summary = uiState.summary
-        val payloadRangeDays = reportDays
-            ?: uiState.selectedRange?.days?.takeIf { it > 0 }
-            ?: uiState.activeRange?.daySpan
-            ?: 0
-        val payloadPatientInfo = patientInfo?.sanitized()?.takeIf { it.hasContent() }
-        val root = JSONObject()
-            .put("generatedAt", System.currentTimeMillis())
-            .put("unit", uiState.unit.name.lowercase(Locale.US))
-            .put("rangeDays", payloadRangeDays)
-            .put(
-                "targets",
-                JSONObject()
-                    .put("lowMgDl", uiState.targets.lowMgDl)
-                    .put("highMgDl", uiState.targets.highMgDl)
-                    .put("veryLowMgDl", uiState.targets.veryLowMgDl)
-                    .put("veryHighMgDl", uiState.targets.veryHighMgDl)
+    internal fun createUniqueShareFile(
+        cacheDir: File,
+        reportDays: Int,
+        dateRange: StatsDateRange? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): File {
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(nowMillis))
+        val span = (dateRange?.daySpan ?: reportDays).coerceAtLeast(1)
+        val nonce = java.util.UUID.randomUUID().toString().substring(0, 6)
+        return File(cacheDir, "${SHARE_FILE_PREFIX}${span}d_${stamp}_${nonce}.pdf")
+    }
+
+    internal fun pruneStaleShareFiles(
+        cacheDir: File,
+        keepFile: File? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val existing = cacheDir.listFiles { file ->
+            file.isFile && file.name.startsWith(SHARE_FILE_PREFIX) && file.name.endsWith(".pdf")
+        }?.sortedByDescending { it.lastModified() } ?: return
+
+        val cutoff = nowMillis - SHARE_CACHE_MAX_AGE_MS
+        existing.forEachIndexed { index, file ->
+            if (keepFile != null && file.absolutePath == keepFile.absolutePath) return@forEachIndexed
+            val tooOld = file.lastModified() < cutoff
+            val overQuota = index >= SHARE_CACHE_MAX_FILES
+            if (tooOld || overQuota) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    internal fun writePdf(renderer: ReportDocumentRenderer, outputStream: OutputStream) {
+        val doc = PdfDocument()
+        try {
+            val scaleX = renderer.pdfPageWidthPt.toFloat() / renderer.pageWidth.toFloat()
+            val scaleY = renderer.pdfPageHeightPt.toFloat() / renderer.pageHeight.toFloat()
+            for (index in 0 until renderer.pageCount) {
+                val info = PdfDocument.PageInfo.Builder(
+                    renderer.pdfPageWidthPt,
+                    renderer.pdfPageHeightPt,
+                    index + 1
+                ).create()
+                val page = doc.startPage(info)
+                page.canvas.save()
+                page.canvas.scale(scaleX, scaleY)
+                renderer.renderPage(index, page.canvas)
+                page.canvas.restore()
+                doc.finishPage(page)
+            }
+            doc.writeTo(outputStream)
+        } finally {
+            doc.close()
+        }
+    }
+
+    // --------------------------------------------------------- theme & fonts
+
+    internal fun resolvePalette(style: PdfVisualStyle): ReportRenderPalette {
+        val tirVeryLow = GlucoseRangeColors.veryLow(false)
+        val tirLow = GlucoseRangeColors.low(false)
+        val tirInRange = GlucoseRangeColors.inRange(false)
+        val tirHigh = GlucoseRangeColors.high(false)
+        val tirVeryHigh = GlucoseRangeColors.veryHigh(false)
+
+        return when (style) {
+            PdfVisualStyle.CLINICAL -> ReportRenderPalette(
+                isMonochrome = false,
+                paper = Color.WHITE,
+                surface = Color.WHITE,
+                surfaceSubtle = Color.rgb(246, 248, 250),
+                ink = Color.rgb(17, 24, 39),
+                inkSecondary = Color.rgb(65, 76, 94),
+                inkMuted = Color.rgb(107, 114, 128),
+                rule = Color.rgb(226, 232, 240),
+                ruleStrong = Color.rgb(198, 207, 220),
+                accent = Color.rgb(24, 78, 119),
+                accentSoft = Color.argb(24, 24, 78, 119),
+                agpMedian = Color.rgb(18, 63, 102),
+                agpIqrFill = Color.argb(66, 37, 99, 155),
+                agpOuterFill = Color.argb(26, 37, 99, 155),
+                agpOuterStroke = Color.argb(145, 37, 99, 155),
+                targetBandFill = Color.argb(28, Color.red(tirInRange), Color.green(tirInRange), Color.blue(tirInRange)),
+                targetLine = tirInRange,
+                tirVeryLow = tirVeryLow,
+                tirLow = tirLow,
+                tirInRange = tirInRange,
+                tirHigh = tirHigh,
+                tirVeryHigh = tirVeryHigh,
+                positive = tirInRange,
+                attention = Color.rgb(186, 108, 18),
+                caution = tirVeryLow
             )
 
-        if (payloadPatientInfo != null) {
-            root.put(
-                "patientInfo",
-                JSONObject()
-                    .put("name", payloadPatientInfo.name)
-                    .put("identifier", payloadPatientInfo.identifier)
-                    .put("dateOfBirth", payloadPatientInfo.dateOfBirth)
-                    .put("clinician", payloadPatientInfo.clinician)
+            PdfVisualStyle.EDITORIAL -> ReportRenderPalette(
+                isMonochrome = false,
+                paper = Color.rgb(250, 248, 244),
+                surface = Color.rgb(255, 254, 251),
+                surfaceSubtle = Color.rgb(243, 240, 233),
+                ink = Color.rgb(28, 32, 38),
+                inkSecondary = Color.rgb(74, 80, 88),
+                inkMuted = Color.rgb(116, 119, 124),
+                rule = Color.rgb(224, 219, 209),
+                ruleStrong = Color.rgb(194, 188, 177),
+                accent = Color.rgb(31, 78, 95),
+                accentSoft = Color.argb(24, 31, 78, 95),
+                agpMedian = Color.rgb(26, 68, 82),
+                agpIqrFill = Color.argb(62, 39, 98, 116),
+                agpOuterFill = Color.argb(24, 39, 98, 116),
+                agpOuterStroke = Color.argb(140, 39, 98, 116),
+                targetBandFill = Color.argb(26, Color.red(tirInRange), Color.green(tirInRange), Color.blue(tirInRange)),
+                targetLine = Color.rgb(44, 116, 86),
+                tirVeryLow = tirVeryLow,
+                tirLow = tirLow,
+                tirInRange = tirInRange,
+                tirHigh = tirHigh,
+                tirVeryHigh = tirVeryHigh,
+                positive = Color.rgb(44, 116, 86),
+                attention = Color.rgb(168, 102, 28),
+                caution = Color.rgb(168, 48, 48)
+            )
+
+            PdfVisualStyle.MONOCHROME -> ReportRenderPalette(
+                isMonochrome = true,
+                paper = Color.WHITE,
+                surface = Color.WHITE,
+                surfaceSubtle = Color.rgb(243, 244, 246),
+                ink = Color.rgb(12, 12, 12),
+                inkSecondary = Color.rgb(55, 55, 55),
+                inkMuted = Color.rgb(104, 104, 104),
+                rule = Color.rgb(212, 212, 212),
+                ruleStrong = Color.rgb(148, 148, 148),
+                accent = Color.rgb(18, 18, 18),
+                accentSoft = Color.argb(22, 18, 18, 18),
+                agpMedian = Color.rgb(12, 12, 12),
+                agpIqrFill = Color.argb(62, 40, 40, 40),
+                agpOuterFill = Color.argb(24, 40, 40, 40),
+                agpOuterStroke = Color.rgb(88, 88, 88),
+                targetBandFill = Color.argb(20, 0, 0, 0),
+                targetLine = Color.rgb(72, 72, 72),
+                tirVeryLow = Color.rgb(26, 26, 26),
+                tirLow = Color.rgb(86, 86, 86),
+                tirInRange = Color.rgb(168, 168, 168),
+                tirHigh = Color.rgb(118, 118, 118),
+                tirVeryHigh = Color.rgb(48, 48, 48),
+                positive = Color.rgb(28, 28, 28),
+                attention = Color.rgb(68, 68, 68),
+                caution = Color.rgb(12, 12, 12)
             )
         }
-        root.put(
-            "summary",
-            JSONObject()
-                .put("readingCount", summary.readingCount)
-                .put("avgMgDl", summary.avgMgDl)
-                .put("medianMgDl", summary.medianMgDl)
-                .put("stdDevMgDl", summary.stdDevMgDl)
-                .put("cvPercent", summary.cvPercent)
-                .put("gmiPercent", summary.gmiPercent)
-                .put("gvi", summary.gvi.value)
-                .put("psgBaselineMgDl", summary.psg.baselineMgDl)
-                .put("minMgDl", summary.minMgDl)
-                .put("maxMgDl", summary.maxMgDl)
-                .put("firstTimestamp", summary.firstTimestamp)
-                .put("lastTimestamp", summary.lastTimestamp)
-                .put(
-                    "tir",
-                    JSONObject()
-                        .put("veryLow", summary.tir.veryLowPercent)
-                        .put("low", summary.tir.lowPercent)
-                        .put("inRange", summary.tir.inRangePercent)
-                        .put("high", summary.tir.highPercent)
-                        .put("veryHigh", summary.tir.veryHighPercent)
+    }
+
+    internal fun resolveTypefaces(context: Context, style: PdfVisualStyle): ReportTypefaces {
+        val sansBase = runCatching { ResourcesCompat.getFont(context, R.font.ibm_plex_sans_var) }
+            .onFailure { Log.w(TAG, "Unable to load ibm_plex_sans_var, using system sans-serif", it) }
+            .getOrNull()
+            ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+
+        fun weighted(base: Typeface, weight: Int, boldFallback: Boolean): Typeface =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(base, weight, false)
+            } else {
+                Typeface.create(base, if (boldFallback) Typeface.BOLD else Typeface.NORMAL)
+            }
+
+        val bodyRegular = weighted(sansBase, 400, boldFallback = false)
+        val bodyMedium = weighted(sansBase, 500, boldFallback = false)
+        val bodyBold = weighted(sansBase, 700, boldFallback = true)
+
+        val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        return if (style == PdfVisualStyle.EDITORIAL) {
+            ReportTypefaces(
+                displayBold = serifBold,
+                headingBold = serifBold,
+                bodyRegular = bodyRegular,
+                bodyMedium = bodyMedium,
+                bodyBold = bodyBold
+            )
+        } else {
+            ReportTypefaces(
+                displayBold = bodyBold,
+                headingBold = weighted(sansBase, 600, boldFallback = true),
+                bodyRegular = bodyRegular,
+                bodyMedium = bodyMedium,
+                bodyBold = bodyBold
+            )
+        }
+    }
+
+    // --------------------------------------------------- page plan & renderer
+
+    internal sealed class ReportPageSpec {
+        data object AgpSummary : ReportPageSpec()
+        data object PatternsAndRisk : ReportPageSpec()
+        data class DailyProfiles(
+            val entries: List<Pair<LocalDate, List<GlucosePoint>>>,
+            val totalDaysWithData: Int,
+            val displayedDays: Int,
+            val rowsPerPage: Int
+        ) : ReportPageSpec()
+
+        data class DataTablesLead(
+            val dailySlice: List<DayBreakdown>,
+            val totalDays: Int
+        ) : ReportPageSpec()
+
+        data class DailyLogContinuation(
+            val dailySlice: List<DayBreakdown>,
+            val totalDays: Int
+        ) : ReportPageSpec()
+    }
+
+    internal class ReportDocumentRenderer(
+        private val context: Context,
+        private val uiState: StatsUiState,
+        private val reportWindowDays: Int,
+        private val patientInfo: PatientInfo?,
+        private val options: ReportOptions,
+        private val palette: ReportRenderPalette,
+        private val typefaces: ReportTypefaces,
+        val pages: List<ReportPageSpec>
+    ) {
+        val pageWidth: Int = options.pageSize.layoutWidth
+        val pageHeight: Int = options.pageSize.layoutHeight
+        val pdfPageWidthPt: Int = options.pageSize.widthPt
+        val pdfPageHeightPt: Int = options.pageSize.heightPt
+        val pageCount: Int = pages.size
+
+        private val marginX = 64f
+        private val marginTop = 52f
+        private val footerTopY = pageHeight - 54f
+        private val contentBottomLimit = footerTopY - 22f
+        private val contentLeft = marginX
+        private val contentRight = pageWidth - marginX
+        private val contentWidth = contentRight - contentLeft
+
+        private val summary = uiState.summary
+        private val isMmol = uiState.unit == GlucoseUnit.MMOL
+        private val unitLabel = context.getString(if (isMmol) R.string.unit_mmol else R.string.unit_mg)
+        private val generatedAt = SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date())
+        private val generatedShort = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date())
+        private val zone = ZoneId.systemDefault()
+        private val dayHeaderFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+        private val shortDateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+        private val isoDateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+
+        private val windowSpanText: String = buildWindowSpanText()
+        private val daysByDate: Map<LocalDate, DayBreakdown> = summary.days.associateBy { it.date }
+        private val cadenceMinutes: Int = (summary.coverage.cadenceMillis / 60_000L).toInt().coerceIn(1, 15)
+
+        private fun buildWindowSpanText(): String {
+            val startMs = uiState.activeRange?.startMillis?.takeIf { it > 0L }
+                ?: summary.firstTimestamp.takeIf { it > 0L }
+            val endMs = uiState.activeRange?.endMillis?.takeIf { it > 0L }
+                ?: summary.lastTimestamp.takeIf { it > 0L }
+            if (startMs == null || endMs == null) return context.getString(R.string.auto_reset_days, reportWindowDays)
+            val startDate = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
+            val endDate = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDate()
+            return if (startDate == endDate) {
+                startDate.format(shortDateFmt)
+            } else {
+                "${startDate.format(shortDateFmt)} – ${endDate.format(shortDateFmt)}"
+            }
+        }
+
+        private fun cleanStr(@StringRes resId: Int, vararg args: Any): String {
+            val raw = if (args.isEmpty()) context.getString(resId) else context.getString(resId, *args)
+            return raw.replace("%%", "%")
+        }
+
+        private fun formatGlucose(mgDl: Float, withUnit: Boolean = false): String {
+            val num = if (isMmol) {
+                String.format(Locale.getDefault(), "%.1f", GlucoseFormatter.mgToMmol(mgDl))
+            } else {
+                mgDl.roundToInt().toString()
+            }
+            return if (withUnit) "$num $unitLabel" else num
+        }
+
+        private fun formatDeltaGlucose(deltaMgDl: Float): String {
+            val sign = if (deltaMgDl > 0f) "+" else if (deltaMgDl < 0f) "−" else ""
+            val mag = abs(deltaMgDl)
+            val formatted = if (isMmol) {
+                String.format(Locale.getDefault(), "%.1f", GlucoseFormatter.mgToMmol(mag))
+            } else {
+                mag.roundToInt().toString()
+            }
+            return "$sign$formatted"
+        }
+
+        private fun formatPercent(value: Float, decimals: Int = 1): String =
+            if (decimals == 0) {
+                String.format(Locale.getDefault(), "%.0f%%", value)
+            } else {
+                String.format(Locale.getDefault(), "%.1f%%", value)
+            }
+
+        private fun formatDailyDuration(percent: Float): String {
+            val totalMin = (24f * 60f * (percent.coerceIn(0f, 100f) / 100f)).roundToInt().coerceAtLeast(0)
+            return cleanStr(R.string.report_avg_per_day, formatMinutes(totalMin))
+        }
+
+        private fun formatMinutes(minutes: Int): String {
+            val clamped = minutes.coerceAtLeast(0)
+            val h = clamped / 60
+            val m = clamped % 60
+            return when {
+                h == 0 -> cleanStr(R.string.stats_duration_minutes, m)
+                m == 0 -> cleanStr(R.string.stats_duration_hours, h)
+                else -> cleanStr(R.string.stats_duration_hours_minutes, h, m)
+            }
+        }
+
+        private fun paint(
+            typeface: Typeface,
+            size: Float,
+            color: Int,
+            align: Paint.Align = Paint.Align.LEFT
+        ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.typeface = typeface
+            textSize = size
+            this.color = color
+            textAlign = align
+            fontFeatureSettings = "tnum"
+        }
+
+        private fun fitSingleLine(text: String, maxWidth: Float, paint: Paint): String {
+            if (text.isBlank() || paint.measureText(text) <= maxWidth) return text
+            val ellipsis = "…"
+            var end = text.length
+            while (end > 0 && paint.measureText(text.substring(0, end) + ellipsis) > maxWidth) {
+                end--
+            }
+            return if (end <= 0) ellipsis else text.substring(0, end).trimEnd() + ellipsis
+        }
+
+        private fun wrapTextLines(text: String, maxWidth: Float, paint: Paint, maxLines: Int = Int.MAX_VALUE): List<String> {
+            val clean = text.trim()
+            if (clean.isEmpty() || maxLines <= 0) return emptyList()
+            val words = clean.split(Regex("\\s+"))
+            val lines = mutableListOf<String>()
+            var current = ""
+            for (word in words) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    current = candidate
+                } else {
+                    if (current.isNotEmpty()) {
+                        lines += current
+                        if (lines.size == maxLines) {
+                            lines[lines.lastIndex] = fitSingleLine(lines.last() + "…", maxWidth, paint)
+                            return lines
+                        }
+                    }
+                    current = word
+                }
+            }
+            if (current.isNotEmpty()) lines += current
+            if (lines.size > maxLines) {
+                val trimmed = lines.take(maxLines).toMutableList()
+                trimmed[trimmed.lastIndex] = fitSingleLine(trimmed.last() + "…", maxWidth, paint)
+                return trimmed
+            }
+            return lines
+        }
+
+        fun renderPage(pageIndex: Int, canvas: Canvas) {
+            val pageNum = pageIndex + 1
+            // Fill clean paper canvas
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat(), Paint().apply {
+                style = Paint.Style.FILL
+                color = palette.paper
+            })
+
+            when (val spec = pages[pageIndex]) {
+                is ReportPageSpec.AgpSummary -> renderAgpSummaryPage(canvas, pageNum)
+                is ReportPageSpec.PatternsAndRisk -> renderPatternsAndRiskPage(canvas, pageNum)
+                is ReportPageSpec.DailyProfiles -> renderDailyProfilesPage(canvas, pageNum, spec)
+                is ReportPageSpec.DataTablesLead -> renderDataTablesLeadPage(canvas, pageNum, spec)
+                is ReportPageSpec.DailyLogContinuation -> renderDailyLogContinuationPage(canvas, pageNum, spec)
+            }
+
+            drawFooter(canvas, pageNum)
+        }
+
+        // ----------------------------------------------- masthead & chrome
+
+        private fun drawPage1Masthead(canvas: Canvas): Float {
+            // Crisp top accent bar across content width
+            val topRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = palette.accent
+            }
+            canvas.drawRect(contentLeft, marginTop, contentRight, marginTop + 3.5f, topRulePaint)
+
+            val topY = marginTop + 20f
+            val hasPatient = patientInfo?.hasContent() == true
+            val rightColW = 350f
+            val leftColMaxW = contentWidth - rightColW - 28f
+
+            // Left column: Kicker, Primary Title, Date Window Metadata
+            val kickerPaint = paint(typefaces.bodyBold, 11.5f, palette.accent).apply {
+                letterSpacing = 0.08f
+            }
+            canvas.drawText(cleanStr(R.string.report_kicker), contentLeft, topY + 6f, kickerPaint)
+
+            val headlineText = if (hasPatient && patientInfo!!.name.isNotBlank()) {
+                patientInfo.name
+            } else {
+                cleanStr(R.string.report_page1_title)
+            }
+            val titlePaint = paint(typefaces.displayBold, 31f, palette.ink)
+            canvas.drawText(fitSingleLine(headlineText, leftColMaxW, titlePaint), contentLeft, topY + 42f, titlePaint)
+
+            val formattedReadings = NumberFormat.getIntegerInstance(Locale.getDefault()).format(summary.readingCount)
+            val metaLine = cleanStr(
+                R.string.report_masthead_meta,
+                windowSpanText,
+                reportWindowDays,
+                formattedReadings,
+                unitLabel
+            )
+            val metaPaint = paint(typefaces.bodyRegular, 14f, palette.inkSecondary)
+            canvas.drawText(fitSingleLine(metaLine, leftColMaxW, metaPaint), contentLeft, topY + 66f, metaPaint)
+
+            // Secondary subtle line when patient name is headline
+            val subInfoText = if (hasPatient && patientInfo!!.name.isNotBlank()) {
+                "${cleanStr(R.string.report_page1_title)}  ·  ${cleanStr(R.string.report_target_low_high)}: ${formatGlucose(uiState.targets.lowMgDl)}–${formatGlucose(uiState.targets.highMgDl, true)}"
+            } else {
+                "${cleanStr(R.string.report_target_low_high)}: ${formatGlucose(uiState.targets.lowMgDl)}–${formatGlucose(uiState.targets.highMgDl, true)}  ·  ${cleanStr(R.string.report_generated_at, generatedAt)}"
+            }
+            val subInfoPaint = paint(typefaces.bodyRegular, 13f, palette.inkMuted)
+            canvas.drawText(fitSingleLine(subInfoText, leftColMaxW, subInfoPaint), contentLeft, topY + 86f, subInfoPaint)
+
+            // Right column: vertical hairline divider + aligned Patient / Metadata block
+            val rightColLeft = contentRight - rightColW
+            val vRulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1f; color = palette.rule
+            }
+            val rightRows = buildList {
+                if (hasPatient) {
+                    val info = patientInfo!!
+                    if (info.identifier.isNotBlank()) add(cleanStr(R.string.patient_id_label) to info.identifier)
+                    if (info.dateOfBirth.isNotBlank()) add(cleanStr(R.string.patient_dob_label) to info.dateOfBirth)
+                    if (info.clinician.isNotBlank()) add(cleanStr(R.string.patient_clinician_label) to info.clinician)
+                    add(cleanStr(R.string.report_generated_at, "").trim() to generatedShort)
+                } else {
+                    add(cleanStr(R.string.report_data_density) to formatPercent(summary.coverage.percent, decimals = 0))
+                    add(cleanStr(R.string.report_target_low_high) to "${formatGlucose(uiState.targets.lowMgDl)}–${formatGlucose(uiState.targets.highMgDl)}")
+                    add(cleanStr(R.string.report_generated_at, "").trim() to generatedShort)
+                }
+            }.take(4)
+
+            val rightRowStep = 21f
+            val rightStartY = topY + 14f
+            canvas.drawLine(rightColLeft - 16f, topY - 4f, rightColLeft - 16f, topY + max(86f, rightRows.size * rightRowStep + 4f), vRulePaint)
+
+            val keyPaint = paint(typefaces.bodyMedium, 12.5f, palette.inkMuted)
+            val valPaint = paint(typefaces.bodyBold, 13f, palette.ink, Paint.Align.RIGHT)
+            rightRows.forEachIndexed { idx, (k, v) ->
+                val ry = rightStartY + idx * rightRowStep
+                canvas.drawText(fitSingleLine(k, 140f, keyPaint), rightColLeft, ry, keyPaint)
+                canvas.drawText(fitSingleLine(v, rightColW - 144f, valPaint), contentRight, ry, valPaint)
+            }
+
+            val bottomY = topY + max(96f, rightRows.size * rightRowStep + 14f)
+            canvas.drawLine(contentLeft, bottomY, contentRight, bottomY, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1.2f; color = palette.ruleStrong
+            })
+            return bottomY + 18f
+        }
+
+        private fun drawRunningHeader(canvas: Canvas, sectionTitle: String, pageNum: Int): Float {
+            val topRule = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.accent }
+            canvas.drawRect(contentLeft, marginTop, contentRight, marginTop + 2.5f, topRule)
+
+            val yText = marginTop + 26f
+            val titlePaint = paint(typefaces.headingBold, 18f, palette.ink)
+            val rightMeta = "${cleanStr(R.string.report_generated_at, generatedShort)}  ·  ${cleanStr(R.string.report_page_of, pageNum, pageCount)}"
+            val rightPaint = paint(typefaces.bodyRegular, 12.5f, palette.inkMuted, Paint.Align.RIGHT)
+            val rightW = rightPaint.measureText(rightMeta)
+            canvas.drawText(rightMeta, contentRight, yText, rightPaint)
+
+            val leftSuffix = buildString {
+                append("  ·  ")
+                append(windowSpanText)
+                if (!patientInfo?.name.isNullOrBlank()) {
+                    append("  ·  ")
+                    append(patientInfo!!.name)
+                }
+            }
+            val maxLeftW = contentWidth - rightW - 24f
+            val titleW = titlePaint.measureText(sectionTitle)
+            canvas.drawText(fitSingleLine(sectionTitle, maxLeftW, titlePaint), contentLeft, yText, titlePaint)
+            if (titleW + 12f < maxLeftW) {
+                val subPaint = paint(typefaces.bodyRegular, 12.5f, palette.inkMuted)
+                canvas.drawText(
+                    fitSingleLine(leftSuffix, maxLeftW - titleW, subPaint),
+                    contentLeft + titleW,
+                    yText,
+                    subPaint
                 )
+            }
+
+            val lineY = marginTop + 38f
+            canvas.drawLine(contentLeft, lineY, contentRight, lineY, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1f; color = palette.ruleStrong
+            })
+            return lineY + 18f
+        }
+
+        private fun drawSectionHeading(
+            canvas: Canvas,
+            title: String,
+            left: Float,
+            right: Float,
+            topY: Float,
+            rightNote: String? = null
+        ): Float {
+            val titlePaint = paint(typefaces.headingBold, 15.5f, palette.ink)
+            val notePaint = paint(typefaces.bodyRegular, 12f, palette.inkMuted, Paint.Align.RIGHT)
+            val noteW = if (rightNote != null) notePaint.measureText(rightNote) + 12f else 0f
+            canvas.drawText(fitSingleLine(title, right - left - noteW, titlePaint), left, topY + 14f, titlePaint)
+            if (!rightNote.isNullOrBlank()) {
+                canvas.drawText(rightNote, right, topY + 13f, notePaint)
+            }
+            val ruleY = topY + 22f
+            canvas.drawLine(left, ruleY, right, ruleY, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1f; color = palette.rule
+            })
+            return ruleY + 10f
+        }
+
+        private fun drawFooter(canvas: Canvas, pageNum: Int) {
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 0.8f; color = palette.ruleStrong
+            }
+            canvas.drawLine(contentLeft, footerTopY, contentRight, footerTopY, rulePaint)
+            val leftText = "${cleanStr(R.string.app_name)} · ${cleanStr(R.string.report_page1_title)} · ${cleanStr(R.string.report_target_low_high)} ${formatGlucose(uiState.targets.lowMgDl)}–${formatGlucose(uiState.targets.highMgDl, true)}"
+            val footerPaint = paint(typefaces.bodyRegular, 11.5f, palette.inkMuted)
+            val pageText = cleanStr(R.string.report_page_of, pageNum, pageCount)
+            val pagePaint = paint(typefaces.bodyMedium, 11.5f, palette.inkSecondary, Paint.Align.RIGHT)
+            val pageW = pagePaint.measureText(pageText)
+            canvas.drawText(fitSingleLine(leftText, contentWidth - pageW - 20f, footerPaint), contentLeft, footerTopY + 19f, footerPaint)
+            canvas.drawText(pageText, contentRight, footerTopY + 19f, pagePaint)
+        }
+
+        // ----------------------------------------------- PAGE 1: AGP SUMMARY
+
+        private fun renderAgpSummaryPage(canvas: Canvas, pageNum: Int) {
+            var y = drawPage1Masthead(canvas)
+
+            // Top Two-Column Clinical Dashboard (Metrics on Left, Time in Ranges on Right)
+            val colGap = 28f
+            val leftColW = contentWidth * 0.50f
+            val rightColLeft = contentLeft + leftColW + colGap
+            val dashboardHeight = if (options.pageSize == PageSize.LETTER) 292f else 336f
+
+            // Left column: Glucose Metrics & Sensor Activity
+            val leftBodyTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_glucose_metrics_heading),
+                contentLeft,
+                contentLeft + leftColW,
+                y,
+                rightNote = summary.comparison?.let { cleanStr(R.string.report_vs_prior, reportWindowDays) }
+            )
+            drawExecutiveMetricsTable(
+                canvas = canvas,
+                bounds = RectF(contentLeft, leftBodyTop, contentLeft + leftColW, y + dashboardHeight)
+            )
+
+            // Right column: IDC Time in Ranges
+            val rightBodyTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_tir_distribution),
+                rightColLeft,
+                contentRight,
+                y,
+                rightNote = if (StatsReportCharts.matchesClinicalTargetBand(uiState.targets)) {
+                    cleanStr(R.string.report_tir_target)
+                } else {
+                    null
+                }
+            )
+            StatsReportCharts.drawTirDistributionBlock(
+                canvas = canvas,
+                bounds = RectF(rightColLeft, rightBodyTop, contentRight, y + dashboardHeight),
+                tir = summary.tir,
+                targets = uiState.targets,
+                palette = palette,
+                typefaces = typefaces,
+                formatGlucose = { formatGlucose(it, withUnit = false) },
+                formatPercent = { formatPercent(it, decimals = 1) },
+                formatDailyDuration = ::formatDailyDuration,
+                bandLabels = listOf(
+                    cleanStr(R.string.very_high),
+                    cleanStr(R.string.high),
+                    cleanStr(R.string.in_range),
+                    cleanStr(R.string.low),
+                    cleanStr(R.string.very_low)
+                ),
+                goalMetText = cleanStr(R.string.report_goal_met),
+                belowGoalText = cleanStr(R.string.report_below_goal),
+                belowSummaryText = cleanStr(R.string.report_below_duration, formatDailyDuration(summary.tir.belowRangePercent)),
+                aboveSummaryText = cleanStr(R.string.report_above_duration, formatDailyDuration(summary.tir.aboveRangePercent))
+            )
+
+            y += dashboardHeight + 24f
+
+            // Compute remaining space cleanly so AGP + 24h Exposure + Bottom notes fill both A4 and Letter cleanly!
+            val showInlineInsights = !options.includePatternsAndRisk && options.includeInsights && summary.insights.isNotEmpty()
+            val bottomBlockHeight = if (showInlineInsights) 120f else 34f
+            val exposureBlockHeight = if (options.pageSize == PageSize.LETTER) 124f else 156f
+            val agpSectionHeadingH = 34f
+            val exposureHeadingH = 34f
+            val agpChartHeight = (contentBottomLimit - y - agpSectionHeadingH - exposureHeadingH - exposureBlockHeight - bottomBlockHeight - 36f)
+                .coerceIn(360f, 760f)
+
+            // Middle Hero: 24-Hour Ambulatory Glucose Profile
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_agp_section_title),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = unitLabel
+            )
+            StatsReportCharts.drawAgp24hChart(
+                canvas = canvas,
+                bounds = RectF(contentLeft, y, contentRight, y + agpChartHeight),
+                bins = summary.agpByHour,
+                targets = uiState.targets,
+                isMmol = isMmol,
+                palette = palette,
+                typefaces = typefaces,
+                formatGlucose = { formatGlucose(it, withUnit = false) },
+                dayPartLabels = listOf(
+                    cleanStr(R.string.daypart_night),
+                    cleanStr(R.string.daypart_morning),
+                    cleanStr(R.string.daypart_afternoon),
+                    cleanStr(R.string.daypart_evening)
+                ),
+                legendTarget = cleanStr(R.string.gmi_target),
+                legendOuter = cleanStr(R.string.report_p10_p90),
+                legendIqr = cleanStr(R.string.report_iqr_short),
+                legendMedian = cleanStr(R.string.median),
+                emptyText = cleanStr(R.string.report_not_enough_agp)
+            )
+            y += agpChartHeight + 18f
+
+            // 24-Hour Exposure Ribbon directly aligned with AGP clock axis!
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_hourly_exposure_title),
+                contentLeft,
+                contentRight,
+                y
+            )
+            StatsReportCharts.drawHourlyExposureRibbonChart(
+                canvas = canvas,
+                bounds = RectF(contentLeft, y, contentRight, y + exposureBlockHeight),
+                hourlyStats = summary.hourlyStats,
+                palette = palette,
+                typefaces = typefaces
+            )
+            y += exposureBlockHeight + 12f
+
+            // Bottom strip: Inline insights for 1-Page AGP preset, plus crisp consensus reference line
+            if (showInlineInsights) {
+                val insightBoxRect = RectF(contentLeft, y, contentRight, min(contentBottomLimit - 22f, y + 88f))
+                drawCompactInsightsStrip(canvas, insightBoxRect, summary.insights.take(2))
+                y = insightBoxRect.bottom + 8f
+            }
+
+            val refPaint = paint(typefaces.bodyRegular, 11.5f, palette.inkMuted)
+            val refText = cleanStr(R.string.report_agp_consensus_body)
+            val refLines = wrapTextLines(refText, contentWidth, refPaint, maxLines = 2)
+            var refY = min(y + 14f, contentBottomLimit - (refLines.size - 1) * 15f)
+            refLines.forEach { line ->
+                canvas.drawText(line, contentLeft, refY, refPaint)
+                refY += 15f
+            }
+        }
+
+        private fun drawExecutiveMetricsTable(canvas: Canvas, bounds: RectF) {
+            data class MetricRow(
+                val label: String,
+                val sublabel: String,
+                val value: String,
+                val delta: String? = null,
+                val toneColor: Int? = null
+            )
+
+            val comp = summary.comparison
+            val (tightLow, tightHigh) = StatsAnalytics.tightRangeBounds(uiState.targets)
+            val gmiStatusColor = when {
+                palette.isMonochrome -> null
+                summary.gmiPercent <= GmiBand.TARGET_PERCENT -> palette.positive
+                summary.gmiPercent < GmiBand.WELL_ABOVE_TARGET_PERCENT -> palette.attention
+                else -> palette.caution
+            }
+            val cvStatusColor = when {
+                palette.isMonochrome -> null
+                summary.cvPercent <= 36f -> palette.positive
+                else -> palette.attention
+            }
+
+            val rows = listOf(
+                MetricRow(
+                    label = cleanStr(R.string.average_glucose),
+                    sublabel = "${cleanStr(R.string.median)} ${formatGlucose(summary.medianMgDl, true)}",
+                    value = formatGlucose(summary.avgMgDl, true),
+                    delta = comp?.let { formatDeltaGlucose(it.averageDelta) }
+                ),
+                MetricRow(
+                    label = cleanStr(R.string.a1c_gmi_label),
+                    sublabel = "${cleanStr(R.string.report_estimated_a1c)} · < 7.0%",
+                    value = formatPercent(summary.gmiPercent, 1),
+                    toneColor = gmiStatusColor
+                ),
+                MetricRow(
+                    label = "${cleanStr(R.string.variability)} (${cleanStr(R.string.cv)})",
+                    sublabel = "${cleanStr(R.string.std_dev_short)} ${formatGlucose(summary.stdDevMgDl, true)} · ≤ 36%",
+                    value = formatPercent(summary.cvPercent, 1),
+                    delta = comp?.let { String.format(Locale.getDefault(), "%+.1f%%", it.cvDelta) },
+                    toneColor = cvStatusColor
+                ),
+                MetricRow(
+                    label = cleanStr(R.string.stats_tight_range),
+                    sublabel = "${formatGlucose(tightLow)}–${formatGlucose(tightHigh, true)}",
+                    value = formatPercent(summary.tightRangePercent, 1)
+                ),
+                MetricRow(
+                    label = cleanStr(R.string.gri_title),
+                    sublabel = cleanStr(summary.gri.zone.labelResId),
+                    value = summary.gri.value.roundToInt().toString(),
+                    delta = comp?.let { String.format(Locale.getDefault(), "%+.0f", it.griDelta) }
+                ),
+                MetricRow(
+                    label = cleanStr(R.string.report_data_density),
+                    sublabel = cleanStr(
+                        R.string.report_sensor_active_detail,
+                        summary.coverage.daysWithData,
+                        reportWindowDays,
+                        cadenceMinutes
+                    ),
+                    value = formatPercent(summary.coverage.percent, 0)
+                )
+            )
+
+            val rowH = (bounds.height() / rows.size.toFloat()).coerceIn(36f, 48f)
+            val labelPaint = paint(typefaces.bodyBold, 14.5f, palette.ink)
+            val subPaint = paint(typefaces.bodyRegular, 12.2f, palette.inkMuted)
+            val valPaint = paint(typefaces.bodyBold, 18f, palette.ink, Paint.Align.RIGHT)
+            val deltaPaint = paint(typefaces.bodyMedium, 11.5f, palette.inkSecondary, Paint.Align.RIGHT)
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 0.8f; color = palette.rule
+            }
+
+            rows.forEachIndexed { idx, row ->
+                val rowTop = bounds.top + idx * rowH
+                val cy = rowTop + rowH * 0.5f
+                if (idx > 0) {
+                    canvas.drawLine(bounds.left, rowTop, bounds.right, rowTop, rulePaint)
+                }
+
+                // Subtle vertical status pip if clinical tone applies
+                var textLeft = bounds.left
+                if (row.toneColor != null) {
+                    val pip = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = row.toneColor }
+                    canvas.drawRoundRect(RectF(bounds.left, rowTop + 9f, bounds.left + 3.5f, rowTop + rowH - 9f), 2f, 2f, pip)
+                    textLeft = bounds.left + 11f
+                }
+
+                val valueW = valPaint.measureText(row.value)
+                val maxLabelW = (bounds.right - textLeft - valueW - 22f).coerceAtLeast(120f)
+                canvas.drawText(fitSingleLine(row.label, maxLabelW, labelPaint), textLeft, cy - 2.5f, labelPaint)
+                canvas.drawText(fitSingleLine(row.sublabel, maxLabelW, subPaint), textLeft, cy + 13.5f, subPaint)
+
+                if (row.delta != null) {
+                    canvas.drawText(row.value, bounds.right, cy + 1f, valPaint)
+                    canvas.drawText(row.delta, bounds.right, cy + 15.5f, deltaPaint)
+                } else {
+                    canvas.drawText(row.value, bounds.right, cy + 6f, valPaint)
+                }
+            }
+        }
+
+        private fun drawCompactInsightsStrip(canvas: Canvas, bounds: RectF, insights: List<StatsInsight>) {
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surfaceSubtle }
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.9f; color = palette.rule }
+            canvas.drawRoundRect(bounds, 5f, 5f, bg)
+            canvas.drawRoundRect(bounds, 5f, 5f, border)
+
+            val padX = 14f
+            val colW = if (insights.size > 1) (bounds.width() - padX * 3f) * 0.5f else bounds.width() - padX * 2f
+            val titlePaint = paint(typefaces.bodyBold, 13f, palette.ink)
+            val bodyPaint = paint(typefaces.bodyRegular, 12f, palette.inkSecondary)
+
+            insights.forEachIndexed { idx, insight ->
+                val x = bounds.left + padX + idx * (colW + padX)
+                val tone = insightColor(insight.severity)
+                canvas.drawRoundRect(
+                    RectF(x, bounds.top + 11f, x + 3.5f, bounds.bottom - 11f),
+                    2f,
+                    2f,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = tone }
+                )
+                val textLeft = x + 11f
+                val maxW = colW - 12f
+                canvas.drawText(fitSingleLine(insight.title, maxW, titlePaint), textLeft, bounds.top + 24f, titlePaint)
+                val lines = wrapTextLines(insight.message, maxW, bodyPaint, maxLines = 2)
+                var ly = bounds.top + 42f
+                lines.forEach { line ->
+                    canvas.drawText(line, textLeft, ly, bodyPaint)
+                    ly += 16f
+                }
+            }
+        }
+
+        // ----------------------------------------- PAGE 2: PATTERNS & RISK
+
+        private fun renderPatternsAndRiskPage(canvas: Canvas, pageNum: Int) {
+            var y = drawRunningHeader(canvas, cleanStr(R.string.report_page2_title), pageNum)
+
+            // 1) Daily Mean Glucose & Min-Max Range + Aligned Daily TIR Strip
+            val trendHeight = if (options.pageSize == PageSize.LETTER) 284f else 356f
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_daily_average_trend),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = "${cleanStr(R.string.report_min_max_short)} · $unitLabel"
+            )
+            StatsReportCharts.drawDailyTrendCompositeChart(
+                canvas = canvas,
+                bounds = RectF(contentLeft, y, contentRight, y + trendHeight),
+                days = summary.days,
+                targets = uiState.targets,
+                isMmol = isMmol,
+                palette = palette,
+                typefaces = typefaces,
+                formatGlucose = { formatGlucose(it, withUnit = false) },
+                tirStripLabel = cleanStr(R.string.tir),
+                emptyText = cleanStr(R.string.report_not_enough_daily_trend)
+            )
+            y += trendHeight + 22f
+
+            // 2) Two-Column Patterns: Time of Day & Day of Week
+            val colGap = 28f
+            val halfW = (contentWidth - colGap) * 0.5f
+            val rightLeft = contentLeft + halfW + colGap
+            val patternsHeight = if (options.pageSize == PageSize.LETTER) 232f else 274f
+
+            val dayPartBodyTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_day_parts_heading),
+                contentLeft,
+                contentLeft + halfW,
+                y,
+                rightNote = "${cleanStr(R.string.tir)} · ${cleanStr(R.string.average_glucose)}"
+            )
+            val dayPartItems = summary.dayParts.map { dp ->
+                HorizontalTirRowItem(
+                    label = cleanStr(dp.part.labelResId),
+                    averageText = formatGlucose(dp.averageMgDl, false),
+                    tir = dp.tir,
+                    sampleCount = dp.readingCount
+                )
+            }
+            StatsReportCharts.drawHorizontalTirRows(
+                canvas = canvas,
+                bounds = RectF(contentLeft, dayPartBodyTop + 4f, contentLeft + halfW, y + patternsHeight),
+                items = dayPartItems,
+                palette = palette,
+                typefaces = typefaces,
+                formatPercent = { formatPercent(it, 0) }
+            )
+
+            val weekdayBodyTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_weekdays_heading),
+                rightLeft,
+                contentRight,
+                y,
+                rightNote = "${cleanStr(R.string.tir)} · ${cleanStr(R.string.average_glucose)}"
+            )
+            val weekdayItems = summary.weekdays.map { wd ->
+                HorizontalTirRowItem(
+                    label = wd.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    averageText = formatGlucose(wd.averageMgDl, false),
+                    tir = wd.tir,
+                    sampleCount = wd.readingCount
+                )
+            }
+            StatsReportCharts.drawHorizontalTirRows(
+                canvas = canvas,
+                bounds = RectF(rightLeft, weekdayBodyTop + 4f, contentRight, y + patternsHeight),
+                items = weekdayItems,
+                palette = palette,
+                typefaces = typefaces,
+                formatPercent = { formatPercent(it, 0) }
+            )
+
+            y += patternsHeight + 22f
+
+            // 3) Two-Column Deep Analytics: Variability & Stability (Left) + Risk & Episodes (Right)
+            val analyticsHeight = if (options.pageSize == PageSize.LETTER) 326f else 372f
+
+            val leftMetricsTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_detailed_metrics),
+                contentLeft,
+                contentLeft + halfW,
+                y
+            )
+            drawDetailedVariabilityTable(
+                canvas = canvas,
+                bounds = RectF(contentLeft, leftMetricsTop, contentLeft + halfW, y + analyticsHeight)
+            )
+
+            val rightRiskTop = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_risk_episodes_heading),
+                rightLeft,
+                contentRight,
+                y
+            )
+            drawRiskAndEpisodesPanel(
+                canvas = canvas,
+                bounds = RectF(rightLeft, rightRiskTop, contentRight, y + analyticsHeight)
+            )
+
+            y += analyticsHeight + 22f
+
+            // 4) Clinical Insights & Consensus Reference (cleanly bounded above footer)
+            if (options.includeInsights && y + 70f < contentBottomLimit) {
+                y = drawSectionHeading(
+                    canvas,
+                    cleanStr(R.string.report_clinical_insights),
+                    contentLeft,
+                    contentRight,
+                    y
+                )
+                drawInsightsBlock(canvas, RectF(contentLeft, y, contentRight, contentBottomLimit))
+            }
+        }
+
+        private fun drawDetailedVariabilityTable(canvas: Canvas, bounds: RectF) {
+            val rows = listOf(
+                "${cleanStr(R.string.median)} / ${cleanStr(R.string.report_iqr_short)}" to
+                    "${formatGlucose(summary.medianMgDl)} (${formatGlucose(summary.p25MgDl)}–${formatGlucose(summary.p75MgDl)}) $unitLabel",
+                cleanStr(R.string.report_std_deviation) to formatGlucose(summary.stdDevMgDl, true),
+                cleanStr(R.string.stats_metric_mage) to if (summary.mageMgDl > 0f) formatGlucose(summary.mageMgDl, true) else "—",
+                cleanStr(R.string.stats_metric_modd) to if (summary.moddMgDl > 0f) formatGlucose(summary.moddMgDl, true) else "—",
+                cleanStr(R.string.stats_metric_dawn) to if (summary.dawnRiseMgDl != 0f) formatDeltaGlucose(summary.dawnRiseMgDl) + " $unitLabel" else "—",
+                cleanStr(R.string.gvi) to String.format(Locale.getDefault(), "%.2f · %s %.0f%%", summary.gvi.value, cleanStr(R.string.stability), summary.gvi.stability),
+                cleanStr(R.string.report_psg_baseline) to "${formatGlucose(summary.psg.baselineMgDl, true)} (${String.format(Locale.getDefault(), "%.0f%%", summary.psg.confidence)})",
+                cleanStr(R.string.report_min_max_glucose) to "${formatGlucose(summary.minMgDl)} – ${formatGlucose(summary.maxMgDl, true)}",
+                cleanStr(R.string.stats_metric_streak) to "${summary.bestStreakDays} ${cleanStr(R.string.stats_metric_streak_meta)}",
+                cleanStr(R.string.report_very_low_high) to "< ${formatGlucose(uiState.targets.veryLowMgDl)} / > ${formatGlucose(uiState.targets.veryHighMgDl, true)}"
+            )
+
+            val rowH = (bounds.height() / rows.size.toFloat()).coerceIn(24f, 32f)
+            val labelPaint = paint(typefaces.bodyRegular, 13.5f, palette.inkSecondary)
+            val valuePaint = paint(typefaces.bodyBold, 13.5f, palette.ink, Paint.Align.RIGHT)
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 0.7f; color = palette.rule
+            }
+
+            rows.forEachIndexed { idx, (label, value) ->
+                val rowTop = bounds.top + idx * rowH
+                if (idx > 0) canvas.drawLine(bounds.left, rowTop, bounds.right, rowTop, rulePaint)
+                val valW = valuePaint.measureText(value)
+                val textY = rowTop + rowH * 0.65f
+                canvas.drawText(fitSingleLine(label, bounds.width() - valW - 14f, labelPaint), bounds.left, textY, labelPaint)
+                canvas.drawText(value, bounds.right, textY, valuePaint)
+            }
+        }
+
+        private fun drawRiskAndEpisodesPanel(canvas: Canvas, bounds: RectF) {
+            var y = bounds.top
+
+            // GRI header + gauge
+            val griHeaderPaint = paint(typefaces.bodyBold, 15f, palette.ink)
+            val griScoreText = "${cleanStr(R.string.gri_short)} ${summary.gri.value.roundToInt()} · ${cleanStr(summary.gri.zone.labelResId)}"
+            canvas.drawText(griScoreText, bounds.left, y + 14f, griHeaderPaint)
+            y += 22f
+
+            val gaugeH = 74f
+            StatsReportCharts.drawGriGauge(
+                canvas = canvas,
+                bounds = RectF(bounds.left, y, bounds.right, y + gaugeH),
+                gri = summary.gri,
+                palette = palette,
+                typefaces = typefaces,
+                lowLabel = cleanStr(R.string.gri_from_lows, String.format(Locale.getDefault(), "%.0f", summary.gri.hypoComponent)),
+                highLabel = cleanStr(R.string.gri_from_highs, String.format(Locale.getDefault(), "%.0f", summary.gri.hyperComponent))
+            )
+            y += gaugeH + 14f
+
+            // LBGI / HBGI side-by-side chips
+            val riskBoxGap = 12f
+            val riskBoxW = (bounds.width() - riskBoxGap) * 0.5f
+            val riskBoxH = 54f
+            drawRiskIndexBox(
+                canvas = canvas,
+                rect = RectF(bounds.left, y, bounds.left + riskBoxW, y + riskBoxH),
+                label = cleanStr(R.string.lbgi),
+                value = String.format(Locale.getDefault(), "%.2f", summary.risk.lbgi),
+                rating = lbgiRating(summary.risk.lbgi)
+            )
+            drawRiskIndexBox(
+                canvas = canvas,
+                rect = RectF(bounds.left + riskBoxW + riskBoxGap, y, bounds.right, y + riskBoxH),
+                label = cleanStr(R.string.hbgi),
+                value = String.format(Locale.getDefault(), "%.2f", summary.risk.hbgi),
+                rating = hbgiRating(summary.risk.hbgi)
+            )
+            y += riskBoxH + 16f
+
+            // Discrete Episodes (≥15 min) compact summary
+            val epTitlePaint = paint(typefaces.bodyBold, 13.5f, palette.ink)
+            val epSubPaint = paint(typefaces.bodyRegular, 11.5f, palette.inkMuted, Paint.Align.RIGHT)
+            canvas.drawText(cleanStr(R.string.episodes_title), bounds.left, y + 13f, epTitlePaint)
+            canvas.drawText(cleanStr(R.string.episodes_subtitle), bounds.right, y + 12f, epSubPaint)
+            y += 20f
+
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 0.8f; color = palette.rule
+            }
+            canvas.drawLine(bounds.left, y, bounds.right, y, rulePaint)
+            y += 10f
+
+            drawEpisodeSummaryRow(canvas, bounds.left, bounds.right, y, cleanStr(R.string.episodes_lows), summary.lowEpisodes, palette.tirVeryLow)
+            y += 48f
+            canvas.drawLine(bounds.left, y - 6f, bounds.right, y - 6f, rulePaint)
+            drawEpisodeSummaryRow(canvas, bounds.left, bounds.right, y + 2f, cleanStr(R.string.episodes_highs), summary.highEpisodes, palette.tirHigh)
+        }
+
+        private fun drawRiskIndexBox(canvas: Canvas, rect: RectF, label: String, value: String, rating: String) {
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surfaceSubtle }
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f; color = palette.rule }
+            canvas.drawRoundRect(rect, 5f, 5f, bg)
+            canvas.drawRoundRect(rect, 5f, 5f, border)
+
+            canvas.drawText(label, rect.left + 12f, rect.top + 20f, paint(typefaces.bodyMedium, 12.5f, palette.inkMuted))
+            canvas.drawText(rating, rect.left + 12f, rect.top + 39f, paint(typefaces.bodyRegular, 12f, palette.inkSecondary))
+            canvas.drawText(value, rect.right - 12f, rect.top + 36f, paint(typefaces.bodyBold, 21f, palette.ink, Paint.Align.RIGHT))
+        }
+
+        private fun lbgiRating(lbgi: Float): String = when {
+            lbgi < 2.5f -> cleanStr(R.string.report_risk_low)
+            lbgi <= 5.0f -> cleanStr(R.string.report_risk_moderate)
+            else -> cleanStr(R.string.report_risk_high)
+        }
+
+        private fun hbgiRating(hbgi: Float): String = when {
+            hbgi < 4.5f -> cleanStr(R.string.report_risk_low)
+            hbgi <= 9.0f -> cleanStr(R.string.report_risk_moderate)
+            else -> cleanStr(R.string.report_risk_high)
+        }
+
+        private fun drawEpisodeSummaryRow(
+            canvas: Canvas,
+            left: Float,
+            right: Float,
+            top: Float,
+            kindLabel: String,
+            ep: EpisodeSummary,
+            accent: Int
+        ) {
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = accent }
+            canvas.drawCircle(left + 5f, top + 9f, 4.5f, dot)
+
+            val kindPaint = paint(typefaces.bodyBold, 14f, palette.ink)
+            val detailPaint = paint(typefaces.bodyRegular, 12f, palette.inkSecondary)
+            val countPaint = paint(typefaces.bodyBold, 14.5f, palette.ink, Paint.Align.RIGHT)
+
+            canvas.drawText(kindLabel, left + 16f, top + 14f, kindPaint)
+
+            if (ep.count == 0) {
+                canvas.drawText(cleanStr(R.string.episodes_none), right, top + 14f, paint(typefaces.bodyRegular, 13f, palette.inkMuted, Paint.Align.RIGHT))
+                return
+            }
+
+            val perDayStr = String.format(Locale.getDefault(), "%.1f", ep.perDay)
+            val countHeadline = "${ep.count} (${cleanStr(R.string.report_avg_per_day, perDayStr)})" +
+                if (ep.severeCount > 0) " · ${cleanStr(R.string.episodes_severe_count, ep.severeCount)}" else ""
+            canvas.drawText(countHeadline, right, top + 14f, countPaint)
+
+            val peakStart = String.format(Locale.US, "%02d:00", ep.busiestBlockStartHour)
+            val peakEnd = String.format(Locale.US, "%02d:00", (ep.busiestBlockStartHour + 4) % 24)
+            val meta = "${cleanStr(R.string.episodes_typical)} ${formatMinutes(ep.medianDurationMinutes)}  ·  " +
+                "${cleanStr(R.string.episodes_longest)} ${formatMinutes(ep.longestDurationMinutes)}  ·  " +
+                "${cleanStr(R.string.episodes_total)} ${formatMinutes(ep.totalMinutes)}  ·  " +
+                cleanStr(R.string.episodes_peak_window, peakStart, peakEnd)
+            canvas.drawText(fitSingleLine(meta, right - left - 16f, detailPaint), left + 16f, top + 33f, detailPaint)
+        }
+
+        private fun drawInsightsBlock(canvas: Canvas, bounds: RectF) {
+            val insights = summary.insights.ifEmpty {
+                listOf(
+                    StatsInsight(
+                        cleanStr(R.string.report_no_generated_insights_title),
+                        cleanStr(R.string.report_no_generated_insights_message),
+                        InsightSeverity.POSITIVE
+                    )
+                )
+            }
+
+            // Render in a clean 2-column grid when >= 2 insights, single column otherwise
+            val colGap = 24f
+            val twoCols = insights.size >= 2
+            val colW = if (twoCols) (bounds.width() - colGap) * 0.5f else bounds.width()
+            val titlePaint = paint(typefaces.bodyBold, 13.5f, palette.ink)
+            val bodyPaint = paint(typefaces.bodyRegular, 12.2f, palette.inkSecondary)
+
+            var y = bounds.top
+            val pairs = if (twoCols) insights.chunked(2) else insights.map { listOf(it) }
+            for (row in pairs) {
+                val measuredLines = row.map { wrapTextLines(it.message, colW - 14f, bodyPaint, maxLines = 3) }
+                val maxLines = measuredLines.maxOfOrNull { it.size } ?: 1
+                val rowH = 22f + maxLines * 16.5f + 12f
+                if (y + rowH > bounds.bottom) break
+
+                row.forEachIndexed { colIdx, insight ->
+                    val x = bounds.left + colIdx * (colW + colGap)
+                    val tone = insightColor(insight.severity)
+                    canvas.drawRoundRect(
+                        RectF(x, y + 3f, x + 3.5f, y + rowH - 12f),
+                        2f,
+                        2f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = tone }
+                    )
+                    canvas.drawText(fitSingleLine(insight.title, colW - 14f, titlePaint), x + 12f, y + 15f, titlePaint)
+                    var ly = y + 33f
+                    measuredLines[colIdx].forEach { line ->
+                        canvas.drawText(line, x + 12f, ly, bodyPaint)
+                        ly += 16.5f
+                    }
+                }
+                y += rowH
+            }
+        }
+
+        private fun insightColor(severity: InsightSeverity): Int = when (severity) {
+            InsightSeverity.POSITIVE -> palette.positive
+            InsightSeverity.ATTENTION -> palette.attention
+            InsightSeverity.CAUTION -> palette.caution
+        }
+
+        // ----------------------------------- PAGE 3+: DAILY GLUCOSE PROFILES
+
+        private fun renderDailyProfilesPage(canvas: Canvas, pageNum: Int, spec: ReportPageSpec.DailyProfiles) {
+            var y = drawRunningHeader(canvas, cleanStr(R.string.report_page4_title), pageNum)
+
+            val subtitleNote = if (spec.totalDaysWithData > spec.displayedDays) {
+                cleanStr(R.string.report_showing_latest_days, spec.displayedDays, spec.totalDaysWithData)
+            } else {
+                cleanStr(R.string.report_page4_subtitle)
+            }
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_daily_glucose_profiles),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = subtitleNote
+            )
+
+            val colGap = 16f
+            val rowGap = 12f
+            val colW = (contentWidth - colGap) * 0.5f
+            val availableH = contentBottomLimit - y
+            val rowH = ((availableH - rowGap * (spec.rowsPerPage - 1)) / spec.rowsPerPage.toFloat()).coerceIn(155f, 212f)
+
+            spec.entries.forEachIndexed { idx, (date, readings) ->
+                val row = idx / 2
+                val col = idx % 2
+                val left = contentLeft + col * (colW + colGap)
+                val top = y + row * (rowH + rowGap)
+                if (top + rowH > contentBottomLimit + 2f) return@forEachIndexed
+
+                StatsReportCharts.drawDailyMiniProfileCard(
+                    canvas = canvas,
+                    bounds = RectF(left, top, left + colW, top + rowH),
+                    dayLabel = date.format(dayHeaderFmt),
+                    dayReadings = readings,
+                    dayBreakdown = daysByDate[date],
+                    targets = uiState.targets,
+                    cadenceMillis = summary.coverage.cadenceMillis,
+                    isMmol = isMmol,
+                    palette = palette,
+                    typefaces = typefaces,
+                    formatGlucose = { formatGlucose(it, false) },
+                    formatPercent = { formatPercent(it, 0) },
+                    noReadingsText = cleanStr(R.string.report_no_readings_day)
+                )
+            }
+        }
+
+        // ------------------------------------------ APPENDIX: DATA TABLES
+
+        private fun renderDataTablesLeadPage(canvas: Canvas, pageNum: Int, spec: ReportPageSpec.DataTablesLead) {
+            var y = drawRunningHeader(canvas, cleanStr(R.string.report_page3_title), pageNum)
+
+            // 1) Compact 2-Column (12+12) Hourly AGP Table
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_hourly_agp_table),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = unitLabel
+            )
+            y = drawCompactHourlyAgpTable(canvas, y) + 20f
+
+            // 2) Clinical Threshold Exposure Table (gap-aware, >=15 min episodes)
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_hypo_hyper_events),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = unitLabel
+            )
+            y = drawThresholdExposureTable(canvas, y) + 20f
+
+            // 3) Daily Outcomes Log (first page slice)
+            if (spec.dailySlice.isNotEmpty() && y + 80f < contentBottomLimit) {
+                y = drawSectionHeading(
+                    canvas,
+                    cleanStr(R.string.report_daily_outcomes_table),
+                    contentLeft,
+                    contentRight,
+                    y,
+                    rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
+                )
+                drawDailyOutcomesTable(canvas, y, spec.dailySlice)
+            }
+        }
+
+        private fun renderDailyLogContinuationPage(
+            canvas: Canvas,
+            pageNum: Int,
+            spec: ReportPageSpec.DailyLogContinuation
+        ) {
+            var y = drawRunningHeader(canvas, cleanStr(R.string.report_daily_outcomes_table), pageNum)
+            y = drawSectionHeading(
+                canvas,
+                cleanStr(R.string.report_daily_outcomes_table),
+                contentLeft,
+                contentRight,
+                y,
+                rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
+            )
+            drawDailyOutcomesTable(canvas, y, spec.dailySlice)
+        }
+
+        private fun drawCompactHourlyAgpTable(canvas: Canvas, startY: Float): Float {
+            val binsByHour = summary.agpByHour.associateBy { it.hour }
+            val hourlyTirByHour = summary.hourlyStats.associateBy { it.hour }
+            if (binsByHour.isEmpty()) {
+                canvas.drawText(cleanStr(R.string.report_no_hourly_agp), contentLeft, startY + 18f, paint(typefaces.bodyRegular, 13.5f, palette.inkMuted))
+                return startY + 34f
+            }
+
+            val colGap = 20f
+            val halfW = (contentWidth - colGap) * 0.5f
+            val headerH = 26f
+            val rowH = 24f
+            val headerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surfaceSubtle }
+            val altBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.argb(120, Color.red(palette.surfaceSubtle), Color.green(palette.surfaceSubtle), Color.blue(palette.surfaceSubtle)) }
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.7f; color = palette.rule }
+            val hdrPaintL = paint(typefaces.bodyBold, 11.5f, palette.inkSecondary, Paint.Align.LEFT)
+            val hdrPaintR = paint(typefaces.bodyBold, 11.5f, palette.inkSecondary, Paint.Align.RIGHT)
+            val cellL = paint(typefaces.bodyMedium, 12f, palette.ink, Paint.Align.LEFT)
+            val cellR = paint(typefaces.bodyRegular, 12f, palette.inkSecondary, Paint.Align.RIGHT)
+            val cellBoldR = paint(typefaces.bodyBold, 12f, palette.ink, Paint.Align.RIGHT)
+
+            for (half in 0..1) {
+                val left = contentLeft + half * (halfW + colGap)
+                val right = left + halfW
+                val xHour = left + 8f
+                val xN = left + halfW * 0.25f
+                val xMed = left + halfW * 0.40f
+                val xIqr = left + halfW * 0.62f
+                val xOuter = left + halfW * 0.84f
+                val xTir = right - 8f
+
+                // Header
+                canvas.drawRoundRect(RectF(left, startY, right, startY + headerH), 4f, 4f, headerBg)
+                val hy = startY + 17.5f
+                canvas.drawText(cleanStr(R.string.report_hour), xHour, hy, hdrPaintL)
+                canvas.drawText(cleanStr(R.string.report_samples), xN, hy, hdrPaintR)
+                canvas.drawText(cleanStr(R.string.median), xMed, hy, hdrPaintR)
+                canvas.drawText(cleanStr(R.string.report_iqr), xIqr, hy, hdrPaintR)
+                canvas.drawText("P10–P90", xOuter, hy, hdrPaintR)
+                canvas.drawText(cleanStr(R.string.tir), xTir, hy, hdrPaintR)
+
+                for (i in 0 until 12) {
+                    val hour = half * 12 + i
+                    val ry = startY + headerH + i * rowH
+                    if (i % 2 == 1) {
+                        canvas.drawRect(left, ry, right, ry + rowH, altBg)
+                    }
+                    val bin = binsByHour[hour]
+                    val hStat = hourlyTirByHour[hour]
+                    val textY = ry + 16.5f
+                    canvas.drawText(String.format(Locale.US, "%02d:00", hour), xHour, textY, cellL)
+                    if (bin != null && bin.sampleCount > 0) {
+                        val iqr = if (bin.p25MgDl != null && bin.p75MgDl != null) {
+                            "${formatGlucose(bin.p25MgDl)}–${formatGlucose(bin.p75MgDl)}"
+                        } else "—"
+                        val outer = if (bin.p10MgDl != null && bin.p90MgDl != null) {
+                            "${formatGlucose(bin.p10MgDl)}–${formatGlucose(bin.p90MgDl)}"
+                        } else "—"
+                        canvas.drawText(bin.sampleCount.toString(), xN, textY, cellR)
+                        canvas.drawText(bin.medianMgDl?.let { formatGlucose(it) } ?: "—", xMed, textY, cellBoldR)
+                        canvas.drawText(iqr, xIqr, textY, cellR)
+                        canvas.drawText(outer, xOuter, textY, cellR)
+                        canvas.drawText(hStat?.takeIf { it.sampleCount > 0 }?.let { formatPercent(it.tir.inRangePercent, 0) } ?: "—", xTir, textY, cellBoldR)
+                    } else {
+                        canvas.drawText("0", xN, textY, cellR)
+                        canvas.drawText("—", xMed, textY, cellR)
+                        canvas.drawText("—", xIqr, textY, cellR)
+                        canvas.drawText("—", xOuter, textY, cellR)
+                        canvas.drawText("—", xTir, textY, cellR)
+                    }
+                }
+                canvas.drawLine(left, startY + headerH + 12 * rowH, right, startY + headerH + 12 * rowH, rulePaint)
+            }
+            return startY + headerH + 12 * rowH
+        }
+
+        private fun drawThresholdExposureTable(canvas: Canvas, startY: Float): Float {
+            val windowDays = summary.coverage.windowDays.coerceAtLeast(1f)
+            val rows = StatsReportCharts.computeThresholdExposures(
+                readings = uiState.readings,
+                targets = uiState.targets,
+                cadenceMillis = summary.coverage.cadenceMillis,
+                windowDays = windowDays,
+                formatGlucose = { formatGlucose(it, true) }
+            )
+            if (rows.isEmpty()) return startY + 24f
+
+            val headerH = 26f
+            val rowH = 26f
+            val headerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surfaceSubtle }
+            val altBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.argb(120, Color.red(palette.surfaceSubtle), Color.green(palette.surfaceSubtle), Color.blue(palette.surfaceSubtle)) }
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.7f; color = palette.rule }
+
+            val xThresh = contentLeft + 10f
+            val xTotal = contentLeft + contentWidth * 0.42f
+            val xEventsDay = contentLeft + contentWidth * 0.60f
+            val xHoursDay = contentLeft + contentWidth * 0.79f
+            val xAvgDur = contentRight - 10f
+
+            canvas.drawRoundRect(RectF(contentLeft, startY, contentRight, startY + headerH), 4f, 4f, headerBg)
+            val hdrL = paint(typefaces.bodyBold, 12f, palette.inkSecondary, Paint.Align.LEFT)
+            val hdrR = paint(typefaces.bodyBold, 12f, palette.inkSecondary, Paint.Align.RIGHT)
+            val hy = startY + 17.5f
+            canvas.drawText(cleanStr(R.string.threshold), xThresh, hy, hdrL)
+            canvas.drawText(cleanStr(R.string.episodes_title), xTotal, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_events_per_day), xEventsDay, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_hours_per_day), xHoursDay, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_avg_duration_h), xAvgDur, hy, hdrR)
+
+            val valL = paint(typefaces.bodyBold, 12.5f, palette.ink, Paint.Align.LEFT)
+            val valR = paint(typefaces.bodyRegular, 12.5f, palette.inkSecondary, Paint.Align.RIGHT)
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+            rows.forEachIndexed { idx, row ->
+                val ry = startY + headerH + idx * rowH
+                if (idx % 2 == 1) canvas.drawRect(contentLeft, ry, contentRight, ry + rowH, altBg)
+                val ty = ry + 17.5f
+                dotPaint.color = if (row.isLow) palette.tirVeryLow else palette.tirHigh
+                canvas.drawCircle(xThresh + 4f, ry + rowH * 0.5f, 3.8f, dotPaint)
+                canvas.drawText(row.thresholdLabel, xThresh + 14f, ty, valL)
+                canvas.drawText(row.totalEpisodes.toString(), xTotal, ty, valR)
+                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.eventsPerDay), xEventsDay, ty, valR)
+                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.hoursPerDay), xHoursDay, ty, valR)
+                val durText = if (row.totalEpisodes > 0) formatMinutes(row.avgDurationMinutes.roundToInt()) else "—"
+                canvas.drawText(durText, xAvgDur, ty, valR)
+            }
+            val endY = startY + headerH + rows.size * rowH
+            canvas.drawLine(contentLeft, endY, contentRight, endY, rulePaint)
+            return endY
+        }
+
+        private fun drawDailyOutcomesTable(canvas: Canvas, startY: Float, rows: List<DayBreakdown>): Float {
+            val headerH = 26f
+            val rowH = 26f
+            val headerBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surfaceSubtle }
+            val altBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.argb(120, Color.red(palette.surfaceSubtle), Color.green(palette.surfaceSubtle), Color.blue(palette.surfaceSubtle)) }
+            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.7f; color = palette.rule }
+
+            val xDate = contentLeft + 10f
+            val xAvg = contentLeft + contentWidth * 0.25f
+            val xMinMax = contentLeft + contentWidth * 0.42f
+            val xBarLeft = contentLeft + contentWidth * 0.47f
+            val xBarRight = contentLeft + contentWidth * 0.61f
+            val xTir = contentLeft + contentWidth * 0.70f
+            val xLow = contentLeft + contentWidth * 0.78f
+            val xHigh = contentLeft + contentWidth * 0.86f
+            val xActive = contentLeft + contentWidth * 0.93f
+            val xReadings = contentRight - 8f
+
+            canvas.drawRoundRect(RectF(contentLeft, startY, contentRight, startY + headerH), 4f, 4f, headerBg)
+            val hdrL = paint(typefaces.bodyBold, 11.5f, palette.inkSecondary, Paint.Align.LEFT)
+            val hdrR = paint(typefaces.bodyBold, 11.5f, palette.inkSecondary, Paint.Align.RIGHT)
+            val hy = startY + 17.5f
+            canvas.drawText(cleanStr(R.string.date), xDate, hy, hdrL)
+            canvas.drawText(cleanStr(R.string.average_glucose), xAvg, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_min_max_short), xMinMax, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.tir), xTir, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_low_short), xLow, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_high_short), xHigh, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_active_pct), xActive, hy, hdrR)
+            canvas.drawText(cleanStr(R.string.report_samples), xReadings, hy, hdrR)
+
+            val cellL = paint(typefaces.bodyMedium, 12f, palette.ink, Paint.Align.LEFT)
+            val cellR = paint(typefaces.bodyRegular, 12f, palette.inkSecondary, Paint.Align.RIGHT)
+            val cellBoldR = paint(typefaces.bodyBold, 12f, palette.ink, Paint.Align.RIGHT)
+
+            rows.forEachIndexed { idx, day ->
+                val ry = startY + headerH + idx * rowH
+                if (ry + rowH > contentBottomLimit + 2f) return@forEachIndexed
+                if (idx % 2 == 1) canvas.drawRect(contentLeft, ry, contentRight, ry + rowH, altBg)
+                val ty = ry + 17.5f
+                canvas.drawText(day.date.format(isoDateFmt), xDate, ty, cellL)
+                canvas.drawText(formatGlucose(day.averageMgDl, false), xAvg, ty, cellBoldR)
+                canvas.drawText("${formatGlucose(day.minMgDl)}–${formatGlucose(day.maxMgDl)}", xMinMax, ty, cellR)
+                StatsReportCharts.drawMiniInlineTirBar(
+                    canvas,
+                    RectF(xBarLeft, ry + 9f, xBarRight, ry + 17f),
+                    day.tir,
+                    palette
+                )
+                canvas.drawText(formatPercent(day.tir.inRangePercent, 1), xTir, ty, cellBoldR)
+                canvas.drawText(formatPercent(day.tir.belowRangePercent, 1), xLow, ty, cellR)
+                canvas.drawText(formatPercent(day.tir.aboveRangePercent, 1), xHigh, ty, cellR)
+                canvas.drawText(formatPercent(day.coveragePercent, 0), xActive, ty, cellR)
+                canvas.drawText(day.readingCount.toString(), xReadings, ty, cellR)
+            }
+            val endY = startY + headerH + rows.size * rowH
+            canvas.drawLine(contentLeft, endY, contentRight, endY, rulePaint)
+            return endY
+        }
+    }
+
+    internal fun buildDocumentRenderer(
+        context: Context,
+        uiState: StatsUiState,
+        reportDays: Int,
+        patientInfo: PatientInfo? = null,
+        options: ReportOptions = ReportOptions()
+    ): ReportDocumentRenderer {
+        val windowDays = reportDays.coerceAtLeast(1)
+        val palette = resolvePalette(options.style)
+        val typefaces = resolveTypefaces(context, options.style)
+        val sanitizedPatient = patientInfo?.sanitized()?.takeIf { it.hasContent() }
+
+        val pages = mutableListOf<ReportPageSpec>()
+        // Page 1: Always Executive Clinical AGP Summary
+        pages += ReportPageSpec.AgpSummary
+
+        // Page 2: Patterns, Variability, Risk & Insights
+        if (options.includePatternsAndRisk) {
+            pages += ReportPageSpec.PatternsAndRisk
+        }
+
+        // Daily Glucose Profiles (paginated 2-column grid)
+        if (options.includeDailyProfiles && uiState.readings.isNotEmpty()) {
+            val zone = ZoneId.systemDefault()
+            val allGrouped = uiState.readings
+                .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
+                .toSortedMap()
+                .entries
+                .map { it.key to it.value }
+            val cap = options.maxDailyProfileDays.coerceIn(2, 28)
+            val recent = allGrouped.takeLast(cap).reversed()
+            val rowsPerPage = if (options.pageSize == PageSize.LETTER) 6 else 7
+            val perPage = rowsPerPage * 2
+            recent.chunked(perPage).forEach { chunk ->
+                pages += ReportPageSpec.DailyProfiles(
+                    entries = chunk,
+                    totalDaysWithData = allGrouped.size,
+                    displayedDays = recent.size,
+                    rowsPerPage = rowsPerPage
+                )
+            }
+        }
+
+        // Appendix: Hourly AGP + Threshold Exposure + Auto-Paginated Daily Log
+        if (options.includeDataTables) {
+            val dailySorted = uiState.summary.days.sortedByDescending { it.date }
+            val leadDailyCapacity = if (options.pageSize == PageSize.LETTER) 15 else 20
+            val contDailyCapacity = if (options.pageSize == PageSize.LETTER) 50 else 54
+            val firstSlice = dailySorted.take(leadDailyCapacity)
+            pages += ReportPageSpec.DataTablesLead(
+                dailySlice = firstSlice,
+                totalDays = dailySorted.size
+            )
+            val remaining = dailySorted.drop(leadDailyCapacity)
+            remaining.chunked(contDailyCapacity).forEach { chunk ->
+                pages += ReportPageSpec.DailyLogContinuation(
+                    dailySlice = chunk,
+                    totalDays = dailySorted.size
+                )
+            }
+        }
+
+        return ReportDocumentRenderer(
+            context = context,
+            uiState = uiState,
+            reportWindowDays = windowDays,
+            patientInfo = sanitizedPatient,
+            options = options,
+            palette = palette,
+            typefaces = typefaces,
+            pages = pages
         )
-
-        val agpArray = JSONArray()
-        summary.agpByHour.forEach { bin ->
-            agpArray.put(
-                JSONObject()
-                    .put("hour", bin.hour)
-                    .put("p10MgDl", bin.p10MgDl)
-                    .put("p25MgDl", bin.p25MgDl)
-                    .put("medianMgDl", bin.medianMgDl)
-                    .put("p75MgDl", bin.p75MgDl)
-                    .put("p90MgDl", bin.p90MgDl)
-                    .put("sampleCount", bin.sampleCount)
-            )
-        }
-        root.put("agpByHour", agpArray)
-
-        val dailyArray = JSONArray()
-        summary.dailyStats.forEach { day ->
-            dailyArray.put(
-                JSONObject()
-                    .put("date", day.date.toString())
-                    .put("averageMgDl", day.averageMgDl)
-                    .put("inRangePercent", day.inRangePercent)
-                    .put("readingCount", day.readingCount)
-            )
-        }
-        root.put("dailyStats", dailyArray)
-
-        val insightsArray = JSONArray()
-        summary.insights.forEach { insight ->
-            insightsArray.put(
-                JSONObject()
-                    .put("title", insight.title)
-                    .put("message", insight.message)
-                    .put("severity", insight.severity.name)
-            )
-        }
-        root.put("insights", insightsArray)
-
-        val readingsArray = JSONArray()
-        uiState.readings.forEach { point ->
-            readingsArray.put(
-                JSONObject()
-                    .put("timestamp", point.timestamp)
-                    .put("valueMgDl", point.value)
-                    .put("rawValueMgDl", point.rawValue)
-                    .put("rate", point.rate ?: JSONObject.NULL)
-            )
-        }
-        root.put("readings", readingsArray)
-
-        return root.toString()
-    }
-
-    private fun requestJson(url: String, method: String, body: String? = null): JSONObject {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 20_000
-            readTimeout = 20_000
-            doInput = true
-            useCaches = false
-            setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-            }
-        }
-        try {
-            if (body != null) {
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
-            val code = connection.responseCode
-            val payload = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()
-                ?.use { it.readText() }
-                .orEmpty()
-            if (code !in 200..299) {
-                throw IOException("HTTP $code: $payload")
-            }
-            return JSONObject(payload)
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun putBinary(url: String, payload: ByteArray) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            connectTimeout = 20_000
-            readTimeout = 30_000
-            doInput = true
-            doOutput = true
-            useCaches = false
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Content-Encoding", "gzip")
-            setRequestProperty("Content-Length", payload.size.toString())
-        }
-        try {
-            connection.outputStream.use { it.write(payload) }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                val errorText = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                throw IOException("Upload failed: HTTP $code: $errorText")
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun gzip(bytes: ByteArray): ByteArray {
-        val bos = ByteArrayOutputStream()
-        GZIPOutputStream(bos).use { gzip ->
-            gzip.write(bytes)
-        }
-        return bos.toByteArray()
     }
 }

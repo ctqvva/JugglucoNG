@@ -837,7 +837,7 @@ private fun CalibrationAlgorithmCard(
                         text = stringResource(R.string.calibration_algorithm),
                         style = MaterialTheme.typography.titleMediumEmphasized,)
                     Text(
-                        text = selectedAlgorithm.title,
+                        text = stringResource(selectedAlgorithm.titleRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -884,11 +884,11 @@ private fun CalibrationAlgorithmCard(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = algorithm.title,
+                                    text = stringResource(algorithm.titleRes),
                                     style = if (isSelected) MaterialTheme.typography.bodyLargeEmphasized else MaterialTheme.typography.bodyLarge
                                 )
                                 Text(
-                                    text = algorithm.description,
+                                    text = stringResource(algorithm.descriptionRes),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

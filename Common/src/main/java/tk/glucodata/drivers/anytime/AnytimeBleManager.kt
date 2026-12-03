@@ -57,6 +57,7 @@ import tk.glucodata.R
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.drivers.ManagedSensorStatusText
 import tk.glucodata.drivers.ManagedSensorViewModeStore
 import tk.glucodata.drivers.VirtualGlucoseSensorBridge
 import tk.glucodata.drivers.ManagedSensorUiFamily
@@ -5886,7 +5887,12 @@ class AnytimeBleManager(
             else -> familyEntry.endNumber
         }.coerceAtLeast(1)
         val done = next.coerceIn(0, stopExclusive)
-        return "Fetching history $done/$stopExclusive"
+        return ManagedSensorStatusText.get(
+            R.string.anytime_status_fetching_history,
+            "Fetching history $done/$stopExclusive",
+            done,
+            stopExclusive,
+        )
     }
 
     private fun latestTelemetryStatus(): String {
@@ -5911,17 +5917,17 @@ class AnytimeBleManager(
 
     override fun getDetailedBleStatus(): String {
         val base = if (stop) {
-            "Paused"
+            ManagedSensorStatusText.get(R.string.sensor_status_paused, "Paused")
         } else when (phase) {
-            Phase.IDLE -> "Idle"
-            Phase.CONNECTING -> "Connecting"
-            Phase.DISCOVERING -> "Discovering"
-            Phase.HANDSHAKING -> "Handshaking"
+            Phase.IDLE -> ManagedSensorStatusText.get(R.string.sensor_status_idle, "Idle")
+            Phase.CONNECTING -> ManagedSensorStatusText.get(R.string.sensor_status_connecting, "Connecting")
+            Phase.DISCOVERING -> ManagedSensorStatusText.get(R.string.sensor_status_discovering, "Discovering")
+            Phase.HANDSHAKING -> ManagedSensorStatusText.get(R.string.sensor_status_handshaking, "Handshaking")
             Phase.STREAMING -> if (isWarmingUp()) {
                 warmingUpStatus()
             } else if (historyBackfillActive) {
                 historyProgressStatus()
-            } else "Connected"
+            } else ManagedSensorStatusText.get(R.string.status_connected, "Connected")
         }
         val calibrationStatus = visibleCalibrationStatus()
         return if (calibrationStatus.isBlank()) base else "$base - $calibrationStatus"

@@ -36,6 +36,22 @@ class OttaiRegionalTransportTests {
         assertEquals(common["deviceId"], server.calls.last().headers["cipherUserId"])
     }
 
+    @Test fun syaiPhoneLoginReceivesAMobileSessionWithANullTopLevelAccessToken() {
+        val base = OttaiConstants.API_BASE_SYAI
+        val server = Server(base)
+        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag", "versionCode" to "263931",
+            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123")
+        server.business = JSONObject("""{"code":"SUCCESS","data":{"accessToken":null,"userId":"42",
+            "jwtToken":{"accessToken":"mobile-token"},"glucoseSecretKey":"sensor-root"}}""")
+        val response = OttaiCloudClient.requestWithResult("POST", base + OttaiConstants.EP_MAIL_LOGIN,
+            JSONObject().put("encryptInfo", "synthetic").toString(), common, openConnection = server::connection)
+        assertNull(response.failure)
+        assertEquals("$base/cgm/security/app/server/user/mail/login", server.calls.last().url)
+        assertEquals("synthetic", server.clearBodies.single().getString("encryptInfo"))
+        assertEquals(OttaiCloudClient.LoginResult("42", "mobile-token", "sensor-root"),
+            OttaiCloudClient.mobileLoginResult(response.body!!.getJSONObject("data")))
+    }
+
     private val headers = mapOf("deviceId" to "ottai-watch:a:synthetic-install", "appName" to "ottai-watch",
         "packageName" to "com.ottai.tag.watch", "versionCode" to "244301", "versionName" to "1.1.0",
         "timestamp" to System.currentTimeMillis().toString(), "Authorization" to "synthetic-token",
@@ -81,7 +97,9 @@ class OttaiRegionalTransportTests {
         }.also { connections += it }
 
         private fun answer(call: Call): OttaiNetSecurity.Reply {
-            val identity = call.headers.getValue(if (base == OttaiConstants.API_BASE) "deviceId" else "webDeviceId")
+            val syaiPhone = base == OttaiConstants.API_BASE_SYAI && call.headers["appName"] == "Syai Tag"
+            val phone = base == OttaiConstants.API_BASE || syaiPhone
+            val identity = call.headers.getValue(if (phone) "deviceId" else "webDeviceId")
             if (call.url.endsWith("/security/exchangeKey")) {
                 exchangeFailure?.let { return OttaiNetSecurity.Reply(401, it) }
                 val request = JSONObject(requireNotNull(call.body))
@@ -115,9 +133,14 @@ class OttaiRegionalTransportTests {
             if (emptyResponse) return OttaiNetSecurity.Reply(200, null)
             val responseBusiness = businessForPath?.invoke(call.url.substringBefore('?')) ?: business
             if (plaintextResponse) return OttaiNetSecurity.Reply(200, responseBusiness)
-            check(call.headers[if (base == OttaiConstants.API_BASE) "cipherUserId" else "webDeviceId"] == identity &&
+            check(call.headers[if (phone) "cipherUserId" else "webDeviceId"] == identity &&
                 call.headers["cipherSecretId"] == secretId)
-            check(call.headers["versionCode"] == if (base == OttaiConstants.API_BASE) "264122" else "10000000")
+            val version = when {
+                syaiPhone -> "263931"
+                base == OttaiConstants.API_BASE -> "264122"
+                else -> "10000000"
+            }
+            check(call.headers["versionCode"] == version)
             fun decrypt(envelope: JSONObject, kind: String): JSONObject {
                 val text = envelope.getString("cipher${kind}Text")
                 val signed = call.headers.getValue("cipherNonceId") + call.headers.getValue("cipherSeq") +

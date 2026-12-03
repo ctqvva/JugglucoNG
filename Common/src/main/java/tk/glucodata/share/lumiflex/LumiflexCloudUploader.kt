@@ -69,7 +69,9 @@ class LumiflexCloudUploader(
         val localSensors = bindingSensors().filter { it.complete }
         if (usable.isEmpty() && localSensors.isEmpty()) return FlushResult.Success(0)
 
+        val nowMs = System.currentTimeMillis()
         var uploaded = 0
+        var newestFresh: CgmRecord? = null
         var missingSensor = false
         var sensorIdBySerial = when (val devices = sensorIds(session.token)) {
             is LumiflexCloudClient.DeviceList.Ok -> devices.sensorIdBySerial
@@ -167,7 +169,34 @@ class LumiflexCloudUploader(
                 }
                 uploaded += batch.size
                 settings.recordSync(session, LumiflexCloudSettings.SyncState.SYNCING, queue.size(), uploaded = batch.size)
+                val candidate = batch.maxByOrNull { it.timeMs }
+                val current = newestFresh
+                if (candidate != null && nowMs - candidate.timeMs in 0..10 * 60_000L &&
+                    (current == null || candidate.timeMs > current.timeMs)
+                ) {
+                    newestFresh = candidate
+                }
                 index = end
+            }
+        }
+        newestFresh?.let { newest ->
+            val pushMs = System.currentTimeMillis()
+            if (pushMs - newest.timeMs in 0..10 * 60_000L &&
+                pushMs - settings.lastTrendMs >= 5 * 60_000L && settings.isCurrent(session)
+            ) {
+                when (val pushed = client.saveTrend(session.token, session.userId, LumiflexTrend.fromRecord(newest))) {
+                    is LumiflexCloudClient.SyncResult.Ok -> settings.recordTrend(session, pushMs)
+                    is LumiflexCloudClient.SyncResult.Failed -> {
+                        if (pushed.kind == LumiflexCloudError.Kind.UNAUTHORIZED) {
+                            settings.invalidateSession(session)
+                            return FlushResult.Unauthorized(uploaded)
+                        }
+                        // The record left the queue on a successful history upload; put the newest
+                        // one back so the next worker run retries the trend instead of losing it.
+                        settings.withCurrentSession(session) { queue.enqueue(newest, session.account) }
+                        return FlushResult.Failed(uploaded, pushed.code, pushed.message, pushed.kind)
+                    }
+                }
             }
         }
         return if (missingSensor) FlushResult.WaitingForSensor(uploaded) else FlushResult.Success(uploaded)
