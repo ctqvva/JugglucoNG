@@ -829,24 +829,20 @@ fun SelectTypeStep(
             .fillMaxSize()
             .padding(horizontal = horizontalPadding, vertical = 16.dp)
     ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // Wrap the body when it fits, and give it the remaining height when it needs to scroll.
+        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth()) {
             val compactArt = maxHeight < 320.dp || maxWidth < 280.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
             ) {
-                // Center the art in any spare room above the choices. When content
-                // overflows, the spacers collapse and the whole body can scroll.
-                Spacer(Modifier.weight(1f))
                 SensorWizardHero(
                     SensorType.SIBIONICS,
                     modifier = Modifier.padding(bottom = 16.dp),
                     compact = compactArt,
                     pairLead = selectedType == SibionicsType.SIBIONICS2,
                 )
-                Spacer(Modifier.weight(1f))
                 tk.glucodata.ui.CgmReadinessSetupBanner(
                     modifier = Modifier.padding(bottom = 16.dp),
                     onOpenReadiness = onNavigateToReadiness,

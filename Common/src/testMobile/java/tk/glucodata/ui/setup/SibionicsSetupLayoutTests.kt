@@ -9,6 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,19 +57,29 @@ class SibionicsSetupLayoutTests {
     }
 
     @Test
-    fun allFourCardsFitOnARegularScreenWithoutTheReadinessBanner() {
-        showPicker(width = 448, height = 792)
+    fun extraViewportHeightDoesNotStretchThePicker() {
+        val height = mutableIntStateOf(640)
+        showPicker(width = 448, height = { height.intValue })
         dismissReadiness()
 
         compose.onNodeWithText("Choose sensor variant").assertDoesNotExist()
         assertChoicesAndContinueFit()
         card(SibionicsType.EU).assertIsSelected()
+        val firstChoiceBounds = card(SibionicsType.EU).getBoundsInRoot()
+        val continueButton = compose.onNodeWithText(string(R.string.continue_action))
+        val continueBounds = continueButton.getBoundsInRoot()
+
+        compose.runOnIdle { height.intValue = 792 }
+
+        assertChoicesAndContinueFit()
+        assertEquals(firstChoiceBounds, card(SibionicsType.EU).getBoundsInRoot())
+        assertEquals(continueBounds, continueButton.getBoundsInRoot())
         capture("regular")
     }
 
     @Test
     fun portraitWithEnlargedTextKeepsChoicesNextToContinue() {
-        showPicker(width = 408, height = 704, fontScale = 1.5f, dark = true)
+        showPicker(width = 408, height = { 704 }, fontScale = 1.5f, dark = true)
         dismissReadiness()
 
         assertChoicesAndContinueFit()
@@ -89,7 +100,7 @@ class SibionicsSetupLayoutTests {
     @Test
     fun shortViewportWithLargeTextScrollsPastReadinessAndKeepsContinuePinned() {
         var continuedWith: SibionicsType? = null
-        showPicker(width = 300, height = 280, fontScale = 2f, dark = true, compact = true, rtl = true) {
+        showPicker(width = 300, height = { 280 }, fontScale = 2f, dark = true, compact = true, rtl = true) {
             continuedWith = it
         }
 
@@ -112,7 +123,7 @@ class SibionicsSetupLayoutTests {
 
     private fun showPicker(
         width: Int,
-        height: Int,
+        height: () -> Int,
         fontScale: Float = 1f,
         dark: Boolean = false,
         compact: Boolean = false,
@@ -129,7 +140,7 @@ class SibionicsSetupLayoutTests {
                     typography = AppTypography,
                 ) {
                     Box(
-                        Modifier.size(width.dp, height.dp)
+                        Modifier.size(width.dp, height().dp)
                             .background(MaterialTheme.colorScheme.surface)
                             .testTag("picker")
                     ) {
