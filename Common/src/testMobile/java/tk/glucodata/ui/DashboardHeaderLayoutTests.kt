@@ -446,6 +446,26 @@ class DashboardHeaderLayoutTests {
         compose.onNodeWithText("Another sensor").assertExists()
     }
 
+    @Test fun thirdReadingFitsBesideThePairWithoutGrowingTheHero() {
+        var extraPeerCount by mutableStateOf(0)
+        header(showReadingAge = false, paired = true, widthDp = 393, extraPeerCount = { extraPeerCount })
+        val twoSensorBottom = panelBounds(SENSOR).bottom
+
+        compose.runOnIdle { extraPeerCount = 1 }
+        val paired = compose.onNodeWithText("3,7", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val third = compose.onNodeWithText("4,2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("third reading sits beside the pair", third.left > paired.right)
+        assertEquals(paired.center.y, third.center.y, 3f)
+        assertEquals(twoSensorBottom, panelBounds(SENSOR).bottom, 1f)
+    }
+
+    @Test fun thirdReadingWrapsWhenThePairNeedsTheWidth() {
+        header(showReadingAge = true, paired = true, widthDp = 260, fontScale = 1.3f, extraPeerCount = { 1 })
+        val paired = compose.onNodeWithText("3,7", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val third = compose.onNodeWithText("4,2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("third reading remains visible below the pair", third.height > 0 && third.top >= paired.bottom)
+    }
+
     @Test fun additionalReadingsWrapAndTheOpenControlsFollowTheHeaderOnToggle() {
         var extraPeerCount by mutableStateOf(0)
         header(
