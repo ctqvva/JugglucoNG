@@ -1,7 +1,6 @@
 <resources>
     <string name="language">tr</string>
     <string name="languagename">Dil</string>
-    <string name="app_name">Glucy</string>
 
     <string name="ok">Tamam</string>
     <string name="cancel">İptal</string>
@@ -3504,7 +3503,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_receiver_desc">Alıcı kimliği %1$s</string>
     <string name="libre3_managed_identity_none">İndirilmedi</string>
     <string name="libre3_managed_identity_list">Uygulama kimliği kümesi %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
+    <string name="libre3_managed_identity_desc">Glucy normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
     <string name="libre3_managed_receiver_own">Telefonun alıcı kimliği %1$s</string>
     <string name="libre3_managed_receiver_help">Etkin bir sensörü aktarırken aynı alıcı kimliğini kullanın.</string>
     <string name="libre3_managed_credentials">Bağlantı kimlik bilgileri</string>
@@ -3649,5 +3648,5 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_read_settings_error">Clarity ayarları okunamıyor</string>
     <string name="clarity_save_settings_error">Clarity ayarları kaydedilemiyor</string>
     <string name="clarity_unavailable">Clarity yüklemesi bu sürümde kullanılamıyor</string>
-    <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
+    <string name="clarity_warning">Resmi değil: Glucy, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
 </resources>

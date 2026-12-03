@@ -1,7 +1,6 @@
 <resources>
     <string name="language">hu</string>
     <string name="languagename">Nyelv</string>
-    <string name="app_name">Glucy</string>
     <string name="ok">OK</string>
     <string name="cancel">Mégse</string>
     <string name="garmin_initialization_error">"A Garmin connect SDK inicializálása sikertelen: "</string>
@@ -3544,7 +3543,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="libre3_managed_receiver_desc">Vevőazonosító: %1$s</string>
     <string name="libre3_managed_identity_none">Nincsenek letöltve</string>
     <string name="libre3_managed_identity_list">Alkalmazásazonosság-készlet %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">A JugglucoNG általában a Libre 3 érzékelő beolvasásakor tölti le ezeket az adatokat.</string>
+    <string name="libre3_managed_identity_desc">A Glucy általában a Libre 3 érzékelő beolvasásakor tölti le ezeket az adatokat.</string>
     <string name="libre3_managed_receiver_own">A telefon vevőazonosítója: %1$s</string>
     <string name="libre3_managed_receiver_help">Aktív érzékelő áthelyezésekor használd ugyanazt a vevőazonosítót.</string>
     <string name="libre3_managed_credentials">Kapcsolati hitelesítő adatok</string>
@@ -3689,5 +3688,5 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_read_settings_error">A Clarity-beállítások nem olvashatók</string>
     <string name="clarity_save_settings_error">A Clarity-beállítások nem menthetők</string>
     <string name="clarity_unavailable">A Clarity-feltöltés ebben a verzióban nem érhető el</string>
-    <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
+    <string name="clarity_warning">Nem hivatalos: a Glucy úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
 </resources>

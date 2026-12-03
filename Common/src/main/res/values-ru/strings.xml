@@ -14,7 +14,6 @@
 	<string name="amountshort">@string/amountsname</string>
     <string name="amountsname">Значения</string>
 	<string name="android13">Android</string>
-    <string name="app_name">Glucy</string>
     <string name="background">Зад. фон</string>
     <string name="backgroundshort">Позади</string>
     <string name="blueormirror">Датчик через Bluetooth должен быть включен или он должен быть настроен как клон</string>
@@ -3606,7 +3605,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">ID приёмника %1$s</string>
     <string name="libre3_managed_identity_none">Не загружены</string>
     <string name="libre3_managed_identity_list">Набор ключей %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Обычно JugglucoNG загружает эти данные при сканировании датчика Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Обычно Glucy загружает эти данные при сканировании датчика Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID приёмника телефона %1$s</string>
     <string name="libre3_managed_receiver_help">При переносе активного датчика используйте прежний ID приёмника.</string>
     <string name="libre3_managed_credentials">Данные для подключения</string>
@@ -3751,5 +3750,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Не удаётся прочитать настройки Clarity</string>
     <string name="clarity_save_settings_error">Не удаётся сохранить настройки Clarity</string>
     <string name="clarity_unavailable">Загрузка в Clarity недоступна в этой сборке</string>
-    <string name="clarity_warning">Неофициально: JugglucoNG входит и загружает данные так же, как приложение Dexcom. Dexcom может изменить или заблокировать это в любой момент.</string>
+    <string name="clarity_warning">Неофициально: Glucy входит и загружает данные так же, как приложение Dexcom. Dexcom может изменить или заблокировать это в любой момент.</string>
 </resources>

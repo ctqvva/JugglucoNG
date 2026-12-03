@@ -1,7 +1,6 @@
 <resources>
     <string name="language">mn</string>
     <string name="languagename">Хэл</string>
-    <string name="app_name">Glucy</string>
     <string name="ok">OK</string>
     <string name="cancel">Цуцлах</string>
     <string name="garmin_initialization_error">"Garmin Connect SDK эхлүүлэхэд алдаа гарлаа: "</string>
@@ -3576,7 +3575,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="libre3_managed_receiver_desc">Хүлээн авагчийн ID %1$s</string>
     <string name="libre3_managed_identity_none">Татаж аваагүй</string>
     <string name="libre3_managed_identity_list">Аппын таних мэдээллийн багц %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG нь ихэвчлэн Libre 3 мэдрэгчийг уншуулах үед эдгээр өгөгдлийг татдаг.</string>
+    <string name="libre3_managed_identity_desc">Glucy нь ихэвчлэн Libre 3 мэдрэгчийг уншуулах үед эдгээр өгөгдлийг татдаг.</string>
     <string name="libre3_managed_receiver_own">Утасны хүлээн авагчийн ID %1$s</string>
     <string name="libre3_managed_receiver_help">Идэвхтэй мэдрэгчийг шилжүүлэхдээ ижил хүлээн авагчийн ID ашиглана уу.</string>
     <string name="libre3_managed_credentials">Холболтын баталгаажуулах өгөгдөл</string>
@@ -3721,5 +3720,5 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_read_settings_error">Clarity-ийн тохиргоог уншиж чадахгүй байна</string>
     <string name="clarity_save_settings_error">Clarity-ийн тохиргоог хадгалж чадахгүй байна</string>
     <string name="clarity_unavailable">Энэ хувилбарт Clarity руу байршуулах боломжгүй</string>
-    <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
+    <string name="clarity_warning">Албан бус: Glucy нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
 </resources>

@@ -1,7 +1,6 @@
 <resources>
     <string name="language">zh</string>
     <string name="languagename">语言</string>
-    <string name="app_name">Glucy</string>
 
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
@@ -3510,7 +3509,7 @@
     <string name="libre3_managed_receiver_desc">接收器 ID %1$s</string>
     <string name="libre3_managed_identity_none">尚未下载</string>
     <string name="libre3_managed_identity_list">应用身份集 %1$s：%2$s</string>
-    <string name="libre3_managed_identity_desc">扫描 Libre 3 传感器时，JugglucoNG 通常会下载这些凭据。</string>
+    <string name="libre3_managed_identity_desc">扫描 Libre 3 传感器时，Glucy 通常会下载这些凭据。</string>
     <string name="libre3_managed_receiver_own">手机接收器 ID %1$s</string>
     <string name="libre3_managed_receiver_help">转移使用中的传感器时，请使用相同的接收器 ID。</string>
     <string name="libre3_managed_credentials">连接凭据</string>
@@ -3784,5 +3783,5 @@
     <string name="clarity_read_settings_error">无法读取 Clarity 设置</string>
     <string name="clarity_save_settings_error">无法保存 Clarity 设置</string>
     <string name="clarity_unavailable">此版本不提供 Clarity 上传</string>
-    <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
+    <string name="clarity_warning">非官方：Glucy 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
 </resources>

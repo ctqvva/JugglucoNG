@@ -3,6 +3,7 @@ package tk.glucodata
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,6 +53,15 @@ class LocalizationGuardrailTests {
         assertEquals("duplicate entries in locales_config.xml", tags.size, tags.toSet().size)
         assertTrue("locales_config.xml must list the default language", "en" in tags)
         assertEquals(localeStrings.keys, tags.toSet() - "en")
+    }
+
+    @Test
+    fun localizedResourcesDoNotOverrideBuildVariantAppLabels() {
+        assertNotNull("missing default app_name", value(defaultStrings, "app_name"))
+        for ((language, file) in localeStrings) {
+            // A locale-qualified value would win over the default app_name supplied by Dub/Dub 2.
+            assertNull("values-$language: app_name must come from the build variant", value(file, "app_name"))
+        }
     }
 
     /** Keys added for #1048, and the locales where the English word is also the right one. */

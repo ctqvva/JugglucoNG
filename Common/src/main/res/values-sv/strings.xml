@@ -1,7 +1,6 @@
 <resources>
   <string name="language">sv</string>
   <string name="languagename">Språk</string>
-  <string name="app_name">Glucy</string>
   <string name="ok">OK</string>
   <string name="cancel">Avbryt</string>
   <string name="garmin_initialization_error">"Misslyckades med att starta Garmin Connect SDK: "</string>
@@ -3477,7 +3476,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">Mottagar-ID %1$s</string>
     <string name="libre3_managed_identity_none">Inte hämtade</string>
     <string name="libre3_managed_identity_list">Appidentitetsuppsättning %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG hämtar normalt uppgifterna när du skannar en Libre 3-sensor.</string>
+    <string name="libre3_managed_identity_desc">Glucy hämtar normalt uppgifterna när du skannar en Libre 3-sensor.</string>
     <string name="libre3_managed_receiver_own">Telefonens mottagar-ID %1$s</string>
     <string name="libre3_managed_receiver_help">Använd samma mottagar-ID när du flyttar en aktiv sensor.</string>
     <string name="libre3_managed_credentials">Anslutningsuppgifter</string>
@@ -3622,5 +3621,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Det går inte att läsa Clarity-inställningarna</string>
     <string name="clarity_save_settings_error">Det går inte att spara Clarity-inställningarna</string>
     <string name="clarity_unavailable">Clarity-uppladdning är inte tillgänglig i den här versionen</string>
-    <string name="clarity_warning">Inofficiellt: JugglucoNG loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
+    <string name="clarity_warning">Inofficiellt: Glucy loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
 </resources>

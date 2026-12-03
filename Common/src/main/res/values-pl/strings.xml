@@ -1,7 +1,6 @@
 <resources>
     <string name="language">pl</string>
     <string name="languagename">Język</string>
-    <string name="app_name">Glucy</string>
 
     <string name="ok">OK</string>
     <string name="cancel">Anuluj</string>
@@ -3538,7 +3537,7 @@
     <string name="libre3_managed_receiver_desc">ID odbiornika %1$s</string>
     <string name="libre3_managed_identity_none">Niepobrane</string>
     <string name="libre3_managed_identity_list">Zestaw tożsamości %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG zwykle pobiera te dane podczas skanowania sensora Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Glucy zwykle pobiera te dane podczas skanowania sensora Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID odbiornika telefonu %1$s</string>
     <string name="libre3_managed_receiver_help">Użyj tego samego ID odbiornika podczas przenoszenia aktywnego sensora.</string>
     <string name="libre3_managed_credentials">Dane uwierzytelniające połączenia</string>
@@ -3683,5 +3682,5 @@
     <string name="clarity_read_settings_error">Nie można odczytać ustawień Clarity</string>
     <string name="clarity_save_settings_error">Nie można zapisać ustawień Clarity</string>
     <string name="clarity_unavailable">Przesyłanie do Clarity jest niedostępne w tej wersji</string>
-    <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
+    <string name="clarity_warning">Nieoficjalne: Glucy loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
 </resources>

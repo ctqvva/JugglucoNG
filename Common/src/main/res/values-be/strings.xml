@@ -1,7 +1,6 @@
 <resources>
     <string name="language">be</string>
     <string name="languagename">Мова</string>
-    <string name="app_name">Glucy</string>
 
     <string name="ok">OK</string>
     <string name="cancel">Адмяніць</string>
@@ -3567,7 +3566,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">ID прыёмніка %1$s</string>
     <string name="libre3_managed_identity_none">Не спампаваныя</string>
     <string name="libre3_managed_identity_list">Набор ключоў %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Звычайна JugglucoNG спампоўвае гэтыя даныя пры сканаванні датчыка Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Звычайна Glucy спампоўвае гэтыя даныя пры сканаванні датчыка Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID прыёмніка тэлефона %1$s</string>
     <string name="libre3_managed_receiver_help">Пры пераносе актыўнага датчыка выкарыстоўвайце той жа ID прыёмніка.</string>
     <string name="libre3_managed_credentials">Даныя для падключэння</string>
@@ -3712,5 +3711,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Не ўдаецца прачытаць налады Clarity</string>
     <string name="clarity_save_settings_error">Не ўдаецца захаваць налады Clarity</string>
     <string name="clarity_unavailable">Запампоўка ў Clarity недаступная ў гэтай зборцы</string>
-    <string name="clarity_warning">Неафіцыйна: JugglucoNG уваходзіць і запампоўвае даныя гэтак жа, як праграма Dexcom. Dexcom можа змяніць або заблакаваць гэта ў любы момант.</string>
+    <string name="clarity_warning">Неафіцыйна: Glucy уваходзіць і запампоўвае даныя гэтак жа, як праграма Dexcom. Dexcom можа змяніць або заблакаваць гэта ў любы момант.</string>
 </resources>

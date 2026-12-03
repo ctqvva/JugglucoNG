@@ -3,7 +3,6 @@
     <string name="language">pt</string>
 
     <string name="languagename">Linguagem</string>
-<string name="app_name">Glucy</string>
 
 <string name="ok">OK</string>
 <string name="cancel">Cancelar</string>
@@ -3479,7 +3478,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">ID do recetor %1$s</string>
     <string name="libre3_managed_identity_none">Não descarregadas</string>
     <string name="libre3_managed_identity_list">Conjunto de identidades %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Normalmente, o JugglucoNG descarrega estas credenciais ao ler um sensor Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Normalmente, o Glucy descarrega estas credenciais ao ler um sensor Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID do recetor do telefone %1$s</string>
     <string name="libre3_managed_receiver_help">Use o mesmo ID do recetor ao transferir um sensor ativo.</string>
     <string name="libre3_managed_credentials">Credenciais de ligação</string>
@@ -3624,5 +3623,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Não é possível ler as configurações do Clarity</string>
     <string name="clarity_save_settings_error">Não é possível salvar as configurações do Clarity</string>
     <string name="clarity_unavailable">O envio para o Clarity não está disponível nesta versão</string>
-    <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
+    <string name="clarity_warning">Não oficial: o Glucy faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
 </resources>

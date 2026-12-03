@@ -2,7 +2,6 @@
     <string name="language">nl</string>
     <string name="languagename">Taal</string>
 
-    <string name="app_name">Glucy</string>
 
     <string name="ok">OK</string>
     <string name="cancel">Annuleren</string>
@@ -3519,7 +3518,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="libre3_managed_receiver_desc">Ontvanger-ID %1$s</string>
     <string name="libre3_managed_identity_none">Niet gedownload</string>
     <string name="libre3_managed_identity_list">App-identiteitenset %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG downloadt deze gegevens normaal bij het scannen van een Libre 3-sensor.</string>
+    <string name="libre3_managed_identity_desc">Glucy downloadt deze gegevens normaal bij het scannen van een Libre 3-sensor.</string>
     <string name="libre3_managed_receiver_own">Ontvanger-ID van de telefoon %1$s</string>
     <string name="libre3_managed_receiver_help">Gebruik dezelfde ontvanger-ID bij het overzetten van een actieve sensor.</string>
     <string name="libre3_managed_credentials">Verbindingsgegevens</string>
@@ -3664,5 +3663,5 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_read_settings_error">Kan de Clarity-instellingen niet lezen</string>
     <string name="clarity_save_settings_error">Kan de Clarity-instellingen niet opslaan</string>
     <string name="clarity_unavailable">Clarity-upload is niet beschikbaar in deze versie</string>
-    <string name="clarity_warning">Onofficieel: JugglucoNG meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
+    <string name="clarity_warning">Onofficieel: Glucy meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
 </resources>
