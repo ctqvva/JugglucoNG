@@ -11,15 +11,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.verticalScroll
@@ -46,10 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -57,11 +51,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -69,10 +64,13 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -123,38 +121,20 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     if (!expanded && expansion.value <= 0f) return
 
     val geometry = anchor() ?: return
-    val root = origin()
+    val currentAnchor by rememberUpdatedState(anchor)
     val fromLeft = geometry.extendTowardEnd == (LocalLayoutDirection.current == LayoutDirection.Ltr)
-    BoxWithConstraints(Modifier.matchParentSize().zIndex(2f), contentAlignment = AbsoluteAlignment.TopLeft) {
-        val density = LocalDensity.current
-        val bounds = geometry.bounds
-        val left = bounds.left - root.x
-        val right = bounds.right - root.x
-        val top = bounds.bottom - root.y
-        var bodyHeight by remember { mutableIntStateOf(0) }
-        val revealBottom = remember(bounds.bottom, expansion) {
-            derivedStateOf {
-                val fraction = sensorControlsHeightFraction(expansion.value)
-                // Once open, scrolling can show partial rows at the viewport edge.
-                if (fraction == 1f) Float.POSITIVE_INFINITY else bounds.bottom + bodyHeight * fraction
-            }
+    val shoulder = 8.dp
+    var bodyHeight by remember { mutableIntStateOf(0) }
+    val revealBottom = remember(expansion) {
+        derivedStateOf {
+            val fraction = sensorControlsHeightFraction(expansion.value)
+            // Once open, scrolling can show partial rows at the viewport edge.
+            if (fraction == 1f) Float.POSITIVE_INFINITY
+            else (currentAnchor()?.bounds?.bottom ?: 0) + bodyHeight * fraction
         }
-        val shoulder = 8.dp
-        val widthPx = with(density) {
-            val room = if (fromLeft) constraints.maxWidth - left else right
-            maxOf(bounds.width, minOf(room - 12.dp.roundToPx(), 320.dp.roundToPx()))
-        }
-        val panelX = if (fromLeft) left else right - widthPx
-        val availableHeight = with(density) { (constraints.maxHeight - top).coerceAtLeast(0).toDp() }
-        val controlsShape = remember(bounds.width, fromLeft, density) {
-            GenericShape { size, _ ->
-                if (size.height > 0f) {
-                    with(density) {
-                        sensorControlsOutline(size, bounds.width.toFloat(), shoulder.toPx(), 16.dp.toPx(), fromLeft)
-                    }
-                }
-            }
-        }
+    }
+
+    Box(Modifier.matchParentSize().zIndex(2f)) {
         if (expanded) {
             val closeLabel = stringResource(R.string.close)
             Box(
@@ -163,36 +143,66 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
                     .semantics { contentDescription = closeLabel }
             )
         }
-        Box(
-            Modifier.absoluteOffset { IntOffset(panelX, top) }
-                .width(with(density) { widthPx.toDp() })
-                .drawWithCache {
-                    val shoulderPx = shoulder.toPx()
-                    val radiusPx = 16.dp.toPx()
-                    val outline = Path()
-                    onDrawBehind {
-                        val height = size.height * sensorControlsHeightFraction(expansion.value)
-                        if (height > 0f) {
-                            // Stay below the live card, including if its width changes
-                            // while the user switches sensors.
-                            outline.sensorControlsOutline(
-                                Size(size.width, height), bounds.width.toFloat(), shoulderPx, radiusPx, fromLeft
-                            )
-                            drawPath(outline, geometry.containerColor)
+        // Both the position and the joining contour read the live card geometry in their
+        // respective phases. The expanding body's composition does not own the seam.
+        Layout(
+            modifier = Modifier.matchParentSize(),
+            content = {
+                Box(
+                    Modifier.graphicsLayer {
+                        val headerWidth = currentAnchor()?.bounds?.width?.toFloat() ?: size.width
+                        val shoulderPx = shoulder.toPx()
+                        val radiusPx = 16.dp.toPx()
+                        shape = GenericShape { size, _ ->
+                            sensorControlsOutline(size, headerWidth, shoulderPx, radiusPx, fromLeft)
+                        }
+                        clip = true
+                    }.drawWithCache {
+                        val shoulderPx = shoulder.toPx()
+                        val radiusPx = 16.dp.toPx()
+                        val outline = Path()
+                        onDrawBehind {
+                            val live = currentAnchor() ?: return@onDrawBehind
+                            val height = size.height * sensorControlsHeightFraction(expansion.value)
+                            if (height > 0f) {
+                                outline.sensorControlsOutline(
+                                    Size(size.width, height), live.bounds.width.toFloat(), shoulderPx, radiusPx, fromLeft
+                                )
+                                drawPath(outline, live.containerColor)
+                            }
                         }
                     }
+                        .onSizeChanged { bodyHeight = it.height }
+                        .pointerInput(Unit) { detectTapGestures {} }
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides geometry.contentColor) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .layout { measurable, constraints ->
+                                    val stemWidth = currentAnchor()?.bounds?.width ?: constraints.maxWidth
+                                    val offset = if (constraints.maxWidth > stemWidth) shoulder.roundToPx() else 0
+                                    val content = measurable.measure(constraints.offset(vertical = -offset))
+                                    layout(content.width, constraints.constrainHeight(content.height + offset)) {
+                                        content.place(0, offset)
+                                    }
+                                }
+                                .verticalScroll(rememberScrollState())
+                        ) { content(revealBottom, geometry.containerColor) }
+                    }
                 }
-                .clip(controlsShape)
-                .heightIn(max = availableHeight)
-                .onSizeChanged { bodyHeight = it.height }
-                .pointerInput(Unit) { detectTapGestures {} }
-        ) {
-            CompositionLocalProvider(LocalContentColor provides geometry.contentColor) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
-                        .verticalScroll(rememberScrollState())
-                ) { content(revealBottom, geometry.containerColor) }
+            }
+        ) { measurables, constraints ->
+            val bounds = currentAnchor()?.bounds ?: geometry.bounds
+            val root = origin()
+            val left = bounds.left - root.x
+            val right = bounds.right - root.x
+            val top = bounds.bottom - root.y
+            val room = if (fromLeft) constraints.maxWidth - left else right
+            val width = maxOf(bounds.width, minOf(room - 12.dp.roundToPx(), 320.dp.roundToPx()))
+            val height = (constraints.maxHeight - top).coerceIn(0, constraints.maxHeight)
+            val panel = measurables.single().measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                panel.place(if (fromLeft) left else right - width, top)
             }
         }
     }

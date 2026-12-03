@@ -314,25 +314,30 @@ internal fun DashboardSensorPanel(
         stringResource(if (it) R.string.show_less else R.string.show_more)
     }
     var anchor by remember { mutableStateOf<IntRect?>(null) }
+    fun reportAnchor(bounds: IntRect) {
+        onControlsAnchor?.invoke(
+            DashboardSensorControlsAnchor(
+                bounds = bounds,
+                extendTowardEnd = controlsTowardEnd,
+                containerColor = animatedContainerColor,
+                contentColor = animatedContentColor
+            )
+        )
+    }
+
     val anchorModifier = if (onControlsAnchor != null && controlsExpanded != null) {
         Modifier.onGloballyPositioned {
             val position = it.positionInWindow()
-            anchor = IntRect(IntOffset(position.x.roundToInt(), position.y.roundToInt()), it.size)
+            val bounds = IntRect(IntOffset(position.x.roundToInt(), position.y.roundToInt()), it.size)
+            if (anchor != bounds) {
+                anchor = bounds
+                reportAnchor(bounds)
+            }
         }
     } else Modifier
     if (onControlsAnchor != null) {
-        SideEffect {
-            anchor?.let { bounds ->
-                onControlsAnchor(
-                    DashboardSensorControlsAnchor(
-                        bounds = bounds,
-                        extendTowardEnd = controlsTowardEnd,
-                        containerColor = animatedContainerColor,
-                        contentColor = animatedContentColor
-                    )
-                )
-            }
-        }
+        // Colors can change independently of placement.
+        SideEffect { anchor?.let(::reportAnchor) }
     }
     val cornerScale by remember(controlsExpansion) {
         derivedStateOf { sensorCardBottomCornerScale(controlsExpansion?.value ?: 0f) }
