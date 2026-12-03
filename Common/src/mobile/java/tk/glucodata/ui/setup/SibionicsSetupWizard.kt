@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -879,7 +882,10 @@ fun SelectTypeStep(
                     val cardShape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
 
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        selected = isSelected,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { role = Role.RadioButton },
                         onClick = { onTypeSelected(type) },
                         shape = cardShape,
                         color = containerColor,

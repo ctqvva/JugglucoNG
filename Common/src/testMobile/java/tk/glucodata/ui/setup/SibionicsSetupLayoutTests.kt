@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -106,11 +108,14 @@ class SibionicsSetupLayoutTests {
 
         val lastCard = card(SibionicsType.SIBIONICS2)
         lastCard.performScrollTo().assertFullyVisible()
-        lastCard.performClick()
+        lastCard.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        lastCard.assertIsNotSelected().performClick().assertIsSelected()
         assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
         capture("short-large-text")
 
-        card(SibionicsType.EU).performScrollTo().assertFullyVisible()
+        val firstCard = card(SibionicsType.EU)
+        firstCard.performScrollTo().assertFullyVisible()
+        firstCard.assertIsNotSelected()
         assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
         continueButton.performClick()
         compose.runOnIdle { assertEquals(SibionicsType.SIBIONICS2, continuedWith) }
