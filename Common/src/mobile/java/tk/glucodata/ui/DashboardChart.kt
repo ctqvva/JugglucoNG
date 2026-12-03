@@ -120,6 +120,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
@@ -986,6 +987,28 @@ private data class ChartBleedClipShape(
 
 /** Marks the chart's plot area, which is composed whether or not there are readings. */
 internal const val GLUCOSE_CHART_PLOT_TAG = "glucose_chart_plot"
+
+internal fun DrawScope.drawDashboardCursorMarker(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    surface: Color,
+) {
+    val cutoutRadius = radius * 0.23f
+    // Draw the face as an annulus so the chart underneath shows through the center.
+    drawCircle(
+        color = color.compositeOver(surface),
+        radius = (radius + cutoutRadius) / 2f,
+        center = center,
+        style = Stroke(width = radius - cutoutRadius),
+    )
+    drawCircle(
+        color = surface.copy(alpha = 0.26f),
+        radius = radius * 0.76f,
+        center = center,
+        style = Stroke(width = radius * 0.14f),
+    )
+}
 
 @Composable
 fun InteractiveGlucoseChart(
@@ -3946,17 +3969,7 @@ fun InteractiveGlucoseChart(
                             if (!value.isFinite() || value <= 0.1f) return
                             val py = valToY(value)
                             if (!py.isFinite()) return
-                            val center = Offset(cursorX, py)
-                            // Glucy's filled sensor face, inset rim, and small center dot.
-                            // Blend subdued series with the surface for a face that covers the crosshair.
-                            drawCircle(color.compositeOver(cursorMarkerSurface), radius, center)
-                            drawCircle(
-                                color = cursorMarkerSurface.copy(alpha = 0.26f),
-                                radius = radius * 0.76f,
-                                center = center,
-                                style = Stroke(width = radius * 0.14f),
-                            )
-                            drawCircle(cursorMarkerSurface, radius * 0.23f, center)
+                            drawDashboardCursorMarker(Offset(cursorX, py), radius, color, cursorMarkerSurface)
                         }
                         chartModel.primary?.cursorAt(p.timestamp)?.let { cursor ->
                             cursor.lanes.forEach { lane -> drawCursorMarker(lane.value, secondaryColor, markerRadius) }
