@@ -643,7 +643,12 @@ internal object StatsReportCharts {
         val bracketX = tableRight - 66f
         val colIndGoalRight = bracketX - 10f
         val colDurRight = colIndGoalRight - 46f
-        val colPctRight = colDurRight - 72f
+        val maxDurW = rows.maxOfOrNull { durPaint.measureText(formatDailyDuration(it.percent)) } ?: 72f
+        val maxLabelW = rows.maxOfOrNull {
+            max(labelPaint.measureText(it.label), subPaint.measureText(it.threshold))
+        } ?: 80f
+        val minPctRight = tableLeft + 17f + maxLabelW + 58f
+        val colPctRight = (colDurRight - max(78f, maxDurW + 14f)).coerceAtLeast(minPctRight)
 
         rows.forEachIndexed { index, row ->
             val rowTop = barTop + index * rowHeight
