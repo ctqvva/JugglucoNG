@@ -120,10 +120,6 @@ object ICanHealthConstants {
     val HARDWARE_REVISION: UUID = UUID.fromString("00002a27-0000-1000-8000-00805f9b34fb")
     val SOFTWARE_REVISION: UUID = UUID.fromString("00002a28-0000-1000-8000-00805f9b34fb")
 
-    /** Undocumented readable vendor characteristic; logged only, not interpreted. */
-    val VENDOR_CONFIG_SERVICE: UUID = UUID.fromString("ec61a454-ed00-a5e8-b8f9-de9ec026ec51")
-    val VENDOR_CONFIG_CHARACTERISTIC: UUID = UUID.fromString("ec61a454-ed01-a5e8-b8f9-de9ec026ec51")
-
     /** Client Characteristic Configuration Descriptor */
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
@@ -1010,12 +1006,15 @@ object ICanHealthConstants {
      * Builds before this generation parsed the 0x2AAA session start as UTC even when the sensor
      * had sent a local wall clock, so any backfilled record older than the device's UTC offset was
      * stored one whole offset late — a ghost copy of the curve interleaved with the real one.
-     * Bump this to schedule another one-time repull-and-replace for every iCan sensor.
+     * The marker is written only after a confirmed legacy repair commits.
      */
     const val HISTORY_TIMEZONE_REPAIR_GENERATION = 1
 
-    /** Preference key prefix for the repair generation already applied to a given iCan sensor */
+    /** Per-sensor repair state. Missing means unconfirmed; -1 means skew was detected. */
     const val PREF_HISTORY_TZ_REPAIR_PREFIX = "icanhealth_history_tz_repair_"
+
+    /** Wall-clock time of a full legacy pull, retained across callback recreation and process death. */
+    const val PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX = "icanhealth_history_tz_attempt_"
 
     /**
      * Preference key prefix holding the vendor `parameterCode` (correctCode) JSON fetched from

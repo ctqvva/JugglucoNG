@@ -51,7 +51,8 @@ class ICanHealthTimezoneRepairTests {
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication() as Applic
         Applic.app = context
-        prefs().edit().clear().commit()
+        prefs().edit().clear()
+            .putInt(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX + sensor, -1).commit()
         ICanTimezoneRepairNatives.reset()
         HistoryRepositoryAccess.register(Proxy.newProxyInstance(HistoryRepositoryBridge::class.java.classLoader,
             arrayOf(HistoryRepositoryBridge::class.java)) { _, method, args ->
@@ -71,7 +72,14 @@ class ICanHealthTimezoneRepairTests {
                     }
                     HistoryReplaceOutcome.REPLACED
                 }
-                "storeHistoryBatchBlocking" -> { plainStores++; store(args!!); true }
+                "storeMissingHistoryBatchBlocking" -> {
+                    plainStores++
+                    val times = args!![1] as LongArray
+                    val values = args[2] as FloatArray
+                    times.indices.filter { times[it] !in deletedByUser && times[it] !in room }
+                        .map { index -> times[index].also { room[it] = values[index] } }.toLongArray()
+                }
+                "getDeletedHistoryTimestampsForSensorBlocking" -> deletedByUser.toLongArray()
                 "getHistoryForNotificationForSensor" ->
                     if (roomReadable) room.tailMap(args!![1] as Long).map { (time, value) ->
                         GlucosePoint(time, value, 0f).also { it.sensorSerial = sensor }
@@ -345,11 +353,14 @@ class ICanHealthTimezoneRepairTests {
         val record = ICanHealthBleManager::class.java.getDeclaredMethod("recordHistoryBackfillSample",
             Int::class.java, Long::class.java, Float::class.java, Float::class.java, Float::class.java)
             .apply { isAccessible = true }
+        ICanHealthBleManager::class.java.getDeclaredField("historyRepairTransfer")
+            .apply { isAccessible = true }.set(manager, true)
         slots.forEach { record.invoke(manager, (it + 1) * 3, at(it), 200f, Float.NaN, temperatureC) }
-        ICanHealthBleManager::class.java.getDeclaredMethod("flushImportedGlucoseHistory")
-            .apply { isAccessible = true }.invoke(manager)
         val historyImport = ICanHealthBleManager::class.java.getDeclaredField("historyImport")
             .apply { isAccessible = true }.get(manager) as ICanHealthHistoryImport
+        historyImport.completeTransfer()
+        ICanHealthBleManager::class.java.getDeclaredMethod("persistUnsavedHistory")
+            .apply { isAccessible = true }.invoke(manager)
         return !historyImport.hasUnsaved()
     }
 
@@ -364,7 +375,7 @@ class ICanHealthTimezoneRepairTests {
         shadowOf(handler().looper).pause()
     }
 
-    private fun handler() = ICanHealthBleManager::class.java.getDeclaredField("handler")
+    private fun handler() = ICanHealthBleManager::class.java.getDeclaredField("historyWorker")
         .apply { isAccessible = true }.get(manager) as Handler
 
     private fun retryOnTimer() = shadowOf(handler().looper).idleFor(Duration.ofMinutes(2))

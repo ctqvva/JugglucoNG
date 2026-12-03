@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -44,6 +45,7 @@ class ICanHealthAddressRebindTests {
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication() as Applic
         Applic.app = context
+        ICanRebindNatives.currentSensor = null
         context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         ICanHealthRegistry.promoteSensorIdentity(context, sensor, sensor, oldAddress, sensor)
         manager = ICanHealthBleManager(sensor, 0L)
@@ -66,6 +68,7 @@ class ICanHealthAddressRebindTests {
 
     @After fun tearDown() {
         manager.destroy()
+        ICanRebindNatives.currentSensor = null
     }
 
     @Test fun manualRepairCancelsAutomaticRebindAndClearsBothPersistedBindings() {
@@ -513,6 +516,46 @@ class ICanHealthAddressRebindTests {
         assertTrue(manager.matchDeviceName("GeelyVehicle995", candidateAddress))
     }
 
+    @Test fun threeRadioFailuresDoNotSuppressAVerifiedSensorWaitingForNativeAdoption() {
+        manager.destroy()
+        val provisional = "ICN-ONBOARDING"
+        manager = ICanHealthBleManager(provisional, 0L)
+        manager.setOnboardingDeviceSn(sensor)
+        shadowOf((get("handler") as Handler).looper).pause()
+        ICanRebindNatives.currentSensor = "OTHER-SENSOR"
+        assertTrue(manager.matchDeviceName("Sinocare CGM", oldAddress))
+        manager.setDevice(oldDevice)
+        newGatt(oldDevice)
+        addCgmSurface(withAuth = true)
+        manager.onServicesDiscovered(gatt, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(listOf(ICanHealthConstants.SERIAL_NUMBER), radio.reads)
+        deliverSerial(sensor)
+
+        assertEquals(sensor, manager.SerialNumber)
+        assertEquals(provisional, get("provisionalSensorIdForAdoption"))
+        assertEquals("OTHER-SENSOR", ICanRebindNatives.currentSensor)
+        assertEquals(false, manager.javaClass.getDeclaredMethod("isAwaitingOnboardingIdentity")
+            .apply { isAccessible = true }.invoke(manager))
+
+        // The hardware had already streamed, then failed three times before STATE_CONNECTED.
+        set("isAuthenticated", true)
+        set("phase", ICanHealthBleManager.Phase.STREAMING)
+        set("lastGlucoseReceiptRealtimeMs", System.currentTimeMillis())
+        manager.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_DISCONNECTED)
+        repeat(3) {
+            newGatt(oldDevice)
+            manager.onConnectionStateChange(gatt, 147, BluetoothProfile.STATE_DISCONNECTED)
+            assertEquals(oldAddress, manager.mActiveDeviceAddress)
+            assertTrue((get("scheduledReconnectAtMs") as Long) > 0L)
+        }
+
+        manager.softReconnect()
+        assertTrue(manager.matchDeviceName(sensor, oldAddress))
+        assertSame(oldDevice, manager.mActiveBluetoothDevice)
+        assertEquals(oldAddress, ICanHealthRegistry.findRecord(context, sensor)?.address)
+        assertEquals(sensor, manager.SerialNumber)
+    }
+
     private fun restoreWaitingOldAddress() {
         (get("handler") as Handler).removeCallbacks(get("rebindTimeoutRunnable") as Runnable)
         set("pendingAddressRebind", null)
@@ -602,8 +645,11 @@ class ICanRebindApplication : Applic() {
 class ICanRebindNatives {
     companion object {
         var address: String? = null
+        var currentSensor: String? = null
         @JvmStatic @Implementation fun __staticInitializer__() {}
         @JvmStatic @Implementation fun setDeviceAddress(dataptr: Long, value: String?) { address = value }
+        @JvmStatic @Implementation fun lastsensorname(): String? = currentSensor
+        @JvmStatic @Implementation fun setcurrentsensor(value: String?) { currentSensor = value }
     }
 }
 

@@ -99,7 +99,10 @@ class ICanHealthCorrectCodeReadbackTests {
         assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationInstalled)
     }
 
-    @Test fun identityTelemetryIsStoredAndVendorReplyRequiresTracing() {
+    @Test fun setupReadsStandardTelemetryAndStaysStreamingWithTracingEnabled() {
+        val battery = telemetryService(ICanHealthConstants.BATTERY_SERVICE, ICanHealthConstants.BATTERY_LEVEL)
+        val batteryLevel = battery.getCharacteristic(ICanHealthConstants.BATTERY_LEVEL)
+            .apply { value = byteArrayOf(73) }
         val dis = BluetoothGattService(
             ICanHealthConstants.DEVICE_INFO_SERVICE,
             BluetoothGattService.SERVICE_TYPE_PRIMARY,
@@ -117,46 +120,27 @@ class ICanHealthCorrectCodeReadbackTests {
         dis.addCharacteristic(manufacturer)
         dis.addCharacteristic(hardware)
 
-        val vendor = BluetoothGattService(
-            ICanHealthConstants.VENDOR_CONFIG_SERVICE,
-            BluetoothGattService.SERVICE_TYPE_PRIMARY,
+        val vendor = telemetryService(
+            UUID.fromString("ec61a454-ed00-a5e8-b8f9-de9ec026ec51"),
+            UUID.fromString("ec61a454-ed01-a5e8-b8f9-de9ec026ec51"),
         )
-        val vendorBlob = BluetoothGattCharacteristic(
-            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
-            BluetoothGattCharacteristic.PROPERTY_READ,
-            0,
-        ).apply { value = byteArrayOf(0x01, 0x02, 0x7F) }
-        vendor.addCharacteristic(vendorBlob)
-
+        radio.addService(battery)
         radio.addService(dis)
         radio.addService(vendor)
-
-        Log.doLog = false
+        set("disService", dis)
+        Log.doLog = true
+        startPostAuthSetup()
+        manager.onCharacteristicRead(gatt, batteryLevel, BluetoothGatt.GATT_SUCCESS)
         manager.onCharacteristicRead(gatt, manufacturer, BluetoothGatt.GATT_SUCCESS)
         manager.onCharacteristicRead(gatt, hardware, BluetoothGatt.GATT_SUCCESS)
-        manager.onCharacteristicRead(gatt, vendorBlob, BluetoothGatt.GATT_SUCCESS)
 
+        assertEquals(listOf(batteryLevel.uuid, manufacturer.uuid, hardware.uuid), radio.reads)
+        assertEquals(73, manager.getManagedUiSnapshot(serial)!!.batteryPercent)
         assertEquals("Sinocare", get("vendorManufacturer"))
         assertEquals("HW-1", get("vendorHardwareRevision"))
-        assertEquals(false, get("vendorExtendedReadAttempted"))
-        Log.doLog = true
-        manager.onCharacteristicRead(gatt, vendorBlob, BluetoothGatt.GATT_SUCCESS)
-        assertEquals(true, get("vendorExtendedReadAttempted"))
-    }
-
-    @Test fun theVendorReadIsQueuedOnlyWithTracingEnabled() {
-        val vendorService = telemetryService(
-            ICanHealthConstants.VENDOR_CONFIG_SERVICE,
-            ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC,
-        )
-        radio.addService(vendorService)
-        Log.doLog = false
-        startPostAuthSetup()
-        assertTrue(radio.reads.isEmpty())
-
-        Log.doLog = true
-        startPostAuthSetup()
-        assertEquals(listOf(ICanHealthConstants.VENDOR_CONFIG_CHARACTERISTIC), radio.reads)
+        assertEquals(ICanHealthBleManager.Phase.STREAMING, manager.phase)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(11))
+        assertFalse(radio.closed)
     }
 
     @Test fun anOptionalTimeoutRetiresGattAndSkipsOnlyThatReadOnReconnect() {
