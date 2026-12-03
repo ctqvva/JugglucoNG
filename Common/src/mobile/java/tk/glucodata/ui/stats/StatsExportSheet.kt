@@ -638,12 +638,14 @@ internal fun StatsExportSheetContent(
                     enabled = canExport,
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = ButtonDefaults.ContentPadding,
-                    modifier = Modifier.testTag("export_save_pdf_button")
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .testTag("export_save_pdf_button")
                 ) {
                     Icon(
                         imageVector = Symbols.DownloadFilled,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(text = stringResource(R.string.report_action_save_pdf))
@@ -653,11 +655,13 @@ internal fun StatsExportSheetContent(
                     enabled = canExport,
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = ButtonDefaults.ContentPadding,
-                    modifier = Modifier.testTag("export_share_pdf_button")
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .testTag("export_share_pdf_button")
                 ) {
                     if (isExporting) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
@@ -667,7 +671,7 @@ internal fun StatsExportSheetContent(
                         Icon(
                             imageVector = Symbols.ShareFilled,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.report_action_share_pdf))

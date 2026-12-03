@@ -446,12 +446,13 @@ fun StatsScreen(
                             contentPadding = ButtonDefaults.ContentPadding,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 56.dp)
                                 .testTag("stats_bottom_export_button")
                         ) {
                             Icon(
                                 imageVector = Symbols.FileExportFilled,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(text = stringResource(R.string.report_export_title))
