@@ -1,11 +1,10 @@
 package tk.glucodata.ui.setup
 
 import tk.glucodata.ui.components.SensorWizardHero
+import tk.glucodata.ui.components.rememberSensorHeroCompact
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -30,9 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,7 +53,6 @@ import kotlinx.coroutines.withContext
 import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import tk.glucodata.ui.symbols.Symbols
-import tk.glucodata.ui.util.ExpressiveMotion
 
 enum class SibionicsType(val displayNameRes: Int, val subtype: Int, val setupVisible: Boolean = true) {
     EU(R.string.eusibionics, 0),
@@ -823,118 +819,122 @@ fun SelectTypeStep(
     onNext: () -> Unit,
 ) {
     val horizontalPadding = if (compact) 16.dp else 24.dp
+    // The container's own padding, so Continue keeps a full 16 dp off the navigation bar.
+    val verticalPadding = 16.dp
     val listGap = if (compact) 12.dp else 16.dp
+    val cardPadding = if (compact) 16.dp else 20.dp
+    val buttonHeight = 48.dp
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = horizontalPadding, vertical = 16.dp)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding)
     ) {
-        // Wrap the body when it fits, and give it the remaining height when it needs to scroll.
-        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth()) {
-            val compactArt = maxHeight < 320.dp || maxWidth < 280.dp
+        // Scroll the illustration and readiness banner with the choices so tall
+        // content cannot leave the choices without a viewport above Continue.
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+            SensorWizardHero(
+                SensorType.SIBIONICS,
+                compact = rememberSensorHeroCompact(sharesScreen = true),
+                // The model picked below comes to the front of the pair.
+                pairLead = selectedType == SibionicsType.SIBIONICS2,
+            )
+            Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
+            tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(listGap),
             ) {
-                SensorWizardHero(
-                    SensorType.SIBIONICS,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                    compact = compactArt,
-                    pairLead = selectedType == SibionicsType.SIBIONICS2,
-                )
-                tk.glucodata.ui.CgmReadinessSetupBanner(
-                    modifier = Modifier.padding(bottom = 16.dp),
-                    onOpenReadiness = onNavigateToReadiness,
-                )
-                Column(
-                    modifier = Modifier.selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(listGap),
-                ) {
-                    SibionicsType.entries.filter { it.setupVisible }.forEach { type ->
-                        SibionicsVariantCard(
-                            type = type,
-                            selected = type == selectedType,
-                            compact = compact,
-                            onClick = { onTypeSelected(type) },
-                        )
+                SibionicsType.entries.filter { it.setupVisible }.forEach { type ->
+                    val isSelected = (type == selectedType)
+
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected)
+                            MaterialTheme.colorScheme.primaryContainer
+                        else
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                        animationSpec = androidx.compose.animation.core.tween(250),
+                        label = "containerColor"
+                    )
+
+                    val borderColor by animateColorAsState(
+                        targetValue = if (isSelected)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            Color.Transparent,
+                        animationSpec = androidx.compose.animation.core.tween(250),
+                        label = "borderColor"
+                    )
+                    val checkAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(180),
+                        label = "checkAlpha"
+                    )
+                    val cardShape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onTypeSelected(type) },
+                        shape = cardShape,
+                        color = containerColor,
+                        border = androidx.compose.foundation.BorderStroke(2.dp, borderColor),
+                        tonalElevation = if (isSelected) 0.dp else 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(cardPadding),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(type.displayNameRes),
+                                style = if (isSelected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
+                                color = if (isSelected)
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                else
+                                    MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            Box(
+                                modifier = Modifier.size(if (compact) 24.dp else 28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Symbols.CheckFilled,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = checkAlpha),
+                                    modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
+
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+
+        // Full-width Next button (M3 Expressive - prominent primary action)
         Button(
             onClick = onNext,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = buttonHeight),
             shapes = ButtonDefaults.shapes(),
             contentPadding = ButtonDefaults.ContentPadding,
         ) {
             Text(
                 text = stringResource(R.string.continue_action),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge
             )
-        }
-    }
-}
-
-@Composable
-private fun SibionicsVariantCard(
-    type: SibionicsType,
-    selected: Boolean,
-    compact: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
-        animationSpec = ExpressiveMotion.fastEffects(),
-        label = "containerColor",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) colors.primary else Color.Transparent,
-        animationSpec = ExpressiveMotion.fastEffects(),
-        label = "borderColor",
-    )
-    val checkAlpha by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = ExpressiveMotion.fastEffects(),
-        label = "checkAlpha",
-    )
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { role = Role.RadioButton },
-        shape = RoundedCornerShape(if (compact) 16.dp else 20.dp),
-        color = containerColor,
-        border = BorderStroke(2.dp, borderColor),
-        tonalElevation = if (selected) 0.dp else 1.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(if (compact) 16.dp else 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(type.displayNameRes),
-                style = if (selected) MaterialTheme.typography.titleMediumEmphasized else MaterialTheme.typography.titleMedium,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier.size(if (compact) 24.dp else 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Symbols.CheckFilled,
-                    contentDescription = null,
-                    tint = colors.primary.copy(alpha = checkAlpha),
-                    modifier = Modifier.size(if (compact) 20.dp else 24.dp),
-                )
-            }
         }
     }
 }

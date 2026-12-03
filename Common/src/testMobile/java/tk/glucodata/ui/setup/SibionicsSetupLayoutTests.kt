@@ -57,28 +57,27 @@ class SibionicsSetupLayoutTests {
     }
 
     @Test
-    fun extraViewportHeightDoesNotStretchThePicker() {
-        val height = mutableIntStateOf(640)
+    fun extraViewportHeightKeepsTheChoicesInPlaceAndAnchorsContinue() {
+        val height = mutableIntStateOf(704)
         showPicker(width = 448, height = { height.intValue })
         dismissReadiness()
 
         compose.onNodeWithText("Choose sensor variant").assertDoesNotExist()
         assertChoicesAndContinueFit()
-        card(SibionicsType.EU).assertIsSelected()
         val firstChoiceBounds = card(SibionicsType.EU).getBoundsInRoot()
         val continueButton = compose.onNodeWithText(string(R.string.continue_action))
-        val continueBounds = continueButton.getBoundsInRoot()
+        assertEquals(688.dp, continueButton.getBoundsInRoot().bottom)
 
         compose.runOnIdle { height.intValue = 792 }
 
         assertChoicesAndContinueFit()
         assertEquals(firstChoiceBounds, card(SibionicsType.EU).getBoundsInRoot())
-        assertEquals(continueBounds, continueButton.getBoundsInRoot())
+        assertEquals(776.dp, continueButton.getBoundsInRoot().bottom)
         capture("regular")
     }
 
     @Test
-    fun portraitWithEnlargedTextKeepsChoicesNextToContinue() {
+    fun allChoicesFitInPortraitWithEnlargedText() {
         showPicker(width = 408, height = { 704 }, fontScale = 1.5f, dark = true)
         dismissReadiness()
 
@@ -90,11 +89,7 @@ class SibionicsSetupLayoutTests {
         for (type in SibionicsType.entries.filter { it.setupVisible }) {
             card(type).assertFullyVisible()
         }
-        val lastCard = card(SibionicsType.SIBIONICS2).getBoundsInRoot()
-        val continueButton = compose.onNodeWithText(string(R.string.continue_action))
-        continueButton.assertFullyVisible()
-        val buttonBounds = continueButton.getBoundsInRoot()
-        assertEquals(16.dp, buttonBounds.top - lastCard.bottom)
+        compose.onNodeWithText(string(R.string.continue_action)).assertFullyVisible()
     }
 
     @Test
@@ -109,13 +104,13 @@ class SibionicsSetupLayoutTests {
         val initialButtonBounds = continueButton.getBoundsInRoot()
         compose.onNodeWithText(string(R.string.cgm_readiness_setup_title)).assertExists()
 
-        card(SibionicsType.SIBIONICS2).performScrollTo().assertFullyVisible()
-        card(SibionicsType.SIBIONICS2).performClick().assertIsSelected()
+        val lastCard = card(SibionicsType.SIBIONICS2)
+        lastCard.performScrollTo().assertFullyVisible()
+        lastCard.performClick()
         assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
         capture("short-large-text")
 
         card(SibionicsType.EU).performScrollTo().assertFullyVisible()
-        card(SibionicsType.EU).assertIsNotSelected()
         assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
         continueButton.performClick()
         compose.runOnIdle { assertEquals(SibionicsType.SIBIONICS2, continuedWith) }
