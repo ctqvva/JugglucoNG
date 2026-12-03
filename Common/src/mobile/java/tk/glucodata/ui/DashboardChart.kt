@@ -3947,11 +3947,16 @@ fun InteractiveGlucoseChart(
                             val py = valToY(value)
                             if (!py.isFinite()) return
                             val center = Offset(cursorX, py)
-                            // Glucy's sensor rim and center dot. The opaque face keeps the
-                            // traces and crosshair from cutting through the small marker.
-                            drawCircle(cursorMarkerSurface, radius, center)
-                            drawCircle(color, radius * 0.86f, center, style = Stroke(width = radius * 0.28f))
-                            drawCircle(color, radius * 0.25f, center)
+                            // Glucy's filled sensor face, inset rim, and small center dot.
+                            // Blend subdued series with the surface for a face that covers the crosshair.
+                            drawCircle(color.compositeOver(cursorMarkerSurface), radius, center)
+                            drawCircle(
+                                color = cursorMarkerSurface.copy(alpha = 0.26f),
+                                radius = radius * 0.76f,
+                                center = center,
+                                style = Stroke(width = radius * 0.14f),
+                            )
+                            drawCircle(cursorMarkerSurface, radius * 0.23f, center)
                         }
                         chartModel.primary?.cursorAt(p.timestamp)?.let { cursor ->
                             cursor.lanes.forEach { lane -> drawCursorMarker(lane.value, secondaryColor, markerRadius) }
