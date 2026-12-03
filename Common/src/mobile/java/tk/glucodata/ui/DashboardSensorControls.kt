@@ -4,6 +4,7 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -289,7 +291,8 @@ private class SensorRowActions(
     val showTwoMoveSlots: Boolean,
     val onMoveUp: (() -> Unit)?,
     val onMoveDown: (() -> Unit)?,
-    val lastMove: SensorMove?
+    val lastMove: SensorMove?,
+    val animateArrow: Boolean
 )
 
 @Composable
@@ -305,8 +308,21 @@ internal fun DashboardSensorControlsContent(
     val currentOrder by rememberUpdatedState(visible)
     val reorder by rememberUpdatedState(onReorder)
     val toggle by rememberUpdatedState(onToggle)
+    val backdrop by rememberUpdatedState(containerColor)
     var colorSensorId by remember { mutableStateOf<String?>(null) }
     var lastMove by remember { mutableStateOf<SensorMove?>(null) }
+    var orderBeforeDrop by remember { mutableStateOf<List<String>?>(null) }
+    val serialOrder = visible.map { it.serial }
+    val applyingDrop = orderBeforeDrop?.let { it != serialOrder } == true
+    SideEffect {
+        if (applyingDrop) orderBeforeDrop = null
+    }
+    val placementMotion = remember {
+        BoundsTransform { _, _ ->
+            // ReorderableColumn already moves and settles rows during a drag.
+            if (lastMove != null) ExpressiveMotion.defaultSpatial() else snap()
+        }
+    }
     val view = LocalView.current
     val moveUp = stringResource(R.string.food_move_up)
     val moveDown = stringResource(R.string.food_move_down)
@@ -315,6 +331,7 @@ internal fun DashboardSensorControlsContent(
         val target = currentOrder.getOrNull(to) ?: return
         if (source.serial == target.serial) return
         lastMove = if (fromArrow) SensorMove(source.serial, to - from) else null
+        orderBeforeDrop = if (fromArrow) null else currentOrder.map { it.serial }
         reorder(source.serial, target.serial)
     }
 
@@ -331,7 +348,7 @@ internal fun DashboardSensorControlsContent(
             )
         }
         LookaheadScope {
-            val serials = visible.mapTo(mutableSetOf()) { it.serial }
+            val serials = serialOrder.toSet()
             val rows = remember(serials) {
                 serials.associateWith {
                     // The drag slots are positional. Carry the row's layout and arrow state
@@ -343,6 +360,7 @@ internal fun DashboardSensorControlsContent(
                             actions = actions,
                             onToggle = { toggle(sensor.serial) },
                             onColorClick = { colorSensorId = sensor.serial },
+                            backdropColor = backdrop,
                             dragHandle = dragHandle,
                             modifier = modifier
                         )
@@ -368,21 +386,32 @@ internal fun DashboardSensorControlsContent(
                             if (onMoveDown != null) add(CustomAccessibilityAction(moveDown) { onMoveDown(); true })
                         }
                         rows.getValue(sensor.serial)(
-                            SensorRowActions(!sensor.shown || shown.size > 1, visible.size > 2, onMoveUp, onMoveDown, feedback),
+                            SensorRowActions(
+                                canToggle = !sensor.shown || shown.size > 1,
+                                showTwoMoveSlots = visible.size > 2,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                lastMove = feedback,
+                                animateArrow = lastMove != null
+                            ),
                             sensor,
                             if (canDrag) Modifier.draggableHandle(
-                                onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                                onDragStarted = {
+                                    lastMove = null
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                }
                             ).semantics {
                                 contentDescription = sensor.name
                                 customActions = actions
                             } else Modifier,
-                            (if (dragging) Modifier else Modifier.animateBounds(
+                            // Reset Lookahead's old slots when the settled drag order arrives.
+                            (if (dragging || applyingDrop) Modifier else Modifier.animateBounds(
                                 lookaheadScope = this@LookaheadScope,
-                                boundsTransform = BoundsTransform { _, _ -> ExpressiveMotion.defaultSpatial() }
+                                boundsTransform = placementMotion
                             ))
                                 .revealSensorControl(revealBottom)
-                                // The foreground row occludes the other row as they cross.
-                                .background(containerColor)
+                                // Only the foreground row needs a backing during a tap swap.
+                                .then(if (feedback == null) Modifier else Modifier.background(containerColor))
                         )
                     }
                 }
@@ -427,6 +456,7 @@ private fun DashboardSensorControlRow(
     actions: SensorRowActions,
     onToggle: () -> Unit,
     onColorClick: () -> Unit,
+    backdropColor: Color,
     dragHandle: Modifier,
     modifier: Modifier
 ) {
@@ -439,7 +469,9 @@ private fun DashboardSensorControlRow(
                 SensorMoveSlot(1, actions.lastMove?.takeIf { it.step == 1 }, down)
             } else {
                 val onClick = up ?: down
-                if (onClick != null) SensorMoveButton(if (up != null) -1 else 1, actions.lastMove, onClick)
+                if (onClick != null) {
+                    SensorMoveButton(if (up != null) -1 else 1, actions.lastMove, onClick, actions.animateArrow)
+                }
             }
         }
         SensorIdentityControl(
@@ -451,6 +483,8 @@ private fun DashboardSensorControlRow(
             color = Color(sensor.colorArgb),
             onToggle = onToggle,
             onPickColor = onColorClick,
+            // Keep the fill inside the two control shapes when rows pass each other.
+            backdropColor = backdropColor,
             modifier = Modifier.weight(1f)
         )
     }
@@ -467,7 +501,8 @@ private fun SensorMoveSlot(step: Int, lastMove: SensorMove?, onClick: (() -> Uni
 private fun SensorMoveButton(
     step: Int,
     lastMove: SensorMove?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    animateDirection: Boolean = false
 ) {
     var confirming by remember { mutableStateOf(false) }
     LaunchedEffect(lastMove) {
@@ -478,9 +513,10 @@ private fun SensorMoveButton(
         }
     }
     val turn = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 180f else -180f
+    val targetAngle = if (step < 0) 0f else turn
     val angle by animateFloatAsState(
-        targetValue = if (step < 0) 0f else turn,
-        animationSpec = ExpressiveMotion.defaultSpatial(),
+        targetValue = targetAngle,
+        animationSpec = if (animateDirection) ExpressiveMotion.defaultSpatial() else snap(),
         label = "SensorMoveArrowDirection"
     )
     val feedback by animateFloatAsState(
@@ -500,7 +536,7 @@ private fun SensorMoveButton(
         Icon(
             Symbols.ArrowUpwardFilled,
             contentDescription = null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = angle }
+            Modifier.size(18.dp).graphicsLayer { rotationZ = if (animateDirection) angle else targetAngle }
         )
     }
 }

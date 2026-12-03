@@ -100,5 +100,19 @@ class DashboardSensorControlsTests {
         val down = compose.onNode(hasContentDescription("Move down") and hasClickAction())
         assertEquals(top, down.fetchSemanticsNode().boundsInRoot.center.y, 1f)
         switch("First sensor").assertIsOff().performClick().assertIsOn()
+
+        // After the drag spring lands, committing the order must keep the rows in those slots.
+        compose.mainClock.autoAdvance = false
+        arrow.performTouchInput {
+            swipe(center, center + Offset(0f, top - bottom - 16f), durationMillis = 600)
+        }
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 2000) { choices.first().serial == "second" }
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            val landedY = compose.onNodeWithText("Second sensor").fetchSemanticsNode().boundsInRoot.center.y
+            val displacedY = compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot.center.y
+            assertEquals(top, landedY, 1f)
+            assertEquals(bottom, displacedY, 1f)
+        }
     }
 }

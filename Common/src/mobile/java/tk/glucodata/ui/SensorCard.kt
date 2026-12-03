@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.graphics.toArgb
@@ -234,6 +235,7 @@ internal fun SensorIdentityControl(
     modifier: Modifier = Modifier,
     toggleEnabled: Boolean = true,
     animateSelection: Boolean = false,
+    backdropColor: Color = Color.Unspecified,
 ) {
     val targetBackground = when {
         life != null -> life.containerColor
@@ -247,6 +249,7 @@ internal fun SensorIdentityControl(
     val accent = if (animateSelection) {
         animateColorAsState(color, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorAccent").value
     } else color
+    val nameFill = if (backdropColor.isSpecified) leadBackground.compositeOver(backdropColor) else leadBackground
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         // Alone (no colour segment beside it) the name is a whole pill.
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else RoundedCornerShape(percent = 50)
@@ -255,7 +258,7 @@ internal fun SensorIdentityControl(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(leadShape)
-                .background(leadBackground)
+                .background(nameFill)
                 .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
                 .then(
                     if (selectable) {
@@ -310,13 +313,15 @@ internal fun SensorIdentityControl(
             }
         }
         if (colorPickable) {
+            val tint = accent.copy(alpha = 0.12f)
+            val colorFill = if (backdropColor.isSpecified) tint.compositeOver(backdropColor) else tint
             Spacer(modifier = Modifier.width(2.dp))
             Box(
                 modifier = Modifier
                     .width(40.dp)
                     .fillMaxHeight()
                     .clip(ConnectedButtonShapes.Trailing)
-                    .background(accent.copy(alpha = 0.12f))
+                    .background(colorFill)
                     .clickable(onClick = onPickColor),
                 contentAlignment = Alignment.Center,
             ) {
