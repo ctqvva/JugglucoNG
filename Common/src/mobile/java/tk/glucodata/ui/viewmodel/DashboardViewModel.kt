@@ -254,6 +254,8 @@ class DashboardViewModel(
 
     private val _activeSensorList = MutableStateFlow<List<String>>(emptyList())
     val activeSensorList = _activeSensorList.asStateFlow()
+    private val _availableSensorIds = MutableStateFlow<List<String>>(emptyList())
+    val availableSensorIds = _availableSensorIds.asStateFlow()
 
     private val _sensorStatus = MutableStateFlow("")
     val sensorStatus = _sensorStatus.asStateFlow()
@@ -970,6 +972,7 @@ class DashboardViewModel(
         val activeSensors = Natives.activeSensors()
 
         val availableDisplaySensors = availableDisplaySensorIds(activeSensors, sName)
+        _availableSensorIds.value = availableDisplaySensors
         val selectedDisplaySensors = MultiSensorSelection.selectedAvailable(
             availableSensorIds = availableDisplaySensors,
             primarySensorId = sName
@@ -1220,6 +1223,7 @@ class DashboardViewModel(
                 }
                 _glucoseHistory.value = resolveHistoryDisplayList(rawHistory, unitStr, signature)
                 _isLoading.value = false
+                rawHistory.lastOrNull()?.let { tk.glucodata.ReadingPipelineTrace.historyEmitted(it.timestamp, rawHistory.size) }
             }
         }
     }
@@ -1384,7 +1388,9 @@ class DashboardViewModel(
             // makes a native auto/raw switch propagate to the chart and reading
             // rows (not just the live-resolved hero value).
             launch {
-                combine(_multiSensorRawHistory, _sensorViewModes) { raw, modes -> raw to modes }
+                combine(_multiSensorRawHistory, _sensorViewModes, tk.glucodata.SensorVisuals.colorRevision) { raw, modes, _ ->
+                    raw to modes
+                }
                     .collectLatest { (raw, modes) ->
                         _multiSensorDisplay.value = if (raw.peerIds.isEmpty() || raw.points.isEmpty()) {
                             tk.glucodata.ui.MultiSensorDisplayData.EMPTY
@@ -1409,6 +1415,7 @@ class DashboardViewModel(
             ) { unitStr, primarySensor, _ ->
                 val activeSensors = runCatching { Natives.activeSensors() }.getOrNull()
                 val availableSensors = availableDisplaySensorIds(activeSensors, primarySensor)
+                _availableSensorIds.value = availableSensors
                 val selectedSensors = MultiSensorSelection.selectedAvailable(
                     availableSensorIds = availableSensors,
                     primarySensorId = primarySensor
@@ -1786,8 +1793,10 @@ class DashboardViewModel(
         if (enabled) {
             ensureJournalEntriesObserved()
             tk.glucodata.NightscoutUploadWake.afterJournalEnabled()
+            tk.glucodata.share.Clarity.wake()
         } else {
             stopJournalEntriesObservation()
+            tk.glucodata.share.Clarity.wake()
         }
         refreshNotificationPredictionSurfaces(context)
     }

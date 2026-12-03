@@ -633,6 +633,17 @@ object ICanHealthParser {
     fun isSensorInfoMissingCalibration(data: ByteArray): Boolean =
         parseSensorInfoMarker(data) == 0xFFFF
 
+    /** Factory calibration state from an F6 marker: null when no marker was reported. */
+    fun isFactoryCalibrationInstalled(marker: Int?): Boolean? =
+        marker?.let { it != 0xFFFF }
+
+    /** Standard Battery Level characteristic value (0..100 percent). */
+    fun parseBatteryLevel(data: ByteArray): Int? {
+        if (data.isEmpty()) return null
+        val level = data[0].toInt() and 0xFF
+        return level.takeIf { it in 0..100 }
+    }
+
     fun parseCorrectCodeResult(data: ByteArray): Int? =
         if (data.size >= 3 && data[0] == 0x1c.toByte() && data[1] == 0xf2.toByte())
             data[2].toInt() and 0xff else null

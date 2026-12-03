@@ -4,8 +4,10 @@ package tk.glucodata.ui.stats
 
 import androidx.compose.material3.LinearWavyProgressIndicator
 import tk.glucodata.ui.components.IconButtonTooltip
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -128,6 +130,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.TextStyle
@@ -158,6 +161,12 @@ import tk.glucodata.ui.symbols.Symbols
 // Band colours live in StatsVisualizations.kt so every stats surface reads the same
 // palette from one place.
 private const val PrefKeyReportPdfStyle = "stats_report_pdf_style"
+private const val PrefKeyReportPreset = "stats_report_preset"
+private const val PrefKeyReportPageSize = "stats_report_page_size"
+private const val PrefKeyReportIncludePatterns = "stats_report_include_patterns"
+private const val PrefKeyReportIncludeProfiles = "stats_report_include_profiles"
+private const val PrefKeyReportIncludeTables = "stats_report_include_tables"
+private const val PrefKeyReportIncludeInsights = "stats_report_include_insights"
 
 /** Below this a calendar grid is just a row of squares — the daily view already covers it. */
 private const val MIN_CALENDAR_DAYS = 3
@@ -183,35 +192,11 @@ fun StatsScreen(
         context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
     }
     var showShareSheet by rememberSaveable { mutableStateOf(false) }
-    var workerUrl by rememberSaveable {
-        mutableStateOf(reportPrefs.getString("stats_report_worker_url", "") ?: "")
+    var initialReportDays by rememberSaveable { mutableIntStateOf(14) }
+    var pendingExportRequest by rememberSaveable(stateSaver = StatsExportRequestSaver) {
+        mutableStateOf<StatsExportRequest?>(null)
     }
-    var reportDaysInput by rememberSaveable { mutableStateOf("") }
-    var pendingReportDays by rememberSaveable { mutableIntStateOf(90) }
-    val quickReportRanges = remember { listOf(14, 30, 90, 180, 365) }
-    var showPatientInfo by rememberSaveable {
-        mutableStateOf(reportPrefs.getBoolean("stats_report_show_patient_info", false))
-    }
-    var patientNameInput by rememberSaveable {
-        mutableStateOf(reportPrefs.getString("stats_report_patient_name", "") ?: "")
-    }
-    var patientIdInput by rememberSaveable {
-        mutableStateOf(reportPrefs.getString("stats_report_patient_id", "") ?: "")
-    }
-    var patientDobInput by rememberSaveable {
-        mutableStateOf(reportPrefs.getString("stats_report_patient_dob", "") ?: "")
-    }
-    var patientClinicianInput by rememberSaveable {
-        mutableStateOf(reportPrefs.getString("stats_report_patient_clinician", "") ?: "")
-    }
-    var reportStylePref by rememberSaveable {
-        mutableStateOf(
-            reportPrefs.getString(PrefKeyReportPdfStyle, StatsReportExporter.PdfVisualStyle.CURRENT.prefValue)
-                ?: StatsReportExporter.PdfVisualStyle.CURRENT.prefValue
-        )
-    }
-    var pendingReportStylePref by rememberSaveable { mutableStateOf(reportStylePref) }
-    val selectedReportStyle = StatsReportExporter.PdfVisualStyle.fromPref(reportStylePref)
+    var isExportingPdf by remember { mutableStateOf(false) }
     val view = LocalView.current
     LaunchedEffect(context) { StatsLayoutStore.ensureLoaded(context) }
     val layout by StatsLayoutStore.state.collectAsStateWithLifecycle()
@@ -231,50 +216,78 @@ fun StatsScreen(
     // Keyed on the window, not on the data: a new reading must not slam the day sheet shut.
     var selectedDayDate by remember(uiState.activeRange) { mutableStateOf<java.time.LocalDate?>(null) }
     val selectedDay = uiState.summary.days.firstOrNull { it.date == selectedDayDate }
-    var pendingPatientInfo by remember { mutableStateOf<StatsReportExporter.PatientInfo?>(null) }
     var exportedReportUri by remember { mutableStateOf<Uri?>(null) }
 
-    var isPublishing by remember { mutableStateOf(false) }
     var showDateRangePicker by rememberSaveable { mutableStateOf(false) }
     val clearSelectionInteraction = remember { MutableInteractionSource() }
 
-    fun buildPatientInfo(): StatsReportExporter.PatientInfo? {
-        val info = StatsReportExporter.PatientInfo(
-            name = patientNameInput.trim(),
-            identifier = patientIdInput.trim(),
-            dateOfBirth = patientDobInput.trim(),
-            clinician = patientClinicianInput.trim()
+    fun loadReportOptions(): StatsReportExporter.ReportOptions {
+        val preset = StatsReportExporter.ReportPreset.fromPref(
+            reportPrefs.getString(PrefKeyReportPreset, StatsReportExporter.ReportPreset.STANDARD.prefValue)
         )
-        return info.takeIf { it.hasContent() }
+        val style = StatsReportExporter.PdfVisualStyle.fromPref(
+            reportPrefs.getString(PrefKeyReportPdfStyle, StatsReportExporter.PdfVisualStyle.CLINICAL.prefValue)
+        )
+        val pageSize = StatsReportExporter.PageSize.fromPref(
+            reportPrefs.getString(PrefKeyReportPageSize, StatsReportExporter.PageSize.A4.prefValue)
+        )
+        val defaults = StatsReportExporter.ReportOptions.forPreset(preset, style, pageSize)
+        return defaults.copy(
+            includePatternsAndRisk = reportPrefs.getBoolean(PrefKeyReportIncludePatterns, defaults.includePatternsAndRisk),
+            includeDailyProfiles = reportPrefs.getBoolean(PrefKeyReportIncludeProfiles, defaults.includeDailyProfiles),
+            includeDataTables = reportPrefs.getBoolean(PrefKeyReportIncludeTables, defaults.includeDataTables),
+            includeInsights = reportPrefs.getBoolean(PrefKeyReportIncludeInsights, defaults.includeInsights)
+        )
     }
 
-    fun persistReportPrefs() {
+    fun loadPatientInfo(): StatsReportExporter.PatientInfo = StatsReportExporter.PatientInfo(
+        name = reportPrefs.getString("stats_report_patient_name", "") ?: "",
+        identifier = reportPrefs.getString("stats_report_patient_id", "") ?: "",
+        dateOfBirth = reportPrefs.getString("stats_report_patient_dob", "") ?: "",
+        clinician = reportPrefs.getString("stats_report_patient_clinician", "") ?: ""
+    )
+
+    fun persistExportRequest(request: StatsExportRequest) {
+        val info = request.patientInfo ?: StatsReportExporter.PatientInfo()
         reportPrefs.edit()
-            .putString("stats_report_worker_url", workerUrl.trim())
-            .putBoolean("stats_report_show_patient_info", showPatientInfo)
-            .putString("stats_report_patient_name", patientNameInput.trim())
-            .putString("stats_report_patient_id", patientIdInput.trim())
-            .putString("stats_report_patient_dob", patientDobInput.trim())
-            .putString("stats_report_patient_clinician", patientClinicianInput.trim())
-            .putString(PrefKeyReportPdfStyle, reportStylePref)
+            .remove("stats_report_worker_url")
+            .putString("stats_report_patient_name", info.name)
+            .putString("stats_report_patient_id", info.identifier)
+            .putString("stats_report_patient_dob", info.dateOfBirth)
+            .putString("stats_report_patient_clinician", info.clinician)
+            .putString(PrefKeyReportPdfStyle, request.options.style.prefValue)
+            .putString(PrefKeyReportPreset, request.options.preset.prefValue)
+            .putString(PrefKeyReportPageSize, request.options.pageSize.prefValue)
+            .putBoolean(PrefKeyReportIncludePatterns, request.options.includePatternsAndRisk)
+            .putBoolean(PrefKeyReportIncludeProfiles, request.options.includeDailyProfiles)
+            .putBoolean(PrefKeyReportIncludeTables, request.options.includeDataTables)
+            .putBoolean(PrefKeyReportIncludeInsights, request.options.includeInsights)
             .apply()
     }
+
+    suspend fun resolveReportState(request: StatsExportRequest): StatsUiState =
+        request.customDateRange?.let { viewModel.buildReportUiState(it) }
+            ?: viewModel.buildReportUiState(request.reportDays)
 
     val pdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
+        val request = pendingExportRequest ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         coroutineScope.launch {
-            val reportState = viewModel.buildReportUiState(pendingReportDays)
+            isExportingPdf = true
+            val reportState = resolveReportState(request)
             val result = StatsReportExporter.exportComprehensivePdf(
                 context = context,
                 uri = uri,
                 uiState = reportState,
-                reportDays = pendingReportDays,
-                patientInfo = pendingPatientInfo,
-                reportStyle = StatsReportExporter.PdfVisualStyle.fromPref(pendingReportStylePref)
+                reportDays = request.reportDays,
+                patientInfo = request.patientInfo,
+                options = request.options
             )
+            isExportingPdf = false
             result.onSuccess {
+                showShareSheet = false
                 exportedReportUri = uri
             }.onFailure { throwable ->
                 Toast.makeText(
@@ -308,6 +321,14 @@ fun StatsScreen(
             }
     ) {
         val showLoadingPlaceholder = uiState.isLoading && uiState.summary.readingCount == 0
+        val openExportSheet = {
+            initialReportDays = uiState.selectedRange?.days
+                ?.takeIf { it > 0 }
+                ?: uiState.activeRange?.daySpan
+                ?.takeIf { it > 0 }
+                ?: 14
+            showShareSheet = true
+        }
 
         LazyColumn(
             state = listState,
@@ -315,16 +336,7 @@ fun StatsScreen(
             contentPadding = TabScreenDefaults.contentPadding()
         ) {
             item(key = "header") {
-                HeaderBlock(onShareClick = {
-                    reportDaysInput = uiState.selectedRange?.days
-                        ?.takeIf { it > 0 }
-                        ?.toString()
-                        ?: uiState.activeRange?.daySpan
-                        ?.takeIf { it > 0 }
-                        ?.toString()
-                        ?: "90"
-                    showShareSheet = true
-                })
+                HeaderBlock(onExportClick = openExportSheet)
             }
 
             item(key = "range") {
@@ -421,9 +433,32 @@ fun StatsScreen(
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    StatsEditLayoutButton(onClick = { StatsArrangeMode.open() })
+                item(key = "bottom_actions") {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        FilledTonalButton(
+                            onClick = openExportSheet,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.ContentPadding,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .testTag("stats_bottom_export_button")
+                        ) {
+                            Icon(
+                                imageVector = Symbols.FileExportFilled,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(R.string.report_export_title))
+                        }
+                        StatsEditLayoutButton(onClick = { StatsArrangeMode.open() })
+                    }
                 }
             }
         }
@@ -450,202 +485,53 @@ fun StatsScreen(
         }
 
         if (showShareSheet) {
-            val parsedReportDays = reportDaysInput.toIntOrNull()?.coerceIn(1, 365)
-            StableModalBottomSheet(
-                onDismissRequest = { showShareSheet = false },
-                dragHandle = { CompactSheetDragHandle() }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.export_history_title),
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Text(
-                        text = stringResource(R.string.statistics_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.quick_range),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    ConnectedButtonGroup(
-                        options = quickReportRanges,
-                        selectedOption = parsedReportDays?.takeIf { it in quickReportRanges },
-                        onOptionSelected = { quickDays ->
-                            reportDaysInput = quickDays.toString()
-                        },
-                        labelText = { days -> "${days}D" },
-                        label = { days ->
-                            Text(
-                                text = "${days}D",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        itemHeight = 36.dp,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = reportDaysInput,
-                        onValueChange = { value ->
-                            reportDaysInput = value.filter { it.isDigit() }.take(3)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.days_to_export)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
-                    Text(
-                        text = stringResource(R.string.report_style_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PdfVisualStylePicker(
-                        selectedStyle = selectedReportStyle,
-                        onStyleSelected = { style -> reportStylePref = style.prefValue },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = { showPatientInfo = !showPatientInfo },
-                        modifier = Modifier.fillMaxWidth(),
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding
-                    ) {
-                        Text(
-                            text = if (showPatientInfo) {
-                                stringResource(R.string.hide_patient_info)
-                            } else {
-                                stringResource(R.string.add_patient_info)
-                            }
+            StatsExportSheet(
+                initialDays = initialReportDays,
+                activeCustomRange = uiState.activeRange?.takeIf { uiState.selectedRange == null },
+                initialOptions = remember(showShareSheet) { loadReportOptions() },
+                initialPatientInfo = remember(showShareSheet) { loadPatientInfo() },
+                isExporting = isExportingPdf,
+                onDismiss = { showShareSheet = false },
+                onSavePdf = { request ->
+                    pendingExportRequest = request
+                    persistExportRequest(request)
+                    pdfLauncher.launch(
+                        StatsReportExporter.suggestedFileName(
+                            reportDays = request.reportDays,
+                            dateRange = request.customDateRange
                         )
-                    }
-                    AnimatedVisibility(visible = showPatientInfo) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.patient_info_optional),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedTextField(
-                                value = patientNameInput,
-                                onValueChange = { patientNameInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.patient_name_label)) },
-                                singleLine = true
-                            )
-                            OutlinedTextField(
-                                value = patientIdInput,
-                                onValueChange = { patientIdInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.patient_id_label)) },
-                                singleLine = true
-                            )
-                            OutlinedTextField(
-                                value = patientDobInput,
-                                onValueChange = { patientDobInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.patient_dob_label)) },
-                                singleLine = true
-                            )
-                            OutlinedTextField(
-                                value = patientClinicianInput,
-                                onValueChange = { patientClinicianInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.patient_clinician_label)) },
-                                singleLine = true
-                            )
+                    )
+                },
+                onSharePdf = { request ->
+                    if (isExportingPdf) return@StatsExportSheet
+                    persistExportRequest(request)
+                    coroutineScope.launch {
+                        isExportingPdf = true
+                        val reportState = resolveReportState(request)
+                        val result = StatsReportExporter.exportPdfToShareCache(
+                            context = context,
+                            uiState = reportState,
+                            reportDays = request.reportDays,
+                            patientInfo = request.patientInfo,
+                            options = request.options
+                        )
+                        isExportingPdf = false
+                        result.onSuccess { shareUri ->
+                            showShareSheet = false
+                            sharePdfReport(context, shareUri)
+                        }.onFailure { throwable ->
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.export_failed_with_error,
+                                    throwable.message ?: context.getString(R.string.unknown_error)
+                                ),
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
-
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = {
-                            val reportDays = parsedReportDays ?: return@FilledTonalButton
-                            pendingReportDays = reportDays
-                            pendingPatientInfo = buildPatientInfo()
-                            pendingReportStylePref = reportStylePref
-                            persistReportPrefs()
-                            showShareSheet = false
-                            val reportDate = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                            pdfLauncher.launch("cgm_report_$reportDate.pdf")
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = parsedReportDays != null,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding
-                    ) {
-                        Text(text = stringResource(R.string.export_readable_report))
-                    }
-
-                    OutlinedTextField(
-                        value = workerUrl,
-                        onValueChange = { workerUrl = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.urls)) },
-                        singleLine = true
-                    )
-
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            val reportDays = parsedReportDays ?: return@Button
-                            if (workerUrl.isBlank() || isPublishing) return@Button
-                            coroutineScope.launch {
-                                isPublishing = true
-                                val patientInfo = buildPatientInfo()
-                                val reportState = viewModel.buildReportUiState(reportDays)
-                                val publishResult = StatsReportExporter.publishInteractiveReport(
-                                    workerBaseUrl = workerUrl,
-                                    uiState = reportState,
-                                    reportDays = reportDays,
-                                    patientInfo = patientInfo
-                                )
-                                isPublishing = false
-                                publishResult
-                                    .onSuccess { viewUrl ->
-                                        persistReportPrefs()
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, viewUrl)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.open)))
-                                        Toast.makeText(context, context.getString(R.string.success), Toast.LENGTH_SHORT).show()
-                                        showShareSheet = false
-                                    }
-                                    .onFailure { throwable ->
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(
-                                                R.string.export_failed_with_error,
-                                                throwable.message ?: context.getString(R.string.unknown_error)
-                                            ),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isPublishing && workerUrl.isNotBlank() && parsedReportDays != null,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding
-                    ) {
-                        Text(text = if (isPublishing) stringResource(R.string.loading_data) else stringResource(R.string.export))
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
-            }
+            )
         }
 
         if (showDateRangePicker) {
@@ -1056,108 +942,6 @@ private fun sharePdfReport(context: Context, uri: Uri) {
 }
 
 
-/** A style's printed colours, read from the exporter so the preview can't drift from the PDF. */
-private data class PdfStylePreviewPalette(
-    val paper: Color,
-    val stripe: Color,
-    val accent: Color,
-    val text: Color
-)
-
-private fun resolvePdfStylePreviewPalette(
-    style: StatsReportExporter.PdfVisualStyle
-): PdfStylePreviewPalette = StatsReportExporter.swatch(style).let {
-    PdfStylePreviewPalette(
-        paper = Color(it.paper),
-        stripe = Color(it.primary),
-        accent = Color(it.secondary),
-        text = Color(it.text)
-    )
-}
-
-@Composable
-private fun PdfVisualStylePicker(
-    selectedStyle: StatsReportExporter.PdfVisualStyle,
-    onStyleSelected: (StatsReportExporter.PdfVisualStyle) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val styles = remember { StatsReportExporter.PdfVisualStyle.entries.toList() }
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        styles.forEach { style ->
-            val selected = style == selectedStyle
-            val palette = resolvePdfStylePreviewPalette(style)
-            Surface(
-                onClick = { onStyleSelected(style) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                tonalElevation = if (selected) 3.dp else 0.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 146.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.paper)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .fillMaxHeight()
-                                .width(8.dp)
-                                .background(palette.stripe)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(width = 56.dp, height = 14.dp)
-                                .background(palette.accent.copy(alpha = 0.75f))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = 16.dp)
-                                .size(width = 78.dp, height = 5.dp)
-                                .clip(CircleShape)
-                                .background(palette.text.copy(alpha = 0.7f))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 16.dp, bottom = 8.dp)
-                                .size(width = 52.dp, height = 4.dp)
-                                .clip(CircleShape)
-                                .background(palette.text.copy(alpha = 0.45f))
-                        )
-                    }
-                    Text(
-                        text = stringResource(style.labelResId),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
 /**
  * Every Statistics card: extra-large corners on the leading-top and trailing-bottom, large on
  * the other two. One shape, so the cards read as a set; they used four slightly different ones.
@@ -1166,15 +950,18 @@ internal val StatsCardShape = RoundedCornerShape(topStart = 28.dp, topEnd = 16.d
 
 @Composable
 private fun HeaderBlock(
-    onShareClick: () -> Unit
+    onExportClick: () -> Unit
 ) {
     TabScreenHeader(title = stringResource(R.string.statistics_title)) {
-        IconButtonTooltip(stringResource(R.string.export)) {
-            IconButton(onClick = onShareClick, shapes = IconButtonDefaults.shapes()) {
+        IconButtonTooltip(stringResource(R.string.report_export_title)) {
+            FilledTonalIconButton(
+                onClick = onExportClick,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.testTag("stats_header_export_button")
+            ) {
                 Icon(
-                    imageVector = Symbols.ShareFilled,
-                    contentDescription = stringResource(R.string.export),
-                    tint = MaterialTheme.colorScheme.primary
+                    imageVector = Symbols.FileExportFilled,
+                    contentDescription = stringResource(R.string.report_export_title)
                 )
             }
         }

@@ -76,7 +76,9 @@ Corner radii come from the M3 Expressive scale: **4, 8, 12, 16, 20, 28, 32, full
   a group of choices is `ConnectedButtonGroup`; both bring their own shapes and press morph.
 - **Statistics cards** use the one leaf shape, `StatsCardShape` (28 / 16).
 - **The dashboard hero** morphs its corners with the trend direction. That is the app's
-  signature shape and the one deliberate exception to the scale.
+  signature shape and the one deliberate exception to the scale. The reading card and the
+  sensor panel are buttons too: pressed, every corner tightens by 40%, so they squeeze like
+  the app's buttons while the trend shape stays readable.
 
 ---
 
@@ -514,7 +516,8 @@ what the rows around a slider already use.
 
 `scripts/ui-guardrails.py` counts the patterns above that can be checked mechanically
 (off-grid spacing, off-scale radii, hex colours, `isSystemInDarkTheme()`, `collectAsState()`,
-literal `Text("…")` and content descriptions, hand-built top bars, weight overrides, buttons
+literal `Text("…")` and content descriptions, English literals handed to a row or state as
+`title =` / `subtitle =` / `summary =` / `error =` and the like, hand-built top bars, weight overrides, buttons
 without the press-morph `shapes`) and
 compares each count with `scripts/ui-guardrails-baseline.json`. A count may go down; it may
 not go up. When you remove debt, lower the baseline in the same change:

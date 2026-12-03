@@ -78,10 +78,14 @@ object HistoryRepositoryAccess {
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
-    ) {
-        runCatching { bridge?.storeHistoryBatchAsync(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl) }
-            .onFailure { Log.stack(TAG, "storeHistoryBatchAsync failed", it) }
-    }
+        listener: HistoryWriteListener? = null,
+    ): HistoryWriteOutcome =
+        runCatching {
+            bridge?.storeHistoryBatchAsync(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, listener)
+                // The watch registers no bridge: it keeps no Room history to write to.
+                ?: HistoryWriteOutcome.SKIPPED
+        }.onFailure { Log.stack(TAG, "storeHistoryBatchAsync failed", it) }
+            .getOrDefault(HistoryWriteOutcome.FAILED)
 
     @JvmStatic
     fun storeHistoryBatchBlocking(
@@ -162,6 +166,24 @@ object HistoryRepositoryAccess {
         startTime: Long,
         endTime: Long,
     ): LongArray = getHistoryTimestampsForSensorOrNull(sensorSerial, startTime, endTime) ?: LongArray(0)
+
+    fun storeMissingHistoryBatchBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+    ): LongArray? =
+        runCatching { bridge?.storeMissingHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl) }
+            .onFailure { Log.stack(TAG, "storeMissingHistoryBatchBlocking failed", it) }
+            .getOrNull()
+
+    fun getDeletedHistoryTimestampsForSensorOrNull(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? =
+        runCatching { bridge?.getDeletedHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime) }
+            .onFailure { Log.stack(TAG, "getDeletedHistoryTimestampsForSensorOrNull failed", it) }
+            .getOrNull()
 
     @JvmStatic
     fun isMinuteDeletedByUserOrNull(sensorSerial: String, timestamp: Long): Boolean? =

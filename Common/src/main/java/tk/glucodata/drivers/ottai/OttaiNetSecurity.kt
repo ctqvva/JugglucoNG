@@ -215,7 +215,7 @@ internal class OttaiNetSecurity(
     private fun successful(reply: Reply): Boolean {
         val code = reply.json?.optString("code").orEmpty()
         return reply.status in 200..299 && reply.json != null &&
-            (code.isBlank() || code == "200" || code.equals("OK", ignoreCase = true))
+            (code.isBlank() || code == "200" || code.equals("OK", ignoreCase = true) || code == "SUCCESS")
     }
 
     private inline fun <T> protocol(code: String, block: () -> T): T = try { block() }

@@ -24,10 +24,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +41,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.semantics
@@ -60,7 +60,6 @@ import tk.glucodata.ui.util.hardRestart
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +87,6 @@ import tk.glucodata.ui.viewmodel.PredictionAnalysisViewModel
 //import tk.glucodata.ui.components.ExportDataDialog
 import tk.glucodata.ui.components.*
 import kotlin.math.roundToInt
-import java.util.Locale
 import tk.glucodata.ui.symbols.Symbols
 
 /**
@@ -129,6 +127,12 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
+    // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
+    // or while a pending sign-in is waiting to finish discovery.
+    val showClarity = remember {
+        hasActiveDexcomSensor() ||
+            runCatching { tk.glucodata.share.Clarity.hasAccountOrPendingLogin() }.getOrDefault(false)
+    }
     val showOttaiSettings = remember {
         SensorBluetooth.mygatts().any { callback ->
             (callback as? tk.glucodata.drivers.ottai.OttaiDriver)?.isUiEnabled() == true
@@ -194,7 +198,6 @@ fun ExpressiveSettingsScreen(
     // Dialog states
     var showUnitDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showFactoryResetDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -235,7 +238,7 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val searchCandidates = remember(
-        context, searchLocales, showLibreView, showDexcomShare, showMqAccount, showOttaiSettings,
+        context, searchLocales, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
         notificationChartEnabled, doseHints
     ) {
@@ -243,6 +246,8 @@ fun ExpressiveSettingsScreen(
             when (condition) {
                 SettingsSearchCondition.LIBREVIEW -> showLibreView
                 SettingsSearchCondition.DEXCOM_SHARE -> showDexcomShare
+                SettingsSearchCondition.CLARITY -> showClarity
+                SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
                 SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported
@@ -281,8 +286,16 @@ fun ExpressiveSettingsScreen(
         focusManager.clearFocus()
     }
 
-    val currentLocale = AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault()
-    val currentLangName = currentLocale.displayLanguage.replaceFirstChar { it.uppercase() }
+    // The Language row's value. A language change is a configuration change, so it re-reads.
+    val systemDefaultLabel = stringResource(R.string.system_default)
+    val currentLangName = remember(LocalConfiguration.current, systemDefaultLabel) {
+        AppLanguages.summary(
+            chosen = AppLanguages.chosenLocale(AppCompatDelegate.getApplicationLocales()),
+            systemLocale = AppLanguages.systemLocale(context),
+            supported = AppLanguages.supportedTags(context),
+            systemDefaultLabel = systemDefaultLabel,
+        )
+    }
 
     val themeLabel = when(themeMode) {
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
@@ -352,7 +365,8 @@ fun ExpressiveSettingsScreen(
     // Restricted mode: the tab opens to the switch to full mode and a few safe settings.
     val restrictedState by tk.glucodata.RestrictedMode.state.collectAsStateWithLifecycle()
     // Back to restricted with a full-mode dialog still open (the app came back after the
-    // grace): close it. Theme and language stay, as they are open while restricted too.
+    // grace): close it. Theme stays, as it is open while restricted too; so does the
+    // Language screen, which restricted mode keeps open.
     LaunchedEffect(restrictedState.locked) {
         if (!restrictedState.locked) return@LaunchedEffect
         showUnitDialog = false
@@ -374,7 +388,6 @@ fun ExpressiveSettingsScreen(
             }
             is SettingsSearchTarget.Action -> when (target.action) {
                 SettingsSearchAction.THEME -> showThemeDialog = true
-                SettingsSearchAction.LANGUAGE -> showLanguageDialog = true
                 SettingsSearchAction.UNIT -> showUnitDialog = true
                 SettingsSearchAction.KEEP_DISPLAYED_VALUES -> showSealGraceDialog = true
                 SettingsSearchAction.BACKUPS -> showScheduledBackupDialog = true
@@ -414,7 +427,7 @@ fun ExpressiveSettingsScreen(
                     floatingAllowed = floatingOverlayAllowed,
                     lockScreenEnabled = aodServiceEnabled,
                     onTheme = { showThemeDialog = true },
-                    onLanguage = { showLanguageDialog = true },
+                    onLanguage = { navController.navigate(LANGUAGE_SETTINGS_ROUTE) },
                     onOpen = { route -> navController.navigate(route) },
                 )
             }
@@ -459,7 +472,7 @@ fun ExpressiveSettingsScreen(
                     icon = Symbols.LanguageFilled,
                     iconTint = generalColor,
                     position = CardPosition.MIDDLE,
-                    onClick = { showLanguageDialog = true }
+                    onClick = { navController.navigate(LANGUAGE_SETTINGS_ROUTE) }
                 )
                 SettingsItem(
                     title = stringResource(R.string.settings_unit_title),
@@ -642,6 +655,14 @@ fun ExpressiveSettingsScreen(
                     iconTint = sharingColor,
                     position = CardPosition.MIDDLE
                 )
+                SettingsItem(
+                    title = stringResource(R.string.libre3_managed_title),
+                    subtitle = stringResource(R.string.libre3_managed_settings_desc),
+                    icon = Symbols.NfcFilled,
+                    iconTint = sharingColor,
+                    position = CardPosition.MIDDLE,
+                    onClick = { navController.navigate("settings/libre3") }
+                )
                 if (showLibreView) {
                     SettingsItem(
                         title = stringResource(R.string.libreview_config),
@@ -670,6 +691,16 @@ fun ExpressiveSettingsScreen(
                         iconTint = sharingColor,
                         position = CardPosition.MIDDLE,
                         onClick = { navController.navigate("settings/lumiflex") }
+                    )
+                }
+                if (showClarity) {
+                    SettingsItem(
+                        title = stringResource(R.string.clarity_title),
+                        subtitle = stringResource(R.string.clarity_desc),
+                        icon = Symbols.CloudUploadFilled,
+                        iconTint = sharingColor,
+                        position = CardPosition.MIDDLE,
+                        onClick = { navController.navigate("settings/clarity") }
                     )
                 }
                 if (showMqAccount) {
@@ -930,7 +961,6 @@ fun ExpressiveSettingsScreen(
         context.findActivity()?.hardRestart() 
     }, { showUnitDialog = false })
     if (showThemeDialog) ThemePickerDialog(themeMode, { onThemeChanged(it); showThemeDialog = false }, { showThemeDialog = false })
-    if (showLanguageDialog) LanguagePickerDialog { showLanguageDialog = false }
     if (showClearHistoryDialog) ClearHistoryDialog(
         onConfirm = { clearScope ->
             showClearHistoryDialog = false
@@ -985,7 +1015,9 @@ fun ExpressiveSettingsScreen(
             icon = Symbols.SettingsFilled,
             onConfirm = {
                 pendingSettingsImportUri = null
-                scope.launch {
+                // A confirmed restore can finish and restart after navigation leaves this screen.
+                val restoreScope = (context.findActivity() as? LifecycleOwner)?.lifecycleScope ?: scope
+                restoreScope.launch {
                     val result = tk.glucodata.data.SettingsExporter.importFromJson(context, uri)
                     withContext(Dispatchers.Main) {
                         if (result.isSuccess) {
@@ -1604,77 +1636,6 @@ internal fun PreviewWindowPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text(stringResource(R.string.cancel)) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LanguagePickerDialog(onDismiss: () -> Unit) {
-    val languages = listOf(
-        "System" to null,
-        "English" to "en",
-        "Belarusian" to "be",
-        "Chinese" to "zh",
-        "German" to "de",
-        "French" to "fr",
-        "Hungarian" to "hu",
-        "Italian" to "it",
-        "Dutch" to "nl",
-        "Polish" to "pl",
-        "Portuguese" to "pt",
-        "Russian" to "ru",
-        "Swedish" to "sv",
-        "Somali" to "so",
-        stringResource(R.string.spanish) to "es",
-        "Turkish" to "tr",
-        "Ukrainian" to "uk",
-        "Mongolian" to "mn",
-    )
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = 6.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)) {
-                Text(
-                    text = stringResource(R.string.select_language),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                )
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 400.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    languages.forEach { (name, tag) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clickable {
-                                    val locale = if (tag != null) LocaleListCompat.forLanguageTags(tag) else LocaleListCompat.getEmptyLocaleList()
-                                    AppCompatDelegate.setApplicationLocales(locale)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 24.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            if ((tag == null && AppCompatDelegate.getApplicationLocales().isEmpty) ||
-                                (tag != null && AppCompatDelegate.getApplicationLocales().toLanguageTags().contains(tag))) {
-                                Icon(Symbols.CheckFilled, null, tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text(stringResource(R.string.cancel)) }

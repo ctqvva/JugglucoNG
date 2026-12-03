@@ -20,6 +20,30 @@ class OttaiCloudSessionTests {
     }
 
     @Test
+    fun syaiMobileLoginMatchesSyaiKitSignatureVectors() {
+        val profile = OttaiRegistry.SessionProfile.SYAI_PHONE
+        val install = "n:00000000-0000-0000-0000-000000000000"
+        val ts = 1783603561915L
+        assertEquals("dec8ca8e04c6211894a571a12389e8da", OttaiCloudClient.signForProfile(profile, install, ts))
+        assertEquals("9f44c35c6de49c8e5f7fc27374bf32be", OttaiCloudClient.signForProfile(
+            profile, install, ts, "11111111-2222-3333-4444-555555555555", "user@example.com", "hunter2",
+        ))
+        assertEquals(profile, OttaiCloudClient.profileFor(OttaiConstants.API_BASE_SYAI, profile))
+        val watch = OttaiRegistry.SessionProfile.WATCH
+        assertEquals(watch, OttaiCloudClient.profileFor(OttaiConstants.API_BASE_SYAI, watch))
+        assertEquals(watch, OttaiCloudClient.profileFor(OttaiConstants.API_BASE, profile))
+    }
+
+    @Test
+    fun apiTokenAcceptsStringAndNamedTokenOnly() {
+        for (json in listOf("""{"data":"api"}""", """{"data":{"apiToken":"api"}}""", """{"apiToken":"api"}""")) {
+            assertEquals("api", OttaiCloudClient.parseApiToken(JSONObject(json)))
+        }
+        assertNull(OttaiCloudClient.parseApiToken(JSONObject("""{"data":{"apiToken":null}}""")))
+        assertNull(OttaiCloudClient.parseApiToken(JSONObject("""{"data":{"accessToken":"other"}}""")))
+    }
+
+    @Test
     fun olderOttaiWebLoginStillReadsTheDirectToken() {
         assertEquals("web-jwt", OttaiCloudClient.webAccessToken(JSONObject("""{"accessToken":"web-jwt"}""")))
         assertEquals("", OttaiCloudClient.webAccessToken(JSONObject("""{"accessToken":null}""")))

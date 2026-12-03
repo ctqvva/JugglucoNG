@@ -8,6 +8,11 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+data class JournalEntryKeyRow(
+    val id: Long,
+    val recoveryId: String?,
+)
+
 @Dao
 interface JournalDao {
     @Query("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'journal_foods'), 0) + 1")
@@ -42,6 +47,12 @@ interface JournalDao {
 
     @Query("SELECT * FROM journal_entries ORDER BY timestamp ASC, id ASC")
     suspend fun getEntries(): List<JournalEntryEntity>
+
+    @Query("SELECT id, recoveryId FROM journal_entries WHERE timestamp < :sinceMillis ORDER BY id ASC")
+    suspend fun getEntryKeysBefore(sinceMillis: Long): List<JournalEntryKeyRow>
+
+    @Query("SELECT * FROM journal_entries WHERE timestamp >= :sinceMillis ORDER BY timestamp ASC, id ASC")
+    suspend fun getEntriesSince(sinceMillis: Long): List<JournalEntryEntity>
 
     @Query("SELECT * FROM journal_entries WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
     suspend fun getRecoveryEntriesPage(afterId: Long, limit: Int): List<JournalEntryEntity>
@@ -243,7 +254,7 @@ interface JournalDao {
     suspend fun getEntriesNeedingNightscoutUpload(sinceMillis: Long): List<JournalEntryEntity>
 
     @Query("UPDATE journal_entries SET nsUploadedAt = :uploadedAt, nsRemoteId = :remoteId WHERE id = :id")
-    suspend fun markEntryUploadedToNightscout(id: Long, remoteId: String, uploadedAt: Long)
+    suspend fun markEntryUploadedToNightscout(id: Long, remoteId: String?, uploadedAt: Long)
 
     @Query("SELECT nsRemoteId FROM journal_entries WHERE nsUploadedAt IS NOT NULL AND nsRemoteId IS NOT NULL")
     suspend fun getOwnUploadedNightscoutRemoteIds(): List<String>
@@ -269,6 +280,9 @@ interface JournalDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingNightscoutDelete(tombstone: JournalPendingDeleteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueuePendingNightscoutDeleteIfAbsent(tombstone: JournalPendingDeleteEntity): Long
 
     @Query("DELETE FROM journal_pending_deletes WHERE entryId = :entryId")
     suspend fun clearPendingNightscoutDelete(entryId: Long)

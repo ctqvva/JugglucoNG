@@ -40,8 +40,10 @@ import tk.glucodata.HistorySyncAccess
 import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
 import tk.glucodata.Natives
+import tk.glucodata.R
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.drivers.ManagedSensorStatusText
 import tk.glucodata.drivers.ManagedSensorUiFamily
 import tk.glucodata.drivers.VirtualGlucoseSensorBridge
 
@@ -248,14 +250,22 @@ class MedtrumBleManager(
     }
 
     override fun getDetailedBleStatus(): String = when (phase) {
-        Phase.IDLE -> if (mActiveBluetoothDevice == null) "Searching" else "Idle"
-        Phase.CONNECTING -> "Connecting"
-        Phase.DISCOVERING -> "Discovering services"
-        Phase.SUBSCRIBING -> "Subscribing"
-        Phase.AUTH -> "Authenticating"
-        Phase.SYNCING -> "Syncing time"
-        Phase.STREAMING -> if (lastCgmAtMs > 0L) "Connected" else "Waiting for data"
-        Phase.ERROR -> "Error"
+        Phase.IDLE -> if (mActiveBluetoothDevice == null) {
+            ManagedSensorStatusText.get(R.string.sensor_status_searching, "Searching")
+        } else {
+            ManagedSensorStatusText.get(R.string.sensor_status_idle, "Idle")
+        }
+        Phase.CONNECTING -> ManagedSensorStatusText.get(R.string.sensor_status_connecting, "Connecting")
+        Phase.DISCOVERING -> ManagedSensorStatusText.get(R.string.sensor_status_discovering_services, "Discovering services")
+        Phase.SUBSCRIBING -> ManagedSensorStatusText.get(R.string.sensor_status_subscribing, "Subscribing")
+        Phase.AUTH -> ManagedSensorStatusText.get(R.string.sensor_status_authenticating, "Authenticating")
+        Phase.SYNCING -> ManagedSensorStatusText.get(R.string.sensor_status_syncing_time, "Syncing time")
+        Phase.STREAMING -> if (lastCgmAtMs > 0L) {
+            ManagedSensorStatusText.get(R.string.status_connected, "Connected")
+        } else {
+            ManagedSensorStatusText.get(R.string.sensor_status_waiting_for_data, "Waiting for data")
+        }
+        Phase.ERROR -> ManagedSensorStatusText.get(R.string.sensor_status_error, "Error")
     }
 
     override fun getConnectionStatus(): String = getDetailedBleStatus()
