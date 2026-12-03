@@ -58,7 +58,7 @@ class Downloads(unittest.TestCase):
             self.assertNotIn('held back', text)
             self.assertNotIn('Auto-update channel', text)
             self.assertNotIn('download-update-channel', text)
-            self.assertIn('Download JugglucoNG 1.2.4-Alpha for Android', text)
+            self.assertIn('Download Glucy 1.2.4-Alpha for Android', text)
             self.assertIn('[![Nightly builds]', text)
         phone = '[download-phone]: https://github.com/ctqvva/JugglucoNG/releases/download/1.2.4-Alpha/JugglucoNG-1.2.4-Alpha.apk'
         self.assertIn(phone, before)
@@ -156,7 +156,7 @@ class Downloads(unittest.TestCase):
                  patch.object(helper, 'ROOT', root), patch.object(helper, 'api', return_value=[[OLDER_RELEASE, newer]]):
                 helper.update(local=True)
             text = (root / 'README.md').read_text()
-            self.assertIn('Download JugglucoNG 1.2.5-Alpha for Android', text)
+            self.assertIn('Download Glucy 1.2.5-Alpha for Android', text)
             self.assertIn('download-android.svg?version=1.2.5-Alpha', text)
             self.assertIn('/1.2.5-Alpha/JugglucoNG-1.2.5-Alpha.apk', text)
             version = ET.parse(root / helper.BUTTON_PATH).find('.//{http://www.w3.org/2000/svg}text[@id="download-version"]')
