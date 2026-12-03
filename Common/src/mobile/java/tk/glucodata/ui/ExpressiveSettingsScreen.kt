@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -88,6 +89,8 @@ import tk.glucodata.ui.viewmodel.PredictionAnalysisViewModel
 import tk.glucodata.ui.components.*
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
+
+private const val GLUCY_WEBSITE_HOST = "glucy.org"
 
 /**
  * The Settings tab. Rows in one group are joined into a single card stack
@@ -929,6 +932,7 @@ fun ExpressiveSettingsScreen(
 
         // === ABOUT ===
         item(key = "about") {
+            val uriHandler = LocalUriHandler.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -948,6 +952,13 @@ fun ExpressiveSettingsScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TextButton(
+                    onClick = { uriHandler.openUri("https://$GLUCY_WEBSITE_HOST/") },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                ) {
+                    Text(GLUCY_WEBSITE_HOST)
+                }
             }
         }
     }
