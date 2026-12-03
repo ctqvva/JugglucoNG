@@ -20,6 +20,7 @@ package tk.glucodata
  */
 enum class WearMessagePath(val wire: String) {
     ALERT_ACK("/alertack"),
+    ALERT_CONFIG("/alertconfig"),
     ASKFORSTART("/askforstart"),
     BLUETOOTH("/bluetooth"),
     CALIBRATE("/calibrate"),

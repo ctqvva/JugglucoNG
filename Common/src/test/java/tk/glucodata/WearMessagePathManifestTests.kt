@@ -172,6 +172,7 @@ class WearMessagePathManifestTests {
     fun theWireStringsAreTheOnesOlderBuildsSpeak() {
         val frozen = mapOf(
             "ALERT_ACK" to "/alertack",
+            "ALERT_CONFIG" to "/alertconfig",
             "ASKFORSTART" to "/askforstart",
             "BLUETOOTH" to "/bluetooth",
             "CALIBRATE" to "/calibrate",
