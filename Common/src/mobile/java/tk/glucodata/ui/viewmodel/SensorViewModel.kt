@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
 import tk.glucodata.BleErrorEvent
 import tk.glucodata.BleErrorHistory
@@ -363,25 +364,67 @@ class SensorViewModel : ViewModel() {
     }
 
     fun toggleDisplaySelection(serial: String) {
+        changeDisplaySelection("toggle display sensor") { available, primary ->
+            if (available.none { SensorIdentity.matches(it, serial) }) return@changeDisplaySelection emptyList()
+            MultiSensorSelection.toggle(serial, available, primary)
+        }
+    }
+
+    fun toggleDashboardSensor(serial: String, dashboardIds: List<String>) {
+        changeDisplaySelection("toggle dashboard sensor") { _, primary ->
+            val selected = MultiSensorSelection.selectedAvailable(dashboardIds, primary)
+            val order = MultiSensorSelection.dashboardOrder(dashboardIds, selected)
+            val target = order.firstOrNull { SensorIdentity.matches(it, serial) }
+                ?: return@changeDisplaySelection emptyList()
+            val wasShown = selected.any { SensorIdentity.matches(it, target) }
+            if (wasShown && selected.size == 1) return@changeDisplaySelection emptyList()
+            val next = order.filter { id ->
+                if (SensorIdentity.matches(id, target)) !wasShown
+                else selected.any { SensorIdentity.matches(it, id) }
+            }
+            MultiSensorSelection.setDashboardOrder(order, selected = next)
+            next
+        }
+    }
+
+    fun moveDashboardSensor(serial: String, target: String, dashboardIds: List<String>) {
+        changeDisplaySelection("reorder dashboard sensors") { _, primary ->
+            val selected = MultiSensorSelection.selectedAvailable(dashboardIds, primary)
+            val order = MultiSensorSelection.dashboardOrder(dashboardIds, selected).toMutableList()
+            val from = order.indexOfFirst { SensorIdentity.matches(it, serial) }
+            val to = order.indexOfFirst { SensorIdentity.matches(it, target) }
+            if (from < 0 || to < 0 || from == to) return@changeDisplaySelection emptyList()
+            order.add(to, order.removeAt(from))
+            val next = order.filter { id -> selected.any { SensorIdentity.matches(it, id) } }
+                .takeIf { it != selected }
+            // Moving a hidden row does not change the main sensor or rebuild its history.
+            MultiSensorSelection.setDashboardOrder(order, selected = next)
+            next.orEmpty()
+        }
+    }
+
+    private val displaySelectionMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun changeDisplaySelection(
+        action: String,
+        update: (available: List<String>, primary: String?) -> List<String>
+    ) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val available = _sensors.value.map { it.serial }
-                val selected = MultiSensorSelection.toggle(
-                    sensorId = serial,
-                    availableSensorIds = available,
-                    primarySensorId = SensorIdentity.resolveMainSensor()
-                )
-                selected.firstOrNull()?.let { primary ->
+                displaySelectionMutex.withLock {
+                    val available = _sensors.value.map { it.serial }
                     val currentPrimary = SensorIdentity.resolveMainSensor()
+                    val primary = update(available, currentPrimary).firstOrNull()
+                        ?: return@withLock
                     if (!SensorIdentity.matches(currentPrimary, primary)) {
                         SensorBluetooth.setCurrentSensorSelection(primary)
                         tk.glucodata.data.HistorySync.mergeFullSyncForSensor(primary)
                     }
+                    refreshSensorsWithDeviceSync()
+                    UiRefreshBus.requestDataRefresh()
                 }
-                refreshSensorsWithDeviceSync()
-                UiRefreshBus.requestDataRefresh()
             } catch (e: Exception) {
-                android.util.Log.e("SensorVM", "Failed to toggle display sensor: ${e.message}")
+                android.util.Log.e("SensorVM", "Failed to $action: ${e.message}")
             }
         }
     }

@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -221,7 +223,7 @@ internal fun SensorModelBadge(
  * split-off segment on the right opens its colour.
  */
 @Composable
-private fun SensorIdentityControl(
+internal fun SensorIdentityControl(
     name: String,
     selected: Boolean,
     selectable: Boolean,
@@ -231,7 +233,23 @@ private fun SensorIdentityControl(
     colorPickable: Boolean = true,
     life: tk.glucodata.ui.restricted.SensorLife? = null,
     modifier: Modifier = Modifier,
+    toggleEnabled: Boolean = true,
+    animateSelection: Boolean = false,
+    backdropColor: Color = Color.Unspecified,
 ) {
+    val targetBackground = when {
+        life != null -> life.containerColor
+        !selectable -> MaterialTheme.colorScheme.surfaceContainer
+        selected -> color.copy(alpha = 0.18f)
+        else -> MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.5f)
+    }
+    val leadBackground = if (animateSelection) {
+        animateColorAsState(targetBackground, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorSelectionTone").value
+    } else targetBackground
+    val accent = if (animateSelection) {
+        animateColorAsState(color, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorAccent").value
+    } else color
+    val nameFill = if (backdropColor.isSpecified) leadBackground.compositeOver(backdropColor) else leadBackground
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         // Alone (no colour segment beside it) the name is a whole pill.
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else RoundedCornerShape(percent = 50)
@@ -240,21 +258,13 @@ private fun SensorIdentityControl(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(leadShape)
-                .background(
-                    when {
-                        life != null -> life.containerColor
-                        // Nothing to toggle with one sensor, so the name sits on the same
-                        // quiet surface as the reading chip instead of looking pressable.
-                        !selectable -> MaterialTheme.colorScheme.surfaceContainer
-                        selected -> color.copy(alpha = 0.18f)
-                        else -> MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.5f)
-                    }
-                )
+                .background(nameFill)
                 .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
                 .then(
                     if (selectable) {
                         Modifier.toggleable(
                             value = selected,
+                            enabled = toggleEnabled,
                             role = Role.Checkbox,
                             onValueChange = { onToggle() },
                         )
@@ -266,18 +276,30 @@ private fun SensorIdentityControl(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectable) {
-                Icon(
-                    imageVector = if (selected) {
-                        Symbols.CheckCircleFilled
-                    } else {
-                        Symbols.RadioButtonUncheckedFilled
-                    },
-                    contentDescription = stringResource(
-                        if (selected) R.string.sensor_display_selected else R.string.sensor_display_select
-                    ),
-                    tint = if (selected) color else color.copy(alpha = 0.55f),
-                    modifier = Modifier.size(20.dp),
+                val selectionLabel = stringResource(
+                    if (selected) R.string.sensor_display_selected else R.string.sensor_display_select
                 )
+                if (animateSelection) {
+                    Crossfade(
+                        targetState = selected,
+                        animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
+                        modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
+                        label = "SensorSelectionCheck"
+                    ) { checked ->
+                        Icon(
+                            if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                            contentDescription = null,
+                            tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                        )
+                    }
+                } else {
+                    Icon(
+                        if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                        contentDescription = selectionLabel,
+                        tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
             }
             SensorNameText(
@@ -291,20 +313,22 @@ private fun SensorIdentityControl(
             }
         }
         if (colorPickable) {
+            val tint = accent.copy(alpha = 0.12f)
+            val colorFill = if (backdropColor.isSpecified) tint.compositeOver(backdropColor) else tint
             Spacer(modifier = Modifier.width(2.dp))
             Box(
                 modifier = Modifier
                     .width(40.dp)
                     .fillMaxHeight()
                     .clip(ConnectedButtonShapes.Trailing)
-                    .background(color.copy(alpha = 0.12f))
+                    .background(colorFill)
                     .clickable(onClick = onPickColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Symbols.ShowChartFilled,
                     contentDescription = stringResource(R.string.sensor_color_title),
-                    tint = color,
+                    tint = accent,
                     modifier = Modifier.size(18.dp),
                 )
             }

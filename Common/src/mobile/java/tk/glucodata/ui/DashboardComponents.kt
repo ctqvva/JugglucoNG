@@ -2,6 +2,11 @@ package tk.glucodata.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -41,6 +46,7 @@ import tk.glucodata.ui.theme.labelLargeExpressive
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
@@ -49,14 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.res.stringResource
@@ -74,6 +77,10 @@ import androidx.compose.ui.unit.sp
 import tk.glucodata.ui.theme.displayLargeExpressive
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import tk.glucodata.ui.util.ExpressiveMotion
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.LinearEasing
@@ -83,6 +90,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.MutableTransitionState
@@ -200,10 +208,29 @@ private fun trendCornerWeightsFromVelocity(velocity: Float): TrendCornerWeights 
 
 private fun directionalRadius(weight: Float, min: Dp, max: Dp): Dp = lerp(min, max, weight.coerceIn(0f, 1f))
 
+/** How much of each corner a pressed header card gives up: the trend shape stays, tighter. */
+private const val HeaderPressSqueeze = 0.4f
+
+private fun Dp.squeezed(squeeze: Float): Dp = (this * (1f - HeaderPressSqueeze * squeeze)).coerceAtLeast(0.dp)
+
+/**
+ * 0 at rest, 1 while pressed. In on the fast spatial spring, which overshoots a little, as a
+ * button's press does; out on the default one, so the card settles back rather than snaps.
+ */
+@Composable
+private fun rememberPressSqueeze(interactionSource: MutableInteractionSource): androidx.compose.runtime.State<Float> {
+    val pressed by interactionSource.collectIsPressedAsState()
+    return animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (pressed) ExpressiveMotion.fastSpatial() else ExpressiveMotion.defaultSpatial(),
+        label = "HeaderPressSqueeze"
+    )
+}
+
 private const val CalibrationDeleteSwipeThresholdFraction = 0.4f
 
 @Composable
-fun DashboardCombinedHeader(
+internal fun DashboardCombinedHeader(
 
     currentGlucose: String,
     currentRate: Float,
@@ -234,12 +261,14 @@ fun DashboardCombinedHeader(
     onPeerReadingClick: (String) -> Unit = {},
     onHeroClick: () -> Unit = {},
     onAddSensorClick: () -> Unit = {},
-    // Tapping the sensor card (name, lifetime, status) opens the Sensor tab.
     onSensorCardClick: () -> Unit = {},
     // The alarm quiet window: 0 = none, and then nothing is drawn. A running one
     // shows as a chip with its end time; tapping it opens the quiet-window screen.
     quietWindowUntilMs: Long = 0L,
-    onQuietWindowClick: () -> Unit = {}
+    onQuietWindowClick: () -> Unit = {},
+    sensorControlsExpanded: Boolean? = null,
+    sensorControlsExpansion: State<Float>? = null,
+    onSensorControlsAnchor: ((DashboardSensorControlsAnchor) -> Unit)? = null
 ) {
     // Determine Colors based on logic
     // Glucose: primary tonal surface with a very light range tint when fresh data is out of range.
@@ -307,10 +336,9 @@ fun DashboardCombinedHeader(
     val adaptiveMetrics = rememberAdaptiveWindowMetrics()
     val isLandscape = adaptiveMetrics.isLandscape
     val cornerWeights = remember(trendResult.velocity) { trendCornerWeightsFromVelocity(trendResult.velocity) }
-    val cornerAnimSpec = spring<Dp>(
-        dampingRatio = Spring.DampingRatioLowBouncy,
-        stiffness = Spring.StiffnessLow
-    )
+    // The trend shape moves on the slow spatial spring: a new reading settles the corners
+    // with a little give rather than snapping them.
+    val cornerAnimSpec = ExpressiveMotion.slowSpatial<Dp>()
 
     val heroTopStart by animateDpAsState(
         targetValue = directionalRadius(cornerWeights.topStart, 22.dp, 52.dp),
@@ -353,6 +381,13 @@ fun DashboardCombinedHeader(
         animationSpec = cornerAnimSpec,
         label = "SensorBottomStartRadius"
     )
+
+    // Both cards are buttons, and like the app's buttons they squeeze while pressed: every
+    // corner tightens by the same share, so the trend shape stays readable under the finger.
+    val heroInteraction = remember { MutableInteractionSource() }
+    val sensorInteraction = remember { MutableInteractionSource() }
+    val heroSqueeze by rememberPressSqueeze(heroInteraction)
+    val sensorSqueeze by rememberPressSqueeze(sensorInteraction)
 
     // 1. Resolve Values using shared logic (with calibration if active)
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
@@ -555,16 +590,16 @@ fun DashboardCombinedHeader(
     // one, and the reading card takes the sensor card's outer corners too.
     val showSensorCard = statusCopy?.isNoSensor != true
     val heroShape = RoundedCornerShape(
-        topStart = heroTopStart,
-        topEnd = if (showSensorCard) heroTopEnd else sensorTopEnd,
-        bottomEnd = if (showSensorCard) heroBottomEnd else sensorBottomEnd,
-        bottomStart = heroBottomStart
+        topStart = heroTopStart.squeezed(heroSqueeze),
+        topEnd = (if (showSensorCard) heroTopEnd else sensorTopEnd).squeezed(heroSqueeze),
+        bottomEnd = (if (showSensorCard) heroBottomEnd else sensorBottomEnd).squeezed(heroSqueeze),
+        bottomStart = heroBottomStart.squeezed(heroSqueeze)
     )
     val sensorShape = RoundedCornerShape(
-        topStart = sensorTopStart,
-        topEnd = sensorTopEnd,
-        bottomEnd = sensorBottomEnd,
-        bottomStart = sensorBottomStart
+        topStart = sensorTopStart.squeezed(sensorSqueeze),
+        topEnd = sensorTopEnd.squeezed(sensorSqueeze),
+        bottomEnd = sensorBottomEnd.squeezed(sensorSqueeze),
+        bottomStart = sensorBottomStart.squeezed(sensorSqueeze)
     )
 
     // Priority: the status when it matters, else the lifetime ("1 / 14").
@@ -610,6 +645,7 @@ fun DashboardCombinedHeader(
                 widthPx = heroShareWidthPx,
                 containerColor = glucoseContainerColor,
                 shape = heroShape,
+                interactionSource = heroInteraction,
                 onClick = onHeroClick,
                 onAddSensorClick = onAddSensorClick,
                 modifier = modifier
@@ -632,8 +668,13 @@ fun DashboardCombinedHeader(
                 containerColor = sensorContainerColor,
                 contentColor = sensorContentColor,
                 shape = sensorShape,
+                interactionSource = sensorInteraction,
                 onClick = onSensorCardClick,
                 onQuietWindowClick = onQuietWindowClick,
+                controlsExpanded = sensorControlsExpanded,
+                controlsExpansion = sensorControlsExpansion,
+                controlsTowardEnd = stacked,
+                onControlsAnchor = onSensorControlsAnchor,
                 modifier = modifier
             )
         }
@@ -653,7 +694,8 @@ fun DashboardCombinedHeader(
                 heroNeedPx = heroLayout.contentNeedPx,
                 heroRoomyNeedPx = heroLayout.roomyContentNeedPx,
                 onPanelCrowded = { sensorPanelCrowded = it },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                pressBias = { sensorSqueeze - heroSqueeze }
             ) {
                 heroCard(Modifier)
                 if (showSensorCard) {
@@ -678,6 +720,8 @@ private class HeroReading(
 ) {
     val hasThreeValues: Boolean get() = secondaryText != null && tertiaryText != null
     val isSingleValue: Boolean get() = secondaryText == null && tertiaryText == null
+    val pairedSupportText: String?
+        get() = listOfNotNull(secondaryText, tertiaryText).joinToString(" · ").ifEmpty { null }
 }
 
 /** The other selected sensors' readings shown inside the reading card. */
@@ -717,9 +761,8 @@ private class HeroLayout(
      */
     val deltaBesideValue: Boolean,
     /**
-     * The card width its content takes at full size, or null when the card has no width
-     * to spare: a status line that wraps, peers that scale to fill, a value already
-     * shrunk to fit. See [sensorPanelWidth].
+     * The width we reserve for the reading card, or null when it has none to spare.
+     * A paired reading can use its existing fitted layout to make room for the panel.
      */
     val contentNeedPx: Int?,
     /** [contentNeedPx] with the delta beside the value, when the card would put it there. */
@@ -822,6 +865,34 @@ private fun resolveHeroLayout(
     val stackDotGap = HeroSeparatorDot.gap(secondaryStackStyle)
     val stackDotDiameter = HeroSeparatorDot.diameter(secondaryStackStyle)
     val givesWidth = !hasStatus && !isLandscape && !peers.any
+    val pairedNeedPx = peers.paired?.takeIf { !hasStatus && !isLandscape && peers.others.isEmpty() }?.let { peer ->
+        val measured = measureHeroSensorPair(
+            textMeasurer = textMeasurer,
+            primaryText = reading.primaryText,
+            primaryStyle = primaryStyle,
+            primarySecondaryText = reading.pairedSupportText,
+            primarySecondaryStyle = secondaryInlineStyle,
+            peer = peer,
+            peerStyle = secondaryInlineStyle,
+            delta = reading.deltaText,
+            deltaStyle = underArrowDeltaStyle,
+            range = reading.rangeText.takeIf { peers.uncertaintyEnabled },
+            rangeStyle = typography.labelMedium.copy(fontFeatureSettings = "tnum")
+        )
+        val minimumScale = maxOf(
+            typography.headlineSmall.fontSize.value / primaryStyle.fontSize.value,
+            typography.labelLarge.fontSize.value / secondaryInlineStyle.fontSize.value
+        ).coerceAtMost(1f)
+        with(density) {
+            val clusterWidth = maxOf(
+                (measured.valueWidth + HeroPairChrome.toPx()) * minimumScale,
+                measured.rangeWidth + (measured.peerWidth + HeroPairPeerChrome.toPx()) * minimumScale
+            )
+            val need = kotlin.math.ceil(clusterWidth + measured.deltaWidth).toInt() +
+                startPadding.roundToPx() + endPadding.roundToPx() + HeroPairInsets.roundToPx() + 1.dp.roundToPx()
+            need.takeIf { it <= widthPx }
+        }
+    }
     fun contentNeedPx(deltaBeside: Boolean): Int? = with(density) {
         val delta = reading.deltaText.takeUnless { it.isNullOrEmpty() }
         val clusterWidth = heroValueClusterWidthPx(
@@ -867,7 +938,7 @@ private fun resolveHeroLayout(
         tertiaryStackStyle = tertiaryStackStyle,
         statusTitleStyle = statusTitleStyle,
         deltaBesideValue = deltaBesideValue,
-        contentNeedPx = if (givesWidth) contentNeedPx(deltaBesideValue) else null,
+        contentNeedPx = if (givesWidth) contentNeedPx(deltaBesideValue) else pairedNeedPx,
         roomyContentNeedPx = if (givesWidth && deltaFitsBesideValue) contentNeedPx(deltaBeside = true) else null
     )
 }
@@ -886,6 +957,7 @@ private fun DashboardHeroCard(
     widthPx: Int,
     containerColor: Color,
     shape: androidx.compose.ui.graphics.Shape,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     onAddSensorClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -906,11 +978,31 @@ private fun DashboardHeroCard(
             }
         }
 
-        else -> Card(onClick = onClick, modifier = modifier, colors = colors, shape = shape) {
-            when {
-                peers.paired != null -> HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
-                isLandscape -> HeroStackedReadingContent(layout, reading, peers, contentModifier)
-                else -> HeroReadingContent(layout, reading, peers, contentModifier)
+        else -> Card(
+            onClick = onClick,
+            modifier = modifier,
+            colors = colors,
+            shape = shape,
+            interactionSource = interactionSource
+        ) {
+            AnimatedContent(
+                targetState = Triple(layout, reading, peers),
+                contentKey = { (_, _, displayed) -> if (displayed.paired != null) Unit else displayed.mainSensorId },
+                modifier = contentModifier,
+                transitionSpec = {
+                    (fadeIn(ExpressiveMotion.defaultEffects()) +
+                        androidx.compose.animation.slideInVertically(ExpressiveMotion.defaultSpatial()) { it / 12 })
+                        .togetherWith(fadeOut(ExpressiveMotion.fastEffects()))
+                        .using(null)
+                },
+                label = "HeroReadingLayout"
+            ) { (currentLayout, currentReading, currentPeers) ->
+                when {
+                    currentPeers.paired != null ->
+                        HeroPairedContent(currentLayout, currentReading, currentPeers, currentPeers.paired, contentModifier)
+                    isLandscape -> HeroStackedReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
+                    else -> HeroReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
+                }
             }
         }
     }
@@ -1006,7 +1098,7 @@ private fun HeroPairedContent(
             contentHeight = layout.contentMinHeight - layout.verticalPadding * 2,
             primaryText = reading.primaryText,
             primaryStyle = layout.primaryStyle,
-            primarySecondaryText = listOfNotNull(reading.secondaryText, reading.tertiaryText).joinToString(" · ").ifEmpty { null },
+            primarySecondaryText = reading.pairedSupportText,
             primarySecondaryStyle = layout.secondaryInlineStyle,
             primaryColor = reading.valueColor,
             primaryRangeText = reading.rangeText,
@@ -1256,10 +1348,48 @@ private fun HeroTrendWithDelta(
 private data class HeroPairTextMetrics(
     val valueWidth: Int,
     val mainHeight: Int,
+    val peerWidth: Int,
     val peerHeight: Int,
     val deltaWidth: Int,
+    val rangeWidth: Int,
     val rangeHeight: Int
 )
+
+private val HeroPairChrome = (32 + 24 + 8 + 8 + 4).dp
+private val HeroPairPeerChrome = (24 + 8 + 4).dp
+private val HeroPairInsets = 16.dp
+
+private fun measureHeroSensorPair(
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    primaryText: String,
+    primaryStyle: TextStyle,
+    primarySecondaryText: String?,
+    primarySecondaryStyle: TextStyle,
+    peer: PeerCurrentReading,
+    peerStyle: TextStyle,
+    delta: String?,
+    deltaStyle: TextStyle,
+    range: String?,
+    rangeStyle: TextStyle
+): HeroPairTextMetrics {
+    fun measure(text: String?, style: TextStyle) = text?.let {
+        textMeasurer.measure(it, style = style, maxLines = 1).size
+    } ?: androidx.compose.ui.unit.IntSize.Zero
+    val main = measure(primaryText, primaryStyle)
+    val extra = measure(primarySecondaryText?.let { " · $it" }, primarySecondaryStyle)
+    val peerValue = measure(peer.primaryStr, peerStyle)
+    val peerExtra = measure(peer.secondaryStr?.let { " · $it" }, peerStyle.scaleForHero(0.72f))
+    val rangeSize = measure(range, rangeStyle)
+    return HeroPairTextMetrics(
+        valueWidth = main.width + extra.width + peerValue.width + peerExtra.width,
+        mainHeight = main.height,
+        peerWidth = peerValue.width + peerExtra.width,
+        peerHeight = peerValue.height,
+        deltaWidth = measure(delta, deltaStyle).width,
+        rangeWidth = rangeSize.width,
+        rangeHeight = rangeSize.height
+    )
+}
 
 private data class HeroSensorPairFrame(
     val sensorId: String,
@@ -1304,11 +1434,12 @@ internal fun DashboardHeroSensorPair(
     // Sensor changes animate one immutable frame, including its own uncertainty.
     androidx.compose.animation.AnimatedContent(
         targetState = frame,
-        contentKey = { it.sensorId },
+        contentKey = { it.sensorId to it.peer.sensorId },
         modifier = Modifier.fillMaxWidth().height(contentHeight).onSizeChanged { availableWidthPx = it.width },
         transitionSpec = {
-            (fadeIn(tween(220)) + androidx.compose.animation.slideInHorizontally(tween(220)) { it / 8 })
-                .togetherWith(fadeOut(tween(140)) + androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 8 })
+            (fadeIn(ExpressiveMotion.defaultEffects()) +
+                androidx.compose.animation.slideInHorizontally(ExpressiveMotion.defaultSpatial()) { it / 12 })
+                .togetherWith(fadeOut(ExpressiveMotion.fastEffects()))
                 .using(androidx.compose.animation.SizeTransform(clip = true))
         },
         label = "HeroSensorSelection"
@@ -1320,22 +1451,13 @@ internal fun DashboardHeroSensorPair(
         val peerSupportStyle = peerStyle.scaleForHero(0.72f)
         // Corner and value animations must not repeatedly measure unchanged glyphs.
         val deltaStyle = MaterialTheme.typography.bodySmall
-        val measured = remember(shown.primary, support, shown.peer.primaryStr, peerSupport, shown.delta,
+        val measured = remember(shown.primary, shown.secondary, shown.peer.primaryStr, peerSupport, shown.delta,
             range, primaryStyle, primarySecondaryStyle, peerStyle, rangeStyle, deltaStyle, textMeasurer) {
-            fun measure(text: String?, style: TextStyle) = text?.let {
-                textMeasurer.measure(it, style = style, maxLines = 1).size
-            } ?: androidx.compose.ui.unit.IntSize.Zero
-            val main = measure(shown.primary, primaryStyle)
-            val extra = measure(support, primarySecondaryStyle)
-            val peerValue = measure(shown.peer.primaryStr, peerStyle)
-            val peerExtra = measure(peerSupport, peerSupportStyle)
-            HeroPairTextMetrics(main.width + extra.width + peerValue.width + peerExtra.width,
-                main.height, peerValue.height,
-                measure(shown.delta, deltaStyle).width,
-                measure(range, rangeStyle).height)
+            measureHeroSensorPair(textMeasurer, shown.primary, primaryStyle, shown.secondary,
+                primarySecondaryStyle, shown.peer, peerStyle, shown.delta, deltaStyle, range, rangeStyle)
         }
-        val chromeWidth = with(density) { (32.dp + 24.dp + 8.dp + 8.dp + 4.dp).toPx() }
-        val insets = with(density) { 16.dp.toPx() }
+        val chromeWidth = with(density) { HeroPairChrome.toPx() }
+        val insets = with(density) { HeroPairInsets.toPx() }
         val rangeHeight = if (range == null) 0f else measured.rangeHeight + with(density) { 4.dp.toPx() }
         // Keep breathing room around the group while preserving a 48dp peer target.
         val verticalInset = if (contentHeight >= 64.dp) 8.dp else 4.dp
@@ -1352,10 +1474,14 @@ internal fun DashboardHeroSensorPair(
             (availableHeight - with(density) { 8.dp.toPx() } - glyphSlack) / measured.peerHeight.coerceAtLeast(1)
         )
         val scale = minOf(widthScale, heightScale, 1f).coerceAtLeast(0.1f)
-        val identityColors = remember(selectedSensorIds) { tk.glucodata.SensorVisuals.distinctColorArgbMap(selectedSensorIds) }
-        val identityColor = Color(identityColors.entries.firstOrNull {
-            tk.glucodata.SensorIdentity.matches(it.key, shown.peer.sensorId)
-        }?.value ?: tk.glucodata.SensorVisuals.colorArgb(shown.peer.sensorId))
+        val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+        val identityColor by animateColorAsState(
+            targetValue = remember(selectedSensorIds, shown.peer.sensorId, colorRevision) {
+                Color(tk.glucodata.SensorVisuals.colorArgbForSelected(shown.peer.sensorId, selectedSensorIds))
+            },
+            animationSpec = ExpressiveMotion.defaultEffects(),
+            label = "HeroPeerTint"
+        )
         val peerColor = lerpColor(contentColor, identityColor, tk.glucodata.SensorVisuals.PEER_TEXT_BLEND)
         val peerTrend = tk.glucodata.logic.TrendEngine.TrendResult(
             tk.glucodata.logic.TrendEngine.TrendState.Unknown,
@@ -1425,7 +1551,8 @@ private fun DashboardHeroPeerStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val selectedColors = remember(selectedSensorIds, peerReadings) {
+        val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+        val selectedColors = remember(selectedSensorIds, peerReadings, colorRevision) {
             tk.glucodata.SensorVisuals.distinctColorArgbMap(
                 selectedSensorIds.ifEmpty { peerReadings.map { it.sensorId } }
             )
@@ -2414,9 +2541,8 @@ internal fun SignalQualityAndReadingAgeRow(
     val density = LocalDensity.current
     val gapPx = with(density) { SIGNAL_AGE_GAP.roundToPx() }
     val fadeWidthPx = with(density) { SIGNAL_AGE_FADE_WIDTH.toPx() }
-    // How many px of the indicator (measured from the counter's edge, gap included) the
-    // counter covers; 0 when both fit. Written in measure, read only in draw, so a change
-    // costs a redraw and never a recomposition.
+    // Pixels of the indicator covered by the counter. Let the usual gap compress
+    // before fading any text. Read only during draw.
     var overlapPx by remember { mutableIntStateOf(0) }
 
     // The counter's widest everyday form, so the row asks its card for the same width at
@@ -2454,7 +2580,7 @@ internal fun SignalQualityAndReadingAgeRow(
                 val height = maxOf(noise?.height ?: 0, counter?.height ?: 0, constraints.minHeight)
                 val counterX = width - counterWidth
                 overlapPx = if (noise != null && counter != null) {
-                    (noiseWidth + gapPx - counterX).coerceAtLeast(0)
+                    (noiseWidth - counterX).coerceAtLeast(0)
                 } else {
                     0
                 }
@@ -2534,11 +2660,9 @@ private const val SIGNAL_SHAKE_SWING_MS = 80
 private const val SIGNAL_SHAKE_SWINGS = 5
 private const val SIGNAL_SHAKE_REST_MS = 4_000L
 
-/** Breathing room the indicator wants before the counter; less than this counts as a collision. */
+/** Space the row asks for between the indicator and the clock. */
 private val SIGNAL_AGE_GAP = 8.dp
-/** How long the indicator's tail takes to dissolve under the counter. */
 private val SIGNAL_AGE_FADE_WIDTH = 16.dp
-
 /**
  * Bottom sheet for clear options in Dashboard
  */

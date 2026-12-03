@@ -1,6 +1,9 @@
 package tk.glucodata
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.math.abs
 
 /**
@@ -36,6 +39,8 @@ object SensorVisuals {
 
     @Volatile
     private var cachedOverrides: Map<String, Int>? = null
+    private val _colorRevision = MutableStateFlow(0L)
+    val colorRevision = _colorRevision.asStateFlow()
 
     private val palette = intArrayOf(
         0xFF6750A4.toInt(), // Primary purple
@@ -126,6 +131,7 @@ object SensorVisuals {
                 .apply()
         }
         cachedOverrides = updated
+        _colorRevision.update { it + 1 }
         // The watch paints peer traces in these colours too.
         if (!Applic.isWearable) runCatching { WearPrefsSync.push() }
     }
@@ -134,6 +140,7 @@ object SensorVisuals {
     @JvmStatic
     fun invalidateOverrides() {
         cachedOverrides = null
+        _colorRevision.update { it + 1 }
     }
 
     private fun normalizedSensorId(sensorId: String?): String? =
