@@ -3024,6 +3024,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="app_updates_source_title">Update source</string>
     <string name="app_updates_source_help">Any https address: a GitHub project, a fork or mirror of one, or your own update manifest. An update can only install if it is signed with the same key as your current build — that is what protects you, not where it came from.</string>
     <string name="app_updates_source_invalid">Enter an https:// address.</string>
+    <string name="app_updates_source_glucy_org" translatable="false">glucy.org</string>
     <string name="app_updates_source_reset">Use default</string>
     <string name="app_updates_action_save">Save</string>
     <string name="insulin_pens_title">Insulin pens</string>

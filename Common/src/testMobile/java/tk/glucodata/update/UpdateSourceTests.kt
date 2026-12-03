@@ -46,6 +46,16 @@ class UpdateSourceTests {
     }
 
     @Test
+    fun `the glucy.org preset resolves a versioned mirror artifact on the same host`() {
+        val url = UpdateSource.GLUCY_ORG_MANIFEST
+        assertEquals(UpdateSource.Resolved.Document(url), UpdateSource.resolve(url))
+        assertEquals(
+            "https://glucy.org/updates/releases/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha.apk",
+            UpdateSource.resolveArtifactUrl(url, "../releases/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha.apk")
+        )
+    }
+
+    @Test
     fun `a deep github url that is not a project root stays a document`() {
         // github.com/owner/repo/tree/main is a page, not a project root; fetching it as an API
         // would 404. Treating it as a document at least gives a sensible parse failure.
