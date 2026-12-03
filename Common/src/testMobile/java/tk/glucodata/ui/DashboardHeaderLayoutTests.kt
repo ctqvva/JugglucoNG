@@ -307,7 +307,7 @@ class DashboardHeaderLayoutTests {
         val total = label.text.spanStyles.single()
         assertEquals(label.style.fontSize, total.item.fontSize)
         assertEquals(AppTypography.labelLarge.fontWeight, total.item.fontWeight)
-        assertTrue(total.item.color.alpha < label.style.color.alpha)
+        assertEquals(Color.Unspecified, total.item.color)
         assertEquals(1, total.start)
         assertEquals(label.text.length, total.end)
     }

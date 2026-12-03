@@ -604,10 +604,7 @@ private fun SensorLifetimeLine(
             ) { shown ->
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
                 val typography = MaterialTheme.typography
-                val totalStyle = typography.labelLarge.toSpanStyle().copy(
-                    color = color.copy(alpha = color.alpha * 0.72f),
-                    fontFeatureSettings = "tnum"
-                )
+                val totalStyle = typography.labelLarge.toSpanStyle().copy(fontFeatureSettings = "tnum")
                 val label = remember(shown, countEnd, totalStyle) {
                     buildAnnotatedString {
                         append(shown)
@@ -623,7 +620,7 @@ private fun SensorLifetimeLine(
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = color,
+                    color = if (countEnd > 0) color.copy(alpha = color.alpha * 0.72f) else color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
