@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,11 +87,18 @@ class DashboardSensorControlsTests {
         assertEquals(targetSize, beforeTap.width, 1f)
         assertEquals(targetSize, beforeTap.height, 1f)
         arrow.performTouchInput { click() }
-        compose.mainClock.advanceTimeBy(48)
-        assertEquals("second", choices.first().serial)
-        compose.mainClock.advanceTimeBy(120)
+        compose.mainClock.advanceTimeBy(64)
         assertEquals("first", choices.first().serial)
+        val top = secondBounds.center.y
+        val bottom = firstBounds.center.y
+        for (name in listOf("First sensor", "Second sensor")) {
+            val y = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.center.y
+            assertTrue("$name should travel between $top and $bottom, was at $y", y > top && y < bottom)
+        }
         compose.mainClock.autoAdvance = true
+        assertEquals(top, compose.onNodeWithText("First sensor").fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        val down = compose.onNode(hasContentDescription("Move down") and hasClickAction())
+        assertEquals(top, down.fetchSemanticsNode().boundsInRoot.center.y, 1f)
         switch("First sensor").assertIsOff().performClick().assertIsOn()
     }
 }

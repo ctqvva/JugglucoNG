@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +38,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +65,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -356,7 +355,6 @@ internal fun DashboardSensorPanel(
         Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
             val showReadouts = noiseLevel > 0f || readingMillis != null
             val showRemainingHours = hoursRemaining in 0L..24L
-            val showDayCount = statusText == null && !showRemainingHours && daysText.isNotEmpty()
             Column(
                 modifier = Modifier.fillMaxSize()
                     .padding(horizontal = SensorPanelPadding, vertical = 12.dp),
@@ -387,9 +385,7 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f),
-                        // Keep the name optically centered between the readouts and the lifetime row.
-                        modifier = Modifier.offset(y = if (showReadouts && showDayCount) 2.dp else 0.dp)
+                        color = animatedContentColor.copy(alpha = 0.7f)
                     )
                 }
 
@@ -409,6 +405,7 @@ internal fun DashboardSensorPanel(
                         SensorLifetimeLine(
                             text = lifetimeText,
                             color = animatedContentColor,
+                            modifier = Modifier.padding(top = if (displayName.isNotEmpty()) 4.dp else 0.dp),
                             // The hourglass is the warning, so it always shows; the calendar
                             // is decoration and steps aside when the text needs its room.
                             iconIsDecorative = !showRemainingHours
@@ -583,6 +580,7 @@ private fun SensorNameLine(
  * really gets, and its intrinsic width always counts the icon — so the panel asks for
  * the room to show it, and drops it only when that room is not there.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SensorLifetimeLine(
     text: String,
@@ -604,21 +602,27 @@ private fun SensorLifetimeLine(
                 label = "SensorLifetime"
             ) { shown ->
                 val countEnd = if (iconIsDecorative) shown.takeWhile(Char::isDigit).length else 0
-                val label = remember(shown, countEnd, color) {
+                val typography = MaterialTheme.typography
+                val totalStyle = typography.bodyMedium.toSpanStyle().copy(
+                    color = color.copy(alpha = color.alpha * 0.72f),
+                    fontFeatureSettings = "tnum"
+                )
+                val label = remember(shown, countEnd, totalStyle) {
                     buildAnnotatedString {
                         append(shown)
                         if (countEnd in 1 until shown.length) {
-                            addStyle(SpanStyle(color = color.copy(alpha = color.alpha * 0.7f)), countEnd, shown.length)
+                            addStyle(totalStyle, countEnd, shown.length)
                         }
                     }
                 }
+                val style = if (countEnd > 0) typography.titleSmallEmphasized else typography.labelLarge
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    style = style.copy(
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (countEnd > 0) color.copy(alpha = color.alpha * 0.9f) else color,
+                    color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

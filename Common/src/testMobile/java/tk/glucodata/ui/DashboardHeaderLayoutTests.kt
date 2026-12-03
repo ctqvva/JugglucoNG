@@ -37,7 +37,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import tk.glucodata.ui.theme.AppTypography
@@ -251,7 +250,7 @@ class DashboardHeaderLayoutTests {
                             if (testControls) Box(Modifier.width(widthDp.dp).height(160.dp).testTag("chart"))
                         }
                         if (testControls) {
-                            DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, expansion, { expanded = false }) {
+                            DashboardSensorControlsOverlay({ anchor }, { origin }, expanded, expansion, { expanded = false }) { _, _ ->
                                 Column {
                                     Text("Sensor controls")
                                     Text("Another sensor")
@@ -288,7 +287,7 @@ class DashboardHeaderLayoutTests {
         assertTrue("reading stays whole", right("7,8") < panelLeft)
     }
 
-    @Test fun sensorRowsStayBalancedAroundTheTonalDayCount() {
+    @Test fun sensorLifetimeHasItsOwnGapAndUsesTheDateAndTimeTypePairing() {
         header(showReadingAge = true)
         val panel = panelBounds(SENSOR)
         val age = compose.onNodeWithText("s", substring = true, useUnmergedTree = true)
@@ -296,17 +295,18 @@ class DashboardHeaderLayoutTests {
         val name = compose.onNodeWithText(SENSOR, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val lifetime = compose.onNodeWithText("5 / 15", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(age.top - panel.top, panel.bottom - lifetime.bottom, 2f)
-        // The name keeps its small optical offset between the two readout lines.
-        assertEquals(8f, (name.top - age.bottom) - (lifetime.top - name.bottom), 2f)
+        assertEquals(8f, name.top - age.bottom, 2f)
+        assertEquals(16f, lifetime.top - name.bottom, 2f)
         assertEquals(panel.left + SensorPanelPadding.value * 2f, name.left, 1f)
         val iconAndGap = (SensorPanelIconSize.value + SensorPanelIconGap.value) * 2f
         assertEquals(name.left + iconAndGap, lifetime.left, 1f)
         val label = textLayout("5 / 15").layoutInput
-        assertEquals(AppTypography.labelLarge.fontSize, label.style.fontSize)
-        assertEquals(AppTypography.labelLarge.lineHeight, label.style.lineHeight)
+        assertEquals(AppTypography.titleSmallEmphasized.fontSize, label.style.fontSize)
+        assertEquals(AppTypography.titleSmallEmphasized.fontWeight, label.style.fontWeight)
+        assertEquals(AppTypography.titleSmallEmphasized.lineHeight, label.style.lineHeight)
         val total = label.text.spanStyles.single()
-        assertEquals(TextUnit.Unspecified, total.item.fontSize)
-        assertEquals(null, total.item.fontWeight)
+        assertEquals(label.style.fontSize, total.item.fontSize)
+        assertEquals(AppTypography.bodyMedium.fontWeight, total.item.fontWeight)
         assertTrue(total.item.color.alpha < label.style.color.alpha)
         assertEquals(1, total.start)
         assertEquals(label.text.length, total.end)

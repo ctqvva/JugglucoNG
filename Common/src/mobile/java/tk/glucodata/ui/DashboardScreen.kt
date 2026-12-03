@@ -2399,8 +2399,8 @@ fun DashboardScreen(
                     expanded = sensorControlsExpanded,
                     expansion = sensorControlsExpansion,
                     onDismiss = dismissSensorControls
-                ) { revealBottom ->
-                    DashboardSensorControls(availableSensors, revealBottom)
+                ) { revealBottom, containerColor ->
+                    DashboardSensorControls(availableSensors, revealBottom, containerColor)
                 }
             }
         }

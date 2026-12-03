@@ -4,10 +4,9 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,7 +53,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.LookaheadScope
@@ -117,7 +116,7 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
     expanded: Boolean,
     expansion: State<Float>,
     onDismiss: () -> Unit,
-    content: @Composable (State<Float>) -> Unit
+    content: @Composable (State<Float>, Color) -> Unit
 ) {
     if (!expanded && expansion.value <= 0f) return
 
@@ -191,7 +190,7 @@ internal fun BoxScope.DashboardSensorControlsOverlay(
                     Modifier.fillMaxWidth()
                         .padding(top = if (widthPx > bounds.width) shoulder else 0.dp)
                         .verticalScroll(rememberScrollState())
-                ) { content(revealBottom) }
+                ) { content(revealBottom, geometry.containerColor) }
             }
         }
     }
@@ -232,6 +231,7 @@ private fun Path.sensorControlsOutline(
 internal fun DashboardSensorControls(
     availableIds: List<String>,
     revealBottom: State<Float>,
+    containerColor: Color,
     viewModel: SensorViewModel = viewModel()
 ) {
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
@@ -269,7 +269,8 @@ internal fun DashboardSensorControls(
         onColorChange = { serial, argb ->
             if (!RestrictedMode.current().locked) viewModel.setSensorColor(serial, argb)
         },
-        revealBottom = revealBottom
+        revealBottom = revealBottom,
+        containerColor = containerColor
     )
 }
 
@@ -281,7 +282,15 @@ internal data class DashboardSensorChoice(
     val customColor: Boolean = false
 )
 
-private data class SensorMove(val serial: String, val step: Int)
+private class SensorMove(val serial: String, val step: Int)
+
+private class SensorRowActions(
+    val canToggle: Boolean,
+    val showTwoMoveSlots: Boolean,
+    val onMoveUp: (() -> Unit)?,
+    val onMoveDown: (() -> Unit)?,
+    val lastMove: SensorMove?
+)
 
 @Composable
 internal fun DashboardSensorControlsContent(
@@ -289,30 +298,24 @@ internal fun DashboardSensorControlsContent(
     onReorder: (String, String) -> Unit,
     onToggle: (String) -> Unit,
     onColorChange: (String, Int?) -> Unit,
-    revealBottom: State<Float>? = null
+    revealBottom: State<Float>? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer
 ) {
     val shown = visible.filter { it.shown }
     val currentOrder by rememberUpdatedState(visible)
     val reorder by rememberUpdatedState(onReorder)
+    val toggle by rememberUpdatedState(onToggle)
     var colorSensorId by remember { mutableStateOf<String?>(null) }
-    var pendingMove by remember { mutableStateOf<SensorMove?>(null) }
+    var lastMove by remember { mutableStateOf<SensorMove?>(null) }
     val view = LocalView.current
     val moveUp = stringResource(R.string.food_move_up)
     val moveDown = stringResource(R.string.food_move_down)
-    fun move(from: Int, to: Int) {
+    fun move(from: Int, to: Int, fromArrow: Boolean = false) {
         val source = currentOrder.getOrNull(from) ?: return
         val target = currentOrder.getOrNull(to) ?: return
         if (source.serial == target.serial) return
+        lastMove = if (fromArrow) SensorMove(source.serial, to - from) else null
         reorder(source.serial, target.serial)
-    }
-
-    LaunchedEffect(pendingMove) {
-        val request = pendingMove ?: return@LaunchedEffect
-        // Keep the tap visible before reordering can replace the pressed button.
-        delay(96L)
-        val index = currentOrder.indexOfFirst { it.serial == request.serial }
-        move(index, index + request.step)
-        pendingMove = null
     }
 
     // The 40 dp button sits inside a 48 dp target. Match its visible inset to the end chip.
@@ -320,7 +323,6 @@ internal fun DashboardSensorControlsContent(
         Modifier.fillMaxWidth().padding(start = 8.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        val onColorClick: (String) -> Unit = { colorSensorId = it }
         if (visible.isEmpty()) {
             Text(
                 stringResource(R.string.loading_data),
@@ -329,43 +331,58 @@ internal fun DashboardSensorControlsContent(
             )
         }
         LookaheadScope {
+            val serials = visible.mapTo(mutableSetOf()) { it.serial }
+            val rows = remember(serials) {
+                serials.associateWith {
+                    // The drag slots are positional. Carry the row's layout and arrow state
+                    // with the sensor so the same nodes can animate into the next slot.
+                    movableContentOf<SensorRowActions, DashboardSensorChoice, Modifier, Modifier> {
+                        actions, sensor, dragHandle, modifier ->
+                        DashboardSensorControlRow(
+                            sensor = sensor,
+                            actions = actions,
+                            onToggle = { toggle(sensor.serial) },
+                            onColorClick = { colorSensorId = sensor.serial },
+                            dragHandle = dragHandle,
+                            modifier = modifier
+                        )
+                    }
+                }
+            }
             ReorderableColumn(
                 list = visible,
-                onSettle = ::move,
+                onSettle = { from, to -> move(from, to) },
                 onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) { index, sensor, dragging ->
                 key(sensor.serial) {
-                    ReorderableItem {
+                    val feedback = lastMove?.takeIf { it.serial == sensor.serial }
+                    ReorderableItem(Modifier.zIndex(if (feedback == null) 0f else 0.5f)) {
                         val canMoveUp = index > 0
                         val canMoveDown = index < visible.lastIndex
                         val canDrag = visible.size > 1
-                        val onMove: (Int) -> Unit = { step ->
-                            if (pendingMove == null) pendingMove = SensorMove(sensor.serial, step)
-                        }
+                        val onMoveUp = if (canMoveUp) ({ move(index, index - 1, fromArrow = true) }) else null
+                        val onMoveDown = if (canMoveDown) ({ move(index, index + 1, fromArrow = true) }) else null
                         val actions = buildList {
-                            if (canMoveUp) add(CustomAccessibilityAction(moveUp) { move(index, index - 1); true })
-                            if (canMoveDown) add(CustomAccessibilityAction(moveDown) { move(index, index + 1); true })
+                            if (onMoveUp != null) add(CustomAccessibilityAction(moveUp) { onMoveUp(); true })
+                            if (onMoveDown != null) add(CustomAccessibilityAction(moveDown) { onMoveDown(); true })
                         }
-                        DashboardSensorControlRow(
-                            sensor = sensor,
-                            canToggle = !sensor.shown || shown.size > 1,
-                            onToggle = onToggle,
-                            onColorClick = onColorClick,
-                            showTwoMoveSlots = visible.size > 2,
-                            onMoveUp = if (canMoveUp) ({ onMove(-1) }) else null,
-                            onMoveDown = if (canMoveDown) ({ onMove(1) }) else null,
-                            pendingStep = pendingMove?.takeIf { it.serial == sensor.serial }?.step,
-                            dragHandle = if (canDrag) Modifier.draggableHandle(
+                        rows.getValue(sensor.serial)(
+                            SensorRowActions(!sensor.shown || shown.size > 1, visible.size > 2, onMoveUp, onMoveDown, feedback),
+                            sensor,
+                            if (canDrag) Modifier.draggableHandle(
                                 onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
                             ).semantics {
                                 contentDescription = sensor.name
                                 customActions = actions
-                            } else null,
-                            modifier = (if (dragging) Modifier else Modifier.animateBounds(
+                            } else Modifier,
+                            (if (dragging) Modifier else Modifier.animateBounds(
                                 lookaheadScope = this@LookaheadScope,
                                 boundsTransform = BoundsTransform { _, _ -> ExpressiveMotion.defaultSpatial() }
-                            )).revealSensorControl(revealBottom)
+                            ))
+                                .revealSensorControl(revealBottom)
+                                // The foreground row occludes the other row as they cross.
+                                .background(containerColor)
                         )
                     }
                 }
@@ -407,58 +424,64 @@ private fun Modifier.revealSensorControl(revealBottom: State<Float>?): Modifier 
 @Composable
 private fun DashboardSensorControlRow(
     sensor: DashboardSensorChoice,
-    canToggle: Boolean,
-    onToggle: (String) -> Unit,
-    onColorClick: (String) -> Unit,
-    showTwoMoveSlots: Boolean,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
-    pendingStep: Int?,
-    dragHandle: Modifier? = null,
-    modifier: Modifier = Modifier
+    actions: SensorRowActions,
+    onToggle: () -> Unit,
+    onColorClick: () -> Unit,
+    dragHandle: Modifier,
+    modifier: Modifier
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Row(dragHandle ?: Modifier, verticalAlignment = Alignment.CenterVertically) {
-            if (onMoveUp != null) {
-                SensorMoveButton(Symbols.ArrowUpwardFilled, R.string.food_move_up, -1, pendingStep == -1, onMoveUp)
-            } else if (showTwoMoveSlots) {
-                Box(Modifier.size(48.dp))
-            }
-            if (onMoveDown != null) {
-                SensorMoveButton(Symbols.ArrowDownwardFilled, R.string.food_move_down, 1, pendingStep == 1, onMoveDown)
-            } else if (showTwoMoveSlots) {
-                Box(Modifier.size(48.dp))
+        Row(dragHandle, verticalAlignment = Alignment.CenterVertically) {
+            val up = actions.onMoveUp
+            val down = actions.onMoveDown
+            if (actions.showTwoMoveSlots) {
+                SensorMoveSlot(-1, actions.lastMove?.takeIf { it.step == -1 }, up)
+                SensorMoveSlot(1, actions.lastMove?.takeIf { it.step == 1 }, down)
+            } else {
+                val onClick = up ?: down
+                if (onClick != null) SensorMoveButton(if (up != null) -1 else 1, actions.lastMove, onClick)
             }
         }
         SensorIdentityControl(
             name = sensor.name,
             selected = sensor.shown,
             selectable = true,
-            toggleEnabled = canToggle,
+            toggleEnabled = actions.canToggle,
             animateSelection = true,
             color = Color(sensor.colorArgb),
-            onToggle = { onToggle(sensor.serial) },
-            onPickColor = { onColorClick(sensor.serial) },
+            onToggle = onToggle,
+            onPickColor = onColorClick,
             modifier = Modifier.weight(1f)
         )
     }
 }
 
+@Composable
+private fun SensorMoveSlot(step: Int, lastMove: SensorMove?, onClick: (() -> Unit)?) {
+    if (onClick == null) Box(Modifier.size(48.dp))
+    else SensorMoveButton(step, lastMove, onClick)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SensorMoveButton(
-    icon: ImageVector,
-    description: Int,
     step: Int,
-    confirming: Boolean,
+    lastMove: SensorMove?,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val travel by animateFloatAsState(
-        targetValue = if (pressed || confirming) 1f else 0f,
-        animationSpec = ExpressiveMotion.fastSpatial(),
-        label = "SensorMoveArrowTravel"
+    var confirming by remember { mutableStateOf(false) }
+    LaunchedEffect(lastMove) {
+        confirming = lastMove != null
+        if (lastMove != null) {
+            delay(120L)
+            confirming = false
+        }
+    }
+    val turn = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 180f else -180f
+    val angle by animateFloatAsState(
+        targetValue = if (step < 0) 0f else turn,
+        animationSpec = ExpressiveMotion.defaultSpatial(),
+        label = "SensorMoveArrowDirection"
     )
     val feedback by animateFloatAsState(
         targetValue = if (confirming) 0.12f else 0f,
@@ -467,18 +490,17 @@ private fun SensorMoveButton(
     )
     val shapes = IconButtonDefaults.shapes()
     val contentColor = LocalContentColor.current
-    val label = stringResource(description)
+    val label = stringResource(if (step < 0) R.string.food_move_up else R.string.food_move_down)
     IconButton(
         onClick = onClick,
         modifier = Modifier.semantics { contentDescription = label },
         shapes = if (confirming) shapes.copy(shape = shapes.pressedShape) else shapes,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = contentColor.copy(alpha = feedback)),
-        interactionSource = interactionSource
+        colors = IconButtonDefaults.iconButtonColors(containerColor = contentColor.copy(alpha = feedback))
     ) {
         Icon(
-            icon,
+            Symbols.ArrowUpwardFilled,
             contentDescription = null,
-            Modifier.size(18.dp).graphicsLayer { translationY = step * 4.dp.toPx() * travel }
+            Modifier.size(18.dp).graphicsLayer { rotationZ = angle }
         )
     }
 }
