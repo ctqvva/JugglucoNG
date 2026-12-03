@@ -6,7 +6,7 @@ Glucy (formerly JugglucoNG) is an experimental continuous glucose monitoring app
 
 Originally forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes, it continues to evolve with a modern Compose UI using Material 3, a sensor-independent data layer, support for multiple CGM systems, a treatment journal with IOB/eIOB/COB tracking, predictive simulation, a redesigned alarm engine, and bidirectional Nightscout integration.
 
-![Screenshot](docs/assets/juggluco_screenshot.png)
+[Website](https://glucy.org/)
 
 <sub>English · Беларуская · 中文 · Deutsch · Español · Français · Italiano · Nederlands · Polski · Português · Русский · Svenska · Soomaali · Türkçe · Українська · Монгол</sub>
 
@@ -18,7 +18,7 @@ Originally forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap 
 ## Download
 
 <!-- download-info:start -->
-[![Download JugglucoNG 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)
+[![Download Glucy 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)
 <!-- download-info:end -->
 
 <sub>Android 8.0 or newer · [Release notes][download-release] · [Wear OS][download-wear] · [Phone DUB][download-phone-dub] · [Wear OS DUB][download-wear-dub]</sub>
