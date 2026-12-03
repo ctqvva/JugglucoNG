@@ -3515,11 +3515,18 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Ontvanger-ID en verbindingsgegevens</string>
-    <string name="libre3_managed_receiver_account">LibreView-account als ontvanger-ID gebruiken</string>
-    <string name="libre3_managed_receiver_desc">Ontvanger-ID in het NFC-commando: %1$s. Behoud de account-ID voor eerder met Juggluco gestarte sensoren; schakel uit voor een eigen ID van deze telefoon.</string>
-    <string name="libre3_managed_identity_none">Verbindingsgegevens nog niet gedownload. Kies ‘Identiteiten downloaden’ en scan daarna de sensor.</string>
+    <string name="libre3_managed_receiver_account">LibreView-account-ID gebruiken</string>
+    <string name="libre3_managed_receiver_desc">Ontvanger-ID %1$s</string>
+    <string name="libre3_managed_identity_none">Niet gedownload</string>
     <string name="libre3_managed_identity_list">App-identiteitenset %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">De app downloadt en controleert verbindingsgegevens automatisch en bewaart ze versleuteld op deze telefoon voor offline gebruik. Bestandsimport en eigen bronnen zijn optionele geavanceerde instellingen.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG downloadt deze gegevens normaal bij het scannen van een Libre 3-sensor.</string>
+    <string name="libre3_managed_receiver_own">Ontvanger-ID van de telefoon %1$s</string>
+    <string name="libre3_managed_receiver_help">Gebruik dezelfde ontvanger-ID bij het overzetten van een actieve sensor.</string>
+    <string name="libre3_managed_credentials">Verbindingsgegevens</string>
+    <string name="libre3_managed_identity_ready">Op deze telefoon opgeslagen</string>
+    <string name="libre3_managed_source_title">Aangepaste bron</string>
+    <string name="libre3_managed_remove_title">Verbindingsgegevens verwijderen?</string>
+    <string name="libre3_managed_remove_desc">Verbonden sensoren kunnen stoppen met het sturen van metingen totdat de gegevens zijn hersteld.</string>
     <string name="libre3_managed_identity_source">Bron %1$s (sha256 %2$s…) via %3$s</string>
     <string name="libre3_managed_identity_download">Identiteiten downloaden</string>
     <string name="libre3_managed_source_url">URL van identiteitsbron (https)</string>
@@ -3531,9 +3538,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="libre3_managed_identity_remove">Verwijderen</string>
     <string name="libre3_managed_identity_imported">%1$d app-identiteiten geïmporteerd</string>
     <string name="libre3_managed_identity_import_failed">Verbindingsgegevens konden niet worden geladen: %1$s</string>
-    <string name="libre3_managed_identity_missing">Verbindingsgegevens ontbreken. Open Instellingen → Libre 3, controleer internet en probeer opnieuw te downloaden. De sensor is niet gewijzigd.</string>
+    <string name="libre3_managed_identity_missing">Open onder Sensoren Sensor toevoegen → Libre → Libre 3 om de verbindingsgegevens te downloaden.</string>
     <string name="libre3_status_services_missing">Sensordiensten ontbreken; opnieuw proberen</string>
-    <string name="libre3_lingo_identity_missing">Importeer een Lingo-app-identiteit via Instellingen → Libre 3 voordat je deze sensor scant.</string>
+    <string name="libre3_lingo_identity_missing">Open onder Sensoren Sensor toevoegen → Libre → Libre 3 om vóór het scannen een Lingo-identiteitsbestand te importeren.</string>
     <string name="libre3_lingo_version_unsupported">Deze Lingo-sensor gebruikt een beveiligingsversie die niet wordt ondersteund.</string>
     <string name="libre3_status_certificate_rejected">Sensorcertificaat niet herkend; scan de sensor opnieuw</string>
     <string name="libre3_status_identity_missing">Geen Libre 3-app-identiteit geïmporteerd</string>

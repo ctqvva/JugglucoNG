@@ -19,15 +19,15 @@ a stored PIN or address needs one NFC scan.
 1. Install the Mobile APK from the PR's successful **current-head** CI build.
    Record the commit, app version, Android version, sensor model and region.
 2. Keep a working independent glucose reader available during this first test.
-3. Open **Settings → Libre 3**. This page is available on a fresh
-   install without a LibreView account or an existing sensor.
-4. Open it while online. It automatically downloads the required
-   connection credentials from the pinned public source, decompresses them,
-   checks SHA-256 and the certificate/key match, and saves them encrypted on the
-   phone. Wait for the saved identity set to appear. If a download fails, check
-   internet access and select **Download identities** to retry. Once saved,
-   credentials work offline. No manual file or URL is needed for normal setup.
-5. Leave **Use LibreView account as receiver ID** enabled for sensors started by
+3. Open **Sensors → Add sensor → Libre → Libre 3**. After pairing a sensor with
+   the managed driver, the same page also appears under **Settings → Devices**.
+4. The first Libre 3 NFC scan normally downloads the required connection
+   credentials from the pinned public source, verifies them, and saves them
+   encrypted on the phone. To prefetch them or retry a failed download, expand
+   **Connection credentials** and tap **Download identities** while online.
+   Saved credentials work offline. Import a Lingo identity file here before
+   scanning a Lingo.
+5. Leave **Use LibreView account ID** enabled for sensors started by
    Juggluco. An absent account ID refuses the scan with the legacy 0xF8 result.
    Only choose this phone's own ID deliberately, for the intended activation.
 6. Scan the Libre 3 / 3 Plus sensor with NFC once the credentials are ready.
@@ -156,8 +156,8 @@ services used are the generic managed-sensor mirror and lifecycle services.
   that was reading a Libre 3 through the removed driver converts its own record the same
   way as the phone and downloads credentials itself if it is online. Not hardware-tested.
 - **Lingo:** The managed driver recognizes NFC product type 9 with security version 3.
-  Import the matching Lingo app identity in Settings → Libre 3, in the existing identity
-  JSON format, before scanning. The import requires the certificate
+  Before scanning, use **Sensors → Add sensor → Libre → Libre 3 → Connection credentials**
+  to import the matching Lingo app identity. The JSON file requires the certificate
   and matching P-256 scalar for the Lingo v3 app identity. The certificate must match
   the certificate fingerprint in `Libre3Lingo.kt`. The app keeps the identity and
   cached authorization in the device-local store. The regular Libre 3 identity

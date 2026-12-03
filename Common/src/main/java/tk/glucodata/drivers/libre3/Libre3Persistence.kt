@@ -361,6 +361,9 @@ object Libre3Persistence {
 
     // ---- sensors ----
 
+    fun hasPairedSensors(context: Context): Boolean =
+        !prefs(context).getStringSet(KEY_SENSORS, null).isNullOrEmpty()
+
     fun sensorIds(context: Context): List<String> =
         prefs(context).getStringSet(KEY_SENSORS, emptySet()).orEmpty().sorted()
 

@@ -111,6 +111,7 @@ fun ExpressiveSettingsScreen(
     val showMqAccount = remember(context, sensorStatusRevision) {
         tk.glucodata.drivers.mq.MQRegistry.persistedRecords(context).isNotEmpty()
     }
+    val showLibre3 = rememberLibre3SettingsAvailable(context)
     // LibreView is relevant whenever the account is already set up *or* a Libre-family
     // sensor is active — the account no longer has to be configured in the setup wizard first.
     val showLibreView = remember {
@@ -238,12 +239,13 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val searchCandidates = remember(
-        context, searchLocales, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
+        context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
         notificationChartEnabled, doseHints
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
+                SettingsSearchCondition.LIBRE3 -> showLibre3
                 SettingsSearchCondition.LIBREVIEW -> showLibreView
                 SettingsSearchCondition.DEXCOM_SHARE -> showDexcomShare
                 SettingsSearchCondition.CLARITY -> showClarity
@@ -655,14 +657,6 @@ fun ExpressiveSettingsScreen(
                     iconTint = sharingColor,
                     position = CardPosition.MIDDLE
                 )
-                SettingsItem(
-                    title = stringResource(R.string.libre3_managed_title),
-                    subtitle = stringResource(R.string.libre3_managed_settings_desc),
-                    icon = Symbols.NfcFilled,
-                    iconTint = sharingColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate("settings/libre3") }
-                )
                 if (showLibreView) {
                     SettingsItem(
                         title = stringResource(R.string.libreview_config),
@@ -784,9 +778,19 @@ fun ExpressiveSettingsScreen(
                     subtitle = stringResource(R.string.glucose_meters_desc),
                     icon = Symbols.BloodtypeFilled,
                     iconTint = devicesColor,
-                    position = CardPosition.BOTTOM,
+                    position = if (showLibre3) CardPosition.MIDDLE else CardPosition.BOTTOM,
                     onClick = { navController.navigate("settings/glucose-meters") }
                 )
+                if (showLibre3) {
+                    SettingsItem(
+                        title = stringResource(R.string.libre3_managed_title),
+                        subtitle = stringResource(R.string.libre3_managed_settings_desc),
+                        icon = Symbols.NfcFilled,
+                        iconTint = devicesColor,
+                        position = CardPosition.BOTTOM,
+                        onClick = { navController.navigate("settings/libre3") }
+                    )
+                }
             }
         }
 

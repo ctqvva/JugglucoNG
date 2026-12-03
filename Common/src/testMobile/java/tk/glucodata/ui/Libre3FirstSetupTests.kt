@@ -3,14 +3,15 @@ package tk.glucodata.ui
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.navigation.compose.rememberNavController
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -24,8 +25,12 @@ import tk.glucodata.AutoSensorSwitch
 import tk.glucodata.R
 import tk.glucodata.WatchInterop
 import tk.glucodata.drivers.libre3.Libre3Persistence
+import tk.glucodata.drivers.libre3.Libre3IdentityProvisioning
+import tk.glucodata.drivers.libre3.Libre3Lingo
 import tk.glucodata.drivers.libre3.Libre3ReviewApplication
 import tk.glucodata.drivers.libre3.Libre3ReviewNatives
+import tk.glucodata.drivers.libre3.Libre3SensorRecord
+import tk.glucodata.ui.setup.LibreSetupWizard
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Libre3ReviewApplication::class, shadows = [Libre3ReviewNatives::class])
@@ -42,13 +47,59 @@ class Libre3FirstSetupTests {
         }
     }
 
-    @Test fun freshSetupNeedsNoLibreViewAccountAndHidesManualSourceFields() {
-        compose.setContent { JugglucoTheme(ThemeMode.DARK) { Libre3SettingsScreen(rememberNavController()) } }
+    @Test fun settingsAndSearchFollowLocalPairingsEvenWithoutReadings() {
+        compose.setContent { Text(if (rememberLibre3SettingsAvailable(LocalContext.current)) "shown" else "hidden") }
+        fun libreSearchEntries() = SettingsSearchIndex.resolve(app) { condition ->
+            condition != SettingsSearchCondition.LIBRE3 || Libre3Persistence.hasPairedSensors(app)
+        }.filter { it.item.entry.target == SettingsSearchTarget.Route("settings/libre3") }
+
+        assertTrue(libreSearchEntries().isEmpty())
+        compose.onNodeWithText("hidden").assertExists()
+        compose.runOnIdle {
+            Libre3Persistence.setCustomIdentitySource(app, Libre3IdentityProvisioning.defaultSource)
+            tk.glucodata.Natives.setlibreAccountIDnumber(0x11223344L)
+        }
+        assertTrue(libreSearchEntries().isEmpty())
+        compose.onNodeWithText("hidden").assertExists()
+
+        compose.runOnIdle {
+            Libre3Persistence.saveSensor(
+                app,
+                Libre3SensorRecord(
+                    sensorId = "0D1234ABC",
+                    bleAddress = "12:34:56:78:90:AB",
+                    blePin = ByteArray(4),
+                    startTimeMs = 0L,
+                    warmupMinutes = 0,
+                    wearMinutes = 14 * 24 * 60,
+                    receiverId = 1001L,
+                    firmware = "",
+                    securityVersion = 3,
+                    productType = Libre3Lingo.PRODUCT_TYPE,
+                ),
+            )
+        }
+        compose.onNodeWithText("shown").assertExists()
+        assertEquals(2, libreSearchEntries().size)
+        compose.runOnIdle { Libre3Persistence.removeSensor(app, "0D1234ABC") }
+        compose.onNodeWithText("hidden").assertExists()
+        assertTrue(libreSearchEntries().isEmpty())
+    }
+
+    @Test fun firstSetupWizardOpensControlsAndKeepsCredentialToolsCollapsed() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                LibreSetupWizard(onDismiss = {}, onScanNfc = {})
+            }
+        }
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_title)).performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.libre3_managed_receiver_account)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_identity_import)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_credentials)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_identity_import)).assertExists()
         compose.onNodeWithText(app.getString(R.string.libre3_managed_source_url)).assertDoesNotExist()
-        val entries = SettingsSearchIndex.entries.filter { it.title in setOf(R.string.libre3_managed_title, R.string.libre3_managed_receiver_account) }
-        assertEquals(2, entries.size)
-        assertTrue(entries.all { it.condition == null })
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_source_title)).performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.libre3_managed_source_url)).assertExists()
     }
 
     @Test fun automaticSwitchPreferencePersistsEvenIfWatchPushIsUnavailable() {
@@ -78,7 +129,7 @@ class Libre3FirstSetupTests {
             val activityContext = LocalContext.current
             context = remember { failedStorageContext(activityContext) }
             CompositionLocalProvider(LocalContext provides context) {
-                JugglucoTheme(ThemeMode.DARK) { Libre3SettingsScreen(rememberNavController()) }
+                JugglucoTheme(ThemeMode.DARK) { Libre3SettingsScreen(onBack = {}) }
             }
         }
         val error = app.getString(R.string.libre3_managed_receiver_save_failed)
