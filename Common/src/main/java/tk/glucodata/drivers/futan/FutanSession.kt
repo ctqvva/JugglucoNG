@@ -18,6 +18,7 @@ class FutanSession(
         data class Activation(val ms: Long) : Action()
         data class Status(val text: String) : Action()
         data class Interval(val seconds: Int) : Action()
+        data class Calibration(val calibration: FutanCalibration) : Action()
         object AuthRejected : Action()
         object HistoryComplete : Action()
     }
@@ -46,7 +47,7 @@ class FutanSession(
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
         FutanProtocol.Packet.AuthOk -> {
             isAuthorized = true
-            settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+            settingsWrite(FutanProtocol.SUB_SN)
         }
 
         is FutanProtocol.Packet.AuthFailed -> {
@@ -93,6 +94,7 @@ class FutanSession(
             FutanProtocol.SUB_READY_TIME -> 2
             FutanProtocol.SUB_LATEST_INDEX -> 2
             FutanProtocol.SUB_INTERVAL -> 2
+            FutanProtocol.SUB_SN -> 8
             else -> 0
         }
         if (packet.params.size < minimum) return emptyList()
@@ -152,6 +154,14 @@ class FutanSession(
         FutanProtocol.SUB_INTERVAL -> {
             val seconds = u16le(packet.params, 0)
             if (seconds in 1..3_600) listOf(Action.Interval(seconds)) else emptyList()
+        }
+
+        FutanProtocol.SUB_SN -> {
+            val psn = String(packet.params, Charsets.US_ASCII).trim().trimEnd('\u0000')
+            val calibration = FutanCalibration.fromSn(psn)
+            val actions = mutableListOf<Action>()
+            if (calibration != null) actions += Action.Calibration(calibration)
+            actions + settingsWrite(FutanProtocol.SUB_MAX_INDEX)
         }
 
         else -> emptyList()

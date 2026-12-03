@@ -90,8 +90,9 @@ class FutanSessionTests {
     @Test
     fun handshakeFollowsVendorSubcodeOrder() {
         val s = session()
-        assertTrue(subWrite(s.onPacket(FutanProtocol.Packet.AuthOk), FutanProtocol.SUB_MAX_INDEX))
+        assertTrue(subWrite(s.onPacket(FutanProtocol.Packet.AuthOk), FutanProtocol.SUB_SN))
         assertTrue(s.isAuthorized)
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_SN, 0, 0, 0, 0, 0, 0, 0, 0)), FutanProtocol.SUB_MAX_INDEX))
         assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_MAX_INDEX, 50, 0)), FutanProtocol.SUB_BATTERY))
         assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_BATTERY, 88)), FutanProtocol.SUB_STATE))
         assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_STATE, 1)), FutanProtocol.SUB_ACTIVATION_TIME))
@@ -148,4 +149,21 @@ class FutanSessionTests {
         assertTrue(actions.filterIsInstance<FutanSession.Action.Record>().isEmpty())
         assertEquals(5, s.lastIndex)
     }
+    @Test
+    fun authOkRequestsThePortableSerial() {
+        val s = session()
+        val actions = s.onPacket(FutanProtocol.Packet.AuthOk)
+        assertTrue(subWrite(actions, FutanProtocol.SUB_SN))
+    }
+
+    @Test
+    fun aPortableSerialDerivesCalibration() {
+        val s = session()
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        val psn = "CB123412750817"
+        val actions = s.onPacket(FutanProtocol.Packet.Settings(FutanProtocol.SUB_SN, psn.toByteArray()))
+        val calibration = actions.filterIsInstance<FutanSession.Action.Calibration>().singleOrNull()
+        assertEquals(FutanCalibration.fromSn(psn), calibration?.calibration)
+    }
+
 }

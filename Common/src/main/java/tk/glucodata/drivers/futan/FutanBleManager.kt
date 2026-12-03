@@ -346,6 +346,10 @@ class FutanBleManager(
                 is FutanSession.Action.Interval -> {
                     Applic.app?.let { FutanPersistence.setIntervalSeconds(it, action.seconds) }
                 }
+
+                is FutanSession.Action.Calibration -> {
+                    Applic.app?.let { FutanPersistence.setCalibration(it, action.calibration) }
+                }
                 FutanSession.Action.HistoryComplete -> {
                     sink.flushPending().filterNot { it.isHistory }
                         .forEach { markLocalReadingAccepted(it.record.timestampMs) }
