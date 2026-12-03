@@ -620,7 +620,7 @@ private fun SensorLifetimeLine(
                         textDirection = TextDirection.ContentOrLtr,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (countEnd > 0) color.copy(alpha = color.alpha * 0.72f) else color,
+                    color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
