@@ -1008,7 +1008,9 @@ object CalibrationManager {
         if (::prefs.isInitialized) {
             prefs.edit().putBoolean(KEY_FREEZE_DISPLAYED_VALUES, enabled).apply()
         }
-        requestUiRefreshAfterCalibrationChange()
+        UiRefreshBus.requestDataRefresh()
+        UiRefreshBus.requestStatusRefresh()
+        tk.glucodata.WearSync2.onSealPolicyChanged()
         Log.i(TAG, "Freeze displayed values: $enabled")
     }
 
@@ -1023,7 +1025,9 @@ object CalibrationManager {
         if (::prefs.isInitialized) {
             prefs.edit().putInt(KEY_DISPLAY_SEAL_GRACE_HOURS, hours).apply()
         }
-        requestUiRefreshAfterCalibrationChange()
+        UiRefreshBus.requestDataRefresh()
+        UiRefreshBus.requestStatusRefresh()
+        tk.glucodata.WearSync2.onSealPolicyChanged()
         Log.i(TAG, "Display seal grace: ${hours}h")
     }
 

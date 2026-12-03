@@ -1,0 +1,186 @@
+package tk.glucodata
+
+import java.io.File
+import java.nio.ByteBuffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class WearSealedDisplaySyncTests {
+
+    private val serial = "493008040"
+
+    @Before
+    fun setup() {
+        WearSealedDisplayStore.clearForTests()
+    }
+
+    @After
+    fun tearDown() {
+        WearSealedDisplayStore.clearForTests()
+    }
+
+    @Test
+    fun chunkEncodesAndDecodesSealedTrailerAlongsideLibre3GridTrailer() {
+        val baseSec = 1_795_000_020L
+        val triples = longArrayOf(
+            baseSec, 1100L, 1080L,
+            baseSec + 60L, 1120L, 1090L,
+            baseSec + 120L, 1150L, 1110L,
+        )
+        val sealedMgdl10 = intArrayOf(1240, 0, 1310)
+        val sealedViewModes = byteArrayOf(0, -1, 1)
+        val libre3Grid = 1_794_900_000L
+
+        val encoded = WearSync2.encodeChunk(
+            serial = serial,
+            triples = triples,
+            offset = 0,
+            count = 3,
+            final = true,
+            libre3Grid = libre3Grid,
+            includeSealedTrailer = true,
+            freezeEnabled = true,
+            sealedMgdl10 = sealedMgdl10,
+            sealedViewModes = sealedViewModes,
+        )
+
+        val buf = ByteBuffer.wrap(encoded)
+        assertEquals(1, buf.get().toInt()) // version
+        assertEquals(1, buf.get().toInt()) // final
+        val count = buf.short.toInt() and 0xFFFF
+        assertEquals(3, count)
+        val serialLen = buf.get().toInt() and 0xFF
+        buf.position(buf.position() + serialLen)
+        val trailerAt = buf.position() + count * 16
+
+        // Older watches read the Libre 3 trailer directly at trailerAt.
+        assertEquals(0x4C33475A, buf.getInt(trailerAt))
+        assertEquals(libre3Grid, buf.getLong(trailerAt + 4))
+
+        val decoded = WearSync2.decodeTrailers(buf, trailerAt, count)
+        assertEquals(libre3Grid, decoded.libre3Grid)
+        assertTrue(decoded.hasSealedTrailer)
+        assertTrue(decoded.freezeEnabled)
+        assertEquals(
+            listOf(
+                WearSync2.SealedWireEntry(indexInChunk = 0, mgdl10 = 1240, viewMode = 0),
+                WearSync2.SealedWireEntry(indexInChunk = 2, mgdl10 = 1310, viewMode = 1),
+            ),
+            decoded.sealedEntries,
+        )
+    }
+
+    @Test
+    fun chunkEncodesFreezeDisabledFlagWithZeroEntriesAndLegacyChunkHasNoSealedTrailer() {
+        val triples = longArrayOf(1_795_000_020L, 1000L, 0L)
+        val disabledChunk = WearSync2.encodeChunk(
+            serial = serial,
+            triples = triples,
+            offset = 0,
+            count = 1,
+            final = true,
+            libre3Grid = 0L,
+            includeSealedTrailer = true,
+            freezeEnabled = false,
+            sealedMgdl10 = intArrayOf(1200),
+            sealedViewModes = byteArrayOf(0),
+        )
+        val buf = ByteBuffer.wrap(disabledChunk)
+        buf.get(); buf.get()
+        val count = buf.short.toInt() and 0xFFFF
+        val serialLen = buf.get().toInt() and 0xFF
+        val trailerAt = buf.position() + serialLen + count * 16
+        val decoded = WearSync2.decodeTrailers(buf, trailerAt, count)
+        assertTrue(decoded.hasSealedTrailer)
+        assertFalse(decoded.freezeEnabled)
+        assertTrue(decoded.sealedEntries.isEmpty())
+
+        val legacyChunk = WearSync2.encodeChunk(serial, triples, 0, 1, true, 0L)
+        val legacyBuf = ByteBuffer.wrap(legacyChunk)
+        legacyBuf.get(); legacyBuf.get()
+        val legacyCount = legacyBuf.short.toInt() and 0xFFFF
+        val legacyLen = legacyBuf.get().toInt() and 0xFF
+        val legacyTrailers = WearSync2.decodeTrailers(legacyBuf, legacyBuf.position() + legacyLen + legacyCount * 16, legacyCount)
+        assertFalse(legacyTrailers.hasSealedTrailer)
+        assertEquals(0L, legacyTrailers.libre3Grid)
+    }
+
+    @Test
+    fun storePreservesOutsideSpanUnsealsInsideSpanClearsOnFreezeOffAndRoundTripsDisk() {
+        val minuteMs = 60_000L
+        val m1 = 29_900_000L
+        val m2 = m1 + 1L
+        val m3 = m1 + 2L
+        val nowMs = (m3 + 10L) * minuteMs
+
+        // Initial deep sync seals m1 and m2.
+        WearSealedDisplayStore.applyChunk(
+            serial = serial,
+            fromMinute = m1,
+            toMinute = m3,
+            freezeEnabled = true,
+            sealedByMinute = mapOf(
+                m1 to WearSealedDisplayStore.Entry(124.0f, 0),
+                m2 to WearSealedDisplayStore.Entry(128.5f, 0),
+            ),
+            nowMs = nowMs,
+        )
+        assertEquals(124.0f, WearSealedDisplayStore.lookup(serial, m1 * minuteMs + 15_000L)!!.displayMgdl, 0.01f)
+        assertEquals(128.5f, WearSealedDisplayStore.lookup(serial, m2 * minuteMs + 42_000L)!!.displayMgdl, 0.01f)
+        assertNull(WearSealedDisplayStore.lookup(serial, m3 * minuteMs))
+
+        // A later chunk covering only [m2..m3] unseals m2 (e.g. grace extended) while preserving m1.
+        WearSealedDisplayStore.applyChunk(
+            serial = serial,
+            fromMinute = m2,
+            toMinute = m3,
+            freezeEnabled = true,
+            sealedByMinute = mapOf(m3 to WearSealedDisplayStore.Entry(132.0f, 1)),
+            nowMs = nowMs,
+        )
+        assertEquals(124.0f, WearSealedDisplayStore.lookup(serial, m1 * minuteMs)!!.displayMgdl, 0.01f)
+        assertNull(WearSealedDisplayStore.lookup(serial, m2 * minuteMs))
+        val m3Entry = WearSealedDisplayStore.lookup(serial, m3 * minuteMs)
+        assertNotNull(m3Entry)
+        assertEquals(132.0f, m3Entry!!.displayMgdl, 0.01f)
+        assertEquals(1, m3Entry.viewMode)
+
+        // Disk persistence round-trip.
+        val tmpFile = File.createTempFile("wear_sealed_test", ".bin")
+        try {
+            WearSealedDisplayStore.writeFile(
+                tmpFile,
+                mapOf(
+                    serial.lowercase() to mapOf(
+                        m1 to WearSealedDisplayStore.Entry(124.0f, 0),
+                        m3 to WearSealedDisplayStore.Entry(132.0f, 1),
+                    ),
+                ),
+            )
+            WearSealedDisplayStore.clearForTests()
+            WearSealedDisplayStore.readFile(tmpFile)
+            assertEquals(124.0f, WearSealedDisplayStore.lookup(serial, m1 * minuteMs)!!.displayMgdl, 0.01f)
+            assertEquals(132.0f, WearSealedDisplayStore.lookup(serial, m3 * minuteMs)!!.displayMgdl, 0.01f)
+        } finally {
+            tmpFile.delete()
+        }
+
+        // Turning freeze off clears all sealed entries for this sensor immediately.
+        WearSealedDisplayStore.applyChunk(
+            serial = serial,
+            fromMinute = m3,
+            toMinute = m3,
+            freezeEnabled = false,
+            sealedByMinute = emptyMap(),
+            nowMs = nowMs,
+        )
+        assertNull(WearSealedDisplayStore.lookup(serial, m1 * minuteMs))
+        assertNull(WearSealedDisplayStore.lookup(serial, m3 * minuteMs))
+    }
+}

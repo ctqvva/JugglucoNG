@@ -143,9 +143,14 @@ object WearGlucoseStore {
      * sensor, because the peers are corrected on the same pass as the primary
      * and a single shared cache thrashed between them.
      */
+    private data class CalibrationCacheEntry(
+        val inputBits: Int,
+        val output: Float,
+    )
+
     private class CalibrationCache(val key: String) {
-        val auto = HashMap<Long, Float>()
-        val raw = HashMap<Long, Float>()
+        val auto = HashMap<Long, CalibrationCacheEntry>()
+        val raw = HashMap<Long, CalibrationCacheEntry>()
     }
     private val calibrationCaches = HashMap<String, CalibrationCache>()
     private const val CALIBRATION_CACHE_MAX = 25_000
@@ -298,7 +303,7 @@ object WearGlucoseStore {
         // Calibrate first, then smooth: smoothing a lane and correcting the
         // result is not the same as correcting each reading and smoothing those,
         // and the phone corrects at display time before its chart pipeline runs.
-        val (points, readings) = smoothLanes(calibrate(rawPoints, sensor, isRawMode))
+        val (points, readings) = smoothLanes(calibrate(rawPoints, sensor, isRawMode, isMmol))
         val peers = loadPeers(maxOf(horizonStart, now - PEER_HORIZON_MS), now, isMmol)
         synchronized(calibrationCaches) {
             val live = (peers.map { it.sensorId } + sensor.orEmpty()).toSet()
@@ -339,7 +344,7 @@ object WearGlucoseStore {
                 Log.i(TAG, "peer $peer mode=$viewMode points=${raw.size} last=${raw.lastOrNull()?.let { "${it.value}/${it.rawValue}" } ?: "-"}")
             }
             if (raw.isEmpty()) return@mapNotNull null
-            val (points, readings) = smoothLanes(calibrate(raw, peer, isRawMode))
+            val (points, readings) = smoothLanes(calibrate(raw, peer, isRawMode, isMmol))
             PeerSeries(
                 sensorId = peer,
                 points = points,
@@ -355,38 +360,54 @@ object WearGlucoseStore {
      * Applies the user's calibration to a series, as the phone does at display
      * time. Before this the watch drew whatever was stored, which since the
      * lanes started travelling uncalibrated meant raw values everywhere.
+     *
+     * Sealed historical display values from the phone take precedence over live
+     * recomputation (matching `SealedGlucoseValue` on the phone) even if
+     * calibration was later edited or disabled.
      */
-    private fun calibrate(
+    internal fun calibrate(
         points: List<GlucosePoint>,
         sensor: String?,
         isRawMode: Boolean,
+        isMmol: Boolean,
     ): List<GlucosePoint> {
         if (points.isEmpty()) return points
         val hasCalibration = runCatching {
             CalibrationAccess.hasActiveCalibration(isRawMode, sensor)
         }.getOrDefault(false)
-        if (!hasCalibration) return points
+        val hasSealed = points.any { it.sealedDisplayValue.isFinite() && it.sealedDisplayValue > 0.1f }
+        if (!hasCalibration && !hasSealed) return points
 
-        val revision = runCatching { CalibrationAccess.getRevision() }.getOrDefault(0L)
-        val cacheId = "${sensor.orEmpty()}|$isRawMode"
-        val key = "$cacheId|$revision"
-        val cache = synchronized(calibrationCaches) {
-            val existing = calibrationCaches[cacheId]
-            if (existing == null || existing.key != key || existing.auto.size > CALIBRATION_CACHE_MAX) {
-                CalibrationCache(key).also { calibrationCaches[cacheId] = it }
-            } else {
-                existing
+        val cache = if (hasCalibration) {
+            val revision = runCatching { CalibrationAccess.getRevision() }.getOrDefault(0L)
+            val cacheId = "${sensor.orEmpty()}|$isRawMode"
+            val key = "$cacheId|$revision|$isMmol"
+            synchronized(calibrationCaches) {
+                val existing = calibrationCaches[cacheId]
+                if (existing == null || existing.key != key || existing.auto.size + existing.raw.size > CALIBRATION_CACHE_MAX) {
+                    CalibrationCache(key).also { calibrationCaches[cacheId] = it }
+                } else {
+                    existing
+                }
             }
+        } else {
+            null
         }
 
         fun corrected(value: Float, timestamp: Long, rawLane: Boolean): Float {
             if (!value.isFinite() || value <= 0f) return value
-            val lane = if (rawLane) cache.raw else cache.auto
-            synchronized(cache) { lane[timestamp] }?.let { return it }
+            val activeCache = cache ?: return value
+            val lane = if (rawLane) activeCache.raw else activeCache.auto
+            val inputBits = value.toRawBits()
+            synchronized(activeCache) {
+                lane[timestamp]?.takeIf { it.inputBits == inputBits }?.output
+            }?.let { return it }
             val result = runCatching {
                 CalibrationAccess.getCalibratedValue(value, timestamp, rawLane, false, sensor)
             }.getOrDefault(value).takeIf { it.isFinite() && it > 0f } ?: value
-            synchronized(cache) { lane[timestamp] = result }
+            synchronized(activeCache) {
+                lane[timestamp] = CalibrationCacheEntry(inputBits, result)
+            }
             return result
         }
 
@@ -397,11 +418,32 @@ object WearGlucoseStore {
         // view mode it ran the auto value through the raw anchors, which are
         // fitted against a different set of numbers entirely.
         return points.map { point ->
-            val value = if (isRawMode) point.value else corrected(point.value, point.timestamp, false)
-            val raw = if (isRawMode) corrected(point.rawValue, point.timestamp, true) else point.rawValue
-            if (value == point.value && raw == point.rawValue) point
-            else GlucosePoint(point.timestamp, value, raw)
+            val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f }
+            val value = when {
+                isRawMode -> point.value
+                sealed != null -> sealed
+                hasCalibration -> corrected(point.value, point.timestamp, false)
+                else -> point.value
+            }
+            val raw = when {
+                !isRawMode -> point.rawValue
+                sealed != null -> sealed
+                hasCalibration -> corrected(point.rawValue, point.timestamp, true)
+                else -> point.rawValue
+            }
+            if (value == point.value && raw == point.rawValue) {
+                point
+            } else {
+                GlucosePoint(point.timestamp, value, raw).also {
+                    it.sealedDisplayValue = point.sealedDisplayValue
+                    it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                }
+            }
         }
+    }
+
+    internal fun clearCalibrationCachesForTests() {
+        synchronized(calibrationCaches) { calibrationCaches.clear() }
     }
 
     /**

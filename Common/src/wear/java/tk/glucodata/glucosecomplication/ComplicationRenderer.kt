@@ -431,7 +431,8 @@ internal object ComplicationRenderer {
             NotificationHistorySource.getDisplayHistory(from, isMmol, sensor)
                 .filter { it.timestamp in from..now }
                 .mapNotNull { point ->
-                    val value = if (lane) {
+                    val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f }
+                    val value = sealed ?: if (lane) {
                         point.rawValue.takeIf { it.isFinite() && it > 0f } ?: point.value
                     } else {
                         point.value

@@ -37,6 +37,11 @@ object WearSync2 {
     // After the triples: "L3GZ" and the Libre 3 grid the readings are dated on (Libre3LifeCount).
     // Earlier builds read exactly the triples and ignore it.
     private const val LIBRE3_GRID_TRAILER = 0x4C33475A
+    // Optional sealed historical display trailer ("SDV1"): lets the phone carry frozen display
+    // values (ReadingDisplay) without breaking older watches, which ignore trailing bytes.
+    private const val SEALED_DISPLAY_TRAILER = 0x53445631
+    private const val SEALED_FLAG_FREEZE_ENABLED = 1
+    private const val SEALED_ENTRY_BYTES = 7 // u16 indexInChunk + i32 sealedMgdl10 + i8 viewMode
     private const val TAIL_TRIPLES = 8
     private const val PUSH_THROTTLE_MS = 45_000L
     // A sensor runs for weeks; a 24h horizon meant the watch could never show
@@ -135,6 +140,7 @@ object WearSync2 {
                 // can no longer be related back to SIBI:P225043JMV safely.
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
+                WearSealedDisplayStore.clearSensor(serial)
                 tk.glucodata.drivers.ManagedSensorIdentityRegistry.removePersistedSensor(Applic.app, serial)
                 // removePersistedSensor finishes the managed driver's native
                 // mirror. Remove any live callback as well, then reconcile so
@@ -178,6 +184,19 @@ object WearSync2 {
                 if (allowDeepServe(force = false)) serveSince(sanitizeFrom(0L))
                 else serveSince(tailStartSec())
             }.onFailure { Log.stack(LOG_ID, "onCalibrationChanged", it) }
+        }
+    }
+
+    /** Re-send the full horizon immediately after freeze or seal-grace settings change on the phone. */
+    @JvmStatic
+    fun onSealPolicyChanged() {
+        if (Applic.isWearable) return
+        executor.execute {
+            runCatching {
+                if (!wearCompanionEnabled()) return@execute
+                allowDeepServe(force = true)
+                serveSince(sanitizeFrom(0L))
+            }.onFailure { Log.stack(LOG_ID, "onSealPolicyChanged", it) }
         }
     }
 
@@ -289,13 +308,27 @@ object WearSync2 {
         // so snapping to 1.80182 mg/dL steps changed the calibration input
         // without preserving that step after ingest.
         fun wireValue(mgdl: Float): Long = Math.round(mgdl * 10.0)
+        val includeSealedTrailer = !Applic.isWearable
+        val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
         val triples = LongArray(points.size * 3)
+        val sealedMgdl10 = if (includeSealedTrailer) IntArray(points.size) else null
+        val sealedViewModes = if (includeSealedTrailer) ByteArray(points.size) else null
         points.forEachIndexed { i, point ->
             triples[i * 3] = point.timestamp / 1000L
             triples[i * 3 + 1] = wireValue(point.value)
             triples[i * 3 + 2] = point.rawValue
                 .takeIf { GlucoseValuePlausibility.isPlausibleMgdl(it) }
                 ?.let { wireValue(it) } ?: 0L
+            if (includeSealedTrailer && sealedMgdl10 != null && sealedViewModes != null) {
+                val sealed = point.sealedDisplayValue
+                if (freezeEnabled && GlucoseValuePlausibility.isPlausibleMgdl(sealed)) {
+                    sealedMgdl10[i] = wireValue(sealed).toInt()
+                    sealedViewModes[i] = point.sealedDisplayViewMode.toByte()
+                } else {
+                    sealedMgdl10[i] = 0
+                    sealedViewModes[i] = -1
+                }
+            }
         }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
         val total = points.size
@@ -308,7 +341,7 @@ object WearSync2 {
             // drops, stop here; the receiver's next incremental request resumes
             // from the contiguous prefix instead of leaving holes behind a
             // newer last timestamp.
-            if (!sendChunk(serial, triples, index, count, final, libre3Grid)) {
+            if (!sendChunk(serial, triples, index, count, final, libre3Grid, includeSealedTrailer, freezeEnabled, sealedMgdl10, sealedViewModes)) {
                 Log.w(LOG_ID, "history send stopped for $serial at $index/$total")
                 break
             }
@@ -325,14 +358,81 @@ object WearSync2 {
     @JvmStatic
     fun serveStatus(): ServeStatus = ServeStatus(lastServedMs.get(), lastServedChunkCount.get())
 
-    private fun sendChunk(serial: String, triples: LongArray, offset: Int, count: Int, final: Boolean, libre3Grid: Long): Boolean =
-        MessageSender.sendSyncMessageAwait(WearMessagePath.SYNC2_CHUNK, encodeChunk(serial, triples, offset, count, final, libre3Grid), timeoutSeconds = 5L)
+    internal data class SealedWireEntry(
+        val indexInChunk: Int,
+        val mgdl10: Int,
+        val viewMode: Int,
+    )
 
-    internal fun encodeChunk(serial: String, triples: LongArray, offset: Int, count: Int, final: Boolean, libre3Grid: Long): ByteArray {
+    internal data class DecodedChunkTrailers(
+        val libre3Grid: Long,
+        val hasSealedTrailer: Boolean,
+        val freezeEnabled: Boolean,
+        val sealedEntries: List<SealedWireEntry>,
+    )
+
+    private fun sendChunk(
+        serial: String,
+        triples: LongArray,
+        offset: Int,
+        count: Int,
+        final: Boolean,
+        libre3Grid: Long,
+        includeSealedTrailer: Boolean,
+        freezeEnabled: Boolean,
+        sealedMgdl10: IntArray?,
+        sealedViewModes: ByteArray?,
+    ): Boolean =
+        MessageSender.sendSyncMessageAwait(
+            WearMessagePath.SYNC2_CHUNK,
+            encodeChunk(serial, triples, offset, count, final, libre3Grid, includeSealedTrailer, freezeEnabled, sealedMgdl10, sealedViewModes),
+            timeoutSeconds = 5L,
+        )
+
+    internal fun encodeChunk(
+        serial: String,
+        triples: LongArray,
+        offset: Int,
+        count: Int,
+        final: Boolean,
+        libre3Grid: Long,
+    ): ByteArray = encodeChunk(
+        serial = serial,
+        triples = triples,
+        offset = offset,
+        count = count,
+        final = final,
+        libre3Grid = libre3Grid,
+        includeSealedTrailer = false,
+        freezeEnabled = false,
+        sealedMgdl10 = null,
+        sealedViewModes = null,
+    )
+
+    internal fun encodeChunk(
+        serial: String,
+        triples: LongArray,
+        offset: Int,
+        count: Int,
+        final: Boolean,
+        libre3Grid: Long,
+        includeSealedTrailer: Boolean,
+        freezeEnabled: Boolean,
+        sealedMgdl10: IntArray?,
+        sealedViewModes: ByteArray?,
+    ): ByteArray {
         val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
         val serialBytes = canonical.toByteArray(Charsets.UTF_8)
-        val trailer = if (libre3Grid > 0L) 12 else 0
-        val buf = ByteBuffer.allocate(1 + 1 + 2 + 1 + serialBytes.size + count * 16 + trailer)
+        val libre3TrailerBytes = if (libre3Grid > 0L) 12 else 0
+        var sealedCount = 0
+        if (includeSealedTrailer && freezeEnabled && sealedMgdl10 != null) {
+            for (i in 0 until count) {
+                val idx = offset + i
+                if (idx < sealedMgdl10.size && sealedMgdl10[idx] > 0) sealedCount++
+            }
+        }
+        val sealedTrailerBytes = if (includeSealedTrailer) 4 + 1 + 2 + sealedCount * SEALED_ENTRY_BYTES else 0
+        val buf = ByteBuffer.allocate(1 + 1 + 2 + 1 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes)
         buf.put(VERSION.toByte())
         buf.put(if (final) 1 else 0)
         buf.putShort(count.toShort())
@@ -351,8 +451,71 @@ object WearSync2 {
             val raw10 = triples[base + 2].toInt()
             buf.putInt(if (GlucoseValuePlausibility.isPlausibleMgdl(raw10 / 10f)) raw10 else 0)
         }
+        // Keep the Libre 3 grid trailer first so older watches still locate it at trailerAt.
         if (libre3Grid > 0L) buf.putInt(LIBRE3_GRID_TRAILER).putLong(libre3Grid)
+        if (includeSealedTrailer) {
+            buf.putInt(SEALED_DISPLAY_TRAILER)
+            buf.put((if (freezeEnabled) SEALED_FLAG_FREEZE_ENABLED else 0).toByte())
+            buf.putShort(sealedCount.toShort())
+            if (freezeEnabled && sealedMgdl10 != null && sealedViewModes != null) {
+                for (i in 0 until count) {
+                    val idx = offset + i
+                    val mgdl10 = if (idx < sealedMgdl10.size) sealedMgdl10[idx] else 0
+                    if (mgdl10 > 0) {
+                        buf.putShort(i.toShort())
+                        buf.putInt(mgdl10)
+                        buf.put(if (idx < sealedViewModes.size) sealedViewModes[idx] else (-1).toByte())
+                    }
+                }
+            }
+        }
         return buf.array()
+    }
+
+    internal fun decodeTrailers(buf: ByteBuffer, trailerStart: Int, count: Int): DecodedChunkTrailers {
+        var pos = trailerStart
+        var libre3Grid = 0L
+        var hasSealedTrailer = false
+        var freezeEnabled = false
+        var sealedEntries: List<SealedWireEntry> = emptyList()
+        while (pos + 4 <= buf.limit()) {
+            when (buf.getInt(pos)) {
+                LIBRE3_GRID_TRAILER -> {
+                    if (pos + 12 > buf.limit()) break
+                    libre3Grid = buf.getLong(pos + 4)
+                    pos += 12
+                }
+                SEALED_DISPLAY_TRAILER -> {
+                    if (pos + 7 > buf.limit()) break
+                    val flags = buf.get(pos + 4).toInt() and 0xFF
+                    val sealedCount = buf.getShort(pos + 5).toInt() and 0xFFFF
+                    val end = pos + 7 + sealedCount * SEALED_ENTRY_BYTES
+                    if (end > buf.limit()) break
+                    hasSealedTrailer = true
+                    freezeEnabled = (flags and SEALED_FLAG_FREEZE_ENABLED) != 0
+                    val entries = ArrayList<SealedWireEntry>(sealedCount)
+                    var entryPos = pos + 7
+                    for (i in 0 until sealedCount) {
+                        val indexInChunk = buf.getShort(entryPos).toInt() and 0xFFFF
+                        val mgdl10 = buf.getInt(entryPos + 2)
+                        val viewMode = buf.get(entryPos + 6).toInt()
+                        if (indexInChunk < count && mgdl10 > 0) {
+                            entries.add(SealedWireEntry(indexInChunk, mgdl10, viewMode))
+                        }
+                        entryPos += SEALED_ENTRY_BYTES
+                    }
+                    sealedEntries = entries
+                    pos = end
+                }
+                else -> break
+            }
+        }
+        return DecodedChunkTrailers(
+            libre3Grid = libre3Grid,
+            hasSealedTrailer = hasSealedTrailer,
+            freezeEnabled = freezeEnabled,
+            sealedEntries = sealedEntries,
+        )
     }
 
 
@@ -493,9 +656,8 @@ object WearSync2 {
                 // A Libre 3 whose readings the two devices date on different grids keeps two
                 // histories: merged, minute L from there would overwrite another minute here.
                 val trailerAt = buf.position() + count * 16
-                val peerLibre3Grid = if (buf.limit() - trailerAt >= 12 && buf.getInt(trailerAt) == LIBRE3_GRID_TRAILER) {
-                    buf.getLong(trailerAt + 4)
-                } else 0L
+                val trailers = decodeTrailers(buf, trailerAt, count)
+                val peerLibre3Grid = trailers.libre3Grid
                 val context = Applic.app
                 if (context != null && !Libre3Persistence.acceptsPeerHistory(context, serial, peerLibre3Grid)) {
                     if (doLog) Log.i(LOG_ID, "ignored chunk for $serial: another Libre 3 timestamp grid")
@@ -520,6 +682,9 @@ object WearSync2 {
                 val mirrorNative = Applic.isWearable || !isLibre2NativeSensor(serial)
                 var written = 0
                 var earliest = 0L
+                var minMinute = Long.MAX_VALUE
+                var maxMinute = 0L
+                val chunkSecs = LongArray(count)
                 val stamps = LongArray(count)
                 val values = FloatArray(count)
                 val raws = FloatArray(count)
@@ -529,7 +694,11 @@ object WearSync2 {
                     val t = buf.long
                     val auto10 = buf.int
                     val raw10 = buf.int
+                    chunkSecs[i] = t
                     if (t <= 0L || auto10 <= 0) continue
+                    val minute = t / 60L
+                    if (minute < minMinute) minMinute = minute
+                    if (minute > maxMinute) maxMinute = minute
                     if (earliest == 0L) {
                         earliest = t
                         // Native scale contract (g.cpp addGlucoseStreamInternal):
@@ -546,6 +715,23 @@ object WearSync2 {
                     values[written] = auto10 / 10f
                     raws[written] = rawMgdl
                     written++
+                }
+                if (written > 0 && Applic.isWearable && trailers.hasSealedTrailer) {
+                    val sealedByMinute = HashMap<Long, WearSealedDisplayStore.Entry>(trailers.sealedEntries.size)
+                    trailers.sealedEntries.forEach { entry ->
+                        val sec = chunkSecs[entry.indexInChunk]
+                        val mgdl = entry.mgdl10 / 10f
+                        if (sec > 0L && GlucoseValuePlausibility.isPlausibleMgdl(mgdl)) {
+                            sealedByMinute[sec / 60L] = WearSealedDisplayStore.Entry(mgdl, entry.viewMode)
+                        }
+                    }
+                    WearSealedDisplayStore.applyChunk(
+                        serial = serial,
+                        fromMinute = if (minMinute <= maxMinute) minMinute else 0L,
+                        toMinute = maxMinute,
+                        freezeEnabled = trailers.freezeEnabled,
+                        sealedByMinute = sealedByMinute,
+                    )
                 }
                 if (written > 0 && mirrorNative) {
                     // One JNI call for the chunk. Per reading, the native side
