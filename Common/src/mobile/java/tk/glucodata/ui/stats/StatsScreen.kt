@@ -3,8 +3,11 @@
 package tk.glucodata.ui.stats
 
 import androidx.compose.material3.LinearWavyProgressIndicator
+import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -446,7 +449,7 @@ fun StatsScreen(
                                 .testTag("stats_bottom_export_button")
                         ) {
                             Icon(
-                                imageVector = Symbols.PictureAsPdfFilled,
+                                imageVector = Symbols.FileExportFilled,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -949,24 +952,17 @@ private fun HeaderBlock(
     onExportClick: () -> Unit
 ) {
     TabScreenHeader(title = stringResource(R.string.statistics_title)) {
-        FilledTonalButton(
-            onClick = onExportClick,
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .testTag("stats_header_export_button")
-        ) {
-            Icon(
-                imageVector = Symbols.PictureAsPdfFilled,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.report_pdf_short),
-                style = MaterialTheme.typography.labelLarge
-            )
+        IconButtonTooltip(stringResource(R.string.report_export_title)) {
+            FilledTonalIconButton(
+                onClick = onExportClick,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.testTag("stats_header_export_button")
+            ) {
+                Icon(
+                    imageVector = Symbols.FileExportFilled,
+                    contentDescription = stringResource(R.string.report_export_title)
+                )
+            }
         }
     }
 }

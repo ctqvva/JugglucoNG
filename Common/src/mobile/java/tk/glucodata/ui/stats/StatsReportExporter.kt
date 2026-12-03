@@ -162,13 +162,17 @@ object StatsReportExporter {
 
     fun swatch(style: PdfVisualStyle): PdfStyleSwatch {
         val p = resolvePalette(style)
+        val previewPaper = when (style) {
+            PdfVisualStyle.EDITORIAL -> Color.rgb(245, 238, 224)
+            else -> p.paper
+        }
         val headerBlock = when (style) {
             PdfVisualStyle.CLINICAL -> p.tirInRange
-            PdfVisualStyle.EDITORIAL -> Color.rgb(188, 122, 74)
+            PdfVisualStyle.EDITORIAL -> Color.rgb(184, 126, 86)
             PdfVisualStyle.MONOCHROME -> Color.rgb(122, 122, 122)
         }
         return PdfStyleSwatch(
-            paper = p.paper,
+            paper = previewPaper,
             surface = p.surface,
             ink = p.ink,
             accent = p.accent,
@@ -354,20 +358,20 @@ object StatsReportExporter {
 
             PdfVisualStyle.EDITORIAL -> ReportRenderPalette(
                 isMonochrome = false,
-                paper = Color.rgb(248, 241, 229),
-                surface = Color.rgb(253, 249, 242),
-                surfaceSubtle = Color.rgb(240, 231, 215),
-                ink = Color.rgb(34, 28, 26),
-                inkSecondary = Color.rgb(86, 74, 68),
-                inkMuted = Color.rgb(126, 114, 106),
-                rule = Color.rgb(222, 211, 194),
-                ruleStrong = Color.rgb(190, 176, 156),
-                accent = Color.rgb(138, 48, 54),
-                accentSoft = Color.argb(26, 138, 48, 54),
-                agpMedian = Color.rgb(112, 38, 44),
-                agpIqrFill = Color.argb(58, 154, 68, 64),
-                agpOuterFill = Color.argb(24, 154, 68, 64),
-                agpOuterStroke = Color.argb(140, 138, 48, 54),
+                paper = Color.rgb(250, 248, 244),
+                surface = Color.rgb(255, 254, 251),
+                surfaceSubtle = Color.rgb(243, 240, 233),
+                ink = Color.rgb(28, 32, 38),
+                inkSecondary = Color.rgb(74, 80, 88),
+                inkMuted = Color.rgb(116, 119, 124),
+                rule = Color.rgb(224, 219, 209),
+                ruleStrong = Color.rgb(194, 188, 177),
+                accent = Color.rgb(31, 78, 95),
+                accentSoft = Color.argb(24, 31, 78, 95),
+                agpMedian = Color.rgb(26, 68, 82),
+                agpIqrFill = Color.argb(62, 39, 98, 116),
+                agpOuterFill = Color.argb(24, 39, 98, 116),
+                agpOuterStroke = Color.argb(140, 39, 98, 116),
                 targetBandFill = Color.argb(26, Color.red(tirInRange), Color.green(tirInRange), Color.blue(tirInRange)),
                 targetLine = Color.rgb(44, 116, 86),
                 tirVeryLow = tirVeryLow,
