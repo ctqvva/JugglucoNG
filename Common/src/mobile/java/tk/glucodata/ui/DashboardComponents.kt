@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -1077,7 +1078,7 @@ private fun HeroStatusContent(
     }
 }
 
-/** Two sensors side by side, fitted into the single-reading card height. */
+/** Fit the leading pair into the single-reading height, with room below for more peers. */
 @Composable
 private fun HeroPairedContent(
     layout: HeroLayout,
@@ -1088,7 +1089,7 @@ private fun HeroPairedContent(
 ) {
     Column(
         modifier = modifier
-            .height(layout.contentMinHeight)
+            .heightIn(min = layout.contentMinHeight)
             .padding(layout.contentPadding),
         verticalArrangement = Arrangement.Center
     ) {
@@ -1540,16 +1541,12 @@ private fun DashboardHeroPeerStrip(
     selectedSensorIds: List<String>,
     contentColor: Color,
     onPeerClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    valueStyle: TextStyle? = null,
-    stackSecondary: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = 12.dp,
-    minChipHeight: androidx.compose.ui.unit.Dp = 0.dp
+    modifier: Modifier = Modifier
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
         val selectedColors = remember(selectedSensorIds, peerReadings, colorRevision) {
@@ -1579,46 +1576,31 @@ private fun DashboardHeroPeerStrip(
                     .background(identityColor.copy(alpha = 0.14f))
                     .clickable(role = Role.Button) { onPeerClick(peer.sensorId) }
                     .semantics { contentDescription = peer.sensorId }
-                    .heightIn(min = minChipHeight)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Text(
+                    text = peer.primaryStr,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = textColor,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                peer.secondaryStr?.let { secondary ->
                     Text(
-                        text = peer.primaryStr,
-                        style = valueStyle ?: MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        color = textColor,
+                        text = " · $secondary",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = textColor.copy(alpha = 0.72f),
                         softWrap = false,
                         maxLines = 1
                     )
-                    if (stackSecondary) {
-                        peer.secondaryStr?.let { secondary ->
-                            Text(
-                                text = secondary,
-                                style = (valueStyle ?: MaterialTheme.typography.titleSmall).scaleForHero(0.72f),
-                                color = textColor.copy(alpha = 0.72f),
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                if (!stackSecondary) {
-                    peer.secondaryStr?.let { secondary ->
-                        Text(
-                            text = " · $secondary",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = textColor.copy(alpha = 0.72f),
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 tk.glucodata.ui.components.TrendIndicator(
                     trendResult = peerTrend,
                     color = textColor,
-                    modifier = Modifier.size(iconSize)
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }
