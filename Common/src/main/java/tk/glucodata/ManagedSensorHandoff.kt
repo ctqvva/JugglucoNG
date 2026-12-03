@@ -151,10 +151,14 @@ object ManagedSensorHandoff {
                 Log.i(LOG_ID, "handoff skipped Medtrum entries: already reading ${localMedtrumId ?: incomingMedtrumId} here")
             }
             if (applyMedtrum && localMedtrumId != null && !SensorIdentity.matches(localMedtrumId, incomingMedtrumId)) {
-                // Switching to another Medtrum transmitter: drop stale archive tracking and retire old driver.
+                // Switching to another Medtrum transmitter: drop stale archive tracking, retire any
+                // running driver, and finish the previous native mirror by ID even when Bluetooth
+                // is stopped and gattcallbacks is empty (matching MedtrumRegistry.addSensor).
                 MedtrumPersistence.setPendingArchive(ctx, "")
                 runCatching { MedtrumRegistry.retireOtherDrivers(incomingMedtrumId) }
                     .onFailure { Log.stack(LOG_ID, "retireOtherMedtrumDrivers", it) }
+                runCatching { Natives.finishSensorById(localMedtrumId) }
+                    .onFailure { Log.stack(LOG_ID, "finishPreviousMedtrumMirror", it) }
             }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
@@ -172,13 +176,14 @@ object ManagedSensorHandoff {
             }
             if (applyMedtrum) {
                 val transferredAddr = MedtrumPersistence.getLastBtAddress(ctx).takeIf { it.isNotBlank() }
-                if (transferredAddr != null) {
-                    runCatching {
-                        MedtrumRegistry.findDriver(incomingMedtrumId)
-                            ?.takeIf { it.mActiveDeviceAddress.isNullOrBlank() }
-                            ?.let { it.mActiveDeviceAddress = transferredAddr }
-                    }.onFailure { Log.stack(LOG_ID, "refreshMedtrumAddress", it) }
-                }
+                runCatching {
+                    MedtrumRegistry.findDriver(incomingMedtrumId)?.let { driver ->
+                        if (!driver.mActiveDeviceAddress.equals(transferredAddr, ignoreCase = true)) {
+                            driver.mActiveDeviceAddress = transferredAddr
+                            driver.mActiveBluetoothDevice = null
+                        }
+                    }
+                }.onFailure { Log.stack(LOG_ID, "refreshMedtrumAddress", it) }
             }
             if (parts.managed) importLibre3(ctx, root.optJSONArray("libre3"))
             managedSensor

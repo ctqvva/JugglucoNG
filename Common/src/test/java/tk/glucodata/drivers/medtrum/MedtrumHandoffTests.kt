@@ -1,11 +1,13 @@
 package tk.glucodata.drivers.medtrum
 
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -13,6 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import tk.glucodata.Applic
 import tk.glucodata.Log
@@ -38,7 +41,18 @@ class MedtrumHandoffTests {
     }
 
     @Implements(value = Natives::class, callThroughByDefault = false)
-    class NativeSink
+    class NativeSink {
+        companion object {
+            val finishedSensorIds = mutableListOf<String>()
+
+            @JvmStatic
+            @Implementation
+            fun finishSensorById(id: String?): Boolean {
+                if (id != null) finishedSensorIds += id
+                return true
+            }
+        }
+    }
 
     private lateinit var context: Context
     private val serialLong = 493008040L
@@ -53,6 +67,7 @@ class MedtrumHandoffTests {
         context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         ManagedCurrentSensor.clear()
         SensorBluetooth.gattcallbacks.clear()
+        NativeSink.finishedSensorIds.clear()
         clearOwnershipLocalReadings()
         SensorIdentity.invalidateCaches()
     }
@@ -145,6 +160,35 @@ class MedtrumHandoffTests {
         assertEquals(0L, MedtrumPersistence.getSensorStartMs(context))
         assertEquals("", MedtrumPersistence.getSessionKey(context))
         assertEquals("", MedtrumPersistence.getPendingArchive(context))
+        assertEquals(listOf(MedtrumPersistence.canonicalSensorId(oldSerial)), NativeSink.finishedSensorIds)
+    }
+
+    @Test
+    fun reHandoffUpdatesIdleCallbackAddressAndClearsStaleBluetoothDevice() {
+        // Phone learned a newer Bluetooth address for the same Medtrum transmitter.
+        MedtrumPersistence.setSerialNumber(context, serialLong)
+        MedtrumPersistence.setSensorId(context, sensorId)
+        MedtrumPersistence.setLastBtAddress(context, "AA:BB:CC:DD:EE:FF")
+        ManagedCurrentSensor.set(sensorId)
+        SensorIdentity.invalidateCaches()
+
+        val payload = ManagedSensorHandoff.createOutgoingPayload(context, refresh = true)
+
+        // Watch has an idle callback still holding an older address and cached BluetoothDevice.
+        MedtrumPersistence.setLastBtAddress(context, "11:22:33:44:55:66")
+        val idleCallback = MedtrumBleManager(sensorId, 0L).apply {
+            mActiveDeviceAddress = "11:22:33:44:55:66"
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            mActiveBluetoothDevice = adapter?.getRemoteDevice("11:22:33:44:55:66")
+        }
+        assertNotNull(idleCallback.mActiveBluetoothDevice)
+        SensorBluetooth.gattcallbacks.add(idleCallback)
+
+        assertTrue(ManagedSensorHandoff.applyIncoming(context, payload))
+
+        assertEquals("AA:BB:CC:DD:EE:FF", MedtrumPersistence.getLastBtAddress(context))
+        assertEquals("AA:BB:CC:DD:EE:FF", idleCallback.mActiveDeviceAddress)
+        assertNull(idleCallback.mActiveBluetoothDevice)
     }
 
     @Test
