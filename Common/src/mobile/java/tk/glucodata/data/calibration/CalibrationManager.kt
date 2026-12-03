@@ -1010,7 +1010,10 @@ object CalibrationManager {
         }
         UiRefreshBus.requestDataRefresh()
         UiRefreshBus.requestStatusRefresh()
-        tk.glucodata.WearSync2.onSealPolicyChanged()
+        // Turning freeze off clears all seals on the watch from a single tail chunk; turning it
+        // on needs the full horizon so existing sealed minutes mirror over.
+        val fromSec = if (enabled) 0L else (System.currentTimeMillis() / 1000L) - 3600L
+        tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
         Log.i(TAG, "Freeze displayed values: $enabled")
     }
 
@@ -1020,14 +1023,18 @@ object CalibrationManager {
     }
 
     fun setDisplaySealGraceHours(hours: Int) {
-        if (hours !in DISPLAY_SEAL_GRACE_HOURS_CHOICES || _displaySealGraceHours.value == hours) return
+        val previousHours = _displaySealGraceHours.value
+        if (hours !in DISPLAY_SEAL_GRACE_HOURS_CHOICES || previousHours == hours) return
         _displaySealGraceHours.value = hours
         if (::prefs.isInitialized) {
             prefs.edit().putInt(KEY_DISPLAY_SEAL_GRACE_HOURS, hours).apply()
         }
         UiRefreshBus.requestDataRefresh()
         UiRefreshBus.requestStatusRefresh()
-        tk.glucodata.WearSync2.onSealPolicyChanged()
+        // Only minutes inside max(previous, new) grace window can cross the seal boundary.
+        val windowMs = maxOf(previousHours, hours) * 3_600_000L + 300_000L
+        val fromSec = ((System.currentTimeMillis() - windowMs) / 1000L).coerceAtLeast(0L)
+        tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
         Log.i(TAG, "Display seal grace: ${hours}h")
     }
 
@@ -1554,10 +1561,11 @@ object CalibrationManager {
         }.apply()
 
         var released = 0
+        var earliestReleasedMinuteMs = Long.MAX_VALUE
         addedAt.forEach { (point, since) ->
             if (since <= 0L) return@forEach
-            released += runCatching {
-                tk.glucodata.data.HistoryRepository().releaseRecordsMadeUnderCalibration(
+            val outcome = runCatching {
+                tk.glucodata.data.HistoryRepository().releaseRecordsMadeUnderCalibrationWithSpan(
                     sensorId = point.sensorId,
                     addedAt = since,
                     rawLane = matchesMode(point, isRawMode = true),
@@ -1566,15 +1574,26 @@ object CalibrationManager {
                 )
             }.onFailure {
                 Log.w(TAG, "Failed releasing records of calibration ${point.id}", it)
-            }.getOrDefault(0)
+            }.getOrNull()
+            if (outcome != null && outcome.count > 0) {
+                released += outcome.count
+                if (outcome.earliestMinuteMs > 0L) {
+                    earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, outcome.earliestMinuteMs)
+                }
+            }
         }
         // A released minute may come back with the very value this guard
         // remembers, and it would never be recorded again in this process.
-        // Force a deep WearSync2 serve so the watch drops released seals immediately
-        // instead of waiting out the 30-minute deep-serve throttle.
+        // Scope the WearSync2 seal update to the earliest released minute so the watch drops
+        // stale seals promptly without forcing an unnecessary 14-day backfill.
         if (released > 0) {
             tk.glucodata.ui.PresentedMinuteRecorder.reset()
-            tk.glucodata.WearSync2.onSealPolicyChanged()
+            val fromSec = if (earliestReleasedMinuteMs != Long.MAX_VALUE) {
+                ((earliestReleasedMinuteMs / 1000L) - 60L).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
         }
     }
 

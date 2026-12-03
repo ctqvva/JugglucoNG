@@ -7,6 +7,9 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -29,6 +32,7 @@ object WearSealedDisplayStore {
     private const val RETENTION_MINUTES = 15L * 24L * 60L
     private const val MAX_SENSORS = 16
     private const val MAX_ENTRIES_PER_SENSOR = 25_000
+    private const val PERSIST_DEBOUNCE_MS = 2_000L
 
     data class Entry(
         val displayMgdl: Float,
@@ -39,13 +43,22 @@ object WearSealedDisplayStore {
     private val bySensor = LinkedHashMap<String, HashMap<Long, Entry>>()
     @Volatile
     private var restored = false
+    private var dirty = false
+    private var pendingFlush: ScheduledFuture<*>? = null
+    private val persistExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "WearSealedDisplayIO").apply { isDaemon = true }
+    }
+    @Volatile
+    internal var writeCountForTests = 0
+    @Volatile
+    internal var fileOverrideForTests: File? = null
 
     private fun sensorKey(serial: String): String =
         (runCatching { SensorIdentity.canonicalSensorId(serial) }.getOrNull() ?: serial)
             .trim()
             .lowercase()
 
-    private fun storeFile(): File? = Applic.app?.filesDir?.let { File(it, FILE_NAME) }
+    private fun storeFile(): File? = fileOverrideForTests ?: Applic.app?.filesDir?.let { File(it, FILE_NAME) }
 
     private fun restoreLocked() {
         if (restored) return
@@ -127,8 +140,30 @@ object WearSealedDisplayStore {
 
     private fun persistSnapshot(snapshot: Map<String, Map<Long, Entry>>) {
         val file = storeFile() ?: return
-        runCatching { writeFile(file, snapshot) }
-            .onFailure { Log.stack(LOG_ID, "persist", it) }
+        runCatching {
+            writeFile(file, snapshot)
+            writeCountForTests++
+        }.onFailure { Log.stack(LOG_ID, "persist", it) }
+    }
+
+    private fun scheduleDebouncedFlushLocked() {
+        pendingFlush?.cancel(false)
+        pendingFlush = persistExecutor.schedule(
+            { flushPending() },
+            PERSIST_DEBOUNCE_MS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun flushPending() {
+        val snapshotToPersist: Map<String, Map<Long, Entry>>?
+        synchronized(lock) {
+            pendingFlush = null
+            if (!dirty) return
+            dirty = false
+            snapshotToPersist = snapshotLocked()
+        }
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
     }
 
     private fun snapshotLocked(): Map<String, Map<Long, Entry>> =
@@ -151,6 +186,7 @@ object WearSealedDisplayStore {
         freezeEnabled: Boolean,
         sealedByMinute: Map<Long, Entry>,
         nowMs: Long = System.currentTimeMillis(),
+        persistNow: Boolean = true,
     ): Boolean {
         if (serial.isBlank()) return false
         val key = sensorKey(serial)
@@ -217,7 +253,18 @@ object WearSealedDisplayStore {
                 }
             }
             changed = mutated
-            snapshotToPersist = if (mutated) snapshotLocked() else null
+            if (mutated) {
+                dirty = true
+            }
+            snapshotToPersist = if (dirty && persistNow) {
+                pendingFlush?.cancel(false)
+                pendingFlush = null
+                dirty = false
+                snapshotLocked()
+            } else {
+                if (dirty) scheduleDebouncedFlushLocked()
+                null
+            }
         }
         if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
         return changed
@@ -255,9 +302,14 @@ object WearSealedDisplayStore {
 
     internal fun clearForTests() {
         synchronized(lock) {
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+            dirty = false
             bySensor.clear()
             restored = false
         }
+        writeCountForTests = 0
         runCatching { storeFile()?.delete() }
+        fileOverrideForTests = null
     }
 }

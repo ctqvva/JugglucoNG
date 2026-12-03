@@ -3,6 +3,7 @@ package tk.glucodata
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import tk.glucodata.drivers.libre3.Libre3Persistence
@@ -66,6 +67,9 @@ object WearSync2 {
     private val lastServedChunkCount = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
     private val lastDeepServeMs = AtomicLong(0L)
+    private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
+    private val sealSyncScheduled = AtomicBoolean(false)
+    private val liveTailPending = AtomicBoolean(false)
     private val removalTombstones = ConcurrentHashMap<String, Long>()
 
     // ---- phone side ----
@@ -76,7 +80,11 @@ object WearSync2 {
         val now = System.currentTimeMillis()
         val last = lastPushMs.get()
         if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
-        executor.execute { runCatching { serveSince(tailStartSec()) }.onFailure { Log.stack(LOG_ID, "pushTail", it) } }
+        liveTailPending.set(true)
+        executor.execute {
+            if (!liveTailPending.compareAndSet(true, false)) return@execute
+            runCatching { serveSince(tailStartSec()) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
+        }
     }
 
     /** Tell the watch a sensor was removed on the phone. */
@@ -187,16 +195,62 @@ object WearSync2 {
         }
     }
 
-    /** Re-send the full horizon immediately after freeze or seal-grace settings change on the phone. */
+    /**
+     * Re-send sealed display state from [fromSec] forward after freeze, seal-grace, or
+     * recorded-display invalidation changes on the phone.
+     *
+     * Repeated edits coalesce into a single serve covering the earliest affected minute,
+     * live tail pushes interleave between chunks so fresh glucose readings are not stalled,
+     * and any mid-transfer drop stays pending so the watch's next routine `SYNC2_REQ`
+     * automatically recovers the remaining seal updates.
+     */
     @JvmStatic
-    fun onSealPolicyChanged() {
+    @JvmOverloads
+    fun onSealPolicyChanged(fromSec: Long = 0L) {
         if (Applic.isWearable) return
-        executor.execute {
-            runCatching {
-                if (!wearCompanionEnabled()) return@execute
-                allowDeepServe(force = true)
-                serveSince(sanitizeFrom(0L))
-            }.onFailure { Log.stack(LOG_ID, "onSealPolicyChanged", it) }
+        recordPendingSealSync(fromSec)
+        schedulePendingSealSync()
+    }
+
+    internal fun recordPendingSealSync(fromSec: Long): Long {
+        val sanitized = sanitizeFrom(fromSec)
+        return pendingSealSyncFromSec.updateAndGet { current -> minOf(current, sanitized) }
+    }
+
+    internal fun pendingSealSyncFromSecForTests(): Long = pendingSealSyncFromSec.get()
+
+    internal fun clearPendingSealSyncForTests() {
+        pendingSealSyncFromSec.set(Long.MAX_VALUE)
+        sealSyncScheduled.set(false)
+        liveTailPending.set(false)
+    }
+
+    private fun schedulePendingSealSync() {
+        if (!sealSyncScheduled.compareAndSet(false, true)) return
+        executor.execute { drainPendingSealSync() }
+    }
+
+    private fun drainPendingSealSync() {
+        var failed = false
+        try {
+            while (true) {
+                val target = pendingSealSyncFromSec.getAndSet(Long.MAX_VALUE)
+                if (target == Long.MAX_VALUE) break
+                if (!wearCompanionEnabled()) break
+                val completed = runCatching {
+                    serveSince(target, allowTailInterleave = true)
+                }.onFailure { Log.stack(LOG_ID, "onSealPolicyChanged", it) }.getOrDefault(false)
+                if (!completed) {
+                    failed = true
+                    pendingSealSyncFromSec.updateAndGet { current -> minOf(current, target) }
+                    break
+                }
+            }
+        } finally {
+            sealSyncScheduled.set(false)
+            if (!failed && pendingSealSyncFromSec.get() != Long.MAX_VALUE) {
+                schedulePendingSealSync()
+            }
         }
     }
 
@@ -217,6 +271,16 @@ object WearSync2 {
         }.getOrNull() ?: return
         executor.execute {
             runCatching {
+                val pendingSeal = pendingSealSyncFromSec.getAndSet(Long.MAX_VALUE)
+                val hasPendingSeal = pendingSeal != Long.MAX_VALUE
+                if (hasPendingSeal) {
+                    val effectiveFrom = minOf(sanitizeFrom(fromSec), pendingSeal)
+                    val completed = serveSince(effectiveFrom, allowTailInterleave = true)
+                    if (!completed) {
+                        pendingSealSyncFromSec.updateAndGet { current -> minOf(current, pendingSeal) }
+                    }
+                    return@runCatching
+                }
                 val requestedHorizon = fromSec <= System.currentTimeMillis() / 1000L - BACKFILL_HORIZON_SEC + 60L
                 if (!requestedHorizon || allowDeepServe(force = force)) {
                     serveSince(sanitizeFrom(fromSec))
@@ -281,15 +345,21 @@ object WearSync2 {
         return out.take(MAX_SERVED_SENSORS)
     }
 
-    private fun serveSince(fromSec: Long) {
-        if (!wearCompanionEnabled()) return
+    private fun serveSince(fromSec: Long, allowTailInterleave: Boolean = false): Boolean {
+        if (!wearCompanionEnabled()) return false
         val serials = serveSerials()
-        if (serials.isEmpty()) return
-        serials.forEach { serial -> serveSensorSince(serial, fromSec) }
+        if (serials.isEmpty()) return true
+        var allCompleted = true
+        serials.forEach { serial ->
+            if (!serveSensorSince(serial, fromSec, allowTailInterleave)) {
+                allCompleted = false
+            }
+        }
         if (!Applic.isWearable) SensorDisplayName.pushIfChanged()
+        return allCompleted
     }
 
-    private fun serveSensorSince(serial: String, fromSec: Long) {
+    private fun serveSensorSince(serial: String, fromSec: Long, allowTailInterleave: Boolean = false): Boolean {
         // Calibrations live on the phone; the watch must not echo back the
         // anchors it was given or the two would fight over the revision.
         if (!Applic.isWearable) sendCalibration(serial)
@@ -297,19 +367,32 @@ object WearSync2 {
         // native stream. For a managed driver native storage can begin after
         // Room history, which otherwise truncates the watch chart. Calibration
         // remains a display operation and is reproduced from the payload.
-        val points = runCatching {
+        val includeSealedTrailer = !Applic.isWearable
+        val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
+        var points = runCatching {
             NotificationHistorySource.getRawHistory(fromSec * 1000L, serial)
         }.getOrDefault(emptyList())
             .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
             .sortedBy { it.timestamp }
-        if (points.isEmpty()) return
+        // When display freezing is switched off, a single chunk with freezeEnabled=false clears
+        // all seals on the watch even if the sensor has been quiet past the short tail window.
+        if (points.isEmpty() && includeSealedTrailer && !freezeEnabled) {
+            val floorSec = sanitizeFrom(0L)
+            if (fromSec > floorSec) {
+                points = runCatching {
+                    NotificationHistorySource.getRawHistory(floorSec * 1000L, serial)
+                }.getOrDefault(emptyList())
+                    .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+                    .sortedBy { it.timestamp }
+                    .takeLast(1)
+            }
+        }
+        if (points.isEmpty()) return true
         // Preserve the source precision on the wire. The earlier display-unit
         // snap was not a measured fix: native storage still stores whole mg/dL,
         // so snapping to 1.80182 mg/dL steps changed the calibration input
         // without preserving that step after ingest.
         fun wireValue(mgdl: Float): Long = Math.round(mgdl * 10.0)
-        val includeSealedTrailer = !Applic.isWearable
-        val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
         val triples = LongArray(points.size * 3)
         val sealedMgdl10 = if (includeSealedTrailer) IntArray(points.size) else null
         val sealedViewModes = if (includeSealedTrailer) ByteArray(points.size) else null
@@ -334,6 +417,7 @@ object WearSync2 {
         val total = points.size
         var index = 0
         var chunks = 0L
+        var completed = true
         while (index < total) {
             val count = minOf(MAX_TRIPLES_PER_CHUNK, total - index)
             val final = index + count >= total
@@ -343,14 +427,19 @@ object WearSync2 {
             // newer last timestamp.
             if (!sendChunk(serial, triples, index, count, final, libre3Grid, includeSealedTrailer, freezeEnabled, sealedMgdl10, sealedViewModes)) {
                 Log.w(LOG_ID, "history send stopped for $serial at $index/$total")
+                completed = false
                 break
             }
             chunks++
             index += count
+            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false)) {
+                serveSince(tailStartSec(), allowTailInterleave = false)
+            }
         }
         lastServedChunkCount.set(chunks)
         lastServedMs.set(System.currentTimeMillis())
-        if (doLog) Log.i(LOG_ID, "served $total triples for $serial since $fromSec")
+        if (doLog) Log.i(LOG_ID, "served $total triples for $serial since $fromSec completed=$completed")
+        return completed
     }
 
     data class ServeStatus(val lastServedMs: Long, val lastChunkCount: Long)
@@ -671,7 +760,14 @@ object WearSync2 {
             // even a watch directly reading its sensor (e.g. Dexcom G7/ONE+) must mirror phone
             // seal updates and freeze-off clears while keeping its own local glucose samples.
             val sealedChanged = if (Applic.isWearable && trailers.hasSealedTrailer) {
-                applySealedTrailerFromChunk(serial, buf, triplesStart, count, trailers)
+                applySealedTrailerFromChunk(
+                    serial = serial,
+                    buf = buf,
+                    triplesStart = triplesStart,
+                    count = count,
+                    trailers = trailers,
+                    persistNow = final || !trailers.freezeEnabled,
+                )
             } else {
                 false
             }
@@ -791,6 +887,7 @@ object WearSync2 {
         triplesStart: Int,
         count: Int,
         trailers: DecodedChunkTrailers,
+        persistNow: Boolean = true,
     ): Boolean {
         if (!trailers.hasSealedTrailer || count <= 0) return false
         var minMinute = Long.MAX_VALUE
@@ -821,6 +918,7 @@ object WearSync2 {
             toMinute = maxMinute,
             freezeEnabled = trailers.freezeEnabled,
             sealedByMinute = sealedByMinute,
+            persistNow = persistNow,
         )
     }
 

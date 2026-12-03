@@ -18,11 +18,13 @@ class WearSealedDisplaySyncTests {
     @Before
     fun setup() {
         WearSealedDisplayStore.clearForTests()
+        WearSync2.clearPendingSealSyncForTests()
     }
 
     @After
     fun tearDown() {
         WearSealedDisplayStore.clearForTests()
+        WearSync2.clearPendingSealSyncForTests()
     }
 
     @Test
@@ -251,5 +253,70 @@ class WearSealedDisplaySyncTests {
         } finally {
             tmpFile.delete()
         }
+    }
+
+    @Test
+    fun coalescesDiskWritesAcrossNonFinalChunksUntilFinalChunk() {
+        val minuteMs = 60_000L
+        val baseMinute = 29_900_000L
+        val nowMs = (baseMinute + 100L) * minuteMs
+        val tmpFile = File.createTempFile("wear_sealed_coalesce", ".bin")
+        try {
+            WearSealedDisplayStore.fileOverrideForTests = tmpFile
+            WearSealedDisplayStore.writeCountForTests = 0
+
+            // 10 intermediate backfill chunks mutate memory without rewriting the file per chunk.
+            for (i in 0 until 10) {
+                val m = baseMinute + i.toLong()
+                WearSealedDisplayStore.applyChunk(
+                    serial = serial,
+                    fromMinute = m,
+                    toMinute = m,
+                    freezeEnabled = true,
+                    sealedByMinute = mapOf(m to WearSealedDisplayStore.Entry(110f + i, 0)),
+                    nowMs = nowMs,
+                    persistNow = false,
+                )
+            }
+            assertEquals(0, WearSealedDisplayStore.writeCountForTests)
+
+            // Final chunk flushes all accumulated changes in a single atomic write.
+            val finalMinute = baseMinute + 10L
+            WearSealedDisplayStore.applyChunk(
+                serial = serial,
+                fromMinute = finalMinute,
+                toMinute = finalMinute,
+                freezeEnabled = true,
+                sealedByMinute = mapOf(finalMinute to WearSealedDisplayStore.Entry(120f, 0)),
+                nowMs = nowMs,
+                persistNow = true,
+            )
+            assertEquals(1, WearSealedDisplayStore.writeCountForTests)
+
+            // Re-read from disk to confirm all 11 chunks' entries were persisted together.
+            WearSealedDisplayStore.fileOverrideForTests = null
+            WearSealedDisplayStore.clearForTests()
+            WearSealedDisplayStore.readFile(tmpFile)
+            assertEquals(110f, WearSealedDisplayStore.lookup(serial, baseMinute * minuteMs)!!.displayMgdl, 0.01f)
+            assertEquals(120f, WearSealedDisplayStore.lookup(serial, finalMinute * minuteMs)!!.displayMgdl, 0.01f)
+        } finally {
+            WearSealedDisplayStore.clearForTests()
+            tmpFile.delete()
+        }
+    }
+
+    @Test
+    fun pendingSealSyncCoalescesToEarliestAffectedTimestamp() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val twoHoursAgo = nowSec - 2L * 3600L
+        val sixHoursAgo = nowSec - 6L * 3600L
+        val oneHourAgo = nowSec - 3600L
+
+        assertEquals(twoHoursAgo, WearSync2.recordPendingSealSync(twoHoursAgo))
+        // Earlier invalidation widens the pending span.
+        assertEquals(sixHoursAgo, WearSync2.recordPendingSealSync(sixHoursAgo))
+        // Later invalidation does not shrink the pending span.
+        assertEquals(sixHoursAgo, WearSync2.recordPendingSealSync(oneHourAgo))
+        assertEquals(sixHoursAgo, WearSync2.pendingSealSyncFromSecForTests())
     }
 }

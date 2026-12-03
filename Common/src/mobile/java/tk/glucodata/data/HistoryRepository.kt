@@ -848,7 +848,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     reportIfFutureTimestamp(newest.sensorSerial, newest.timestamp, writer = "storeReadings")
                 }
                 // With their stored provenance: the backfill tells live rows from late ones by it.
-                var releasedRecordedDisplays = false
+                var earliestReleasedMinuteMs = Long.MAX_VALUE
                 val storedReadings = database.withTransaction {
                     val existingByKey = HashMap<Pair<String, Long>, HistoryReading>()
                     filteredReadings.groupBy(HistoryReading::sensorSerial).forEach { (serial, rows) ->
@@ -1004,7 +1004,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     collapsedReadings = collapsedReadings,
                     bucketDurationMs = bucketDurationMs,
                 ) ?: return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
-                var releasedRecordedDisplays = false
+                var earliestReleasedMinuteMs = Long.MAX_VALUE
                 val storedReadings = database.withTransaction {
                     if (preserveExistingBuckets) {
                         val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
@@ -1068,7 +1068,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         if (minutes.isNotEmpty()) {
                             var released = 0
                             minutes.chunked(500).forEach { released += displayDao.deleteAtMinutes(it, sealHorizon) }
-                            if (released > 0) releasedRecordedDisplays = true
+                            if (released > 0) {
+                                minutes.minOrNull()?.let { minTs ->
+                                    earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, minTs)
+                                }
+                            }
                             tk.glucodata.Log.i(
                                 TAG,
                                 "source changed under ${minutes.size} recorded minutes for $sensorSerial: " +
@@ -1099,17 +1103,18 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     if (historyTimestamps.isNotEmpty()) {
                         val previousByMinute = deletedRowsByMinute
                             ?: existingProvenance.values.associateBy { ReadingDisplay.minuteOf(it.timestamp) }
-                        if (voidRecordsOfDisplacedSensorHistory(
-                                sensorSerial, readingsWithStableSources, previousByMinute, historyTimestamps,
-                            ) > 0
-                        ) {
-                            releasedRecordedDisplays = true
+                        val voidedEarliest = voidRecordsOfDisplacedSensorHistory(
+                            sensorSerial, readingsWithStableSources, previousByMinute, historyTimestamps,
+                        )
+                        if (voidedEarliest != Long.MAX_VALUE) {
+                            earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, voidedEarliest)
                         }
                     }
                     readingsWithStableSources
                 }
-                if (releasedRecordedDisplays) {
-                    tk.glucodata.WearSync2.onSealPolicyChanged()
+                if (earliestReleasedMinuteMs != Long.MAX_VALUE) {
+                    val fromSec = ((earliestReleasedMinuteMs / 1000L) - 60L).coerceAtLeast(0L)
+                    tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
                 }
                 if (storedReadings.isEmpty()) {
                     return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
@@ -1150,20 +1155,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         rewritten: List<HistoryReading>,
         previousByMinute: Map<Long, HistoryReading>,
         historyTimestamps: Set<Long>,
-    ): Int {
-        if (rewritten.isEmpty() || previousByMinute.isEmpty()) return 0
+    ): Long {
+        if (rewritten.isEmpty() || previousByMinute.isEmpty()) return Long.MAX_VALUE
         val start = ReadingDisplay.minuteOf(rewritten.minOf { it.timestamp })
         val end = ReadingDisplay.minuteOf(rewritten.maxOf { it.timestamp })
         val minutes = RecordedDisplayVoiding.displacedHistoryMinutes(
             displayDao.getBetween(start, end), roomSerial, rewritten, previousByMinute, historyTimestamps,
         )
-        if (minutes.isEmpty()) return 0
+        if (minutes.isEmpty()) return Long.MAX_VALUE
         var deleted = 0
         // This is the Libre lane migration's removal of an invalid source,
         // rather than a recalibration/replay of a retained sensor lane.
         minutes.chunked(500).forEach { chunk -> deleted += displayDao.deleteAtMinutes(chunk, sealHorizon = null) }
         tk.glucodata.Log.i(TAG, "voided $deleted recorded minutes for $roomSerial: history left the Stream lane")
-        return deleted
+        return if (deleted > 0) minutes.minOrNull() ?: Long.MAX_VALUE else Long.MAX_VALUE
     }
 
     /**
@@ -1184,7 +1189,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     recorded.chunked(500).forEach { displayDao.deleteAtMinutes(it, sealHorizon = null) }
                 }
                 if (recorded.isNotEmpty()) {
-                    tk.glucodata.WearSync2.onSealPolicyChanged()
+                    val fromSec = ((recorded.min() / 1000L) - 60L).coerceAtLeast(0L)
+                    tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
                 }
                 tk.glucodata.Log.i(TAG, "removed ${rows.size} history rows left off the Stream lane for $roomSerial")
                 rows.size
@@ -2713,26 +2719,48 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * @param pointSwitches when it was switched, as [CalibrationPointSwitches] has them.
      * @return how many minutes were released.
      */
+    internal data class ReleasedDisplayRecords(
+        val count: Int,
+        val earliestMinuteMs: Long,
+    )
+
     suspend fun releaseRecordsMadeUnderCalibration(
         sensorId: String,
         addedAt: Long,
         rawLane: Boolean,
         autoLane: Boolean,
         pointSwitches: List<Long> = emptyList(),
-    ): Int = withContext(Dispatchers.IO) {
-        val released = database.withTransaction {
+    ): Int = releaseRecordsMadeUnderCalibrationWithSpan(
+        sensorId = sensorId,
+        addedAt = addedAt,
+        rawLane = rawLane,
+        autoLane = autoLane,
+        pointSwitches = pointSwitches,
+    ).count
+
+    internal suspend fun releaseRecordsMadeUnderCalibrationWithSpan(
+        sensorId: String,
+        addedAt: Long,
+        rawLane: Boolean,
+        autoLane: Boolean,
+        pointSwitches: List<Long> = emptyList(),
+    ): ReleasedDisplayRecords = withContext(Dispatchers.IO) {
+        val result = database.withTransaction {
             val minutes = RecordedDisplayVoiding.minutesOfCalibratedLane(
                 displayDao.getWrittenAfterTheFact(addedAt), sensorId, rawLane, autoLane, pointSwitches,
             )
             var deleted = 0
             minutes.chunked(500).forEach { deleted += displayDao.deleteAtMinutes(it, sealHorizon = null) }
-            deleted
+            ReleasedDisplayRecords(
+                count = deleted,
+                earliestMinuteMs = if (deleted > 0) minutes.minOrNull() ?: 0L else 0L,
+            )
         }
         tk.glucodata.Log.i(
             TAG,
-            "calibration of $sensorId added at $addedAt is gone: released $released minutes recorded under it"
+            "calibration of $sensorId added at $addedAt is gone: released ${result.count} minutes recorded under it"
         )
-        released
+        result
     }
 
     /**
