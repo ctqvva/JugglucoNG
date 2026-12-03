@@ -30,6 +30,8 @@ import java.util.Enumeration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -50,6 +52,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import tk.glucodata.Applic
 import tk.glucodata.GlucosePoint
 import tk.glucodata.HealthConnect
@@ -380,13 +383,18 @@ class Libre3GattSessionSimulationTest {
      * connects again when taken back, and no late report closes the GATT that replaced it.
      */
     @Test fun aSensorTakenBackFromTheOtherDeviceConnectsAgain() {
+        val ownershipExecutor = ReflectionHelpers.getStaticField<ScheduledExecutorService>(
+            SensorOwnershipRuntime::class.java, "executor",
+        )
         tk.glucodata.SensorBluetooth.gattcallbacks.add(manager)
         try {
             var old = connect()
             var next = life
             for (report in listOf("late", "never", "after the next link")) {
                 assertEquals(report, Libre3BleManager.Phase.STREAMING, manager.phase)
-                ownership("release", sensorId)
+                // The live reading queued ownership reconciliation. Run the scripted release
+                // after it, on the same executor, then drain the driver's queued teardown.
+                ownershipExecutor.submit { ownership("release", sensorId) }.get(5, TimeUnit.SECONDS)
                 settle()
                 assertTrue("$report: the released link is closed", old in sim.closed)
                 assertFalse(report, manager.hasLocallyConnectedGatt())
