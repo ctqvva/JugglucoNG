@@ -64,6 +64,18 @@ class ManagedSensorHandoffCoverageTests {
     }
 
     @Test
+    fun medtrumTransferableStateIsCoveredAndLocalArchiveStaysPut() {
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_serial_number"))
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_sensor_id"))
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_bt_address"))
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_legacy_auth"))
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_sensor_start_ms"))
+        assertTrue(ManagedSensorHandoff.exportsMedtrumKey("medtrum_sensor_session_key"))
+        assertFalse(ManagedSensorHandoff.exportsMedtrumKey("medtrum_pending_calibration_archive"))
+        assertFalse(ManagedSensorHandoff.exportsMedtrumKey("medtrum_pending_calibration_archive_cutoff"))
+    }
+
+    @Test
     fun unrelatedSettingsStayOnTheDeviceThatOwnsThem() {
         // Only per-sensor state travels: app-wide preferences belong to the
         // device they were set on.
