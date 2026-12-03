@@ -3473,11 +3473,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Mottagar-ID och anslutningsuppgifter</string>
-    <string name="libre3_managed_receiver_account">Använd LibreView-kontot som mottagar-ID</string>
-    <string name="libre3_managed_receiver_desc">Mottagar-ID i NFC-kommandot: %1$s. Behåll konto-ID för sensorer som tidigare startats med Juggluco; stäng av för ett eget ID för telefonen.</string>
-    <string name="libre3_managed_identity_none">Anslutningsuppgifterna har inte hämtats ännu. Välj ”Hämta identiteter” och skanna sedan sensorn.</string>
+    <string name="libre3_managed_receiver_account">Använd LibreView-kontots ID</string>
+    <string name="libre3_managed_receiver_desc">Mottagar-ID %1$s</string>
+    <string name="libre3_managed_identity_none">Inte hämtade</string>
     <string name="libre3_managed_identity_list">Appidentitetsuppsättning %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Appen hämtar och kontrollerar anslutningsuppgifter automatiskt och lagrar dem krypterat på telefonen för offlinebruk. Filimport och egna källor är valfria avancerade inställningar.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG hämtar normalt uppgifterna när du skannar en Libre 3-sensor.</string>
+    <string name="libre3_managed_receiver_own">Telefonens mottagar-ID %1$s</string>
+    <string name="libre3_managed_receiver_help">Använd samma mottagar-ID när du flyttar en aktiv sensor.</string>
+    <string name="libre3_managed_credentials">Anslutningsuppgifter</string>
+    <string name="libre3_managed_identity_ready">Sparade på den här telefonen</string>
+    <string name="libre3_managed_source_title">Anpassad källa</string>
+    <string name="libre3_managed_remove_title">Ta bort anslutningsuppgifterna?</string>
+    <string name="libre3_managed_remove_desc">Anslutna sensorer kan sluta skicka mätvärden tills uppgifterna har återställts.</string>
     <string name="libre3_managed_identity_source">Källa %1$s (sha256 %2$s…) från %3$s</string>
     <string name="libre3_managed_identity_download">Hämta identiteter</string>
     <string name="libre3_managed_source_url">URL till identitetskälla (https)</string>
@@ -3489,9 +3496,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_identity_remove">Ta bort</string>
     <string name="libre3_managed_identity_imported">%1$d appidentiteter importerade</string>
     <string name="libre3_managed_identity_import_failed">Kunde inte läsa in anslutningsuppgifter: %1$s</string>
-    <string name="libre3_managed_identity_missing">Anslutningsuppgifter saknas. Öppna Inställningar → Libre 3, kontrollera internet och försök hämta igen. Sensorn har inte ändrats.</string>
+    <string name="libre3_managed_identity_missing">Under Sensorer öppnar du Lägg till sensor → Libre → Libre 3 för att hämta anslutningsuppgifterna.</string>
     <string name="libre3_status_services_missing">Sensorns tjänster saknas; försöker igen</string>
-    <string name="libre3_lingo_identity_missing">Importera en appidentitet för Lingo under Inställningar → Libre 3 innan du skannar sensorn.</string>
+    <string name="libre3_lingo_identity_missing">Under Sensorer öppnar du Lägg till sensor → Libre → Libre 3 för att importera en Lingo-identitetsfil före skanningen.</string>
     <string name="libre3_lingo_version_unsupported">Den här Lingo-sensorn använder en säkerhetsversion som inte stöds.</string>
     <string name="libre3_status_certificate_rejected">Sensorcertifikatet känns inte igen; skanna sensorn igen</string>
     <string name="libre3_status_identity_missing">Ingen Libre 3-appidentitet importerad</string>

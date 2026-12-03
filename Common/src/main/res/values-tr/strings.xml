@@ -3500,11 +3500,18 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Alıcı kimliği ve bağlantı bilgileri</string>
-    <string name="libre3_managed_receiver_account">Alıcı kimliği olarak LibreView hesabını kullan</string>
-    <string name="libre3_managed_receiver_desc">NFC komutundaki alıcı kimliği: %1$s. Önceden Juggluco ile başlatılan sensörler için hesap kimliğini koruyun; bu telefona özel kimlik için kapatın.</string>
-    <string name="libre3_managed_identity_none">Bağlantı bilgileri henüz indirilmedi. “Kimlikleri indir” seçeneğini kullanın, ardından sensörü tarayın.</string>
+    <string name="libre3_managed_receiver_account">LibreView hesap kimliğini kullan</string>
+    <string name="libre3_managed_receiver_desc">Alıcı kimliği %1$s</string>
+    <string name="libre3_managed_identity_none">İndirilmedi</string>
     <string name="libre3_managed_identity_list">Uygulama kimliği kümesi %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Uygulama bağlantı bilgilerini otomatik indirip doğrular ve çevrimdışı kullanım için bu telefonda şifreli saklar. Dosya aktarımı ve özel kaynaklar isteğe bağlı gelişmiş ayarlardır.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
+    <string name="libre3_managed_receiver_own">Telefonun alıcı kimliği %1$s</string>
+    <string name="libre3_managed_receiver_help">Etkin bir sensörü aktarırken aynı alıcı kimliğini kullanın.</string>
+    <string name="libre3_managed_credentials">Bağlantı kimlik bilgileri</string>
+    <string name="libre3_managed_identity_ready">Bu telefona kaydedildi</string>
+    <string name="libre3_managed_source_title">Özel kaynak</string>
+    <string name="libre3_managed_remove_title">Bağlantı kimlik bilgileri kaldırılsın mı?</string>
+    <string name="libre3_managed_remove_desc">Bağlı sensörler, kimlik bilgileri geri yüklenene kadar ölçüm göndermeyi durdurabilir.</string>
     <string name="libre3_managed_identity_source">%3$s üzerinden %1$s kaynağı (sha256 %2$s…)</string>
     <string name="libre3_managed_identity_download">Kimlikleri indir</string>
     <string name="libre3_managed_source_url">Kimlik kaynağı URL’si (https)</string>
@@ -3516,9 +3523,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_identity_remove">Kaldır</string>
     <string name="libre3_managed_identity_imported">%1$d uygulama kimliği içe aktarıldı</string>
     <string name="libre3_managed_identity_import_failed">Bağlantı bilgileri yüklenemedi: %1$s</string>
-    <string name="libre3_managed_identity_missing">Bağlantı bilgileri kullanılamıyor. Ayarlar → Libre 3 bölümünü açın, interneti kontrol edip indirmeyi yeniden deneyin. Sensör değiştirilmedi.</string>
+    <string name="libre3_managed_identity_missing">Bağlantı kimlik bilgilerini indirmek için Sensörler bölümünde Sensör ekle → Libre → Libre 3 yolunu açın.</string>
     <string name="libre3_status_services_missing">Sensör hizmetleri eksik; yeniden deneniyor</string>
-    <string name="libre3_lingo_identity_missing">Bu sensörü taramadan önce Ayarlar → Libre 3 bölümünde bir Lingo uygulama kimliğini içe aktarın.</string>
+    <string name="libre3_lingo_identity_missing">Taramadan önce bir Lingo kimlik dosyası içe aktarmak için Sensörler bölümünde Sensör ekle → Libre → Libre 3 yolunu açın.</string>
     <string name="libre3_lingo_version_unsupported">Bu Lingo sensörü desteklenmeyen bir güvenlik sürümü kullanıyor.</string>
     <string name="libre3_status_certificate_rejected">Sensör sertifikası tanınmadı; sensörü yeniden tarayın</string>
     <string name="libre3_status_identity_missing">Libre 3 uygulama kimliği içe aktarılmadı</string>

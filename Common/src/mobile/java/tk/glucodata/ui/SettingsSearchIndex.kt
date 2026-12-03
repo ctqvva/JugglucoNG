@@ -92,7 +92,7 @@ internal enum class SettingsSearchTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL, 
  * a result never opens a screen that lacks it.
  */
 internal enum class SettingsSearchCondition {
-    LIBREVIEW, DEXCOM_SHARE, CLARITY, CLARITY_JOURNAL, MQ_ACCOUNT, OTTAI, HEALTH_CONNECT, LIBRE2_IDENTITY, APP_TREND,
+    LIBRE3, LIBREVIEW, DEXCOM_SHARE, CLARITY, CLARITY_JOURNAL, MQ_ACCOUNT, OTTAI, HEALTH_CONNECT, LIBRE2_IDENTITY, APP_TREND,
 
     /** Nightscout's upload options: its Follow mode has no such rows. */
     NIGHTSCOUT_UPLOAD,
@@ -627,10 +627,6 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.libreview_config, SHARING, Symbols.CloudFilled, T, route("settings/libreview"),
             keywords = listOf(R.string.libreview_desc), terms = listOf("Abbott"),
             condition = SettingsSearchCondition.LIBREVIEW),
-        SettingsSearchEntry(R.string.libre3_managed_title, SHARING, Symbols.NfcFilled, P, route("settings/libre3"),
-            keywords = listOf(R.string.libre3_managed_settings_desc), terms = listOf("Libre 3", "Libre 3 Plus", "NFC")),
-        SettingsSearchEntry(R.string.libre3_managed_receiver_account, SHARING + R.string.libre3_managed_title, Symbols.KeyFilled, P, route("settings/libre3"),
-            anchor = row(R.string.libre3_managed_receiver_account)),
         SettingsSearchEntry(R.string.libreview_russia, LIBREVIEW, Symbols.PublicFilled, T, route("settings/libreview"),
             condition = SettingsSearchCondition.LIBREVIEW, anchor = row(R.string.libreview_russia)),
         SettingsSearchEntry(R.string.libreview_current, LIBREVIEW, Symbols.ShowChartFilled, T, route("settings/libreview"),
@@ -724,6 +720,12 @@ internal object SettingsSearchIndex {
             route("settings/insulin-pens"), terms = listOf("NFC"), anchor = row(R.string.insulin_pen_background_title)),
         SettingsSearchEntry(R.string.meterlist, DEVICES, Symbols.BloodtypeFilled, P, route("settings/glucose-meters"),
             keywords = listOf(R.string.glucose_meters_desc)),
+        SettingsSearchEntry(R.string.libre3_managed_title, DEVICES, Symbols.NfcFilled, P, route("settings/libre3"),
+            keywords = listOf(R.string.libre3_managed_settings_desc), terms = listOf("Libre 3", "Libre 3 Plus", "Lingo", "NFC"),
+            condition = SettingsSearchCondition.LIBRE3),
+        SettingsSearchEntry(R.string.libre3_managed_receiver_account, DEVICES + R.string.libre3_managed_title,
+            Symbols.KeyFilled, P, route("settings/libre3"), condition = SettingsSearchCondition.LIBRE3,
+            anchor = row(R.string.libre3_managed_receiver_account)),
 
         // Backup and restore
         SettingsSearchEntry(R.string.scheduled_backup_title, BACKUP, Symbols.BackupFilled, S, action(SettingsSearchAction.BACKUPS)),
