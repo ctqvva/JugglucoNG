@@ -32,6 +32,13 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DashboardCursorMarkerTests {
     @Test
+    fun keepsTheOriginalCursorRadii() {
+        assertEquals(5f, DashboardCursorRadius.value, 0f)
+        assertEquals(3.75f, DashboardPeerRunCursorRadius.value, 0f)
+        assertEquals(3.5f, DashboardPeerLaneCursorRadius.value, 0f)
+    }
+
+    @Test
     fun mainCursorSamplesTheSameGradientInNeutralAndRangeColoredModes() {
         val defaultTone = Color(0xFFD4CEB8)
         val rangeTone = Color(0xFF76BA73)
@@ -68,7 +75,7 @@ class DashboardCursorMarkerTests {
                 val peerFace = dashboardCursorFace(peer, surface, Color.Transparent)
                 val markers = listOf(
                     DashboardCursorMarker(mainCenter, markerRadius, mainFace),
-                    DashboardCursorMarker(peerCenter, markerRadius, peerFace),
+                    DashboardCursorMarker(peerCenter, DashboardPeerRunCursorRadius.value * 2f, peerFace),
                 )
 
                 fun render(showMarkers: Boolean): Bitmap {
@@ -98,9 +105,9 @@ class DashboardCursorMarkerTests {
                     }
                 }
                 assertEquals("Smaller peer also has a flat center", surface.toArgb(), marked.getPixel(60, 60))
-                fun assertFaceMatchesTrace(y: Int) {
-                    val stroke = chart.getPixel(54, y)
-                    val face = marked.getPixel(54, y)
+                fun assertFaceMatchesTrace(x: Int, y: Int) {
+                    val stroke = chart.getPixel(x, y)
+                    val face = marked.getPixel(x, y)
                     // The native canvas rounds premultiplied layers, while the
                     // opaque face composites the same layers before painting.
                     for (shift in listOf(0, 8, 16)) {
@@ -108,11 +115,13 @@ class DashboardCursorMarkerTests {
                         assertTrue("Marker face matches its own trace at y=$y", kotlin.math.abs(delta) <= 2)
                     }
                 }
-                assertFaceMatchesTrace(25)
-                assertFaceMatchesTrace(60)
-                assertNotEquals("Inset ring separates the face from the rim", mainFace.toArgb(), marked.getPixel(51, 25))
-                assertEquals("Main and peer share the same opaque outer rim", marked.getPixel(47, 25), marked.getPixel(47, 60))
-                assertEquals("Outer rim uses the neutral tone", neutral.toArgb(), marked.getPixel(47, 25))
+                assertFaceMatchesTrace(56, 25)
+                assertFaceMatchesTrace(57, 60)
+                assertNotEquals("Inset ring separates the face from the rim", mainFace.toArgb(), marked.getPixel(54, 25))
+                assertEquals("Main uses the neutral rim", neutral.toArgb(), marked.getPixel(51, 25))
+                assertEquals("Smaller peer uses the same rim", neutral.toArgb(), marked.getPixel(53, 60))
+                assertEquals("Main does not extend past its original radius", chart.getPixel(49, 25), marked.getPixel(49, 25))
+                assertEquals("Peer does not extend past its original radius", chart.getPixel(52, 60), marked.getPixel(52, 60))
                 assertEquals("Trace outside the marker", chart.getPixel(40, 25), marked.getPixel(40, 25))
                 assertEquals("Crosshair between markers", chart.getPixel(60, 45), marked.getPixel(60, 45))
 
@@ -161,14 +170,15 @@ class DashboardCursorMarkerTests {
                 }
                 drawRect(band, topLeft = Offset(0f, 28f), size = Size(size.width, 126f))
                 drawLine(rim.copy(alpha = 0.74f), Offset(cursorX, 0f), Offset(cursorX, size.height), strokeWidth = 3f)
-                val radius = DashboardCursorRadius.toPx()
-                drawDashboardCursorMarkers(centers.zip(traces).map { (y, trace) ->
+                drawDashboardCursorMarkers(centers.zip(traces).mapIndexed { i, (y, trace) ->
                     val face = dashboardCursorFace(trace, surface, if (y < 154f) band else Color.Transparent)
-                    DashboardCursorMarker(Offset(cursorX, y), radius, face)
+                    val radius = if (rangeColored && i == 1) DashboardPeerRunCursorRadius else DashboardCursorRadius
+                    DashboardCursorMarker(Offset(cursorX, y), radius.toPx(), face)
                 }, surface, rim)
             }
             for (center in if (rangeColored) listOf(68, 122, 186) else listOf(68, 162)) {
-                assertEquals("Identical rim in every visible series", rim.toArgb(), bitmap.getPixel(180, center + 12))
+                val rimOffset = if (rangeColored && center == 122) 7 else 9
+                assertEquals("Identical rim color in every visible series", rim.toArgb(), bitmap.getPixel(180, center + rimOffset))
                 assertEquals("No crosshair leaks into any center", surface.toArgb(), bitmap.getPixel(180, center))
             }
             val output = System.getProperty("juggluco.chartQaDir") ?: System.getenv("JUGGLUCO_CHART_QA_DIR")

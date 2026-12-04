@@ -1008,8 +1008,10 @@ internal fun dashboardCursorTraceColor(
     return stops.last().second
 }
 
-// A marker is a common selection cue, not another encoding of series weight.
-internal val DashboardCursorRadius = 7.dp
+// Keep the pre-restyle marker footprints: the rim and aperture fit inside them.
+internal val DashboardCursorRadius = 5.dp
+internal val DashboardPeerRunCursorRadius = 3.75.dp
+internal val DashboardPeerLaneCursorRadius = 3.5.dp
 
 private const val PEER_RUN_ALPHA = 0.88f
 private const val PEER_LANE_ALPHA = 0.68f
@@ -2923,7 +2925,13 @@ fun InteractiveGlucoseChart(
                 val cursorX = selection?.let { timeToDataX(it.timestamp) }?.takeIf { it in 0f..width }
                 val cursorMarkers = if (selection != null && cursorX != null) buildList {
                     val radius = DashboardCursorRadius.toPx()
-                    fun addMarker(value: Float, stroke: Color, stops: List<Pair<Float, Color>>? = null, opacity: Float = 1f) {
+                    fun addMarker(
+                        value: Float,
+                        stroke: Color,
+                        stops: List<Pair<Float, Color>>? = null,
+                        opacity: Float = 1f,
+                        markerRadius: Float = radius,
+                    ) {
                         if (!value.isFinite() || value <= 0.1f) return
                         val y = valToY(value)
                         if (!y.isFinite()) return
@@ -2932,7 +2940,7 @@ fun InteractiveGlucoseChart(
                             sampled.copy(alpha = sampled.alpha * opacity)
                         }
                         val band = if (value in targetLow..targetHigh) targetBandColor else Color.Transparent
-                        add(DashboardCursorMarker(Offset(cursorX, y), radius, dashboardCursorFace(paint, cursorMarkerSurface, band)))
+                        add(DashboardCursorMarker(Offset(cursorX, y), markerRadius, dashboardCursorFace(paint, cursorMarkerSurface, band)))
                     }
                     // Use the plot's paint order so the primary stays on top at crossings.
                     for (series in chartModel.peers) {
@@ -2940,13 +2948,19 @@ fun InteractiveGlucoseChart(
                         val color = Color(series.colorArgb)
                         val stops = peerInk[series.sensorId]?.stops
                         cursor.lanes.forEach { lane ->
-                            addMarker(lane.value, peerFallback(color, PEER_LANE_ALPHA), stops, PEER_LANE_ALPHA)
+                            addMarker(
+                                lane.value, peerFallback(color, PEER_LANE_ALPHA), stops, PEER_LANE_ALPHA,
+                                markerRadius = DashboardPeerLaneCursorRadius.toPx(),
+                            )
                         }
                         cursor.line?.let { line ->
                             if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
                                 addMarker(line.value, primaryColor, primaryGradientStops)
                             } else {
-                                addMarker(line.value, peerFallback(color, PEER_RUN_ALPHA), stops, PEER_RUN_ALPHA)
+                                addMarker(
+                                    line.value, peerFallback(color, PEER_RUN_ALPHA), stops, PEER_RUN_ALPHA,
+                                    markerRadius = DashboardPeerRunCursorRadius.toPx(),
+                                )
                             }
                         }
                     }
