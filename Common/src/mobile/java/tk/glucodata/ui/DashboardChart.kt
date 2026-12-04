@@ -112,7 +112,6 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
@@ -123,7 +122,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -992,39 +990,40 @@ internal const val GLUCOSE_CHART_PLOT_TAG = "glucose_chart_plot"
 
 internal data class DashboardCursorMarker(val center: Offset, val radius: Float, val color: Color)
 
-internal inline fun DrawScope.drawDashboardPlotWithCursorMarkers(
-    markers: List<DashboardCursorMarker>,
-    cutouts: Path,
-    surface: Color,
-    drawTargetBand: DrawScope.() -> Unit,
-    drawPlot: DrawScope.() -> Unit,
-) {
-    val canvas = drawContext.canvas
-    val hasMarkers = markers.isNotEmpty()
-    if (hasMarkers) {
-        cutouts.rewind()
-        markers.forEach { marker ->
-            cutouts.addOval(Rect(center = marker.center, radius = marker.radius * 0.23f))
+/** Sample the same vertical gradient used for the main trace at the selected point. */
+internal fun dashboardCursorTraceColor(
+    stops: List<Pair<Float, Color>>,
+    position: Float,
+    fallback: Color,
+): Color {
+    if (!position.isFinite() || stops.isEmpty()) return fallback
+    val p = position.coerceIn(0f, 1f)
+    for (i in 1 until stops.size) {
+        val (end, endColor) = stops[i]
+        if (p < end) {
+            val (start, startColor) = stops[i - 1]
+            return androidx.compose.ui.graphics.lerp(startColor, endColor, (p - start) / (end - start))
         }
-        // The grid is already on the canvas. Tint it inside the cutouts here,
-        // and keep the target band in its usual draw order everywhere else.
-        clipPath(cutouts, block = drawTargetBand)
-        canvas.save()
     }
-    try {
-        if (hasMarkers) canvas.clipPath(cutouts, ClipOp.Difference)
-        drawPlot()
-        markers.forEach { (center, radius, color) ->
-            drawCircle(color.compositeOver(surface), radius, center)
-            drawCircle(
-                color = surface.copy(alpha = 0.26f),
-                radius = radius * 0.76f,
-                center = center,
-                style = Stroke(width = radius * 0.14f),
-            )
-        }
-    } finally {
-        if (hasMarkers) canvas.restore()
+    return stops.last().second
+}
+
+internal fun DrawScope.drawDashboardCursorMarkers(
+    markers: List<DashboardCursorMarker>,
+    surface: Color,
+    neutral: Color,
+) {
+    for ((center, radius, color) in markers) {
+        val weight = if (color.alpha < 0.5f) 0.47f else 0.76f
+        val face = color.compositeOver(surface)
+        val rim = androidx.compose.ui.graphics.lerp(surface, neutral, weight)
+        val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.3f)
+        // Paint a solid optical aperture instead of clipping the plot: thin grid
+        // strokes or an overlapping marker otherwise leak through the tiny center.
+        drawCircle(rim, radius, center)
+        drawCircle(face, radius * 0.82f, center)
+        drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.12f))
+        drawCircle(surface, radius * 0.25f, center)
     }
 }
 
@@ -1376,7 +1375,6 @@ fun InteractiveGlucoseChart(
     val reusablePeerPath = remember { Path() }
     val reusableRawPath = remember { Path() }
     val reusableAutoPath = remember { Path() }
-    val reusableCursorCutouts = remember { Path() }
     val reusableDate = remember { java.util.Date() }
 
     // Hoist intervals array to avoid allocation in Canvas loop
@@ -2720,7 +2718,7 @@ fun InteractiveGlucoseChart(
             val limitYLow = thresholdY(rangeThresholds.low)
             val limitYVeryLow = thresholdY(rangeThresholds.veryLow)
 
-            val gradientBrush = remember(
+            val primaryGradientStops = remember(
                 limitYVeryHigh,
                 limitYHigh,
                 limitYLow,
@@ -2728,26 +2726,27 @@ fun InteractiveGlucoseChart(
                 chartHeightPx,
                 primaryTracePalette,
             ) {
-                if (chartHeightPx <= 0f) {
+                // Share the trace's stops with the marker face. Don't reclassify
+                // the reading or round it to a different band at the cursor.
+                GlucoseChartBands.verticalStops(
+                    veryHigh = primaryTracePalette.veryHigh,
+                    high = primaryTracePalette.high,
+                    inRange = primaryTracePalette.inRange,
+                    low = primaryTracePalette.low,
+                    veryLow = primaryTracePalette.veryLow,
+                    yVeryHigh = limitYVeryHigh,
+                    yHigh = limitYHigh,
+                    yLow = limitYLow,
+                    yVeryLow = limitYVeryLow,
+                    chartHeightPx = chartHeightPx
+                )
+            }
+            val gradientBrush = remember(primaryGradientStops, chartHeightPx) {
+                if (primaryGradientStops.isEmpty()) {
                     Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                 } else {
-                    // Stop geometry lives in GlucoseChartBands so the watch's
-                    // curve bands on the same lines this one does.
-                    val stops = GlucoseChartBands.verticalStops(
-                        veryHigh = primaryTracePalette.veryHigh,
-                        high = primaryTracePalette.high,
-                        inRange = primaryTracePalette.inRange,
-                        low = primaryTracePalette.low,
-                        veryLow = primaryTracePalette.veryLow,
-                        yVeryHigh = limitYVeryHigh,
-                        yHigh = limitYHigh,
-                        yLow = limitYLow,
-                        yVeryLow = limitYVeryLow,
-                        chartHeightPx = chartHeightPx
-                    )
-
                     Brush.verticalGradient(
-                        *stops.toTypedArray(),
+                        *primaryGradientStops.toTypedArray(),
                         startY = 0f,
                         endY = chartHeightPx
                     )
@@ -2880,17 +2879,23 @@ fun InteractiveGlucoseChart(
                 val cursorX = selection?.let { timeToDataX(it.timestamp) }?.takeIf { it in 0f..width }
                 val cursorMarkers = if (selection != null && cursorX != null) buildList {
                     val markerRadius = 5.dp.toPx()
-                    // Resolve once so the cutouts and the markers use the same centers.
-                    fun addMarker(value: Float, color: Color, radius: Float) {
+                    fun addMarker(value: Float, color: Color, radius: Float, isMain: Boolean = false) {
                         if (!value.isFinite() || value <= 0.1f) return
                         val y = valToY(value)
-                        if (y.isFinite()) add(DashboardCursorMarker(Offset(cursorX, y), radius, color))
+                        if (!y.isFinite()) return
+                        val face = if (isMain) {
+                            dashboardCursorTraceColor(primaryGradientStops, y / chartHeightPx, color)
+                        } else {
+                            color
+                        }
+                        add(DashboardCursorMarker(Offset(cursorX, y), radius, face))
                     }
                     chartModel.primary?.cursorAt(selection.timestamp)?.let { cursor ->
                         cursor.lanes.forEach { lane -> addMarker(lane.value, secondaryColor, markerRadius) }
                         cursor.line?.let { line ->
-                            val color = if (line.look == tk.glucodata.chart.ChartLook.MAIN) primaryColor else secondaryColor
-                            addMarker(line.value, color, markerRadius)
+                            val isMain = line.look == tk.glucodata.chart.ChartLook.MAIN
+                            val color = if (isMain) primaryColor else secondaryColor
+                            addMarker(line.value, color, markerRadius, isMain = isMain)
                         }
                     }
                     for (series in chartModel.peers) {
@@ -2901,7 +2906,7 @@ fun InteractiveGlucoseChart(
                         }
                         cursor.line?.let { line ->
                             if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                addMarker(line.value, primaryColor, markerRadius)
+                                addMarker(line.value, primaryColor, markerRadius, isMain = true)
                             } else {
                                 addMarker(line.value, peerColor.copy(alpha = 0.46f), markerRadius * 0.75f)
                             }
@@ -3116,10 +3121,6 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                drawDashboardPlotWithCursorMarkers(
-                    cursorMarkers, reusableCursorCutouts, cursorMarkerSurface,
-                    drawTargetBand = { drawTargetBand() },
-                ) {
                 // Sensor intervals belong to Auto, including a secondary Auto
                 // lane in Raw+Auto. The model has already shifted their bounds.
                 if (uncertaintyRibbonEnabled) {
@@ -4019,7 +4020,7 @@ fun InteractiveGlucoseChart(
                 // --- 7. CURSOR ---
                 if (cursorX != null) {
                     drawMomentLine(hoverLineColor, cursorX, 2.dp.toPx())
-                }
+                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface, peerNeutralBase)
                 }
                 } finally { android.os.Trace.endSection() }
             }
