@@ -1006,8 +1006,8 @@ internal inline fun DrawScope.drawDashboardPlotWithCursorMarkers(
         markers.forEach { marker ->
             cutouts.addOval(Rect(center = marker.center, radius = marker.radius * 0.23f))
         }
-        // Inside the cutouts, draw only the target band. Outside, keep its normal
-        // place in the plot's draw order so it tints the lines as before.
+        // The grid is already on the canvas. Tint it inside the cutouts here,
+        // and keep the target band in its usual draw order everywhere else.
         clipPath(cutouts, block = drawTargetBand)
         canvas.save()
     }
@@ -2917,10 +2917,6 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                drawDashboardPlotWithCursorMarkers(
-                    cursorMarkers, reusableCursorCutouts, cursorMarkerSurface,
-                    drawTargetBand = { drawTargetBand() },
-                ) {
                 // Min/max of the visible series, found before the axis is drawn: the min/max
                 // labels sit in the axis label column, and an axis label at nearly the same
                 // height ("3,8" over "4") has to step aside rather than print underneath.
@@ -3120,6 +3116,10 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
+                drawDashboardPlotWithCursorMarkers(
+                    cursorMarkers, reusableCursorCutouts, cursorMarkerSurface,
+                    drawTargetBand = { drawTargetBand() },
+                ) {
                 // Sensor intervals belong to Auto, including a secondary Auto
                 // lane in Raw+Auto. The model has already shifted their bounds.
                 if (uncertaintyRibbonEnabled) {

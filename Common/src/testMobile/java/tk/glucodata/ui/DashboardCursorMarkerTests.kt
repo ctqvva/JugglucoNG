@@ -29,7 +29,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DashboardCursorMarkerTests {
     @Test
-    fun mainAndPeerMarkerCutoutsRevealThePlotBackgroundThroughBothLines() {
+    fun mainAndPeerMarkerCutoutsRevealTheGridThroughTheTraceAndCrosshair() {
         for (dark in listOf(false, true)) {
             val surface = if (dark) Color(0xFF12110E) else Color(0xFFF9F9FE)
             val band = if (dark) Color(0xFF171E14) else Color(0xFFEAFAEC)
@@ -37,6 +37,7 @@ class DashboardCursorMarkerTests {
             val peer = Color(0xFF7861A8).copy(alpha = 0.46f)
             val trace = if (dark) Color(0xFFA8BD93) else Color(0xFF547646)
             val crosshair = if (dark) Color(0xFFA8ABB5) else Color(0xFF5C5F68)
+            val grid = crosshair.copy(alpha = 0.25f)
             val mainCenter = Offset(60.5f, 25.5f)
             val peerCenter = Offset(60.5f, 60.5f)
             val size = Size(120f, 86f)
@@ -46,10 +47,12 @@ class DashboardCursorMarkerTests {
             )
             val cutouts = Path()
 
-            fun render(showMarkers: Boolean): Bitmap {
+            fun render(showMarkers: Boolean, showForeground: Boolean = true): Bitmap {
                 val bitmap = Bitmap.createBitmap(size.width.toInt(), size.height.toInt(), Bitmap.Config.ARGB_8888)
                 CanvasDrawScope().draw(Density(2f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), size) {
                     drawRect(surface)
+                    drawLine(grid, Offset(0f, mainCenter.y), Offset(size.width, mainCenter.y), strokeWidth = 1f)
+                    drawLine(grid, Offset(mainCenter.x, 0f), Offset(mainCenter.x, size.height), strokeWidth = 1f)
                     fun drawBand() {
                         drawRect(band.copy(alpha = 0.6f), size = Size(size.width, 47f))
                     }
@@ -57,13 +60,17 @@ class DashboardCursorMarkerTests {
                         if (showMarkers) markers else emptyList(), cutouts, surface,
                         drawTargetBand = { drawBand() },
                     ) {
-                        drawLine(trace, Offset(0f, mainCenter.y), Offset(size.width, mainCenter.y), strokeWidth = 6f)
-                        drawLine(peer, Offset(0f, peerCenter.y), Offset(size.width, peerCenter.y), strokeWidth = 4f)
+                        if (showForeground) {
+                            drawLine(trace, Offset(0f, mainCenter.y), Offset(size.width, mainCenter.y), strokeWidth = 6f)
+                            drawLine(peer, Offset(0f, peerCenter.y), Offset(size.width, peerCenter.y), strokeWidth = 4f)
+                        }
                         drawBand()
-                        drawLine(
-                            crosshair.copy(alpha = 0.7f), Offset(mainCenter.x, 0f),
-                            Offset(mainCenter.x, size.height), strokeWidth = 4f,
-                        )
+                        if (showForeground) {
+                            drawLine(
+                                crosshair.copy(alpha = 0.7f), Offset(mainCenter.x, 0f),
+                                Offset(mainCenter.x, size.height), strokeWidth = 4f,
+                            )
+                        }
                     }
                 }
                 return bitmap
@@ -71,12 +78,16 @@ class DashboardCursorMarkerTests {
 
             val marked = render(showMarkers = true)
             val chart = render(showMarkers = false)
-            val bandPixel = chart.getPixel(12, 19)
-            val surfacePixel = surface.toArgb()
-            assertNotEquals("Unmasked lines cross the target band", bandPixel, chart.getPixel(60, 25))
-            assertNotEquals("Unmasked lines cross the surface", surfacePixel, chart.getPixel(60, 60))
-            assertEquals("Main cutout preserves the band", bandPixel, marked.getPixel(60, 25))
-            assertEquals("Peer cutout reveals the surface", surfacePixel, marked.getPixel(60, 60))
+            val backdrop = render(showMarkers = false, showForeground = false)
+            val gridInBand = backdrop.getPixel(59, 25)
+            val gridOutsideBand = backdrop.getPixel(60, 60)
+            assertNotEquals("Horizontal grid over the target band", backdrop.getPixel(59, 19), gridInBand)
+            assertNotEquals("Vertical grid outside the target band", surface.toArgb(), gridOutsideBand)
+            assertNotEquals("Trace and crosshair cover the horizontal grid", gridInBand, chart.getPixel(59, 25))
+            assertNotEquals("Trace and crosshair cover the vertical grid", gridOutsideBand, chart.getPixel(60, 60))
+            assertEquals("Main cutout preserves the grid and band", gridInBand, marked.getPixel(59, 25))
+            assertEquals("Main cutout reveals the grid intersection", backdrop.getPixel(60, 25), marked.getPixel(60, 25))
+            assertEquals("Peer cutout preserves the grid outside the band", gridOutsideBand, marked.getPixel(60, 60))
             assertEquals("Main marker face", primary.toArgb(), marked.getPixel(55, 25))
             assertEquals("Peer marker face", peer.compositeOver(surface).toArgb(), marked.getPixel(56, 60))
             assertEquals("Trace outside the marker", chart.getPixel(40, 25), marked.getPixel(40, 25))
