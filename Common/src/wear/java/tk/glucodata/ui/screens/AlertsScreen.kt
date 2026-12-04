@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SwitchButton
@@ -22,12 +23,14 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import kotlin.math.roundToInt
 import tk.glucodata.Applic
+import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.alerts.AlertRepository
 import tk.glucodata.alerts.AlertType
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.WearToggleSync
 import tk.glucodata.alerts.SnoozeManager
+import tk.glucodata.ui.WearNavigationRow
 import tk.glucodata.ui.WearSectionTitle
 
 /**
@@ -41,7 +44,9 @@ import tk.glucodata.ui.WearSectionTitle
  * back; the watch's copy follows from that reply, so both fire the same set.
  */
 @Composable
-fun AlertsScreen() {
+fun AlertsScreen(
+    onOpenTestAlerts: () -> Unit = {},
+) {
     var revision by remember { mutableIntStateOf(0) }
     val isMmol = remember(revision) { runCatching { Applic.unit == 1 }.getOrDefault(false) }
 
@@ -99,6 +104,40 @@ fun AlertsScreen() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+            item {
+                WearNavigationRow(
+                    title = stringResource(R.string.test_alert),
+                    onClick = onOpenTestAlerts,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lets the user test each built-in alert directly on the watch using the shared
+ * [Notify.testTrigger] flow (sample value, direction arrow, sound/vibration/delivery
+ * settings, without affecting production snooze or episode state).
+ */
+@Composable
+fun AlertTestScreen() {
+    ScreenScaffold(timeText = { TimeText() }) {
+        ScalingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 22.dp),
+        ) {
+            item {
+                WearSectionTitle(stringResource(R.string.test_alert))
+            }
+            items(AlertType.settingsEntries) { type ->
+                FilledTonalButton(
+                    onClick = {
+                        runCatching { Notify.testTrigger(type.id) }
+                    },
+                    label = { Text(stringResource(type.nameResId)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
