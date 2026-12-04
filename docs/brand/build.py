@@ -15,7 +15,6 @@ All shapes live on Android's 108 dp adaptive canvas; the visible area is 18..90.
 """
 import math
 from pathlib import Path
-from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,36 +77,36 @@ MONO_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT_MONO, quad_segs=48
            .union(SENSOR.difference(RIM).difference(DOT)))
 
 # ---------------------------------------------------- second installation ---
-# The second installation (releasedub) lets one phone follow two people (issue #714), so its icon
-# must not be mistaken for the main one. It is the main mark plus a grey copy of the trace,
-# CLONE_DY lower. The copy has to show its whole wave, both dips and the peak, or it reads as a
-# different line, so the pair is raised by CLONE_LIFT to keep the copy's dips inside the
-# launcher mask. The copy is also in the monochrome layer, so the difference holds in the
-# themed icon.
-CLONE_DY, CLONE_LIFT = 19.0, 8.0
+# Dub keeps a single trace, but its sensor borrows the trace blue inside a white rim.
+# The slightly larger disc, wider annular gap and larger filament hole distinguish it
+# from the original in themed launchers, where the blue interior alone cannot help.
+DUB_R_SENSOR = 9.0
+DUB_R_CORE = 7.3
+DUB_R_HOLE = 2.15
 
 
-def _clone_shapes():
-    up = lambda g: affinity.translate(g, 0, -CLONE_LIFT)
-    trace, copy = up(TRACE), up(affinity.translate(TRACE, 0, CLONE_DY))
-    sen, rim, dot = up(SENSOR), up(RIM), up(DOT)
-    cut = lambda r: up(Point(*NOW).buffer(R_SENSOR + r, quad_segs=48))
-    return dict(clone=d(copy.difference(cut(CUT))), trace=d(trace.difference(cut(CUT))),
-                sensor=d(sen), rim=d(rim), dot=d(dot),
-                mono=d(trace.union(copy).difference(cut(CUT_MONO)).union(sen.difference(rim).difference(dot))))
+def _dub_shapes():
+    sensor = Point(NOW).buffer(DUB_R_SENSOR, quad_segs=48)
+    core = Point(NOW).buffer(DUB_R_CORE, quad_segs=48)
+    rim = core.difference(Point(NOW).buffer(DUB_R_CORE - 1.45, quad_segs=48))
+    dot = Point(NOW).buffer(DUB_R_HOLE, quad_segs=24)
+    cut = lambda gap: Point(NOW).buffer(DUB_R_SENSOR + gap, quad_segs=48)
+    mono = TRACE.difference(cut(CUT_MONO)).union(sensor.difference(rim).difference(dot))
+    return dict(trace=d(TRACE.difference(cut(CUT))), sensor=d(sensor), core=d(core),
+                rim=d(rim), dot=d(dot), mono=d(mono))
 
 
-_MAIN_SHAPES = dict(clone=None, trace=TRACE_D, sensor=SENSOR_D, rim=RIM_D, dot=DOT_D, mono=MONO_D)
-_CLONE_SHAPES = _clone_shapes()
+_MAIN_SHAPES = dict(trace=TRACE_D, sensor=SENSOR_D, rim=RIM_D, dot=DOT_D, mono=MONO_D)
+_DUB_SHAPES = _dub_shapes()
 
 
 def shapes(c):
-    return _CLONE_SHAPES if 'clone' in c else _MAIN_SHAPES
+    return _DUB_SHAPES if 'core' in c else _MAIN_SHAPES
 
 
 # ------------------------------------------------------------------ colours ---
 MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#F5F7FB', rim='#C9D2E3', dot='#0D1430')
-DUB = dict(MAIN, clone='#4A5470')   # "Glucy Dub": a grey copy of the trace below
+DUB = dict(MAIN, core=MAIN['line'], rim='#3558AC')  # blue sensor inside a white edge
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
 
 # ----------------------------------------------------------------- writers ---
@@ -125,11 +124,11 @@ def background_xml(c):
 
 def foreground_xml(c):
     g = shapes(c)
-    clone = f'    <path android:fillColor="{ARGB(c["clone"])}" android:pathData="{g["clone"]}"/>\n' if 'clone' in c else ''
-    return HEAD + clone + (
+    core = f'    <path android:fillColor="{ARGB(c["core"])}" android:pathData="{g["core"]}"/>\n' if 'core' in c else ''
+    return HEAD + (
         f'    <path android:fillColor="{ARGB(c["line"])}" android:pathData="{g["trace"]}"/>\n'
         f'    <path android:fillColor="{ARGB(c["sensor"])}" android:pathData="{g["sensor"]}"/>\n'
-        f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{g["rim"]}"/>\n'
+        + core + f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{g["rim"]}"/>\n'
         f'    <path android:fillColor="{ARGB(c["dot"])}" android:pathData="{g["dot"]}"/>\n</vector>\n')
 
 
@@ -147,11 +146,11 @@ ADAPTIVE_XML = ('<?xml version="1.0" encoding="utf-8"?>\n'
 def svg(c, view='18 18 72 72', size=512):
     g = shapes(c)
     below = f'<path d="{BELOW_D}" fill="{c["below"]}"/>' if 'below' in c else ''
-    clone = f'<path d="{g["clone"]}" fill="{c["clone"]}"/>' if 'clone' in c else ''
+    core = f'<path d="{g["core"]}" fill="{c["core"]}"/>' if 'core' in c else ''
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" width="{size}" height="{size}">'
-            f'<rect width="108" height="108" fill="{c["bg"]}"/>{below}{clone}'
+            f'<rect width="108" height="108" fill="{c["bg"]}"/>{below}'
             f'<path d="{g["trace"]}" fill="{c["line"]}"/><path d="{g["sensor"]}" fill="{c["sensor"]}"/>'
-            f'<path d="{g["rim"]}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{g["dot"]}" fill="{c["dot"]}"/></svg>\n')
+            f'{core}<path d="{g["rim"]}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{g["dot"]}" fill="{c["dot"]}"/></svg>\n')
 
 
 # ------------------------------------------------------- wordmark and lockup ---
