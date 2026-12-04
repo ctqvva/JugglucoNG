@@ -12,3 +12,10 @@ list construction; box-derived x13 replacement is tested separately.
 No sensor identities, captured sensor tables, live challenges or credentials are
 included. A private genuine-table/captured-F3 comparison additionally verifies
 the complete per-box builder against the three official CE capture packets.
+
+`provisioning-key-families.json` records output from the RU vendor packer in an
+offline Android 13 probe on 2026-12-04. The manifest field `referenceSha256`
+identifies `luch-ru-cgm-0.1.0-vc39.apk`. Build the 15-value profile with
+`bean.a.a(json, factorySerial, false)` using the synthetic table. Prefix each
+challenge with `06 F3 01` and call `g.a(profile, f3, useNewKey, false)` for each
+of the two flag values. The recorded packets include the `F2 10` header.

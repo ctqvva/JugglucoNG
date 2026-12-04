@@ -4,6 +4,8 @@ package tk.glucodata.drivers.icanhealth
 internal class ICanHealthRepairState {
     companion object {
         const val STATUS_PROBE_INTERVAL_MS = 60_000L
+        private const val F2_REJECTION_INITIAL_MS = 60_000L
+        private const val F2_REJECTION_MAX_MS = 60 * 60_000L
     }
 
     private var sensorId: String? = null
@@ -12,6 +14,10 @@ internal class ICanHealthRepairState {
     private var lastProbeAtMs: Long? = null
     private var lastWriteAtMs: Long? = null
     private var attempts = 0
+    // The full factory serial survives provisional-to-verified identity changes and reconnects.
+    private var rejectedFactorySerial: String? = null
+    private var rejectionDelayMs = 0L
+    private var rejectionRetryAtMs = 0L
 
     @Synchronized
     fun selectSensor(id: String): Boolean {
@@ -79,6 +85,30 @@ internal class ICanHealthRepairState {
 
     @Synchronized
     fun writeCompleted(nowMs: Long) { lastWriteAtMs = nowMs }
+
+    @Synchronized
+    fun recordF2Rejection(factorySerial: String, nowMs: Long) {
+        rejectionDelayMs = if (rejectedFactorySerial == factorySerial) {
+            (rejectionDelayMs * 2).coerceAtMost(F2_REJECTION_MAX_MS)
+        } else {
+            F2_REJECTION_INITIAL_MS
+        }
+        rejectedFactorySerial = factorySerial
+        rejectionRetryAtMs = nowMs + rejectionDelayMs
+    }
+
+    @Synchronized
+    fun f2RejectionRemainingMs(factorySerial: String, nowMs: Long): Long =
+        if (rejectedFactorySerial == factorySerial) (rejectionRetryAtMs - nowMs).coerceAtLeast(0L) else 0L
+
+    @Synchronized
+    fun clearF2Rejection(factorySerial: String) {
+        if (rejectedFactorySerial == factorySerial) {
+            rejectedFactorySerial = null
+            rejectionDelayMs = 0L
+            rejectionRetryAtMs = 0L
+        }
+    }
 
     @Synchronized
     fun attemptCount(): Int = attempts

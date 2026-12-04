@@ -285,9 +285,8 @@ The probe's independent implementation of NG's encoding matched the newer
 branch on all 18 chunks and the older branch on zero. The 25-value profile
 produced five chunks for both families. The RU builder derived `x13` from
 the short factory serial in both profile sizes.
-NG currently always sends the CE-verified fixed-key, three-chunk encoding.
-Both launchers therefore receive bytes that differ from what the RU SDK's
-selector calls for. This is the leading explanation for the field failure.
+Both launchers received the CE-verified newer-key encoding in the field
+trace. This mismatch is the leading explanation for the F2 failures.
 
 #### Partial acknowledgements and timing
 
@@ -344,6 +343,42 @@ whether its older branch matches the RU reference. A successful write should
 be verified with all F2 acknowledgements and later F6 readback. The reference
 and trace replay were performed offline.
 
+#### Factory provisioning change
+
+The three-chunk encoder selects the F2 key using the same raw launcher
+serial field as the RU SDK. Auth, measurement and software calibration
+continue to use their existing paths. The old and new F2 keys share the
+same challenge mixing, fixed-point packing and framing. The regression
+fixture `Common/src/test/resources/ican/provisioning-key-families.json`
+contains all 36 vendor packets from six synthetic profile/challenge cases
+in both key families. These vectors come directly from the pinned RU
+vendor packer. The existing encoder vectors also cover the newer key.
+
+An explicit F2 rejection backs off for 1, 2, 4, 8, 16, 32, then 60 minutes
+between attempts. The deadline is scoped to the factory serial and survives
+reconnects in the running process. A completed chain clears its rejection
+streak. The installed-table stall repair retains its separate eligibility
+and attempt limits. A cooldown expiry can retry via the queue on the same
+eligible connection, or on a later authenticated reconnect. It requires no
+new sensor session.
+
+On a new sensor, the provisioning window opens after the `1A` success queues
+the session-time write. On a running sensor, authenticated setup opens the
+window. A matching cloud cache commit wakes the transport handler for the
+current GATT connection and challenge. The first F2 stays on the serialized
+queue and waits until at least three seconds after the window opened, so a
+fast fetch can use the original window and a later fetch can proceed promptly.
+The existing deferred cache check covers fetch completion without a valid
+table. No provisioning timer sends BLE writes directly.
+
+Hardware confirmation requires updating the installed phone app in place,
+keeping the existing sensor registration and session. On a matching CN i3,
+check for all three `1C F2 01` replies and then an `F6` marker other than
+`FFFF` at readback or a later bind. Record any rejection stage and delay
+before the next attempt. Vendor packet parity and queue tests establish
+offline behavior. CN acceptance, glucose accuracy and recovery of an
+already-affected sensor remain unverified on hardware.
+
 ## 7. Session clock
 
 `0x2AAA` (read once per connection) is 9 bytes:
@@ -388,10 +423,10 @@ original-history key and an auth key (`DEFAULT_{OLD,NEW}_{GLUCOSE,ORIGINAL_HISTO
   unaffected) — do not read that as evidence that ECB is correct anywhere in this protocol.
   `ICanHealthConstants` carried an outdated header comment claiming "glucose payloads:
   AES-128-ECB"; corrected to CBC/PKCS7 in PR #694.
-* Encryption direction: the auth token is CBC/PKCS7 too (`ICanHealthCrypto.encryptCbcPkcs7`). The
-  `F2` calibration chunks are different: one AES-128-ECB block per chunk under a fixed key
-  (`DEFAULT_CORRECT_CODE_AES_KEY_ASCII`), with the challenge mixed into the plaintext rather than
-  the IV (`ICanHealthCorrectCode`).
+* The auth token uses CBC/PKCS7 (`ICanHealthCrypto.encryptCbcPkcs7`). The
+  `F2` writer uses one AES-128-ECB block per chunk with the launcher-selected
+  provisioning key. It mixes the challenge into the plaintext
+  (`ICanHealthCorrectCode`).
 
 ## 9. Lifecycle opcodes
 

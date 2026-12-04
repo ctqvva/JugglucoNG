@@ -116,4 +116,23 @@ class ICanHealthRepairStateTests {
         state.observeSequence(9516, stall + 1) // an older packet is not forward progress
         assertEquals(retry, state.decisionAt(2 * stall - 1))
     }
+
+    @Test fun explicitRejectionsBackOffPerFactorySerialUntilACompletedWrite() {
+        val state = stalled()
+        var now = 100L
+        val factorySerial = "ABC0000005900"
+        for (minutes in listOf(1, 2, 4, 8, 16, 32, 60, 60)) {
+            state.recordF2Rejection(factorySerial, now)
+            val delay = minutes * 60_000L
+            state.selectSensor("verified-$now")
+            state.observeSequence(9522, now + 1)
+            assertEquals(delay - 1, state.f2RejectionRemainingMs(factorySerial, now + 1))
+            assertEquals(0, state.f2RejectionRemainingMs("ABC0000005800", now))
+            now += delay
+            assertEquals(0, state.f2RejectionRemainingMs(factorySerial, now))
+        }
+        state.clearF2Rejection(factorySerial)
+        state.recordF2Rejection(factorySerial, now)
+        assertEquals(60_000L, state.f2RejectionRemainingMs(factorySerial, now))
+    }
 }
