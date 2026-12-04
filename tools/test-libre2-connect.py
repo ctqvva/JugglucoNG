@@ -78,8 +78,16 @@ class SuperGattCallback {
     boolean stop, connectPending;
     private volatile boolean retired;
     private static final String SIGNAL_LOSS_STATUS="Loss of signal";
-    private static final AtomicReferenceFieldUpdater<SuperGattCallback, String> CONNECTION_STATUS =
+    private static final AtomicReferenceFieldUpdater<SuperGattCallback, String> statusUpdater =
         AtomicReferenceFieldUpdater.newUpdater(SuperGattCallback.class, String.class, "constatstatusstr");
+    static Runnable beforeStatusCompareAndSet = () -> {};
+    private static final ConnectionStatusUpdater CONNECTION_STATUS = new ConnectionStatusUpdater();
+    private static class ConnectionStatusUpdater {
+        boolean compareAndSet(SuperGattCallback callback, String current, String replacement) {
+            beforeStatusCompareAndSet.run();
+            return statusUpdater.compareAndSet(callback, current, replacement);
+        }
+    }
     private final Object lossStateLock=new Object();
     private boolean lossRecorded=false;
     private volatile boolean lossNotified=false;
@@ -362,6 +370,20 @@ java += r'''
         cb.onCharacteristicChanged(current,new BluetoothGattCharacteristic());
         cb.onConnectionStateChange(current,8,0);
         check(BleErrorHistory.events.equals(List.of("Status=8")),"established-link drop was not recorded");
+
+        // A loss report wins if it arrives after success has inspected the old transport status.
+        SuperGattCallback statusCallback = new SuperGattCallback();
+        BleErrorHistory.events.clear();
+        statusCallback.setConStatus(8);
+        beforeStatusCompareAndSet = () -> statusCallback.noteLossOfSignal(System.currentTimeMillis());
+        try {
+            statusCallback.setConStatus(BluetoothGatt.GATT_SUCCESS);
+        } finally {
+            beforeStatusCompareAndSet = () -> {};
+        }
+        check("Loss of signal".equals(statusCallback.constatstatusstr),"success cleared a newer loss status");
+        check(BleErrorHistory.events.equals(List.of("Status=8", "Loss of signal")),
+            "transport failure and loss report did not retain their own history entries");
 
         // A CONNECTED link that stops streaming is retired through the same fresh-GATT path.
         cb=fresh();BleErrorHistory.events.clear();Notify.signalLoss=0;current=cb.mBluetoothGatt;cb.onConnectionStateChange(current,0,2);cb.onServicesDiscovered(current,0);

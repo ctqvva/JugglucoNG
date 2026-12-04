@@ -456,12 +456,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     void setConStatus(int status, boolean durable) {
         if (status == BluetoothGatt.GATT_SUCCESS) {
             // A successful connection retires the transport failure that preceded it.
-            if (constatstatusstr.startsWith("Status=")) constatstatusstr = "";
+            final String current = constatstatusstr;
+            if (current.startsWith("Status=")) CONNECTION_STATUS.compareAndSet(this, current, "");
             return;
         }
-        constatstatusstr = "Status=" + status;
+        final String statusText = "Status=" + status;
+        constatstatusstr = statusText;
         if (durable) {
-            BleErrorHistory.record(SerialNumber, constatstatusstr, System.currentTimeMillis());
+            BleErrorHistory.record(SerialNumber, statusText, System.currentTimeMillis());
         }
     }
 
