@@ -18,6 +18,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -63,10 +64,12 @@ class CareSensAirGattTests {
     private val retryDelays = LinkedBlockingQueue<Long>()
     private val reconnects = LinkedBlockingQueue<CareSensAirGattCallback>()
     private val automaticPeer = AtomicReference<Peer?>()
+    private val handshakePauses = AtomicInteger()
     @Volatile private var clockOffset = 0L
     private val worker = object : ScheduledThreadPoolExecutor(1) {
         override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> {
             val millis = unit.toMillis(delay)
+            if (millis == 100L) handshakePauses.incrementAndGet()
             val retry = millis in setOf(5_000L, 10_000L, 20_000L, 40_000L, 80_000L, 60_000L, 300_000L)
                 || millis in 100_000L..299_000L
             if (retry) retryDelays.add(millis)
@@ -75,6 +78,7 @@ class CareSensAirGattTests {
     }
     private var engineOpens = 0
     @Volatile private var failingSequence: Int? = null
+    @Volatile private var beforeCompute: (Int) -> Unit = {}
     private lateinit var directory: File
     private lateinit var driver: CareSensAirGattCallback
     private lateinit var peer: Peer
@@ -227,6 +231,77 @@ class CareSensAirGattTests {
     }
 
     @Test
+    fun interruptedPublicationRecoversTheDurableTailBeforeRequestingNewRecords() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(1)
+        drain()
+        val computing = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        beforeCompute = { sequence ->
+            if (sequence == 2) {
+                computing.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+            }
+        }
+        try {
+            peer.reading(2)
+            assertTrue(computing.await(5, TimeUnit.SECONDS))
+            driver.closeGattTransport()
+            peer.expectEvent("close")
+        } finally {
+            beforeCompute = {}
+            resume.countDown()
+        }
+        drain()
+        assertTrue(CareSensNativeShadow.writes.isEmpty())
+
+        connectAtCursor(2)
+        assertEquals(2, engineOpens)
+        assertEquals(listOf(Triple(1, 101, false), Triple(2, 102, true)), CareSensNativeShadow.writes.toList())
+        assertEquals(listOf(1_020L), CareSensLiveShadow.deliveries.toList())
+    }
+
+    @Test
+    fun overdueEmptyBatchesRequestEarlierWithoutRewindingTheDurableCursor() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true)
+        peer.startSensor()
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.expectWrite(wireBytes("c501"))
+        val overdue = System.currentTimeMillis() / 1_000 - 900
+        (1..3).forEach { peer.reading(it, overdue) }
+        peer.expectEvent("close")
+
+        fun emptyBatch() {
+            peer.notify("c4de9b74", wireBytes("c4010000"))
+            peer.expectWrite(wireBytes("c501"))
+            peer.expectEvent("close")
+        }
+        connectAtCursor(3)
+        emptyBatch()
+        connectAtCursor(2)
+        emptyBatch()
+        connectAtCursor(1)
+        emptyBatch()
+        connectAtCursor(1)
+        peer.notify("c4de9b74", wireBytes("c4010300"))
+        peer.expectWrite(wireBytes("c501"))
+        peer.reading(2, overdue)
+        peer.reading(3, overdue)
+        peer.reading(4)
+        peer.expectEvent("close")
+        assertEquals(listOf(1, 2, 3, 4), CareSensNativeShadow.writes.map { it.first })
+        assertEquals(1, engineOpens)
+        connectAtCursor(4)
+        emptyBatch()
+        connectAtCursor(4) // An empty reply before the next record is due is normal.
+    }
+
+    @Test
     fun aWithheldBatchTailPreventsRestartFromPublishingAnEarlierFreshReading() {
         peer = Peer(bonded = true)
         peer.register(unused = true)
@@ -312,6 +387,33 @@ class CareSensAirGattTests {
         drain()
         assertTrue(driver.pairingRequest())
         assertArrayEquals(PIN, Shadows.shadowOf(reconnect.device).pin)
+    }
+
+    @Test
+    fun rejectedUnusedRegistrationRetriesAsAnExistingSensor() {
+        peer = Peer(bonded = true)
+        peer.register(unused = true, status = 1)
+        peer.expectEvent("close")
+        assertFalse(File(directory, "registered").exists())
+
+        peer = Peer(bonded = true)
+        peer.register(unused = false)
+        peer.startSensor()
+        assertTrue(File(directory, "registered").exists())
+    }
+
+    @Test
+    fun registrationAndBondedDataSubscriptionsUseTheLegacyPauses() {
+        peer = Peer(bonded = true)
+        peer.connect()
+        peer.verify("SYNTHETIC123")
+        peer.software()
+        peer.subscribe("c4dec61c")
+        peer.expectWrite(CareSensAirProtocol.registerApp(true))
+        assertEquals(2, handshakePauses.get()) // One before subscribing and one before writing.
+        peer.notify("c4dec61c", CareSensAirProtocol.registerApp(false))
+        peer.subscribe("c4de9b74")
+        assertEquals(3, handshakePauses.get())
     }
 
     @Test
@@ -748,6 +850,7 @@ class CareSensAirGattTests {
         engineOpens++
         var processed = 0
         CareSensAirEngine { sequence, time, _, _ ->
+            beforeCompute(sequence)
             check(sequence != failingSequence) { "synthetic calculation failure" }
             CareSensAirOutput(sequence, time, 100.0 + ++processed, 0.0, 0, 1,
                 List(6) { if (it == 0) sequence - 1 else 0 }, List(6) { 101.0 })
@@ -805,13 +908,13 @@ class CareSensAirGattTests {
 
         fun disconnect() = callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
 
-        fun register(unused: Boolean) {
+        fun register(unused: Boolean, status: Byte = 0) {
             connect()
             verify("SYNTHETIC123")
             software()
             subscribe("c4dec61c")
             expectWrite(CareSensAirProtocol.registerApp(unused))
-            notify("c4dec61c", CareSensAirProtocol.registerApp(false))
+            notify("c4dec61c", CareSensAirProtocol.registerApp(false).apply { this[lastIndex] = status })
         }
 
         fun startSensor() {

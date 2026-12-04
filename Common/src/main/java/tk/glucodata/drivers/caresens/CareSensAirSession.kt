@@ -25,6 +25,8 @@ internal class CareSensAirSession(
         private set
     var lastSensorTimestamp = 0L
         private set
+    var lastMeasurementSeconds: Long? = null
+        private set
     private var recovered = false
     var firstMissingRange: IntRange? = null
         private set
@@ -35,7 +37,7 @@ internal class CareSensAirSession(
         journal.replay(config) { entry ->
             replayTail = compute(entry)
             replayTail?.let { add(it) }
-            advance(entry.record.sequence.toInt())
+            advance(entry)
         }
         recovered = true
     }
@@ -55,15 +57,17 @@ internal class CareSensAirSession(
         // The caller drops the in-memory engine if either calculation or append fails.
         val computed = compute(entry)
         journal.append(config, cursor, entry)
-        advance(record.sequence.toInt())
+        advance(entry)
         return Arrival.Accepted(computed)
     }
 
-    private fun advance(sequence: Int) {
+    private fun advance(entry: CareSensAirJournal.Entry) {
+        val sequence = entry.record.sequence.toInt()
         if (firstMissingRange == null && sequence > cursor + 1) {
             firstMissingRange = (cursor + 1) until sequence
         }
         cursor = sequence
+        lastMeasurementSeconds = entry.timestampSeconds
     }
 
     private fun compute(entry: CareSensAirJournal.Entry): Computed? {
