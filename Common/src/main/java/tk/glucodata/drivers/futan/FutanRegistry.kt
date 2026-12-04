@@ -47,9 +47,11 @@ object FutanRegistry {
         FutanPersistence.setLastBtAddress(context, mac)
         if (calibration != null) {
             FutanPersistence.setCalibration(context, calibration)
-        } else {
+        } else if (FutanCalibration.fromSn(sensorId) != null) {
             FutanPersistence.setCalibrationFromSn(context, sensorId)
         }
+        // else: this family carries no decimal calibration tail, so the coefficients
+        // learned from the portable serial number must not be wiped by re-saving.
         if (activationMs != null) FutanPersistence.setSensorStartMs(context, activationMs)
 
         val blue = SensorBluetooth.blueone ?: return sensorId

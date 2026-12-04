@@ -20,6 +20,7 @@ object ManagedSensorHandoff {
     private const val AIDEX_PAIR_KEY_RECOVERY_PREFS = "AiDexPairKeysRecovery"
     private const val AIDEX_PAIR_KEY_ENTRY_PREFIX = "pairKey_v1_"
     private const val VIEW_MODE_PREFS = "managed_sensor_view_modes"
+    private const val FUTAN_PREFS = "tk.glucodata_futan_prefs"
     private const val KEY_MANAGED_CURRENT = "managed_current_sensor"
 
     private val prefsToExport = arrayOf(
@@ -28,6 +29,7 @@ object ManagedSensorHandoff {
         AIDEX_PAIR_KEY_PRIMARY_PREFS,
         AIDEX_PAIR_KEY_RECOVERY_PREFS,
         VIEW_MODE_PREFS,
+        FUTAN_PREFS,
     )
     private val aidexPairKeyPrefs = setOf(AIDEX_PAIR_KEY_PRIMARY_PREFS, AIDEX_PAIR_KEY_RECOVERY_PREFS)
     private val managedRecordSetKeys = setOf(
@@ -287,6 +289,9 @@ object ManagedSensorHandoff {
         }
         if (prefsName == AIDEX_NATIVE_PREFS) {
             return keyMatchesCandidate(key, candidates)
+        }
+        if (prefsName == FUTAN_PREFS) {
+            return true
         }
         return managedKeyPrefixes.any { key.startsWith(it) } && keyMatchesCandidate(key, candidates)
     }
