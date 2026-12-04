@@ -258,6 +258,13 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     public fun sendToggleState(nodeName:String,data:ByteArray) {
         nameSendMessage(nodeName,WearMessagePath.TOGGLES,data)
      }
+    /** Phone: mirrors full built-in alert configs (thresholds, sound/delivery, evaluation). */
+    public fun sendAlertConfig(data:ByteArray) {
+        sendmessage(WearMessagePath.ALERT_CONFIG,data)
+     }
+    public fun sendAlertConfig(nodeName:String,data:ByteArray) {
+        nameSendMessage(nodeName,WearMessagePath.ALERT_CONFIG,data)
+     }
     /** Watch: asks the phone to flip a switch. */
     public fun sendToggleCommand(data:ByteArray) {
         sendmessage(WearMessagePath.TOGGLES_SET,data)

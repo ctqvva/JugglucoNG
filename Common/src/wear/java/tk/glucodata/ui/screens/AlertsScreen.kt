@@ -21,6 +21,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import kotlin.math.roundToInt
 import tk.glucodata.Applic
 import tk.glucodata.Notify
 import tk.glucodata.R
@@ -46,8 +47,8 @@ import tk.glucodata.ui.WearSectionTitle
 fun AlertsScreen(
     onOpenTestAlerts: () -> Unit = {},
 ) {
-    val isMmol = remember { runCatching { Applic.unit == 1 }.getOrDefault(false) }
     var revision by remember { mutableIntStateOf(0) }
+    val isMmol = remember(revision) { runCatching { Applic.unit == 1 }.getOrDefault(false) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         WearToggleSync.requestState()
@@ -86,7 +87,7 @@ fun AlertsScreen(
                                 if (isMmol) {
                                     String.format(java.util.Locale.US, "%.1f", threshold)
                                 } else {
-                                    threshold.toInt().toString()
+                                    threshold.roundToInt().toString()
                                 }
                             )
                         }
