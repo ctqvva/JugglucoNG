@@ -82,13 +82,13 @@ object NotificationHistorySource {
                 Log.w(TAG, "loadHistory($name, $startSec) failed", t)
                 null
             } ?: continue
-            val points = nativePoints(history, isMmol)
+            val points = nativePoints(history, isMmol, if (Applic.isWearable) resolvedSerial else null)
             if (points.isNotEmpty()) return points
         }
         return emptyList()
     }
 
-    private fun nativePoints(history: LongArray, isMmol: Boolean): List<GlucosePoint> {
+    private fun nativePoints(history: LongArray, isMmol: Boolean, wearSealedSerial: String?): List<GlucosePoint> {
         val orderedPoints = TreeMap<Long, GlucosePoint>()
         for (i in history.indices step 3) {
             if (i + 2 >= history.size) break
@@ -104,6 +104,12 @@ object NotificationHistorySource {
             }
 
             val candidate = GlucosePoint(timestamp, value, rawValue)
+            if (wearSealedSerial != null) {
+                WearSealedDisplayStore.lookup(wearSealedSerial, timestamp)?.let { sealed ->
+                    candidate.sealedDisplayValue = if (isMmol) sealed.displayMgdl / MGDL_PER_MMOL else sealed.displayMgdl
+                    candidate.sealedDisplayViewMode = sealed.viewMode
+                }
+            }
             val existing = orderedPoints[timestamp]
             if (existing == null || shouldReplace(existing, candidate)) {
                 orderedPoints[timestamp] = candidate
