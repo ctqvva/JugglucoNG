@@ -78,8 +78,8 @@ MONO_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT_MONO, quad_segs=48
 
 # ---------------------------------------------------- second installation ---
 # Dub keeps a single trace, but its sensor borrows the trace blue inside a white rim.
-# The slightly larger disc, wider annular gap and larger filament hole distinguish it
-# from the original in themed launchers, where the blue interior alone cannot help.
+# The monochrome mark reverses the blue face to negative space and the filament to
+# positive ink. The resulting bull's-eye distinguishes it without relying on colour.
 DUB_R_SENSOR = 9.0
 DUB_R_CORE = 7.3
 DUB_R_HOLE = 2.15
@@ -91,7 +91,10 @@ def _dub_shapes():
     rim = core.difference(Point(NOW).buffer(DUB_R_CORE - 1.45, quad_segs=48))
     dot = Point(NOW).buffer(DUB_R_HOLE, quad_segs=24)
     cut = lambda gap: Point(NOW).buffer(DUB_R_SENSOR + gap, quad_segs=48)
-    mono = TRACE.difference(cut(CUT_MONO)).union(sensor.difference(rim).difference(dot))
+    mono_face = Point(NOW).buffer(6.5, quad_segs=48)
+    mono_filament = Point(NOW).buffer(2.7, quad_segs=24)
+    mono_sensor = sensor.difference(mono_face).union(mono_filament)
+    mono = TRACE.difference(cut(CUT_MONO)).union(mono_sensor)
     return dict(trace=d(TRACE.difference(cut(CUT))), sensor=d(sensor), core=d(core),
                 rim=d(rim), dot=d(dot), mono=d(mono))
 

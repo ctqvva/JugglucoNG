@@ -36,7 +36,7 @@ The lockup is one file for both themes. GitHub's `<picture>` and `#gh-dark-mode-
 
 ## Second installation
 
-The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two people, typically a parent following two children ([#714](https://github.com/ctqvva/JugglucoNG/issues/714)). It keeps the same single wave, but the sensor uses the wave's blue inside a white rim, with a deeper blue ring and a navy filament hole. In the themed version a larger disc, wider annular cutout, and larger hole distinguish the two marks without relying on colour. Glucy Dub 2 still uses the main mark.
+The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two people, typically a parent following two children ([#714](https://github.com/ctqvva/JugglucoNG/issues/714)). It keeps the same single wave, but the sensor uses the wave's blue inside a white rim, with a deeper blue ring and a navy filament hole. The themed version inverts the sensor's face and filament into a hollow ring around a solid centre dot. This bull's-eye differs from the original solid face with a centre hole, so the two marks don't rely on colour. Glucy Dub 2 still uses the main mark.
 
 ## Colours
 
