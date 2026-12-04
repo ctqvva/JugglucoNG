@@ -1,0 +1,451 @@
+package tk.glucodata.drivers.futan
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanResult
+import android.os.Handler
+import android.os.HandlerThread
+import java.util.ArrayDeque
+import java.util.UUID
+import tk.glucodata.Applic
+import tk.glucodata.Log
+import tk.glucodata.R
+import tk.glucodata.Natives
+import tk.glucodata.SuperGattCallback
+import tk.glucodata.UiRefreshBus
+import tk.glucodata.drivers.ManagedSensorStatusText
+import tk.glucodata.drivers.ManagedSensorUiFamily
+
+@SuppressLint("MissingPermission")
+class FutanBleManager(
+    serial: String,
+    dataptr: Long,
+) : SuperGattCallback(serial, dataptr, 0), FutanDriver {
+
+    companion object {
+        private const val TAG = "FutanBLE"
+        private const val DISCOVERY_DELAY_MS = 250L
+        private const val MAX_FAILED_ATTEMPTS = 5
+        private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
+        // Bluetooth's 20-byte default payload cannot carry one live frame or one
+        // history record, so the link asks for a bigger packet before it is used.
+        private const val TARGET_MTU = 247
+        // Some devices never answer a successful requestMtu, so the wait is bounded.
+        private const val MTU_CALLBACK_FALLBACK_MS = 2_500L
+        private val NAME_PREFIXES = listOf("CB", "CC", "SB", "SC")
+        private val NOTIFY_UUIDS = listOf(
+            FutanProtocol.SETTINGS_NOTIFY_UUID,
+            FutanProtocol.DEVICE_STATE_NOTIFY_UUID,
+            FutanProtocol.AUTH_NOTIFY_UUID,
+            FutanProtocol.REALTIME_NOTIFY_UUID,
+            FutanProtocol.HISTORY_NOTIFY_UUID,
+        )
+    }
+
+    override var viewMode: Int = 0
+
+    private val thread = HandlerThread("FutanBle").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val readingLock = Any()
+    private val txLock = Any()
+    private val txQueue = ArrayDeque<Pair<ByteArray, FutanSession.Target>>()
+    private var txInFlight = false
+    private var settingsWrite: BluetoothGattCharacteristic? = null
+    private var historyWrite: BluetoothGattCharacteristic? = null
+    private var authWrite: BluetoothGattCharacteristic? = null
+    private var session: FutanSession? = null
+    private var notifyIndex = 0
+    private var notificationsStarted = false
+    private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
+    private var linkUp = false
+    private var paused = false
+    private var batteryPercent = -1
+    private var connectionStatus = ""
+    private var authRejected = false
+    private var deviceRejected = false
+    private var stopped = false
+    private var failedAttempts = 0
+    private val sink: FutanPublishSink = Applic.app?.let { app ->
+        FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN, readingLock) { stop || stopped }
+    } ?: FutanNoopSink()
+
+    private val reconnectRunnable = Runnable {
+        if (!stopped && !paused && !deviceRejected && !authRejected &&
+            failedAttempts < MAX_FAILED_ATTEMPTS && mBluetoothGatt == null
+        ) {
+            connectDevice(0L)
+        }
+    }
+
+    override fun getSerialNumber(): String = SerialNumber
+    override fun getDeviceAddress(): String = mActiveDeviceAddress ?: ""
+    override fun getConnectionStatus(): String = connectionStatus
+    override fun isConnected(): Boolean = linkUp
+    override fun getBatteryPercent(): Int = batteryPercent
+    fun isAuthRejected(): Boolean = authRejected
+    fun isDeviceRejected(): Boolean = deviceRejected
+    fun isAuthorized(): Boolean = session?.isAuthorized == true
+
+    override fun getSensorStartMs(): Long =
+        Applic.app?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L
+
+    override fun matchesManagedSensorId(sensorId: String?): Boolean =
+        sensorId?.trim()?.equals(SerialNumber, ignoreCase = true) == true
+
+    override fun getService(): UUID? = null
+
+    protected override fun connectionAttemptTimeoutMillis(): Long = CONNECT_ATTEMPT_TIMEOUT_MS
+
+    override fun matchDeviceName(deviceName: String?, address: String?): Boolean =
+        !deviceName.isNullOrBlank() && NAME_PREFIXES.any { deviceName.startsWith(it, ignoreCase = true) }
+
+    override fun matchScanResult(result: ScanResult): Boolean {
+        val device = result.device ?: return false
+        if (result.rssi <= -90) return false
+        val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
+            ?: Applic.app?.let { FutanPersistence.getLastBtAddress(it) }
+        if (!known.equals(device.address, ignoreCase = true)) return false
+        return matchDeviceName(device.name, device.address)
+    }
+
+    @Synchronized
+    override fun connectDevice(delayMillis: Long): Boolean {
+        if (stopped || deviceRejected || authRejected || failedAttempts >= MAX_FAILED_ATTEMPTS) return false
+        if (mBluetoothGatt != null) return true
+        handler.removeCallbacks(reconnectRunnable)
+        return super.connectDevice(delayMillis)
+    }
+
+    override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        noteFirstGattCallback("onConnectionStateChange", gatt)
+        if (stop || stopped) {
+            runCatching { gatt.close() }
+            if (mBluetoothGatt === gatt) mBluetoothGatt = null
+            return
+        }
+        if (!acceptConnectionAttemptCallback(gatt, newState)) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) runCatching { gatt.disconnect() }
+            if (newState == BluetoothProfile.STATE_DISCONNECTED) runCatching { gatt.close() }
+            if (mBluetoothGatt === gatt) mBluetoothGatt = null
+            return
+        }
+        super.onConnectionStateChange(gatt, status, newState)
+        when (newState) {
+            BluetoothProfile.STATE_CONNECTED -> {
+                linkUp = true
+                authRejected = false
+                mBluetoothGatt = gatt
+                mActiveBluetoothDevice = gatt.device
+                gatt.device?.address?.let { address ->
+                    mActiveDeviceAddress = address
+                    Applic.app?.let { FutanPersistence.setLastBtAddress(it, address) }
+                }
+                connectionStatus = ManagedSensorStatusText.get(R.string.status_connected, "Connected")
+                handler.removeCallbacks(reconnectRunnable)
+                handler.postDelayed({
+                    if (!stopped && mBluetoothGatt === gatt && !gatt.discoverServices()) {
+                        runCatching { gatt.disconnect() }
+                    }
+                }, DISCOVERY_DELAY_MS)
+            }
+
+            BluetoothProfile.STATE_DISCONNECTED -> {
+                val wasUp = linkUp
+                linkUp = false
+                connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
+                resetTransport()
+                handler.post {
+                    sink.flushPending().filterNot { it.isHistory }
+                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+                }
+                runCatching { gatt.close() }
+                if (mBluetoothGatt === gatt) mBluetoothGatt = null
+                if (!wasUp) failedAttempts++
+                if (failedAttempts < MAX_FAILED_ATTEMPTS) {
+                    handler.postDelayed(reconnectRunnable, 3_000L)
+                }
+            }
+        }
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+        if (stopped || mBluetoothGatt !== gatt) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            runCatching { gatt.disconnect() }
+            return
+        }
+        val settings = gatt.getService(FutanProtocol.SETTINGS_SERVICE_UUID)
+        val auth = gatt.getService(FutanProtocol.AUTH_SERVICE_UUID)
+        val glucose = gatt.getService(FutanProtocol.GLUCOSE_SERVICE_UUID)
+        if (settings == null || auth == null || glucose == null) {
+            deviceRejected = true
+            runCatching { gatt.disconnect() }
+            return
+        }
+        settingsWrite = settings.getCharacteristic(FutanProtocol.SETTINGS_WRITE_UUID)
+        historyWrite = glucose.getCharacteristic(FutanProtocol.HISTORY_WRITE_UUID)
+        authWrite = auth.getCharacteristic(FutanProtocol.AUTH_WRITE_UUID)
+        Log.i(TAG, "services discovered: settings=${settingsWrite != null} auth=${authWrite != null} glucose=${historyWrite != null}")
+        if (settingsWrite == null || historyWrite == null || authWrite == null) {
+            deviceRejected = true
+            runCatching { gatt.disconnect() }
+            return
+        }
+        notificationsStarted = false
+        notifyIndex = 0
+        // MTU negotiation and descriptor writes cannot share the GATT at once: the
+        // first descriptor goes out once the size is known, or when it never comes.
+        if (!runCatching { gatt.requestMtu(TARGET_MTU) }.getOrDefault(false)) {
+            Log.w(TAG, "requestMtu refused — continuing with the default packet size")
+            startNotifications(gatt)
+        } else {
+            handler.postDelayed(mtuFallbackRunnable, MTU_CALLBACK_FALLBACK_MS)
+        }
+    }
+
+    override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+        if (stopped || mBluetoothGatt !== gatt) return
+        Log.i(TAG, "MTU $mtu negotiated (status $status)")
+        startNotifications(gatt)
+    }
+
+    /**
+     * Called once per connection: from the MTU callback, which arrives on the binder thread,
+     * or from its timeout. Both are made to run on the worker so the once-only check is safe.
+     */
+    private fun startNotifications(gatt: BluetoothGatt) {
+        handler.post {
+            if (stopped || mBluetoothGatt !== gatt || notificationsStarted) return@post
+            notificationsStarted = true
+            handler.removeCallbacks(mtuFallbackRunnable)
+            enableNextNotification(gatt)
+        }
+    }
+
+    private fun enableNextNotification(gatt: BluetoothGatt) {
+        if (notifyIndex >= NOTIFY_UUIDS.size) {
+            val context = Applic.app
+            val key = context?.let { FutanPersistence.getAuthKeyHex(it) }.orEmpty()
+            session = FutanSession(
+                SerialNumber,
+                key,
+                mActiveDeviceAddress.orEmpty(),
+                context?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L,
+                context?.let { FutanPersistence.getLastIndex(it) } ?: 0,
+            )
+            val actions = session!!.onConnected()
+            execute(actions)
+            if (actions.any { it is FutanSession.Action.Status }) {
+                runCatching { gatt.disconnect() }
+            } else {
+                connectionStatus = ManagedSensorStatusText.get(R.string.sensor_status_authenticating, "Authenticating")
+            }
+            UiRefreshBus.requestStatusRefresh()
+            return
+        }
+        val uuid = NOTIFY_UUIDS[notifyIndex]
+        val service = when (uuid) {
+            FutanProtocol.AUTH_NOTIFY_UUID -> gatt.getService(FutanProtocol.AUTH_SERVICE_UUID)
+            FutanProtocol.REALTIME_NOTIFY_UUID, FutanProtocol.HISTORY_NOTIFY_UUID ->
+                gatt.getService(FutanProtocol.GLUCOSE_SERVICE_UUID)
+            else -> gatt.getService(FutanProtocol.SETTINGS_SERVICE_UUID)
+        }
+        val characteristic = service?.getCharacteristic(uuid)
+        if (characteristic == null || !enableNotification(gatt, characteristic)) {
+            deviceRejected = true
+            runCatching { gatt.disconnect() }
+        }
+    }
+
+    override fun onDescriptorWrite(
+        gatt: BluetoothGatt,
+        descriptor: BluetoothGattDescriptor,
+        status: Int,
+    ) {
+        if (stopped || mBluetoothGatt !== gatt) return
+        if (descriptor.uuid != FutanProtocol.CCCD_UUID) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            runCatching { gatt.disconnect() }
+            return
+        }
+        notifyIndex++
+        enableNextNotification(gatt)
+    }
+
+    override fun onCharacteristicWrite(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        status: Int,
+    ) {
+        Log.i(TAG, "write ${characteristic.uuid} status=$status")
+        if (stopped || mBluetoothGatt !== gatt) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            runCatching { gatt.disconnect() }
+            return
+        }
+        handler.post {
+            synchronized(txLock) {
+                // The link can be replaced while this completion is queued; a write
+                // acknowledged by the old GATT must not release the new one's queue.
+                if (stopped || mBluetoothGatt !== gatt) return@synchronized
+                txInFlight = false
+                txQueue.pollFirst()?.let { writeNow(it) }
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onCharacteristicChanged(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+    ) {
+        val data = characteristic.value
+        Log.i(TAG, "notify ${characteristic.uuid} size=${data?.size ?: -1}")
+        if (stopped || mBluetoothGatt !== gatt) return
+        if (data == null) return
+        val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
+        val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: return
+        val current = session ?: return
+        handler.post {
+            // A late notification must not touch the link that replaced it: its AuthFailed
+            // would stop the retry the replacement was started for.
+            if (stopped || mBluetoothGatt !== gatt || session !== current) return@post
+            execute(current.onPacket(packet))
+        }
+    }
+
+    private fun execute(actions: List<FutanSession.Action>) {
+        if (stopped) return
+        actions.forEach { action ->
+            when (action) {
+                is FutanSession.Action.Write -> enqueue(action.bytes, action.target)
+                is FutanSession.Action.RequestHistory -> enqueue(
+                    FutanProtocol.historyRequest(action.start, action.count),
+                    FutanSession.Target.HISTORY,
+                )
+                is FutanSession.Action.Record -> {
+                    val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
+                    if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
+                }
+                is FutanSession.Action.Battery -> {
+                    batteryPercent = action.percent
+                    UiRefreshBus.requestStatusRefresh()
+                }
+                is FutanSession.Action.Activation -> {
+                    Applic.app?.let { FutanPersistence.setSensorStartMs(it, action.ms) }
+                }
+                is FutanSession.Action.Status -> {
+                    connectionStatus = action.text
+                    UiRefreshBus.requestStatusRefresh()
+                }
+                FutanSession.Action.AuthRejected -> {
+                    authRejected = true
+                    mBluetoothGatt?.let { runCatching { it.disconnect() } }
+                    UiRefreshBus.requestStatusRefresh()
+                }
+                is FutanSession.Action.Interval -> {
+                    Applic.app?.let { FutanPersistence.setIntervalSeconds(it, action.seconds) }
+                }
+
+                is FutanSession.Action.Calibration -> {
+                    Applic.app?.let { FutanPersistence.setCalibration(it, action.calibration) }
+                }
+                FutanSession.Action.HistoryComplete -> {
+                    sink.flushPending().filterNot { it.isHistory }
+                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+                    Applic.app?.let { FutanPersistence.setLastIndex(it, session?.lastIndex ?: 0) }
+                    Log.i(TAG, "History download complete")
+                }
+            }
+        }
+    }
+
+    private fun enqueue(bytes: ByteArray, target: FutanSession.Target) {
+        synchronized(txLock) {
+            if (!txInFlight) {
+                writeNow(bytes, target)
+            } else {
+                txQueue.addLast(bytes to target)
+            }
+        }
+    }
+
+    private fun writeNow(bytes: ByteArray, target: FutanSession.Target) {
+        val gatt = mBluetoothGatt
+        val characteristic = when (target) {
+            FutanSession.Target.AUTH -> authWrite
+            FutanSession.Target.HISTORY -> historyWrite
+            FutanSession.Target.SETTINGS -> settingsWrite
+        }
+        if (gatt == null || characteristic == null || stopped) return
+        synchronized(txLock) { txInFlight = true }
+        characteristic.value = bytes
+        if (!gatt.writeCharacteristic(characteristic)) {
+            synchronized(txLock) {
+                txQueue.clear()
+                txInFlight = false
+            }
+            runCatching { gatt.disconnect() }
+        }
+    }
+
+    private fun writeNow(entry: Pair<ByteArray, FutanSession.Target>) = writeNow(entry.first, entry.second)
+
+    private fun resetTransport() {
+        session = null
+        settingsWrite = null
+        historyWrite = null
+        authWrite = null
+        notifyIndex = 0
+        notificationsStarted = false
+        handler.removeCallbacksAndMessages(null)
+        synchronized(txLock) {
+            txQueue.clear()
+            txInFlight = false
+        }
+    }
+
+    override fun softDisconnect() {
+        setPause(true)
+        paused = true
+        resetTransport()
+        mBluetoothGatt?.let { runCatching { it.disconnect() } }
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    override fun softReconnect() {
+        setPause(false)
+        paused = false
+        authRejected = false
+        deviceRejected = false
+        failedAttempts = 0
+        resetTransport()
+        mBluetoothGatt?.let { runCatching { it.disconnect() } } ?: connectDevice(0L)
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    override fun onBluetoothAdapterUnavailable() {
+        linkUp = false
+        resetTransport()
+    }
+
+    override fun terminateManagedSensor(wipeData: Boolean) {
+        stop = true
+        setPause(true)
+        stopped = true
+        paused = true
+        resetTransport()
+        synchronized(readingLock) {
+            mBluetoothGatt?.let { runCatching { it.close() } }
+            mBluetoothGatt = null
+            runCatching { Natives.finishSensorById(SerialNumber) }
+                .onFailure { Log.stack(TAG, "terminateManagedSensor(finishSensorById)", it) }
+            if (wipeData) Applic.app?.let { FutanPersistence.clear(it) }
+        }
+        thread.quit()
+    }
+}

@@ -112,6 +112,7 @@ internal fun sensorTraceDriverTags(vendor: SensorVendor?): List<String> = when (
     SensorVendor.NIGHTSCOUT -> listOf("Nightscout")
     SensorVendor.ISENS -> listOf("AirGattCallback")
     SensorVendor.DEXCOM -> listOf("DexGattCallback")
+    SensorVendor.FUTAN -> listOf("FutanBLE")
     else -> emptyList()
 }
 

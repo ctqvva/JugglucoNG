@@ -3598,6 +3598,14 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="floating_layout_camera_desc">Waxyaabaha ka sarreeya waxay ka horreeyaan kamarada, inta kalena way ka dambeeyaan</string>
     <string name="floating_layout_hidden">Qarsoon</string>
     <string name="floating_layout_order_desc">Jiid gacan si aad shay u guurto</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Geli lambarka taxanaha, furaha 8-byte iyo MAC-ga ku daabacan dareemaha</string>
+    <string name="futan_key_label">Furaha 8-byte (hexadecimal)</string>
+    <string name="futan_setup_failed">Dareemaha lama keydin karin. Hubi lambarka taxanaha, furaha iyo cinwaanka MAC.</string>
+    <string name="futan_setup_saved_title">Dareemaha waa la keydiyay</string>
+    <string name="futan_setup_searching">Weli lama xiriirin. Dareemaha wuu isku xiri doonaa marka uu u dhow yahay.</string>
+    <string name="futan_scan_rejected">Koodhkan QR-ku ma aha koodhka dareemaha Futan.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth iyo codka baabuurka</string>
     <string name="voice_bt_audio_desc">Si toos ah u akhri cabbirrada marka baabuur ama cod Bluetooth ku xiran yahay</string>
@@ -3652,7 +3660,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="voice_bt_announce_delay_value">%1$d ilb</string>
     <string name="voice_bt_media_stream_title">U mari codka warbaahinta</string>
     <string name="voice_bt_media_stream_desc">Ka ciyaar codka warbaahinta baabuurka si ogeysiisyada aamusan aanay u joojin</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Aqoonsiga qaataha iyo xogta isku xirka</string>
@@ -3688,7 +3695,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="libre3_status_lingo_identity_missing">Aqoonsiga abka Lingo lama soo gelin</string>
     <string name="libre3_status_identity_rejected">Dareemuhu ma aqbalin aqoonsiga abka</string>
     <string name="libre3_managed_receiver_save_failed">Aqoonsiga qaataha lama kaydin karin. Hubi kaydka qalabka oo mar kale isku day. Isku xirka NFC waa xanniban yahay ilaa aqoonsiga la kaydiyo.</string>
-
     <string name="font_weight_light">Khafiif</string>
     <string name="font_weight_regular">Caadi</string>
     <string name="font_weight_medium">Dhexdhexaad</string>

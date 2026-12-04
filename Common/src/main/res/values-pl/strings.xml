@@ -3476,6 +3476,14 @@
     <string name="floating_layout_camera_desc">Elementy powyżej są przed aparatem, pozostałe za nim</string>
     <string name="floating_layout_hidden">Ukryte</string>
     <string name="floating_layout_order_desc">Przeciągnij uchwyt, aby przenieść element</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Wpisz numer seryjny, 8-bajtowy klucz i adres MAC wydrukowane na sensorze</string>
+    <string name="futan_key_label">Klucz 8-bajtowy (szesnastkowy)</string>
+    <string name="futan_setup_failed">Nie udało się zapisać sensora. Sprawdź numer seryjny, klucz i adres MAC.</string>
+    <string name="futan_setup_saved_title">Sensor zapisany</string>
+    <string name="futan_setup_searching">Jeszcze nie połączono. Sensor połączy się sam, gdy będzie w zasięgu.</string>
+    <string name="futan_scan_rejected">Ten kod QR nie jest kodem sensora Futan.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth i audio samochodu</string>
     <string name="voice_bt_audio_desc">Automatycznie czytaj odczyty po połączeniu z autem lub audio Bluetooth</string>
@@ -3530,7 +3538,6 @@
     <string name="voice_bt_announce_delay_value">%1$d s</string>
     <string name="voice_bt_media_stream_title">Kieruj na dźwięk multimediów</string>
     <string name="voice_bt_media_stream_desc">Odtwarzaj przez kanał multimedialny radia, aby wyciszone powiadomienia nie blokowały mowy</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID odbiornika i dane połączenia</string>
@@ -3566,7 +3573,6 @@
     <string name="libre3_status_lingo_identity_missing">Nie zaimportowano tożsamości aplikacji Lingo</string>
     <string name="libre3_status_identity_rejected">Sensor nie zaakceptował tożsamości aplikacji</string>
     <string name="libre3_managed_receiver_save_failed">Nie udało się zapisać ID odbiornika. Sprawdź pamięć urządzenia i spróbuj ponownie. Parowanie NFC jest zablokowane do czasu zapisania ID.</string>
-
     <string name="font_weight_light">Lekka</string>
     <string name="font_weight_regular">Normalna</string>
     <string name="font_weight_medium">Średnia</string>

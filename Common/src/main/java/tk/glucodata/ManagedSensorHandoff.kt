@@ -20,6 +20,7 @@ object ManagedSensorHandoff {
     private const val AIDEX_PAIR_KEY_RECOVERY_PREFS = "AiDexPairKeysRecovery"
     private const val AIDEX_PAIR_KEY_ENTRY_PREFIX = "pairKey_v1_"
     private const val VIEW_MODE_PREFS = "managed_sensor_view_modes"
+    private const val FUTAN_PREFS = "tk.glucodata_futan_prefs"
     private const val KEY_MANAGED_CURRENT = "managed_current_sensor"
 
     private val prefsToExport = arrayOf(
@@ -28,6 +29,7 @@ object ManagedSensorHandoff {
         AIDEX_PAIR_KEY_PRIMARY_PREFS,
         AIDEX_PAIR_KEY_RECOVERY_PREFS,
         VIEW_MODE_PREFS,
+        FUTAN_PREFS,
     )
     private val aidexPairKeyPrefs = setOf(AIDEX_PAIR_KEY_PRIMARY_PREFS, AIDEX_PAIR_KEY_RECOVERY_PREFS)
     private val managedRecordSetKeys = setOf(
@@ -130,6 +132,9 @@ object ManagedSensorHandoff {
                 return@runCatching false
             }
             val entries = if (parts.managed) root.optJSONArray("entries") ?: JSONArray() else JSONArray()
+            if (parts.managed && entriesHasFutan(entries)) {
+                ctx.getSharedPreferences(FUTAN_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
                 importEntry(ctx, entry)
@@ -247,6 +252,11 @@ object ManagedSensorHandoff {
         candidates: Set<String>,
         entries: JSONArray
     ) {
+        if (prefsName == FUTAN_PREFS) {
+            val serial = context.getSharedPreferences(FUTAN_PREFS, Context.MODE_PRIVATE)
+                .getString("futan_sn", "").orEmpty()
+            if (serial.isBlank() || !candidates.any { SensorIdentity.matches(it, serial) }) return
+        }
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         prefs.all.forEach { (key, value) ->
             if (shouldExportKey(key, value, candidates, prefsName)) {
@@ -288,6 +298,9 @@ object ManagedSensorHandoff {
         if (prefsName == AIDEX_NATIVE_PREFS) {
             return keyMatchesCandidate(key, candidates)
         }
+        if (prefsName == FUTAN_PREFS) {
+            return true
+        }
         return managedKeyPrefixes.any { key.startsWith(it) } && keyMatchesCandidate(key, candidates)
     }
 
@@ -310,6 +323,9 @@ object ManagedSensorHandoff {
         }
         return out
     }
+
+    private fun entriesHasFutan(entries: JSONArray): Boolean =
+        (0 until entries.length()).any { entries.optJSONObject(it)?.optString("prefs") == FUTAN_PREFS }
 
     private fun importEntry(context: Context, entry: JSONObject) {
         val prefsName = entry.optString("prefs", "").takeIf { it.isNotBlank() } ?: return

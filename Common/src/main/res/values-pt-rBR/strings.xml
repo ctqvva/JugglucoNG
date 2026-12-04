@@ -3591,7 +3591,14 @@
     <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
     <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
     <string name="language_available_title">Idiomas disponíveis</string>
-
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Digite o número de série, a chave de 8 bytes e o MAC impressos no sensor</string>
+    <string name="futan_key_label">Chave de 8 bytes (hexadecimal)</string>
+    <string name="futan_setup_failed">Não foi possível salvar o sensor. Verifique o número de série, a chave e o endereço MAC.</string>
+    <string name="futan_setup_saved_title">Sensor salvo</string>
+    <string name="futan_setup_searching">Ainda não conectado. O sensor se conecta sozinho quando estiver ao alcance.</string>
+    <string name="futan_scan_rejected">Este código QR não é um código de sensor Futan.</string>
     <string name="report_style_clinical">Clínico</string>
     <string name="report_style_editorial">Editorial</string>
     <string name="report_style_monochrome">P&amp;B impr.</string>
