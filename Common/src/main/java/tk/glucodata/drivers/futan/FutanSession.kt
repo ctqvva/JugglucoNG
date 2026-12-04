@@ -6,6 +6,7 @@ class FutanSession(
     private val mac: String,
     activationMs: Long,
     initialLastIndex: Int,
+    private val requestPortableSerial: Boolean = true,
 ) {
 
     enum class Target { AUTH, SETTINGS, HISTORY }
@@ -47,7 +48,8 @@ class FutanSession(
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
         FutanProtocol.Packet.AuthOk -> {
             isAuthorized = true
-            settingsWrite(FutanProtocol.SUB_SN)
+            if (requestPortableSerial) settingsWrite(FutanProtocol.SUB_SN)
+            else settingsWrite(FutanProtocol.SUB_MAX_INDEX)
         }
 
         is FutanProtocol.Packet.AuthFailed -> {
@@ -94,7 +96,7 @@ class FutanSession(
             FutanProtocol.SUB_READY_TIME -> 2
             FutanProtocol.SUB_LATEST_INDEX -> 2
             FutanProtocol.SUB_INTERVAL -> 2
-            FutanProtocol.SUB_SN -> 8
+            FutanProtocol.SUB_SN -> 0
             else -> 0
         }
         if (packet.params.size < minimum) return emptyList()

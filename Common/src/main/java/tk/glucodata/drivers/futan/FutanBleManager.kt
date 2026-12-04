@@ -58,6 +58,7 @@ class FutanBleManager(
     private var authWrite: BluetoothGattCharacteristic? = null
     private var session: FutanSession? = null
     private var notifyIndex = 0
+    private var portableSerialRequested = false
     private var notificationsStarted = false
     private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
     private var linkUp = false
@@ -230,12 +231,15 @@ class FutanBleManager(
         if (notifyIndex >= NOTIFY_UUIDS.size) {
             val context = Applic.app
             val key = context?.let { FutanPersistence.getAuthKeyHex(it) }.orEmpty()
+            val askForPortableSerial = !portableSerialRequested
+            portableSerialRequested = true
             session = FutanSession(
                 SerialNumber,
                 key,
                 mActiveDeviceAddress.orEmpty(),
                 context?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L,
                 context?.let { FutanPersistence.getLastIndex(it) } ?: 0,
+                requestPortableSerial = askForPortableSerial,
             )
             val actions = session!!.onConnected()
             execute(actions)

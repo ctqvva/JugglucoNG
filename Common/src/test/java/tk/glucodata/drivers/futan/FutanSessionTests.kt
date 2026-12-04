@@ -166,4 +166,13 @@ class FutanSessionTests {
         assertEquals(FutanCalibration.fromSn(psn), calibration?.calibration)
     }
 
+    @Test
+    fun anEmptyPortableSerialStillContinuesTheSettingsWalk() {
+        val s = session()
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        val actions = s.onPacket(settings(FutanProtocol.SUB_SN, 0, 0))
+        assertTrue(subWrite(actions, FutanProtocol.SUB_MAX_INDEX))
+        assertTrue(actions.filterIsInstance<FutanSession.Action.Calibration>().isEmpty())
+    }
+
 }

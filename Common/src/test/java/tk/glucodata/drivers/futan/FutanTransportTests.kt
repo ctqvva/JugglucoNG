@@ -1,5 +1,6 @@
 package tk.glucodata.drivers.futan
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -189,4 +190,13 @@ class FutanTransportTests {
         assertTrue(source.contains("override fun connectionAttemptTimeoutMillis()"))
         assertTrue(source.contains("super.connectDevice"))
     }
+    @Test
+    fun settingCommandsGoToTheVendorCommandCharacteristic() {
+        // The vendor writes generic commands (02074A..03) to 2AAB; 2AAD is its time/activation
+        // write. Writing commands to 2AAD is silently ignored by the sensor.
+        assertTrue(FutanProtocol.SETTINGS_WRITE_UUID.toString().contains("2aab"))
+        assertTrue(FutanProtocol.TIME_WRITE_UUID.toString().contains("2aad"))
+        assertEquals("00002aac-0000-1000-8000-00805f9b34fb", FutanProtocol.SETTINGS_NOTIFY_UUID.toString())
+    }
+
 }
