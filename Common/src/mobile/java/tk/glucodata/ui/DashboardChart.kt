@@ -112,6 +112,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
@@ -122,6 +123,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -988,26 +990,42 @@ private data class ChartBleedClipShape(
 /** Marks the chart's plot area, which is composed whether or not there are readings. */
 internal const val GLUCOSE_CHART_PLOT_TAG = "glucose_chart_plot"
 
-internal fun DrawScope.drawDashboardCursorMarker(
-    center: Offset,
-    radius: Float,
-    color: Color,
+internal data class DashboardCursorMarker(val center: Offset, val radius: Float, val color: Color)
+
+internal inline fun DrawScope.drawDashboardPlotWithCursorMarkers(
+    markers: List<DashboardCursorMarker>,
+    cutouts: Path,
     surface: Color,
+    drawTargetBand: DrawScope.() -> Unit,
+    drawPlot: DrawScope.() -> Unit,
 ) {
-    val cutoutRadius = radius * 0.23f
-    // Draw the face as an annulus so the chart underneath shows through the center.
-    drawCircle(
-        color = color.compositeOver(surface),
-        radius = (radius + cutoutRadius) / 2f,
-        center = center,
-        style = Stroke(width = radius - cutoutRadius),
-    )
-    drawCircle(
-        color = surface.copy(alpha = 0.26f),
-        radius = radius * 0.76f,
-        center = center,
-        style = Stroke(width = radius * 0.14f),
-    )
+    val canvas = drawContext.canvas
+    val hasMarkers = markers.isNotEmpty()
+    if (hasMarkers) {
+        cutouts.rewind()
+        markers.forEach { marker ->
+            cutouts.addOval(Rect(center = marker.center, radius = marker.radius * 0.23f))
+        }
+        // Inside the cutouts, draw only the target band. Outside, keep its normal
+        // place in the plot's draw order so it tints the lines as before.
+        clipPath(cutouts, block = drawTargetBand)
+        canvas.save()
+    }
+    try {
+        if (hasMarkers) canvas.clipPath(cutouts, ClipOp.Difference)
+        drawPlot()
+        markers.forEach { (center, radius, color) ->
+            drawCircle(color.compositeOver(surface), radius, center)
+            drawCircle(
+                color = surface.copy(alpha = 0.26f),
+                radius = radius * 0.76f,
+                center = center,
+                style = Stroke(width = radius * 0.14f),
+            )
+        }
+    } finally {
+        if (hasMarkers) canvas.restore()
+    }
 }
 
 @Composable
@@ -1358,6 +1376,7 @@ fun InteractiveGlucoseChart(
     val reusablePeerPath = remember { Path() }
     val reusableRawPath = remember { Path() }
     val reusableAutoPath = remember { Path() }
+    val reusableCursorCutouts = remember { Path() }
     val reusableDate = remember { java.util.Date() }
 
     // Hoist intervals array to avoid allocation in Canvas loop
@@ -2857,6 +2876,51 @@ fun InteractiveGlucoseChart(
                     return (normalized * cYRange) + cYMin
                 }
 
+                val selection = selectedPoint
+                val cursorX = selection?.let { timeToDataX(it.timestamp) }?.takeIf { it in 0f..width }
+                val cursorMarkers = if (selection != null && cursorX != null) buildList {
+                    val markerRadius = 5.dp.toPx()
+                    // Resolve once so the cutouts and the markers use the same centers.
+                    fun addMarker(value: Float, color: Color, radius: Float) {
+                        if (!value.isFinite() || value <= 0.1f) return
+                        val y = valToY(value)
+                        if (y.isFinite()) add(DashboardCursorMarker(Offset(cursorX, y), radius, color))
+                    }
+                    chartModel.primary?.cursorAt(selection.timestamp)?.let { cursor ->
+                        cursor.lanes.forEach { lane -> addMarker(lane.value, secondaryColor, markerRadius) }
+                        cursor.line?.let { line ->
+                            val color = if (line.look == tk.glucodata.chart.ChartLook.MAIN) primaryColor else secondaryColor
+                            addMarker(line.value, color, markerRadius)
+                        }
+                    }
+                    for (series in chartModel.peers) {
+                        val cursor = series.cursorAt(selection.timestamp) ?: continue
+                        val peerColor = Color(series.colorArgb)
+                        cursor.lanes.forEach { lane ->
+                            addMarker(lane.value, peerColor.copy(alpha = 0.32f), markerRadius * 0.7f)
+                        }
+                        cursor.line?.let { line ->
+                            if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
+                                addMarker(line.value, primaryColor, markerRadius)
+                            } else {
+                                addMarker(line.value, peerColor.copy(alpha = 0.46f), markerRadius * 0.75f)
+                            }
+                        }
+                    }
+                } else emptyList()
+
+                fun drawTargetBand() {
+                    val yHigh = valToY(targetHigh)
+                    val yLow = valToY(targetLow)
+                    if (yHigh.isFinite() && yLow.isFinite()) {
+                        drawRect(targetBandColor, topLeft = Offset(0f, yHigh), size = Size(width, yLow - yHigh))
+                    }
+                }
+
+                drawDashboardPlotWithCursorMarkers(
+                    cursorMarkers, reusableCursorCutouts, cursorMarkerSurface,
+                    drawTargetBand = { drawTargetBand() },
+                ) {
                 // Min/max of the visible series, found before the axis is drawn: the min/max
                 // labels sit in the axis label column, and an axis label at nearly the same
                 // height ("3,8" over "4") has to step aside rather than print underneath.
@@ -3492,12 +3556,7 @@ fun InteractiveGlucoseChart(
                 }
 
                 // --- 5. TARGET RANGE ---
-                val yHigh = valToY(targetHigh)
-                val yLow = valToY(targetLow)
-                // Only draw if valid
-                if (yHigh.isFinite() && yLow.isFinite()) {
-                    drawRect(targetBandColor, topLeft = Offset(0f, yHigh), size = Size(width, yLow - yHigh))
-                }
+                drawTargetBand()
 
                 // --- 6. CALIBRATION MARKERS ---
                 // Draw permanent vertical lines for calibration points in visible range (respects mode)
@@ -3958,41 +4017,9 @@ fun InteractiveGlucoseChart(
                 }
 
                 // --- 7. CURSOR ---
-                val cursorX = selectedPoint?.let { timeToDataX(it.timestamp) }
-                if (cursorX != null && cursorX in 0f..width) {
+                if (cursorX != null) {
                     drawMomentLine(hoverLineColor, cursorX, 2.dp.toPx())
-
-                    selectedPoint?.let { p ->
-                        val markerRadius = 5.dp.toPx()
-                        // The resolved chart model keeps the markers on the lines actually drawn.
-                        fun drawCursorMarker(value: Float, color: Color, radius: Float) {
-                            if (!value.isFinite() || value <= 0.1f) return
-                            val py = valToY(value)
-                            if (!py.isFinite()) return
-                            drawDashboardCursorMarker(Offset(cursorX, py), radius, color, cursorMarkerSurface)
-                        }
-                        chartModel.primary?.cursorAt(p.timestamp)?.let { cursor ->
-                            cursor.lanes.forEach { lane -> drawCursorMarker(lane.value, secondaryColor, markerRadius) }
-                            cursor.line?.let { line ->
-                                val color = if (line.look == tk.glucodata.chart.ChartLook.MAIN) primaryColor else secondaryColor
-                                drawCursorMarker(line.value, color, markerRadius)
-                            }
-                        }
-                        for (series in chartModel.peers) {
-                            val cursor = series.cursorAt(p.timestamp) ?: continue
-                            val peerColor = Color(series.colorArgb)
-                            cursor.lanes.forEach { lane ->
-                                drawCursorMarker(lane.value, peerColor.copy(alpha = 0.32f), markerRadius * 0.7f)
-                            }
-                            cursor.line?.let { line ->
-                                if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                    drawCursorMarker(line.value, primaryColor, markerRadius)
-                                } else {
-                                    drawCursorMarker(line.value, peerColor.copy(alpha = 0.46f), markerRadius * 0.75f)
-                                }
-                            }
-                        }
-                    }
+                }
                 }
                 } finally { android.os.Trace.endSection() }
             }
