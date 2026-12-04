@@ -6,15 +6,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,9 +63,12 @@ class DashboardCursorMarkerTests {
                 val mainCenter = Offset(60.5f, 25.5f)
                 val peerCenter = Offset(60.5f, 60.5f)
                 val size = Size(120f, 86f)
+                val markerRadius = DashboardCursorRadius.value * 2f
+                val mainFace = dashboardCursorFace(trace, surface, band.copy(alpha = 0.6f))
+                val peerFace = dashboardCursorFace(peer, surface, Color.Transparent)
                 val markers = listOf(
-                    DashboardCursorMarker(mainCenter, 10f, trace),
-                    DashboardCursorMarker(peerCenter, 7.5f, peer),
+                    DashboardCursorMarker(mainCenter, markerRadius, mainFace),
+                    DashboardCursorMarker(peerCenter, markerRadius, peerFace),
                 )
 
                 fun render(showMarkers: Boolean): Bitmap {
@@ -92,10 +98,21 @@ class DashboardCursorMarkerTests {
                     }
                 }
                 assertEquals("Smaller peer also has a flat center", surface.toArgb(), marked.getPixel(60, 60))
-                assertEquals("Main face matches its trace", trace.toArgb(), marked.getPixel(56, 25))
-                assertEquals("Peer keeps its own quieter color", peer.compositeOver(surface).toArgb(), marked.getPixel(57, 60))
-                assertNotEquals("An inset ring separates the face from the rim", trace.toArgb(), marked.getPixel(54, 25))
-                assertNotEquals("The neutral rim separates the disc from the crosshair", trace.toArgb(), marked.getPixel(51, 25))
+                fun assertFaceMatchesTrace(y: Int) {
+                    val stroke = chart.getPixel(54, y)
+                    val face = marked.getPixel(54, y)
+                    // The native canvas rounds premultiplied layers, while the
+                    // opaque face composites the same layers before painting.
+                    for (shift in listOf(0, 8, 16)) {
+                        val delta = ((stroke shr shift) and 255) - ((face shr shift) and 255)
+                        assertTrue("Marker face matches its own trace at y=$y", kotlin.math.abs(delta) <= 2)
+                    }
+                }
+                assertFaceMatchesTrace(25)
+                assertFaceMatchesTrace(60)
+                assertNotEquals("Inset ring separates the face from the rim", mainFace.toArgb(), marked.getPixel(51, 25))
+                assertEquals("Main and peer share the same opaque outer rim", marked.getPixel(47, 25), marked.getPixel(47, 60))
+                assertEquals("Outer rim uses the neutral tone", neutral.toArgb(), marked.getPixel(47, 25))
                 assertEquals("Trace outside the marker", chart.getPixel(40, 25), marked.getPixel(40, 25))
                 assertEquals("Crosshair between markers", chart.getPixel(60, 45), marked.getPixel(60, 45))
 
@@ -110,4 +127,58 @@ class DashboardCursorMarkerTests {
             }
         }
     }
+
+    @Test
+    fun renderChartContextWithNeutralAndMulticoloredSeries() {
+        val surface = Color(0xFF131310)
+        val rim = Color(0xFFC5C5B2)
+        val band = Color(0xFF365D37).copy(alpha = 0.16f)
+        val grid = Color(0xFF272B24)
+        val cursorX = 180.5f
+        val size = Size(360f, 238f)
+        for (rangeColored in listOf(false, true)) {
+            val bitmap = Bitmap.createBitmap(size.width.toInt(), size.height.toInt(), Bitmap.Config.ARGB_8888)
+            CanvasDrawScope().draw(Density(2f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), size) {
+                val traces = if (rangeColored) {
+                    listOf(Color(0xFF78BE73), Color(0xFFA982A4), Color(0xFF819277))
+                } else {
+                    listOf(Color(0xFFCDCEB6), Color(0xFF96998B))
+                }
+                val centers = if (rangeColored) listOf(68.5f, 122.5f, 186.5f) else listOf(68.5f, 162.5f)
+                drawRect(surface)
+                for (x in listOf(84f, 274f)) drawLine(grid, Offset(x, 0f), Offset(x, size.height))
+                for (y in listOf(50f, 110f, 170f, 230f)) drawLine(grid, Offset(0f, y), Offset(size.width, y))
+                traces.forEachIndexed { index, color ->
+                    val y = centers[index]
+                    val path = Path().apply {
+                        moveTo(0f, y + 8f)
+                        cubicTo(60f, y + 22f, 74f, y - 10f, 119f, y + 2f)
+                        cubicTo(142f, y + 8f, 157f, y + 7f, cursorX, y)
+                        cubicTo(221f, y - 13f, 229f, y - 19f, 272f, y - 4f)
+                        cubicTo(307f, y + 8f, 334f, y - 14f, 360f, y - 23f)
+                    }
+                    drawPath(path, color, style = Stroke(width = if (index == 0) 6f else 4f, cap = StrokeCap.Round))
+                }
+                drawRect(band, topLeft = Offset(0f, 28f), size = Size(size.width, 126f))
+                drawLine(rim.copy(alpha = 0.74f), Offset(cursorX, 0f), Offset(cursorX, size.height), strokeWidth = 3f)
+                val radius = DashboardCursorRadius.toPx()
+                drawDashboardCursorMarkers(centers.zip(traces).map { (y, trace) ->
+                    val face = dashboardCursorFace(trace, surface, if (y < 154f) band else Color.Transparent)
+                    DashboardCursorMarker(Offset(cursorX, y), radius, face)
+                }, surface, rim)
+            }
+            for (center in if (rangeColored) listOf(68, 122, 186) else listOf(68, 162)) {
+                assertEquals("Identical rim in every visible series", rim.toArgb(), bitmap.getPixel(180, center + 12))
+                assertEquals("No crosshair leaks into any center", surface.toArgb(), bitmap.getPixel(180, center))
+            }
+            val output = System.getProperty("juggluco.chartQaDir") ?: System.getenv("JUGGLUCO_CHART_QA_DIR")
+            if (output != null) {
+                val mode = if (rangeColored) "multicolored" else "neutral"
+                File(output).apply { mkdirs() }.resolve("cursor-plot-$mode.png").outputStream().use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+    }
+
 }

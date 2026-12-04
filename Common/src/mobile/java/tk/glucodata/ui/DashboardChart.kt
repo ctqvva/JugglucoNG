@@ -1008,22 +1008,33 @@ internal fun dashboardCursorTraceColor(
     return stops.last().second
 }
 
+// A marker is a common selection cue, not another encoding of series weight.
+internal val DashboardCursorRadius = 7.dp
+
+private const val PEER_RUN_ALPHA = 0.88f
+private const val PEER_LANE_ALPHA = 0.68f
+
+private data class DashboardPeerInk(
+    val stops: List<Pair<Float, Color>>,
+    val brush: Brush,
+)
+
+internal fun dashboardCursorFace(stroke: Color, surface: Color, band: Color): Color =
+    band.compositeOver(stroke.compositeOver(surface))
+
 internal fun DrawScope.drawDashboardCursorMarkers(
     markers: List<DashboardCursorMarker>,
     surface: Color,
     neutral: Color,
 ) {
-    for ((center, radius, color) in markers) {
-        val weight = if (color.alpha < 0.5f) 0.47f else 0.76f
-        val face = color.compositeOver(surface)
-        val rim = androidx.compose.ui.graphics.lerp(surface, neutral, weight)
-        val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.3f)
-        // Paint a solid optical aperture instead of clipping the plot: thin grid
-        // strokes or an overlapping marker otherwise leak through the tiny center.
-        drawCircle(rim, radius, center)
+    for ((center, radius, face) in markers) {
+        val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.25f)
+        // The rim is identical for every series. The face carries the series color;
+        // the flat center stays free of foreground lines and grid crossings.
+        drawCircle(neutral, radius, center)
         drawCircle(face, radius * 0.82f, center)
-        drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.12f))
-        drawCircle(surface, radius * 0.25f, center)
+        drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.105f))
+        drawCircle(surface, radius * 0.21f, center)
     }
 }
 
@@ -1106,6 +1117,7 @@ fun InteractiveGlucoseChart(
 //    val targetBandColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
     val hoverLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     val cursorMarkerSurface = MaterialTheme.colorScheme.surface
+    val cursorMarkerRim = androidx.compose.ui.graphics.lerp(cursorMarkerSurface, pointColor, 0.85f)
     val minMaxLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
     // Axis labels were android.graphics.Color.GRAY and the min/max labels DKGRAY, which is
     // near-invisible on a dark surface. Theme roles instead: quiet for the axis, full
@@ -2752,7 +2764,7 @@ fun InteractiveGlucoseChart(
                     )
                 }
             }
-            val peerBrushes = remember(
+            val peerInk = remember(
                 peerChartSeries,
                 limitYVeryHigh,
                 limitYHigh,
@@ -2794,10 +2806,10 @@ fun InteractiveGlucoseChart(
                         addStop(limitYVeryLow, veryLow)
                         addStop(chartHeightPx, veryLow)
 
-                        series.sensorId to Brush.verticalGradient(
-                            *stops.sortedBy { it.first }.toTypedArray(),
-                            startY = 0f,
-                            endY = chartHeightPx
+                        val orderedStops = stops.sortedBy { it.first }
+                        series.sensorId to DashboardPeerInk(
+                            orderedStops,
+                            Brush.verticalGradient(*orderedStops.toTypedArray(), startY = 0f, endY = chartHeightPx)
                         )
                     }
                 }
@@ -2875,40 +2887,79 @@ fun InteractiveGlucoseChart(
                     return (normalized * cYRange) + cYMin
                 }
 
+                // Lane colours: the other signal beside the main line. The
+                // theme greys when the primary is the only sensor and has no
+                // picked colour — as before — and otherwise the same greys
+                // nudged toward the sensor's own colour, so a sensor's lanes
+                // read as that sensor's without competing with its main
+                // line. A tinted lane reads louder than a grey one, so it
+                // gets a touch less alpha. The tertiary lane is the fainter
+                // of the two either way.
+                val laneIdentity = primaryPickedColor
+                    ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
+                fun laneColor(tertiary: Boolean): Color {
+                    val grey = if (tertiary) tertiaryColor else secondaryColor
+                    if (laneIdentity == null) return grey
+                    return androidx.compose.ui.graphics.lerp(
+                        grey,
+                        laneIdentity,
+                        tk.glucodata.SensorVisuals.LANE_IDENTITY_TINT,
+                    ).copy(alpha = if (tertiary) 0.4f else 0.62f)
+                }
+                val rawLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 2)
+                val autoLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 3)
+                // The primary drawn where it is not main: its own identity
+                // colour, thin, faded — the same treatment a peer gets.
+                val demotedColor = androidx.compose.ui.graphics.lerp(
+                    Color(chartModel.primary?.colorArgb ?: primaryIdentityColor.toArgb()),
+                    peerNeutralBase,
+                    0.46f
+                ).copy(alpha = 0.44f)
+
+                fun peerFallback(color: Color, alpha: Float): Color =
+                    androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * alpha)
+
                 val selection = selectedPoint
                 val cursorX = selection?.let { timeToDataX(it.timestamp) }?.takeIf { it in 0f..width }
                 val cursorMarkers = if (selection != null && cursorX != null) buildList {
-                    val markerRadius = 5.dp.toPx()
-                    fun addMarker(value: Float, color: Color, radius: Float, isMain: Boolean = false) {
+                    val radius = DashboardCursorRadius.toPx()
+                    fun addMarker(value: Float, stroke: Color, stops: List<Pair<Float, Color>>? = null, opacity: Float = 1f) {
                         if (!value.isFinite() || value <= 0.1f) return
                         val y = valToY(value)
                         if (!y.isFinite()) return
-                        val face = if (isMain) {
-                            dashboardCursorTraceColor(primaryGradientStops, y / chartHeightPx, color)
-                        } else {
-                            color
+                        val paint = if (stops == null) stroke else {
+                            val sampled = dashboardCursorTraceColor(stops, y / chartHeightPx, stroke)
+                            sampled.copy(alpha = sampled.alpha * opacity)
                         }
-                        add(DashboardCursorMarker(Offset(cursorX, y), radius, face))
+                        val band = if (value in targetLow..targetHigh) targetBandColor else Color.Transparent
+                        add(DashboardCursorMarker(Offset(cursorX, y), radius, dashboardCursorFace(paint, cursorMarkerSurface, band)))
                     }
-                    chartModel.primary?.cursorAt(selection.timestamp)?.let { cursor ->
-                        cursor.lanes.forEach { lane -> addMarker(lane.value, secondaryColor, markerRadius) }
-                        cursor.line?.let { line ->
-                            val isMain = line.look == tk.glucodata.chart.ChartLook.MAIN
-                            val color = if (isMain) primaryColor else secondaryColor
-                            addMarker(line.value, color, markerRadius, isMain = isMain)
-                        }
-                    }
+                    // Use the plot's paint order so the primary stays on top at crossings.
                     for (series in chartModel.peers) {
                         val cursor = series.cursorAt(selection.timestamp) ?: continue
-                        val peerColor = Color(series.colorArgb)
+                        val color = Color(series.colorArgb)
+                        val stops = peerInk[series.sensorId]?.stops
                         cursor.lanes.forEach { lane ->
-                            addMarker(lane.value, peerColor.copy(alpha = 0.32f), markerRadius * 0.7f)
+                            addMarker(lane.value, peerFallback(color, PEER_LANE_ALPHA), stops, PEER_LANE_ALPHA)
                         }
                         cursor.line?.let { line ->
                             if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                addMarker(line.value, primaryColor, markerRadius, isMain = true)
+                                addMarker(line.value, primaryColor, primaryGradientStops)
                             } else {
-                                addMarker(line.value, peerColor.copy(alpha = 0.46f), markerRadius * 0.75f)
+                                addMarker(line.value, peerFallback(color, PEER_RUN_ALPHA), stops, PEER_RUN_ALPHA)
+                            }
+                        }
+                    }
+                    chartModel.primary?.cursorAt(selection.timestamp)?.let { cursor ->
+                        cursor.lanes.forEach { lane ->
+                            val color = if (lane.kind == tk.glucodata.chart.ChartLaneKind.RAW) rawLaneColor else autoLaneColor
+                            addMarker(lane.value, color)
+                        }
+                        cursor.line?.let { line ->
+                            if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
+                                addMarker(line.value, primaryColor, primaryGradientStops)
+                            } else {
+                                addMarker(line.value, demotedColor)
                             }
                         }
                     }
@@ -3148,7 +3199,7 @@ fun InteractiveGlucoseChart(
                     val cullMargin = ChartGap.THRESHOLD_MS
                     for (series in chartModel.peers) {
                         val color = Color(series.colorArgb)
-                        val brush = peerBrushes[series.sensorId]
+                        val brush = peerInk[series.sensorId]?.brush
                         // The peer's other lane first, under its main run: the
                         // same subtle treatment, a touch fainter and thinner so
                         // the two lanes of one sensor still read as one sensor.
@@ -3172,11 +3223,11 @@ fun InteractiveGlucoseChart(
                                 if (!hasPath) continue
                                 val style = Stroke(width = peerStroke * 0.84f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                                 if (brush != null) {
-                                    drawPath(path = reusablePeerPath, brush = brush, alpha = 0.68f, style = style)
+                                    drawPath(path = reusablePeerPath, brush = brush, alpha = PEER_LANE_ALPHA, style = style)
                                 } else {
                                     drawPath(
                                         path = reusablePeerPath,
-                                        color = androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * 0.68f),
+                                        color = peerFallback(color, PEER_LANE_ALPHA),
                                         style = style
                                     )
                                 }
@@ -3207,9 +3258,9 @@ fun InteractiveGlucoseChart(
                                 drawPath(path = reusablePeerPath, brush = gradientBrush, style = style)
                                 peerRun.isolatedPoints.forEach { dot -> drawCircle(color = primaryColor, radius = mainStroke / 2f, center = dot) }
                             } else {
-                                val alpha = 0.88f
+                                val alpha = PEER_RUN_ALPHA
                                 val style = Stroke(width = peerStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                val dotColor = androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * alpha)
+                                val dotColor = peerFallback(color, alpha)
                                 peerRun.isolatedPoints.forEach { dot -> drawCircle(color = dotColor, radius = peerStroke / 2f, center = dot) }
                                 if (brush != null) {
                                     drawPath(path = reusablePeerPath, brush = brush, alpha = alpha, style = style)
@@ -3237,34 +3288,6 @@ fun InteractiveGlucoseChart(
                     val mainStroke = 3.dp.toPx()
                     val laneStroke = 2.dp.toPx()
                     val doTintMain = true
-                    // Lane colours: the other signal beside the main line. The
-                    // theme greys when the primary is the only sensor and has no
-                    // picked colour — as before — and otherwise the same greys
-                    // nudged toward the sensor's own colour, so a sensor's lanes
-                    // read as that sensor's without competing with its main
-                    // line. A tinted lane reads louder than a grey one, so it
-                    // gets a touch less alpha. The tertiary lane is the fainter
-                    // of the two either way.
-                    val laneIdentity = primaryPickedColor
-                        ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
-                    fun laneColor(tertiary: Boolean): Color {
-                        val grey = if (tertiary) tertiaryColor else secondaryColor
-                        if (laneIdentity == null) return grey
-                        return androidx.compose.ui.graphics.lerp(
-                            grey,
-                            laneIdentity,
-                            tk.glucodata.SensorVisuals.LANE_IDENTITY_TINT,
-                        ).copy(alpha = if (tertiary) 0.4f else 0.62f)
-                    }
-                    val rawLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 2)
-                    val autoLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 3)
-                    // The primary drawn where it is not main: its own identity
-                    // colour, thin, faded — the same treatment a peer gets.
-                    val demotedColor = androidx.compose.ui.graphics.lerp(
-                        Color(primarySeries.colorArgb),
-                        peerNeutralBase,
-                        0.46f
-                    ).copy(alpha = 0.44f)
 
                     fun addRun(path: Path, run: tk.glucodata.chart.ChartRun, lineRun: ChartLineRun) {
                         var first = true
@@ -4019,8 +4042,8 @@ fun InteractiveGlucoseChart(
 
                 // --- 7. CURSOR ---
                 if (cursorX != null) {
-                    drawMomentLine(hoverLineColor, cursorX, 2.dp.toPx())
-                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface, peerNeutralBase)
+                    drawMomentLine(hoverLineColor, cursorX, 1.5.dp.toPx())
+                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface, cursorMarkerRim)
                 }
                 } finally { android.os.Trace.endSection() }
             }
