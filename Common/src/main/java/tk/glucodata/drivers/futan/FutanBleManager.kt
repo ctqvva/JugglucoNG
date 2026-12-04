@@ -189,6 +189,7 @@ class FutanBleManager(
         settingsWrite = settings.getCharacteristic(FutanProtocol.SETTINGS_WRITE_UUID)
         historyWrite = glucose.getCharacteristic(FutanProtocol.HISTORY_WRITE_UUID)
         authWrite = auth.getCharacteristic(FutanProtocol.AUTH_WRITE_UUID)
+        Log.i(TAG, "services discovered: settings=${settingsWrite != null} auth=${authWrite != null} glucose=${historyWrite != null}")
         if (settingsWrite == null || historyWrite == null || authWrite == null) {
             deviceRejected = true
             runCatching { gatt.disconnect() }
@@ -280,6 +281,7 @@ class FutanBleManager(
         characteristic: BluetoothGattCharacteristic,
         status: Int,
     ) {
+        Log.i(TAG, "write ${characteristic.uuid} status=$status")
         if (stopped || mBluetoothGatt !== gatt) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             runCatching { gatt.disconnect() }
@@ -301,8 +303,10 @@ class FutanBleManager(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
     ) {
+        val data = characteristic.value
+        Log.i(TAG, "notify ${characteristic.uuid} size=${data?.size ?: -1}")
         if (stopped || mBluetoothGatt !== gatt) return
-        val data = characteristic.value ?: return
+        if (data == null) return
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
         val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: return
         val current = session ?: return
