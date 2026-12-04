@@ -6,19 +6,9 @@
   },
   "files": [
     {
-      "path": "Common/src/main/jniLibs/arm64-v8a/libCALCULATION.so",
-      "size": 656872,
-      "sha256": "0bc4e28b98b8ba4e9ea47db0f4cf413febf596eb94bfe87162432031cd02d4cf"
-    },
-    {
       "path": "Common/src/main/jniLibs/arm64-v8a/libc++_shared.so",
       "size": 936368,
       "sha256": "a4340b99a7e1050db0f926d80b9bc42cd5ffac1238f7da0cb11a4f232676d15c"
-    },
-    {
-      "path": "Common/src/main/jniLibs/armeabi-v7a/libCALCULATION.so",
-      "size": 460157,
-      "sha256": "d3d7f162b38e4d0bbe635abc25998ed92d2afc8b5cfae5f3b51df94ba2d613e9"
     },
     {
       "path": "Common/src/main/jniLibs/armeabi-v7a/libc++_shared.so",
@@ -27,6 +17,7 @@
     }
   ],
   "removedFiles": [
+    "Common/src/main/jniLibs/arm64-v8a/libCALCULATION.so",
     "Common/src/main/jniLibs/arm64-v8a/libalgorithm-jni.so",
     "Common/src/main/jniLibs/arm64-v8a/libcalibrat2.so",
     "Common/src/main/jniLibs/arm64-v8a/libcgat-lib.so",
@@ -41,6 +32,7 @@
     "Common/src/main/jniLibs/arm64-v8a/libmodpng.so",
     "Common/src/main/jniLibs/arm64-v8a/libobjectbox-jni.so",
     "Common/src/main/jniLibs/arm64-v8a/libscannative.so",
+    "Common/src/main/jniLibs/armeabi-v7a/libCALCULATION.so",
     "Common/src/main/jniLibs/armeabi-v7a/libalgorithm-jni.so",
     "Common/src/main/jniLibs/armeabi-v7a/libcalibrat2.so",
     "Common/src/main/jniLibs/armeabi-v7a/libcalibrate.so",
