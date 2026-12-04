@@ -37,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver;
 import tk.glucodata.share.DexcomShareSettings;
@@ -298,26 +299,28 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      * Record the shared "Loss of signal" state. Extracted so a driver that recovers the
      * link its own way still reports it the same to the UI and the error history.
      */
-    protected final synchronized void noteLossOfSignal(long now) {
-        final long wallNow = System.currentTimeMillis();
-        constatstatusstr = "Loss of signal";
-        constatchange[1] = now;
-        if (!lossRecorded) {
-            lossRecorded = true;
-            BleErrorHistory.record(SerialNumber, constatstatusstr, wallNow);
+    protected final void noteLossOfSignal(long now) {
+        synchronized (lossStateLock) {
+            final long wallNow = System.currentTimeMillis();
+            constatstatusstr = SIGNAL_LOSS_STATUS;
+            constatchange[1] = now;
+            if (!lossRecorded) {
+                lossRecorded = true;
+                BleErrorHistory.record(SerialNumber, SIGNAL_LOSS_STATUS, wallNow);
+            }
+            if (!lossNotified && isNotificationSensor() && Applic.app != null) {
+                // A status-only notification, not the optional audible loss alarm: users
+                // comparing with the official app expect to see the outage even when the
+                // alarm is switched off. A secondary sensor must not replace the reading of
+                // the sensor that owns the ongoing notification.
+                lossNotified = true;
+                final long lastReading = charcha[0] != 0L ? charcha[0]
+                        : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
+                Notify.notifySignalLoss(lastReading);
+            }
+            Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
+                    + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
         }
-        if (!lossNotified && isNotificationSensor() && Applic.app != null) {
-            // A status-only notification, not the optional audible loss alarm: users
-            // comparing with the official app expect to see the outage even when the
-            // alarm is switched off. A secondary sensor must not replace the reading of
-            // the sensor that owns the ongoing notification.
-            lossNotified = true;
-            final long lastReading = charcha[0] != 0L ? charcha[0]
-                    : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
-            Notify.notifySignalLoss(lastReading);
-        }
-        Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
-                + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
     }
 
     /** Clear a matching callback's loss label when an external/managed reading recovers it. */
@@ -333,13 +336,18 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     /** A complete packet, or a valid reading, ends the outage that the latch describes. */
-    protected final synchronized void clearLossOfSignalState() {
-        final boolean hadLoss = "Loss of signal".equals(constatstatusstr) || lossRecorded || lossNotified;
-        if ("Loss of signal".equals(constatstatusstr)) constatstatusstr = "";
-        lossRecorded = false;
-        lossNotified = false;
-        if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
-        if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+    protected final void clearLossOfSignalState() {
+        synchronized (lossStateLock) {
+            final String status = constatstatusstr;
+            final boolean hadLossLabel = SIGNAL_LOSS_STATUS.equals(status);
+            final boolean hadLoss = hadLossLabel || lossRecorded || lossNotified;
+            // A GATT callback may have published a different status concurrently.
+            if (hadLossLabel) CONNECTION_STATUS.compareAndSet(this, status, "");
+            lossRecorded = false;
+            lossNotified = false;
+            if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
+            if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+        }
     }
 
     /**
@@ -362,8 +370,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         for (SuperGattCallback cb : SensorBluetooth.gattcallbacks) {
             if (cb == null || cb.SerialNumber == null
                     || !SensorIdentity.matches(cb.SerialNumber, serial)) continue;
-            synchronized (cb) {
-                if (!"Loss of signal".equals(cb.constatstatusstr)) return;
+            synchronized (cb.lossStateLock) {
+                if (!SIGNAL_LOSS_STATUS.equals(cb.constatstatusstr)) return;
                 cb.lossNotified = true;
                 final long lastReading = cb.charcha[0] != 0L ? cb.charcha[0]
                         : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
@@ -464,8 +472,16 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     long[] constatchange = { 0L, 0L };
-    public String constatstatusstr = "";
-    private volatile boolean lossRecorded = false;
+    @Keep // Accessed by CONNECTION_STATUS.
+    public volatile String constatstatusstr = "";
+    private static final String SIGNAL_LOSS_STATUS = "Loss of signal";
+    private static final AtomicReferenceFieldUpdater<SuperGattCallback, String> CONNECTION_STATUS =
+            AtomicReferenceFieldUpdater.newUpdater(SuperGattCallback.class, String.class, "constatstatusstr");
+    // The alert runtime can replay a cached reading while a live GATT callback
+    // holds this callback's transport monitor and is about to enter the runtime.
+    // Loss state must be serialized independently of the transport monitor.
+    private final Object lossStateLock = new Object();
+    private boolean lossRecorded = false;
     private volatile boolean lossNotified = false;
     public String handshake = "";
     long[] wrotepass = { 0L, 0L };

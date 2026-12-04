@@ -40,8 +40,8 @@ base_methods = '\n'.join(method(base, signature) for signature in [
     'protected void onConnectionAttemptTimeout(',
     'public final boolean hasLocallyConnectedGatt(',
     'void setConStatus(int status)', 'void setConStatus(int status, boolean',
-    'static String gattStatusText(', 'protected final synchronized void noteLossOfSignal(',
-    'protected final synchronized void clearLossOfSignalState(', 'private boolean isNotificationSensor(',
+    'static String gattStatusText(', 'protected final void noteLossOfSignal(',
+    'protected final void clearLossOfSignalState(', 'private boolean isNotificationSensor(',
     'protected final void recordEstablishedLinkDrop(',
     'public void requestRssi()', 'protected boolean isRssiLinkConnected(', 'private boolean canReadRssi(',
     'protected final void queueRssiRead(', 'public void onReadRemoteRssi(',
@@ -67,6 +67,7 @@ java = r'''
 package tk.glucodata;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import android.bluetooth.BluetoothProfile;
 import static java.util.Objects.nonNull;
 
@@ -76,11 +77,17 @@ class SuperGattCallback {
     static final String LOG_ID="test";
     boolean stop, connectPending;
     private volatile boolean retired;
-    private volatile boolean lossRecorded=false, lossNotified=false;
+    private static final String SIGNAL_LOSS_STATUS="Loss of signal";
+    private static final AtomicReferenceFieldUpdater<SuperGattCallback, String> CONNECTION_STATUS =
+        AtomicReferenceFieldUpdater.newUpdater(SuperGattCallback.class, String.class, "constatstatusstr");
+    private final Object lossStateLock=new Object();
+    private boolean lossRecorded=false;
+    private volatile boolean lossNotified=false;
     static long lastfoundL=0L;
     long dataptr=1L, foundtime, connectTime, showtime=60_000L;
     long[] charcha={0L,0L}, constatchange={0L,0L}, wrotepass={0L,0L};
-    String SerialNumber="synthetic", mActiveDeviceAddress="fake", mDeviceName, handshake, constatstatusstr="";
+    String SerialNumber="synthetic", mActiveDeviceAddress="fake", mDeviceName, handshake;
+    volatile String constatstatusstr="";
     int sensorgen=1, readrssi=9999;
     BluetoothGatt mBluetoothGatt, locallyConnectedGatt;
     BluetoothDevice mActiveBluetoothDevice=new BluetoothDevice();
