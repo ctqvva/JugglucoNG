@@ -988,7 +988,12 @@ private data class ChartBleedClipShape(
 /** Marks the chart's plot area, which is composed whether or not there are readings. */
 internal const val GLUCOSE_CHART_PLOT_TAG = "glucose_chart_plot"
 
-internal data class DashboardCursorMarker(val center: Offset, val radius: Float, val color: Color)
+internal data class DashboardCursorMarker(
+    val center: Offset,
+    val radius: Float,
+    val face: Color,
+    val rim: Color,
+)
 
 /** Sample the same vertical gradient used for the main trace at the selected point. */
 internal fun dashboardCursorTraceColor(
@@ -1024,16 +1029,18 @@ private data class DashboardPeerInk(
 internal fun dashboardCursorFace(stroke: Color, surface: Color, band: Color): Color =
     band.compositeOver(stroke.compositeOver(surface))
 
+/** Resolve the crosshair ink against the bare plot, not the underlying trace. */
+internal fun dashboardSecondaryCursorRim(crosshair: Color, surface: Color, band: Color): Color =
+    crosshair.compositeOver(band.compositeOver(surface))
+
 internal fun DrawScope.drawDashboardCursorMarkers(
     markers: List<DashboardCursorMarker>,
     surface: Color,
-    neutral: Color,
 ) {
-    for ((center, radius, face) in markers) {
+    for ((center, radius, face, rim) in markers) {
         val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.25f)
-        // The rim is identical for every series. The face carries the series color;
-        // the flat center stays free of foreground lines and grid crossings.
-        drawCircle(neutral, radius, center)
+        // An opaque base keeps the crosshair and grid out of the marker.
+        drawCircle(rim, radius, center)
         drawCircle(face, radius * 0.82f, center)
         drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.105f))
         drawCircle(surface, radius * 0.21f, center)
@@ -2931,6 +2938,7 @@ fun InteractiveGlucoseChart(
                         stops: List<Pair<Float, Color>>? = null,
                         opacity: Float = 1f,
                         markerRadius: Float = radius,
+                        isMainTrace: Boolean = false,
                     ) {
                         if (!value.isFinite() || value <= 0.1f) return
                         val y = valToY(value)
@@ -2940,7 +2948,14 @@ fun InteractiveGlucoseChart(
                             sampled.copy(alpha = sampled.alpha * opacity)
                         }
                         val band = if (value in targetLow..targetHigh) targetBandColor else Color.Transparent
-                        add(DashboardCursorMarker(Offset(cursorX, y), markerRadius, dashboardCursorFace(paint, cursorMarkerSurface, band)))
+                        val rim = if (isMainTrace) cursorMarkerRim
+                            else dashboardSecondaryCursorRim(hoverLineColor, cursorMarkerSurface, band)
+                        add(
+                            DashboardCursorMarker(
+                                Offset(cursorX, y), markerRadius,
+                                dashboardCursorFace(paint, cursorMarkerSurface, band), rim,
+                            )
+                        )
                     }
                     // Use the plot's paint order so the primary stays on top at crossings.
                     for (series in chartModel.peers) {
@@ -2955,7 +2970,7 @@ fun InteractiveGlucoseChart(
                         }
                         cursor.line?.let { line ->
                             if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                addMarker(line.value, primaryColor, primaryGradientStops)
+                                addMarker(line.value, primaryColor, primaryGradientStops, isMainTrace = true)
                             } else {
                                 addMarker(
                                     line.value, peerFallback(color, PEER_RUN_ALPHA), stops, PEER_RUN_ALPHA,
@@ -2971,7 +2986,7 @@ fun InteractiveGlucoseChart(
                         }
                         cursor.line?.let { line ->
                             if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                addMarker(line.value, primaryColor, primaryGradientStops)
+                                addMarker(line.value, primaryColor, primaryGradientStops, isMainTrace = true)
                             } else {
                                 addMarker(line.value, demotedColor)
                             }
@@ -4057,7 +4072,7 @@ fun InteractiveGlucoseChart(
                 // --- 7. CURSOR ---
                 if (cursorX != null) {
                     drawMomentLine(hoverLineColor, cursorX, 1.5.dp.toPx())
-                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface, cursorMarkerRim)
+                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface)
                 }
                 } finally { android.os.Trace.endSection() }
             }
