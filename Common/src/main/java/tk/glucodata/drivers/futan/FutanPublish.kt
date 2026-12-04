@@ -50,9 +50,13 @@ object FutanPublish {
     }
 }
 
-internal class FutanOrderedRecords(initialLastOrder: Int) {
+internal class FutanOrderedRecords(
+    initialLastOrder: Int,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
     companion object {
         const val MAX_FAILURES = 3
+        const val REORDER_WINDOW_MS = 30_000L
 
         fun acceptsIncoming(incomingOrder: Int, publishedOrder: Int, published: Boolean): Boolean =
             published && publishedOrder == incomingOrder
@@ -60,6 +64,7 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
 
     private val pending = TreeMap<Int, FutanRawRecord>()
     private val failures = HashMap<Int, Int>()
+    private val arrival = HashMap<Int, Long>()
     private var committed = initialLastOrder
 
     fun lastOrder(): Int = committed
@@ -70,15 +75,27 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
         val existing = pending[order]
         if (existing == null || (existing.isHistory && !record.isHistory)) {
             pending[order] = record
+            arrival[order] = clock()
         }
         val first = pending.firstEntry() ?: return null
-        if (first.key != committed + 1) return null
-        pending.remove(first.key)
-        return first.value
+        return when {
+            first.key == committed + 1 -> release(first.key)
+            clock() - (arrival[first.key] ?: clock()) >= REORDER_WINDOW_MS -> {
+                committed = first.key - 1
+                release(first.key)
+            }
+            else -> null
+        }
+    }
+
+    private fun release(key: Int): FutanRawRecord? {
+        arrival.remove(key)
+        return pending.remove(key)
     }
 
     fun nextPending(): FutanRawRecord? {
         val first = pending.firstEntry() ?: return null
+        arrival.remove(first.key)
         pending.remove(first.key)
         return first.value
     }
@@ -98,6 +115,7 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
         failures[order] = count
         if (count >= MAX_FAILURES) {
             tk.glucodata.Log.e("FutanPublish", "skipping unpublishable order $order after $count failures")
+            arrival.remove(order)
             pending.remove(order)
             failures.remove(order)
             if (order > committed) committed = order
@@ -114,11 +132,13 @@ internal class FutanOrderedRecords(initialLastOrder: Int) {
     fun commit(order: Int) {
         if (order > committed) committed = order
         failures.remove(order)
+        arrival.remove(order)
     }
 
     fun rewind(order: Int) {
         if (order < committed) committed = order
         failures.clear()
+        arrival.clear()
     }
 }
 

@@ -191,6 +191,16 @@ class FutanPublishTests {
     }
 
     @Test
+    fun aFrameThatNeverArrivesStopsBlockingLaterReadings() {
+        var now = 1_000L
+        val ordered = FutanOrderedRecords(99, clock = { now })
+        assertNull(ordered.offer(raw(order = 101)))
+        assertNull("still held while the window is open", ordered.offer(raw(order = 101)))
+        now += FutanOrderedRecords.REORDER_WINDOW_MS
+        assertEquals(101, ordered.offer(raw(order = 101))?.record?.order)
+    }
+
+    @Test
     fun onlyTheIncomingRecordMarksAReadingAccepted() {
         assertFalse(FutanOrderedRecords.acceptsIncoming(101, 100, published = true))
         assertFalse(FutanOrderedRecords.acceptsIncoming(101, 101, published = false))
