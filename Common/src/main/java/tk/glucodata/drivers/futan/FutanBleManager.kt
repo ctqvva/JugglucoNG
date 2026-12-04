@@ -304,11 +304,16 @@ class FutanBleManager(
         characteristic: BluetoothGattCharacteristic,
     ) {
         val data = characteristic.value
-        Log.i(TAG, "notify ${characteristic.uuid} size=${data?.size ?: -1}")
+        val hex = data?.joinToString(" ") { "%02X".format(it) } ?: "-"
+        Log.i(TAG, "notify ${characteristic.uuid} size=${data?.size ?: -1} hex=$hex")
         if (stopped || mBluetoothGatt !== gatt) return
         if (data == null) return
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
-        val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: return
+        val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: run {
+            Log.w(TAG, "notify ${characteristic.uuid} not parsed")
+            return
+        }
+        Log.i(TAG, "packet=$packet")
         val current = session ?: return
         handler.post {
             // A late notification must not touch the link that replaced it: its AuthFailed
@@ -322,7 +327,10 @@ class FutanBleManager(
         if (stopped) return
         actions.forEach { action ->
             when (action) {
-                is FutanSession.Action.Write -> enqueue(action.bytes, action.target)
+                is FutanSession.Action.Write -> {
+                    if (action.target == FutanSession.Target.AUTH) Log.i(TAG, "writing auth command")
+                    enqueue(action.bytes, action.target)
+                }
                 is FutanSession.Action.RequestHistory -> enqueue(
                     FutanProtocol.historyRequest(action.start, action.count),
                     FutanSession.Target.HISTORY,
