@@ -190,7 +190,7 @@ class FutanBleManager(
         settingsWrite = settings.getCharacteristic(FutanProtocol.SETTINGS_WRITE_UUID)
         historyWrite = glucose.getCharacteristic(FutanProtocol.HISTORY_WRITE_UUID)
         authWrite = auth.getCharacteristic(FutanProtocol.AUTH_WRITE_UUID)
-        Log.i(TAG, "services discovered: settings=${settingsWrite != null} auth=${authWrite != null} glucose=${historyWrite != null}")
+        Log.i(TAG, "t=${System.currentTimeMillis()} services discovered: settings=${settingsWrite != null} auth=${authWrite != null} glucose=${historyWrite != null}")
         if (settingsWrite == null || historyWrite == null || authWrite == null) {
             deviceRejected = true
             runCatching { gatt.disconnect() }
@@ -210,7 +210,7 @@ class FutanBleManager(
 
     override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
         if (stopped || mBluetoothGatt !== gatt) return
-        Log.i(TAG, "MTU $mtu negotiated (status $status)")
+        Log.i(TAG, "t=${System.currentTimeMillis()} MTU $mtu negotiated (status $status)")
         startNotifications(gatt)
     }
 
@@ -285,7 +285,7 @@ class FutanBleManager(
         characteristic: BluetoothGattCharacteristic,
         status: Int,
     ) {
-        Log.i(TAG, "write ${characteristic.uuid} status=$status")
+        Log.i(TAG, "t=${System.currentTimeMillis()} write ${characteristic.uuid} status=$status")
         if (stopped || mBluetoothGatt !== gatt) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             runCatching { gatt.disconnect() }
@@ -309,15 +309,15 @@ class FutanBleManager(
     ) {
         val data = characteristic.value
         val hex = data?.joinToString(" ") { "%02X".format(it) } ?: "-"
-        Log.i(TAG, "notify ${characteristic.uuid} size=${data?.size ?: -1} hex=$hex")
+        Log.i(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} size=${data?.size ?: -1} hex=$hex")
         if (stopped || mBluetoothGatt !== gatt) return
         if (data == null) return
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
         val packet = FutanProtocol.parseNotification(data, fromAuth = fromAuth) ?: run {
-            Log.w(TAG, "notify ${characteristic.uuid} not parsed")
+            Log.w(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} not parsed")
             return
         }
-        Log.i(TAG, "packet=$packet")
+        Log.i(TAG, "t=${System.currentTimeMillis()} packet=$packet")
         val current = session ?: return
         handler.post {
             // A late notification must not touch the link that replaced it: its AuthFailed
@@ -332,7 +332,7 @@ class FutanBleManager(
         actions.forEach { action ->
             when (action) {
                 is FutanSession.Action.Write -> {
-                    if (action.target == FutanSession.Target.AUTH) Log.i(TAG, "writing auth command")
+                    if (action.target == FutanSession.Target.AUTH) Log.i(TAG, "t=${System.currentTimeMillis()} writing auth command")
                     enqueue(action.bytes, action.target)
                 }
                 is FutanSession.Action.RequestHistory -> enqueue(
