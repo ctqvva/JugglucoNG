@@ -58,7 +58,8 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         if (current != null && next.revision < current.revision) return
         // A sensor whose driver was replaced has a second record, and its payload ends here. Revisions
         // come from the phone's clock, so after a correction they cannot tell which of the two is newer.
-        payloads.entries.removeAll { it.key != key && replaces(next, it.value) }
+        val replaced = payloads.entries.removeAll { it.key != key && replaces(next, it.value) }
+        val displayChanged = replaced || current?.copy(revision = next.revision) != next
         payloads[key] = next
         revision = next.revision
         runCatching {
@@ -77,7 +78,9 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         runCatching {
             tk.glucodata.drivers.ManagedSensorRuntime.notifyUserCalibrationRevisionChanged(next.revision)
         }.onFailure { Log.stack("SyncedWearCalibration", "notify drivers", it) }
-        UiRefreshBus.requestDataRefresh()
+        // The phone resends these anchors with its reading tail. A new wire revision
+        // still participates in ordering, but it does not by itself change the display.
+        if (displayChanged) UiRefreshBus.requestSyncedDataRefresh()
     }
 
     private fun replaces(next: WearCalibrationPayload, old: WearCalibrationPayload): Boolean =

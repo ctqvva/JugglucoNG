@@ -77,12 +77,17 @@ object WearSync2 {
     /** Called from the reading dispatch path; throttled tail push. */
     @JvmStatic
     fun pushTail() {
+        // Discovery owns peer reachability. With a known empty node set there is no one
+        // to send to, so avoid reading history and assembling calibration/chunk payloads.
+        val sender = MessageSender.getMessageSender() ?: return
+        if (sender.nodes?.isEmpty() == true) return
         val now = System.currentTimeMillis()
         val last = lastPushMs.get()
         if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
         liveTailPending.set(true)
         executor.execute {
             if (!liveTailPending.compareAndSet(true, false)) return@execute
+            if (MessageSender.peerUnreachable()) return@execute
             runCatching { serveSince(tailStartSec()) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
         }
     }
@@ -161,7 +166,7 @@ object WearSync2 {
                     }
                 }
                 SensorBluetooth.updateDevices()
-                UiRefreshBus.requestDataRefresh()
+                UiRefreshBus.requestSyncedDataRefresh()
                 if (doLog) Log.i(LOG_ID, "removed $serial")
             }
         }
@@ -432,7 +437,9 @@ object WearSync2 {
             }
             chunks++
             index += count
-            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false)) {
+            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
+                !MessageSender.peerUnreachable()
+            ) {
                 serveSince(tailStartSec(), allowTailInterleave = false)
             }
         }
@@ -780,7 +787,7 @@ object WearSync2 {
             val managedWatchImport = Applic.isWearable &&
                 SensorIdentity.usesNativeDirectStreamShell(serial)
             if (localOwner && !managedWatchImport) {
-                if (sealedChanged) UiRefreshBus.requestDataRefresh()
+                if (sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
                 if (doLog) Log.i(LOG_ID, "ignored chunk for $serial: this device is reading it (sealedChanged=$sealedChanged)")
                 return
             }
@@ -873,10 +880,8 @@ object WearSync2 {
                 // still gets off a dead sensor after a swap ("No data"
                 // with fresh chunks landing in the new one).
                 if (!localOwner) WearSensorSelectionSync.alignCurrentSensor(fallback = serial)
-                UiRefreshBus.requestDataRefresh()
-            } else if (sealedChanged) {
-                UiRefreshBus.requestDataRefresh()
             }
+            if (written > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
     }

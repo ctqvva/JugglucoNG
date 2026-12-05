@@ -67,4 +67,6 @@ internal object GlucoseTileFrame {
         return "${size.widthPx}x${size.heightPx}|${text.orEmpty()}|$timeMillis|$arrow|" +
             "${if (isMmol) "mmol" else "mgdl"}|${nowMillis / 60_000L}"
     }
+
+    fun readingTimeFromVersion(version: String): Long? = version.split('|').getOrNull(2)?.toLongOrNull()
 }

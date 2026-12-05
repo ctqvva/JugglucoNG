@@ -2,6 +2,7 @@ package tk.glucodata.tile
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.hypot
@@ -57,5 +58,11 @@ class GlucoseTileFrameTests {
 
     @Test fun versionToleratesAMissingReading() {
         assertNotEquals(version(), version(text = null, time = 0L, rate = Float.NaN))
+    }
+
+    @Test fun savedResourcesCanIdentifyTheirReadingAfterServiceRecreation() {
+        assertEquals(1_000L, GlucoseTileFrame.readingTimeFromVersion(version()))
+        assertEquals(0L, GlucoseTileFrame.readingTimeFromVersion(version(text = null, time = 0L)))
+        assertNull(GlucoseTileFrame.readingTimeFromVersion("unknown"))
     }
 }
