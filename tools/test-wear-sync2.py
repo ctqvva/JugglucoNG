@@ -70,6 +70,9 @@ object SensorOwnershipRuntime {
     var local = false
     fun readsLocally(serial: String) = local
 }
+object VirtualGlucoseSensorBridge {
+    data class Reading(val timestampMs: Long, val storageGlucoseMgdl: Float)
+}
 object Natives {
     val start = 1_780_000_000L
     var snapshot: LongArray? = longArrayOf(2, 0, start * 1000, 0, 0, 0)
@@ -83,6 +86,7 @@ object Natives {
     var nativeRaws = floatArrayOf()
     var nativeSerial = ""
     var backfillBatches = 0
+    var importOrigin = 0L
     val watchHistory = sortedMapOf<Long, Pair<Float, Float>>()
     fun activeSensors() = arrayOf("SIBI:0111801JGS9")
     fun getGlucoseHistoryForSensor(serial: String, start: Long): LongArray = watchHistory
@@ -117,6 +121,7 @@ object Natives {
         sourceOrigin: Long, repairOnly: Boolean,
     ): Int {
         backfillBatches++
+        importOrigin = sourceOrigin
         var stored = 0
         for (i in times.indices) {
             // Slot atomicity and origin handling run against the production C++
@@ -181,11 +186,15 @@ data class GlucosePoint(
 object CalibrationAccess { fun shouldFreezeDisplayedValues() = true }
 object WearSealedDisplayStore {
     data class Entry(val displayMgdl: Float, val viewMode: Int)
+    var coverage: Set<Long>? = null
     fun lookup(serial: String?, time: Long): Entry? = null
     fun applyChunk(
         serial: String, fromMinute: Long, toMinute: Long, freezeEnabled: Boolean,
         sealedByMinute: Map<Long, Entry>, persistNow: Boolean, coveredMinutes: Set<Long>?,
-    ) = false
+    ): Boolean {
+        coverage = coveredMinutes
+        return false
+    }
 }
 object HistoryRepositoryAccess {
     var phoneHistory = emptyList<GlucosePoint>()
@@ -275,6 +284,8 @@ kotlin += source[source.index('    internal fun encodeChunk('):source.index('   
 kotlin += (root / 'Common/src/main/java/tk/glucodata/NotificationHistorySource.kt').read_text().replace(
     'package tk.glucodata', '').replace('import android.util.Log', '').replace('import java.util.TreeMap', '')
 kotlin += method('fun resolveLocalOwnershipProof(', (root / 'Common/src/main/java/tk/glucodata/SensorOwnershipRuntime.kt').read_text())
+merge_source = (root / 'Common/src/main/java/tk/glucodata/drivers/libre3/Libre3BackfillMerge.kt').read_text()
+kotlin += '\n' + merge_source[merge_source.index('internal object Libre3BackfillMerge'):] + '\n'
 kotlin += r'''
 fun chunk(serial: String = "3038HVEAD0D"): ByteArray {
     val name = serial.toByteArray()
@@ -376,6 +387,7 @@ fun main(args: Array<String>) {
             WearSensorSelectionSync.selected = "another-selected-sensor"
             WearSync2.onChunk(phoneChunk)
             check(Natives.backfillBatches == 1 && Natives.batches == 0 && Natives.shellWrites == 0)
+            check(Natives.importOrigin == 0L) // Source origin does not restrict ordinary managed imports.
             val chart = NotificationHistorySource.getDisplayHistory(0L, false, serial)
             check(chart.size == 8 && chart.first().value == 128f)
             check(chart.last().value == 171f && chart.last().rawValue == 161f)
@@ -441,11 +453,55 @@ fun main(args: Array<String>) {
             WearSync2.onRequest(byteArrayOf(1, 0, 0))
             check(WearSync2.served.size == 6)
         }
+        "legacy-watch-correction", "libre3-fill-in-correction" -> {
+            val libre3 = scenario == "libre3-fill-in-correction"
+            val serial = if (libre3) "0D1234ABC" else "3038HVEAD0D"
+            val time = Natives.start + 7200
+            val correctedTime = if (libre3) {
+                val fillIn = time * 1000
+                val clinical = VirtualGlucoseSensorBridge.Reading(fillIn + 1000, 112f)
+                val plan = Libre3BackfillMerge.plan(listOf(clinical), longArrayOf(fillIn), setOf(fillIn), 2000)
+                check(plan.consumedFillers == setOf(fillIn))
+                check(plan.replacing.single().storageGlucoseMgdl == 112f)
+                plan.replacing.single().timestampMs / 1000
+            } else time
+            // Before upgrading this watch only mirrored, so its native store is
+            // populated but there is no provenance sidecar or local managed driver.
+            Applic.isWearable = true
+            Natives.watchHistory[time] = 149f to 141f
+            val corrected = WearSync2.encodeChunk(
+                serial, longArrayOf(correctedTime, 1120, 1070), 0, 1, true,
+                if (libre3) Natives.start * 1000 else 0L,
+                true, true, intArrayOf(1230), byteArrayOf(0),
+                sourceOrigin = Natives.start, advertiseRepair = true,
+            )
+            WearSync2.onChunk(corrected, "phone")
+            check(Natives.watchHistory == mapOf(time to (112f to 107f))) {
+                "ordinary correction was routed through gap-only storage"
+            }
+            check(Natives.batches == 1 && Natives.backfillBatches == 0)
+            check(WearSealedDisplayStore.coverage == null) // Ordinary seal updates still cover a span.
+        }
+        "fresh-watch-origin" -> {
+            Applic.isWearable = true
+            Natives.snapshot = null
+            val time = System.currentTimeMillis() / 1000L - 60
+            val sourceOrigin = time - 7200
+            val tail = WearSync2.encodeChunk(
+                "0D1234ABC", longArrayOf(time, 1120, 1070), 0, 1, true, 0L,
+                true, true, null, null, sourceOrigin = sourceOrigin,
+            )
+            WearSync2.onChunk(tail, "phone")
+            check(Natives.backfillBatches == 1 && Natives.importOrigin == sourceOrigin)
+            check(Natives.watchHistory[time] == (112f to 107f))
+        }
         "history-repair" -> {
             val now = System.currentTimeMillis() / 1000L
             val serial = Natives.activeSensors().single()
             val before = now - 14_400
             val missing = now - 10_800
+            val intervening = missing + 60
+            val lateLocal = missing + 120
             val newest = now - 180
             Natives.snapshot = longArrayOf(2, 0, (before - 60) * 1000, 0, 0, 0)
             SensorIdentity.managed = true
@@ -453,6 +509,7 @@ fun main(args: Array<String>) {
             Applic.app = application
             Applic.isWearable = true
             Natives.watchHistory[before] = 100f to 90f
+            Natives.watchHistory[intervening] = 110f to 101f
             val tail = WearSync2.encodeChunk(
                 serial, longArrayOf(newest, 1280, 1220), 0, 1, true, 0L,
                 true, true, null, null, advertiseRepair = true,
@@ -465,13 +522,15 @@ fun main(args: Array<String>) {
             WearSync2.onPhoneProtocol("phone", "v:1\n${WearHistoryRepair.CAPABILITY}".toByteArray())
             check(MessageSender.sent!!.size == 10) // No duplicate repair during the pace window.
             val exchange = WearHistoryRepair.decode(ByteBuffer.wrap(repairRequest, 10, repairRequest.size - 10))!!
-            check(missing in exchange.window && exchange.stamps[serial] == setOf(before))
+            check(missing in exchange.window && exchange.stamps[serial] == setOf(before, intervening))
             check(application.getInt("attempts", 0) == 1)
 
             Applic.isWearable = false
             HistoryRepositoryAccess.phoneHistory = listOf(
                 GlucosePoint(before * 1000, 100f, 90f),
-                GlucosePoint(missing * 1000, 116f, 107f),
+                GlucosePoint(missing * 1000, 116f, 107f, 125f, 0),
+                GlucosePoint(intervening * 1000, 110f, 101f),
+                GlucosePoint(lateLocal * 1000, 130f, 124f),
                 GlucosePoint(newest * 1000, 128f, 122f),
             )
             check(WearSync2.onRequest(repairRequest, "watch"))
@@ -479,6 +538,10 @@ fun main(args: Array<String>) {
             check(MessageSender.chunks.size == 2)
 
             Applic.isWearable = true
+            // The watch took over and filled a requested slot while the reply
+            // was in flight. The repair may only fill the other missing slot.
+            SensorOwnershipRuntime.local = true
+            Natives.watchHistory[lateLocal] = 139f to 132f
             WearSync2.onChunk(receipt, "phone") // Data Layer completion alone is insufficient.
             check(application.getLong("end", 0) == exchange.window.end)
             check(missing !in Natives.watchHistory)
@@ -486,6 +549,8 @@ fun main(args: Array<String>) {
             check(missing !in Natives.watchHistory)
             WearSync2.onChunk(samples, "phone")
             check(Natives.watchHistory[missing] == (116f to 107f))
+            check(Natives.watchHistory[lateLocal] == (139f to 132f))
+            check(WearSealedDisplayStore.coverage == setOf(missing / 60, lateLocal / 60))
             WearSync2.onChunk(receipt, "phone")
             check(application.getLong("end", 0) == exchange.window.start)
             check(application.getInt("attempts", -1) == 0)
@@ -501,7 +566,8 @@ scenarios = [
     'phone-sibionics', 'phone-managed', 'phone-managed-family', 'phone-unknown',
     'phone-short-snapshot', 'local-owner', 'phone-managed-owner', 'watch-native-owner',
     'managed-watch-handover', 'managed-watch-disconnect', 'managed-watch-stale', 'removed', 'companion-disabled',
-    'request-encoding', 'request-serving', 'history-repair',
+    'request-encoding', 'request-serving', 'legacy-watch-correction', 'libre3-fill-in-correction', 'fresh-watch-origin',
+    'history-repair',
 ]
 with tempfile.TemporaryDirectory(prefix='wear-sync2-test-') as directory:
     temp = Path(directory)

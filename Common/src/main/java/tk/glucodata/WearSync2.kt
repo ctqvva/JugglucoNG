@@ -1012,7 +1012,16 @@ object WearSync2 {
             // The phone keeps synced data in Room; Wear needs native history.
             val mirrorNative = Applic.isWearable || !isLibre2NativeSensor(serial)
             val sourceOrigin = peerShellOrigin(trailers.sourceOrigin, buf.getLong(triplesStart))
-            val peerImport = managedWatchImport || repair || (Applic.isWearable && sourceOrigin > 0L)
+            // The hint reserves space on a fresh mirror. Established ordinary
+            // imports keep their previous writer and origin policy: a populated
+            // legacy mirror lacks the sidecar that the peer writer requires
+            // before allowing it to replace a value.
+            val importOrigin = when {
+                repair -> sourceOrigin
+                Applic.isWearable && sourceOrigin > 0L && Natives.getSensorUiSnapshot(serial) == null -> sourceOrigin
+                else -> 0L
+            }
+            val peerImport = managedWatchImport || repair || importOrigin > 0L
             var written = 0
             var earliest = 0L
             val stamps = LongArray(count)
@@ -1055,7 +1064,7 @@ object WearSync2 {
                     FloatArray(written),
                     serial,
                     localOwner,
-                    sourceOrigin,
+                    importOrigin,
                     repair,
                 ) else Natives.addGlucoseStreamBatchWithRawTemp(
                     nativeSecs.copyOf(written),
