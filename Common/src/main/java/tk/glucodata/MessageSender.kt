@@ -50,7 +50,7 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
     public val galaxywatch by lazy {
         isGalaxy(localnodeall) }
 
-    var nodes: Set<Node>? = null
+    @Volatile var nodes: Set<Node>? = null
     private var nexttimes:LongArray?=null
 
     private fun setnodes(ns:Set<Node>) {

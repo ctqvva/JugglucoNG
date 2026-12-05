@@ -959,7 +959,7 @@ public class SensorBluetooth {
         try {
             Notify.stoplossalarm();
             GlucoseUpdateBroadcaster.sendNow();
-            UiRefreshBus.requestDataRefresh();
+            UiRefreshBus.requestImmediateDataRefresh();
         } catch (Throwable t) {
             Log.stack(LOG_ID, "onMainSensorCleared", t);
         }
