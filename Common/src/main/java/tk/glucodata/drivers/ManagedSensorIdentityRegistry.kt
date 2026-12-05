@@ -18,6 +18,7 @@ import tk.glucodata.drivers.sibionics.SibionicsManagedSensorIdentityAdapter
 import tk.glucodata.drivers.scgm.ScgmIdentityAdapter
 import tk.glucodata.drivers.nightscout.NightscoutFollowerIdentityAdapter
 import tk.glucodata.drivers.novo.NovoIdentityAdapter
+import tk.glucodata.drivers.ziki.ZikiIdentityAdapter
 
 object ManagedSensorIdentityRegistry {
     private const val TAG = "ManagedSensorIdentity"
@@ -28,6 +29,7 @@ object ManagedSensorIdentityRegistry {
         BioeIdentityAdapter,
         ScgmIdentityAdapter,
         NovoIdentityAdapter,
+        ZikiIdentityAdapter,
         ICanHealthManagedSensorIdentityAdapter,
         MQManagedSensorIdentityAdapter,
         MedtrumIdentityAdapter,
@@ -43,6 +45,7 @@ object ManagedSensorIdentityRegistry {
         BioeIdentityAdapter,
         ScgmIdentityAdapter,
         NovoIdentityAdapter,
+        ZikiIdentityAdapter,
     )
 
     fun supportsHandoff(sensorId: String?): Boolean {

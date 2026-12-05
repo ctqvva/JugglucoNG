@@ -15,6 +15,8 @@ object BioeConstants {
     const val CMD_HEARTBEAT = 0xFF
 
     const val SCAN_NAME_PREFIX = "BECGM"
+    /** Ziki patches share the BECGM stem but have their own driver. */
+    const val ZIKI_NAME_PREFIX = "BECGMCARE_"
     const val FALLBACK_SERVICE_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
     const val FALLBACK_NOTIFY_UUID = "0000ffe3-0000-1000-8000-00805f9b34fb"
     const val CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb"

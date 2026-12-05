@@ -150,8 +150,11 @@ class BioeBleManager(
         return matched
     }
 
-    private fun matchesBioeName(name: String?): Boolean =
-        name?.trim()?.startsWith(BioeConstants.SCAN_NAME_PREFIX, ignoreCase = true) ?: false
+    private fun matchesBioeName(name: String?): Boolean {
+        val trimmed = name?.trim() ?: return false
+        if (trimmed.startsWith(BioeConstants.ZIKI_NAME_PREFIX, ignoreCase = true)) return false
+        return trimmed.startsWith(BioeConstants.SCAN_NAME_PREFIX, ignoreCase = true)
+    }
 
     private fun isAddressRejected(address: String?): Boolean {
         if (address.isNullOrBlank()) return false

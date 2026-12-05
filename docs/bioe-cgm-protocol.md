@@ -131,3 +131,11 @@ text until validation, so a float's full precision survives the round trip.
 * Whether `/api/device/using/list` rejects a `djs-app-version` other than the vendor's, and whether
   `djs-request-id` needs the vendor's exact `RandomStr` alphabet — read from static RE only.
 * Automatic missing-window detection is still driven by the last persisted flash index only.
+
+## 7. Family codes and the merge with main
+
+This branch predates managed Libre 3, which current main stores as native family code 9.
+BIOE/SCGM/NOVO occupy 9/10/11 here, so a straight merge would make their stamps look
+like Libre 3. Renumber the unreleased BIOE/SCGM/NOVO codes (13/14/15 are free) or move
+Libre 3 before merging; Ziki is already 12 and does not collide. `BioeBleManager` also
+rejects `BECGMCARE_` names so the BIOE callback cannot claim a Ziki advert.
