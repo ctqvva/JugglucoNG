@@ -103,6 +103,7 @@ object OutboundApiJournalSnapshot : JournalSnapshotBridge {
                     val values = runCatching { buildBroadcastIob(now) }.getOrNull()
                     broadcastIobCache = BroadcastIobCache(now, values)
                     JournalIobAccess.pushWatchserver(now)
+                    WearJournalSync.onJournalChanged()
                     if (values != null) JugglucoSend.rebroadcastIob()
                     Notify.showoldglucose()
                     if (shouldWakeClone) Natives.wakebackup()

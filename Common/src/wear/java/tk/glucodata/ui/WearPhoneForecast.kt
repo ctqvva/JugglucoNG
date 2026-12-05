@@ -22,6 +22,7 @@ import tk.glucodata.Notify
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.SyncedWearCalibrationProvider
+import tk.glucodata.WearJournalSync
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.WearForecast
 import tk.glucodata.data.prediction.WearForecastAnchor
@@ -32,7 +33,11 @@ internal object WearPhoneForecast {
     private const val REQUEST_TIMEOUT_MS = 5_000L
 
     /** Missing lines means a request is in flight. An empty reply releases local fallback. */
-    data class Delivery(val anchor: WearForecastAnchor, val lines: WearForecastLines? = null)
+    data class Delivery(
+        val anchor: WearForecastAnchor,
+        val journal: WearJournalSync.Journal,
+        val lines: WearForecastLines? = null,
+    )
 
     fun anchor(
         sensorId: String?,
@@ -73,26 +78,29 @@ internal object WearPhoneForecast {
     /** Active only while an in-app chart is collecting. A new anchor or link cancels the old RPC. */
     suspend fun collect(context: Context, update: (Delivery?) -> Unit) =
         collectUpdates(
-            WearGlucoseStore.snapshot.map { it.forecastAnchor }, reachablePhone(context),
+            WearGlucoseStore.snapshot.map { it.forecastAnchor }, reachablePhone(context), WearJournalSync.journal,
             System::currentTimeMillis, ::request, update,
         )
 
     internal suspend fun collectUpdates(
         anchors: Flow<WearForecastAnchor?>,
         phones: Flow<String?>,
+        journals: Flow<WearJournalSync.Journal>,
         clock: () -> Long,
         request: suspend (String, WearForecastAnchor) -> WearForecastLines?,
         update: (Delivery?) -> Unit,
     ) {
-        combine(anchors, phones, ::Pair).distinctUntilChanged().collectLatest { (anchor, peer) ->
-            if (anchor == null || peer == null || !anchor.isFresh(clock(), Notify.glucosetimeout)) {
-                update(null)
-                return@collectLatest
+        combine(anchors, phones, journals, ::Triple)
+            .distinctUntilChanged()
+            .collectLatest { (anchor, peer, journal) ->
+                if (anchor == null || peer == null || !anchor.isFresh(clock(), Notify.glucosetimeout)) {
+                    update(null)
+                    return@collectLatest
+                }
+                update(Delivery(anchor, journal))
+                val reply = request(peer, anchor)
+                update(Delivery(anchor, journal, reply ?: WearForecastLines()))
             }
-            update(Delivery(anchor))
-            val reply = request(peer, anchor)
-            update(Delivery(anchor, reply ?: WearForecastLines()))
-        }
     }
 
     private suspend fun request(peer: String, anchor: WearForecastAnchor): WearForecastLines? {
@@ -136,6 +144,7 @@ internal object WearPhoneForecast {
         enabled: Boolean,
         shownAtMs: Long,
         current: WearForecastAnchor?,
+        journal: WearJournalSync.Journal,
         delivery: Delivery?,
         now: Long,
         readsLocally: Boolean,
@@ -146,9 +155,11 @@ internal object WearPhoneForecast {
         if (delivery != null && current != null && shownAtMs / 1000 == current.readingSecond &&
             current.isFresh(now, Notify.glucosetimeout) && !readsLocally
         ) {
-            // A new chart snapshot can arrive one frame before its request is started.
-            // Leave that lane blank while waiting for the matching reply.
-            if (delivery.anchor != current || delivery.lines == null) return emptyList()
+            // A chart or journal update can arrive before its request starts.
+            // Leave the lane blank until the reply matches both.
+            if (delivery.anchor != current || delivery.journal != journal || delivery.lines == null) {
+                return emptyList()
+            }
             val points = if (raw) delivery.lines.raw else delivery.lines.auto
             if (points.isNotEmpty()) return points
         }

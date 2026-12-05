@@ -189,7 +189,7 @@ object WearJournalSync {
     @JvmStatic
     fun onJournalChanged() {
         if (Applic.isWearable) return
-        if (!MessageSender.outgoingAllowed()) return
+        if (!MessageSender.outgoingAllowed() || MessageSender.getMessageSender()?.nodes.isNullOrEmpty()) return
         onRequest(0L)
     }
 

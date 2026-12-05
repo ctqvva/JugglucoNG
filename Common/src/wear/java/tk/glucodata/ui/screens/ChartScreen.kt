@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
@@ -71,6 +72,7 @@ import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearJournalSync
 import tk.glucodata.ui.WearGlucoseStore
 import tk.glucodata.ui.WearPhoneForecast
 import tk.glucodata.ui.WearPrediction
@@ -146,7 +148,8 @@ private fun thresholds(isMmol: Boolean): ChartThresholds {
 internal fun chartDataFrom(
     snapshot: WearGlucoseStore.Snapshot,
     hours: Int,
-    phoneForecast: WearPhoneForecast.Delivery? = null,
+    phoneForecast: WearPhoneForecast.Delivery?,
+    journal: WearJournalSync.Journal,
 ): WearChartData {
     val now = System.currentTimeMillis()
     val duration = hours * HOUR_MS
@@ -164,7 +167,7 @@ internal fun chartDataFrom(
     val enabled = WearPrediction.isEnabled()
     val readsLocally = phoneForecast != null && SensorOwnershipRuntime.readsLocally(snapshot.sensorId)
     fun project(raw: Boolean) = WearPhoneForecast.projectLane(
-        enabled, latestTimestamp, snapshot.forecastAnchor, phoneForecast, now, readsLocally, raw,
+        enabled, latestTimestamp, snapshot.forecastAnchor, journal, phoneForecast, now, readsLocally, raw,
     ) {
         runCatching {
             WearPrediction.forecast(snapshot.points, isMmol, useRaw = raw)
@@ -230,6 +233,7 @@ internal fun InteractiveWearChartPanel(
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val journal by WearJournalSync.journal.collectAsStateWithLifecycle()
     val phoneForecast by produceState<WearPhoneForecast.Delivery?>(null, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
@@ -243,8 +247,8 @@ internal fun InteractiveWearChartPanel(
     // The full mode, not a raw/auto boolean: collapsing it here meant the
     // second trace of auto+raw / raw+auto could never be drawn.
     val viewMode = storeSnapshot.viewMode
-    val data = remember(storeSnapshot, rangeIndex, phoneForecast) {
-        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex], phoneForecast)
+    val data = remember(storeSnapshot, rangeIndex, phoneForecast, journal) {
+        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex], phoneForecast, journal)
     }
     var viewportStart by remember { mutableLongStateOf(data.start) }
     var viewportEnd by remember { mutableLongStateOf(data.end) }
