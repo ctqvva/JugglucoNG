@@ -1,5 +1,8 @@
 package tk.glucodata.tile
 
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -36,33 +39,35 @@ class GlucoseTileFrameTests {
         assertEquals(100f, GlucoseTileFrame.dp(200, 2f), 0f)
     }
 
-    private val size = GlucoseTileFrame.Size(300, 180)
-    private fun version(
-        text: String? = "5.6", time: Long = 1_000L, rate: Float = 0f,
-        mmol: Boolean = true, now: Long = 120_000L, size: GlucoseTileFrame.Size = this.size,
-    ) = GlucoseTileFrame.version(size, text, time, rate, mmol, now)
-
-    @Test fun versionIsStableWhileNothingChanges() {
-        assertEquals(version(now = 120_000L), version(now = 179_999L))
+    @Test fun identicalImagesReuseTheVersion() {
+        val png = pixelPng(0xff00ff00.toInt())
+        assertEquals(GlucoseTileFrame.version(1_000L, png), GlucoseTileFrame.version(1_000L, png.copyOf()))
     }
 
-    @Test fun versionChangesWithEverythingThePictureShows() {
-        val base = version()
-        assertNotEquals(base, version(text = "5.7"))
-        assertNotEquals(base, version(time = 2_000L))
-        assertNotEquals(base, version(rate = 1f))
-        assertNotEquals(base, version(mmol = false))
-        assertNotEquals(base, version(size = GlucoseTileFrame.Size(320, 192)))
-        assertNotEquals("the trace slides with the clock", base, version(now = 180_000L))
+    @Test fun aPaletteOnlyChangeInvalidatesResourcesForTheSameReading() {
+        val green = pixelPng(0xff00ff00.toInt())
+        val orange = pixelPng(0xffff8000.toInt())
+        assertNotEquals(GlucoseTileFrame.version(1_000L, green), GlucoseTileFrame.version(1_000L, orange))
     }
 
-    @Test fun versionToleratesAMissingReading() {
-        assertNotEquals(version(), version(text = null, time = 0L, rate = Float.NaN))
+    @Test fun readingTimeDistinguishesOtherwiseIdenticalImages() {
+        val png = pixelPng(0xff00ff00.toInt())
+        assertNotEquals(GlucoseTileFrame.version(1_000L, png), GlucoseTileFrame.version(2_000L, png))
     }
 
     @Test fun savedResourcesCanIdentifyTheirReadingAfterServiceRecreation() {
-        assertEquals(1_000L, GlucoseTileFrame.readingTimeFromVersion(version()))
-        assertEquals(0L, GlucoseTileFrame.readingTimeFromVersion(version(text = null, time = 0L)))
+        val version = GlucoseTileFrame.version(1_000L, pixelPng(0xff00ff00.toInt()))
+        assertEquals(1_000L, GlucoseTileFrame.readingTimeFromVersion(version))
+        assertEquals(1_000L, GlucoseTileFrame.readingTimeFromVersion("300x180|5.6|1000|0|mmol|2"))
+        assertEquals(0L, GlucoseTileFrame.readingTimeFromVersion(GlucoseTileFrame.version(0L, null)))
         assertNull(GlucoseTileFrame.readingTimeFromVersion("unknown"))
+    }
+
+    private fun pixelPng(color: Int): ByteArray {
+        val image = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
+        image.setRGB(0, 0, color)
+        val bytes = ByteArrayOutputStream()
+        check(ImageIO.write(image, "png", bytes))
+        return bytes.toByteArray()
     }
 }

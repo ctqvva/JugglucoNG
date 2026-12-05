@@ -13,7 +13,7 @@ class GlucoseTileTimelineTests {
     @Test
     fun freshLayoutExpiresIntoFallbackWithoutAutoRefresh() {
         val time = 600_000L
-        val tile = buildGlucoseTile("version", noValue, reading, time)
+        val tile = buildGlucoseTile("version", noValue, reading, time, tileCreatedAtMillis = time + 10_000L)
         val entries = checkNotNull(tile.tileTimeline).timelineEntries
         val expiresAt = time + Notify.glucosetimeout
 
@@ -28,8 +28,20 @@ class GlucoseTileTimelineTests {
     }
 
     @Test
+    fun acceptedReadingFromAnAheadPeerIsVisibleWhenTheTileIsBuilt() {
+        val tileCreatedAt = 600_000L
+        val readingTime = tileCreatedAt + 5_000L
+        val tile = buildGlucoseTile("version", noValue, reading, readingTime, tileCreatedAt)
+        val fresh = checkNotNull(tile.tileTimeline).timelineEntries.single { it.validity != null }
+
+        assertEquals(tileCreatedAt, fresh.validity?.startMillis)
+        assertEquals(readingTime + Notify.glucosetimeout, fresh.validity?.endMillis)
+        assertEquals(0L, tile.freshnessIntervalMillis)
+    }
+
+    @Test
     fun missingReadingOnlyProvidesFallback() {
-        val tile = buildGlucoseTile("version", noValue, reading = null, readingTimeMillis = 0L)
+        val tile = buildGlucoseTile("version", noValue, reading = null, readingTimeMillis = 0L, tileCreatedAtMillis = 600_000L)
         val fallback = checkNotNull(tile.tileTimeline).timelineEntries.single()
         assertEquals("No value", textOf(fallback.layout?.root))
         assertNull(fallback.validity)
