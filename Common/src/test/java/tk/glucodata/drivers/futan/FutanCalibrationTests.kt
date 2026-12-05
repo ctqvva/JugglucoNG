@@ -37,7 +37,7 @@ class FutanCalibrationTests {
     @Test
     fun nonNumericSnTailIsRejected() {
         assertNull(FutanCalibration.fromSn("CB1234567890AB"))
-        assertNull(FutanCalibration.fromSn("CB12341275081"))
+        assertNull(FutanCalibration.fromSn("CB1234ABCDEFGH"))
         assertNull(FutanCalibration.fromSn(""))
     }
 
@@ -81,4 +81,13 @@ class FutanCalibrationTests {
         assertNull(FutanCalibration.fromLongScanCode("CB1234ZZZZZZZZZZZZZZ"))
         assertNull(FutanCalibration.fromLongSensorCode("CB12FFFFFFZZZZZZABCD"))
     }
+    @Test
+    fun aPortableSerialNumberUsesItsLastEightCharacters() {
+        // The sensor's portable serial is longer than the typed code (20 chars seen on
+        // hardware); the vendor always takes the last eight.
+        val calibration = FutanCalibration.fromSn("00000000000012340056")!!
+        assertEquals(1.234f, calibration.k, 0.0001f)
+        assertEquals(0.056f, calibration.b, 0.0001f)
+    }
+
 }

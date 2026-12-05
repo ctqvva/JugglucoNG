@@ -159,7 +159,7 @@ class FutanSession(
         }
 
         FutanProtocol.SUB_SN -> {
-            val psn = String(packet.params, Charsets.US_ASCII).trim().trimEnd('\u0000')
+            val psn = String(packet.params, Charsets.US_ASCII).trimEnd('\u0003', '\u0000').trim()
             val calibration = FutanCalibration.fromSn(psn)
             val actions = mutableListOf<Action>()
             if (calibration != null) actions += Action.Calibration(calibration)

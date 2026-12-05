@@ -8,8 +8,10 @@ data class FutanCalibration(
     companion object {
         fun fromSn(sn: String): FutanCalibration? {
             val canonical = sn.trim()
-            if (canonical.length != 14) return null
-            return fromParams(canonical.substring(6))
+            if (canonical.length < 8) return null
+            // The vendor reads the last eight characters of the serial it is given,
+            // which is 14 for a typed code and 20 for the portable serial number.
+            return fromParams(canonical.takeLast(8))
         }
 
         fun fromLongScanCode(code: String): FutanCalibration? {

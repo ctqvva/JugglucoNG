@@ -171,19 +171,29 @@ object FutanProtocol {
 
     fun parseNotification(data: ByteArray, fromAuth: Boolean = false): Packet? {
         if (data.size < 5 || data[0] != 0x02.toByte()) return null
+        val crcAt = data.size - 2
+        val crcOk = u16le(data, crcAt) == crc16(data.copyOf(crcAt))
+        // Real frames carry a 0x03 terminator before the CRC; frames built in tests do not.
+        val ends = if (data.size >= 3 && data[crcAt - 1] == 0x03.toByte()) {
+            listOf(crcAt - 1, crcAt)
+        } else {
+            listOf(crcAt)
+        }
         when (data[2].toInt() and 0xFF) {
             0x3C -> {
-                if (data.size != 61) return null
-                if (u16le(data, 59) != crc16(data.copyOf(59))) return null
-                return Packet.Realtime(data.copyOfRange(3, 59))
+                if (!crcOk) return null
+                val bodyEnd = ends.firstOrNull { it - 3 == 52 || it - 3 == 56 } ?: return null
+                return Packet.Realtime(data.copyOfRange(3, bodyEnd))
             }
             0x3D -> {
-                if (data.size < 9) return null
-                if (u16le(data, data.size - 2) != crc16(data.copyOf(data.size - 2))) return null
+                if (!crcOk) return null
                 val count = data[3].toInt() and 0xFF
                 if (count == 0) return null
-                val stride = (data.size - 8) / count
-                if ((stride != 52 && stride != 56) || stride * count != data.size - 8) return null
+                val bodyEnd = ends.firstOrNull { end ->
+                    val span = end - 6
+                    span > 0 && span % count == 0 && (span / count == 52 || span / count == 56)
+                } ?: return null
+                val stride = (bodyEnd - 6) / count
                 val records = (0 until count).map { data.copyOfRange(6 + it * stride, 6 + (it + 1) * stride) }
                 return Packet.History(records, (data[5].toInt() and 1) == 1)
             }
@@ -191,7 +201,7 @@ object FutanProtocol {
         val subcode = data[3].toInt() and 0xFF
         if (fromAuth) return if (data.size >= 5 && subcode == 0) Packet.AuthOk else Packet.AuthFailed(subcode)
         if (data.size < 7) return null
-        return Packet.Settings(subcode, data.copyOfRange(5, data.size - 2))
+        return Packet.Settings(subcode, data.copyOfRange(5, ends.first()))
     }
 
     fun parseRecord(bytes: ByteArray, eightByteTimestamp: Boolean): FutanRecord? {

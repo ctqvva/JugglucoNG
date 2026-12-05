@@ -219,4 +219,32 @@ class FutanProtocolTests {
         val decrypted = FutanProtocol.decryptRecord(key, encrypted)!!
         assertEquals(plaintext.toList(), decrypted.toList())
     }
+    @Test
+    fun aTerminatedRealtimeFrameFromTheSensorParses() {
+        val out = ByteArray(58)
+        out[0] = 0x02
+        out[1] = 58
+        out[2] = 0x3C
+        record52(7).copyInto(out, 3)
+        out[55] = 0x03
+        put16(out, 56, FutanProtocol.crc16(out.copyOf(56)))
+        val packet = FutanProtocol.parseNotification(out) as FutanProtocol.Packet.Realtime
+        assertEquals(52, packet.ciphertext.size)
+    }
+
+    @Test
+    fun aTerminatedHistoryFrameFromTheSensorParses() {
+        val records = listOf(record52(1), record52(2), record52(3))
+        val out = ByteArray(6 + records.size * 52 + 1 + 2)
+        out[0] = 0x02
+        out[1] = out.size.toByte()
+        out[2] = 0x3D
+        out[3] = records.size.toByte()
+        records.forEachIndexed { i, r -> r.copyInto(out, 6 + i * 52) }
+        out[out.size - 3] = 0x03
+        put16(out, out.size - 2, FutanProtocol.crc16(out.copyOf(out.size - 2)))
+        val packet = FutanProtocol.parseNotification(out) as FutanProtocol.Packet.History
+        assertEquals(3, packet.records.size)
+    }
+
 }

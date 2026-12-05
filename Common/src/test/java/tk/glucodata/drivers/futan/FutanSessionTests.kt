@@ -175,4 +175,16 @@ class FutanSessionTests {
         assertTrue(actions.filterIsInstance<FutanSession.Action.Calibration>().isEmpty())
     }
 
+    @Test
+    fun aPortableSerialReplyWithTheFrameTerminatorStillCalibrates() {
+        val s = session()
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        val bytes = "00000000000012340056".toByteArray(Charsets.US_ASCII) + 0x03.toByte()
+        val actions = s.onPacket(FutanProtocol.Packet.Settings(FutanProtocol.SUB_SN, bytes))
+        val calibration = actions.filterIsInstance<FutanSession.Action.Calibration>().singleOrNull()
+        assertEquals(1.234f, calibration?.calibration?.k ?: 0f, 0.0001f)
+        assertEquals(0.056f, calibration?.calibration?.b ?: 0f, 0.0001f)
+        assertTrue(subWrite(actions, FutanProtocol.SUB_MAX_INDEX))
+    }
+
 }
