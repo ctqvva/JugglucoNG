@@ -25,6 +25,8 @@ package tk.glucodata.update
  */
 object UpdateSource {
 
+    const val GLUCY_ORG_MANIFEST = "https://glucy.org/updates/stable/update-manifest.json"
+
     /** What a source URL resolves to before anything is fetched. */
     sealed interface Resolved {
         /** A GitHub releases API endpoint; assets come from the API's own listing. */

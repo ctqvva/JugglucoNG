@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -88,6 +89,8 @@ import tk.glucodata.ui.viewmodel.PredictionAnalysisViewModel
 import tk.glucodata.ui.components.*
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
+
+private const val GLUCY_WEBSITE_HOST = "glucy.org"
 
 /**
  * The Settings tab. Rows in one group are joined into a single card stack
@@ -929,13 +932,18 @@ fun ExpressiveSettingsScreen(
 
         // === ABOUT ===
         item(key = "about") {
+            val uriHandler = LocalUriHandler.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                tk.glucodata.ui.components.GlucyLockup(
+                    badgeSize = 40.dp,
+                    wordmarkColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(8.dp))
                 // ui-guardrails: allow text_literal - a version number, the same in every language
@@ -944,6 +952,13 @@ fun ExpressiveSettingsScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TextButton(
+                    onClick = { uriHandler.openUri("https://$GLUCY_WEBSITE_HOST/") },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                ) {
+                    Text(GLUCY_WEBSITE_HOST)
+                }
             }
         }
     }

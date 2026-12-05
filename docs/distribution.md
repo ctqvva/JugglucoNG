@@ -279,6 +279,44 @@ same UTC date; the next day's dated tag can retry without overwriting it. Vendor
 bootstrap state blocks remote nightlies until the documented local release and
 new-baseline procedure below is complete.
 
+## glucy.org update mirror
+
+**App updates → Update source → glucy.org → Save** selects an opt-in mirror.
+GitHub remains the default with its existing SourceForge fallback; custom sources
+are unchanged. The website's `/releases.json` is a separate manual-download
+feed, not an app manifest.
+
+Suggested nginx mapping: serve `/updates/` from `/srv/glucy/updates/` with a
+read-only nginx worker and a separate deploy user. Keep this tree outside the
+website's Git checkout and expose neither staging directories nor credentials.
+
+| Public path | Server path under `/srv/glucy/updates/` | Contents |
+| --- | --- | --- |
+| `/updates/stable/update-manifest.json` | `stable/update-manifest.json` | Schema-1 manifest for the latest non-prerelease |
+| `/updates/releases/<tag>/<file>.apk` | `releases/<tag>/<file>.apk` | Exact signed bytes of each published phone APK |
+
+Seed the mirror before shipping the app preset. Start from an already-published
+regular GitHub release. Copy its phone APKs and schema-1 manifest, keeping the
+application IDs, filenames, version code, sizes and SHA-256 values intact. Set
+each manifest artifact's `url` to `../releases/<tag>/<file>.apk`; optionally
+include the published release notes in the top-level `notes` field. Do not send
+the updater back to GitHub for APK bytes if the mirror is meant to work when
+GitHub is unreachable. Wear is distributed separately and is not in this manifest.
+
+Publish immutable APKs first and verify size and SHA-256 against the GitHub
+manifest, then atomically replace the stable manifest on the same filesystem.
+Serve that manifest as JSON with revalidation (`Cache-Control: no-cache`);
+versioned APKs can be cached. Keep older versioned files available for downloads
+in progress. Verify the public HTTPS JSON and both phone downloads before
+shipping the preset. Never point this feed at nightlies, signed PR builds or
+other prereleases: a standalone manifest has no prerelease filter.
+
+The first mirror can be seeded manually. Automate it separately after successful
+regular release publication, using a deploy credential restricted to this static
+tree, not the Android signing key. Cover manual prerelease promotion as well as
+workflow publication (or reconcile the latest published regular release
+periodically); serialize writes and reject a version-code rollback.
+
 ## Publish a release
 
 1. Commit/merge the desired `appVersionName` and increased `appVersionCode` on main.
