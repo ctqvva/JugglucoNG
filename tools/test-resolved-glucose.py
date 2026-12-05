@@ -279,6 +279,7 @@ void setstreaming(SensorGlucoseData *) { ++streamings; }
     code += extract("g.cpp", "static bool addGlucoseStreamInternal(")
     code += extract("g.cpp", "static jint addGlucoseStreamBatchWithRawTempInternal(")
     code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(importWearGlucoseStreamBatchWithRawTemp)(')
+    code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(addGlucoseStreamBatchWithRawTemp)(')
     code += "\n#undef WEAROS\n"
     for signature in [
         "double calibrateValue(const CaliPara &cali ,const ScanData &el)",
@@ -597,13 +598,51 @@ int main() {
         assert(peer.getstarttime() == start && peer.polls[62].getmgdL() == 172);
         assert(!memcmp(&local, &peer.polls[61], sizeof(local)));
         assert(peer.rawpolls[61].raw == 89 && peer.temppolls[61] == localTemp);
-        // Pre-upgrade populated records have unknown provenance: protect them.
+        // A pre-upgrade local store may lack the provenance sidecar. A pending
+        // ordinary chunk and a repair after handoff still protect its sample.
         remove((peer.id + "/wear-history-origin").c_str());
         peer.wearHistoryOrigin = WearHistoryOrigin{};
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
                     &raws, &temps, peer.id.c_str(), false, 0, false) == 0);
         assert(peer.getstarttime() == start && shellEnsures == ensures + 1);
+        times = {start + 240, start + 3660};
+        values = {11, 20}; raws = {110, 200}; temps = {0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, peer.id.c_str(), false, start - 60, true) == 1);
+        assert(peer.polls[4].getmgdL() == 110 && peer.getstarttime() == start);
         assert(!memcmp(&local, &peer.polls[61], sizeof(local)));
+        assert(peer.rawpolls[61].raw == 89 && peer.temppolls[61] == localTemp);
+        assert(!filesystem::exists(peer.id + "/wear-history-origin"));
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData legacyMirror{"0D1234ABC"};
+        filesystem::create_directory(legacyMirror.id);
+        legacyMirror.capacity = 128;
+        batchSensor = &legacyMirror;
+        const auto start = legacyMirror.getstarttime();
+        const auto slot = 60;
+        vector<jlong> times{start + slot * 60};
+        vector<float> values{14.9f}, raws{141}, temps{0};
+        // Ordinary WearSync2's original JNI entry point wrote this phone
+        // fill-in when the watch had no local driver for the sensor.
+        assert(addGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str()) == 1);
+        assert(legacyMirror.polls[slot].getmgdL() == 149);
+        assert(!filesystem::exists(legacyMirror.id + "/wear-history-origin"));
+        values[0] = 11.2f;
+        raws[0] = 107;
+        // The late clinical minute replaces the five-minute fill-in at the
+        // same timestamp. An optional repair can never perform this revision.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, true) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 149);
+        assert(addGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str()) == 1);
+        assert(legacyMirror.polls[slot].getmgdL() == 112 && legacyMirror.polls[slot].t == times[0]);
+        assert(legacyMirror.rawpolls[slot].raw == compactRawMgdl(107));
+        assert(legacyMirror.pollcount() == slot + 1 && legacyMirror.getstarttime() == start);
+        assert(!filesystem::exists(legacyMirror.id + "/wear-history-origin"));
         batchSensor = nullptr;
     }
     {

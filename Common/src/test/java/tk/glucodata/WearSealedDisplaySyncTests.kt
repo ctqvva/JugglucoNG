@@ -346,5 +346,9 @@ class WearSealedDisplaySyncTests {
         assertNull(WearSealedDisplayStore.lookup(serial, firstMinute * 60_000L))
         assertEquals(middleSeal, WearSealedDisplayStore.lookup(serial, middleMinute * 60_000L))
         assertEquals(WearSealedDisplayStore.Entry(132f, 0), WearSealedDisplayStore.lookup(serial, lastMinute * 60_000L))
+
+        WearSync2.applySealedTrailerFromChunk(serial, buf, triplesStart, 2, trailers)
+        assertNull(WearSealedDisplayStore.lookup(serial, middleMinute * 60_000L))
+        assertEquals(WearSealedDisplayStore.Entry(132f, 0), WearSealedDisplayStore.lookup(serial, lastMinute * 60_000L))
     }
 }
