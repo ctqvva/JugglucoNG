@@ -22,6 +22,7 @@ import tk.glucodata.NotificationHistorySource
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.WearJournalSync
+import tk.glucodata.data.prediction.WearForecastAnchor
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -91,6 +92,7 @@ object WearGlucoseStore {
         val viewMode: Int = 0,
         val sensorId: String? = null,
         val loadedAtMs: Long = 0L,
+        val forecastAnchor: WearForecastAnchor? = null,
     ) {
         val isLoaded: Boolean get() = loadedAtMs > 0L
 
@@ -111,6 +113,7 @@ object WearGlucoseStore {
                 isMmol == other.isMmol &&
                 viewMode == other.viewMode &&
                 sensorId == other.sensorId &&
+                forecastAnchor == other.forecastAnchor &&
                 points === other.points &&
                 readings === other.readings &&
                 peers === other.peers
@@ -284,6 +287,7 @@ object WearGlucoseStore {
         // Which of several sensors the screens follow, rather than whatever
         // native happens to call "main".
         val sensor = WearSensorSelection.resolve()
+        val calibrationRevision = CalibrationAccess.getRevision()
         // The mode belongs to the sensor being displayed; resolving it from
         // whatever native called "main" showed one sensor's readings under
         // another's mode as soon as the user pinned a second sensor.
@@ -306,6 +310,9 @@ object WearGlucoseStore {
         val (smoothedChart, smoothedReadings) = smoothLanes(calibrate(rawPoints, sensor, isRawMode, isMmol))
         val points = applySealedValues(smoothedChart, isRawMode)
         val readings = if (smoothedReadings === smoothedChart) points else applySealedValues(smoothedReadings, isRawMode)
+        val forecastAnchor = runCatching {
+            WearPhoneForecast.anchor(sensor, rawPoints.lastOrNull(), points.lastOrNull(), viewMode, isMmol, now)
+        }.getOrNull()
         val peers = loadPeers(maxOf(horizonStart, now - PEER_HORIZON_MS), now, isMmol)
         synchronized(calibrationCaches) {
             val live = (peers.map { it.sensorId } + sensor.orEmpty()).toSet()
@@ -322,6 +329,7 @@ object WearGlucoseStore {
             viewMode = viewMode,
             sensorId = sensor,
             loadedAtMs = now,
+            forecastAnchor = forecastAnchor?.takeIf { CalibrationAccess.getRevision() == calibrationRevision },
         )
     }
 

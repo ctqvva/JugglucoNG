@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +50,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -65,8 +69,11 @@ import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.GlucoseValuePlausibility
 import tk.glucodata.Natives
 import tk.glucodata.R
+import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.ui.WearGlucoseStore
+import tk.glucodata.ui.WearPhoneForecast
+import tk.glucodata.ui.WearPrediction
 
 internal val CHART_RANGES = intArrayOf(3, 6, 12, 24, 72)
 
@@ -136,7 +143,11 @@ private fun thresholds(isMmol: Boolean): ChartThresholds {
  * Room happens once in [WearGlucoseStore], off the main thread, instead of here
  * on every range change, refresh and minute tick.
  */
-internal fun chartDataFrom(snapshot: WearGlucoseStore.Snapshot, hours: Int): WearChartData {
+internal fun chartDataFrom(
+    snapshot: WearGlucoseStore.Snapshot,
+    hours: Int,
+    phoneForecast: WearPhoneForecast.Delivery? = null,
+): WearChartData {
     val now = System.currentTimeMillis()
     val duration = hours * HOUR_MS
     val start = now - duration
@@ -149,14 +160,20 @@ internal fun chartDataFrom(snapshot: WearGlucoseStore.Snapshot, hours: Int): Wea
         CalibrationMark(anchors[offset + 2].toLong(), anchors[offset + 1].toFloat() / conversion)
             .takeIf { it.timestamp in historyStart..now && it.value.isFinite() && it.value > 0f }
     }
-    // Both lanes are projected; which of them is drawn is the view mode's call,
-    // as it is on the phone.
-    val prediction = runCatching {
-        tk.glucodata.ui.WearPrediction.forecast(snapshot.points, isMmol)
-    }.getOrDefault(emptyList())
-    val predictionRaw = runCatching {
-        tk.glucodata.ui.WearPrediction.forecast(snapshot.points, isMmol, useRaw = true)
-    }.getOrDefault(emptyList())
+    val latestTimestamp = snapshot.points.lastOrNull()?.timestamp ?: 0L
+    val enabled = WearPrediction.isEnabled()
+    val readsLocally = phoneForecast != null && SensorOwnershipRuntime.readsLocally(snapshot.sensorId)
+    fun project(raw: Boolean) = WearPhoneForecast.projectLane(
+        enabled, latestTimestamp, snapshot.forecastAnchor, phoneForecast, now, readsLocally, raw,
+    ) {
+        runCatching {
+            WearPrediction.forecast(snapshot.points, isMmol, useRaw = raw)
+                .takeIf { it.firstOrNull()?.timestamp == latestTimestamp }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    val prediction = if (snapshot.viewMode == 1) emptyList() else project(false)
+    val predictionRaw = if (snapshot.viewMode == 0) emptyList() else project(true)
     // The window reaches far enough forward to show the forecast, but no more
     // than PREDICTION_MAX_FRACTION of it: a two-hour horizon on a three-hour
     // view was giving the future 40% of the screen and squeezing the readings
@@ -211,12 +228,23 @@ internal fun InteractiveWearChartPanel(
     var rangeIndex by remember { mutableIntStateOf(initialRangeIndex.coerceIn(CHART_RANGES.indices)) }
     LaunchedEffect(Unit) { WearGlucoseStore.start() }
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phoneForecast by produceState<WearPhoneForecast.Delivery?>(null, context, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                WearPhoneForecast.collect(context) { value = it }
+            } finally {
+                value = null
+            }
+        }
+    }
     val isMmol = storeSnapshot.isMmol
     // The full mode, not a raw/auto boolean: collapsing it here meant the
     // second trace of auto+raw / raw+auto could never be drawn.
     val viewMode = storeSnapshot.viewMode
-    val data = remember(storeSnapshot, rangeIndex) {
-        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex])
+    val data = remember(storeSnapshot, rangeIndex, phoneForecast) {
+        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex], phoneForecast)
     }
     var viewportStart by remember { mutableLongStateOf(data.start) }
     var viewportEnd by remember { mutableLongStateOf(data.end) }
@@ -225,7 +253,6 @@ internal fun InteractiveWearChartPanel(
     var followNow by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<GlucosePoint?>(null) }
     val requester = remember { FocusRequester() }
-    val context = LocalContext.current
     val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
 
     fun resetViewport(nextData: WearChartData = data) {
@@ -253,7 +280,7 @@ internal fun InteractiveWearChartPanel(
     // what is already loaded.
     LaunchedEffect(rangeIndex) {
         WearGlucoseStore.ensureHorizon(CHART_RANGES[rangeIndex] * HOUR_MS * 2)
-        resetViewport(chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex]))
+        resetViewport(data)
     }
     LaunchedEffect(rangeIndexOverride) {
         rangeIndexOverride?.let { rangeIndex = it.coerceIn(CHART_RANGES.indices) }

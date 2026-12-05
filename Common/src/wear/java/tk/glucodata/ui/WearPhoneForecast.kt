@@ -1,0 +1,157 @@
+package tk.glucodata.ui
+
+import android.content.Context
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import tk.glucodata.Applic
+import tk.glucodata.GlucosePoint
+import tk.glucodata.MessageSender
+import tk.glucodata.Notify
+import tk.glucodata.SensorIdentity
+import tk.glucodata.SensorOwnershipRuntime
+import tk.glucodata.SyncedWearCalibrationProvider
+import tk.glucodata.data.prediction.GlucosePredictionPoint
+import tk.glucodata.data.prediction.WearForecast
+import tk.glucodata.data.prediction.WearForecastAnchor
+import tk.glucodata.data.prediction.WearForecastLines
+import tk.glucodata.data.prediction.WearForecastTransport
+
+internal object WearPhoneForecast {
+    private const val REQUEST_TIMEOUT_MS = 5_000L
+
+    /** Missing lines means a request is in flight. An empty reply releases local fallback. */
+    data class Delivery(val anchor: WearForecastAnchor, val lines: WearForecastLines? = null)
+
+    fun anchor(
+        sensorId: String?,
+        measured: GlucosePoint?,
+        shown: GlucosePoint?,
+        viewMode: Int,
+        isMmol: Boolean,
+        now: Long,
+    ): WearForecastAnchor? {
+        val context = Applic.app ?: return null
+        val sensor = SensorIdentity.canonicalSensorId(sensorId) ?: return null
+        if (!WearPrediction.isEnabled() || SensorOwnershipRuntime.readsLocally(sensor) ||
+            measured == null || shown == null || measured.timestamp != shown.timestamp ||
+            now - measured.timestamp !in 0..Notify.glucosetimeout ||
+            (measured.sensorSerial != null && !SensorIdentity.matches(measured.sensorSerial, sensor))
+        ) return null
+        val calibration = SyncedWearCalibrationProvider.matchingPayload(sensor) ?: return null
+        if (!SensorIdentity.matches(calibration.sensorId, sensor)) return null
+
+        fun valueInMode(raw: Boolean): Int {
+            if ((raw && viewMode == 0) || (!raw && viewMode == 1)) return 0
+            return WearForecastAnchor.tenthsMgdl(if (raw) shown.rawValue else shown.value, isMmol)
+        }
+        val anchor = WearForecastAnchor(
+            sensorId = sensor,
+            readingSecond = measured.timestamp / 1000,
+            measuredAuto = WearForecastAnchor.tenthsMgdl(measured.value, isMmol),
+            viewMode = viewMode,
+            isMmol = isMmol,
+            calibration = WearForecastTransport.calibrationKey(calibration),
+            displaySettings = WearForecastTransport.displaySettingsKey(context),
+            shownAuto = valueInMode(false),
+            shownRaw = valueInMode(true),
+        )
+        return anchor.takeIf { it.measuredAuto > 0 && (it.shownAuto > 0 || it.shownRaw > 0) }
+    }
+
+    /** Active only while an in-app chart is collecting. A new anchor or link cancels the old RPC. */
+    suspend fun collect(context: Context, update: (Delivery?) -> Unit) =
+        collectUpdates(
+            WearGlucoseStore.snapshot.map { it.forecastAnchor }, reachablePhone(context),
+            System::currentTimeMillis, ::request, update,
+        )
+
+    internal suspend fun collectUpdates(
+        anchors: Flow<WearForecastAnchor?>,
+        phones: Flow<String?>,
+        clock: () -> Long,
+        request: suspend (String, WearForecastAnchor) -> WearForecastLines?,
+        update: (Delivery?) -> Unit,
+    ) {
+        combine(anchors, phones, ::Pair).distinctUntilChanged().collectLatest { (anchor, peer) ->
+            if (anchor == null || peer == null || !anchor.isFresh(clock(), Notify.glucosetimeout)) {
+                update(null)
+                return@collectLatest
+            }
+            update(Delivery(anchor))
+            val reply = request(peer, anchor)
+            update(Delivery(anchor, reply ?: WearForecastLines()))
+        }
+    }
+
+    private suspend fun request(peer: String, anchor: WearForecastAnchor): WearForecastLines? {
+        val sender = MessageSender.getMessageSender() ?: return null
+        val data = try {
+            withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
+                sender.requestForecast(peer, WearForecast.encodeRequest(anchor))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // Use the local forecast when the phone or its companion is unavailable.
+        }
+        return data?.let { WearForecast.decodeReply(it, anchor) }
+    }
+
+    private fun reachablePhone(context: Context): Flow<String?> = callbackFlow {
+        val client = Wearable.getCapabilityClient(context)
+        val listener = CapabilityClient.OnCapabilityChangedListener { trySend(Unit) }
+        try {
+            client.addListener(listener, WearForecast.CAPABILITY).await()
+            trySend(Unit)
+            awaitClose()
+        } finally {
+            client.removeListener(listener, WearForecast.CAPABILITY)
+        }
+    }.conflate().map {
+        try {
+            val nodes = Wearable.getCapabilityClient(context)
+                .getCapability(WearForecast.CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
+            // A watch has one paired phone. An ambiguous route should use local data.
+            nodes.singleOrNull()?.id
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }.catch { emit(null) }.distinctUntilChanged()
+
+    fun projectLane(
+        enabled: Boolean,
+        shownAtMs: Long,
+        current: WearForecastAnchor?,
+        delivery: Delivery?,
+        now: Long,
+        readsLocally: Boolean,
+        raw: Boolean,
+        fallback: () -> List<GlucosePredictionPoint>,
+    ): List<GlucosePredictionPoint> {
+        if (!enabled || shownAtMs <= 0L || now - shownAtMs !in 0..Notify.glucosetimeout) return emptyList()
+        if (delivery != null && current != null && shownAtMs / 1000 == current.readingSecond &&
+            current.isFresh(now, Notify.glucosetimeout) && !readsLocally
+        ) {
+            // A new chart snapshot can arrive one frame before its request is started.
+            // Leave that lane blank while waiting for the matching reply.
+            if (delivery.anchor != current || delivery.lines == null) return emptyList()
+            val points = if (raw) delivery.lines.raw else delivery.lines.auto
+            if (points.isNotEmpty()) return points
+        }
+        return fallback()
+    }
+}

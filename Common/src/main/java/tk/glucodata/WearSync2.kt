@@ -620,11 +620,19 @@ object WearSync2 {
             Log.w(LOG_ID, "skipping calibration serve for $serial: calibrations not loaded yet")
             return
         }
-        val payload = WearCalibrationPayload(
+        val revision = calibrationWireRevision.updateAndGet { previous ->
+            maxOf(System.currentTimeMillis(), previous + 1L)
+        }
+        MessageSender.sendSyncMessage(
+            WearMessagePath.SYNC2_CAL,
+            WearCalibrationPayload.encode(calibrationPayload(serial, revision)),
+        )
+    }
+
+    internal fun calibrationPayload(serial: String, revision: Long): WearCalibrationPayload =
+        WearCalibrationPayload(
             sensorId = serial,
-            revision = calibrationWireRevision.updateAndGet { previous ->
-                maxOf(System.currentTimeMillis(), previous + 1L)
-            },
+            revision = revision,
             valuesPrecalibrated = false,
             hideInitialWhenCalibrated = CalibrationAccess.shouldHideInitialWhenCalibrated(),
             overwriteSensorValues = CalibrationAccess.shouldOverwriteSensorValues(),
@@ -647,11 +655,6 @@ object WearSync2 {
             autoIntegration = WearCalibrationMode(canonicalIntegrationAnchors(serial, false)),
             rawIntegration = WearCalibrationMode(canonicalIntegrationAnchors(serial, true)),
         )
-        MessageSender.sendSyncMessage(
-            WearMessagePath.SYNC2_CAL,
-            WearCalibrationPayload.encode(payload),
-        )
-    }
 
     private fun integratesUserCalibration(serial: String, isRawMode: Boolean): Boolean =
         runCatching {

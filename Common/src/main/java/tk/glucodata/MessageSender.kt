@@ -43,6 +43,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedListener {
     private val messageClient by lazy { Wearable.getMessageClient(activity) }
+    internal suspend fun requestForecast(nodeId: String, data: ByteArray): ByteArray =
+        messageClient.sendRequest(nodeId, tk.glucodata.data.prediction.WearForecast.PATH, data).await()
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }
