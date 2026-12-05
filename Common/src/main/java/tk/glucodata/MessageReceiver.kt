@@ -100,6 +100,7 @@ class MessageReceiver: WearableListenerService() {
                 // Each side advertises its protocol version on the handshake; a mismatch is logged
                 // here instead of the peers silently disagreeing about message shapes.
                 WearProtocol.onPeerVersionReport(data)
+                if (isWearable) WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)
                 }
             WearMessagePath.DATA   -> {
@@ -116,7 +117,7 @@ class MessageReceiver: WearableListenerService() {
             }
             WearMessagePath.SYNC2_REQ -> {
                 if (!isWearable) {
-                    WearSync2.onRequest(data)
+                    if (WearSync2.onRequest(data, messageEvent.sourceNodeId)) return
                     // Rides along with the sync the watch already asks for, and
                     // sends nothing while the scheme is unchanged. Without it a
                     // watch that missed the change-time push would keep the
@@ -136,7 +137,7 @@ class MessageReceiver: WearableListenerService() {
             WearMessagePath.SYNC2_CHUNK -> {
                 // Either device may be the one holding the sensor, so both accept
                 // readings; WearSync2 drops any for a sensor it reads itself.
-                WearSync2.onChunk(data)
+                WearSync2.onChunk(data, messageEvent.sourceNodeId)
             }
             WearMessagePath.SYNC2_CAL -> {
                 if (isWearable) WearSync2.onCalibration(data)
