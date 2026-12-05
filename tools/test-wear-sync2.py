@@ -35,9 +35,24 @@ kotlin = r'''
 package tk.glucodata
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.TreeMap
+import java.util.UUID
+import tk.glucodata.wear.WearHistoryRepair
 
-object Applic { var isWearable = false; var app: Any? = null }
+object Applic { var isWearable = false; var app: FakeApp? = null }
+class FakeApp {
+    val values = mutableMapOf<String, Any>()
+    fun getSharedPreferences(name: String, mode: Int) = this
+    fun getString(key: String, default: String?) = values[key] as? String ?: default
+    fun getLong(key: String, default: Long) = values[key] as? Long ?: default
+    fun getInt(key: String, default: Int) = values[key] as? Int ?: default
+    fun edit() = this
+    fun putString(key: String, value: String) = apply { values[key] = value }
+    fun putLong(key: String, value: Long) = apply { values[key] = value }
+    fun putInt(key: String, value: Int) = apply { values[key] = value }
+    fun commit() = true
+}
 object Libre3Persistence {
     fun historyGrid(context: Any, serial: String) = 0L
     fun acceptsPeerHistory(context: Any, serial: String, peerZeroMs: Long) = true
@@ -75,10 +90,9 @@ object Natives {
         .toLongArray()
     fun getSensorUiSnapshot(serial: String): LongArray? {
         snapshotReads++
-        check(serial == "3038HVEAD0D")
         return snapshot
     }
-    fun lastglucosetime() = 0L
+    fun lastglucosetime() = if (Applic.isWearable) watchHistory.keys.lastOrNull() ?: 0L else 0L
     fun ensureSensorShell(serial: String, start: Long) { shellWrites++ }
     fun addGlucoseStreamBatchWithRawTemp(
         times: LongArray, values: FloatArray, raws: FloatArray,
@@ -100,6 +114,7 @@ object Natives {
     fun importWearGlucoseStreamBatchWithRawTemp(
         times: LongArray, values: FloatArray, raws: FloatArray,
         temps: FloatArray, serial: String, localOwner: Boolean,
+        sourceOrigin: Long, repairOnly: Boolean,
     ): Int {
         backfillBatches++
         var stored = 0
@@ -159,13 +174,28 @@ object Log {
 }
 object WearMessagePath { const val SYNC2_REQ = "/sync2/req"; const val SYNC2_CHUNK = "/sync2/chunk" }
 object GlucoseValuePlausibility { fun isPlausibleMgdl(value: Float) = value in 20f..900f }
-data class GlucosePoint(val timestamp: Long, val value: Float, val rawValue: Float)
+data class GlucosePoint(
+    val timestamp: Long, val value: Float, val rawValue: Float,
+    var sealedDisplayValue: Float = 0f, var sealedDisplayViewMode: Int = -1,
+)
+object CalibrationAccess { fun shouldFreezeDisplayedValues() = true }
+object WearSealedDisplayStore {
+    data class Entry(val displayMgdl: Float, val viewMode: Int)
+    fun lookup(serial: String?, time: Long): Entry? = null
+    fun applyChunk(
+        serial: String, fromMinute: Long, toMinute: Long, freezeEnabled: Boolean,
+        sealedByMinute: Map<Long, Entry>, persistNow: Boolean, coveredMinutes: Set<Long>?,
+    ) = false
+}
 object HistoryRepositoryAccess {
     var phoneHistory = emptyList<GlucosePoint>()
     fun getHistoryForSensor(serial: String, start: Long, mmol: Boolean): List<GlucosePoint>? =
         if (Applic.isWearable) null else phoneHistory.filter { it.timestamp > start }
 }
 object MessageSender {
+    data class Node(val id: String)
+    val nodes = setOf(Node("phone"))
+    fun getMessageSender() = this
     var sent: ByteArray? = null
     val chunks = ArrayList<ByteArray>()
     fun sendSyncMessage(path: String, data: ByteArray): Boolean { check(path == WearMessagePath.SYNC2_REQ); sent = data; return true }
@@ -173,6 +203,10 @@ object MessageSender {
         check(path == WearMessagePath.SYNC2_CHUNK)
         chunks += data
         return true
+    }
+    fun sendHistoryRepairTo(node: String, path: String, data: ByteArray): Boolean {
+        return if (path == WearMessagePath.SYNC2_REQ) sendSyncMessage(path, data)
+        else sendSyncMessageAwait(path, data, 5)
     }
 }
 object WearSync2 {
@@ -183,14 +217,28 @@ object WearSync2 {
     private const val INCREMENTAL_OVERLAP_SEC = 15L * 60L
     private const val DEEP_SERVE_MIN_INTERVAL_MS = 30L * 60L * 1000L
     private const val MAX_TRIPLES_PER_CHUNK = 360
+    private const val TAIL_TRIPLES = 8
     private const val LIBRE3_GRID_TRAILER = 0x4C33475A
+    private const val SEALED_DISPLAY_TRAILER = 0x53445631
+    private const val SEALED_FLAG_FREEZE_ENABLED = 1
+    private const val SEALED_ENTRY_BYTES = 7
+    private const val SOURCE_ORIGIN_TRAILER = 0x4F524731
+    private const val REPAIR_TICKET_TRAILER = 0x48525431
     const val TAIL = -1L
     private val lastDeepServeMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
     private val lastServedMs = AtomicLong(0L)
-    private fun sendCalibration(serial: String) {}
+    private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
+    private val liveTailPending = AtomicBoolean(false)
+    private var pendingRepair: Pair<String, WearHistoryRepair.Exchange>? = null
+    private val repairScheduled = AtomicBoolean(false)
+    private fun repairPrefs() = Applic.app
+    private fun sendCalibration(serial: String, node: String? = null) = true
+    private fun repairSerials(window: WearHistoryRepair.Window) = Natives.activeSensors().toList()
+    private fun isRemovedForRepair(serial: String) = removed
     val served = ArrayList<Long>()
-    private fun serveSince(fromSec: Long) { served.add(fromSec) }
+    private fun serveSince(fromSec: Long, allowTailInterleave: Boolean = false) = served.add(fromSec)
+    fun serveOneSensor(serial: String) = serveSensorSince(serial, 0L)
     private fun tailStartSec(): Long = TAIL
     private object executor { fun execute(action: () -> Unit) = action() }
     var enabled = true
@@ -206,13 +254,24 @@ object WearSync2 {
 '''
 kotlin += method('private fun isLibre2NativeSensor(') + '\n'
 kotlin += method('fun onChunk(') + '\n'
+kotlin += method('internal fun handleChunkNow(') + '\n'
+kotlin += method('internal fun applySealedTrailerFromChunk(') + '\n'
+kotlin += method('private fun peerShellOrigin(') + '\n'
 kotlin += method('fun onRequest(') + '\n'
 kotlin += method('private fun sanitizeFrom(') + '\n'
 kotlin += method('private fun allowDeepServe(') + '\n'
 kotlin += method('fun requestSync(') + '\n'
-kotlin += method('private fun serveSensorSince(').replace('private fun', 'fun', 1) + '\n'
-# sendChunk has an expression body, so this also takes encodeChunk, the next function.
-kotlin += method('private fun sendChunk(') + '\n}\n'
+kotlin += method('internal fun incrementalFromSec(') + '\n'
+kotlin += method('private class RepairReply(') + '\n'
+kotlin += method('private fun serveRepair(') + '\n'
+kotlin += method('internal fun onPhoneProtocol(') + '\n'
+kotlin += method('private fun scheduleRepairFor(') + '\n'
+kotlin += source[source.index('    private fun loadRepairProgress('):source.index('    private fun isLibre2NativeSensor(')]
+kotlin += method('private fun serveSensorSince(') + '\n'
+kotlin += method('private fun sendChunk(') + '\n'
+# Keep the production data classes, overloads and trailer decoders in the same object.
+kotlin += source[source.index('    internal data class SealedWireEntry('):source.index('    private fun sendChunk(')]
+kotlin += source[source.index('    internal fun encodeChunk('):source.index('    /** Canonical storage name')] + '\n}\n'
 kotlin += (root / 'Common/src/main/java/tk/glucodata/NotificationHistorySource.kt').read_text().replace(
     'package tk.glucodata', '').replace('import android.util.Log', '').replace('import java.util.TreeMap', '')
 kotlin += method('fun resolveLocalOwnershipProof(', (root / 'Common/src/main/java/tk/glucodata/SensorOwnershipRuntime.kt').read_text())
@@ -292,7 +351,7 @@ fun main(args: Array<String>) {
             HistoryRepositoryAccess.phoneHistory = (0 until 8).map { i ->
                 GlucosePoint((Natives.start + (2918 + i) * 60L) * 1000L, 128f + i, 120f + i)
             }
-            WearSync2.serveSensorSince(serial, 0L)
+            WearSync2.serveOneSensor(serial)
             val phoneChunk = MessageSender.chunks.single()
             MessageSender.chunks.clear()
             // It takes over before the phone chunk lands and receives a local
@@ -330,7 +389,7 @@ fun main(args: Array<String>) {
             // same production history reader and encoder, then displayed and
             // forwarded by the phone after it has stood down.
             Natives.watchHistory[localTime + 60L] = 172f to 162f
-            WearSync2.serveSensorSince(serial, 0L)
+            WearSync2.serveOneSensor(serial)
             val watchChunk = MessageSender.chunks.single()
             Applic.isWearable = false
             SensorOwnershipRuntime.local = false
@@ -382,6 +441,55 @@ fun main(args: Array<String>) {
             WearSync2.onRequest(byteArrayOf(1, 0, 0))
             check(WearSync2.served.size == 6)
         }
+        "history-repair" -> {
+            val now = System.currentTimeMillis() / 1000L
+            val serial = Natives.activeSensors().single()
+            val before = now - 14_400
+            val missing = now - 10_800
+            val newest = now - 180
+            Natives.snapshot = longArrayOf(2, 0, (before - 60) * 1000, 0, 0, 0)
+            SensorIdentity.managed = true
+            val application = FakeApp()
+            Applic.app = application
+            Applic.isWearable = true
+            Natives.watchHistory[before] = 100f to 90f
+            val tail = WearSync2.encodeChunk(
+                serial, longArrayOf(newest, 1280, 1220), 0, 1, true, 0L,
+                true, true, null, null, advertiseRepair = true,
+            )
+            WearSync2.onChunk(tail, "phone")
+            val repairRequest = MessageSender.sent!!
+            WearSync2.requestSync()
+            check(ByteBuffer.wrap(MessageSender.sent!!, 1, 8).long > missing)
+
+            WearSync2.onPhoneProtocol("phone", "v:1\n${WearHistoryRepair.CAPABILITY}".toByteArray())
+            check(MessageSender.sent!!.size == 10) // No duplicate repair during the pace window.
+            val exchange = WearHistoryRepair.decode(ByteBuffer.wrap(repairRequest, 10, repairRequest.size - 10))!!
+            check(missing in exchange.window && exchange.stamps[serial] == setOf(before))
+            check(application.getInt("attempts", 0) == 1)
+
+            Applic.isWearable = false
+            HistoryRepositoryAccess.phoneHistory = listOf(
+                GlucosePoint(before * 1000, 100f, 90f),
+                GlucosePoint(missing * 1000, 116f, 107f),
+                GlucosePoint(newest * 1000, 128f, 122f),
+            )
+            check(WearSync2.onRequest(repairRequest, "watch"))
+            val (samples, receipt) = MessageSender.chunks
+            check(MessageSender.chunks.size == 2)
+
+            Applic.isWearable = true
+            WearSync2.onChunk(receipt, "phone") // Data Layer completion alone is insufficient.
+            check(application.getLong("end", 0) == exchange.window.end)
+            check(missing !in Natives.watchHistory)
+            WearSync2.onChunk(samples, "wrong-phone")
+            check(missing !in Natives.watchHistory)
+            WearSync2.onChunk(samples, "phone")
+            check(Natives.watchHistory[missing] == (116f to 107f))
+            WearSync2.onChunk(receipt, "phone")
+            check(application.getLong("end", 0) == exchange.window.start)
+            check(application.getInt("attempts", -1) == 0)
+        }
         else -> error(scenario)
     }
     println("PASS $scenario")
@@ -393,13 +501,15 @@ scenarios = [
     'phone-sibionics', 'phone-managed', 'phone-managed-family', 'phone-unknown',
     'phone-short-snapshot', 'local-owner', 'phone-managed-owner', 'watch-native-owner',
     'managed-watch-handover', 'managed-watch-disconnect', 'managed-watch-stale', 'removed', 'companion-disabled',
-    'request-encoding', 'request-serving',
+    'request-encoding', 'request-serving', 'history-repair',
 ]
 with tempfile.TemporaryDirectory(prefix='wear-sync2-test-') as directory:
     temp = Path(directory)
     (temp / 'Replay.kt').write_text(kotlin)
     subprocess.run([
-        'kotlinc', str(temp / 'Replay.kt'), '-nowarn', '-include-runtime',
+        'kotlinc', str(temp / 'Replay.kt'),
+        str(root / 'Common/src/main/java/tk/glucodata/wear/WearHistoryRepair.kt'),
+        '-nowarn', '-include-runtime',
         '-d', str(temp / 'replay.jar'),
     ], check=True)
     for scenario in scenarios:

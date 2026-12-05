@@ -319,4 +319,32 @@ class WearSealedDisplaySyncTests {
         assertEquals(sixHoursAgo, WearSync2.recordPendingSealSync(oneHourAgo))
         assertEquals(sixHoursAgo, WearSync2.pendingSealSyncFromSecForTests())
     }
+
+    @Test
+    fun sparseRepairPreservesSealsAtReadingsThePhoneDidNotSend() {
+        val firstMinute = System.currentTimeMillis() / 60_000L - 60L
+        val middleMinute = firstMinute + 1
+        val lastMinute = firstMinute + 2
+        val middleSeal = WearSealedDisplayStore.Entry(128.5f, 1)
+        WearSealedDisplayStore.applyChunk(
+            serial, firstMinute, lastMinute, true,
+            mapOf(firstMinute to middleSeal, middleMinute to middleSeal),
+        )
+        val origin = firstMinute * 60L - 3600L
+        val encoded = WearSync2.encodeChunk(
+            serial, longArrayOf(firstMinute * 60 + 19, 1100, 900, lastMinute * 60 + 19, 1120, 920),
+            0, 2, true, 0L, true, true, intArrayOf(0, 1320), byteArrayOf(-1, 0),
+            sourceOrigin = origin, repairTicket = 72L,
+        )
+        val buf = ByteBuffer.wrap(encoded)
+        val triplesStart = 5 + (buf.get(4).toInt() and 0xff)
+        val trailers = WearSync2.decodeTrailers(buf, triplesStart + 32, 2)
+        assertEquals(72L, trailers.repairTicket)
+        assertEquals(origin, trailers.sourceOrigin)
+        WearSync2.applySealedTrailerFromChunk(serial, buf, triplesStart, 2, trailers, sparse = true)
+
+        assertNull(WearSealedDisplayStore.lookup(serial, firstMinute * 60_000L))
+        assertEquals(middleSeal, WearSealedDisplayStore.lookup(serial, middleMinute * 60_000L))
+        assertEquals(WearSealedDisplayStore.Entry(132f, 0), WearSealedDisplayStore.lookup(serial, lastMinute * 60_000L))
+    }
 }
