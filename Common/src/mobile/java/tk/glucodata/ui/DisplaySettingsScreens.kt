@@ -420,6 +420,18 @@ fun DisplayAndColorSettingsScreen(
                 onCheckedChange = GlucoseChartDots::set,
                 position = CardPosition.MIDDLE
             )
+            if (GlucoseChartDots.enabled) {
+                val scale = GlucoseChartDots.scale
+                SettingsSlider(
+                    title = stringResource(R.string.dashboard_glucose_chart_dot_size),
+                    valueText = stringResource(R.string.percentage_format, (scale * 100).roundToInt()),
+                    value = scale,
+                    onValueChange = GlucoseChartDots::setScale,
+                    range = GlucoseChartDots.scaleRange,
+                    steps = 14,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
             SettingsSwitchItem(
                 title = stringResource(R.string.glucose_app_chart_range_colors_title),
                 subtitle = stringResource(R.string.glucose_app_chart_range_colors_desc),

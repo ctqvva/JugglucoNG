@@ -3770,4 +3770,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="anytime_status_fetching_history">Fetching history %1$d/%2$d</string>
     <string name="language_available_title">Available languages</string>
     <string name="dashboard_glucose_chart_dots">Show glucose readings as dots</string>
+    <string name="dashboard_glucose_chart_dot_size">Glucose chart dot size</string>
 </resources>

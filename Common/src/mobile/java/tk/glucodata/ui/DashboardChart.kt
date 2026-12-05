@@ -502,9 +502,9 @@ private fun buildSmoothedChartData(
 )
 
 
-private fun Path.addGlucoseSample(x: Float, y: Float, first: Boolean, dots: Boolean, width: Float) {
+private fun Path.addGlucoseSample(x: Float, y: Float, first: Boolean, dots: Boolean, diameter: Float) {
     if (dots) {
-        addOval(androidx.compose.ui.geometry.Rect(Offset(x, y), width / 2f))
+        addOval(androidx.compose.ui.geometry.Rect(Offset(x, y), diameter / 2f))
     } else if (first) {
         moveTo(x, y)
     } else {
@@ -653,6 +653,7 @@ private fun PreviewWindowNavigator(
                 )
 
                 val dots = GlucoseChartDots.enabled
+                val dotScale = if (dots) GlucoseChartDots.scale else 1f
                 val previewStroke = 2.5.dp.toPx()
                 val previewPath = Path()
                 var started = false
@@ -676,7 +677,7 @@ private fun PreviewWindowNavigator(
                         sensorSerial != null &&
                         sensorSerial != lastSensorSerial
                     val first = !started || (timestamp - lastTimestamp) > gapThreshold || sensorChanged
-                    previewPath.addGlucoseSample(x, y, first, dots, previewStroke)
+                    previewPath.addGlucoseSample(x, y, first, dots, previewStroke * dotScale)
                     if (first) {
                         previewRun.begin(x, y)
                         started = true
@@ -3066,6 +3067,7 @@ fun InteractiveGlucoseChart(
                 }
 
                 val dots = GlucoseChartDots.enabled
+                val dotScale = if (dots) GlucoseChartDots.scale else 1f
                 // --- PEER LINES (from the resolved model) ---
                 if (chartModel.peers.isNotEmpty()) {
                     val peerStroke = 2.dp.toPx()
@@ -3091,7 +3093,7 @@ fun InteractiveGlucoseChart(
                                     val px = timeToDataX(point.timestamp)
                                     val py = valToY(point.value)
                                     if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, peerStroke * 0.84f)
+                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, peerStroke * 0.84f * dotScale)
                                     first = false
                                     hasPath = true
                                 }
@@ -3109,6 +3111,8 @@ fun InteractiveGlucoseChart(
                             }
                         }
                         for (run in series.runs) {
+                            val width = if (run.look == tk.glucodata.chart.ChartLook.MAIN) mainStroke else peerStroke
+                            val dotDiameter = width * dotScale
                             reusablePeerPath.rewind()
                             val peerRun = ChartLineRun()
                             var hasPath = false
@@ -3121,7 +3125,7 @@ fun InteractiveGlucoseChart(
                                 val px = timeToDataX(point.timestamp)
                                 val py = valToY(point.value)
                                 if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                reusablePeerPath.addGlucoseSample(px, py, first, dots, if (run.look == tk.glucodata.chart.ChartLook.MAIN) mainStroke else peerStroke)
+                                reusablePeerPath.addGlucoseSample(px, py, first, dots, dotDiameter)
                                 if (first) { peerRun.begin(px, py); first = false } else peerRun.extend()
                                 hasPath = true
                             }
@@ -3211,7 +3215,7 @@ fun InteractiveGlucoseChart(
                             // Decimation: nothing to see between two points that
                             // land on the same pixel.
                             if (!first && kotlin.math.abs(px - lastX) < 0.8f && kotlin.math.abs(py - lastY) < 1.0f) continue
-                            path.addGlucoseSample(px, py, first, dots, width)
+                            path.addGlucoseSample(px, py, first, dots, width * dotScale)
                             if (first) {
                                 lineRun.begin(px, py); first = false
                             } else {
