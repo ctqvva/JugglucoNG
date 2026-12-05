@@ -41,40 +41,40 @@ enum class Pass { done, failed, interrupted };
 enum class Turn { idle, busy, failed, interrupted };
 
 /* Why a sensor slot in sensors.dat is included in or skipped by a Nightscout glucose pass
-   before its per-sensor directory is opened. */
+   before its per-sensor directory is opened. Only checks provable from the slot's identity
+   alone: cached roster timestamps (`endtime`, `starttime`/`halfdays`) can be stale on
+   extended-life, restored or historically corrected sensors after a restart. */
 enum class SlotDecision {
     include,
     skipEmpty,
     skipFollower,
-    skipExpiredUnloaded,
 };
 
-/* Lightweight metadata from sensors.dat (plus whether the sensor is already loaded in memory).
-   Used to avoid opening ancient sensor directories on every wake without relying on numeric
-   slot ordering or chronological assumptions between slots. */
 struct SensorSlotMeta {
     bool populated = false;
     bool follower = false;
-    bool loaded = false;
-    bool finished = false;
-    uint32_t endtime = 0;
-    uint32_t largemaxtime = 0;
 };
 
-/* Decide whether a slot may be skipped without opening its directory.
-   An already-loaded sensor is always inspected in memory. An unloaded sensor is only skipped
-   as expired when it is marked finished AND both its recorded last-used time (`endtime`) and
-   nominal end (`largemaxtime`) are known (non-zero) and at or before `mintime`. */
-inline SlotDecision decideSlot(const SensorSlotMeta &meta, const uint32_t mintime) {
+inline SlotDecision decideSlot(const SensorSlotMeta &meta) {
     if (!meta.populated)
         return SlotDecision::skipEmpty;
     if (meta.follower)
         return SlotDecision::skipFollower;
-    if (!meta.loaded && meta.finished &&
-        meta.endtime != 0 && meta.endtime <= mintime &&
-        meta.largemaxtime != 0 && meta.largemaxtime <= mintime)
-        return SlotDecision::skipExpiredUnloaded;
     return SlotDecision::include;
+}
+
+/* Maximum valid timestamp across [pos, len), or 0 if no position holds a valid reading.
+   Scans the full tail rather than trusting only the final storage slot, because native
+   poll writers do not universally enforce monotonic timestamps across storage positions. */
+template <class ValidTimeAt>
+uint32_t maxValidTimeInRange(const int pos, const int len, ValidTimeAt &&validTimeAt) {
+    uint32_t newest = 0;
+    for (int i = pos; i < len; ++i) {
+        const uint32_t t = validTimeAt(i);
+        if (t > newest)
+            newest = t;
+    }
+    return newest;
 }
 
 /* Visit every eligible sensor slot from `last` down to 0.
@@ -83,15 +83,13 @@ inline SlotDecision decideSlot(const SensorSlotMeta &meta, const uint32_t mintim
    starttime repair, or mirroring can place a newer or reactivated sensor in a lower slot),
    and a lower-index sensor that was idle on an earlier pass may later receive live readings,
    extended-life readings, backfill or a history rewind. Rather than advancing a global
-   numeric lower bound (`nightsensor`), every slot is evaluated independently with
-   `decideSlot`: unloaded finished sensors well outside the upload window are skipped without
-   opening their directories, while each sensor's persisted `nightiter` prevents resending
-   already-acknowledged readings. */
+   numeric lower bound (`nightsensor`), every populated non-follower slot is visited and
+   each sensor's persisted `nightiter` prevents resending already-acknowledged readings. */
 template <class Inspect, class Visit, class OnSkip>
-Pass sweepSensors(const int last, const uint32_t mintime, Inspect &&inspect, Visit &&visit, OnSkip &&onSkip) {
+Pass sweepSensors(const int last, Inspect &&inspect, Visit &&visit, OnSkip &&onSkip) {
     for (int sensorid = last; sensorid >= 0; --sensorid) {
         const SensorSlotMeta meta = inspect(sensorid);
-        const SlotDecision decision = decideSlot(meta, mintime);
+        const SlotDecision decision = decideSlot(meta);
         if (decision != SlotDecision::include) {
             onSkip(sensorid, meta, decision);
             continue;
@@ -110,8 +108,8 @@ Pass sweepSensors(const int last, const uint32_t mintime, Inspect &&inspect, Vis
 }
 
 template <class Inspect, class Visit>
-Pass sweepSensors(const int last, const uint32_t mintime, Inspect &&inspect, Visit &&visit) {
-    return sweepSensors(last, mintime, std::forward<Inspect>(inspect), std::forward<Visit>(visit),
+Pass sweepSensors(const int last, Inspect &&inspect, Visit &&visit) {
+    return sweepSensors(last, std::forward<Inspect>(inspect), std::forward<Visit>(visit),
                         [](int, const SensorSlotMeta &, SlotDecision) {});
 }
 

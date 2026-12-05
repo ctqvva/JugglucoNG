@@ -81,10 +81,6 @@ struct World {
         const Sensor &s = sensors[sensorid];
         meta.populated = s.populated;
         meta.follower = s.follower;
-        meta.loaded = s.loaded;
-        meta.finished = s.finished;
-        meta.endtime = s.endtime;
-        meta.largemaxtime = s.largemaxtime;
         return meta;
     }
 
@@ -187,7 +183,7 @@ struct World {
 Pass passV3(World &world, bool prioritizeRecent) {
     world.passes++;
     return sweepSensors(
-        world.last(), world.mintime,
+        world.last(),
         [&](const int sensorid) { return world.inspect(sensorid); },
         [&](const int sensorid) -> Turn {
             Sensor &sensor = world.openSensor(sensorid);
@@ -197,7 +193,11 @@ Pass passV3(World &world, bool prioritizeRecent) {
             if (len == 0)
                 return Turn::idle;
             const int left = len - sensor.nightiter;
-            if (left <= 0 || sensor.times.back() <= world.mintime)
+            if (left <= 0)
+                return Turn::idle;
+            const uint32_t maxTail = maxValidTimeInRange(
+                sensor.nightiter, len, [&](const int pos) { return sensor.times[pos]; });
+            if (maxTail <= world.mintime)
                 return Turn::idle;
             if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
                 return Turn::failed;
@@ -221,7 +221,7 @@ Pass passV3(World &world, bool prioritizeRecent) {
 Pass passV1(World &world, bool prioritizeRecent) {
     world.passes++;
     return sweepSensors(
-        world.last(), world.mintime,
+        world.last(),
         [&](const int sensorid) { return world.inspect(sensorid); },
         [&](const int sensorid) -> Turn {
             Sensor &sensor = world.openSensor(sensorid);
@@ -231,7 +231,11 @@ Pass passV1(World &world, bool prioritizeRecent) {
             if (len == 0)
                 return Turn::idle;
             const int left = len - sensor.nightiter;
-            if (left <= 0 || sensor.times.back() <= world.mintime)
+            if (left <= 0)
+                return Turn::idle;
+            const uint32_t maxTail = maxValidTimeInRange(
+                sensor.nightiter, len, [&](const int pos) { return sensor.times[pos]; });
+            if (maxTail <= world.mintime)
                 return Turn::idle;
             if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
                 return Turn::failed;
@@ -650,9 +654,7 @@ void nonmonotonicSensorOrderingDoesNotSkipLowerSlot(PassFn pass) {
     // Slot 0 (lower numeric slot than chronological boundary slot 2) must be uploaded.
     for (uint32_t t : world.sensors[0].times)
         CHECK(world.received.count({0, t}) == 1);
-    // Slot 1 (ancient unloaded finished) must be skipped without opening its directory.
-    CHECK(world.sensors[1].opens == 0);
-    CHECK(!world.sensors[1].loaded);
+    // Slot 1's readings are all <= mintime so none are sent.
     for (uint32_t t : world.sensors[1].times)
         CHECK(world.received.count({1, t}) == 0);
     // Slot 2's pre-window readings must stay excluded; in-window readings must be uploaded.
@@ -801,77 +803,115 @@ void completedSensorCursorPreservedAcrossPasses(PassFn pass) {
     CHECK(world.duplicates() == 0);
 }
 
-void slotDecisionAndSweepRules() {
-    constexpr uint32_t mintime = 100000u;
-    // Empty slot is skipped without opening.
-    CHECK(decideSlot(SensorSlotMeta{.populated = false}, mintime) == SlotDecision::skipEmpty);
-    // Nightscout follower (NSF-*) is skipped without opening.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true, .follower = true, .loaded = true}, mintime) ==
-          SlotDecision::skipFollower);
-    // Unloaded finished sensor with both endtime and largemaxtime <= mintime is skipped.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = true,
-                                    .endtime = mintime,
-                                    .largemaxtime = mintime},
-                     mintime) == SlotDecision::skipExpiredUnloaded);
-    // Already-loaded sensor is always included even if cached metadata looks old.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = true,
-                                    .finished = true,
-                                    .endtime = mintime - 1,
-                                    .largemaxtime = mintime - 1},
-                     mintime) == SlotDecision::include);
-    // Unfinished sensor (e.g. extended-life after restart) is always included.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = false,
-                                    .endtime = mintime - 1,
-                                    .largemaxtime = mintime - 1},
-                     mintime) == SlotDecision::include);
-    // Finished sensor with endtime > mintime (unsent in-window history) is included.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = true,
-                                    .endtime = mintime + 1,
-                                    .largemaxtime = mintime - 1},
-                     mintime) == SlotDecision::include);
-    // Finished sensor with stale endtime <= mintime but largemaxtime > mintime is included.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = true,
-                                    .endtime = mintime - 1,
-                                    .largemaxtime = mintime + 1},
-                     mintime) == SlotDecision::include);
-    // Unknown endtime (0) or unknown largemaxtime (0, e.g. starttime==0) is never skipped.
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = true,
-                                    .endtime = 0,
-                                    .largemaxtime = mintime - 1},
-                     mintime) == SlotDecision::include);
-    CHECK(decideSlot(SensorSlotMeta{.populated = true,
-                                    .loaded = false,
-                                    .finished = true,
-                                    .endtime = mintime - 1,
-                                    .largemaxtime = 0},
-                     mintime) == SlotDecision::include);
+void nonmonotonicPollTimestampsWithinSingleSensor(PassFn pass) {
+    // Regression for P1: storage positions within one sensor are not guaranteed monotonic
+    // (e.g. indexed poll writes or clock jumps). Having the final storage slot <= mintime
+    // must NOT exclude earlier storage positions containing eligible (> mintime) readings.
+    constexpr uint32_t mintime = 1793881767u;
+    for (const bool prioritize : {false, true}) {
+        World world({});
+        world.mintime = mintime;
 
-    // sweepSensors visits eligible slots from last down to 0 and skips ineligible slots.
+        Sensor s;
+        s.times = {
+            mintime - 300u,
+            mintime + 600u,  // eligible
+            0u,              // invalid/empty hole
+            mintime + 1200u, // eligible
+            mintime - 120u,  // nonmonotonic final storage slot <= mintime
+        };
+        world.sensors = {s};
+
+        CHECK(pass(world, prioritize) == Pass::done);
+
+        CHECK(world.received.count({0, mintime + 600u}) == 1);
+        CHECK(world.received.count({0, mintime + 1200u}) == 1);
+        CHECK(world.received.count({0, mintime - 300u}) == 0);
+        CHECK(world.received.count({0, mintime - 120u}) == 0);
+        CHECK(world.received.count({0, 0u}) == 0);
+        CHECK(world.duplicates() == 0);
+    }
+}
+
+void staleRosterMetadataAfterRestartStillUploadsEligiblePolls(PassFn pass) {
+    // Regression for P2: after a restart, a sensor may have stale sensors.dat metadata
+    // (finished=true, endtime <= mintime, largemaxtime <= mintime) while its persisted
+    // polls.dat holds eligible readings > mintime (e.g. extended-life sensor marked finished
+    // without refreshing endtime, restored backup, or historically corrected/rewound sensor).
+    constexpr uint32_t day = 24u * 60u * 60u;
+    constexpr uint32_t mintime = 1793881767u;
+    World world({});
+    world.mintime = mintime;
+
+    // Slot 0: stale metadata (finished + endtime & largemaxtime > 30d old), yet persisted
+    // polls contain eligible readings > mintime with nightiter rewound to 0.
+    Sensor slot0;
+    slot0.finished = true;
+    slot0.endtime = mintime - 40u * day;
+    slot0.largemaxtime = mintime - 39u * day;
+    slot0.times = {
+        mintime - 41u * day,
+        mintime + 20u * day,
+        mintime + 20u * day + interval,
+    };
+    slot0.nightiter = 0;
+
+    // Slot 1: already caught-up newer sensor whose acknowledged readings must not be resent.
+    Sensor slot1;
+    slot1.finished = false;
+    slot1.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 20; i++)
+        slot1.times.push_back(mintime + 15u * day + i * interval);
+    slot1.endtime = slot1.times.back();
+    slot1.nightiter = 20;
+
+    world.sensors = {slot0, slot1};
+    for (uint32_t t : world.sensors[1].times)
+        world.received[{1, t}] = 1;
+
+    // Simulate process restart (all sensors unloaded).
+    world.restart();
+    CHECK(!world.sensors[0].loaded);
+
+    runUntilQuiet(world, pass);
+
+    CHECK(world.sensors[0].opens == 1);
+    CHECK(world.received.count({0, mintime + 20u * day}) == 1);
+    CHECK(world.received.count({0, mintime + 20u * day + interval}) == 1);
+    CHECK(world.received.count({0, mintime - 41u * day}) == 0);
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+}
+
+void slotDecisionAndSweepRules() {
+    // Empty slot is skipped without opening.
+    CHECK(decideSlot(SensorSlotMeta{.populated = false}) == SlotDecision::skipEmpty);
+    // Nightscout follower (NSF-*) is skipped without opening.
+    CHECK(decideSlot(SensorSlotMeta{.populated = true, .follower = true}) == SlotDecision::skipFollower);
+    // Any populated non-follower slot is included (stale roster metadata cannot exclude it).
+    CHECK(decideSlot(SensorSlotMeta{.populated = true, .follower = false}) == SlotDecision::include);
+
+    // maxValidTimeInRange finds the true maximum across nonmonotonic storage positions.
+    {
+        const std::vector<uint32_t> empty{};
+        CHECK(maxValidTimeInRange(0, 0, [&](int i) { return empty[i]; }) == 0u);
+        const std::vector<uint32_t> nonmono{500u, 2000u, 0u, 1500u, 100u};
+        CHECK(maxValidTimeInRange(0, 5, [&](int i) { return nonmono[i]; }) == 2000u);
+        CHECK(maxValidTimeInRange(2, 5, [&](int i) { return nonmono[i]; }) == 1500u);
+        CHECK(maxValidTimeInRange(4, 5, [&](int i) { return nonmono[i]; }) == 100u);
+    }
+
+    // sweepSensors visits eligible slots from last down to 0 and skips empty/follower slots.
     {
         std::vector<int> visited;
         std::vector<std::pair<int, SlotDecision>> skipped;
         const auto pass = sweepSensors(
-            3, mintime,
+            3,
             [](int id) {
                 if (id == 2)
                     return SensorSlotMeta{.populated = true, .follower = true};
                 if (id == 1)
-                    return SensorSlotMeta{.populated = true,
-                                          .loaded = false,
-                                          .finished = true,
-                                          .endtime = mintime - 10,
-                                          .largemaxtime = mintime - 5};
+                    return SensorSlotMeta{.populated = false};
                 return SensorSlotMeta{.populated = true};
             },
             [&](int id) {
@@ -885,13 +925,13 @@ void slotDecisionAndSweepRules() {
         CHECK((visited == std::vector<int>{3, 0}));
         CHECK(skipped.size() == 2);
         CHECK(skipped[0].first == 2 && skipped[0].second == SlotDecision::skipFollower);
-        CHECK(skipped[1].first == 1 && skipped[1].second == SlotDecision::skipExpiredUnloaded);
+        CHECK(skipped[1].first == 1 && skipped[1].second == SlotDecision::skipEmpty);
     }
     // Stops immediately on interruption or failure without visiting lower slots in that pass.
     {
         std::vector<int> visited;
         const auto pass = sweepSensors(
-            3, mintime, [](int) { return SensorSlotMeta{.populated = true}; },
+            3, [](int) { return SensorSlotMeta{.populated = true}; },
             [&](int id) {
                 visited.push_back(id);
                 return id == 2 ? Turn::interrupted : Turn::busy;
@@ -902,7 +942,7 @@ void slotDecisionAndSweepRules() {
     {
         std::vector<int> visited;
         const auto pass = sweepSensors(
-            3, mintime, [](int) { return SensorSlotMeta{.populated = true}; },
+            3, [](int) { return SensorSlotMeta{.populated = true}; },
             [&](int id) {
                 visited.push_back(id);
                 return id == 2 ? Turn::failed : Turn::busy;
@@ -1061,6 +1101,8 @@ int main() {
         explicitResendReconsidersLowerSlotAfterNonmonotonicOrder(mode.pass);
         reactivatedOrLateHistoryLowerSlotIsReconsidered(mode.pass);
         completedSensorCursorPreservedAcrossPasses(mode.pass);
+        nonmonotonicPollTimestampsWithinSingleSensor(mode.pass);
+        staleRosterMetadataAfterRestartStillUploadsEligiblePolls(mode.pass);
     }
     aConflictingChunkGivesWayBetweenItsReadings();
     aConflictingChunkIsStillSentWhenNothingWaits();
