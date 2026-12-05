@@ -1283,6 +1283,10 @@ public:
     if (minsize >= capacity())
       extend(minsize * 2);
   }
+  bool isSensorLoaded(const int ind) const {
+    return ind >= 0 && ind <= last() && ind < maxhist && hist[ind] != nullptr;
+  }
+
   const SensorGlucoseData *getSensorData(int ind = -1) const {
     return const_cast<const SensorGlucoseData *>(
         const_cast<Sensoren *>(this)->getSensorData(ind));
