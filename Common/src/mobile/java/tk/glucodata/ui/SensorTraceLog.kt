@@ -114,6 +114,7 @@ internal fun sensorTraceDriverTags(vendor: SensorVendor?): List<String> = when (
     SensorVendor.ISENS -> listOf("AirGattCallback", "CareSensAirManaged")
     SensorVendor.DEXCOM -> listOf("DexGattCallback")
     SensorVendor.MEDTRUM -> listOf("MedtrumBLE")
+    SensorVendor.BIOECARE -> listOf("Bioe", "SCGM", "Novo", "Ziki")
     else -> emptyList()
 }
 

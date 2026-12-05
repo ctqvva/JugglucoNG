@@ -29,7 +29,8 @@ enum class SensorType {
     MEDTRUM,
     BIOE,
     SCGM,
-    NOVO
+    NOVO,
+    ZIKI
 }
 
 /** One sensor family the user can add: shared by the picker sheet and the empty-state cards. */
@@ -54,6 +55,7 @@ internal val sensorTypeOptions = listOf(
     SensorTypeOption(SensorType.BIOE, R.string.bioe_sensor, R.string.bioe_sensor_desc),
     SensorTypeOption(SensorType.SCGM, R.string.scgm_sensor, R.string.scgm_sensor_desc),
     SensorTypeOption(SensorType.NOVO, R.string.novo_sensor, R.string.novo_sensor_desc),
+    SensorTypeOption(SensorType.ZIKI, R.string.ziki_sensor, R.string.ziki_sensor_desc),
 )
 
 /**

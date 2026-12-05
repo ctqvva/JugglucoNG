@@ -38,6 +38,7 @@ enum class SensorVendor(
             ManagedSensorUiFamily.BIOE -> BIOECARE
             ManagedSensorUiFamily.SCGM -> BIOECARE
             ManagedSensorUiFamily.NOVO -> BIOECARE
+            ManagedSensorUiFamily.ZIKI -> BIOECARE
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 
@@ -164,6 +165,7 @@ enum class SensorTypeName(
     BIOE_CGM(R.string.bioe_sensor),
     SCGM_CGM(R.string.scgm_sensor),
     NOVO_CGM(R.string.novo_sensor),
+    ZIKI_CGM(R.string.ziki_sensor),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -191,6 +193,7 @@ enum class SensorTypeName(
             ManagedSensorUiFamily.BIOE -> BIOE_CGM
             ManagedSensorUiFamily.SCGM -> SCGM_CGM
             ManagedSensorUiFamily.NOVO -> NOVO_CGM
+            ManagedSensorUiFamily.ZIKI -> ZIKI_CGM
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 
