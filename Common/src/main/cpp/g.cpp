@@ -1881,7 +1881,7 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
     JNIEnv *env, jlongArray timestamps, jfloatArray glucoses,
     jfloatArray raws, jfloatArray temperatures, jstring sensorId, bool primaryIsResolved,
     bool wearPeerImport = false, bool forceOnlyMissing = false,
-    jintArray trends = nullptr) {
+    jintArray trends = nullptr, jlong sourceOrigin = 0, bool repairOnly = false) {
   if (!sensors || !timestamps || !glucoses || !raws || !temperatures ||
       !sensorId)
     return 0;
@@ -1926,6 +1926,7 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
   std::unique_lock<std::recursive_mutex> importing(SensorGlucoseData::pollWriteMutex(),
                                                   std::defer_lock);
   bool onlyIfMissing = forceOnlyMissing;
+  const bool keepOrigin = repairOnly || sourceOrigin > 0;
   bool localSource = false;
 #ifdef WEAROS
   localSource = !wearPeerImport && isManagedDirectStreamSensorId(env, str);
@@ -1939,10 +1940,30 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
     if (hist && !hist->error()) {
       onlyIfMissing |= hist->wearHistoryOrigin.protectsExisting(
           hist->getsensordir(), hist->pollcount() > 0);
+      // Abbott BLE IDs are not elapsed-minute indices. A mirror shell has
+      // no patch info. Never insert into the actual sensor's poll grid here.
+      if (keepOrigin && hist->isLibre2() && hist->hasLibrePatchInfo()) {
+        onlyIfMissing = true;
+        hist = nullptr;
+      }
     }
-    if (!onlyIfMissing) {
+    const bool establishedOrigin = hist && !hist->error() && hist->getstarttime();
+    if (!onlyIfMissing && (!repairOnly || !establishedOrigin)) {
+      jlong start = std::max<jlong>(1, firstTimestamp - 3600);
+      if (keepOrigin && establishedOrigin)
+        start = hist->getstarttime();
+      else if (sourceOrigin > 0 && sourceOrigin <= firstTimestamp)
+        start = sourceOrigin;
+      // A fresh generic mirror normally has at least 15 days of minute slots.
+      // Reserving history before its first tail must leave it comparable
+      // headroom for future live samples. Existing mappings never resize here.
+      size_t minimumRecords = 0;
+      if (!establishedOrigin && sourceOrigin > 0 && firstTimestamp - start > 3600) {
+        const auto reservedMinutes = std::min<jlong>((firstTimestamp - start) / 60, 4 * 24 * 60);
+        minimumRecords = 15 * 24 * 60 + static_cast<size_t>(reservedMinutes);
+      }
       hist = reinterpret_cast<SensorGlucoseData *>(ensureSensorShellInternal(
-          str, std::max<jlong>(1, firstTimestamp - 3600), 0));
+          str, start, minimumRecords));
       if (hist && !hist->wearHistoryOrigin.markPeerOnly(hist->getsensordir())) {
         LOGGER("cannot persist peer-only Wear history provenance for %s\n", str);
         hist = nullptr;
@@ -1956,10 +1977,14 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
       seedDirectStreamStateIfMissing(hist, firstTimestamp);
     int rewindFrom = -1;
     for (jsize index = 0; index < count; ++index) {
+      // The shell's existing grid is authoritative. A repair before its
+      // origin cannot be represented without remapping existing samples.
+      if (keepOrigin && timeValues[index] < hist->getstarttime())
+        continue;
       if (storeGlucoseStreamSample(
               hist, str, timeValues[index], glucoseValues[index],
               rawValues[index], temperatureValues[index], true, true, true,
-              &rewindFrom, primaryIsResolved, onlyIfMissing, localSource,
+              &rewindFrom, primaryIsResolved, onlyIfMissing || repairOnly, localSource,
               trends ? trendValues[index] : 0)) {
         ++stored;
       }
@@ -1987,9 +2012,11 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
 
 extern "C" JNIEXPORT jint JNICALL fromjava(importWearGlucoseStreamBatchWithRawTemp)(
     JNIEnv *env, jclass, jlongArray timestamps, jfloatArray glucoses,
-    jfloatArray raws, jfloatArray temperatures, jstring sensorId, jboolean localOwner) {
+    jfloatArray raws, jfloatArray temperatures, jstring sensorId, jboolean localOwner,
+    jlong sourceOrigin, jboolean repairOnly) {
   return addGlucoseStreamBatchWithRawTempInternal(env, timestamps, glucoses, raws,
-                                                 temperatures, sensorId, false, true, localOwner);
+                                                 temperatures, sensorId, false, true, localOwner,
+                                                 nullptr, sourceOrigin, repairOnly);
 }
 
 extern "C" JNIEXPORT jint JNICALL fromjava(addGlucoseStreamBatchWithRawTemp)(
@@ -2842,6 +2869,30 @@ static jobjectArray sensorNamesToJavaArray(JNIEnv *env,
     }
   }
   return sensjar;
+}
+
+// Unlike activeSensors(), this also includes a recently ended sensor when
+// the request covers history from before a sensor change.
+extern "C" JNIEXPORT jobjectArray JNICALL fromjava(wearHistorySensors)(
+    JNIEnv *env, jclass, jlong afterSec, jlong throughSec) {
+  std::vector<std::string> names;
+  if (!sensors)
+    return sensorNamesToJavaArray(env, names);
+  for (int i = sensors->last(); i >= 0 && names.size() < 4; --i) {
+    const auto *record = sensors->getsensor(i);
+    if (record->wasRemovedByUser() || record->starttime > throughSec ||
+        sensors->sensorDirectoryMissing(i))
+      continue;
+    const auto *history = sensors->getSensorData(i);
+    if (!history || history->error())
+      continue;
+    auto latest = history->lastused();
+    if (history->getAllendhistory() > 0)
+      latest = std::max(latest, history->getlasttime());
+    if (latest > afterSec)
+      names.emplace_back(record->fullname());
+  }
+  return sensorNamesToJavaArray(env, names);
 }
 
 /*

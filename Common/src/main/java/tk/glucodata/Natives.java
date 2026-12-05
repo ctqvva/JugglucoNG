@@ -194,6 +194,7 @@ public class Natives {
         public static native long getSensorEndTimeFromSensorptr(long sensorptr, boolean official);
 
         public static native String[] activeSensors();
+        public static native String[] wearHistorySensors(long afterSec, long throughSec);
 
         public static native byte[] bluetoothOnKey(byte[] sensorident, byte[] patchinfo);
 
@@ -787,7 +788,7 @@ public class Natives {
          * origin and occupied samples even while disconnected. Proven peer-only records
          * retain ordinary import behavior. The provenance check and import are atomic
          * with local writes; localOwner also forces gap-only import during warm-up. */
-        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner);
+        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner, long sourceOrigin, boolean repairOnly);
 
         /** Stores an upstream final primary with persisted per-reading provenance. */
         public static native int addResolvedGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId);

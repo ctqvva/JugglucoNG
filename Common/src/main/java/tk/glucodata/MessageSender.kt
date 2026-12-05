@@ -497,14 +497,14 @@ companion object {
         // Advertise the protocol version on the same handshake, so the phone can answer with its
         // own and both sides can see a mismatched build (plan §6 Q2). A missed report is harmless:
         // each managed message also carries its own version.
-        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.handshake())
       }
 
     /** Advertises this build's protocol version (plan §6 Q2). */
     @JvmStatic
     public fun sendProtocol() {
         val sender = messagesender ?: return
-        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.handshake())
     }
 
     /** Advertises this build's protocol version to one peer. */
@@ -512,7 +512,7 @@ companion object {
     public fun sendProtocol(nodeName: String?) {
         val target = nodeName ?: return
         val sender = messagesender ?: return
-        sender.nameSendMessage(target, WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.nameSendMessage(target, WearMessagePath.PROTOCOL, WearProtocol.handshake())
     }
 
     @JvmStatic
@@ -593,6 +593,12 @@ companion object {
         val sender = messagesender ?: return false
         val targets = sender.nodes?.takeIf { it.isNotEmpty() } ?: return false
         return targets.all { node -> sender.nameSendMessageResult(node.id, messagePath, data, timeoutSeconds = timeoutSeconds) }
+    }
+
+    internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean {
+        val sender = messagesender ?: return false
+        if (sender.nodes?.any { it.id == nodeId } != true) return false
+        return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = 5L)
     }
 
     @Keep
