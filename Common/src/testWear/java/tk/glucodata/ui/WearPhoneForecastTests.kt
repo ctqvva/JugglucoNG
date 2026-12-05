@@ -1,5 +1,6 @@
 package tk.glucodata.ui
 
+import java.nio.ByteBuffer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +96,9 @@ class WearPhoneForecastTests {
     @Test
     fun aDoseChangeInvalidatesAndRefetchesTheSameReading() = runBlocking {
         withTimeout(5_000) {
+            val payload = journalWithPreset()
+            val journal = WearJournalSync.decode(payload)
+            val delivery = this@WearPhoneForecastTests.delivery.copy(journal = journal)
             val journals = MutableStateFlow(journal)
             val deliveries = Channel<WearPhoneForecast.Delivery?>(Channel.UNLIMITED)
             val collector = launch {
@@ -111,7 +115,7 @@ class WearPhoneForecastTests {
                 assertEquals(delivery, deliveries.receive())
                 val dose = WearJournalSync.Entry(now, 1, WearJournalSync.TYPE_INSULIN, 2f, "Insulin")
                 val changed = journal.copy(entries = listOf(dose))
-                assertTrue(project(journal = changed).isEmpty())
+                assertTrue(project(journal = changed, delivery = delivery).isEmpty())
 
                 journals.value = changed
                 assertEquals(WearPhoneForecast.Delivery(anchor, changed), deliveries.receive())
@@ -119,7 +123,9 @@ class WearPhoneForecastTests {
                 assertEquals(updated, deliveries.receive())
                 assertEquals(phone, project(journal = changed, delivery = updated))
 
-                journals.value = changed.copy(entries = listOf(dose.copy()))
+                val resent = WearJournalSync.decode(payload).copy(entries = listOf(dose.copy()))
+                assertEquals(phone, project(journal = resent, delivery = updated))
+                journals.value = resent
                 assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(100) { deliveries.receive() })
                 journals.value = journal
                 assertEquals(WearPhoneForecast.Delivery(anchor, journal), deliveries.receive())
@@ -128,6 +134,23 @@ class WearPhoneForecastTests {
                 collector.cancel()
             }
         }
+    }
+
+    private fun journalWithPreset(): ByteArray {
+        val name = "Rapid".toByteArray()
+        return ByteBuffer.allocate(6 + 8 + 4 + 1 + name.size + 1 + 4)
+            .put(WearJournalSync.VERSION.toByte())
+            .put(1) // Journal enabled
+            .putShort(0) // Entries
+            .putShort(1) // Presets
+            .putLong(3)
+            .putFloat(Float.NaN) // The phone sends no fixed units for a preset.
+            .put(name.size.toByte())
+            .put(name)
+            .put(0) // Curve points
+            .putShort(0) // Entry identities
+            .putShort(0) // Absorption durations
+            .array()
     }
 
     private fun project(

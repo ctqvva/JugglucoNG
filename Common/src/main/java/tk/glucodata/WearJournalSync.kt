@@ -106,8 +106,9 @@ object WearJournalSync {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Entry) return false
+            // The wire uses NaN for amountless entries such as notes.
             return timestampMs == other.timestampMs && id == other.id && type == other.type &&
-                amount == other.amount && title == other.title && presetId == other.presetId &&
+                amount.compareTo(other.amount) == 0 && title == other.title && presetId == other.presetId &&
                 entryIdentity == other.entryIdentity && pending == other.pending &&
                 absorptionMinutes == other.absorptionMinutes &&
                 curveMinutes.contentEquals(other.curveMinutes) &&
@@ -125,12 +126,11 @@ object WearJournalSync {
         val curveMinutes: IntArray = IntArray(0),
         val curveActivity: FloatArray = FloatArray(0),
     ) {
-        // Arrays compare by identity, and a decode allocates fresh ones every
-        // time, so a generated equals would call every payload a change.
+        // A resend allocates new arrays, and the phone sends NaN for preset units.
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Preset) return false
-            return id == other.id && units == other.units && name == other.name &&
+            return id == other.id && units.compareTo(other.units) == 0 && name == other.name &&
                 curveMinutes.contentEquals(other.curveMinutes) &&
                 curveActivity.contentEquals(other.curveActivity)
         }
