@@ -99,20 +99,21 @@ class OttaiStreamRecoveryTests {
         val context = RuntimeEnvironment.getApplication() as Applic
         OttaiRegistry.saveApiBase(context, OttaiConstants.API_BASE_SYAI)
         OttaiRegistry.ensureSensorRecord(context, sensor, "", "Syai CGM")
-        val pending = OttaiRegistry.PendingSyaiBind(oldStart, "owner")
-        OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
-        set("confirmedSyaiBind", pending)
+        val owner = OttaiRegistry.ActivationBindOwner(OttaiCloudClient.ActivationBindContract.SYAI, "owner")
+        val pending = OttaiRegistry.PendingActivationBind(oldStart, owner)
+        OttaiRegistry.savePendingActivationBind(context, sensor, pending)
+        set("confirmedActivationBind", pending)
 
         // No signed-in session. The retry is on the manager's timer, independent of BLE.
         val handler = get("handler") as android.os.Handler
-        val retry = get("syaiBindRetry") as Runnable
-        invoke("finishPendingSyaiBind")
+        val retry = get("activationBindRetry") as Runnable
+        invoke("finishPendingActivationBind")
         assertTrue(handler.hasCallbacks(retry))
         retry.run()
         assertTrue(handler.hasCallbacks(retry))
-        assertEquals(pending, OttaiRegistry.pendingSyaiBind(context, sensor))
+        assertEquals(pending, OttaiRegistry.pendingActivationBind(context, sensor))
 
-        OttaiRegistry.savePendingSyaiBind(context, sensor, null)
+        OttaiRegistry.savePendingActivationBind(context, sensor, null)
         retry.run()
         assertFalse(handler.hasCallbacks(retry))
     }
@@ -124,25 +125,28 @@ class OttaiStreamRecoveryTests {
         val watch = OttaiRegistry.SessionProfile.WATCH
         val otherAccount = OttaiCloudClient.LoginResult("other", "other-token", "root")
         val owner = OttaiCloudClient.LoginResult("owner", "owner-token", "root")
-        val pending = OttaiRegistry.PendingSyaiBind(oldStart, owner.userId)
-        OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
+        val bindingOwner = OttaiRegistry.ActivationBindOwner(OttaiCloudClient.ActivationBindContract.SYAI, owner.userId)
+        val pending = OttaiRegistry.PendingActivationBind(oldStart, bindingOwner)
+        OttaiRegistry.savePendingActivationBind(context, sensor, pending)
         OttaiRegistry.saveCloudSession(context, syai, watch, otherAccount)
-        assertFalse(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { _, _, _ ->
+        assertFalse(OttaiCloudClient.finishPendingActivation(context, sensor, "X1", pending) { _, _, _, _ ->
             error("A retry reached the server under another Syai account")
         })
-        assertEquals(pending, OttaiRegistry.pendingSyaiBind(context, sensor))
+        assertEquals(pending, OttaiRegistry.pendingActivationBind(context, sensor))
 
         OttaiRegistry.saveCloudSession(context, syai, watch, owner)
         val calls = mutableListOf<Long>()
-        assertTrue(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { url, body, headers ->
+        assertTrue(OttaiCloudClient.finishPendingActivation(context, sensor, "X1", pending) { method, url, body, headers ->
+            assertEquals("POST", method)
             assertTrue(url.startsWith(syai))
             assertEquals(owner.accessToken, headers["Authorization"])
-            calls += if (url.endsWith(OttaiConstants.EP_BIND_V3)) body.getLong("activeTime") else body.getLong("state")
+            val payload = requireNotNull(body)
+            calls += if (url.endsWith(OttaiConstants.EP_BIND_V3)) payload.getLong("activeTime") else payload.getLong("state")
             OttaiRegistry.saveCloudSession(context, OttaiConstants.API_BASE, OttaiRegistry.SessionProfile.CN_PHONE, otherAccount)
             OttaiCloudClient.CloudRequestResult(JSONObject().put("code", "OK"), null)
         })
         assertEquals(listOf(1L, oldStart, 0L), calls)
-        assertNull(OttaiRegistry.pendingSyaiBind(context, sensor))
+        assertNull(OttaiRegistry.pendingActivationBind(context, sensor))
     }
 
     @Test

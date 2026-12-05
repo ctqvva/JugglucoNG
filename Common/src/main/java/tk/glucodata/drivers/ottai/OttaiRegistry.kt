@@ -196,29 +196,41 @@ object OttaiRegistry {
         prefs(c).getString(lastValidatedVersionKey(sensorId), null)?.trim()?.ifEmpty { null }
 
     private const val PENDING_SYAI_BIND = "ottai_pending_syai_activation_"
+    private const val PENDING_ACTIVATION_BIND = "ottai_pending_activation_bind_"
 
-    internal data class PendingSyaiBind(val startMs: Long, val userId: String) {
+    internal data class ActivationBindOwner(val contract: OttaiCloudClient.ActivationBindContract, val userId: String) {
         fun matches(session: CloudSession): Boolean =
-            session.apiBase == OttaiConstants.API_BASE_SYAI && session.userId == userId
+            session.apiBase == contract.apiBase && session.userId == userId
     }
 
-    internal fun pendingSyaiBind(ctx: Context, id: String): PendingSyaiBind? {
-        val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
-        val stored = prefs(ctx).getString(key, null) ?: return null
-        val startMs = stored.substringBefore(':').toLongOrNull()?.takeIf { it > 0L } ?: return null
-        val userId = stored.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return null
-        return PendingSyaiBind(startMs, userId)
+    internal data class PendingActivationBind(val startMs: Long, val owner: ActivationBindOwner)
+
+    @Synchronized
+    internal fun pendingActivationBind(ctx: Context, id: String): PendingActivationBind? {
+        val canonical = OttaiConstants.canonicalSensorId(id)
+        val prefs = prefs(ctx)
+        val stored = prefs.getString(PENDING_ACTIVATION_BIND + canonical, null)
+        val contract = if (stored == null) OttaiCloudClient.ActivationBindContract.SYAI else {
+            OttaiCloudClient.ActivationBindContract.entries.firstOrNull { it.name == stored.substringBefore(':') }
+                ?: return null
+        }
+        val entry = stored?.substringAfter(':') ?: prefs.getString(PENDING_SYAI_BIND + canonical, null) ?: return null
+        val startMs = entry.substringBefore(':').toLongOrNull()?.takeIf { it > 0L } ?: return null
+        val userId = entry.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return null
+        return PendingActivationBind(startMs, ActivationBindOwner(contract, userId))
     }
 
     @Synchronized
-    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind) {
-        if (pendingSyaiBind(ctx, id) == pending) savePendingSyaiBind(ctx, id, null)
+    internal fun clearPendingActivationBind(ctx: Context, id: String, pending: PendingActivationBind) {
+        if (pendingActivationBind(ctx, id) == pending) savePendingActivationBind(ctx, id, null)
     }
 
     @Synchronized
-    internal fun savePendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind?) {
-        val key = PENDING_SYAI_BIND + OttaiConstants.canonicalSensorId(id)
-        prefs(ctx).edit().putString(key, pending?.let { "${it.startMs}:${it.userId}" }).apply()
+    internal fun savePendingActivationBind(ctx: Context, id: String, pending: PendingActivationBind?) {
+        val canonical = OttaiConstants.canonicalSensorId(id)
+        val entry = pending?.let { "${it.owner.contract.name}:${it.startMs}:${it.owner.userId}" }
+        prefs(ctx).edit().remove(PENDING_SYAI_BIND + canonical)
+            .putString(PENDING_ACTIVATION_BIND + canonical, entry).apply()
     }
 
     private fun lastValidatedVersionKey(sensorId: String) = "ottai_v3_validated_version_$sensorId"
@@ -482,6 +494,7 @@ object OttaiRegistry {
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
                 PENDING_SYAI_BIND,
+                PENDING_ACTIVATION_BIND,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,
             ).forEach { remove(it + canonical) }
             remove(lastValidatedVersionKey(canonical))

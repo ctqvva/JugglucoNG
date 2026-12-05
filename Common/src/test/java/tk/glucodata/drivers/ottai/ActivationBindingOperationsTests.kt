@@ -6,8 +6,8 @@ import java.util.concurrent.TimeUnit.SECONDS
 import org.junit.Assert.*
 import org.junit.Test
 
-class SyaiBindingOperationsTests {
-    private val operations = SyaiBindingOperations()
+class ActivationBindingOperationsTests {
+    private val operations = ActivationBindingOperations()
     private val activation = 1_794_840_000_000L
     private var pending = activation
 
