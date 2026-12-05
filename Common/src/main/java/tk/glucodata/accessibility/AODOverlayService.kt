@@ -33,6 +33,7 @@ import tk.glucodata.Applic
 import tk.glucodata.BatteryTrace
 import tk.glucodata.DisplayTrendSource
 import tk.glucodata.GlucosePoint
+import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.NotificationHistorySource
 import tk.glucodata.NotificationChartDrawer
@@ -46,6 +47,7 @@ import java.util.Locale
 
 class AODOverlayService : AccessibilityService(), SensorEventListener {
     companion object {
+        private const val TAG = "AODOverlayService"
         private const val PERIODIC_REFRESH_MS = 60_000L
         /**
          * One reading announces itself several times: the broadcast, the refresh bus, then the
@@ -73,10 +75,14 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     }
 
     private var windowManager: WindowManager? = null
+    private var windowHost: AodDozeWindowReattacher.WindowHost<View, WindowManager.LayoutParams>? = null
+    private val windowReattacher = AodDozeWindowReattacher.forService()
     private var sensorManager: SensorManager? = null
     private var lightSensor: Sensor? = null
     private var overlayView: View? = null
     private var params: WindowManager.LayoutParams? = null
+    private var isReceiverRegistered = false
+    private var isShuttingDown = false
     private val handler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var currentLuxAlpha = 1.0f // Default to full brightness
@@ -101,6 +107,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     private var shownInteractive = false
 
     private val eventRefreshRunnable = Runnable {
+        if (isShuttingDown) return@Runnable
         eventGate.onRefresh(SystemClock.uptimeMillis())
         if (overlayView?.visibility == View.VISIBLE) {
             BatteryTrace.bump("aod.overlay.refresh.event", logEvery = 20L)
@@ -110,13 +117,14 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
 
     /** Something readings depend on changed; draws soon, and only if it shows. */
     private fun requestEventRefresh() {
-        if (overlayView?.visibility != View.VISIBLE) return
+        if (isShuttingDown || overlayView?.visibility != View.VISIBLE) return
         val delay = eventGate.delayForRequest(SystemClock.uptimeMillis()) ?: return
         handler.postDelayed(eventRefreshRunnable, delay)
     }
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (isShuttingDown) return
             when (intent?.action) {
                 ACTION_IMMEDIATE_REFRESH -> {
                     if (overlayView?.visibility == View.VISIBLE) {
@@ -149,6 +157,10 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     private val quickLockCheckRunnable = object : Runnable {
         private var checkCount = 0
         override fun run() {
+            if (isShuttingDown) {
+                checkCount = 0
+                return
+            }
             checkAndUpdateLockState()
             checkCount++
             // Keep checking for up to 2 seconds after screen on (20 checks @ 100ms)
@@ -177,7 +189,9 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     }
 
     private fun resolveScreenOn(): Boolean =
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+
+    private fun isCurrentlyInteractive(): Boolean = isScreenOn || resolveScreenOn()
 
     private fun checkAndUpdateLockState() {
         isLocked = resolveDeviceLocked()
@@ -193,7 +207,9 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
      * and re-arms the other.
      */
     private fun refreshPeriodic(trace: String) {
-        if (overlayView?.visibility != View.VISIBLE) return
+        if (isShuttingDown) return
+        val view = overlayView ?: return
+        if (view.visibility != View.VISIBLE) return
         val now = SystemClock.elapsedRealtime()
         if (lastPeriodicRefreshElapsed == 0L ||
             now - lastPeriodicRefreshElapsed >= PERIODIC_MIN_INTERVAL_MS
@@ -202,6 +218,8 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
             BatteryTrace.bump(trace, logEvery = 20L)
             advanceBurnInOffset()
             updateOverlayContent(force = true)
+        } else if (windowReattacher.isPendingRecovery(view)) {
+            applyBurnInProtection(allowDozeReattach = false)
         }
         handler.removeCallbacks(updateRunnable)
         handler.postDelayed(updateRunnable, PERIODIC_REFRESH_MS)
@@ -209,7 +227,10 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        isShuttingDown = false
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+        windowHost = AodDozeWindowReattacher.androidHost(wm)
         createOverlay()
 
         val filter = IntentFilter().apply {
@@ -221,6 +242,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
             addAction("tk.glucodata.action.GLUCOSE_UPDATE")
         }
         androidx.core.content.ContextCompat.registerReceiver(this, screenStateReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        isReceiverRegistered = true
         
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -288,6 +310,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
 
 
     override fun onSensorChanged(event: SensorEvent?) {
+        if (isShuttingDown) return
         if (event?.sensor?.type == Sensor.TYPE_LIGHT) {
             val lux = event.values[0]
             
@@ -324,26 +347,27 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     
     @Suppress("DEPRECATION")
     private fun showOverlay() {
+        if (isShuttingDown) return
         val created = overlayView == null
         if (!created && shownInteractive == isScreenOn) {
             // Asked again by the lock-state rechecks after screen-on (ten a second) and by
             // every System UI window event: already showing, and readings bring their own events.
             return
         }
-        shownInteractive = isScreenOn
         if (created) {
+            val wm = windowManager ?: return
             val inflater = LayoutInflater.from(this)
-            overlayView = inflater.inflate(R.layout.aod_overlay, null)
-            overlayView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            val newView = inflater.inflate(R.layout.aod_overlay, null)
+            newView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             // The overlay always draws a light-on-transparent palette, so an
             // automatic dark conversion (platform force-dark, or a vendor
             // "expanded dark mode") only inverts the value into black on the
             // always-on display. Opt the whole hierarchy out of it.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                overlayView?.isForceDarkAllowed = false
+                newView.isForceDarkAllowed = false
             }
-            
-            params = WindowManager.LayoutParams(
+
+            val newParams = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -352,18 +376,27 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
                         WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
                 PixelFormat.TRANSLUCENT
             )
-            params?.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            params?.y = 100
-            
+            newParams.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            newParams.y = 100
+
             try {
-                windowManager?.addView(overlayView, params)
-            } catch (e: Exception) {}
+                wm.addView(newView, newParams)
+            } catch (e: Exception) {
+                Log.stack(TAG, "overlay addView failed", e)
+                return
+            }
+            overlayView = newView
+            params = newParams
+            windowReattacher.reset()
             chooseOverlayPosition()
         }
+        shownInteractive = isScreenOn
         val prefs = getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
         cachedBaseOpacity = prefs.getFloat("aod_opacity", 1.0f)
-        updateOverlayContent(force = created)
-        applyBurnInProtection(force = true)
+        val drew = updateOverlayContent(force = created, allowDozeReattach = !created && !isScreenOn)
+        if (!drew) {
+            applyBurnInProtection(force = true, allowDozeReattach = false)
+        }
         lastPeriodicRefreshElapsed = SystemClock.elapsedRealtime()
         handler.removeCallbacks(updateRunnable)
         handler.postDelayed(updateRunnable, PERIODIC_REFRESH_MS)
@@ -385,15 +418,18 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         handler.removeCallbacks(updateRunnable)
         handler.removeCallbacks(eventRefreshRunnable)
         eventGate.cancel()
+        windowReattacher.reset()
         drawnInputs = 0L
         lastPeriodicRefreshElapsed = 0L
 
         // Remove the view entirely - instant disappearance like xDrip
         val view = overlayView
         if (view != null) {
-            try {
-                windowManager?.removeView(view)
-            } catch (e: Exception) {}
+            if (view.isAttachedToWindow || view.parent != null) {
+                try {
+                    windowManager?.removeView(view)
+                } catch (e: Exception) {}
+            }
             overlayView = null
             params = null
             currentOverlayPosition = "TOP"
@@ -424,7 +460,8 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     
     // Polling removed as requested
     
-    private fun applyBurnInProtection(force: Boolean = false) {
+    private fun applyBurnInProtection(force: Boolean = false, allowDozeReattach: Boolean = false) {
+        if (isShuttingDown) return
         val view = overlayView ?: return
         val p = params ?: return
         
@@ -503,15 +540,28 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         p.gravity = baseGravity
         p.x = xOffset
         p.y = baseY + yOffset
-        
-        try {
-            windowManager?.updateViewLayout(view, p)
-        } catch (e: Exception) {}
+
+        val host = windowHost ?: return
+        windowReattacher.commit(
+            host = host,
+            view = view,
+            params = p,
+            isInteractive = isCurrentlyInteractive(),
+            allowDozeReattach = allowDozeReattach,
+            nowElapsed = SystemClock.elapsedRealtime(),
+        )
     }
 
-    /** [force] draws even when the readings on screen would not change. */
-    private fun updateOverlayContent(force: Boolean = false) {
-        val view = overlayView ?: return
+    /**
+     * [force] draws even when the readings on screen would not change.
+     * Returns true if the overlay window was committed during this call.
+     */
+    private fun updateOverlayContent(
+        force: Boolean = false,
+        allowDozeReattach: Boolean = true,
+    ): Boolean {
+        if (isShuttingDown) return false
+        val view = overlayView ?: return false
         val usesLightPalette = resolveUsesLightPalette()
         NotificationChartDrawer.setAodUsesLightPalette(usesLightPalette)
 
@@ -666,7 +716,13 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
                 }
             }.value()
         val drawNow = SystemClock.elapsedRealtime()
-        if (!force && inputs == drawnInputs && drawNow - drawnAtElapsed < UNCHANGED_REDRAW_MS) return
+        if (!force && inputs == drawnInputs && drawNow - drawnAtElapsed < UNCHANGED_REDRAW_MS) {
+            if (windowReattacher.isPendingRecovery(view)) {
+                applyBurnInProtection(allowDozeReattach = false)
+                return true
+            }
+            return false
+        }
         drawnInputs = inputs
         drawnAtElapsed = drawNow
         BatteryTrace.bump("aod.overlay.draw", logEvery = 20L)
@@ -769,7 +825,8 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
                 statusView.text = statusText
             }
         }
-        applyBurnInProtection()
+        applyBurnInProtection(allowDozeReattach = allowDozeReattach)
+        return true
     }
 
     private fun estimateChartAnchorFraction(points: List<GlucosePoint>, startT: Long, endT: Long): Float {
@@ -781,6 +838,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (isShuttingDown) return
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val packageName = event.packageName?.toString()
             if (isScreenOn && packageName != null && !isLockscreenPackage(packageName)) {
@@ -793,21 +851,31 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         }
     }
 
-    override fun onInterrupt() {
+    private fun teardown() {
+        isShuttingDown = true
+        cancelQuickLockCheck()
+        hideOverlay()
         serviceScope.cancel()
-        if (overlayView != null) {
+        if (isReceiverRegistered) {
             try {
-                windowManager?.removeView(overlayView)
+                unregisterReceiver(screenStateReceiver)
             } catch (e: Exception) {}
-            overlayView = null
+            isReceiverRegistered = false
         }
-        try {
-            unregisterReceiver(screenStateReceiver)
-            sensorManager?.unregisterListener(this)
-        } catch (e: Exception) {}
-        handler.removeCallbacks(updateRunnable)
-        handler.removeCallbacks(eventRefreshRunnable)
-        eventGate.cancel()
+    }
+
+    override fun onInterrupt() {
+        teardown()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        teardown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
     }
 
     private fun isLockscreenPackage(packageName: String): Boolean {
