@@ -300,7 +300,7 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
     private fun integratedByDriver(payload: WearCalibrationPayload, isRawMode: Boolean): Boolean =
         if (isRawMode) payload.rawIntegratedByDriver else payload.autoIntegratedByDriver
 
-    private fun matchingPayload(sensorId: String?): WearCalibrationPayload? {
+    internal fun matchingPayload(sensorId: String?): WearCalibrationPayload? {
         restoreLocked()
         return selectPayload(payloads.values, sensorId, resolveMainSensorId())
     }

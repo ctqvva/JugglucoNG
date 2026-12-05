@@ -222,6 +222,10 @@
                 <data android:host="*" android:pathPrefix="/sensorhandoff" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/start" android:scheme="wear" />
 </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:host="*" android:path="/forecast" android:scheme="wear" />
+            </intent-filter>
         </service>
 
         <!-- PackageInstaller session status for the in-app updater. Never exported: the commit

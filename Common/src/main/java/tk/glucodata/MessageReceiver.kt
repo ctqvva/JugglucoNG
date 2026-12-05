@@ -22,6 +22,7 @@
 package tk.glucodata
 
 import android.content.Intent
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.*
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +35,17 @@ import tk.glucodata.MessageSender.Companion.isGalaxy
 import tk.glucodata.MessageSender.Companion.sendnetinfo
 import tk.glucodata.Natives
 import tk.glucodata.Natives.setWearosdefaults
+import tk.glucodata.data.prediction.WearForecast
+import tk.glucodata.data.prediction.WearForecastTransport
 
 class MessageReceiver: WearableListenerService() {
+    override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray>? =
+        if (!isWearable && path == WearForecast.PATH && MessageSender.outgoingAllowed()) {
+            WearForecastTransport.respond(data)
+        } else {
+            super.onRequest(nodeId, path, data)
+        }
+
     override fun onMessageReceived(messageEvent: MessageEvent) {
         super.onMessageReceived(messageEvent)
         val data= messageEvent.getData();
