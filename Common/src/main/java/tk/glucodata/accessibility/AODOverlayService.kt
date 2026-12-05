@@ -865,7 +865,11 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
     }
 
     override fun onInterrupt() {
-        teardown()
+        // Android can interrupt accessibility feedback while keeping the service bound.
+        // Hide the current overlay and clear transient timers/recovery state, but keep
+        // receivers and coroutines active so the overlay can resume on the next lock/event.
+        cancelQuickLockCheck()
+        hideOverlay()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
