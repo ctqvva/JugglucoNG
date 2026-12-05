@@ -106,11 +106,13 @@ object WearOngoingActivity : OngoingNotification {
                 override fun onDisplayAdded(displayId: Int) = Unit
                 override fun onDisplayRemoved(displayId: Int) = Unit
                 override fun onDisplayChanged(displayId: Int) {
-                    // Stay lock- and Binder-free on the main looper unless an update was deferred.
-                    if (displayId != Display.DEFAULT_DISPLAY || !gate.hasDeferred()) return
+                    // Stay lock- and Binder-free on the main looper; check pending work under
+                    // publishLock so a wake cannot race past an in-flight updateStatusLocked().
+                    if (displayId != Display.DEFAULT_DISPLAY) return
                     Applic.scheduler.execute {
                         try {
                             synchronized(publishLock) {
+                                if (!gate.hasDeferred()) return@synchronized
                                 if (isDisplayOff(appContext)) return@synchronized
                                 val pendingId = gate.consumeDeferredOnDisplayActive()
                                     ?: return@synchronized
