@@ -3673,4 +3673,23 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="novo_password_low_label">Şifrenin düşük baytı (isteğe bağlı)</string>
     <string name="novo_password_high_label">Şifrenin yüksek baytı (isteğe bağlı)</string>
     <string name="novo_setup_invalid">Bir cihaz kodu ve sonlu k/b değerleri girin (k pozitif olmalı)</string>
+    <string name="ziki_sensor_desc">Kutudaki QR kodunu tarayın veya yamadaki 6 karakterli kodu girin.</string>
+    <string name="ziki_code_label">Yama kodu</string>
+    <string name="ziki_code_hint">6 karakter (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Yama kodu 0-9 ve A-F arasından 6 karakterdir.</string>
+    <string name="ziki_scan_qr">Kutu QR kodunu tara</string>
+    <string name="ziki_scan_action">Yakındaki yamaları ara</string>
+    <string name="ziki_scan_stop">Aramayı durdur</string>
+    <string name="ziki_scan_searching">Yakındaki yamalar aranıyor…</string>
+    <string name="ziki_scan_none">Yama bulunamadı. Yamayı yaklaştırın ve Bluetooth\'u açık tutun.</string>
+    <string name="ziki_scan_failed">Bluetooth araması başarısız. İzinleri ve Bluetooth\'u kontrol edin.</string>
+    <string name="ziki_scan_found">%1$d yama bulundu</string>
+    <string name="ziki_setup_saved_title">Yama kaydedildi</string>
+    <string name="ziki_setup_searching">Henüz bağlanmadı. Uygulama arka planda denemeye devam eder; yama yakında olduğunda bağlanır.</string>
+    <string name="ziki_calibration_action">Kalibrasyon (isteğe bağlı)</string>
+    <string name="ziki_calibration_title">Sensör kalibrasyonu</string>
+    <string name="ziki_k_label">K (eğim)</string>
+    <string name="ziki_b_label">B (kayma)</string>
+    <string name="ziki_calibration_hint">Yalnızca satıcının K ve B değerlerine sahipseniz. Yerleşik varsayılanları kullanmak için ikisini de boş bırakın.</string>
+    <string name="ziki_calibration_invalid">K ve B değerlerini sayı olarak girin veya ikisini de boş bırakın.</string>
 </resources>

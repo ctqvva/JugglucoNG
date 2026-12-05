@@ -3736,4 +3736,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Малодшы байт пароля (неабавязкова)</string>
     <string name="novo_password_high_label">Старшы байт пароля (неабавязкова)</string>
     <string name="novo_setup_invalid">Увядзіце код прылады і канечныя значэнні k/b (k павінна быць станоўчым)</string>
+    <string name="ziki_sensor_desc">Сканіруйце QR-код на скрынцы або ўвядзіце 6-значны код з пластыра.</string>
+    <string name="ziki_code_label">Код пластыра</string>
+    <string name="ziki_code_hint">6 сімвалаў (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Код пластыра складаецца з 6 сімвалаў 0-9 і A-F.</string>
+    <string name="ziki_scan_qr">Сканіраваць QR-код скрынкі</string>
+    <string name="ziki_scan_action">Шукаць пластыры побач</string>
+    <string name="ziki_scan_stop">Спыніць пошук</string>
+    <string name="ziki_scan_searching">Пошук пластыраў побач…</string>
+    <string name="ziki_scan_none">Пластыры не знойдзены. Паднясіце пластыр бліжэй і не выключайце Bluetooth.</string>
+    <string name="ziki_scan_failed">Пошук па Bluetooth не ўдаўся. Праверце дазволы і Bluetooth.</string>
+    <string name="ziki_scan_found">Знойдзена пластыраў: %1$d</string>
+    <string name="ziki_setup_saved_title">Пластыр захаваны</string>
+    <string name="ziki_setup_searching">Пакуль не падключана. Праграма працягвае спробы ў фоне; пластыр падключыцца, калі апынецца побач.</string>
+    <string name="ziki_calibration_action">Каліброўка (неабавязкова)</string>
+    <string name="ziki_calibration_title">Каліброўка сэнсара</string>
+    <string name="ziki_k_label">K (нахіл)</string>
+    <string name="ziki_b_label">B (зрух)</string>
+    <string name="ziki_calibration_hint">Толькі калі ў вас ёсць значэнні K і B ад вытворцы. Пакіньце абодва поля пустымі, каб выкарыстоўваць убудаваныя значэнні.</string>
+    <string name="ziki_calibration_invalid">Увядзіце K і B лікамі або пакіньце абодва поля пустымі.</string>
 </resources>

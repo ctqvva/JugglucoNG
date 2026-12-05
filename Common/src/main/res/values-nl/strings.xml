@@ -3688,4 +3688,23 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="novo_password_low_label">Laag byte van wachtwoord (optioneel)</string>
     <string name="novo_password_high_label">Hoog byte van wachtwoord (optioneel)</string>
     <string name="novo_setup_invalid">Voer een apparaatcode en eindige k/b-waarden in (k moet positief zijn)</string>
+    <string name="ziki_sensor_desc">Scan de QR-code op de doos of voer de 6-cijferige code van de pleister in.</string>
+    <string name="ziki_code_label">Pleistercode</string>
+    <string name="ziki_code_hint">6 tekens (0-9, A-F)</string>
+    <string name="ziki_code_invalid">De pleistercode bestaat uit 6 tekens van 0-9 en A-F.</string>
+    <string name="ziki_scan_qr">QR-code op doos scannen</string>
+    <string name="ziki_scan_action">Pleisters in de buurt zoeken</string>
+    <string name="ziki_scan_stop">Zoeken stoppen</string>
+    <string name="ziki_scan_searching">Pleisters in de buurt zoeken…</string>
+    <string name="ziki_scan_none">Geen pleisters gevonden. Houd de pleister dichterbij en Bluetooth aan.</string>
+    <string name="ziki_scan_failed">Bluetooth-zoekopdracht mislukt. Controleer rechten en Bluetooth.</string>
+    <string name="ziki_scan_found">%1$d pleister(s) gevonden</string>
+    <string name="ziki_setup_saved_title">Pleister opgeslagen</string>
+    <string name="ziki_setup_searching">Nog niet verbonden. De app blijft op de achtergrond proberen; de pleister verbindt wanneer hij in de buurt is.</string>
+    <string name="ziki_calibration_action">Kalibratie (optioneel)</string>
+    <string name="ziki_calibration_title">Sensorkalibratie</string>
+    <string name="ziki_k_label">K (helling)</string>
+    <string name="ziki_b_label">B (offset)</string>
+    <string name="ziki_calibration_hint">Alleen als u de K- en B-waarden van de leverancier hebt. Laat beide leeg om de ingebouwde standaardwaarden te gebruiken.</string>
+    <string name="ziki_calibration_invalid">Voer K en B als getallen in, of laat beide leeg.</string>
 </resources>

@@ -3648,4 +3648,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Byte baixo da senha (opcional)</string>
     <string name="novo_password_high_label">Byte alto da senha (opcional)</string>
     <string name="novo_setup_invalid">Informe um código de dispositivo e valores k/b finitos (k deve ser positivo)</string>
+    <string name="ziki_sensor_desc">Digitalize o código QR da caixa ou introduza o código de 6 caracteres do patch.</string>
+    <string name="ziki_code_label">Código do patch</string>
+    <string name="ziki_code_hint">6 caracteres (0-9, A-F)</string>
+    <string name="ziki_code_invalid">O código do patch tem 6 caracteres de 0-9 e A-F.</string>
+    <string name="ziki_scan_qr">Digitalizar QR da caixa</string>
+    <string name="ziki_scan_action">Procurar patches próximos</string>
+    <string name="ziki_scan_stop">Parar procura</string>
+    <string name="ziki_scan_searching">A procurar patches próximos…</string>
+    <string name="ziki_scan_none">Nenhum patch encontrado. Aproxime o patch e mantenha o Bluetooth ligado.</string>
+    <string name="ziki_scan_failed">A procura Bluetooth falhou. Verifique as permissões e o Bluetooth.</string>
+    <string name="ziki_scan_found">Encontrado(s) %1$d patch(es)</string>
+    <string name="ziki_setup_saved_title">Patch guardado</string>
+    <string name="ziki_setup_searching">Ainda não está ligado. A app continua a tentar em segundo plano; o patch liga-se quando estiver ao alcance.</string>
+    <string name="ziki_calibration_action">Calibração (opcional)</string>
+    <string name="ziki_calibration_title">Calibração do sensor</string>
+    <string name="ziki_k_label">K (declive)</string>
+    <string name="ziki_b_label">B (deslocamento)</string>
+    <string name="ziki_calibration_hint">Apenas se tiver os valores K e B do fabricante. Deixe ambos em branco para usar os valores predefinidos.</string>
+    <string name="ziki_calibration_invalid">Introduza K e B como números ou deixe ambos em branco.</string>
 </resources>

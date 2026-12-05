@@ -28,6 +28,7 @@ public final class SensorSourceResolver {
     public static final int SENSOR_KIND_BIOE = MANAGED_KIND_BASE | 13;
     public static final int SENSOR_KIND_SCGM = MANAGED_KIND_BASE | 14;
     public static final int SENSOR_KIND_NOVO = MANAGED_KIND_BASE | 15;
+    public static final int SENSOR_KIND_ZIKI = MANAGED_KIND_BASE | 12;
     // A driver with no family of its own (the API source): readings another app
     // pushed in, whose sensor this app cannot vouch for.
     public static final int SENSOR_KIND_EXTERNAL = MANAGED_KIND_BASE;
@@ -67,6 +68,7 @@ public final class SensorSourceResolver {
             case SENSOR_KIND_BIOE -> "Bioe";
             case SENSOR_KIND_SCGM -> "Scgm";
             case SENSOR_KIND_NOVO -> "Novo";
+            case SENSOR_KIND_ZIKI -> "Ziki";
             case SENSOR_KIND_CARESENS_AIR -> "CareSenseAir";
             case SENSOR_KIND_EXTERNAL -> "Unknown";
             // Libre 2, and what is left once every flagged or stamped sensor has
@@ -160,6 +162,7 @@ public final class SensorSourceResolver {
             case BIOE -> SENSOR_KIND_BIOE;
             case SCGM -> SENSOR_KIND_SCGM;
             case NOVO -> SENSOR_KIND_NOVO;
+            case ZIKI -> SENSOR_KIND_ZIKI;
             case GENERIC -> SENSOR_KIND_UNKNOWN;
         };
     }
@@ -195,6 +198,7 @@ public final class SensorSourceResolver {
             case SENSOR_KIND_BIOE -> "Bioecare";
             case SENSOR_KIND_SCGM -> "Bioecare SCGM";
             case SENSOR_KIND_NOVO -> "Bioecare NOVO";
+            case SENSOR_KIND_ZIKI -> "Ziki";
             default -> "Unknown";
         };
     }

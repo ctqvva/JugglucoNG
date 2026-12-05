@@ -3775,4 +3775,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Младший байт пароля (необязательно)</string>
     <string name="novo_password_high_label">Старший байт пароля (необязательно)</string>
     <string name="novo_setup_invalid">Введите код устройства и конечные значения k/b (k должно быть положительным)</string>
+    <string name="ziki_sensor_desc">Отсканируйте QR-код на коробке или введите 6-значный код с патча.</string>
+    <string name="ziki_code_label">Код патча</string>
+    <string name="ziki_code_hint">6 символов (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Код патча состоит из 6 символов 0-9 и A-F.</string>
+    <string name="ziki_scan_qr">Сканировать QR-код коробки</string>
+    <string name="ziki_scan_action">Искать патчи рядом</string>
+    <string name="ziki_scan_stop">Остановить поиск</string>
+    <string name="ziki_scan_searching">Поиск патчей рядом…</string>
+    <string name="ziki_scan_none">Патчи не найдены. Поднесите патч ближе и не выключайте Bluetooth.</string>
+    <string name="ziki_scan_failed">Поиск по Bluetooth не удался. Проверьте разрешения и Bluetooth.</string>
+    <string name="ziki_scan_found">Найдено патчей: %1$d</string>
+    <string name="ziki_setup_saved_title">Патч сохранён</string>
+    <string name="ziki_setup_searching">Пока не подключено. Приложение продолжает попытки в фоне; патч подключится, когда окажется рядом.</string>
+    <string name="ziki_calibration_action">Калибровка (необязательно)</string>
+    <string name="ziki_calibration_title">Калибровка сенсора</string>
+    <string name="ziki_k_label">K (наклон)</string>
+    <string name="ziki_b_label">B (смещение)</string>
+    <string name="ziki_calibration_hint">Только если у вас есть значения K и B от производителя. Оставьте оба поля пустыми, чтобы использовать встроенные значения.</string>
+    <string name="ziki_calibration_invalid">Введите K и B числами или оставьте оба поля пустыми.</string>
 </resources>

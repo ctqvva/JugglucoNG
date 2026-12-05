@@ -3757,4 +3757,23 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="novo_password_low_label">Niederwertiges Passwortbyte (optional)</string>
     <string name="novo_password_high_label">Höherwertiges Passwortbyte (optional)</string>
     <string name="novo_setup_invalid">Gerätecode und endliche k/b-Werte eingeben (k muss positiv sein)</string>
+    <string name="ziki_sensor_desc">Scannen Sie den QR-Code auf der Schachtel oder geben Sie den 6-stelligen Code vom Pflaster ein.</string>
+    <string name="ziki_code_label">Pflastercode</string>
+    <string name="ziki_code_hint">6 Zeichen (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Der Pflastercode besteht aus 6 Zeichen von 0-9 und A-F.</string>
+    <string name="ziki_scan_qr">QR-Code der Schachtel scannen</string>
+    <string name="ziki_scan_action">Pflaster in der Nähe suchen</string>
+    <string name="ziki_scan_stop">Suche beenden</string>
+    <string name="ziki_scan_searching">Suche nach Pflastern in der Nähe…</string>
+    <string name="ziki_scan_none">Keine Pflaster gefunden. Bringen Sie das Pflaster näher und lassen Sie Bluetooth an.</string>
+    <string name="ziki_scan_failed">Bluetooth-Suche fehlgeschlagen. Prüfen Sie Berechtigungen und Bluetooth.</string>
+    <string name="ziki_scan_found">%1$d Pflaster gefunden</string>
+    <string name="ziki_setup_saved_title">Pflaster gespeichert</string>
+    <string name="ziki_setup_searching">Noch nicht verbunden. Die App versucht es im Hintergrund weiter; das Pflaster verbindet sich, sobald es in Reichweite ist.</string>
+    <string name="ziki_calibration_action">Kalibrierung (optional)</string>
+    <string name="ziki_calibration_title">Sensorkalibrierung</string>
+    <string name="ziki_k_label">K (Steigung)</string>
+    <string name="ziki_b_label">B (Offset)</string>
+    <string name="ziki_calibration_hint">Nur wenn Sie die K- und B-Werte des Herstellers haben. Lassen Sie beide leer, um die eingebauten Standardwerte zu verwenden.</string>
+    <string name="ziki_calibration_invalid">Geben Sie K und B als Zahlen ein oder lassen Sie beide leer.</string>
 </resources>

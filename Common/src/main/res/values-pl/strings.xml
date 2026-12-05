@@ -3707,4 +3707,23 @@
     <string name="novo_password_low_label">Niski bajt hasła (opcjonalnie)</string>
     <string name="novo_password_high_label">Wysoki bajt hasła (opcjonalnie)</string>
     <string name="novo_setup_invalid">Wpisz kod urządzenia i skończone wartości k/b (k musi być dodatnie)</string>
+    <string name="ziki_sensor_desc">Zeskanuj kod QR z pudełka lub wpisz 6-znakowy kod z plastra.</string>
+    <string name="ziki_code_label">Kod plastra</string>
+    <string name="ziki_code_hint">6 znaków (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Kod plastra to 6 znaków od 0-9 i A-F.</string>
+    <string name="ziki_scan_qr">Zeskanuj kod QR pudełka</string>
+    <string name="ziki_scan_action">Szukaj plastrów w pobliżu</string>
+    <string name="ziki_scan_stop">Zatrzymaj wyszukiwanie</string>
+    <string name="ziki_scan_searching">Wyszukiwanie plastrów w pobliżu…</string>
+    <string name="ziki_scan_none">Nie znaleziono plastrów. Zbliż plaster i pozostaw Bluetooth włączony.</string>
+    <string name="ziki_scan_failed">Wyszukiwanie Bluetooth nie powiodło się. Sprawdź uprawnienia i Bluetooth.</string>
+    <string name="ziki_scan_found">Znaleziono %1$d plaster/plastry</string>
+    <string name="ziki_setup_saved_title">Plaster zapisany</string>
+    <string name="ziki_setup_searching">Jeszcze nie połączono. Aplikacja próbuje w tle; plaster połączy się, gdy będzie w zasięgu.</string>
+    <string name="ziki_calibration_action">Kalibracja (opcjonalna)</string>
+    <string name="ziki_calibration_title">Kalibracja czujnika</string>
+    <string name="ziki_k_label">K (nachylenie)</string>
+    <string name="ziki_b_label">B (przesunięcie)</string>
+    <string name="ziki_calibration_hint">Tylko jeśli masz wartości K i B od producenta. Pozostaw oba puste, aby użyć wartości domyślnych.</string>
+    <string name="ziki_calibration_invalid">Wpisz K i B jako liczby albo pozostaw oba pola puste.</string>
 </resources>

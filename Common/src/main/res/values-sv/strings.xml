@@ -3646,4 +3646,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Låg byte av lösenordet (valfritt)</string>
     <string name="novo_password_high_label">Hög byte av lösenordet (valfritt)</string>
     <string name="novo_setup_invalid">Ange en enhetskod och ändliga k/b-värden (k måste vara positivt)</string>
+    <string name="ziki_sensor_desc">Skanna QR-koden på förpackningen eller ange den 6 tecken långa koden från plåstret.</string>
+    <string name="ziki_code_label">Plåsterkod</string>
+    <string name="ziki_code_hint">6 tecken (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Plåsterkoden består av 6 tecken från 0-9 och A-F.</string>
+    <string name="ziki_scan_qr">Skanna QR-koden på förpackningen</string>
+    <string name="ziki_scan_action">Sök efter plåster i närheten</string>
+    <string name="ziki_scan_stop">Stoppa sökningen</string>
+    <string name="ziki_scan_searching">Söker efter plåster i närheten…</string>
+    <string name="ziki_scan_none">Inga plåster hittades. Flytta plåstret närmare och håll Bluetooth på.</string>
+    <string name="ziki_scan_failed">Bluetooth-sökningen misslyckades. Kontrollera behörigheter och Bluetooth.</string>
+    <string name="ziki_scan_found">Hittade %1$d plåster</string>
+    <string name="ziki_setup_saved_title">Plåstret sparat</string>
+    <string name="ziki_setup_searching">Inte ansluten än. Appen fortsätter försöka i bakgrunden; plåstret ansluter när det är inom räckhåll.</string>
+    <string name="ziki_calibration_action">Kalibrering (valfritt)</string>
+    <string name="ziki_calibration_title">Sensorkalibrering</string>
+    <string name="ziki_k_label">K (lutning)</string>
+    <string name="ziki_b_label">B (förskjutning)</string>
+    <string name="ziki_calibration_hint">Endast om du har tillverkarens K- och B-värden. Lämna båda tomma för att använda de inbyggda standardvärdena.</string>
+    <string name="ziki_calibration_invalid">Ange K och B som tal, eller lämna båda tomma.</string>
 </resources>

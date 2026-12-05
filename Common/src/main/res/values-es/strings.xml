@@ -3912,4 +3912,23 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="novo_password_low_label">Byte bajo de la contraseña (opcional)</string>
     <string name="novo_password_high_label">Byte alto de la contraseña (opcional)</string>
     <string name="novo_setup_invalid">Introduzca un código de dispositivo y valores k/b finitos (k debe ser positivo)</string>
+    <string name="ziki_sensor_desc">Escanea el código QR de la caja o introduce el código de 6 caracteres del parche.</string>
+    <string name="ziki_code_label">Código del parche</string>
+    <string name="ziki_code_hint">6 caracteres (0-9, A-F)</string>
+    <string name="ziki_code_invalid">El código del parche tiene 6 caracteres de 0-9 y A-F.</string>
+    <string name="ziki_scan_qr">Escanear el QR de la caja</string>
+    <string name="ziki_scan_action">Buscar parches cercanos</string>
+    <string name="ziki_scan_stop">Detener búsqueda</string>
+    <string name="ziki_scan_searching">Buscando parches cercanos…</string>
+    <string name="ziki_scan_none">No se encontraron parches. Acerca el parche y mantén el Bluetooth activado.</string>
+    <string name="ziki_scan_failed">La búsqueda Bluetooth falló. Comprueba los permisos y el Bluetooth.</string>
+    <string name="ziki_scan_found">Se encontraron %1$d parche(s)</string>
+    <string name="ziki_setup_saved_title">Parche guardado</string>
+    <string name="ziki_setup_searching">Aún no está conectado. La app sigue intentándolo en segundo plano; el parche se conecta cuando está cerca.</string>
+    <string name="ziki_calibration_action">Calibración (opcional)</string>
+    <string name="ziki_calibration_title">Calibración del sensor</string>
+    <string name="ziki_k_label">K (pendiente)</string>
+    <string name="ziki_b_label">B (desplazamiento)</string>
+    <string name="ziki_calibration_hint">Solo si tiene los valores K y B del fabricante. Déjelos en blanco para usar los valores predeterminados.</string>
+    <string name="ziki_calibration_invalid">Introduzca K y B como números, o deje ambos en blanco.</string>
 </resources>

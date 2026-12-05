@@ -439,6 +439,7 @@ fun DashboardScreen(
     var showBioeWizard by remember { mutableStateOf(false) }
     var showScgmWizard by remember { mutableStateOf(false) }
     var showNovoWizard by remember { mutableStateOf(false) }
+    var showZikiWizard by remember { mutableStateOf(false) }
     // Restricted mode: the empty dashboard offers only the families that may be added, and
     // a setup left open when the session locks again (or its family is dropped) closes.
     val addableSensorTypes = restrictedMode.addableSensorTypes()
@@ -458,6 +459,7 @@ fun DashboardScreen(
         if (tk.glucodata.ui.components.SensorType.BIOE !in allowed) showBioeWizard = false
         if (tk.glucodata.ui.components.SensorType.SCGM !in allowed) showScgmWizard = false
         if (tk.glucodata.ui.components.SensorType.NOVO !in allowed) showNovoWizard = false
+        if (tk.glucodata.ui.components.SensorType.ZIKI !in allowed) showZikiWizard = false
     }
     var journalEditorRequest by remember { mutableStateOf<JournalEditorRequest?>(null) }
     var journalActionTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -963,6 +965,19 @@ fun DashboardScreen(
             onNavigateToReadiness = onNavigateToReadiness,
             onComplete = {
                 showNovoWizard = false
+                viewModel.refreshData()
+            }
+        )
+        return
+    }
+
+    // Ziki / BioeCare CGM Setup Wizard
+    if (showZikiWizard) {
+        tk.glucodata.ui.setup.ZikiSetupWizard(
+            onDismiss = { showZikiWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showZikiWizard = false
                 viewModel.refreshData()
             }
         )
@@ -1628,6 +1643,7 @@ fun DashboardScreen(
                         tk.glucodata.ui.components.SensorType.BIOE -> showBioeWizard = true
                         tk.glucodata.ui.components.SensorType.SCGM -> showScgmWizard = true
                         tk.glucodata.ui.components.SensorType.NOVO -> showNovoWizard = true
+                        tk.glucodata.ui.components.SensorType.ZIKI -> showZikiWizard = true
                 }
             },
                 // Importing writes history, which needs full mode like the settings import.

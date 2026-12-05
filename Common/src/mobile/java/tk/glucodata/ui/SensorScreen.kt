@@ -264,6 +264,7 @@ fun SensorScreen(
     var showBioeWizard by remember { mutableStateOf(false) }
     var showScgmWizard by remember { mutableStateOf(false) }
     var showNovoWizard by remember { mutableStateOf(false) }
+    var showZikiWizard by remember { mutableStateOf(false) }
 
     val openWizard: (tk.glucodata.ui.components.SensorType) -> Unit = { type ->
         when (type) {
@@ -281,6 +282,7 @@ fun SensorScreen(
             tk.glucodata.ui.components.SensorType.BIOE -> showBioeWizard = true
             tk.glucodata.ui.components.SensorType.SCGM -> showScgmWizard = true
             tk.glucodata.ui.components.SensorType.NOVO -> showNovoWizard = true
+            tk.glucodata.ui.components.SensorType.ZIKI -> showZikiWizard = true
         }
     }
 
@@ -305,6 +307,7 @@ fun SensorScreen(
         if (tk.glucodata.ui.components.SensorType.BIOE !in allowed) showBioeWizard = false
         if (tk.glucodata.ui.components.SensorType.SCGM !in allowed) showScgmWizard = false
         if (tk.glucodata.ui.components.SensorType.NOVO !in allowed) showNovoWizard = false
+        if (tk.glucodata.ui.components.SensorType.ZIKI !in allowed) showZikiWizard = false
         if (allowed.isEmpty()) showSensorPicker = false
     }
     val canAddSensor = allowedSensorTypes == null || allowedSensorTypes.isNotEmpty()
@@ -453,6 +456,18 @@ fun SensorScreen(
             onNavigateToReadiness = onNavigateToReadiness,
             onComplete = {
                 showNovoWizard = false
+                viewModel.refreshSensors()
+            }
+        )
+        return
+    }
+
+    if (showZikiWizard) {
+        tk.glucodata.ui.setup.ZikiSetupWizard(
+            onDismiss = { showZikiWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showZikiWizard = false
                 viewModel.refreshSensors()
             }
         )

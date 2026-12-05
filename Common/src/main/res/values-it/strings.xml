@@ -3637,4 +3637,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Byte basso della password (facoltativo)</string>
     <string name="novo_password_high_label">Byte alto della password (facoltativo)</string>
     <string name="novo_setup_invalid">Inserite un codice dispositivo e valori k/b finiti (k deve essere positivo)</string>
+    <string name="ziki_sensor_desc">Scansiona il codice QR della confezione o inserisci il codice di 6 caratteri del cerotto.</string>
+    <string name="ziki_code_label">Codice del cerotto</string>
+    <string name="ziki_code_hint">6 caratteri (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Il codice del cerotto è di 6 caratteri tra 0-9 e A-F.</string>
+    <string name="ziki_scan_qr">Scansiona il QR della confezione</string>
+    <string name="ziki_scan_action">Cerca cerotti vicini</string>
+    <string name="ziki_scan_stop">Interrompi ricerca</string>
+    <string name="ziki_scan_searching">Ricerca di cerotti vicini…</string>
+    <string name="ziki_scan_none">Nessun cerotto trovato. Avvicina il cerotto e tieni il Bluetooth attivo.</string>
+    <string name="ziki_scan_failed">Ricerca Bluetooth non riuscita. Controlla permessi e Bluetooth.</string>
+    <string name="ziki_scan_found">Trovati %1$d cerotto/i</string>
+    <string name="ziki_setup_saved_title">Cerotto salvato</string>
+    <string name="ziki_setup_searching">Non ancora connesso. L\'app continua in background; il cerotto si connette quando è vicino.</string>
+    <string name="ziki_calibration_action">Calibrazione (opzionale)</string>
+    <string name="ziki_calibration_title">Calibrazione del sensore</string>
+    <string name="ziki_k_label">K (pendenza)</string>
+    <string name="ziki_b_label">B (intercetta)</string>
+    <string name="ziki_calibration_hint">Solo se si dispone dei valori K e B del fornitore. Lasciare entrambi vuoti per usare i valori predefiniti.</string>
+    <string name="ziki_calibration_invalid">Inserire K e B come numeri oppure lasciare entrambi vuoti.</string>
 </resources>

@@ -3745,4 +3745,23 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="novo_password_low_label">Нууц үгийн бага байт (сонголтоор)</string>
     <string name="novo_password_high_label">Нууц үгийн өндөр байт (сонголтоор)</string>
     <string name="novo_setup_invalid">Төхөөрөмжийн код болон хязгаарлагдмал k/b утгуудыг оруулна уу (k эерэг байх ёстой)</string>
+    <string name="ziki_sensor_desc">Хайрцаг дээрх QR кодыг уншуулах эсвэл наалт дээрх 6 тэмдэгтийн кодыг оруулна уу.</string>
+    <string name="ziki_code_label">Наалтын код</string>
+    <string name="ziki_code_hint">6 тэмдэгт (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Наалтын код нь 0-9 ба A-F-аас 6 тэмдэгт байна.</string>
+    <string name="ziki_scan_qr">Хайрцагны QR кодыг уншуулах</string>
+    <string name="ziki_scan_action">Ойролцоох наалт хайх</string>
+    <string name="ziki_scan_stop">Хайлтыг зогсоох</string>
+    <string name="ziki_scan_searching">Ойролцоох наалт хайж байна…</string>
+    <string name="ziki_scan_none">Наалт олдсонгүй. Наалтыг ойртуулж, Bluetooth-ыг асаалттай байлгана уу.</string>
+    <string name="ziki_scan_failed">Bluetooth хайлт амжилтгүй. Зөвшөөрөл болон Bluetooth-ыг шалгана уу.</string>
+    <string name="ziki_scan_found">%1$d наалт олдлоо</string>
+    <string name="ziki_setup_saved_title">Наалт хадгалагдлаа</string>
+    <string name="ziki_setup_searching">Одоохондоо холбогдоогүй. Апп арын дэвсгэрт оролдсоор байна; наалт ойрхон үед холбогдоно.</string>
+    <string name="ziki_calibration_action">Калибровк (заавал бус)</string>
+    <string name="ziki_calibration_title">Мэдрэгчийн калибровк</string>
+    <string name="ziki_k_label">K (налуу)</string>
+    <string name="ziki_b_label">B (шилжилт)</string>
+    <string name="ziki_calibration_hint">Зөвхөн нийлүүлэгчийн K ба B утгууд байвал. Суурилагдсан утгыг ашиглахын тулд хоёуланг нь хоосон үлдээнэ үү.</string>
+    <string name="ziki_calibration_invalid">K ба B-г тоогоор оруулах эсвэл хоёуланг нь хоосон үлдээнэ үү.</string>
 </resources>

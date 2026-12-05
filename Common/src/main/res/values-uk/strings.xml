@@ -3741,4 +3741,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Молодший байт пароля (необов’язково)</string>
     <string name="novo_password_high_label">Старший байт пароля (необов’язково)</string>
     <string name="novo_setup_invalid">Введіть код пристрою та скінченні значення k/b (k має бути додатним)</string>
+    <string name="ziki_sensor_desc">Відскануйте QR-код на коробці або введіть 6-значний код із пластиру.</string>
+    <string name="ziki_code_label">Код пластиру</string>
+    <string name="ziki_code_hint">6 символів (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Код пластиру складається з 6 символів 0-9 і A-F.</string>
+    <string name="ziki_scan_qr">Сканувати QR-код коробки</string>
+    <string name="ziki_scan_action">Шукати пластирі поблизу</string>
+    <string name="ziki_scan_stop">Зупинити пошук</string>
+    <string name="ziki_scan_searching">Пошук пластирів поблизу…</string>
+    <string name="ziki_scan_none">Пластирі не знайдено. Піднесіть пластир ближче та не вимикайте Bluetooth.</string>
+    <string name="ziki_scan_failed">Пошук через Bluetooth не вдався. Перевірте дозволи та Bluetooth.</string>
+    <string name="ziki_scan_found">Знайдено пластирів: %1$d</string>
+    <string name="ziki_setup_saved_title">Пластир збережено</string>
+    <string name="ziki_setup_searching">Ще не підключено. Застосунок продовжує спроби у фоні; пластир підключиться, коли опиниться поблизу.</string>
+    <string name="ziki_calibration_action">Калібрування (необов\'язково)</string>
+    <string name="ziki_calibration_title">Калібрування сенсора</string>
+    <string name="ziki_k_label">K (нахил)</string>
+    <string name="ziki_b_label">B (зміщення)</string>
+    <string name="ziki_calibration_hint">Лише якщо у вас є значення K і B від виробника. Залиште обидва поля порожніми, щоб використовувати вбудовані значення.</string>
+    <string name="ziki_calibration_invalid">Введіть K і B числами або залиште обидва поля порожніми.</string>
 </resources>

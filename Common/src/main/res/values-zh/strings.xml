@@ -3808,4 +3808,23 @@
     <string name="novo_password_low_label">密码低位字节（可选）</string>
     <string name="novo_password_high_label">密码高位字节（可选）</string>
     <string name="novo_setup_invalid">请输入设备代码和有限的 k/b 值（k 必须为正数）</string>
+    <string name="ziki_sensor_desc">扫描包装盒上的二维码，或输入贴片上的 6 位代码。</string>
+    <string name="ziki_code_label">贴片代码</string>
+    <string name="ziki_code_hint">6 个字符（0-9、A-F）</string>
+    <string name="ziki_code_invalid">贴片代码为 6 个字符，只能是 0-9 和 A-F。</string>
+    <string name="ziki_scan_qr">扫描包装盒二维码</string>
+    <string name="ziki_scan_action">搜索附近贴片</string>
+    <string name="ziki_scan_stop">停止搜索</string>
+    <string name="ziki_scan_searching">正在搜索附近贴片…</string>
+    <string name="ziki_scan_none">未找到贴片。请将贴片靠近手机并保持蓝牙开启。</string>
+    <string name="ziki_scan_failed">蓝牙搜索失败。请检查权限和蓝牙。</string>
+    <string name="ziki_scan_found">找到 %1$d 个贴片</string>
+    <string name="ziki_setup_saved_title">贴片已保存</string>
+    <string name="ziki_setup_searching">尚未连接。应用会在后台继续尝试；贴片在附近时会自动连接。</string>
+    <string name="ziki_calibration_action">校准（可选）</string>
+    <string name="ziki_calibration_title">传感器校准</string>
+    <string name="ziki_k_label">K（斜率）</string>
+    <string name="ziki_b_label">B（偏移）</string>
+    <string name="ziki_calibration_hint">仅在您有厂商提供的 K 和 B 值时填写。两项留空则使用内置默认值。</string>
+    <string name="ziki_calibration_invalid">请将 K 和 B 都输入为数字，或两项都留空。</string>
 </resources>

@@ -3653,4 +3653,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="novo_password_low_label">Octet faible du mot de passe (facultatif)</string>
     <string name="novo_password_high_label">Octet fort du mot de passe (facultatif)</string>
     <string name="novo_setup_invalid">Saisissez un code d’appareil et des valeurs k/b finies (k doit être positif)</string>
+    <string name="ziki_sensor_desc">Scannez le QR code de la boîte ou saisissez le code à 6 caractères du capteur.</string>
+    <string name="ziki_code_label">Code du capteur</string>
+    <string name="ziki_code_hint">6 caractères (0-9, A-F)</string>
+    <string name="ziki_code_invalid">Le code du capteur comporte 6 caractères parmi 0-9 et A-F.</string>
+    <string name="ziki_scan_qr">Scanner le QR code de la boîte</string>
+    <string name="ziki_scan_action">Rechercher des capteurs à proximité</string>
+    <string name="ziki_scan_stop">Arrêter la recherche</string>
+    <string name="ziki_scan_searching">Recherche de capteurs à proximité…</string>
+    <string name="ziki_scan_none">Aucun capteur trouvé. Rapprochez le capteur et laissez le Bluetooth activé.</string>
+    <string name="ziki_scan_failed">La recherche Bluetooth a échoué. Vérifiez les autorisations et le Bluetooth.</string>
+    <string name="ziki_scan_found">%1$d capteur(s) trouvé(s)</string>
+    <string name="ziki_setup_saved_title">Capteur enregistré</string>
+    <string name="ziki_setup_searching">Pas encore connecté. L\'app continue en arrière-plan ; le capteur se connecte lorsqu\'il est à portée.</string>
+    <string name="ziki_calibration_action">Calibration (facultatif)</string>
+    <string name="ziki_calibration_title">Calibration du capteur</string>
+    <string name="ziki_k_label">K (pente)</string>
+    <string name="ziki_b_label">B (décalage)</string>
+    <string name="ziki_calibration_hint">Uniquement si vous disposez des valeurs K et B du fabricant. Laissez les deux vides pour utiliser les valeurs par défaut.</string>
+    <string name="ziki_calibration_invalid">Saisissez K et B sous forme de nombres, ou laissez les deux vides.</string>
 </resources>
