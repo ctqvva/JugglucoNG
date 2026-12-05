@@ -1079,7 +1079,6 @@ struct NightscoutSlotDiag {
     int finished=0;
     int pollCount=-1;
     uint32_t newestPoll=0;
-    std::span<const ScanData> gdata{};
     int nightiter=-1;
     const char *reason="";
     bool ancient=false;
@@ -1122,8 +1121,8 @@ struct NightscoutSelectionDiag {
         }
 
     void recordVisited(const int sensorid,const SensorGlucoseData *sens,const int pollCount,
-                       const uint32_t newestPoll,std::span<const ScanData> gdata,
-                       const int nightiter,const char *reason,const bool ancient=false) {
+                       const uint32_t newestPoll,const int nightiter,const char *reason,
+                       const bool ancient=false) {
         const sensor *s=(sensorid>=0&&sensorid<=sensors->last())?sensors->getsensor(sensorid):nullptr;
         NightscoutSlotDiag entry{};
         entry.slot=sensorid;
@@ -1140,7 +1139,6 @@ struct NightscoutSelectionDiag {
             entry.finished=s->finished;
         entry.pollCount=pollCount;
         entry.newestPoll=newestPoll;
-        entry.gdata=gdata;
         entry.nightiter=nightiter;
         entry.reason=reason;
         entry.ancient=ancient;
@@ -1220,10 +1218,9 @@ struct NightscoutSelectionDiag {
                     continue;
                 ++activeLogged;
                 }
-            const uint32_t newest=entry.newestPoll?entry.newestPoll:maxValidPollTime(entry.gdata);
             LOGGER("Nightscout slot=%d id=%s fam=%s/%u fin=%d polls=%d newest=%u nightiter=%d reason=%s\n",
                    entry.slot,entry.id,entry.family,entry.managedFamily,entry.finished,
-                   entry.pollCount,newest,entry.nightiter,entry.reason);
+                   entry.pollCount,entry.newestPoll,entry.nightiter,entry.reason);
             }
         }
 };
@@ -1253,11 +1250,11 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false,con
     const Pass pass=sweepSensors(last,inspectNightSensorSlot,[&](const int sensorid)->Turn {
         SensorGlucoseData *sens=sensors->getSensorData(sensorid);
         if(!sens || !sens->getinfo()) {
-            diag.recordVisited(sensorid,sens,-1,0,{},-1,"unreadable");
+            diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
             }
         if(isNightscoutFollowerSensor(sens)) {
-            diag.recordVisited(sensorid,sens,-1,0,{},-1,"follower");
+            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
             return Turn::idle;
             }
         const auto batch=beginNightHistory(sens,sensorid);
@@ -1267,29 +1264,30 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false,con
         const int positer=batch.start;
         LOGGER("%d: positer=%d\n",sensorid,positer);
         if(len==0) {
-            diag.recordVisited(sensorid,sens,len,0,gdata,positer,"no_polls");
+            diag.recordVisited(sensorid,sens,len,0,positer,"no_polls");
             return Turn::idle;
             }
         const int left=len-positer;
         if(left<0) {
-            diag.recordVisited(sensorid,sens,len,0,gdata,positer,"cursor_beyond_data");
+            diag.recordVisited(sensorid,sens,len,validPollTimeAt(gdata,len-1),positer,"cursor_beyond_data");
             return Turn::idle;
             }
         if(left==0) {
-            diag.recordVisited(sensorid,sens,len,0,gdata,positer,"caught_up");
+            diag.recordVisited(sensorid,sens,len,validPollTimeAt(gdata,len-1),positer,"caught_up");
             return Turn::idle;
             }
         const uint32_t maxTail=maxValidPollTime(gdata,positer);
         if(maxTail==0) {
-            diag.recordVisited(sensorid,sens,len,0,gdata,positer,positer==0?"no_polls":"caught_up");
+            const uint32_t approxLast=positer>0?validPollTimeAt(gdata,positer-1):0;
+            diag.recordVisited(sensorid,sens,len,approxLast,positer,positer==0?"no_polls":"caught_up");
             return Turn::idle;
             }
         if(maxTail<=mintime) {
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"stale_only",true);
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"stale_only",true);
             return Turn::idle;
             }
         if(prioritizeRecent && left>1 && !uploadRecentV3(sensorid,sens,sensorname,gdata,mintime)) {
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"failed");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"failed");
             return Turn::failed;
             }
         bool sawCovered=false;
@@ -1324,17 +1322,17 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false,con
             [&] {return liveWakePending() || nightHistoryChanged(sens,batch);});
         const Turn finalTurn=(turn!=Turn::failed && nightHistoryChanged(sens,batch))?Turn::interrupted:turn;
         if(finalTurn==Turn::failed)
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"failed");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"failed");
         else if(finalTurn==Turn::interrupted)
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"interrupted");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"interrupted");
         else if(finalTurn==Turn::busy)
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"sent");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"sent");
         else if(sawCovered)
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"covered");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"covered");
         else if(sawThinned)
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"thinned");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"thinned");
         else
-            diag.recordVisited(sensorid,sens,len,maxTail,gdata,positer,"all_filtered");
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"all_filtered");
         return finalTurn;
         },[&](const int sensorid,const SensorSlotMeta &,const SlotDecision decision) {
             diag.recordSkip(sensorid,decision);
@@ -1365,11 +1363,11 @@ static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false,cons
     const Pass pass=sweepSensors(last,inspectNightSensorSlot,[&](const int sensorid)->Turn {
         SensorGlucoseData *sens=sensors->getSensorData(sensorid);
         if(!sens || !sens->getinfo()) {
-            diag.recordVisited(sensorid,sens,-1,0,{},-1,"unreadable");
+            diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
             }
         if(isNightscoutFollowerSensor(sens)) {
-            diag.recordVisited(sensorid,sens,-1,0,{},-1,"follower");
+            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
             return Turn::idle;
             }
         const auto batch=beginNightHistory(sens,sensorid);
@@ -1379,29 +1377,30 @@ static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false,cons
         const int positer=batch.start;
         LOGGER("%d: positer=%d\n",sensorid,positer);
         if(totallen==0) {
-            diag.recordVisited(sensorid,sens,totallen,0,gdata,positer,"no_polls");
+            diag.recordVisited(sensorid,sens,totallen,0,positer,"no_polls");
             return Turn::idle;
             }
         const int left=totallen-positer;
         if(left<0) {
-            diag.recordVisited(sensorid,sens,totallen,0,gdata,positer,"cursor_beyond_data");
+            diag.recordVisited(sensorid,sens,totallen,validPollTimeAt(gdata,totallen-1),positer,"cursor_beyond_data");
             return Turn::idle;
             }
         if(left==0) {
-            diag.recordVisited(sensorid,sens,totallen,0,gdata,positer,"caught_up");
+            diag.recordVisited(sensorid,sens,totallen,validPollTimeAt(gdata,totallen-1),positer,"caught_up");
             return Turn::idle;
             }
         const uint32_t maxTail=maxValidPollTime(gdata,positer);
         if(maxTail==0) {
-            diag.recordVisited(sensorid,sens,totallen,0,gdata,positer,positer==0?"no_polls":"caught_up");
+            const uint32_t approxLast=positer>0?validPollTimeAt(gdata,positer-1):0;
+            diag.recordVisited(sensorid,sens,totallen,approxLast,positer,positer==0?"no_polls":"caught_up");
             return Turn::idle;
             }
         if(maxTail<=mintime) {
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"stale_only",true);
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"stale_only",true);
             return Turn::idle;
             }
         if(prioritizeRecent && left>1 && !uploadRecentV1(sensorid,sens,sensorname,gdata,mintime)) {
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"failed");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"failed");
             return Turn::failed;
             }
         bool sawCovered=false;
@@ -1467,17 +1466,17 @@ static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false,cons
             [&] {return liveWakePending() || nightHistoryChanged(sens,batch);});
         const Turn finalTurn=(turn!=Turn::failed && nightHistoryChanged(sens,batch))?Turn::interrupted:turn;
         if(finalTurn==Turn::failed)
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"failed");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"failed");
         else if(finalTurn==Turn::interrupted)
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"interrupted");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"interrupted");
         else if(finalTurn==Turn::busy)
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"sent");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"sent");
         else if(sawCovered)
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"covered");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"covered");
         else if(sawThinned)
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"thinned");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"thinned");
         else
-            diag.recordVisited(sensorid,sens,totallen,maxTail,gdata,positer,"all_filtered");
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"all_filtered");
         return finalTurn;
         },[&](const int sensorid,const SensorSlotMeta &,const SlotDecision decision) {
             diag.recordSkip(sensorid,decision);
