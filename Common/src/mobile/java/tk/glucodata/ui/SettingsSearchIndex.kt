@@ -14,7 +14,7 @@ import tk.glucodata.ui.symbols.Symbols
 
 /** Something on the Settings tab itself that opens a dialog or sheet rather than a screen. */
 internal enum class SettingsSearchAction {
-    THEME, LANGUAGE, UNIT, KEEP_DISPLAYED_VALUES, BACKUPS, EXPORT, IMPORT,
+    THEME, UNIT, KEEP_DISPLAYED_VALUES, BACKUPS, EXPORT, IMPORT,
     RESTART, CLEAR_HISTORY, FACTORY_RESET,
 }
 
@@ -92,7 +92,7 @@ internal enum class SettingsSearchTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL, 
  * a result never opens a screen that lacks it.
  */
 internal enum class SettingsSearchCondition {
-    LIBREVIEW, DEXCOM_SHARE, MQ_ACCOUNT, OTTAI, HEALTH_CONNECT, LIBRE2_IDENTITY, APP_TREND,
+    LIBRE3, LIBREVIEW, DEXCOM_SHARE, CLARITY, CLARITY_JOURNAL, MQ_ACCOUNT, OTTAI, HEALTH_CONNECT, LIBRE2_IDENTITY, APP_TREND,
 
     /** iCan Health cloud is shown once set up, or while an iCan sensor is active. */
     ICAN_HEALTH,
@@ -287,6 +287,7 @@ internal object SettingsSearchIndex {
     private val SHARING = listOf(R.string.settings_section_sharing)
     private val PHONE_APPS = SHARING + R.string.settings_phone_apps_title
     private val NIGHTSCOUT = SHARING + R.string.nightscout_settings_title
+    private val CLARITY = SHARING + R.string.clarity_title
     private val LIBREVIEW = SHARING + R.string.libreview_config
     private val MIRROR = SHARING + R.string.mirror
     private val CLONE_NETWORK = MIRROR + R.string.clone_network_settings
@@ -314,7 +315,7 @@ internal object SettingsSearchIndex {
         // General (first group, no label)
         SettingsSearchEntry(R.string.theme_title, TOP, Symbols.DarkModeFilled, P, action(SettingsSearchAction.THEME),
             keywords = listOf(R.string.theme_light, R.string.theme_dark)),
-        SettingsSearchEntry(R.string.languagename, TOP, Symbols.LanguageFilled, P, action(SettingsSearchAction.LANGUAGE)),
+        SettingsSearchEntry(R.string.languagename, TOP, Symbols.LanguageFilled, P, route(LANGUAGE_SETTINGS_ROUTE)),
         SettingsSearchEntry(R.string.settings_unit_title, TOP, Symbols.StraightenFilled, P, action(SettingsSearchAction.UNIT),
             terms = listOf("mg/dL", "mmol/L")),
         SettingsSearchEntry(R.string.app_updates_title, TOP, Symbols.SystemUpdateFilled, P, route("settings/app-updates")),
@@ -345,20 +346,35 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.preemptive_snooze, ALERTS, Symbols.SnoozeFilled, E, route("settings/alerts"),
             anchor = row(R.string.preemptive_snooze)),
         SettingsSearchEntry(R.string.talker, ALERTS, Symbols.VolumeUpFilled, E, route("settings/alerts/talker"),
-            keywords = listOf(R.string.speakglucose, R.string.voice_readings),
-            terms = listOf("TTS")),
+            keywords = listOf(R.string.speakglucose, R.string.voice_readings, R.string.voice_volume_title),
+            terms = listOf("TTS", "volume", "loud")),
         SettingsSearchEntry(R.string.speakglucose, TALKER, Symbols.VolumeUpFilled, E, route("settings/alerts/talker"),
             anchor = row(R.string.speakglucose)),
         SettingsSearchEntry(R.string.speakalarms, TALKER, Symbols.NotificationsActiveFilled, E, route("settings/alerts/talker"),
             anchor = row(R.string.speakalarms)),
         SettingsSearchEntry(R.string.voice_chime_title, TALKER, Symbols.DoorbellFilled, E, route("settings/alerts/talker"),
             anchor = SettingsSearchAnchors.VOICE_CHIME),
+        SettingsSearchEntry(R.string.voice_speak_twice_title, TALKER, Symbols.RepeatFilled, E, route("settings/alerts/talker"),
+            terms = listOf("repeat", "twice"), anchor = row(R.string.voice_speak_twice_title)),
         SettingsSearchEntry(R.string.override_silent_mode, TALKER, Symbols.NotificationsActiveFilled, E,
             route("settings/alerts/talker"), anchor = SettingsSearchAnchors.VOICE_OVERRIDE_SILENT),
         SettingsSearchEntry(R.string.talker_media_sound, TALKER, Symbols.MusicNoteFilled, E, route("settings/alerts/talker"),
             anchor = row(R.string.talker_media_sound)),
         SettingsSearchEntry(R.string.voice_schedule_title, TALKER, Symbols.ScheduleFilled, E, route("settings/alerts/talker"),
             anchor = SettingsSearchAnchors.VOICE_SCHEDULE),
+        SettingsSearchEntry(R.string.voice_bt_audio_title, TALKER, Symbols.DirectionsCarFilled, E,
+            route("settings/alerts/talker"),
+            keywords = listOf(
+                R.string.voice_bt_devices_title,
+                R.string.voice_bt_car_mode_title,
+                R.string.voice_bt_interval_title,
+                R.string.voice_bt_speak_alarms_title,
+                R.string.voice_bt_announce_connect_title,
+                R.string.voice_bt_announce_delay_title,
+                R.string.voice_bt_media_stream_title,
+            ),
+            terms = listOf("Bluetooth", "car", "driving", "vehicle", "Android Auto"),
+            anchor = row(R.string.voice_bt_audio_title)),
         SettingsSearchEntry(R.string.voice_quick_dashboard, TALKER, Symbols.SpaceDashboardFilled, E,
             route("settings/alerts/talker"), anchor = row(R.string.voice_quick_dashboard)),
         SettingsSearchEntry(R.string.voice_quick_notification, TALKER, Symbols.NotificationsFilled, E,
@@ -632,6 +648,18 @@ internal object SettingsSearchIndex {
             keywords = listOf(R.string.dexcom_share_desc), condition = SettingsSearchCondition.DEXCOM_SHARE),
         SettingsSearchEntry(R.string.lumiflex_cloud_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/lumiflex"),
             keywords = listOf(R.string.lumiflex_cloud_subtitle), condition = SettingsSearchCondition.LUMIFLEX),
+        SettingsSearchEntry(R.string.clarity_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/clarity"),
+            keywords = listOf(R.string.clarity_desc, R.string.clarity_send_enabled), terms = listOf("Clarity", "Dexcom", "clinic"),
+            condition = SettingsSearchCondition.CLARITY),
+        SettingsSearchEntry(R.string.clarity_change_start, CLARITY, Symbols.DateRangeFilled, T, route("settings/clarity"),
+            keywords = listOf(R.string.clarity_change_start_title), condition = SettingsSearchCondition.CLARITY,
+            anchor = row(R.string.clarity_change_start)),
+        SettingsSearchEntry(R.string.clarity_use_history, CLARITY, Symbols.HistoryFilled, T, route("settings/clarity"),
+            keywords = listOf(R.string.clarity_use_history_desc), terms = listOf("Libre 3"),
+            condition = SettingsSearchCondition.CLARITY, anchor = row(R.string.clarity_use_history)),
+        SettingsSearchEntry(R.string.clarity_send_journal, CLARITY, Symbols.EditNoteFilled, T, route("settings/clarity"),
+            keywords = listOf(R.string.clarity_send_journal_desc), terms = listOf("carbs", "insulin", "journal", "Clarity"),
+            condition = SettingsSearchCondition.CLARITY_JOURNAL, anchor = row(R.string.clarity_send_journal)),
         SettingsSearchEntry(R.string.mq_account_title, SHARING, Symbols.AccountCircleFilled, T, route("settings/mq-account"),
             keywords = listOf(R.string.settings_mq_account_desc), terms = listOf("Glutec"),
             condition = SettingsSearchCondition.MQ_ACCOUNT),
@@ -698,6 +726,12 @@ internal object SettingsSearchIndex {
             route("settings/insulin-pens"), terms = listOf("NFC"), anchor = row(R.string.insulin_pen_background_title)),
         SettingsSearchEntry(R.string.meterlist, DEVICES, Symbols.BloodtypeFilled, P, route("settings/glucose-meters"),
             keywords = listOf(R.string.glucose_meters_desc)),
+        SettingsSearchEntry(R.string.libre3_managed_title, DEVICES, Symbols.NfcFilled, P, route("settings/libre3"),
+            keywords = listOf(R.string.libre3_managed_settings_desc), terms = listOf("Libre 3", "Libre 3 Plus", "Lingo", "NFC"),
+            condition = SettingsSearchCondition.LIBRE3),
+        SettingsSearchEntry(R.string.libre3_managed_receiver_account, DEVICES + R.string.libre3_managed_title,
+            Symbols.KeyFilled, P, route("settings/libre3"), condition = SettingsSearchCondition.LIBRE3,
+            anchor = row(R.string.libre3_managed_receiver_account)),
 
         // Backup and restore
         SettingsSearchEntry(R.string.scheduled_backup_title, BACKUP, Symbols.BackupFilled, S, action(SettingsSearchAction.BACKUPS)),

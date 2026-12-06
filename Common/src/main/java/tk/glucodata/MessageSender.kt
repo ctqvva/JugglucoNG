@@ -43,6 +43,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedListener {
     private val messageClient by lazy { Wearable.getMessageClient(activity) }
+    internal suspend fun requestForecast(nodeId: String, data: ByteArray): ByteArray =
+        messageClient.sendRequest(nodeId, tk.glucodata.data.prediction.WearForecast.PATH, data).await()
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }
@@ -50,7 +53,7 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
     public val galaxywatch by lazy {
         isGalaxy(localnodeall) }
 
-    var nodes: Set<Node>? = null
+    @Volatile var nodes: Set<Node>? = null
     private var nexttimes:LongArray?=null
 
     private fun setnodes(ns:Set<Node>) {
@@ -257,6 +260,13 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
      }
     public fun sendToggleState(nodeName:String,data:ByteArray) {
         nameSendMessage(nodeName,WearMessagePath.TOGGLES,data)
+     }
+    /** Phone: mirrors full built-in alert configs (thresholds, sound/delivery, evaluation). */
+    public fun sendAlertConfig(data:ByteArray) {
+        sendmessage(WearMessagePath.ALERT_CONFIG,data)
+     }
+    public fun sendAlertConfig(nodeName:String,data:ByteArray) {
+        nameSendMessage(nodeName,WearMessagePath.ALERT_CONFIG,data)
      }
     /** Watch: asks the phone to flip a switch. */
     public fun sendToggleCommand(data:ByteArray) {

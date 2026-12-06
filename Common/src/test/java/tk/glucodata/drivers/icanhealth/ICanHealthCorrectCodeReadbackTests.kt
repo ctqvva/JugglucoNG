@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattService
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import java.time.Duration
 import java.util.UUID
 import org.junit.After
@@ -21,6 +22,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSystemClock
 import tk.glucodata.Applic
+import tk.glucodata.Log
 import tk.glucodata.SuperGattCallback
 
 /** Real F2/F6 callbacks and GATT queue, with only the radio/native storage substituted. */
@@ -34,8 +36,10 @@ class ICanHealthCorrectCodeReadbackTests {
     private lateinit var radio: ICanCorrectCodeGatt
     private lateinit var characteristic: BluetoothGattCharacteristic
     private lateinit var handler: Handler
+    private var originalTracing = false
 
     @Before fun setUp() {
+        originalTracing = Log.doLog
         Applic.app = RuntimeEnvironment.getApplication() as Applic
         manager = ICanHealthBleManager(serial, 0L)
         gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
@@ -60,7 +64,10 @@ class ICanHealthCorrectCodeReadbackTests {
         shadowOf(handler.looper).pause()
     }
 
-    @After fun tearDown() { manager.destroy() }
+    @After fun tearDown() {
+        manager.destroy()
+        Log.doLog = originalTracing
+    }
 
     @Test fun onlyTheFinalAckRequestsF6AndItsReplyUpdatesTheUiSnapshot() {
         armChain(index = 0)
@@ -83,6 +90,104 @@ class ICanHealthCorrectCodeReadbackTests {
         assertEquals("F6 0x024E (590), x13 0.590",
             manager.getManagedUiSnapshot(serial)!!.sensorDetailTelemetry)
         assertFalse(get("correctCodeChainActive") as Boolean)
+    }
+
+    @Test fun factoryCalibrationStateFollowsF6Marker() {
+        assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationInstalled)
+        notify(0x1c, 0xf6, 1, 0x4e, 0x02)
+        assertEquals(true, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationInstalled)
+        notify(0x1c, 0xf6, 1, 0xff, 0xff)
+        assertEquals(false, manager.getManagedUiSnapshot(serial)!!.factoryCalibrationInstalled)
+    }
+
+    @Test fun setupReadsStandardTelemetryAndStaysStreamingWithTracingEnabled() {
+        val battery = telemetryService(ICanHealthConstants.BATTERY_SERVICE, ICanHealthConstants.BATTERY_LEVEL)
+        val batteryLevel = battery.getCharacteristic(ICanHealthConstants.BATTERY_LEVEL)
+            .apply { value = byteArrayOf(73) }
+        val dis = BluetoothGattService(
+            ICanHealthConstants.DEVICE_INFO_SERVICE,
+            BluetoothGattService.SERVICE_TYPE_PRIMARY,
+        )
+        val manufacturer = BluetoothGattCharacteristic(
+            ICanHealthConstants.MANUFACTURER_NAME,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        ).apply { value = "Sinocare".toByteArray() }
+        val hardware = BluetoothGattCharacteristic(
+            ICanHealthConstants.HARDWARE_REVISION,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        ).apply { value = "HW-1".toByteArray() }
+        dis.addCharacteristic(manufacturer)
+        dis.addCharacteristic(hardware)
+
+        val vendor = telemetryService(
+            UUID.fromString("ec61a454-ed00-a5e8-b8f9-de9ec026ec51"),
+            UUID.fromString("ec61a454-ed01-a5e8-b8f9-de9ec026ec51"),
+        )
+        radio.addService(battery)
+        radio.addService(dis)
+        radio.addService(vendor)
+        set("disService", dis)
+        Log.doLog = true
+        startPostAuthSetup()
+        manager.onCharacteristicRead(gatt, batteryLevel, BluetoothGatt.GATT_SUCCESS)
+        manager.onCharacteristicRead(gatt, manufacturer, BluetoothGatt.GATT_SUCCESS)
+        manager.onCharacteristicRead(gatt, hardware, BluetoothGatt.GATT_SUCCESS)
+
+        assertEquals(listOf(batteryLevel.uuid, manufacturer.uuid, hardware.uuid), radio.reads)
+        assertEquals(73, manager.getManagedUiSnapshot(serial)!!.batteryPercent)
+        assertEquals("Sinocare", get("vendorManufacturer"))
+        assertEquals("HW-1", get("vendorHardwareRevision"))
+        assertEquals(ICanHealthBleManager.Phase.STREAMING, manager.phase)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(11))
+        assertFalse(radio.closed)
+    }
+
+    @Test fun anOptionalTimeoutRetiresGattAndSkipsOnlyThatReadOnReconnect() {
+        val battery = telemetryService(ICanHealthConstants.BATTERY_SERVICE, ICanHealthConstants.BATTERY_LEVEL)
+        val dis = telemetryService(ICanHealthConstants.DEVICE_INFO_SERVICE, ICanHealthConstants.MANUFACTURER_NAME)
+        radio.addService(battery)
+        radio.addService(dis)
+        set("disService", dis)
+        Log.doLog = false
+        startPostAuthSetup()
+        assertEquals(listOf(ICanHealthConstants.BATTERY_LEVEL), radio.reads)
+        val retired = radio
+        (get("gattOpTimeoutRunnable") as Runnable).run()
+        assertTrue(retired.closed)
+
+        replaceTransport()
+        radio.addService(battery)
+        radio.addService(dis)
+        set("disService", dis)
+        startPostAuthSetup()
+        assertEquals(listOf(ICanHealthConstants.MANUFACTURER_NAME), radio.reads)
+    }
+
+    private fun startPostAuthSetup() {
+        set("postAuthSetupStarted", false)
+        manager.javaClass.getDeclaredMethod("startPostAuthSetup", String::class.java)
+            .apply { isAccessible = true }.invoke(manager, "test")
+    }
+
+    private fun telemetryService(service: UUID, characteristic: UUID) =
+        BluetoothGattService(service, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(BluetoothGattCharacteristic(characteristic, BluetoothGattCharacteristic.PROPERTY_READ, 0))
+        }
+
+    @Test fun batteryLevelReadIsExposedInSnapshot() {
+        val battery = BluetoothGattCharacteristic(
+            ICanHealthConstants.BATTERY_LEVEL,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            0,
+        )
+        radio.service!!.addCharacteristic(battery)
+        battery.value = byteArrayOf(73)
+
+        manager.onCharacteristicRead(gatt, battery, BluetoothGatt.GATT_SUCCESS)
+
+        assertEquals(73, manager.getManagedUiSnapshot(serial)!!.batteryPercent)
     }
 
     @Test fun anUnchangedF6ReplyDoesNotStartAnotherWriteChain() {
@@ -108,6 +213,67 @@ class ICanHealthCorrectCodeReadbackTests {
         notify(0x1c, 0xf2, 0)
         shadowOf(handler.looper).idle()
         assertEquals(0, readbackCount())
+        assertFalse(get("correctCodeChainActive") as Boolean)
+    }
+
+    @Test fun aNewGattCannotRetryAnExplicitRejectionBeforeItsDeadline() {
+        cacheFactoryTable(serial)
+        set("startCommandIssuedThisConnection", false)
+        armChain(index = 0)
+        notify(0x1c, 0xf2, 2)
+        shadowOf(handler.looper).idle()
+
+        manager.javaClass.getDeclaredMethod("resetConnectionAttemptState").apply { isAccessible = true }
+            .invoke(manager)
+        replaceTransport()
+        set("startCommandIssuedThisConnection", false)
+        notify(0x1c, 0xf6, 1, 0xff, 0xff)
+        shadowOf(handler.looper).idleFor(Duration.ofMillis(59_999))
+        assertTrue(radio.writes.isEmpty())
+        shadowOf(handler.looper).idleFor(Duration.ofMillis(1))
+        assertEquals(1, radio.writes.size)
+        assertEquals(0xf2, radio.writes.single()[0].toInt() and 0xff)
+    }
+
+    @Test fun matchingCacheCommitUsesTheExistingQueueAndEligibleTime() {
+        set("startCommandIssuedThisConnection", false)
+        set("rawSerialFromDevice", "9ab99a990003000000000000")
+        set("gattOpActive", true)
+        assertFalse(scheduleCorrectCode())
+
+        cacheFactoryTable("ABC0000005800")
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(4))
+        assertFalse(get("correctCodeChainActive") as Boolean)
+
+        cacheFactoryTable(serial)
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(handler.looper).idle()
+        assertTrue(get("correctCodeChainActive") as Boolean)
+        assertTrue(radio.writes.isEmpty())
+        // A stale F2 reply while the new packet is only queued must not start backoff.
+        notify(0x1c, 0xf2, 2)
+        shadowOf(handler.looper).idle()
+        assertTrue(get("correctCodeChainActive") as Boolean)
+        manager.javaClass.getDeclaredMethod("finishGattOp").apply { isAccessible = true }.invoke(manager)
+        val expected = ICanHealthCorrectCode.buildCorrectCodeChunks(
+            (1..25).associate { "x$it" to 1f }, byteArrayOf(1, 2, 3, 4), serial, useNewKey = false,
+        )!!
+        assertArrayEquals(expected.first(), radio.writes.single())
+    }
+
+    @Test fun aCacheCommitFromTheOldConnectionCannotArmTheReplacement() {
+        set("startCommandIssuedThisConnection", false)
+        assertFalse(scheduleCorrectCode())
+        cacheFactoryTable(serial)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        manager.javaClass.getDeclaredMethod("resetConnectionAttemptState").apply { isAccessible = true }
+            .invoke(manager)
+        replaceTransport()
+        set("startCommandIssuedThisConnection", false)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(4))
+        assertTrue(radio.writes.isEmpty())
         assertFalse(get("correctCodeChainActive") as Boolean)
     }
 
@@ -315,6 +481,16 @@ class ICanHealthCorrectCodeReadbackTests {
         radio.writes.clear()
     }
 
+    private fun cacheFactoryTable(factorySerial: String) {
+        val table = (1..25).joinToString(prefix = "{", postfix = "}") { "\"x$it\":1.0" }
+        Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit()
+            .putString(ICanHealthConstants.PREF_CGM_CODE_PREFIX + factorySerial, table).commit()
+    }
+
+    private fun scheduleCorrectCode(): Boolean =
+        manager.javaClass.getDeclaredMethod("scheduleCorrectCodeWrite", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, false) as Boolean
+
     private fun replaceTransport() {
         val service = radio.service!!
         gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
@@ -361,10 +537,20 @@ class ICanHealthCorrectCodeReadbackTests {
 @Implements(value = BluetoothGatt::class, callThroughByDefault = false)
 class ICanCorrectCodeGatt {
     var service: BluetoothGattService? = null
+    val services = mutableListOf<BluetoothGattService>()
     val writes = mutableListOf<ByteArray>()
+    val reads = mutableListOf<UUID>()
     var writeStarts = true
     var closed = false
-    @Implementation fun getService(uuid: UUID): BluetoothGattService? = service?.takeIf { it.uuid == uuid }
+    fun addService(service: BluetoothGattService) {
+        services.add(service)
+    }
+    @Implementation fun getService(uuid: UUID): BluetoothGattService? =
+        services.firstOrNull { it.uuid == uuid } ?: service?.takeIf { it.uuid == uuid }
+    @Implementation fun readCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
+        reads += characteristic.uuid
+        return true
+    }
     @Implementation fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
         writes.add(characteristic.value.copyOf())
         return writeStarts

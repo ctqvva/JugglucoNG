@@ -21,6 +21,8 @@ import tk.glucodata.CloneSensorRegistry
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.HistoryReplaceOutcome
 import tk.glucodata.HistorySourceProvenance
+import tk.glucodata.HistoryWriteListener
+import tk.glucodata.HistoryWriteOutcome
 import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
@@ -36,6 +38,7 @@ import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.util.inDisplayUnit
+import java.io.File
 import java.util.HashMap
 import java.util.LinkedHashSet
 import java.util.concurrent.locks.ReentrantLock
@@ -413,64 +416,47 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
         }
 
-        /**
-         * Backfill arrives one BLE notification at a time — roughly sixteen readings each,
-         * ten times a second on a fast sensor. Writing a Room transaction per notification
-         * meant a delete-range plus an insert ten times a second, each one previously on a
-         * freshly created CoroutineScope, for the whole length of the connection.
-         *
-         * Batches are therefore accumulated per sensor and flushed once the burst pauses, or
-         * once enough readings have piled up that waiting no longer pays. Live readings do
-         * not come through here, so nothing user-visible is delayed by the coalescing window.
-         */
-        private const val HISTORY_BATCH_COALESCE_MS = 400L
-        private const val HISTORY_BATCH_MAX_PENDING = 512
-
         private val historyBatchScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
         )
-        private val historyBatchLock = Any()
-        private val pendingHistoryBatches = HashMap<String, ArrayList<HistoryReading>>()
-        private val historyBatchFlushJobs = HashMap<String, kotlinx.coroutines.Job>()
 
-        private fun enqueueHistoryBatch(roomSerial: String, readings: List<HistoryReading>) {
-            val flushNow: List<HistoryReading>?
-            synchronized(historyBatchLock) {
-                val pending = pendingHistoryBatches.getOrPut(roomSerial) { ArrayList() }
-                pending.addAll(readings)
-                if (pending.size >= HISTORY_BATCH_MAX_PENDING) {
-                    historyBatchFlushJobs.remove(roomSerial)?.cancel()
-                    flushNow = pendingHistoryBatches.remove(roomSerial)
-                } else {
-                    flushNow = null
-                    if (!historyBatchFlushJobs.containsKey(roomSerial)) {
-                        historyBatchFlushJobs[roomSerial] = historyBatchScope.launch {
-                            kotlinx.coroutines.delay(HISTORY_BATCH_COALESCE_MS)
-                            val batch = synchronized(historyBatchLock) {
-                                historyBatchFlushJobs.remove(roomSerial)
-                                pendingHistoryBatches.remove(roomSerial)
-                            }
-                            writeHistoryBatch(roomSerial, batch)
-                        }
-                    }
-                }
-            }
-            if (flushNow != null) {
-                historyBatchScope.launch { writeHistoryBatch(roomSerial, flushNow) }
-            }
+        /** Every asynchronous batch write; the direct writes below keep their order with it. */
+        internal val batchWriter: HistoryBatchWriter by lazy {
+            HistoryBatchWriter(
+                scope = historyBatchScope,
+                openJournal = {
+                    // Not backed up: readings a restored phone never took are not pending on it.
+                    Applic.app?.noBackupFilesDir?.let { HistoryBatchJournal(File(it, "pending_history.log")) }
+                },
+                store = { sensorSerial, readings ->
+                    HistoryRepository().writeBuckets(sensorSerial, readings, SENSOR_MINUTE_BUCKET_MS)
+                },
+                onStored = { stored ->
+                    HistoryRepository().afterBucketsStored(stored.rows)
+                    UiRefreshBus.requestDataRefresh()
+                },
+            )
         }
 
-        private suspend fun writeHistoryBatch(roomSerial: String, batch: List<HistoryReading>?) {
-            if (batch.isNullOrEmpty()) return
-            try {
-                HistoryRepository().storeReadingsReplacingSensorBuckets(
-                    sensorSerial = roomSerial,
-                    readings = batch,
-                    bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
-                )
-                UiRefreshBus.requestDataRefresh()
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed storing history batch for $roomSerial", e)
+        /** Writes what an earlier process accepted but did not get to store. */
+        @JvmStatic
+        fun resumePendingHistoryWrites() {
+            historyBatchScope.launch { batchWriter.resume() }
+        }
+
+        /**
+         * Runs [clear], which empties the readings, so that batches accepted before it do not
+         * bring readings back: they are written first, to be cleared and tombstoned with the
+         * rest. [clear] is given what still could not be written, to tombstone it as well, and
+         * once it has succeeded that is dropped. Nothing is dropped if [clear] fails.
+         *
+         * Not inside a transaction: [clear] opens its own, after the queued writes are held.
+         */
+        suspend fun <T> clearingPendingWrites(clear: suspend (unwritten: List<HistoryReading>) -> T): T {
+            val ticket = batchWriter.ticket()
+            batchWriter.flushPending()
+            return batchWriter.exclusive {
+                clear(batchWriter.waiting(ticket)).also { batchWriter.discard(sensorSerials = null, ticket = ticket) }
             }
         }
 
@@ -480,8 +466,9 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
          */
         @JvmStatic
         fun storeReadingAsync(timestamp: Long, value: Float, rawValue: Float, rate: Float) {
+            val writeTicket = batchWriter.ticket()
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                HistoryRepository().storeReading(timestamp, value, rawValue, rate)
+                HistoryRepository().storeReading(timestamp, value, rawValue, rate, writeTicket = writeTicket)
             }
         }
 
@@ -490,8 +477,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
          */
         @JvmStatic
         fun storeReadingAsync(timestamp: Long, value: Float, rawValue: Float, rate: Float, sensorSerial: String) {
+            val writeTicket = batchWriter.ticket()
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                HistoryRepository().storeReading(timestamp, value, rawValue, rate, sensorSerial)
+                HistoryRepository().storeReading(
+                    timestamp, value, rawValue, rate, sensorSerial, writeTicket = writeTicket,
+                )
             }
         }
 
@@ -504,23 +494,27 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             sensorSerial: String,
             source: String
         ) {
+            val writeTicket = batchWriter.ticket()
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                HistoryRepository().storeReading(timestamp, value, rawValue, rate, sensorSerial, source)
+                HistoryRepository().storeReading(timestamp, value, rawValue, rate, sensorSerial, source, writeTicket)
             }
         }
 
         @JvmStatic
+        @JvmOverloads
         fun storeHistoryBatchAsync(
             sensorSerial: String,
             timestamps: LongArray,
             values: FloatArray,
-            rawValues: FloatArray
-        ) = storeHistoryBatchWithSourceAsync(
+            rawValues: FloatArray,
+            listener: HistoryWriteListener? = null,
+        ): HistoryWriteOutcome = storeHistoryBatchWithSourceAsync(
             sensorSerial,
             timestamps,
             values,
             rawValues,
             GlucoseReadingSource.SENSOR,
+            listener,
         )
 
         @JvmStatic
@@ -529,18 +523,19 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             timestamps: LongArray,
             values: FloatArray,
             rawValues: FloatArray,
-            source: String
-        ) {
+            source: String,
+            listener: HistoryWriteListener? = null,
+        ): HistoryWriteOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
-            if (roomSerial.isBlank()) return
-            if (timestamps.isEmpty()) return
+            if (roomSerial.isBlank()) return HistoryWriteOutcome.FAILED
+            if (timestamps.isEmpty()) return HistoryWriteOutcome.SKIPPED
             if (timestamps.size != values.size || timestamps.size != rawValues.size) {
                 Log.w(
                     TAG,
                     "storeHistoryBatchAsync rejected mismatched arrays for $roomSerial " +
                         "(timestamps=${timestamps.size}, values=${values.size}, raw=${rawValues.size})"
                 )
-                return
+                return HistoryWriteOutcome.FAILED
             }
 
             val readings = ArrayList<HistoryReading>(timestamps.size)
@@ -561,8 +556,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     )
                 )
             }
-            if (readings.isEmpty()) return
-            enqueueHistoryBatch(roomSerial, readings)
+            return batchWriter.submit(roomSerial, readings, listener)
         }
 
         /** Resolved by name from [tk.glucodata.HistorySyncAccess] — see [getHistoryTimestampsForSensorBlocking]. */
@@ -617,6 +611,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             BucketReplaceOutcome.FAILED -> HistoryReplaceOutcome.FAILED
         }
 
+        fun storeMissingHistoryBatchBlocking(
+            sensorSerial: String,
+            timestamps: LongArray,
+            valuesMgdl: FloatArray,
+        ): LongArray? {
+            var stored = LongArray(0)
+            val outcome = storeHistoryBatch(
+                sensorSerial, timestamps, valuesMgdl, FloatArray(timestamps.size),
+                GlucoseReadingSource.SENSOR, emptyList(), preserveExistingBuckets = true,
+                onStored = { readings -> stored = readings.map(HistoryReading::timestamp).toLongArray() },
+            )
+            return stored.takeUnless { outcome == BucketReplaceOutcome.FAILED }
+        }
+
         private fun storeHistoryBatch(
             sensorSerial: String,
             timestamps: LongArray,
@@ -624,6 +632,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             rawValues: FloatArray,
             source: String,
             replacedIntervalsMs: List<LongRange>,
+            preserveExistingBuckets: Boolean = false,
+            onStored: (List<HistoryReading>) -> Unit = {},
         ): BucketReplaceOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
             if (roomSerial.isBlank()) return BucketReplaceOutcome.FAILED
@@ -663,6 +673,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         readings = readings,
                         bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
                         replacedIntervalsMs = replacedIntervalsMs,
+                        preserveExistingBuckets = preserveExistingBuckets,
+                        onStored = onStored,
                         invalidateAutoDisplayRecords = runCatching {
                             tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(sensorSerial, false) ||
                                 tk.glucodata.drivers.ManagedSensorRuntime.rewritesAutoHistory(sensorSerial)
@@ -693,6 +705,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         rate: Float,
         sensorSerial: String? = null,
         source: String = GlucoseReadingSource.SENSOR,
+        writeTicket: Long = batchWriter.ticket(),
     ) {
         // Don't store invalid readings
         if (value <= 0 && rawValue <= 0) return
@@ -721,32 +734,35 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     Log.d(TAG, "Skipped tombstoned reading for $serial at $timestamp")
                     return@withContext
                 }
-                database.withTransaction {
-                    val bucketStart = (timestamp / SENSOR_MINUTE_BUCKET_MS) * SENSOR_MINUTE_BUCKET_MS
-                    val existing = dao.getSensorReadingsInTimeRange(
-                        sensorSerial = serial,
-                        startTimeInclusive = bucketStart,
-                        endTimeExclusive = bucketStart + SENSOR_MINUTE_BUCKET_MS,
-                    ).firstOrNull { it.timestamp == timestamp }
-                    deleteSensorRowsInBucketRanges(
-                        sensorSerial = serial,
-                        bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
-                        bucketRanges = listOf(
-                            HistoryBucketReplacement.BucketRange(
-                                firstBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS,
-                                lastBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS
+                batchWriter.exclusive {
+                    database.withTransaction {
+                        val bucketStart = (timestamp / SENSOR_MINUTE_BUCKET_MS) * SENSOR_MINUTE_BUCKET_MS
+                        val existing = dao.getSensorReadingsInTimeRange(
+                            sensorSerial = serial,
+                            startTimeInclusive = bucketStart,
+                            endTimeExclusive = bucketStart + SENSOR_MINUTE_BUCKET_MS,
+                        ).firstOrNull { it.timestamp == timestamp }
+                        deleteSensorRowsInBucketRanges(
+                            sensorSerial = serial,
+                            bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
+                            bucketRanges = listOf(
+                                HistoryBucketReplacement.BucketRange(
+                                    firstBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS,
+                                    lastBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS
+                                )
                             )
                         )
-                    )
-                    dao.insert(
-                        reading.copy(
-                            source = HistorySourceProvenance.stableSource(existing?.source, reading.source),
-                            firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
-                                existing?.firstStoredAt,
-                                reading.firstStoredAt,
-                            ),
+                        dao.insert(
+                            reading.copy(
+                                source = HistorySourceProvenance.stableSource(existing?.source, reading.source),
+                                firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
+                                    existing?.firstStoredAt,
+                                    reading.firstStoredAt,
+                                ),
+                            )
                         )
-                    )
+                    }
+                    batchWriter.supersede(serial, listOf(timestamp), writeTicket, retainedOnly = true)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error storing reading", e)
@@ -853,6 +869,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     reportIfFutureTimestamp(newest.sensorSerial, newest.timestamp, writer = "storeReadings")
                 }
                 // With their stored provenance: the backfill tells live rows from late ones by it.
+                var earliestReleasedMinuteMs = Long.MAX_VALUE
                 val storedReadings = database.withTransaction {
                     val existingByKey = HashMap<Pair<String, Long>, HistoryReading>()
                     filteredReadings.groupBy(HistoryReading::sensorSerial).forEach { (serial, rows) ->
@@ -929,21 +946,74 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         invalidateAutoDisplayRecords: Boolean = false,
         invalidateRawDisplayRecords: Boolean = false,
         replacedIntervalsMs: List<LongRange> = emptyList(),
+        preserveExistingBuckets: Boolean = false,
+        onStored: (List<HistoryReading>) -> Unit = {},
     ): BucketReplaceOutcome {
         if (sensorSerial.isBlank() || readings.isEmpty()) return BucketReplaceOutcome.NOTHING_TO_STORE
+        val ticket = batchWriter.ticket()
+        val stored = batchWriter.exclusive {
+            writeBuckets(
+                sensorSerial, readings, bucketDurationMs,
+                historyTimestamps, deletedRowsByMinute,
+                invalidateAutoDisplayRecords, invalidateRawDisplayRecords, replacedIntervalsMs,
+                preserveExistingBuckets = preserveExistingBuckets,
+            ).also { written ->
+                batchWriter.supersede(sensorSerial, written.rows.map(HistoryReading::timestamp), ticket)
+                if (written.outcome == BucketReplaceOutcome.STORED && replacedIntervalsMs.isNotEmpty()) {
+                    // Readings queued before the replacement go the way of the rows it dropped.
+                    batchWriter.discard(replacedSerials(sensorSerial), ticket) { waiting ->
+                        replacedIntervalsMs.any { waiting.timestamp in it }
+                    }
+                }
+            }
+        }
+        if (stored.rows.isNotEmpty()) onStored(stored.rows)
+        afterBucketsStored(stored.rows)
+        return stored.outcome
+    }
 
+    /** What follows a committed batch. The rows are stored, so a failure here is not a failed write. */
+    private suspend fun afterBucketsStored(rows: List<HistoryReading>) {
+        if (rows.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            try {
+                forwardBackfillToExchanges(rows)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error forwarding stored history", e)
+            }
+        }
+    }
+
+    /** Every name [sensorSerial] may have rows or queued readings under. */
+    private fun replacedSerials(sensorSerial: String): List<String> =
+        (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
+
+    /** The database half of [replaceSensorBuckets]; the caller holds [HistoryBatchWriter.exclusive]. */
+    internal suspend fun writeBuckets(
+        sensorSerial: String,
+        readings: List<HistoryReading>,
+        bucketDurationMs: Long,
+        historyTimestamps: Set<Long> = emptySet(),
+        deletedRowsByMinute: Map<Long, HistoryReading>? = null,
+        invalidateAutoDisplayRecords: Boolean = false,
+        invalidateRawDisplayRecords: Boolean = false,
+        replacedIntervalsMs: List<LongRange> = emptyList(),
+        preserveExistingBuckets: Boolean = false,
+    ): HistoryBatchWriter.Stored {
         return withContext(Dispatchers.IO) {
             try {
                 val filteredReadings = filterDeletedReadings(readings)
                 if (filteredReadings.isEmpty()) {
                     Log.d(TAG, "Skipped bucket replace for $sensorSerial — all readings were tombstoned")
-                    return@withContext BucketReplaceOutcome.NOTHING_TO_STORE
+                    return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 }
                 val collapsedReadings = HistoryBucketReplacement.collapseReadings(
                     readings = filteredReadings,
                     bucketDurationMs = bucketDurationMs,
                 )
-                if (collapsedReadings.isEmpty()) return@withContext BucketReplaceOutcome.NOTHING_TO_STORE
+                if (collapsedReadings.isEmpty()) {
+                    return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
+                }
                 collapsedReadings.maxByOrNull { it.timestamp }?.let { newest ->
                     reportIfFutureTimestamp(
                         newest.sensorSerial,
@@ -954,8 +1024,24 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 val plan = HistoryBucketReplacement.planForCollapsedReadings(
                     collapsedReadings = collapsedReadings,
                     bucketDurationMs = bucketDurationMs,
-                ) ?: return@withContext BucketReplaceOutcome.NOTHING_TO_STORE
+                ) ?: return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
+                var earliestReleasedMinuteMs = Long.MAX_VALUE
                 val storedReadings = database.withTransaction {
+                    if (preserveExistingBuckets) {
+                        val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
+                        val occupiedBuckets = HashSet<Long>()
+                        val start = collapsedReadings.first().timestamp / bucketDurationMs * bucketDurationMs
+                        val end = (collapsedReadings.last().timestamp / bucketDurationMs + 1) * bucketDurationMs - 1
+                        dao.getTimestampsForSensors(serials, start, end).forEach {
+                            occupiedBuckets += it / bucketDurationMs
+                        }
+                        dao.getDeletedTimestampsForSensors(serials, start, end).forEach {
+                            occupiedBuckets += it / bucketDurationMs
+                        }
+                        val missing = collapsedReadings.filter { it.timestamp / bucketDurationMs !in occupiedBuckets }
+                        if (missing.isNotEmpty()) dao.insertAll(missing)
+                        return@withTransaction missing
+                    }
                     val existingProvenance = HashMap<Long, HistoryReading>()
                     for (range in plan.bucketRanges) {
                         val startTimeInclusive = range.firstBucketId * bucketDurationMs
@@ -1003,6 +1089,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         if (minutes.isNotEmpty()) {
                             var released = 0
                             minutes.chunked(500).forEach { released += displayDao.deleteAtMinutes(it, sealHorizon) }
+                            if (released > 0) {
+                                minutes.minOrNull()?.let { minTs ->
+                                    earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, minTs)
+                                }
+                            }
                             tk.glucodata.Log.i(
                                 TAG,
                                 "source changed under ${minutes.size} recorded minutes for $sensorSerial: " +
@@ -1016,7 +1107,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         bucketRanges = plan.bucketRanges
                     )
                     if (replacedIntervalsMs.isNotEmpty()) {
-                        val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
+                        val serials = replacedSerials(sensorSerial)
                         var dropped = 0
                         for (interval in replacedIntervalsMs) {
                             for (serial in serials) {
@@ -1033,24 +1124,33 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     if (historyTimestamps.isNotEmpty()) {
                         val previousByMinute = deletedRowsByMinute
                             ?: existingProvenance.values.associateBy { ReadingDisplay.minuteOf(it.timestamp) }
-                        voidRecordsOfDisplacedSensorHistory(
+                        val voidedEarliest = voidRecordsOfDisplacedSensorHistory(
                             sensorSerial, readingsWithStableSources, previousByMinute, historyTimestamps,
                         )
+                        if (voidedEarliest != Long.MAX_VALUE) {
+                            earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, voidedEarliest)
+                        }
                     }
                     readingsWithStableSources
+                }
+                if (earliestReleasedMinuteMs != Long.MAX_VALUE) {
+                    val fromSec = ((earliestReleasedMinuteMs / 1000L) - 60L).coerceAtLeast(0L)
+                    tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
+                }
+                if (storedReadings.isEmpty()) {
+                    return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 }
                 BatteryTrace.bump(
                     "room.history.replace_bucket_batch",
                     logEvery = 20L,
                     detail = "serial=$sensorSerial size=${collapsedReadings.size} bucket=${bucketDurationMs}"
                 )
-                // The rows are committed: an uploader that throws must not report them as not stored.
-                runCatching { forwardBackfillToExchanges(storedReadings) }
-                    .onFailure { Log.e(TAG, "Error forwarding stored history for $sensorSerial", it) }
-                BucketReplaceOutcome.STORED
+                HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error replacing bucket history batch for $sensorSerial", e)
-                BucketReplaceOutcome.FAILED
+                HistoryBatchWriter.Stored(BucketReplaceOutcome.FAILED)
             }
         }
     }
@@ -1090,19 +1190,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         rewritten: List<HistoryReading>,
         previousByMinute: Map<Long, HistoryReading>,
         historyTimestamps: Set<Long>,
-    ) {
-        if (rewritten.isEmpty() || previousByMinute.isEmpty()) return
+    ): Long {
+        if (rewritten.isEmpty() || previousByMinute.isEmpty()) return Long.MAX_VALUE
         val start = ReadingDisplay.minuteOf(rewritten.minOf { it.timestamp })
         val end = ReadingDisplay.minuteOf(rewritten.maxOf { it.timestamp })
         val minutes = RecordedDisplayVoiding.displacedHistoryMinutes(
             displayDao.getBetween(start, end), roomSerial, rewritten, previousByMinute, historyTimestamps,
         )
-        if (minutes.isEmpty()) return
+        if (minutes.isEmpty()) return Long.MAX_VALUE
         var deleted = 0
         // This is the Libre lane migration's removal of an invalid source,
         // rather than a recalibration/replay of a retained sensor lane.
         minutes.chunked(500).forEach { chunk -> deleted += displayDao.deleteAtMinutes(chunk, sealHorizon = null) }
         tk.glucodata.Log.i(TAG, "voided $deleted recorded minutes for $roomSerial: history left the Stream lane")
+        return if (deleted > 0) minutes.minOrNull() ?: Long.MAX_VALUE else Long.MAX_VALUE
     }
 
     /**
@@ -1121,6 +1222,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 database.withTransaction {
                     rows.forEach { dao.deleteReadingsAtTimestamp(listOf(roomSerial), it.timestamp) }
                     recorded.chunked(500).forEach { displayDao.deleteAtMinutes(it, sealHorizon = null) }
+                }
+                if (recorded.isNotEmpty()) {
+                    val fromSec = ((recorded.min() / 1000L) - 60L).coerceAtLeast(0L)
+                    tk.glucodata.WearSync2.onSealPolicyChanged(fromSec)
                 }
                 tk.glucodata.Log.i(TAG, "removed ${rows.size} history rows left off the Stream lane for $roomSerial")
                 rows.size
@@ -1563,6 +1668,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 null
             }
         }
+    }
+
+    suspend fun getDeletedHistoryTimestampsForSensor(serial: String, startTime: Long, endTime: Long): LongArray {
+        val storageSerial = SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
+        val serials = (resolveQuerySensorSerials(serial) + storageSerial).distinct()
+        return dao.getDeletedTimestampsForSensors(serials, startTime, endTime).toLongArray()
     }
 
     /**
@@ -2295,9 +2406,13 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * skipped. Deleting first forces a clean re-insert.
      */
     suspend fun deleteForSensor(serial: String) {
+        val ticket = batchWriter.ticket()
         withContext(Dispatchers.IO) {
             try {
-                dao.deleteForSensor(serial)
+                batchWriter.exclusive {
+                    dao.deleteForSensor(serial)
+                    batchWriter.discard(listOf(serial), ticket)
+                }
                 Log.d(TAG, "Deleted Room data for sensor $serial")
             } catch (e: Exception) {
                 Log.e(TAG, "Error deleting data for sensor $serial", e)
@@ -2320,12 +2435,16 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             SensorIdentity.resolveNativeHistorySensorNames(serial),
         )
         if (targets.isEmpty()) return emptyList()
+        val ticket = batchWriter.ticket()
         withContext(Dispatchers.IO) {
             try {
-                database.withTransaction {
-                    targets.forEach { dao.deleteForSensor(it) }
-                    uncertaintyDao.deleteForSensors(targets)
-                    displayDao.deleteForSensors(targets)
+                batchWriter.exclusive {
+                    database.withTransaction {
+                        targets.forEach { dao.deleteForSensor(it) }
+                        uncertaintyDao.deleteForSensors(targets)
+                        displayDao.deleteForSensors(targets)
+                    }
+                    batchWriter.discard(targets, ticket)
                 }
                 Log.i(TAG, "Deleted all Room history for sensor $serial as $targets")
             } catch (e: Exception) {
@@ -2346,12 +2465,19 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * Does not ask the UI to refresh; the caller does, once it has cleared whatever else it is
      * clearing.
      *
+     * @param unwritten readings that were accepted but have no row yet; tombstoned like the rest
      * @return how many readings were removed
      */
-    suspend fun clearAllReadings(): Int = withContext(Dispatchers.IO) {
+    suspend fun clearAllReadings(unwritten: List<HistoryReading> = emptyList()): Int = withContext(Dispatchers.IO) {
         val removed = database.withTransaction {
             val count = dao.getCount()
-            dao.tombstoneAllReadings(System.currentTimeMillis())
+            val deletedAt = System.currentTimeMillis()
+            dao.tombstoneAllReadings(deletedAt)
+            if (unwritten.isNotEmpty()) {
+                dao.insertDeletedReadings(
+                    unwritten.map { DeletedHistoryReading(it.timestamp, it.sensorSerial, deletedAt) }
+                )
+            }
             displayDao.deleteAll()
             uncertaintyDao.deleteAll()
             dao.deleteAllReadings()
@@ -2375,10 +2501,18 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         if (timestamp <= 0L || sensorSerial.isBlank()) return null
         val serials = resolveQuerySensorSerials(sensorSerial).ifEmpty { listOf(sensorSerial) }
         if (serials.isEmpty()) return null
+        val ticket = batchWriter.ticket()
 
         return withContext(Dispatchers.IO) {
             try {
-                val deleted = deleteReadingRows(serials, timestamp)
+                val deleted = batchWriter.exclusive {
+                    deleteReadingRows(serials, timestamp).also {
+                        val minute = timestamp / SENSOR_MINUTE_BUCKET_MS
+                        batchWriter.discard((serials + sensorSerial).distinct(), ticket) {
+                            it.timestamp / SENSOR_MINUTE_BUCKET_MS == minute
+                        }
+                    }
+                }
                 UiRefreshBus.requestDataRefresh()
                 Log.d(TAG, "Deleted reading at $timestamp for serials=$serials removed=${deleted.removedCount}")
                 deleted
@@ -2391,9 +2525,15 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
 
     /** Undoes one [deleteReading]: its rows come back and its tombstones go. */
     suspend fun restoreDeletedReading(deleted: DeletedReading) {
+        val ticket = batchWriter.ticket()
         withContext(Dispatchers.IO) {
             try {
-                restoreReadingRows(deleted)
+                batchWriter.exclusive {
+                    restoreReadingRows(deleted)
+                    deleted.rows.groupBy(HistoryReading::sensorSerial).forEach { (serial, rows) ->
+                        batchWriter.supersede(serial, rows.map(HistoryReading::timestamp), ticket)
+                    }
+                }
                 UiRefreshBus.requestDataRefresh()
                 Log.d(TAG, "Restored reading at ${deleted.timestamp} rows=${deleted.removedCount}")
             } catch (e: Exception) {
@@ -2443,10 +2583,15 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         if (timestampExclusive <= 0L || sensorSerial.isBlank()) return 0
         val serials = resolveQuerySensorSerials(sensorSerial).ifEmpty { listOf(sensorSerial) }
         if (serials.isEmpty()) return 0
+        val ticket = batchWriter.ticket()
 
         return withContext(Dispatchers.IO) {
             try {
-                val removedCount = dao.deleteReadingsForSensorsAfter(serials, timestampExclusive)
+                val removedCount = batchWriter.exclusive {
+                    dao.deleteReadingsForSensorsAfter(serials, timestampExclusive).also {
+                        batchWriter.discard(serials, ticket) { it.timestamp > timestampExclusive }
+                    }
+                }
                 if (removedCount > 0) {
                     UiRefreshBus.requestDataRefresh()
                     Log.w(TAG, "Deleted $removedCount future readings for serials=$serials after $timestampExclusive")
@@ -2609,26 +2754,48 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * @param pointSwitches when it was switched, as [CalibrationPointSwitches] has them.
      * @return how many minutes were released.
      */
+    internal data class ReleasedDisplayRecords(
+        val count: Int,
+        val earliestMinuteMs: Long,
+    )
+
     suspend fun releaseRecordsMadeUnderCalibration(
         sensorId: String,
         addedAt: Long,
         rawLane: Boolean,
         autoLane: Boolean,
         pointSwitches: List<Long> = emptyList(),
-    ): Int = withContext(Dispatchers.IO) {
-        val released = database.withTransaction {
+    ): Int = releaseRecordsMadeUnderCalibrationWithSpan(
+        sensorId = sensorId,
+        addedAt = addedAt,
+        rawLane = rawLane,
+        autoLane = autoLane,
+        pointSwitches = pointSwitches,
+    ).count
+
+    internal suspend fun releaseRecordsMadeUnderCalibrationWithSpan(
+        sensorId: String,
+        addedAt: Long,
+        rawLane: Boolean,
+        autoLane: Boolean,
+        pointSwitches: List<Long> = emptyList(),
+    ): ReleasedDisplayRecords = withContext(Dispatchers.IO) {
+        val result = database.withTransaction {
             val minutes = RecordedDisplayVoiding.minutesOfCalibratedLane(
                 displayDao.getWrittenAfterTheFact(addedAt), sensorId, rawLane, autoLane, pointSwitches,
             )
             var deleted = 0
             minutes.chunked(500).forEach { deleted += displayDao.deleteAtMinutes(it, sealHorizon = null) }
-            deleted
+            ReleasedDisplayRecords(
+                count = deleted,
+                earliestMinuteMs = if (deleted > 0) minutes.minOrNull() ?: 0L else 0L,
+            )
         }
         tk.glucodata.Log.i(
             TAG,
-            "calibration of $sensorId added at $addedAt is gone: released $released minutes recorded under it"
+            "calibration of $sensorId added at $addedAt is gone: released ${result.count} minutes recorded under it"
         )
-        released
+        result
     }
 
     /**

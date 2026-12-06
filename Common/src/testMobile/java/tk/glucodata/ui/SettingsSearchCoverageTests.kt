@@ -40,7 +40,7 @@ class SettingsSearchCoverageTests {
             "the screen's on/off card: searching its name finds the screen, which opens on it",
             "active", "debug_record_title", "dexcom_share_active", "enable_overlay", "enable_overlay_service",
             "insulin_pens_enable_title", "libreview_active", "clone_network_title", "mq_sync_title",
-            "mq_follower_title",
+            "mq_follower_title", "clarity_send_enabled",
         )
         because(
             "a status line or a list entry, not a setting",
@@ -51,7 +51,11 @@ class SettingsSearchCoverageTests {
         because(
             "an action or a way into a sub-list, found through the screen that holds it",
             "api_source_settings_title", "lumiflex_manage_followers", "ican_health_manage_followers",
-            "mq_follower_settings_title", "sensor_handover_old_action_title",
+            "mq_follower_settings_title", "sensor_handover_old_action_title", "sendnow",
+        )
+        because(
+            "credential status and actions on the Libre 3 screen, which is already indexed",
+            "libre3_managed_credentials",
         )
         because(
             "a Statistics filter, not a setting: the overview card's custom time-of-day window",
@@ -68,7 +72,10 @@ class SettingsSearchCoverageTests {
         )
         because(
             "part of a control that is indexed itself (times of the voice schedule, colours of the range card, …)",
-            "voice_schedule_from", "voice_schedule_until", "chart_limits_title", "glucose_range_title",
+            "voice_schedule_from", "voice_schedule_until",
+            "voice_bt_interval_title", "voice_bt_speak_alarms_title",
+            "voice_bt_announce_connect_title", "voice_bt_announce_delay_title", "voice_bt_media_stream_title",
+            "chart_limits_title", "glucose_range_title",
             "glucose_arrow_forecast_title", "glucose_chart_range_colors_title", "glucose_app_chart_range_colors_title",
             "prediction_analysis_past_title", "settings_section_display",
         )
@@ -84,6 +91,10 @@ class SettingsSearchCoverageTests {
         because(
             "on a mirror connection's own sheet, not a screen search can open",
             "mirror_auto_detect_ip", "mirror_send_data", "mirror_receive_data",
+        )
+        because(
+            "on the Bluetooth audio devices sheet, found through Bluetooth & car audio",
+            "voice_bt_car_mode_title",
         )
         because(
             "on a sensor's card or in a setup wizard, outside Settings",

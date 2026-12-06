@@ -4,7 +4,12 @@ import java.nio.ByteBuffer
 
 data class WearCalibrationMode(
     val anchorsMgdl: DoubleArray,
-)
+) {
+    override fun equals(other: Any?): Boolean =
+        other is WearCalibrationMode && anchorsMgdl.contentEquals(other.anchorsMgdl)
+
+    override fun hashCode(): Int = anchorsMgdl.contentHashCode()
+}
 
 data class WearCalibrationPayload(
     val sensorId: String,

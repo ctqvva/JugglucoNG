@@ -353,9 +353,10 @@ an APK does not grant approval authority. No signing job has `contents: write`.
 The initial `scripts/dist/build-inputs.json` inventories **32 files / 43,099,388 bytes**:
 17 `armeabi-v7a` and 15 `arm64-v8a` libraries under `Common/src/main/jniLibs`.
 That original set included legacy libraries without active callers. The current
-inventory retains **10 files / 11,999,287 bytes**: five ARM64 and five ARM32 inputs.
+inventory retains **8 files / 10,882,258 bytes**, four inputs per ARM ABI.
 See the [per-library retirement audit](obsolete-native-libraries.md) for the
-24 removed paths, including the Libre 1/2 vendor library replaced by the open driver.
+26 removed paths. These include the Libre 1/2 and CareSens Air vendor libraries
+replaced by managed drivers.
 
 Those initial files matched byte-for-byte the corresponding entries in **all four**
 1.2.2-Alpha APKs. The current baseline is the published **1.2.3-Alpha** primary phone
@@ -373,8 +374,8 @@ source fails closed. Use the lifecycle commands below when legitimate input vers
 edit hashes by hand or silently follow the latest release. File hashes
 are public metadata, not binary contents or credentials.
 
-The ARM inventory contains `libCALCULATION`, `libinit`, `liblibre3extension`,
-`libcrl_dp`, and `libc++_shared`.
+The ARM inventory contains `libinit`, `liblibre3extension`, `libcrl_dp`,
+and `libc++_shared`.
 `removedFiles` prevents restoration from bringing retired inputs back into a
 clean checkout; stale inputs fail distribution preflight. Gradle excludes retired
 names from all JNI sources, and APK verification rejects those names in any ABI,
@@ -461,7 +462,11 @@ left at an older library set, deliberately apply the vendor edit there or use a
 fresh checkout before restoring. Keep removal entries until the file is explicitly
 re-added by the updater; they prevent stale packaging even after rebasing.
 
-### Example: CareSens Air (`libCALCULATION.so`, PR #542)
+### Historical example from PR #542
+
+The CareSens Air inputs in this example are now retired in both ABIs. The
+pinned APK still supplies the active inputs. The earlier workflow below
+documents how the baseline was established. [CareSens Air managed collector](caresens-air-experimental.md)
 
 The vendor-only bootstrap below is now complete: the owner-authorized copies are
 inside the published 1.2.3-Alpha prerelease and pinned in the inventory. Fresh

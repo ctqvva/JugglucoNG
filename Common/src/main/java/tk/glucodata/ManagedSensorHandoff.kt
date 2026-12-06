@@ -8,6 +8,8 @@ import java.util.LinkedHashSet
 import org.json.JSONArray
 import org.json.JSONObject
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
+import tk.glucodata.drivers.medtrum.MedtrumPersistence
+import tk.glucodata.drivers.medtrum.MedtrumRegistry
 
 object ManagedSensorHandoff {
     private const val LOG_ID = "ManagedSensorHandoff"
@@ -19,6 +21,7 @@ object ManagedSensorHandoff {
     private const val AIDEX_PAIR_KEY_PRIMARY_PREFS = "AiDexPairKeysPrimary"
     private const val AIDEX_PAIR_KEY_RECOVERY_PREFS = "AiDexPairKeysRecovery"
     private const val AIDEX_PAIR_KEY_ENTRY_PREFIX = "pairKey_v1_"
+    private const val MEDTRUM_PREFS = MedtrumPersistence.PREFS_NAME
     private const val VIEW_MODE_PREFS = "managed_sensor_view_modes"
     private const val KEY_MANAGED_CURRENT = "managed_current_sensor"
 
@@ -68,6 +71,12 @@ object ManagedSensorHandoff {
         val candidates = collectManagedCandidates(ctx)
         val currentManaged = ManagedCurrentSensor.get()
             ?.takeIf { id -> candidates.any { SensorIdentity.matches(it, id) } }
+            ?: ctx?.let { MedtrumPersistence.getSensorId(it).trim() }
+                ?.takeIf { id ->
+                    id.isNotEmpty() &&
+                        MedtrumPersistence.getSerialNumber(ctx) > 0L &&
+                        candidates.any { SensorIdentity.matches(it, id) }
+                }
 
         val root = JSONObject()
             .put("version", VERSION)
@@ -80,8 +89,18 @@ object ManagedSensorHandoff {
             prefsToExport.forEach { prefsName ->
                 exportPrefs(ctx, prefsName, candidates, entries)
             }
+            exportMedtrumPrefs(ctx, candidates, entries)
         }
         root.put("entries", entries)
+        // Libre 3 secrets are sealed with this device's Keystore, so they cannot travel as
+        // preference entries; the driver exports them for the watch to seal again.
+        if (ctx != null) {
+            val libre3 = JSONArray()
+            tk.glucodata.drivers.libre3.Libre3Persistence.sensorIds(ctx)
+                .filter { id -> candidates.any { SensorIdentity.matches(it, id) } }
+                .forEach { id -> tk.glucodata.drivers.libre3.Libre3Persistence.exportForWatch(ctx, id)?.let(libre3::put) }
+            if (libre3.length() > 0) root.put("libre3", libre3)
+        }
         // A Dexcom has no preferences to carry; its setup is the scan it came from.
         DexcomWatchSetup.attach(root, SensorIdentity.resolveMainSensor())
         // Which namespaces actually travelled is otherwise invisible: a receiver that comes up
@@ -121,12 +140,55 @@ object ManagedSensorHandoff {
                 return@runCatching false
             }
             val entries = if (parts.managed) root.optJSONArray("entries") ?: JSONArray() else JSONArray()
+            val incomingMedtrumId = incomingMedtrumSensorId(entries)
+            val localMedtrumId = MedtrumPersistence.getSensorId(ctx).trim().takeIf { it.isNotEmpty() }
+            val applyMedtrum = incomingMedtrumId != null && shouldApplyMedtrumHandoff(
+                localMedtrumId = localMedtrumId,
+                incomingMedtrumId = incomingMedtrumId,
+                readsHere = { SensorOwnershipRuntime.readsLocally(it) },
+            )
+            if (incomingMedtrumId != null && !applyMedtrum) {
+                Log.i(LOG_ID, "handoff skipped Medtrum entries: already reading ${localMedtrumId ?: incomingMedtrumId} here")
+            }
+            if (applyMedtrum && localMedtrumId != null && !SensorIdentity.matches(localMedtrumId, incomingMedtrumId)) {
+                // Switching to another Medtrum transmitter: drop stale archive tracking, retire any
+                // running driver, and finish the previous native mirror by ID even when Bluetooth
+                // is stopped and gattcallbacks is empty (matching MedtrumRegistry.addSensor).
+                MedtrumPersistence.setPendingArchive(ctx, "")
+                runCatching { MedtrumRegistry.retireOtherDrivers(incomingMedtrumId) }
+                    .onFailure { Log.stack(LOG_ID, "retireOtherMedtrumDrivers", it) }
+                runCatching { Natives.finishSensorById(localMedtrumId) }
+                    .onFailure { Log.stack(LOG_ID, "finishPreviousMedtrumMirror", it) }
+            }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
+                if (!applyMedtrum && incomingMedtrumId != null) {
+                    val prefsName = entry.optString("prefs")
+                    if (prefsName == MEDTRUM_PREFS) continue
+                    if (prefsName == MAIN_PREFS &&
+                        entry.optString("key") == KEY_MANAGED_CURRENT &&
+                        SensorIdentity.matches(entry.optString("value", ""), incomingMedtrumId)
+                    ) {
+                        continue
+                    }
+                }
                 importEntry(ctx, entry)
             }
+            if (applyMedtrum) {
+                val transferredAddr = MedtrumPersistence.getLastBtAddress(ctx).takeIf { it.isNotBlank() }
+                runCatching {
+                    MedtrumRegistry.findDriver(incomingMedtrumId)?.let { driver ->
+                        if (!driver.mActiveDeviceAddress.equals(transferredAddr, ignoreCase = true)) {
+                            driver.mActiveDeviceAddress = transferredAddr
+                            driver.mActiveBluetoothDevice = null
+                        }
+                    }
+                }.onFailure { Log.stack(LOG_ID, "refreshMedtrumAddress", it) }
+            }
+            if (parts.managed) importLibre3(ctx, root.optJSONArray("libre3"))
             managedSensor
                 ?.takeIf { parts.managed }
+                ?.takeUnless { incomingMedtrumId != null && !applyMedtrum && SensorIdentity.matches(it, incomingMedtrumId) }
                 ?.let { sensorId ->
                     if (!SensorIdentity.hasNativeSensorBacking(sensorId)) {
                         ManagedCurrentSensor.set(sensorId)
@@ -164,6 +226,19 @@ object ManagedSensorHandoff {
         }.getOrElse { th ->
             Log.stack(LOG_ID, "applyIncoming", th)
             false
+        }
+    }
+
+    private fun importLibre3(context: Context, sensors: JSONArray?) {
+        if (sensors == null) return
+        for (i in 0 until sensors.length()) {
+            val json = sensors.optJSONObject(i) ?: continue
+            val id = runCatching { tk.glucodata.drivers.libre3.Libre3Persistence.importFromPhone(context, json) }
+                .onFailure { Log.stack(LOG_ID, "Libre 3 handoff", it) }.getOrNull() ?: continue
+            // A driver already running here picks up the new pairing; otherwise the
+            // ensurePersistedManagedCallbacks() below builds one.
+            tk.glucodata.drivers.libre3.Libre3Registry.findDriver(id)?.onNfcRecordUpdated()
+            Log.i(LOG_ID, "Libre 3 $id received")
         }
     }
 
@@ -230,6 +305,41 @@ object ManagedSensorHandoff {
                 entries.put(encodeEntry(prefsName, key, value))
             }
         }
+    }
+
+    /**
+     * Medtrum keeps its single active transmitter in a dedicated SharedPreferences file
+     * whose keys do not contain the sensor serial. Export all six transferable keys
+     * together whenever the persisted transmitter matches [candidates] so the watch
+     * receives serial, MAC address, auth dialect, and session identity without inheriting
+     * stale values from a previously paired patch or phone-local archive markers.
+     */
+    private fun exportMedtrumPrefs(
+        context: Context,
+        candidates: Set<String>,
+        entries: JSONArray,
+    ) {
+        val sensorId = MedtrumPersistence.getSensorId(context).trim()
+        val serialNumber = MedtrumPersistence.getSerialNumber(context)
+        if (sensorId.isEmpty() || serialNumber <= 0L) return
+        if (candidates.none { SensorIdentity.matches(it, sensorId) }) return
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_SERIAL_NUMBER, serialNumber))
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_SENSOR_ID, sensorId))
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_BT_ADDRESS, MedtrumPersistence.getLastBtAddress(context)))
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_LEGACY_AUTH, MedtrumPersistence.isLegacyAuth(context)))
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_SENSOR_START_MS, MedtrumPersistence.getSensorStartMs(context)))
+        entries.put(encodeEntry(MEDTRUM_PREFS, MedtrumPersistence.KEY_SESSION_KEY, MedtrumPersistence.getSessionKey(context)))
+    }
+
+    private fun incomingMedtrumSensorId(entries: JSONArray): String? {
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index) ?: continue
+            if (entry.optString("prefs") != MEDTRUM_PREFS) continue
+            if (entry.optString("key") == MedtrumPersistence.KEY_SENSOR_ID) {
+                return entry.optString("value", "").trim().takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
     }
 
     private fun shouldExportKey(
@@ -341,6 +451,9 @@ object ManagedSensorHandoff {
     internal fun exportsPairKeyEntryForSensor(entryKey: String, sensorId: String): Boolean =
         shouldExportKey(entryKey, "", setOf(sensorId), AIDEX_PAIR_KEY_PRIMARY_PREFS)
 
+    /** Whether a Medtrum preference key is part of the transferable handoff set. For tests. */
+    internal fun exportsMedtrumKey(key: String): Boolean = key in MedtrumPersistence.HANDOFF_KEYS
+
     private fun keyMatchesCandidate(key: String, candidates: Set<String>): Boolean =
         candidates.any { candidate ->
             val id = candidate.trim()
@@ -379,4 +492,18 @@ internal fun handoffToApply(
         return null
     }
     return HandoffApply(managed = !managedHere, dexcom = !dexcomHere)
+}
+
+/**
+ * Medtrum uses a single-slot preference file; never overwrite it while this device
+ * is actively reading either its currently persisted Medtrum patch or the incoming one.
+ */
+internal fun shouldApplyMedtrumHandoff(
+    localMedtrumId: String?,
+    incomingMedtrumId: String?,
+    readsHere: (String) -> Boolean,
+): Boolean {
+    if (localMedtrumId != null && readsHere(localMedtrumId)) return false
+    if (incomingMedtrumId != null && readsHere(incomingMedtrumId)) return false
+    return true
 }

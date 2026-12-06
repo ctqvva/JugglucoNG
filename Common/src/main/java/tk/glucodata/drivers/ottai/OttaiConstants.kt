@@ -62,6 +62,7 @@ object OttaiConstants {
     const val EP_API_TOKEN = "$PREFIX/user/apiToken"
     const val EP_SMS_CODE = "$PREFIX/user/smsCode"
     const val EP_SMS_LOGIN = "$PREFIX/user/smsLogin"
+    const val EP_MAIL_LOGIN = "$PREFIX/user/mail/login"
     const val EP_ACCOUNT_LOGIN = "$PREFIX/user/accountLogin"   // global app: account/email + password (probe-confirmed endpoint)
     // Ottai Global 1.51.x signs in here (email or username in encryptInfo). The legacy
     // accountLogin answers 500 NET_SECURITY_SYSTEM_ERROR on seas.ottai.com since ~2026-11-13.

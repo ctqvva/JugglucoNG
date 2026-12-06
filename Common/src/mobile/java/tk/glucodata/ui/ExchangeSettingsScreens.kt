@@ -164,6 +164,7 @@ fun WatchSettingsScreen(navController: NavController) {
                 SectionLabel(stringResource(R.string.watch_transport_section), topPadding = 0.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SettingsSwitchItem(
+                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
                         title = "Watchdrip",
                         checked = watchdripEnabled,
                         icon = Symbols.WatchFilled,
@@ -177,6 +178,7 @@ fun WatchSettingsScreen(navController: NavController) {
                         }
                     )
                     SettingsSwitchItem(
+                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
                         title = "GadgetBridge",
                         checked = gadgetBridgeEnabled,
                         icon = Symbols.HubFilled,
@@ -198,6 +200,7 @@ fun WatchSettingsScreen(navController: NavController) {
                 SectionLabel("WearOS", topPadding = 0.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SettingsSwitchItem(
+                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
                         title = "WearOS",
                         subtitle = if (gmsAvailable) stringResource(R.string.watch_wearos_enable_desc) else stringResource(R.string.watch_gms_unavailable),
                         checked = wearOsEnabled,
@@ -244,6 +247,7 @@ fun WatchSettingsScreen(navController: NavController) {
                 SectionLabel("Garmin", topPadding = 0.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SettingsSwitchItem(
+                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
                         title = "Garmin Connect IQ",
                         subtitle = stringResource(R.string.watch_kerfstok_bridge),
                         checked = kerfstokEnabled,

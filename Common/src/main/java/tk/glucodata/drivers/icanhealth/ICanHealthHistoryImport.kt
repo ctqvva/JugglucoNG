@@ -10,6 +10,7 @@ internal data class ICanHealthHistoryReading(
     val glucoseMgdl: Float = Float.NaN,
     val rawCurrent: Float = Float.NaN,
     val temperatureC: Float = Float.NaN,
+    val timezoneRepair: Boolean = false,
 ) {
     val isStorable: Boolean
         get() = timestampMs > 0L && glucoseMgdl.isFinite() && glucoseMgdl > 0f
@@ -65,8 +66,9 @@ internal class ICanHealthHistoryImport {
         glucoseMgdl: Float,
         rawCurrent: Float,
         temperatureC: Float,
+        timezoneRepair: Boolean = false,
     ) {
-        val known = incoming[sequenceNumber] ?: ICanHealthHistoryReading(sequenceNumber)
+        val known = incoming[sequenceNumber] ?: ICanHealthHistoryReading(sequenceNumber, timezoneRepair = timezoneRepair)
         incoming[sequenceNumber] = known.copy(
             timestampMs = if (known.timestampMs > 0L) known.timestampMs else sampleTimeMs,
             glucoseMgdl = glucoseMgdl.takeIf { it.isFinite() && it > 0f } ?: known.glucoseMgdl,
@@ -88,6 +90,19 @@ internal class ICanHealthHistoryImport {
         if (!isSameSensor) forget()
         change()
     }
+
+    /** A GATT callback must never wait for a disk write while holding the transport monitor. */
+    fun tryWithSensor(action: () -> Unit): Boolean {
+        if (!writing.tryLock()) return false
+        try {
+            action()
+            return true
+        } finally {
+            writing.unlock()
+        }
+    }
+
+    fun withSensor(action: () -> Unit) = writing.withLock(action)
 
     @Synchronized
     private fun forget() {
@@ -123,7 +138,14 @@ internal class ICanHealthHistoryImport {
      * succeeded and never otherwise. A second caller does not wait: it leaves its records to the write
      * already running, which picks them up when it is done.
      */
-    fun persist(write: (Batch) -> Boolean, onPersisted: (Batch) -> Unit): Int {
+    fun persist(write: (Batch) -> Boolean, onPersisted: (Batch) -> Unit): Int =
+        persistPartial(
+            write = { batch -> if (write(batch)) batch.records.mapTo(HashSet()) { it.sequenceNumber } else emptySet() },
+            onPersisted = onPersisted,
+        )
+
+    /** Wear may settle some records while retaining only the refused records for local retry. */
+    fun persistPartial(write: (Batch) -> Set<Int>, onPersisted: (Batch) -> Unit): Int {
         var savedCount = 0
         while (claim()) {
             var refused = false
@@ -132,11 +154,12 @@ internal class ICanHealthHistoryImport {
                 writing.withLock {
                     // Taken only now: whatever sensor the driver is on, it stays there until the lock is released.
                     val batch = nextBatch() ?: return@withLock
-                    val stored = runCatching { write(batch) }.getOrDefault(false)
-                    refused = !stored
-                    if (finish(batch, stored)) {
-                        savedCount += batch.records.size
-                        onPersisted(batch)
+                    val settled = runCatching { write(batch) }.getOrDefault(emptySet())
+                    val completed = batch.records.filter { it.sequenceNumber in settled }
+                    refused = completed.size != batch.records.size
+                    if (finish(batch, completed, refused) && completed.isNotEmpty()) {
+                        savedCount += completed.size
+                        onPersisted(Batch(completed, batch.isRetry, batch.generation))
                     }
                 }
             } finally {
@@ -176,15 +199,11 @@ internal class ICanHealthHistoryImport {
 
     /** True when [batch] was stored and still belongs to this sensor. */
     @Synchronized
-    private fun finish(batch: Batch, stored: Boolean): Boolean {
+    private fun finish(batch: Batch, completed: List<ICanHealthHistoryReading>, refused: Boolean): Boolean {
         if (batch.generation != generation) return false
-        if (!stored) {
-            consecutiveFailures++
-            return false
-        }
-        consecutiveFailures = 0
+        consecutiveFailures = if (refused) consecutiveFailures + 1 else 0
         // A record replaced while the write ran still has to be written.
-        batch.records.forEach { if (unsaved[it.sequenceNumber] === it) unsaved.remove(it.sequenceNumber) }
+        completed.forEach { if (unsaved[it.sequenceNumber] === it) unsaved.remove(it.sequenceNumber) }
         return true
     }
 }

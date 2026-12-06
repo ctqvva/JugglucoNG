@@ -98,6 +98,10 @@ object ICanHealthConstants {
     /** CGM Session Run Time (Read) — hours the sensor intends to run, from session start. */
     val CGM_SESSION_RUN_TIME: UUID = UUID.fromString("00002aab-0000-1000-8000-00805f9b34fb")
 
+    /** Standard Battery Service and Battery Level (Read, 0..100 percent). */
+    val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+    val BATTERY_LEVEL: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+
     /** CGM Session Start Time (Read) — sensor activation time */
     val CGM_SESSION_START_TIME: UUID = UUID.fromString("00002aaa-0000-1000-8000-00805f9b34fb")
 
@@ -113,6 +117,7 @@ object ICanHealthConstants {
     val MANUFACTURER_NAME: UUID = UUID.fromString("00002a29-0000-1000-8000-00805f9b34fb")
     val SERIAL_NUMBER: UUID = UUID.fromString("00002a25-0000-1000-8000-00805f9b34fb")
     val FIRMWARE_REVISION: UUID = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
+    val HARDWARE_REVISION: UUID = UUID.fromString("00002a27-0000-1000-8000-00805f9b34fb")
     val SOFTWARE_REVISION: UUID = UUID.fromString("00002a28-0000-1000-8000-00805f9b34fb")
 
     /** Client Characteristic Configuration Descriptor */
@@ -1001,12 +1006,15 @@ object ICanHealthConstants {
      * Builds before this generation parsed the 0x2AAA session start as UTC even when the sensor
      * had sent a local wall clock, so any backfilled record older than the device's UTC offset was
      * stored one whole offset late — a ghost copy of the curve interleaved with the real one.
-     * Bump this to schedule another one-time repull-and-replace for every iCan sensor.
+     * The marker is written only after a confirmed legacy repair commits.
      */
     const val HISTORY_TIMEZONE_REPAIR_GENERATION = 1
 
-    /** Preference key prefix for the repair generation already applied to a given iCan sensor */
+    /** Per-sensor repair state. Missing means unconfirmed; -1 means skew was detected. */
     const val PREF_HISTORY_TZ_REPAIR_PREFIX = "icanhealth_history_tz_repair_"
+
+    /** Wall-clock time of a full legacy pull, retained across callback recreation and process death. */
+    const val PREF_HISTORY_TZ_REPAIR_ATTEMPT_PREFIX = "icanhealth_history_tz_attempt_"
 
     /**
      * Preference key prefix holding the vendor `parameterCode` (correctCode) JSON fetched from

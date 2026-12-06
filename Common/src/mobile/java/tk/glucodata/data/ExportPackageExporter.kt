@@ -886,12 +886,14 @@ object ExportPackageExporter {
             // it raises has to be raised here: a restored journal is a backlog like any
             // other and would otherwise sit until something unrelated woke the uploader.
             tk.glucodata.NightscoutUploadWake.afterJournalChange()
+            tk.glucodata.share.Clarity.wake()
         }
         if (pendingJournalDeletes.isNotEmpty()) {
             for (tombstone in pendingJournalDeletes) {
                 database.journalDao().enqueuePendingNightscoutDelete(tombstone)
             }
             tk.glucodata.NightscoutUploadWake.afterJournalChange()
+            tk.glucodata.share.Clarity.wake()
         }
         return HistoryImportSummary(
             readings = importedReadings,

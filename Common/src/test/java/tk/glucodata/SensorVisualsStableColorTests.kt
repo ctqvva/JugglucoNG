@@ -10,6 +10,24 @@ import org.junit.Test
  */
 class SensorVisualsStableColorTests {
 
+    @Test
+    fun savingAndResettingAColorPublishesWithoutReordering() {
+        val sensor = "color-change-fixture"
+        val selected = listOf(sensor, "peer")
+        val color = 0xFFAB7654.toInt()
+        val before = SensorVisuals.colorRevision.value
+        try {
+            SensorVisuals.setColorOverride(sensor, color)
+            assertEquals(before + 1, SensorVisuals.colorRevision.value)
+            assertEquals(color, SensorVisuals.colorArgbForSelected(sensor, selected))
+            SensorVisuals.setColorOverride(sensor, null)
+            assertEquals(before + 2, SensorVisuals.colorRevision.value)
+            assertEquals(null, SensorVisuals.colorOverrideArgb(sensor))
+        } finally {
+            SensorVisuals.invalidateOverrides()
+        }
+    }
+
     /** Two ids that share a palette slot, so one has to be bumped. */
     private fun collidingPair(): Pair<String, String> {
         val slot = SensorVisuals.colorIndex("A")

@@ -260,6 +260,7 @@ class JournalRepository {
         // from another system is never sent back, so importing from one does not wake it.
         if (!mirroredWrite) {
             tk.glucodata.NightscoutUploadWake.afterJournalChange()
+            tk.glucodata.share.Clarity.wake()
             if (!affectsIob(entity.entryType) && !affectsIob(existing?.entryType)) {
                 tk.glucodata.Natives.wakebackup()
             }
@@ -348,6 +349,7 @@ class JournalRepository {
             // The dose moved in time and is insulin, so IOB and the treatment upload both
             // have to look again; updatedAt is what marks the row for a fresh upload.
             tk.glucodata.OutboundApiJournalSnapshot.journalChanged()
+            tk.glucodata.share.Clarity.wake()
         }
         return adopted
     }
@@ -380,6 +382,7 @@ class JournalRepository {
         if (sourceRecordDeleteWakesUploads(deleted.map { JournalEntrySource.fromStorage(it.source) })) {
             tk.glucodata.OutboundApiJournalSnapshot.journalChanged()
             tk.glucodata.NightscoutUploadWake.afterJournalChange()
+            tk.glucodata.share.Clarity.wake()
         } else {
             tk.glucodata.OutboundApiJournalSnapshot.mirroredJournalChanged()
         }
@@ -430,6 +433,7 @@ class JournalRepository {
         }
         // A deletion queues a tombstone, which is the uploader's to carry out.
         tk.glucodata.NightscoutUploadWake.afterJournalChange()
+        tk.glucodata.share.Clarity.wake()
     }
 
     /**
@@ -457,6 +461,7 @@ class JournalRepository {
             tk.glucodata.data.calibration.JournalCalibrationSync.onJournalChanged()
         }
         tk.glucodata.NightscoutUploadWake.afterJournalChange()
+        tk.glucodata.share.Clarity.wake()
         return deleted.count
     }
 

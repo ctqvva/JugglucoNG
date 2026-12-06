@@ -20,6 +20,11 @@ interface ICanHealthDriver : ManagedBluetoothSensorDriver {
     /** Read-only calibration marker (F6) shown in the sensor details. */
     fun getSensorDetailTelemetry(): String = ""
 
+    /** True when F6 reports an installed factory calibration; null before the first report. */
+    fun getFactoryCalibrationActivated(): Boolean? = null
+
+    fun getSensorBatteryPercent(): Int = -1
+
 
     override fun canConnectWithoutDataptr(): Boolean = true
 
@@ -97,6 +102,8 @@ interface ICanHealthDriver : ManagedBluetoothSensorDriver {
             vendorFirmware = runCatching { vendorFirmwareVersion }.getOrDefault(""),
             vendorModel = runCatching { vendorModelName }.getOrDefault(""),
             sensorDetailTelemetry = runCatching { getSensorDetailTelemetry() }.getOrDefault(""),
+            factoryCalibrationInstalled = runCatching { getFactoryCalibrationActivated() }.getOrNull(),
+            batteryPercent = runCatching { getSensorBatteryPercent() }.getOrDefault(-1),
         )
     }
 
