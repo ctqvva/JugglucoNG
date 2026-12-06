@@ -24,6 +24,12 @@ object WearProtocol {
     fun handshake(): ByteArray =
         "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}".toByteArray(Charsets.UTF_8)
 
+    internal fun supportsHistoryRepair(data: ByteArray?): Boolean {
+        val text = data?.toString(Charsets.UTF_8) ?: return false
+        return declaredVersion(text) == VERSION &&
+            text.lineSequence().any { it == tk.glucodata.wear.WearHistoryRepair.CAPABILITY }
+    }
+
     /**
      * The version the payload declares, or null when it declares none — a payload from a build
      * before this line existed, i.e. version 1. Only the first non-blank line is inspected.

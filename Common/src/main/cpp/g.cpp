@@ -1246,6 +1246,14 @@ fromjava(getSensorUiSnapshot)(JNIEnv *env, jclass cl, jstring jsensor) {
   env->SetLongArrayRegion(result, 0, 6, values);
   return result;
 }
+
+extern "C" JNIEXPORT jlong JNICALL fromjava(getWearStreamOrigin)(
+    JNIEnv *env, jclass cl, jstring jsensor) {
+  const std::lock_guard<std::recursive_mutex> reading(SensorGlucoseData::pollWriteMutex());
+  const auto *hist = findSensorByName(env, jsensor);
+  return hist && !hist->error() && !hist->hasTemporaryStreamOrigin()
+             ? hist->getstarttime() : 0;
+}
 extern "C" JNIEXPORT jstring JNICALL fromjava(getsensortext)(JNIEnv *envin,
                                                              jclass cl,
                                                              jlong dataptr) {
@@ -1657,7 +1665,7 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
     return false;
   if (!start && timestamp > 3600) {
     start = timestamp - 3600;
-    info->starttime = start;
+    info->setStreamStart(start);
     syncListStarttime(hist, start);
   }
 
@@ -1940,7 +1948,8 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
     if (hist && hist->error())
       hist = nullptr;
     const bool hasSamples = hist && hist->pollcount() > 0;
-    const jlong establishedOrigin = hist ? hist->getstarttime() : 0;
+    const bool temporaryOrigin = hist && hist->hasTemporaryStreamOrigin();
+    const jlong establishedOrigin = hist && !temporaryOrigin ? hist->getstarttime() : 0;
 #ifdef WEAROS
     if (hist) {
       const bool legacyMirror = !managed && hist->isMirrorShell() &&
@@ -1954,7 +1963,7 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
     if ((hist && hist->isLibre2() && hist->hasLibrePatchInfo()) ||
         (hasSamples && !establishedOrigin)) {
       hist = nullptr;
-    } else if (!protectLocalHistory && firstTimestamp > 0 &&
+    } else if ((!protectLocalHistory || temporaryOrigin) && firstTimestamp > 0 &&
                (!repairOnly || !establishedOrigin)) {
       // The sender's hint and the fallback are only for new origins. Passing
       // an older origin to the shell initializer would reindex existing polls.
@@ -1974,7 +1983,10 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
 #ifdef WEAROS
       // Preserve unknown provenance on legacy mirrors, even when their shape
       // permits revisions. A populated store is never relabeled peer-only.
-      if (hist && !hasSamples && !hist->wearHistoryOrigin.markPeerOnly(hist->getsensordir())) {
+      // A pre-created temporary shell can be waiting for its local driver.
+      // Receiving its first history does not prove that the store is peer-only.
+      if (hist && !protectLocalHistory && !hasSamples && !temporaryOrigin &&
+          !hist->wearHistoryOrigin.markPeerOnly(hist->getsensordir())) {
         LOGGER("cannot persist peer-only Wear history provenance for %s\n", str);
         hist = nullptr;
       }
@@ -2063,6 +2075,7 @@ extern "C" JNIEXPORT jboolean JNICALL fromjava(addGlucoseStreamWithRawTemp)(
 
 static jlong ensureSensorShellInternal(const char *str, jlong startTimeSec,
                                        size_t minimumRecords) {
+  const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   SensorGlucoseData *hist =
       ensureDirectStreamShellForId(str, static_cast<uint32_t>(startTimeSec),
                                    minimumRecords);
@@ -2090,7 +2103,7 @@ static jlong ensureSensorShellInternal(const char *str, jlong startTimeSec,
     if (startTimeSec > 0 &&
         (info->starttime == 0 ||
          static_cast<uint32_t>(startTimeSec) < info->starttime)) {
-      info->starttime = static_cast<uint32_t>(startTimeSec);
+      info->setStreamStart(static_cast<uint32_t>(startTimeSec));
       syncListStarttime(hist, static_cast<uint32_t>(startTimeSec));
     }
   }

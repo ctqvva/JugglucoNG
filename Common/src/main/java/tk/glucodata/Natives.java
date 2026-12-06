@@ -188,6 +188,8 @@ public class Natives {
         public static native long getSensorEndTime(long dataptr, boolean official);
 
         public static native long[] getSensorUiSnapshot(String sensorname);
+        /** Native history grid in seconds, or zero for an uninitialized grid. */
+        public static native long getWearStreamOrigin(String sensorname);
 
         public static native String getSensorStatusByName(String sensorname);
 

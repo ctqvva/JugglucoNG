@@ -101,6 +101,7 @@ class MessageReceiver: WearableListenerService() {
                 // here instead of the peers silently disagreeing about message shapes.
                 WearProtocol.onPeerVersionReport(data)
                 if (isWearable) WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
+                else if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)
                 }
             WearMessagePath.DATA   -> {

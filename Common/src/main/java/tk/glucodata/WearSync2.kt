@@ -3,7 +3,9 @@ package tk.glucodata
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -64,9 +66,9 @@ object WearSync2 {
     /** Context the arrow needs; matches what the display surfaces use. */
     private const val TREND_WINDOW_MS = 35L * 60L * 1000L
 
-    private val executor = Executors.newSingleThreadExecutor { r ->
+    private val executor = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "WearSync2").apply { isDaemon = true }
-    }
+    }.apply { removeOnCancelPolicy = true }
     private val lastPushMs = AtomicLong(0L)
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
@@ -78,6 +80,8 @@ object WearSync2 {
     private val removalTombstones = ConcurrentHashMap<String, Long>()
     // Accessed only by the sync executor.
     private var pendingRepair: Pair<String, WearHistoryRepair.Exchange>? = null
+    private var repairPeer: String? = null
+    private var repairContinuation: ScheduledFuture<*>? = null
     private val repairScheduled = AtomicBoolean(false)
 
     private class RepairReply(val nodeId: String, val request: WearHistoryRepair.Exchange) {
@@ -482,9 +486,7 @@ object WearSync2 {
             }
         }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
-        val sourceOrigin = if (Applic.isWearable) 0L else {
-            (Natives.getSensorUiSnapshot(serial)?.getOrNull(2) ?: 0L) / 1000L
-        }
+        val sourceOrigin = if (Applic.isWearable) 0L else Natives.getWearStreamOrigin(serial)
         val total = points.size
         var index = 0
         var chunks = 0L
@@ -821,18 +823,42 @@ object WearSync2 {
 
     /** A standard handshake already runs after routine sync requests and on reconnect. */
     internal fun onPhoneProtocol(nodeId: String, data: ByteArray?) {
-        if (data?.toString(Charsets.UTF_8)?.lineSequence()?.any { it == WearHistoryRepair.CAPABILITY } != true) return
-        scheduleRepairFor(nodeId)
+        if (WearProtocol.supportsHistoryRepair(data)) {
+            scheduleRepairFor(nodeId)
+        } else {
+            executor.execute { if (repairPeer == nodeId) stopRepair() }
+        }
+    }
+
+    internal fun onRepairPeersChanged(reachableIds: Set<String>) {
+        executor.execute {
+            if (repairPeer?.let { it !in reachableIds } == true) stopRepair()
+        }
+    }
+
+    private fun stopRepair() {
+        repairContinuation?.cancel(false)
+        repairContinuation = null
+        pendingRepair = null
+        repairPeer = null
+    }
+
+    private fun canRepairWith(nodeId: String): Boolean {
+        return Applic.isWearable && wearCompanionEnabled() && MessageSender.outgoingAllowed() &&
+            MessageSender.isWearTransportAvailable() &&
+            MessageSender.getMessageSender()?.nodes?.any { it.id == nodeId } == true
     }
 
     private fun scheduleRepairFor(nodeId: String) {
         if (!repairScheduled.compareAndSet(false, true)) return
         executor.execute {
             try {
+                if (!canRepairWith(nodeId)) return@execute
                 val nodes = MessageSender.getMessageSender()?.nodes.orEmpty()
-                if (nodes.none { it.id == nodeId }) return@execute
                 val current = repairPrefs()?.getString("phone", null)
                 if (current != nodeId && nodes.any { it.id == current }) return@execute
+                if (repairPeer != nodeId) stopRepair()
+                repairPeer = nodeId
                 requestRepair(nodeId)
             } catch (failure: Exception) {
                 Log.stack(LOG_ID, "requestRepair", failure)
@@ -853,7 +879,7 @@ object WearSync2 {
         )
     }
 
-    private fun saveRepairProgress(nodeId: String, progress: WearHistoryRepair.Progress) {
+    private fun saveRepairProgress(nodeId: String, progress: WearHistoryRepair.Progress): Boolean {
         val saved = repairPrefs()?.edit()
             ?.putString("phone", nodeId)
             ?.putLong("end", progress.end)
@@ -862,6 +888,7 @@ object WearSync2 {
             ?.putInt("attempts", progress.attempts)
             ?.commit()
         if (saved == false) Log.w(LOG_ID, "could not save Wear history repair progress")
+        return saved == true
     }
 
     private fun storedStamps(serial: String, window: WearHistoryRepair.Window): Set<Long> =
@@ -871,12 +898,41 @@ object WearSync2 {
             .filter { it in window }
             .toSet()
 
-    private fun requestRepair(nodeId: String) {
+    private fun scheduleRepairContinuation(nodeId: String, progress: WearHistoryRepair.Progress, now: Long) {
+        repairContinuation?.cancel(false)
+        // A sweep is finite. A later handshake or phone tail can start the next
+        // one after its cooldown. Delays run on the existing process executor.
+        repairContinuation = if (progress.remaining > 0) {
+            executor.schedule({
+                repairContinuation = null
+                if (repairPeer == nodeId && canRepairWith(nodeId)) {
+                    runCatching { requestRepair(nodeId, continuing = true) }
+                        .onFailure { Log.stack(LOG_ID, "continue repair", it) }
+                } else {
+                    stopRepair()
+                }
+            }, (progress.retryAt - now).coerceAtLeast(0L), TimeUnit.SECONDS)
+        } else null
+    }
+
+    private fun requestRepair(nodeId: String, continuing: Boolean = false) {
         val now = System.currentTimeMillis() / 1000L
-        val progress = loadRepairProgress(nodeId).ready(now, now - INCREMENTAL_OVERLAP_SEC) ?: return
+        val saved = loadRepairProgress(nodeId)
+        val progress = saved.ready(now, now - INCREMENTAL_OVERLAP_SEC)
+        if (progress == null) {
+            if (repairContinuation == null && saved.retryAt > now) scheduleRepairContinuation(nodeId, saved, now)
+            return
+        }
         if (progress.retryAt > now) {
+            // Exhausted this window's budget. Continue with the next window
+            // while the same phone is reachable and the sweep is still active.
             pendingRepair = null
-            saveRepairProgress(nodeId, progress)
+            if (saveRepairProgress(nodeId, progress)) scheduleRepairContinuation(nodeId, progress, now)
+            return
+        }
+        // A timer for a window that aged out must not start a new sweep.
+        if (continuing && progress.window != saved.window) {
+            stopRepair()
             return
         }
         val window = progress.window
@@ -886,7 +942,7 @@ object WearSync2 {
             if (SensorOwnershipRuntime.readsLocally(serial) && !SensorIdentity.usesNativeDirectStreamShell(serial)) {
                 window.end + 1L
             } else {
-                val origin = (Natives.getSensorUiSnapshot(serial)?.getOrNull(2) ?: 0L) / 1000L
+                val origin = Natives.getWearStreamOrigin(serial)
                 origin.coerceIn(window.start, window.end + 1L)
             }
         }
@@ -895,9 +951,15 @@ object WearSync2 {
         // receive the extension, e.g. after the phone app was downgraded.
         val data = ByteBuffer.allocate(10).put(VERSION.toByte()).putLong(now - TAIL_TRIPLES * 60L).put(0).array() +
             WearHistoryRepair.encode(request)
-        saveRepairProgress(nodeId, progress.attempted(now))
+        if (!canRepairWith(nodeId)) {
+            stopRepair()
+            return
+        }
+        val attempted = progress.attempted(now)
+        if (!saveRepairProgress(nodeId, attempted)) return
         // A transport timeout can still be followed by a response.
         pendingRepair = nodeId to request
+        scheduleRepairContinuation(nodeId, attempted, now)
         val delivered = MessageSender.sendHistoryRepairTo(nodeId, WearMessagePath.SYNC2_REQ, data)
         if (doLog) Log.i(LOG_ID, "history repair request transport=$delivered")
     }
@@ -906,13 +968,19 @@ object WearSync2 {
         val pending = pendingRepair ?: return
         val receipt = WearHistoryRepair.decode(buf) ?: return
         if (nodeId != pending.first || receipt.ticket != pending.second.ticket || receipt.window != pending.second.window) return
+        if (!canRepairWith(pending.first)) {
+            stopRepair()
+            return
+        }
         if (!receipt.isStored(::storedStamps)) {
             if (doLog) Log.i(LOG_ID, "history repair receipt still has missing samples")
             return
         }
         val progress = loadRepairProgress(pending.first)
         if (progress.window == receipt.window) {
-            saveRepairProgress(pending.first, progress.advance(System.currentTimeMillis() / 1000L))
+            val now = System.currentTimeMillis() / 1000L
+            val next = progress.advance(now)
+            if (saveRepairProgress(pending.first, next)) scheduleRepairContinuation(pending.first, next, now)
         }
         pendingRepair = null
     }
@@ -970,7 +1038,7 @@ object WearSync2 {
             val trailers = decodeTrailers(buf, trailerAt, count)
             if (repair) {
                 val pending = pendingRepair ?: return
-                if (!Applic.isWearable || nodeId != pending.first || trailers.repairTicket != pending.second.ticket) return
+                if (nodeId != pending.first || trailers.repairTicket != pending.second.ticket || !canRepairWith(pending.first)) return
                 if ((0 until count).any { buf.getLong(triplesStart + 16 * it) !in pending.second.window }) return
                 if (isRemovedForRepair(serial)) return
             }

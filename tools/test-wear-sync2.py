@@ -35,6 +35,8 @@ kotlin = r'''
 package tk.glucodata
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.TreeMap
@@ -59,6 +61,19 @@ class FakeApp {
     fun putLong(key: String, value: Long) = apply { values[key] = value }
     fun putInt(key: String, value: Int) = apply { values[key] = value }
     fun commit() = true
+}
+object ReplayClock {
+    var nowMillis = System.currentTimeMillis()
+    private val scheduled = mutableListOf<Pair<Long, FutureTask<Unit>>>()
+    fun schedule(action: () -> Unit, delay: Long, unit: TimeUnit): FutureTask<Unit> {
+        return FutureTask<Unit> { action() }.also { scheduled += nowMillis + unit.toMillis(delay) to it }
+    }
+    fun advance(seconds: Long) {
+        nowMillis += seconds * 1000L
+        val due = scheduled.filter { it.first <= nowMillis }.sortedBy { it.first }
+        scheduled.removeAll(due.toSet())
+        due.forEach { (_, task) -> task.run(); if (!task.isCancelled) task.get() }
+    }
 }
 object Libre3Persistence {
     fun historyGrid(context: Any, serial: String) = 0L
@@ -93,15 +108,22 @@ object Natives {
     var nativeSerial = ""
     var importOrigin = 0L
     var watchOrigin = 0L
+    var temporaryOrigin = false
     var watchLocalHistory = false
+    var activeSensor = "SIBI:0111801JGS9"
     val watchHistory = sortedMapOf<Long, Pair<Float, Float>>()
-    fun activeSensors() = arrayOf("SIBI:0111801JGS9")
+    fun activeSensors() = arrayOf(activeSensor)
     fun getGlucoseHistoryForSensor(serial: String, start: Long): LongArray = watchHistory
         .filterKeys { it > start }.flatMap { (t, v) -> listOf(t, (v.first * 10).toLong(), (v.second * 10).toLong()) }
         .toLongArray()
     fun getSensorUiSnapshot(serial: String): LongArray? {
         snapshotReads++
         return snapshot
+    }
+    fun getWearStreamOrigin(serial: String): Long = when {
+        temporaryOrigin -> 0L
+        Applic.isWearable && watchOrigin > 0L -> watchOrigin
+        else -> (snapshot?.getOrNull(2) ?: 0L) / 1000L
     }
     fun lastglucosetime() = if (Applic.isWearable) watchHistory.keys.lastOrNull() ?: 0L else 0L
     fun importWearGlucoseStreamBatchWithRawTemp(
@@ -116,8 +138,9 @@ object Natives {
         nativeRaws = raws
         nativeSerial = serial
         if (Applic.isWearable && watchOrigin == 0L) {
-            watchOrigin = (snapshot?.getOrNull(2) ?: 0L) / 1000L
+            watchOrigin = getWearStreamOrigin(serial)
             if (watchOrigin == 0L) watchOrigin = sourceOrigin
+            temporaryOrigin = false
         }
         val origin = if (Applic.isWearable) watchOrigin else start
         var stored = 0
@@ -252,13 +275,17 @@ object HistoryRepositoryAccess {
 }
 object MessageSender {
     data class Node(val id: String)
-    val nodes get() = setOf(Node(if (Applic.isWearable) "phone" else "watch"))
+    var reachable = true
+    val nodes get() = if (reachable) setOf(Node(if (Applic.isWearable) "phone" else "watch")) else emptySet()
     private val messagesender = this
     fun getMessageSender() = this
     fun peerUnreachable() = false
+    fun isWearTransportAvailable() = true
     fun outgoingAllowed() = Applic.isWearable || WearSync2.enabled
     var sent: ByteArray? = null
     val chunks = ArrayList<ByteArray>()
+    val repairRequests = ArrayList<ByteArray>()
+    var deliverRequests = true
     val calibrations = ArrayList<Pair<String?, WearCalibrationPayload>>()
     var afterSend: ((WearMessagePath) -> Unit)? = null
     fun sendSyncMessage(path: WearMessagePath, data: ByteArray): Boolean {
@@ -276,12 +303,12 @@ object MessageSender {
     }
     fun nameSendMessageResult(node: String, path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean {
         when (path) {
-            WearMessagePath.SYNC2_REQ -> sent = data
+            WearMessagePath.SYNC2_REQ -> { sent = data; repairRequests += data }
             WearMessagePath.SYNC2_CHUNK -> chunks += data
             WearMessagePath.SYNC2_CAL -> calibrations += node to WearCalibrationPayload.decode(data)!!
         }
         afterSend?.invoke(path)
-        return true
+        return path != WearMessagePath.SYNC2_REQ || deliverRequests
     }
 /* REPAIR_TRANSPORT */
 }
@@ -307,6 +334,8 @@ object WearSync2 {
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val liveTailPending = AtomicBoolean(false)
     private var pendingRepair: Pair<String, WearHistoryRepair.Exchange>? = null
+    private var repairPeer: String? = null
+    private var repairContinuation: FutureTask<Unit>? = null
     private val repairScheduled = AtomicBoolean(false)
     private val calibrationWireRevision = AtomicLong(0L)
     private const val MGDL_PER_MMOL = 18.0182
@@ -322,7 +351,10 @@ object WearSync2 {
     private fun serveSince(fromSec: Long, allowTailInterleave: Boolean = false) = served.add(fromSec)
     fun serveOneSensor(serial: String) = serveSensorSince(serial, 0L)
     private fun tailStartSec(): Long = TAIL
-    private object executor { fun execute(action: () -> Unit) = action() }
+    private object executor {
+        fun execute(action: () -> Unit) = action()
+        fun schedule(action: () -> Unit, delay: Long, unit: TimeUnit) = ReplayClock.schedule(action, delay, unit)
+    }
     var enabled = true
     var removed = false
     var exchangedAt = 0L
@@ -354,9 +386,8 @@ kotlin += method('fun requestSync(') + '\n'
 kotlin += method('internal fun incrementalFromSec(') + '\n'
 kotlin += method('private class RepairReply(') + '\n'
 kotlin += method('private fun serveRepair(') + '\n'
-kotlin += method('internal fun onPhoneProtocol(') + '\n'
-kotlin += method('private fun scheduleRepairFor(') + '\n'
-kotlin += source[source.index('    private fun loadRepairProgress('):source.index('    private fun isLibre2NativeSensor(')]
+kotlin += source[source.index('    internal fun onPhoneProtocol('):source.index('    private fun isLibre2NativeSensor(')].replace(
+    '    private fun repairPrefs() = Applic.app?.getSharedPreferences("wear_history_repair", 0)\n', '')
 kotlin += method('private fun serveSensorSince(') + '\n'
 kotlin += method('private fun sendChunk(') + '\n'
 # Keep the production data classes, overloads and trailer decoders in the same object.
@@ -392,6 +423,9 @@ fun assertPhoneImport() {
     check(WearSync2.exchangedAt == newest)
     check(WearSensorSelectionSync.selected == "3038HVEAD0D" && UiRefreshBus.refreshes == 1)
 }
+private fun decodeRepair(request: ByteArray): WearHistoryRepair.Exchange =
+    WearHistoryRepair.decode(ByteBuffer.wrap(request, 10, request.size - 10))!!
+
 fun main(args: Array<String>) {
     val scenario = args.single()
     when (scenario) {
@@ -641,7 +675,7 @@ fun main(args: Array<String>) {
 
             WearSync2.onPhoneProtocol("phone", "v:1\n${WearHistoryRepair.CAPABILITY}".toByteArray())
             check(MessageSender.sent!!.size == 10) // No duplicate repair during the pace window.
-            val exchange = WearHistoryRepair.decode(ByteBuffer.wrap(repairRequest, 10, repairRequest.size - 10))!!
+            val exchange = decodeRepair(repairRequest)
             check(missing in exchange.window && exchange.stamps[serial] == setOf(before, intervening))
             check(application.getInt("attempts", 0) == 1)
 
@@ -700,6 +734,119 @@ fun main(args: Array<String>) {
             WearSync2.onChunk(receipt, "phone")
             check(application.getLong("end", 0) == exchange.window.start)
             check(application.getInt("attempts", -1) == 0)
+            ReplayClock.advance(59)
+            check(MessageSender.repairRequests.size == 1)
+            ReplayClock.advance(1)
+            check(MessageSender.repairRequests.size == 2)
+            val next = decodeRepair(MessageSender.repairRequests.last())
+            check(next.window.end == exchange.window.start && next.ticket != exchange.ticket)
+            check(application.getInt("attempts", -1) == 1)
+        }
+        "aidex-temporary-origin", "aidex-authoritative-origin" -> {
+            val now = System.currentTimeMillis() / 1000L
+            val serial = "X-replay"
+            val missing = now - 7200
+            val phoneOrigin = missing - 60
+            val temporary = scenario == "aidex-temporary-origin"
+            val shellSnapshot = longArrayOf(0x30, 0, now * 1000L, 0, 0, 0)
+            Applic.app = FakeApp()
+            Applic.isWearable = true
+            Natives.activeSensor = serial
+            Natives.snapshot = shellSnapshot
+            Natives.temporaryOrigin = temporary
+            WearSync2.onPhoneProtocol("phone", WearProtocol.handshake())
+            val request = MessageSender.repairRequests.single()
+            val exchange = decodeRepair(request)
+            check(missing in exchange.window)
+            check(exchange.firstWritable[serial] == if (temporary) null else exchange.window.end + 1)
+
+            Applic.isWearable = false
+            Natives.snapshot = longArrayOf(0x30, 0, phoneOrigin * 1000, 0, 0, 0)
+            Natives.temporaryOrigin = false
+            HistoryRepositoryAccess.phoneHistory = listOf(GlucosePoint(missing * 1000, 112f, 104f))
+            check(WearSync2.onRequest(request, "watch"))
+            check(MessageSender.chunks.size == if (temporary) 2 else 1)
+            Applic.isWearable = true
+            Natives.snapshot = shellSnapshot
+            Natives.temporaryOrigin = temporary
+            MessageSender.chunks.forEach { WearSync2.onChunk(it, "phone") }
+            if (temporary) {
+                check(Natives.watchOrigin == phoneOrigin)
+                check(Natives.watchHistory == mapOf(missing to (112f to 104f)))
+            } else {
+                check(Natives.watchHistory.isEmpty())
+            }
+        }
+        "repair-transport-retry", "repair-disconnect", "repair-watch-disabled", "repair-capability-revoked" -> {
+            val app = FakeApp()
+            Applic.app = app
+            Applic.isWearable = true
+            SensorIdentity.managed = true
+            SensorOwnershipRuntime.local = true
+            MessageSender.deliverRequests = false
+            WearSync2.onPhoneProtocol("phone", WearProtocol.handshake())
+            val first = decodeRepair(MessageSender.repairRequests.single())
+            val newlyStored = first.window.end - 60
+            Natives.watchHistory[newlyStored] = 125f to 117f
+            when (scenario) {
+                "repair-disconnect" -> {
+                    MessageSender.reachable = false
+                    WearSync2.onRepairPeersChanged(emptySet())
+                }
+                "repair-watch-disabled" -> WearSync2.enabled = false
+                "repair-capability-revoked" -> WearSync2.onPhoneProtocol("phone", WearProtocol.versionLine().toByteArray())
+            }
+            ReplayClock.advance(599)
+            check(MessageSender.repairRequests.size == 1 && app.getInt("attempts", -1) == 1)
+            ReplayClock.advance(1)
+            if (scenario == "repair-transport-retry") {
+                check(MessageSender.repairRequests.size == 2)
+                val second = decodeRepair(MessageSender.repairRequests.last())
+                check(second.window == first.window && second.ticket != first.ticket)
+                check(second.stamps.values.single() == setOf(newlyStored))
+                check(app.getInt("attempts", -1) == 2)
+                ReplayClock.advance(600)
+                check(MessageSender.repairRequests.size == 3 && app.getInt("attempts", -1) == 3)
+                ReplayClock.advance(600)
+                check(app.getLong("end", 0) == first.window.start)
+                ReplayClock.advance(59)
+                check(MessageSender.repairRequests.size == 3)
+                ReplayClock.advance(1)
+                check(MessageSender.repairRequests.size == 4 && app.getInt("attempts", -1) == 1)
+                check(decodeRepair(MessageSender.repairRequests.last()).window.end == first.window.start)
+            } else {
+                check(MessageSender.repairRequests.size == 1 && app.getInt("attempts", -1) == 1)
+                MessageSender.reachable = true
+                WearSync2.enabled = true
+                WearSync2.onRepairPeersChanged(setOf("phone"))
+                ReplayClock.advance(600)
+                check(MessageSender.repairRequests.size == 1)
+                WearSync2.onPhoneProtocol("phone", WearProtocol.handshake())
+                check(MessageSender.repairRequests.size == 2)
+                check(decodeRepair(MessageSender.repairRequests.last()).window == first.window)
+                check(app.getInt("attempts", -1) == 2)
+            }
+        }
+        "repair-resume-and-finish-sweep" -> {
+            val now = System.currentTimeMillis() / 1000L
+            val end = now - 900
+            val app = FakeApp().putString("phone", "phone").putLong("end", end)
+                .putInt("remaining", 1).putLong("retryAt", now + 30).putInt("attempts", 1)
+            Applic.app = app
+            Applic.isWearable = true
+            WearSync2.onPhoneProtocol("phone", WearProtocol.handshake())
+            ReplayClock.advance(29)
+            check(MessageSender.repairRequests.isEmpty())
+            ReplayClock.advance(1)
+            val request = MessageSender.repairRequests.single()
+            check(decodeRepair(request).window.end == end && app.getInt("attempts", -1) == 2)
+            Applic.isWearable = false
+            check(WearSync2.onRequest(request, "watch"))
+            Applic.isWearable = true
+            WearSync2.onChunk(MessageSender.chunks.single(), "phone")
+            check(app.getInt("remaining", -1) == 0)
+            ReplayClock.advance(7 * 3600L)
+            check(MessageSender.repairRequests.size == 1)
         }
         else -> error(scenario)
     }
@@ -714,13 +861,17 @@ scenarios = [
     'managed-watch-handover', 'managed-watch-disconnect', 'managed-watch-stale', 'removed', 'companion-disabled',
     'request-encoding', 'request-serving', 'legacy-watch-correction', 'libre3-fill-in-correction', 'fresh-watch-origin',
     'older-peer-partial-backfill', 'history-repair', 'disable-repair-after-calibration', 'disable-repair-before-receipt',
+    'aidex-temporary-origin', 'aidex-authoritative-origin', 'repair-transport-retry', 'repair-disconnect',
+    'repair-watch-disabled', 'repair-capability-revoked', 'repair-resume-and-finish-sweep',
 ]
 with tempfile.TemporaryDirectory(prefix='wear-sync2-test-') as directory:
     temp = Path(directory)
-    (temp / 'Replay.kt').write_text(kotlin)
+    (temp / 'Replay.kt').write_text(kotlin.replace('System.currentTimeMillis()', 'ReplayClock.nowMillis').replace(
+        'var nowMillis = ReplayClock.nowMillis', 'var nowMillis = System.currentTimeMillis()'))
     subprocess.run([
         'kotlinc', str(temp / 'Replay.kt'),
         str(root / 'Common/src/main/java/tk/glucodata/wear/WearHistoryRepair.kt'),
+        str(root / 'Common/src/main/java/tk/glucodata/WearProtocol.kt'),
         str(root / 'Common/src/main/java/tk/glucodata/WearCalibrationPayload.kt'),
         str(root / 'Common/src/main/java/tk/glucodata/data/calibration/CalibrationMath.kt'),
         '-nowarn', '-include-runtime',
