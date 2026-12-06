@@ -136,12 +136,30 @@ class JournalRepository {
                 sourceMatch = sourceMatch,
                 remoteMatch = remoteMatch,
             )
-            val writeIdentity = preserveMirroredJournalIdentity(
-                existingSource = existing?.source,
-                existingSourceRecordId = existing?.sourceRecordId,
-                incomingSource = input.source,
-                incomingSourceRecordId = sourceRecordId,
-            )
+            if (activityBackfill != null && existing != null &&
+                (activityBackfill || (existing.source == JournalEntrySource.HEALTH_CONNECT.storageValue &&
+                    existing.originSource == JournalEntrySource.MANUAL.storageValue))
+            ) {
+                return@withTransaction Triple(existing.id, null, existing)
+            }
+            // Keep the provider key on the row edited by the journal. originSource records
+            // that the content is now local so a provider upsertion cannot replace it.
+            val editedHealthConnectRow = idMatch?.takeIf {
+                input.source == JournalEntrySource.MANUAL &&
+                    it.source == JournalEntrySource.HEALTH_CONNECT.storageValue &&
+                    it.entryType == JournalEntryType.ACTIVITY.storageValue &&
+                    !it.sourceRecordId.isNullOrBlank()
+            }
+            val writeIdentity = if (editedHealthConnectRow != null) {
+                JournalWriteIdentity(JournalEntrySource.HEALTH_CONNECT, editedHealthConnectRow.sourceRecordId)
+            } else {
+                preserveMirroredJournalIdentity(
+                    existingSource = existing?.source,
+                    existingSourceRecordId = existing?.sourceRecordId,
+                    incomingSource = input.source,
+                    incomingSourceRecordId = sourceRecordId,
+                )
+            }
             val redundantOverlap = overlap?.redundantRows.orEmpty()
             val remoteIdentityMatch = existing?.takeIf {
                 it.sourceRecordId != writeIdentity.sourceRecordId &&
@@ -199,7 +217,11 @@ class JournalRepository {
                     existingOriginSource = existing?.originSource,
                     storedSource = writeIdentity.source,
                     incomingSource = input.source,
-                    incomingOriginSource = input.originSource,
+                    incomingOriginSource = if (editedHealthConnectRow != null) {
+                        JournalEntrySource.MANUAL
+                    } else {
+                        input.originSource
+                    },
                 ),
                 sourceRecordId = preservedIdentity?.sourceRecordId ?: writeIdentity.sourceRecordId,
                 recoveryId = when {
@@ -248,7 +270,7 @@ class JournalRepository {
                 }
             )
             if (activityBackfill != null && existing != null &&
-                (activityBackfill || entity.copy(updatedAt = existing.updatedAt) == existing)
+                entity.copy(updatedAt = existing.updatedAt) == existing
             ) {
                 return@withTransaction Triple(existing.id, null, existing)
             }

@@ -25,7 +25,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import tk.glucodata.data.HistoryDatabase
 import tk.glucodata.data.journal.JournalEntryInput
+import tk.glucodata.data.journal.JournalEntrySource
+import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
+import tk.glucodata.data.journal.JournalRepository
 import tk.glucodata.data.journal.JournalRepository.ActivityWrite
 
 @RunWith(RobolectricTestRunner::class)
@@ -135,6 +142,102 @@ class HealthConnectActivityImporterTests {
         }, now)
         assertEquals(ActivityImportCounts(steps = 2, inserted = 1, unchanged = 1), result)
         assertEquals("next", prefs.getString(key, null))
+    }
+
+    @Test
+    @Config(application = JournalTestApplication::class, shadows = [JournalWakeNatives::class])
+    fun localEditsSurviveProviderUpdatesReplayAndExpiredCursorBackfill() = runBlocking {
+        val previousApp = Applic.app
+        Applic.app = RuntimeEnvironment.getApplication() as JournalTestApplication
+        try {
+            val repository = JournalRepository()
+            val dao = HistoryDatabase.getInstance(Applic.app).journalDao()
+            val key = "health_connect_steps_changes_token"
+            val editedKey = "health_connect:steps:edited"
+            val untouchedKey = "health_connect:steps:untouched"
+            var token = "initial"
+            var count = 400L
+            val backend = client { method, arg ->
+                when (method) {
+                    "getChangesToken" -> token
+                    "readRecords" -> ReadRecordsResponse(
+                        listOf(steps("edited", count), steps("untouched", count)), null,
+                    )
+                    "getChanges" -> when (arg) {
+                        "initial" -> ChangesResponse(emptyList(), "update", false, false)
+                        "expired" -> ChangesResponse(emptyList(), "", false, true)
+                        "update", "recovered" -> ChangesResponse(
+                            listOf(
+                                UpsertionChange(steps("edited", count)),
+                                UpsertionChange(steps("untouched", count)),
+                            ),
+                            "next", false, false,
+                        )
+                        else -> error("Unexpected changes cursor: $arg")
+                    }
+                    else -> error("Unexpected Health Connect operation $method")
+                }
+            }
+            val importer = HealthConnectActivityImporter(backend, prefs)
+            val grants = healthConnectActivityPermissions(
+                setOf(HealthPermission.getReadPermission(StepsRecord::class)), supportsBackground = false,
+            )
+            suspend fun sync() = importer.sync(grants, { true }, repository::upsertHealthConnectActivity, now)
+
+            assertEquals(ActivityImportCounts(steps = 2, inserted = 2), sync())
+            val original = checkNotNull(dao.getEntryBySourceRecordId(editedKey))
+            val untouched = checkNotNull(dao.getEntryBySourceRecordId(untouchedKey))
+            // This is the shape the journal editor saves: a local input by row ID.
+            repository.upsertEntry(
+                JournalEntryInput(
+                    id = original.id,
+                    timestamp = original.timestamp + 60_000L,
+                    type = JournalEntryType.ACTIVITY,
+                    title = "Walk home",
+                    note = "Local note",
+                    durationMinutes = 23,
+                    intensity = JournalIntensity.LIGHT,
+                )
+            )
+            val edited = checkNotNull(dao.getEntryById(original.id))
+            assertEquals(editedKey, edited.sourceRecordId)
+            assertEquals(original.recoveryId, edited.recoveryId)
+            assertEquals(JournalEntrySource.HEALTH_CONNECT.storageValue, edited.source)
+            assertEquals(JournalEntrySource.MANUAL.storageValue, edited.originSource)
+            assertEquals("Walk home", edited.title)
+            assertEquals("Local note", edited.note)
+
+            count = 500L
+            assertEquals(ActivityImportCounts(steps = 2, updated = 1, unchanged = 1), sync())
+            prefs.edit().putString(key, "update").apply()
+            assertEquals(ActivityImportCounts(steps = 2, unchanged = 2), sync())
+
+            prefs.edit().putString(key, "expired").apply()
+            token = "recovered"
+            count = 600L
+            assertEquals(ActivityImportCounts(steps = 4, updated = 1, unchanged = 3), sync())
+            assertEquals("next", prefs.getString(key, null))
+            assertEquals(edited, dao.getEntryBySourceRecordId(editedKey))
+            val updated = checkNotNull(dao.getEntryBySourceRecordId(untouchedKey))
+            assertEquals(untouched.id, updated.id)
+            assertEquals(600f, updated.amount)
+            assertEquals(2, dao.getEntries().size)
+        } finally {
+            Applic.app = previousApp
+        }
+    }
+
+    class JournalTestApplication : Applic() {
+        override fun onCreate() = Unit
+    }
+
+    @Implements(Natives::class)
+    class JournalWakeNatives {
+        companion object {
+            @JvmStatic
+            @Implementation
+            fun wakebackup() = Unit
+        }
     }
 
     private fun steps(id: String, count: Long) = StepsRecord(

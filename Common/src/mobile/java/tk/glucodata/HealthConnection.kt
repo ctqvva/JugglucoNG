@@ -36,11 +36,44 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class HealthConnection(private val client: HealthConnectClient) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val exportQueue = HealthConnectExportQueue(scope, ::exportSensor)
+    private val permissionSetupLock = Mutex()
+    private var permissionSetupComplete = false
+
+    internal suspend fun initializeGlucosePermission(requester: HealthPermissionRequester) {
+        permissionSetupLock.withLock {
+            if (permissionSetupComplete || !scope.isActive) return
+            val granted = client.permissionController.getGrantedPermissions()
+            currentCoroutineContext().ensureActive()
+            if (!scope.isActive) return
+            if (WRITE_GLUCOSE !in granted) requester.request(setOf(WRITE_GLUCOSE))
+            // A successful launch uses this export session's prompt even if the user declines.
+            // Cancellation or failure before launch lets the next foreground activity try again.
+            permissionSetupComplete = true
+        }
+    }
+
+    private fun scheduleGlucosePermissionSetup(activity: MainActivity) {
+        val requester = activity.permHealth ?: return
+        activity.lifecycleScope.launch {
+            try {
+                initializeGlucosePermission(requester)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.stack(LOG_ID, "Glucose export permission", failure)
+            }
+        }
+    }
 
     private fun writeAllIns(sensorptr: Long, sensorName: String) {
         if (sensorptr == 0L) return
@@ -94,24 +127,17 @@ class HealthConnection(private val client: HealthConnectClient) {
                         val export = HealthConnection(client)
                         instance = export
                         MainActivity.tryHealth = 0
-                        activity.lifecycleScope.launch {
-                            try {
-                                val granted = client.permissionController.getGrantedPermissions()
-                                if (instance === export && WRITE_GLUCOSE !in granted) {
-                                    activity.permHealth?.request(setOf(WRITE_GLUCOSE))
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                Log.stack(LOG_ID, "Glucose export permission", failure)
-                            }
-                        }
+                        export.scheduleGlucosePermissionSetup(activity)
                     }
                     HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> openProviderStore(activity)
                 }
             } catch (failure: Exception) {
                 Log.stack(LOG_ID, "Glucose export initialization", failure)
             }
+        }
+
+        fun resumeGlucosePermissionSetup(activity: MainActivity) {
+            instance?.scheduleGlucosePermissionSetup(activity)
         }
 
         internal fun openProviderStore(activity: MainActivity) {

@@ -15,6 +15,7 @@ object MobileHealthConnect : HealthConnect {
     }
 
     override fun onActivityResumed(activity: MainActivity) {
+        HealthConnection.resumeGlucosePermissionSetup(activity)
         HealthConnectActivitySync.refresh(activity, HealthConnectActivitySync.Trigger.FOREGROUND)
     }
 
