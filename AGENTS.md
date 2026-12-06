@@ -62,7 +62,9 @@ Code establishes current behavior, not correctness. Prefer reproducible referenc
 
 ## Verification and CI
 
-Use focused checks during iteration; scale final verification to risk. [CI](.github/workflows/ci.yml) is the authoritative merge gate: both full JVM suites, architecture gate, UI guardrails, distribution/native contract checks, phone/Wear debug and release builds.
+Use focused checks during iteration and scale final verification to risk. [CI](.github/workflows/ci.yml) runs both JVM suites (including the architecture gate), UI guardrails, distribution/native checks, and phone/Wear debug and release builds for merge-ready code PRs, main pushes, and manual runs. Draft Kotlin, Java, and XML-resource changes can defer assembly. Documentation-only PRs run the guardrails and distribution/native checks. Native, build, and unclassified changes still run full CI during drafts.
+
+Batch implementation, local verification, and available review fixes before pushing. Use draft PRs during active development, then mark them ready to trigger merge-ready CI. The `CI gate` check verifies the job results required by the tier and stays red after a draft-only run until a merge-ready run passes. Diagnose failed runs before retrying them.
 
 | Change | Local verification |
 | --- | --- |
