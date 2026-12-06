@@ -20,6 +20,7 @@ class FutanSession(
         data class Status(val text: String) : Action()
         data class Interval(val seconds: Int) : Action()
         data class Calibration(val calibration: FutanCalibration) : Action()
+        data class CurrentSample(val sample: FutanProtocol.FutanCurrentSample) : Action()
         data class GapUnrecoverable(val fromOrder: Int, val toOrder: Int) : Action()
         object AuthRejected : Action()
         object HistoryComplete : Action()
@@ -87,6 +88,15 @@ class FutanSession(
         val cappedEnd = endOrder.coerceAtMost(FutanProtocol.MAX_ORDER)
         if (cappedEnd > historyTargetIndex) historyTargetIndex = cappedEnd
         return startHistoryBatch(startOrder, gapEndOrder = cappedEnd)
+    }
+
+    /**
+     * Emits the verified vendor `SUB_CURRENT (0x0B)` read command when authorized and idle.
+     * Strictly diagnostic; never alters history/realtime cursors or triggers history transfers.
+     */
+    fun requestCurrentSample(): List<Action> {
+        if (!isAuthorized || authFailed || historyInFlight) return emptyList()
+        return settingsWrite(FutanProtocol.SUB_CURRENT)
     }
 
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
@@ -173,6 +183,7 @@ class FutanSession(
             FutanProtocol.SUB_ACTIVATION_TIME -> 4
             SUB_ACTIVATION_LEGACY_TIME -> 8
             FutanProtocol.SUB_READY_TIME -> 2
+            FutanProtocol.SUB_CURRENT -> 10
             FutanProtocol.SUB_LATEST_INDEX -> 2
             FutanProtocol.SUB_INTERVAL -> 2
             FutanProtocol.SUB_SN -> 0
@@ -245,6 +256,13 @@ class FutanSession(
         FutanProtocol.SUB_INTERVAL -> {
             val seconds = u16le(packet.params, 0)
             if (seconds in 1..3_600) listOf(Action.Interval(seconds)) else emptyList()
+        }
+
+        FutanProtocol.SUB_CURRENT -> {
+            val key = aesKey ?: return emptyList()
+            val plain = FutanProtocol.decryptRecord(key, packet.params) ?: return emptyList()
+            val sample = FutanProtocol.parseCurrentSample(plain) ?: return emptyList()
+            listOf(Action.CurrentSample(sample))
         }
 
         FutanProtocol.SUB_SN -> {

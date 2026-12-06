@@ -117,6 +117,18 @@ object FutanProtocol {
         val timestampMs: Long,
     )
 
+    /**
+     * Decrypted 10-byte diagnostic payload returned by vendor read command `SUB_CURRENT (0x0B)`.
+     * Strictly diagnostic: never fed into [FutanAlgorithm] or clinical publication.
+     */
+    data class FutanCurrentSample(
+        val orderNumber: Int,
+        val state: Int,
+        val battery: Int,
+        val tempAdc: Int,
+        val glucoseAdc: Int,
+    )
+
     const val MAX_ORDER = 4043
 
     val IV: ByteArray = ByteArray(16)
@@ -236,5 +248,16 @@ object FutanProtocol {
         }
         if (timestampMs <= 0L) return null
         return FutanRecord(order, state, battery, temperatureC, adc, timestampMs)
+    }
+
+    fun parseCurrentSample(bytes: ByteArray): FutanCurrentSample? {
+        if (bytes.size < 10) return null
+        return FutanCurrentSample(
+            orderNumber = u16le(bytes, 0),
+            state = u16le(bytes, 2),
+            battery = u16le(bytes, 4),
+            tempAdc = u16le(bytes, 6),
+            glucoseAdc = u16le(bytes, 8),
+        )
     }
 }
