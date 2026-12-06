@@ -84,16 +84,30 @@ class JournalRepository {
      * are there to pick the next time; a meal of one food keeps the link to it.
      */
     suspend fun upsertEntry(input: JournalEntryInput): Long {
-        if (input.foodUses.isEmpty()) return upsertEntryRow(input)
+        if (input.foodUses.isEmpty()) return upsertEntryRow(input).first
         val foodIds = runCatching { foodLibrary.noteUses(input.foodUses) }
             .onFailure { tk.glucodata.Log.stack("JournalRepository", "noteUses", it) }
             .getOrDefault(emptyList())
         return upsertEntryRow(
             input.withRememberedFoodIds(foodIds)
-        )
+        ).first
     }
 
-    private suspend fun upsertEntryRow(input: JournalEntryInput): Long {
+    internal enum class ActivityWrite { INSERTED, UPDATED, UNCHANGED }
+
+    internal suspend fun upsertHealthConnectActivity(
+        input: JournalEntryInput,
+        backfill: Boolean,
+    ): ActivityWrite {
+        require(input.source == JournalEntrySource.HEALTH_CONNECT &&
+            input.type == JournalEntryType.ACTIVITY && !input.sourceRecordId.isNullOrBlank())
+        return upsertEntryRow(input, activityBackfill = backfill).second
+    }
+
+    private suspend fun upsertEntryRow(
+        input: JournalEntryInput,
+        activityBackfill: Boolean? = null,
+    ): Pair<Long, ActivityWrite> {
         val (id, entity, existing) = database.withTransaction {
             val sourceRecordId = input.sourceRecordId?.takeIf { it.isNotBlank() }
             val recoveryId = CloneJournalIdentity.normalizeRecoveryId(input.recoveryId)
@@ -233,6 +247,11 @@ class JournalRepository {
                     else -> resolvedCurve?.approximated ?: true
                 }
             )
+            if (activityBackfill != null && existing != null &&
+                (activityBackfill || entity.copy(updatedAt = existing.updatedAt) == existing)
+            ) {
+                return@withTransaction Triple(existing.id, null, existing)
+            }
             val rowId = dao.upsertEntry(entity)
             if (isCloneJournalExportSource(entity.source)) {
                 dao.deleteCloneJournalTombstone(rowId)
@@ -244,6 +263,7 @@ class JournalRepository {
             redundantOverlap.forEach { dao.deleteEntryById(it.id) }
             Triple(rowId, entity, existing)
         }
+        if (entity == null) return id to ActivityWrite.UNCHANGED
         val mirroredWrite = isExternalJournalMirrorSource(JournalEntrySource.fromStorage(entity.source))
         if (affectsIob(entity.entryType) || affectsIob(existing?.entryType)) {
             if (mirroredWrite) {
@@ -265,7 +285,7 @@ class JournalRepository {
                 tk.glucodata.Natives.wakebackup()
             }
         }
-        return id
+        return id to if (existing == null) ActivityWrite.INSERTED else ActivityWrite.UPDATED
     }
 
     /** Lets an importer skip a record it already wrote instead of overwriting later edits. */
