@@ -68,6 +68,7 @@ object OttaiCloudClient {
     private fun sessionIdentity(profile: OttaiRegistry.SessionProfile): ApiIdentity = when (profile) {
         OttaiRegistry.SessionProfile.CN_PHONE -> ApiIdentity(PHONE_APP_NAME, PHONE_PKG)
         OttaiRegistry.SessionProfile.GLOBAL_PHONE -> ApiIdentity(PHONE_APP_NAME, GLOBAL_PHONE_PKG)
+        OttaiRegistry.SessionProfile.SYAI_PHONE -> ApiIdentity("Syai Tag", "com.syai.tag")
         OttaiRegistry.SessionProfile.WATCH -> ApiIdentity(WATCH_APP_NAME, WATCH_PKG)
     }
 
@@ -243,8 +244,9 @@ object OttaiCloudClient {
     /** The stored profile where the backend issues it; a Global token from before stays WATCH. */
     internal fun profileFor(apiBase: String, stored: OttaiRegistry.SessionProfile): OttaiRegistry.SessionProfile =
         when {
-            apiBase == OttaiConstants.API_BASE && stored != OttaiRegistry.SessionProfile.GLOBAL_PHONE -> stored
+            apiBase == OttaiConstants.API_BASE && stored == OttaiRegistry.SessionProfile.CN_PHONE -> stored
             apiBase == OttaiConstants.API_BASE_GLOBAL && stored == OttaiRegistry.SessionProfile.GLOBAL_PHONE -> stored
+            apiBase == OttaiConstants.API_BASE_SYAI && stored == OttaiRegistry.SessionProfile.SYAI_PHONE -> stored
             else -> OttaiRegistry.SessionProfile.WATCH
         }
 
@@ -292,7 +294,7 @@ object OttaiCloudClient {
     }
 
     private fun requestDeviceId(ctx: Context, profile: OttaiRegistry.SessionProfile): String =
-        if (profile == OttaiRegistry.SessionProfile.CN_PHONE) {
+        if (profile == OttaiRegistry.SessionProfile.CN_PHONE || profile == OttaiRegistry.SessionProfile.SYAI_PHONE) {
             OttaiRegistry.loadCnHeaderDeviceId(ctx)
         } else {
             OttaiRegistry.loadOrCreateDeviceId(ctx)
@@ -320,6 +322,31 @@ object OttaiCloudClient {
         }
         val identity = sessionIdentity(profile)
         val offsetSec = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
+        if (profile == OttaiRegistry.SessionProfile.SYAI_PHONE) {
+            val locale = Locale.getDefault()
+            return mutableMapOf(
+                "appName" to identity.appName,
+                "packageName" to identity.packageName,
+                "deviceId" to identity.deviceId(deviceId),
+                "versionName" to "1.35.0",
+                "versionCode" to "263931",
+                "ua" to "Android",
+                "deviceModel" to android.os.Build.MODEL,
+                "language" to locale.language,
+                "country" to locale.country,
+                "region" to locale.country,
+                "timezone" to offsetSec.toString(),
+                "timeZoneName" to TimeZone.getDefault().id,
+                "unit" to "mmol_L",
+                "timestamp" to ts.toString(),
+                "traceId" to UUID.randomUUID().toString(),
+            ).apply {
+                if (token.isNotBlank()) {
+                    put("Authorization", token)
+                    put("customerId", OttaiRegistry.loadUserId(ctx))
+                }
+            }
+        }
         val h = mutableMapOf(
             "appName" to identity.appName,
             "versionName" to "1.1.0",
@@ -435,7 +462,14 @@ object OttaiCloudClient {
             mapOf("signature" to sig),
             headers(ctx, ts, apiBase, authorizationOverride, profile),
         )
-        return if (result.failure == null) result.body?.optStringDeep("data") else null
+        return if (result.failure == null) result.body?.let(::parseApiToken) else null
+    }
+
+    internal fun parseApiToken(response: JSONObject): String? {
+        val data = response.opt("data")
+        return (data as? String).orEmptyIfNull().ifBlank {
+            ((data as? JSONObject)?.opt("apiToken") as? String).orEmptyIfNull()
+        }.ifBlank { (response.opt("apiToken") as? String).orEmptyIfNull() }.takeIf { it.isNotBlank() }
     }
 
     /** POST /user/smsCode — needs apiToken; sig over (phone, apiToken). Returns requestId. */
@@ -1430,44 +1464,50 @@ object OttaiCloudClient {
         return null
     }
 
-    /**
-     * Email + password login via the website API. The endpoint differs by region:
-     *  - Ottai: `/user/login/thirdLoginByPassword` (accepts the email OR the username in the
-     *    encrypted "username" field). sig = md5(appName+deviceId+ts+apiToken+identifier+password+SEED) —
-     *    deviceId BEFORE ts. (A wrong order here returns the MISLEADING "User_FAILED_RETRY_TIMES".)
-     *  - syai: `/user/mail/login` with a plaintext "email" field + encryptInfo={email,password};
-     *    sig = md5(appName+ts+apiToken+email+password+SEED) (no deviceId). Its JWT is upgraded to
-     *    a mobile session below; only that session contains the sensor-material decryption root.
-     */
+    /** Syai Tag issues the mobile JWT and the account decryption key in the same response. */
+    private fun syaiMailLogin(ctx: Context, email: String, password: String): LoginResult? {
+        val base = OttaiConstants.API_BASE_SYAI
+        val profile = OttaiRegistry.SessionProfile.SYAI_PHONE
+        val apiToken = getApiToken(ctx, base, "", profile) ?: run {
+            if (lastFailure == null) lastFailure = CloudFailure("Syai login returned no apiToken")
+            return null
+        }
+        val ts = now()
+        val body = JSONObject().apply {
+            put("encryptInfo", webEncrypt(JSONObject().put("email", email).put("password", password).toString()))
+            put("apiToken", apiToken)
+            put("signature", signForProfile(profile, requestDeviceId(ctx, profile), ts, apiToken, email, password))
+        }
+        val resp = httpPostJson(base + OttaiConstants.EP_MAIL_LOGIN, body.toString(), headers(ctx, ts, base, "", profile))
+            ?: return null
+        val result = mobileLoginResult(resp.optJSONObject("data") ?: resp)
+        if (!result.ok) {
+            val missing = if (result.accessToken.isBlank()) "accessToken" else "glucoseSecretKey"
+            lastFailure = CloudFailure("Syai login returned no $missing")
+            return null
+        }
+        saveMobileSession(ctx, base, result, profile)
+        return result
+    }
+
     fun mailLogin(ctx: Context, email: String, password: String, webBase: String = WEB_BASE): LoginResult? {
         val em = email.trim()
         if (em.isBlank() || password.isBlank()) { lastFailure = CloudFailure("email/password required"); return null }
-        val resp = if (isSyai(webBase)) {
-            val encInfo = webEncrypt(JSONObject().put("email", em).put("password", password).toString())
-            webPostRetry(webBase, "/user/mail/login") { apiToken, ts ->
-                JSONObject().apply {
-                    put("encryptInfo", encInfo)
-                    put("email", em)
-                    put("apiToken", apiToken)
-                    put("signature", webSign(WEB_APP_SYAI, ts.toString(), apiToken, em, password))
-                }
-            }
-        } else {
-            // The official app's mobile route returns the whole session in one reply. The web
-            // route below is kept for when that one gives no answer; its accountLogin upgrade
-            // currently fails on the server, so it is a fallback only.
-            val (answer, result) = globalThirdLogin(ctx, em, password)
-            if (answer == GlobalLoginAnswer.SIGNED_IN) return result
-            if (answer == GlobalLoginAnswer.REFUSED) return null
-            val encInfo = webEncrypt(JSONObject().put("username", em).put("password", password).toString())
-            webPostRetry(webBase, "/user/login/thirdLoginByPassword") { apiToken, ts ->
-                JSONObject().apply {
-                    put("uuid", java.util.UUID.randomUUID().toString().replace("-", ""))
-                    put("encryptInfo", encInfo)
-                    put("apiToken", apiToken)
-                    put("source", 5)
-                    put("signature", webSign(WEB_APP, WEB_DEVICE_ID, ts.toString(), apiToken, em, password))
-                }
+        if (isSyai(webBase)) return syaiMailLogin(ctx, em, password)
+        // The official app's mobile route returns the whole session in one reply. The web
+        // route below is kept for when that one gives no answer; its accountLogin upgrade
+        // currently fails on the server, so it is a fallback only.
+        val (answer, result) = globalThirdLogin(ctx, em, password)
+        if (answer == GlobalLoginAnswer.SIGNED_IN) return result
+        if (answer == GlobalLoginAnswer.REFUSED) return null
+        val encInfo = webEncrypt(JSONObject().put("username", em).put("password", password).toString())
+        val resp = webPostRetry(webBase, "/user/login/thirdLoginByPassword") { apiToken, ts ->
+            JSONObject().apply {
+                put("uuid", java.util.UUID.randomUUID().toString().replace("-", ""))
+                put("encryptInfo", encInfo)
+                put("apiToken", apiToken)
+                put("source", 5)
+                put("signature", webSign(WEB_APP, WEB_DEVICE_ID, ts.toString(), apiToken, em, password))
             }
         } ?: return null
         return upgradeWebSession(ctx, resp, password, webBase)
@@ -1554,7 +1594,9 @@ object OttaiCloudClient {
 
     /** Syai's secure login returns data.jwtToken; older Ottai responses use data.accessToken. */
     internal fun webAccessToken(data: JSONObject): String =
-        (data.optJSONObject("jwtToken") ?: data).optString("accessToken").orEmptyIfNull()
+        (data.optJSONObject("jwtToken")?.opt("accessToken") as? String).orEmptyIfNull().ifBlank {
+            (data.opt("accessToken") as? String).orEmptyIfNull()
+        }
 
     internal fun mobileLoginResult(data: JSONObject) = LoginResult(
         userId = data.optString("userId").orEmptyIfNull(),
@@ -1752,7 +1794,8 @@ object OttaiCloudClient {
             val bizMsg = (json?.opt("message") ?: json?.opt("msg") ?: json?.opt("detailMessage"))
                 ?.toString().orEmpty().takeIf { it != "null" }.orEmpty()
             val bizOk = bizCode.isBlank() || bizCode == "200" || bizCode.equals("OK", ignoreCase = true)
-            val failure = if (code !in 200..299 || !bizOk) {
+            val syaiSuccess = route?.syaiPhone == true && bizCode == "SUCCESS"
+            val failure = if (code !in 200..299 || !(bizOk || syaiSuccess)) {
                 CloudFailure("http=$code biz=$bizCode ${bizMsg.take(120)}".trim(), bizCode, code)
             } else null
             // Keep the legacy diagnostic for older callers, but return this request's own value.

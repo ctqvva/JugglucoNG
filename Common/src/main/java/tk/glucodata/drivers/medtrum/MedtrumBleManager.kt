@@ -588,6 +588,7 @@ class MedtrumBleManager(
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
         if (stop) return false
+        if (tk.glucodata.SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return false
         if (authGaveUp || deviceRejected) {
             Log.i(TAG, "Not connecting: ${if (deviceRejected) "device rejected" else "AUTH gave up"}, waiting for a user reconnect")
             return false

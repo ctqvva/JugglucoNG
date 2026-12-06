@@ -118,15 +118,21 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
-    private fun buildUiModel(): AlarmUiModel {
-        val alertTypeId = intent.getIntExtra(EXTRA_ALERT_TYPE_ID, -1)
+    internal fun buildUiModel(
+        sourceIntent: Intent = intent,
+        liveSnapshot: CurrentDisplaySource.Snapshot? = runCatching { CurrentDisplaySource.resolveCurrent() }.getOrNull(),
+    ): AlarmUiModel {
+        val alertTypeId = sourceIntent.getIntExtra(EXTRA_ALERT_TYPE_ID, -1)
         val alertType = AlertType.fromId(Notify.resolveAlertKind(alertTypeId))
-        val snapshot = runCatching { CurrentDisplaySource.resolveCurrent() }.getOrNull()
-        val fallback = fallbackGlucose(intent)
-        val rate = snapshot?.rate ?: intent.getFloatExtra(EXTRA_RATE, Float.NaN)
+        val isTest = sourceIntent.getBooleanExtra(Notify.EXTRA_ALARM_TEST, false)
+        // A manual test carries its own sample value and direction arrow; keep them
+        // instead of overwriting the screen with the live sensor reading.
+        val snapshot = if (isTest) null else liveSnapshot
+        val fallback = fallbackGlucose(sourceIntent)
+        val rate = snapshot?.rate ?: sourceIntent.getFloatExtra(EXTRA_RATE, Float.NaN)
         val alertLabel = alertType?.let { getString(it.nameResId) }
-            ?: intent.getStringExtra(EXTRA_ALARM_MESSAGE).orEmpty()
-                .ifBlank { intent.getStringExtra(EXTRA_ALARM_TYPE).orEmpty() }
+            ?: sourceIntent.getStringExtra(EXTRA_ALARM_MESSAGE).orEmpty()
+                .ifBlank { sourceIntent.getStringExtra(EXTRA_ALARM_TYPE).orEmpty() }
                 .ifBlank { getString(R.string.alarms) }
         val snoozeMinutes = alertType?.let {
             runCatching { AlertRepository.loadConfig(it).defaultSnoozeMinutes }.getOrDefault(DEFAULT_SNOOZE_MINUTES)

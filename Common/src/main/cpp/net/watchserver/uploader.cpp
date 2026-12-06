@@ -349,16 +349,26 @@ static uint16_t loadNightiter(const SensorGlucoseData *sens) {
     return info?__atomic_load_n(&info->nightiter,__ATOMIC_RELAXED):0;
     }
 
-static void advanceNightiter(SensorGlucoseData *sens,const int target) {
-    auto *info=sens?sens->getinfo():nullptr;
-    if(!info)
-        return;
+static NightscoutHistoryProgress::Batch beginNightHistory(SensorGlucoseData *sens,const int sensorid) {
+    const auto batch=[&] {
+        std::lock_guard lock(SensorGlucoseData::pollWriteMutex());
+        return sens->nightscoutHistoryProgress.begin(sens->getinfo()->nightiter);
+        }();
+    if(batch.clearRecent)
+        recentNightUploads.clear(sensorid);
+    return batch;
+    }
+
+static bool nightHistoryChanged(const SensorGlucoseData *sens,const NightscoutHistoryProgress::Batch &batch) {
+    std::lock_guard lock(SensorGlucoseData::pollWriteMutex());
+    return sens->nightscoutHistoryProgress.changed(batch);
+    }
+
+static void advanceNightiter(SensorGlucoseData *sens,const NightscoutHistoryProgress::Batch &batch,const int target) {
     const auto bounded=static_cast<uint16_t>(
         std::clamp(target,0,static_cast<int>(std::numeric_limits<uint16_t>::max())));
-    uint16_t current=__atomic_load_n(&info->nightiter,__ATOMIC_RELAXED);
-    while(current<bounded&&!__atomic_compare_exchange_n(
-              &info->nightiter,&current,bounded,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED)) {
-        }
+    std::lock_guard lock(SensorGlucoseData::pollWriteMutex());
+    sens->nightscoutHistoryProgress.acknowledge(batch,bounded,sens->getinfo()->nightiter);
     }
 
 
@@ -942,7 +952,7 @@ static bool liveWakePending();
    by one instead, each its own request and each a place to give way to a live reading: up to
    120 of them would otherwise go out before it. The cursor moves with every reading, so a pass
    that stops here starts at the next one. */
-static nightscout_backlog::Turn uploadV1ChunkIndividually(const int sensorid,SensorGlucoseData *sens,const sensorname_t *sensorname,std::span<const ScanData> gdata,const int startiter,const int chunkend,const uint32_t mintime) {
+static nightscout_backlog::Turn uploadV1ChunkIndividually(const int sensorid,SensorGlucoseData *sens,const sensorname_t *sensorname,std::span<const ScanData> gdata,const int startiter,const int chunkend,const uint32_t mintime,const NightscoutHistoryProgress::Batch &batch) {
     using namespace nightscout_backlog;
     return drainEach(startiter,chunkend,
         [&]()->int {return loadNightiter(sens);},
@@ -962,8 +972,8 @@ static nightscout_backlog::Turn uploadV1ChunkIndividually(const int sensorid,Sen
             const int res=nightuploadEntries(buf,ptr-buf);
             return isNightUploadAccepted(res)?Item::sent:Item::refused;
             },
-        [&](const int next) {advanceNightiter(sens,next);},
-        liveWakePending);
+        [&](const int next) {advanceNightiter(sens,batch,next);},
+        [&] {return liveWakePending() || nightHistoryChanged(sens,batch);});
     }
 
 static const char *writeNightscoutV3UploadEntry(char *buf,SensorGlucoseData *sens,const sensorname_t *sensorname,const ScanData *el,std::span<const ScanData> gdata,const int pos) {
@@ -998,37 +1008,228 @@ static bool uploadRecentV3(const int sensorid,SensorGlucoseData *sens,const sens
     return true;
     }
 
-//nightsensor persists across restarts and sensor rotations. An index cached for a
-//removed sensor stays past sensors->last() indefinitely, and the upload loops below
-//then visit zero sensors while reporting success: glucose silently stops reaching
-//Nightscout while device-status and treatments keep working, and an ordinary Resend
-//(wakeall) never clears the stale value. Re-seed whenever the cached index is unset
-//or out of range so a pass always covers the live sensor list.
-static int resolveNightStartSensor(const int last,const uint32_t mintime) {
-    const int cached=settings->data()->nightsensor;
-    if(!cached||cached>last) {
-        const int reseeded=sensors->firstafter(mintime);
-        if(reseeded!=cached)
-            LOGGER("nightsensor %d out of range (last=%d), reseeding to %d\n",cached,last,reseeded);
-        settings->data()->nightsensor=reseeded;
-        return reseeded;
-        }
-    return cached;
+static bool isNightscoutFollowerName(const std::string_view id) {
+    constexpr std::string_view prefix{"NSF-"};
+    return id.size()>=prefix.size()&&id.substr(0,prefix.size())==prefix;
     }
 
 /* A Nightscout follower's readings were read from Nightscout. Upload and Follow are exclusive,
    so in Upload mode they are only what is left over from following: posting them sends the
    server its own readings back under this phone's device name, and a Resend posts all of them. */
 static bool isNightscoutFollowerSensor(const SensorGlucoseData *sens) {
-    constexpr std::string_view prefix{"NSF-"};
-    const std::string_view id=sens->sensid();
-    return id.size()>=prefix.size()&&id.substr(0,prefix.size())==prefix;
+    return sens && isNightscoutFollowerName(sens->sensid());
     }
 
-/* One pass over every sensor within the upload window, newest sensor first. It ends early,
-   as interrupted, when a live reading is waiting: the cursors are stored per sensor as each
+static nightscout_backlog::SensorSlotMeta inspectNightSensorSlot(const int sensorid) {
+    nightscout_backlog::SensorSlotMeta meta{};
+    if(sensorid<0||sensorid>sensors->last())
+        return meta;
+    const sensor *s=sensors->getsensor(sensorid);
+    if(!s||s->name[0]=='\0')
+        return meta;
+    meta.populated=true;
+    meta.follower=isNightscoutFollowerName(s->fullname());
+    return meta;
+    }
+
+//Read-only: never calls ScanData::valid(), which patches a zero timestamp as a side effect.
+static uint32_t validPollTimeAt(std::span<const ScanData> gdata,const int pos) {
+    if(pos<0||pos>=static_cast<int>(gdata.size()))
+        return 0;
+    const ScanData &el=gdata[pos];
+    const uint32_t tim=el.gettime();
+    const int g=el.getmgdL();
+    return (g>0&&g<552&&el.getid()>=0&&el.getid()<maxminutes&&tim>1598911200u&&tim<2145909600u)?tim:0;
+    }
+
+static uint32_t maxValidPollTime(std::span<const ScanData> gdata,const int startpos=0) {
+    const int len=static_cast<int>(gdata.size());
+    const int begin=std::clamp(startpos,0,len);
+    return nightscout_backlog::maxValidTimeInRange(begin,len,[&](const int i) {
+        return validPollTimeAt(gdata,i);
+        });
+    }
+
+static const char *sensorFamilyLabel(const SensorGlucoseData *sens) {
+    if(!sens||!sens->getinfo())
+        return "unloaded";
+    if(sens->isLibre3())
+        return "libre3";
+    if(sens->isDexcom())
+        return "dexcom";
+    if(sens->isSibionics())
+        return "sibionics";
+    if(sens->isAccuChek())
+        return "accu";
+    if(sens->isAir())
+        return "air";
+    if(sens->getinfo()->aidex)
+        return "aidex";
+    if(sens->getinfo()->managedFamilyCode()!=0)
+        return "managed";
+    return "libre2";
+    }
+
+namespace {
+struct NightscoutSlotDiag {
+    int slot=-1;
+    char id[sensornamelen+1]{};
+    const char *family="unloaded";
+    unsigned managedFamily=0;
+    int finished=0;
+    int pollCount=-1;
+    uint32_t newestPoll=0;
+    int nightiter=-1;
+    const char *reason="";
+    bool ancient=false;
+};
+
+struct NightscoutSelectionDiag {
+    bool useV3=false;
+    int last=-1;
+    uint32_t mintime=0;
+    int prevNightSensor=0;
+    bool didReset=false;
+    bool revisit=false;
+    int staleCount=0;
+    int emptyCount=0;
+    std::vector<NightscoutSlotDiag> slots;
+
+    static void copyId(char (&dest)[sensornamelen+1],std::string_view src) {
+        const size_t n=std::min(src.size(),static_cast<size_t>(sensornamelen));
+        if(n>0)
+            memcpy(dest,src.data(),n);
+        dest[n]='\0';
+        }
+
+    void recordSkip(const int sensorid,const nightscout_backlog::SlotDecision decision) {
+        using nightscout_backlog::SlotDecision;
+        if(decision==SlotDecision::skipEmpty) {
+            ++emptyCount;
+            return;
+            }
+        const sensor *s=(sensorid>=0&&sensorid<=sensors->last())?sensors->getsensor(sensorid):nullptr;
+        NightscoutSlotDiag entry{};
+        entry.slot=sensorid;
+        if(s) {
+            copyId(entry.id,s->fullname());
+            entry.finished=s->finished;
+            entry.newestPoll=s->endtime;
+            }
+        entry.reason="follower";
+        slots.push_back(entry);
+        }
+
+    void recordVisited(const int sensorid,const SensorGlucoseData *sens,const int pollCount,
+                       const uint32_t newestPoll,const int nightiter,const char *reason,
+                       const bool ancient=false) {
+        const sensor *s=(sensorid>=0&&sensorid<=sensors->last())?sensors->getsensor(sensorid):nullptr;
+        NightscoutSlotDiag entry{};
+        entry.slot=sensorid;
+        if(sens) {
+            copyId(entry.id,sens->sensid());
+            entry.family=sensorFamilyLabel(sens);
+            if(const auto *info=sens->getinfo())
+                entry.managedFamily=info->managedFamilyCode();
+            }
+        else if(s) {
+            copyId(entry.id,s->fullname());
+            }
+        if(s)
+            entry.finished=s->finished;
+        entry.pollCount=pollCount;
+        entry.newestPoll=newestPoll;
+        entry.nightiter=nightiter;
+        entry.reason=reason;
+        entry.ancient=ancient;
+        if(ancient)
+            ++staleCount;
+        slots.push_back(entry);
+        }
+
+    static uint8_t reasonBucket(const char *reason) {
+        if(!strcmp(reason,"sent")||!strcmp(reason,"caught_up")||!strcmp(reason,"covered")||
+           !strcmp(reason,"thinned")||!strcmp(reason,"interrupted"))
+            return 1;
+        if(!strcmp(reason,"stale_only"))
+            return 3;
+        if(!strcmp(reason,"follower"))
+            return 4;
+        if(!strcmp(reason,"no_polls"))
+            return 5;
+        if(!strcmp(reason,"cursor_beyond_data"))
+            return 6;
+        if(!strcmp(reason,"all_filtered"))
+            return 7;
+        if(!strcmp(reason,"unreadable"))
+            return 8;
+        if(!strcmp(reason,"failed"))
+            return 9;
+        return 10;
+        }
+
+    uint64_t structuralDigest() const {
+        uint64_t h=14695981039346656037ULL;
+        auto mix=[&](uint64_t v) {
+            h^=v;
+            h*=1099511628211ULL;
+            };
+        mix(static_cast<uint64_t>(useV3?3:1));
+        mix(static_cast<uint64_t>(last));
+        mix(static_cast<uint64_t>(emptyCount));
+        for(const auto &entry:slots) {
+            mix(static_cast<uint64_t>(entry.slot));
+            for(const char *p=entry.id;*p;++p)
+                mix(static_cast<uint64_t>(static_cast<unsigned char>(*p)));
+            mix(0xffu);
+            mix(static_cast<uint64_t>(entry.finished));
+            mix(static_cast<uint64_t>(reasonBucket(entry.reason)));
+            }
+        return h;
+        }
+
+    void emitIfNotable(const nightscout_backlog::Pass pass) const {
+        // Uploader thread only.
+        static uint64_t lastDigest=0;
+        static bool hasDigest=false;
+        if(pass==nightscout_backlog::Pass::interrupted&&!didReset&&!revisit&&prevNightSensor==0)
+            return;
+        const uint64_t digest=structuralDigest();
+        const bool changed=!hasDigest||digest!=lastDigest;
+        if(!didReset&&!revisit&&prevNightSensor==0&&!changed)
+            return;
+        lastDigest=digest;
+        hasDigest=true;
+        LOGGER("Nightscout select api=%s last=%d mintime=%u nightsensor=%d->0 resend=%d revisit=%d stale=%d empty=%d\n",
+               useV3?"v3":"v1",last,mintime,prevNightSensor,didReset?1:0,revisit?1:0,
+               staleCount,emptyCount);
+        int activeLogged=0;
+        int ancientLogged=0;
+        constexpr int maxActiveLines=32;
+        constexpr int maxAncientLines=4;
+        for(const auto &entry:slots) {
+            if(entry.ancient) {
+                if(ancientLogged>=maxAncientLines)
+                    continue;
+                ++ancientLogged;
+                }
+            else {
+                if(activeLogged>=maxActiveLines)
+                    continue;
+                ++activeLogged;
+                }
+            LOGGER("Nightscout slot=%d id=%s fam=%s/%u fin=%d polls=%d newest=%u nightiter=%d reason=%s\n",
+                   entry.slot,entry.id,entry.family,entry.managedFamily,entry.finished,
+                   entry.pollCount,entry.newestPoll,entry.nightiter,entry.reason);
+            }
+        }
+};
+} // namespace
+
+/* One pass over every eligible sensor, newest numeric slot first. It ends early, as
+   interrupted, when a live reading is waiting: the cursors are stored per sensor as each
    reading is accepted, so the next pass picks the history up where this one stopped. */
-static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false) {
+static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false,const bool didReset=false) {
     using namespace nightscout_backlog;
     LOGSTRING("upload\n");
     uploadSmoothingSeconds=getExchangeSmoothingSeconds();
@@ -1040,31 +1241,72 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false) {
         }
     time_t nu=time(nullptr);
     uint32_t mintime=nu-nighttimeback;
-    int startsensor=resolveNightStartSensor(last,mintime);
+    const int prevNightSensor=settings->data()->nightsensor;
+    const bool revisit=NightscoutHistoryProgress::takeWindowRevisit();
+    if(prevNightSensor!=0)
+        settings->data()->nightsensor=0;
 
-    const Sweep swept=sweep(last,startsensor,[&](const int sensorid)->Turn {
+    NightscoutSelectionDiag diag{true,last,mintime,prevNightSensor,didReset,revisit};
+    const Pass pass=sweepSensors(last,inspectNightSensorSlot,[&](const int sensorid)->Turn {
         SensorGlucoseData *sens=sensors->getSensorData(sensorid);
-        if(!sens || isNightscoutFollowerSensor(sens))
+        if(!sens || !sens->getinfo()) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
+            }
+        if(isNightscoutFollowerSensor(sens)) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
+            return Turn::idle;
+            }
+        const auto batch=beginNightHistory(sens,sensorid);
         std::span<const ScanData> gdata=sens->getPolldata();
         const sensorname_t *sensorname=sens->shortsensorname();
-        const int len=gdata.size();
-        const int positer=loadNightiter(sens);
+        const int len=static_cast<int>(gdata.size());
+        const int positer=batch.start;
         LOGGER("%d: positer=%d\n",sensorid,positer);
+        if(len==0) {
+            diag.recordVisited(sensorid,sens,len,0,positer,"no_polls");
+            return Turn::idle;
+            }
         const int left=len-positer;
-        if(left<0)
-            return sens->getmaxtime()>nu?Turn::busy:Turn::idle;
-        if(prioritizeRecent && left>1 && !uploadRecentV3(sensorid,sens,sensorname,gdata,mintime))
+        if(left<0) {
+            diag.recordVisited(sensorid,sens,len,validPollTimeAt(gdata,len-1),positer,"cursor_beyond_data");
+            return Turn::idle;
+            }
+        if(left==0) {
+            diag.recordVisited(sensorid,sens,len,validPollTimeAt(gdata,len-1),positer,"caught_up");
+            return Turn::idle;
+            }
+        const uint32_t maxTail=maxValidPollTime(gdata,positer);
+        if(maxTail==0) {
+            const uint32_t approxLast=positer>0?validPollTimeAt(gdata,positer-1):0;
+            diag.recordVisited(sensorid,sens,len,approxLast,positer,positer==0?"no_polls":"caught_up");
+            return Turn::idle;
+            }
+        if(maxTail<=mintime) {
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"stale_only",true);
+            return Turn::idle;
+            }
+        if(prioritizeRecent && left>1 && !uploadRecentV3(sensorid,sens,sensorname,gdata,mintime)) {
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"failed");
             return Turn::failed;
-        return drainEach(positer,len,
+            }
+        bool sawCovered=false;
+        bool sawThinned=false;
+        const auto turn=drainEach(positer,len,
             [&]()->int {return loadNightiter(sens);},
             [&](const int pos)->Item { //Geen overlappende data?
                 const ScanData *el= &gdata[pos];
-                if(!(el->valid(pos)&&el->gettime()>mintime) || isThinnedOutUpload(gdata,pos))
+                if(!(el->valid(pos)&&el->gettime()>mintime))
                     return Item::skip;
+                if(isThinnedOutUpload(gdata,pos)) {
+                    sawThinned=true;
+                    return Item::skip;
+                    }
                 pruneRecentNightUpload(sensorid,el->gettime());
-                if(isRecentNightUploadCovered(sensorid,el->gettime()))
+                if(isRecentNightUploadCovered(sensorid,el->gettime())) {
+                    sawCovered=true;
                     return Item::covered;
+                    }
                 constexpr const int max3entry=320;
                 char buf[max3entry];
                 const char *ptr=writeNightscoutV3UploadEntry(buf,sens,sensorname,el,gdata,pos);
@@ -1076,13 +1318,29 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false) {
                 LOGSTRING("nightupload failure\n");
                 return Item::refused;
                 },
-            [&](const int next) {advanceNightiter(sens,next);},
-            liveWakePending);
+            [&](const int next) {advanceNightiter(sens,batch,next);},
+            [&] {return liveWakePending() || nightHistoryChanged(sens,batch);});
+        const Turn finalTurn=(turn!=Turn::failed && nightHistoryChanged(sens,batch))?Turn::interrupted:turn;
+        if(finalTurn==Turn::failed)
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"failed");
+        else if(finalTurn==Turn::interrupted)
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"interrupted");
+        else if(finalTurn==Turn::busy)
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"sent");
+        else if(sawCovered)
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"covered");
+        else if(sawThinned)
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"thinned");
+        else
+            diag.recordVisited(sensorid,sens,len,maxTail,positer,"all_filtered");
+        return finalTurn;
+        },[&](const int sensorid,const SensorSlotMeta &,const SlotDecision decision) {
+            diag.recordSkip(sensorid,decision);
         });
-    settings->data()->nightsensor=swept.nightsensor;
-    return swept.pass;
+    diag.emitIfNotable(pass);
+    return pass;
     }
-static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false) {
+static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false,const bool didReset=false) {
     using namespace nightscout_backlog;
     LOGSTRING("upload\n");
     uploadSmoothingSeconds=getExchangeSmoothingSeconds();
@@ -1094,84 +1352,137 @@ static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false) {
         }
     time_t nu=time(nullptr);
     uint32_t mintime=nu-nighttimeback;
-    int startsensor=resolveNightStartSensor(last,mintime);
+    const int prevNightSensor=settings->data()->nightsensor;
+    const bool revisit=NightscoutHistoryProgress::takeWindowRevisit();
+    if(prevNightSensor!=0)
+        settings->data()->nightsensor=0;
     constexpr const int itemsize=512;
     constexpr const int maxuploaditems=120;
 
-    const Sweep swept=sweep(last,startsensor,[&](const int sensorid)->Turn {
+    NightscoutSelectionDiag diag{false,last,mintime,prevNightSensor,didReset,revisit};
+    const Pass pass=sweepSensors(last,inspectNightSensorSlot,[&](const int sensorid)->Turn {
         SensorGlucoseData *sens=sensors->getSensorData(sensorid);
-        if(!sens || isNightscoutFollowerSensor(sens))
+        if(!sens || !sens->getinfo()) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
+            }
+        if(isNightscoutFollowerSensor(sens)) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
+            return Turn::idle;
+            }
+        const auto batch=beginNightHistory(sens,sensorid);
         std::span<const ScanData> gdata=sens->getPolldata();
         const sensorname_t *sensorname=sens->shortsensorname();
-        const int totallen=gdata.size();
-        const int positer=loadNightiter(sens);
+        const int totallen=static_cast<int>(gdata.size());
+        const int positer=batch.start;
         LOGGER("%d: positer=%d\n",sensorid,positer);
-        const int left=totallen-positer;
-        if(left>=0) {
-            if(prioritizeRecent && left>1 && !uploadRecentV1(sensorid,sens,sensorname,gdata,mintime))
-                return Turn::failed;
-            const Turn turn=drainChunks(positer,totallen,
-                [&]()->int {return loadNightiter(sens);},
-                [&](const int pos)->int {return pos<120?40:maxuploaditems;},
-                [&](const int pos,const int chunkend)->Chunk {
-                    const int chunkitems=chunkend-pos;
-                    const int arraysize=3+chunkitems*itemsize;
-                    LOGGER("arraysize=%d\n",arraysize);
-                    char  *start=new(std::nothrow)  char[arraysize];
-                    if(!start) {
-                        LOGGER("new char[%d] failed\n",arraysize);
-                        return Chunk::refused;
-                        }
-                    unique_ptr<char[]> destruct(start);
-                    char *ptr=start;
-                    *ptr++='[';
-                    for(int iter=pos;iter<chunkend;iter++) { //Geen overlappende data?
-                        const ScanData &el= gdata[iter];
-                        if(el.valid(iter)&&el.gettime()>mintime&&!isThinnedOutUpload(gdata,iter)) {
-                            pruneRecentNightUpload(sensorid,el.gettime());
-                            if(isRecentNightUploadCovered(sensorid,el.gettime())) {
-                                continue;
-                                }
-                            ptr+=mkuploaditem(sens,ptr,sensorname,el,gdata,iter,true);
-                            }
-                        }
-                    LOGGER("%d new positer=%d\n",sensorid,chunkend);
-                    if(ptr>(start+1)) {
-                        ptr[-1]=']';
-                        *ptr='\0';
-                        int datalen=ptr-start;
-                        LOGGER("%d: UPLOADER #%d\n",sensorid,datalen);
-                        LOGGERN(start,datalen);
-                        const int res = nightuploadEntries(start,datalen);
-                        if(isNightUploadSuccess(res)) {
-                            LOGGER("%d nightupload Success\n",sensorid);
-                            LOGGER("%d saved nightiter=%d\n", sensorid,chunkend);
-                            return Chunk::sent;
-                            }
-                        if(res==HTTP_CONFLICT) {
-                            LOGGER("%d nightupload conflict, sending individually\n",sensorid);
-                            return Chunk::conflict;
-                            }
-                        LOGGER("nightupload failure code=%d\n",res);
-                        LOGSTRING("nightupload failure\n");
-                        return Chunk::refused;
-                        }
-                    LOGGER("ADDED nothing %d new positer=%d\n",sensorid,chunkend);
-                    return Chunk::nothing;
-                    },
-                [&](const int pos,const int chunkend)->Turn {
-                    return uploadV1ChunkIndividually(sensorid,sens,sensorname,gdata,pos,chunkend,mintime);
-                    },
-                [&](const int next) {advanceNightiter(sens,next);},
-                liveWakePending);
-            if(turn!=Turn::idle)
-                return turn;
+        if(totallen==0) {
+            diag.recordVisited(sensorid,sens,totallen,0,positer,"no_polls");
+            return Turn::idle;
             }
-        return sens->getmaxtime()>nu?Turn::busy:Turn::idle;
+        const int left=totallen-positer;
+        if(left<0) {
+            diag.recordVisited(sensorid,sens,totallen,validPollTimeAt(gdata,totallen-1),positer,"cursor_beyond_data");
+            return Turn::idle;
+            }
+        if(left==0) {
+            diag.recordVisited(sensorid,sens,totallen,validPollTimeAt(gdata,totallen-1),positer,"caught_up");
+            return Turn::idle;
+            }
+        const uint32_t maxTail=maxValidPollTime(gdata,positer);
+        if(maxTail==0) {
+            const uint32_t approxLast=positer>0?validPollTimeAt(gdata,positer-1):0;
+            diag.recordVisited(sensorid,sens,totallen,approxLast,positer,positer==0?"no_polls":"caught_up");
+            return Turn::idle;
+            }
+        if(maxTail<=mintime) {
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"stale_only",true);
+            return Turn::idle;
+            }
+        if(prioritizeRecent && left>1 && !uploadRecentV1(sensorid,sens,sensorname,gdata,mintime)) {
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"failed");
+            return Turn::failed;
+            }
+        bool sawCovered=false;
+        bool sawThinned=false;
+        const Turn turn=drainChunks(positer,totallen,
+            [&]()->int {return loadNightiter(sens);},
+            [&](const int pos)->int {return pos<120?40:maxuploaditems;},
+            [&](const int pos,const int chunkend)->Chunk {
+                const int chunkitems=chunkend-pos;
+                const int arraysize=3+chunkitems*itemsize;
+                LOGGER("arraysize=%d\n",arraysize);
+                char  *start=new(std::nothrow)  char[arraysize];
+                if(!start) {
+                    LOGGER("new char[%d] failed\n",arraysize);
+                    return Chunk::refused;
+                    }
+                unique_ptr<char[]> destruct(start);
+                char *ptr=start;
+                *ptr++='[';
+                for(int iter=pos;iter<chunkend;iter++) { //Geen overlappende data?
+                    const ScanData &el= gdata[iter];
+                    if(el.valid(iter)&&el.gettime()>mintime) {
+                        if(isThinnedOutUpload(gdata,iter)) {
+                            sawThinned=true;
+                            continue;
+                            }
+                        pruneRecentNightUpload(sensorid,el.gettime());
+                        if(isRecentNightUploadCovered(sensorid,el.gettime())) {
+                            sawCovered=true;
+                            continue;
+                            }
+                        ptr+=mkuploaditem(sens,ptr,sensorname,el,gdata,iter,true);
+                        }
+                    }
+                LOGGER("%d new positer=%d\n",sensorid,chunkend);
+                if(ptr>(start+1)) {
+                    ptr[-1]=']';
+                    *ptr='\0';
+                    int datalen=ptr-start;
+                    LOGGER("%d: UPLOADER #%d\n",sensorid,datalen);
+                    LOGGERN(start,datalen);
+                    const int res = nightuploadEntries(start,datalen);
+                    if(isNightUploadSuccess(res)) {
+                        LOGGER("%d nightupload Success\n",sensorid);
+                        LOGGER("%d saved nightiter=%d\n", sensorid,chunkend);
+                        return Chunk::sent;
+                        }
+                    if(res==HTTP_CONFLICT) {
+                        LOGGER("%d nightupload conflict, sending individually\n",sensorid);
+                        return Chunk::conflict;
+                        }
+                    LOGGER("nightupload failure code=%d\n",res);
+                    LOGSTRING("nightupload failure\n");
+                    return Chunk::refused;
+                    }
+                LOGGER("ADDED nothing %d new positer=%d\n",sensorid,chunkend);
+                return Chunk::nothing;
+                },
+            [&](const int pos,const int chunkend)->Turn {
+                return uploadV1ChunkIndividually(sensorid,sens,sensorname,gdata,pos,chunkend,mintime,batch);
+                },
+            [&](const int next) {advanceNightiter(sens,batch,next);},
+            [&] {return liveWakePending() || nightHistoryChanged(sens,batch);});
+        const Turn finalTurn=(turn!=Turn::failed && nightHistoryChanged(sens,batch))?Turn::interrupted:turn;
+        if(finalTurn==Turn::failed)
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"failed");
+        else if(finalTurn==Turn::interrupted)
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"interrupted");
+        else if(finalTurn==Turn::busy)
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"sent");
+        else if(sawCovered)
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"covered");
+        else if(sawThinned)
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"thinned");
+        else
+            diag.recordVisited(sensorid,sens,totallen,maxTail,positer,"all_filtered");
+        return finalTurn;
+        },[&](const int sensorid,const SensorSlotMeta &,const SlotDecision decision) {
+            diag.recordSkip(sensorid,decision);
         });
-    settings->data()->nightsensor=swept.nightsensor;
-    return swept.pass;
+    diag.emitIfNotable(pass);
+    return pass;
     }
 
 #include "datbackup.hpp"
@@ -1275,7 +1586,8 @@ static void uploaderthread() {
             uploadercondition.dobackup=0;
             }
         retrypending=0;
-        if(uploaderReset.take()) {
+        const bool didReset=uploaderReset.take();
+        if(didReset) {
             reset();
             current|=Backup::wakeall;
             treatmentbackoffmin=0;
@@ -1290,7 +1602,7 @@ static void uploaderthread() {
         using nightscout_backlog::Pass;
         Pass pass=Pass::done;
         if(current&glucosewakes) {
-            pass = useV3?uploadCGM3(prioritizeRecent):uploadCGM(prioritizeRecent);
+            pass = useV3?uploadCGM3(prioritizeRecent,didReset):uploadCGM(prioritizeRecent,didReset);
             if(pass==Pass::failed && !useV3 && lastNightUploadCode==404) {
                 LOGSTRING("Nightscout v1 endpoint returned 404, retrying with v3\n");
                 settings->data()->nightscoutV3 = true;
@@ -1299,7 +1611,7 @@ static void uploaderthread() {
                 makeuploadsecret(env);
                 makeuploadurls(env);
                 useV3 = true;
-                pass = uploadCGM3(prioritizeRecent);
+                pass = uploadCGM3(prioritizeRecent,didReset);
             }
             /* A pass that gave way for a live reading is not a failure: no back-off and no
                waiting, the wake that stopped it is still set and starts the next pass at once,

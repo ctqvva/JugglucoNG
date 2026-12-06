@@ -37,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver;
 import tk.glucodata.share.DexcomShareSettings;
@@ -298,26 +299,28 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      * Record the shared "Loss of signal" state. Extracted so a driver that recovers the
      * link its own way still reports it the same to the UI and the error history.
      */
-    protected final synchronized void noteLossOfSignal(long now) {
-        final long wallNow = System.currentTimeMillis();
-        constatstatusstr = "Loss of signal";
-        constatchange[1] = now;
-        if (!lossRecorded) {
-            lossRecorded = true;
-            BleErrorHistory.record(SerialNumber, constatstatusstr, wallNow);
+    protected final void noteLossOfSignal(long now) {
+        synchronized (lossStateLock) {
+            final long wallNow = System.currentTimeMillis();
+            constatstatusstr = SIGNAL_LOSS_STATUS;
+            constatchange[1] = now;
+            if (!lossRecorded) {
+                lossRecorded = true;
+                BleErrorHistory.record(SerialNumber, SIGNAL_LOSS_STATUS, wallNow);
+            }
+            if (!lossNotified && isNotificationSensor() && Applic.app != null) {
+                // A status-only notification, not the optional audible loss alarm: users
+                // comparing with the official app expect to see the outage even when the
+                // alarm is switched off. A secondary sensor must not replace the reading of
+                // the sensor that owns the ongoing notification.
+                lossNotified = true;
+                final long lastReading = charcha[0] != 0L ? charcha[0]
+                        : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
+                Notify.notifySignalLoss(lastReading);
+            }
+            Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
+                    + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
         }
-        if (!lossNotified && isNotificationSensor() && Applic.app != null) {
-            // A status-only notification, not the optional audible loss alarm: users
-            // comparing with the official app expect to see the outage even when the
-            // alarm is switched off. A secondary sensor must not replace the reading of
-            // the sensor that owns the ongoing notification.
-            lossNotified = true;
-            final long lastReading = charcha[0] != 0L ? charcha[0]
-                    : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
-            Notify.notifySignalLoss(lastReading);
-        }
-        Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
-                + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
     }
 
     /** Clear a matching callback's loss label when an external/managed reading recovers it. */
@@ -333,13 +336,18 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     /** A complete packet, or a valid reading, ends the outage that the latch describes. */
-    protected final synchronized void clearLossOfSignalState() {
-        final boolean hadLoss = "Loss of signal".equals(constatstatusstr) || lossRecorded || lossNotified;
-        if ("Loss of signal".equals(constatstatusstr)) constatstatusstr = "";
-        lossRecorded = false;
-        lossNotified = false;
-        if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
-        if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+    protected final void clearLossOfSignalState() {
+        synchronized (lossStateLock) {
+            final String status = constatstatusstr;
+            final boolean hadLossLabel = SIGNAL_LOSS_STATUS.equals(status);
+            final boolean hadLoss = hadLossLabel || lossRecorded || lossNotified;
+            // A GATT callback may have published a different status concurrently.
+            if (hadLossLabel) CONNECTION_STATUS.compareAndSet(this, status, "");
+            lossRecorded = false;
+            lossNotified = false;
+            if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
+            if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+        }
     }
 
     /**
@@ -362,8 +370,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         for (SuperGattCallback cb : SensorBluetooth.gattcallbacks) {
             if (cb == null || cb.SerialNumber == null
                     || !SensorIdentity.matches(cb.SerialNumber, serial)) continue;
-            synchronized (cb) {
-                if (!"Loss of signal".equals(cb.constatstatusstr)) return;
+            synchronized (cb.lossStateLock) {
+                if (!SIGNAL_LOSS_STATUS.equals(cb.constatstatusstr)) return;
                 cb.lossNotified = true;
                 final long lastReading = cb.charcha[0] != 0L ? cb.charcha[0]
                         : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
@@ -448,12 +456,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     void setConStatus(int status, boolean durable) {
         if (status == BluetoothGatt.GATT_SUCCESS) {
             // A successful connection retires the transport failure that preceded it.
-            if (constatstatusstr.startsWith("Status=")) constatstatusstr = "";
+            final String current = constatstatusstr;
+            if (current.startsWith("Status=")) CONNECTION_STATUS.compareAndSet(this, current, "");
             return;
         }
-        constatstatusstr = "Status=" + status;
+        final String statusText = "Status=" + status;
+        constatstatusstr = statusText;
         if (durable) {
-            BleErrorHistory.record(SerialNumber, constatstatusstr, System.currentTimeMillis());
+            BleErrorHistory.record(SerialNumber, statusText, System.currentTimeMillis());
         }
     }
 
@@ -464,8 +474,16 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     long[] constatchange = { 0L, 0L };
-    public String constatstatusstr = "";
-    private volatile boolean lossRecorded = false;
+    @Keep // Accessed by CONNECTION_STATUS.
+    public volatile String constatstatusstr = "";
+    private static final String SIGNAL_LOSS_STATUS = "Loss of signal";
+    private static final AtomicReferenceFieldUpdater<SuperGattCallback, String> CONNECTION_STATUS =
+            AtomicReferenceFieldUpdater.newUpdater(SuperGattCallback.class, String.class, "constatstatusstr");
+    // The alert runtime can replay a cached reading while a live GATT callback
+    // holds this callback's transport monitor and is about to enter the runtime.
+    // Loss state must be serialized independently of the transport monitor.
+    private final Object lossStateLock = new Object();
+    private boolean lossRecorded = false;
     private volatile boolean lossNotified = false;
     public String handshake = "";
     long[] wrotepass = { 0L, 0L };
@@ -959,7 +977,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         previousglucosesensorid = SerialNumber;
         final var fview = Floating.floatview;
         // MainActivity.showmessage=null;
-        final boolean alarmSpeechStarted = glucoseAlertStarted && !DontTalk && Natives.speakalarms();
+        final boolean alarmSpeechStarted = glucoseAlertStarted && !DontTalk
+                && VoiceAudioTrigger.isAlarmSpeechEnabled(Applic.app);
         if (alarmSpeechStarted)
             Talker.nexttime = 0L;
         if (fview != null)
@@ -1006,10 +1025,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         ;
 
         Applic.updatescreen();
-        UiRefreshBus.requestDataRefresh();
+        UiRefreshBus.requestImmediateDataRefresh();
 
         if (!DontTalk) {
-            if (dotalk && !alarmSpeechStarted) {
+            final boolean autoVoiceActive = VoiceAudioTrigger.refreshAndCheckReadingSpeech(Applic.app);
+            final boolean sessionPaused = VoiceAudioTrigger.isSessionPaused(Applic.app);
+            if (!sessionPaused && (dotalk || autoVoiceActive) && !alarmSpeechStarted) {
                 // `talker` is a plain static field that endtalk() can null from another thread
                 // between the dotalk check and the deref - read it into a local once.
                 final Talker currentTalker = talker;
@@ -1035,17 +1056,13 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     // notifications, and alarm speech) rather than the raw native value.
                     final CurrentDisplaySource.Snapshot speakcurrent =
                             CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout);
+                    final long speakTimeMs = speakcurrent != null ? speakcurrent.getTimeMillis() : timmsec;
                     currentTalker.selspeak(speakcurrent != null
                             ? GlucoseSpeech.format(Applic.app,speakcurrent)
-                            : GlucoseSpeech.format(Applic.app,sglucose.value,sglucose.rate));
+                            : GlucoseSpeech.format(Applic.app,sglucose.value,sglucose.rate), speakTimeMs);
                 }
             }
         }
-        if (isWearable) {
-            var refresh = GlucoseValueRefreshAccess.get();
-            if (refresh != null) refresh.updateAll();
-        }
-
         emitExchangeOutputs(SerialNumber, gl, rate, alarm, timmsec, sensorstartmsec, tim, sensorgen,
                 sglucose.value, true);
     }
@@ -1210,7 +1227,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         return Natives.getsensorptr(dataptr);
     }
 
-    private void exportToHealthConnect() {
+    protected final void exportToHealthConnect() {
         if (isWearable || !Natives.gethealthConnect() || Build.VERSION.SDK_INT < 28) {
             return;
         }
@@ -1222,6 +1239,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         }
         var health = HealthConnectAccess.get();
         if (health != null) health.writeAll(sensorptr, SerialNumber);
+    }
+
+    /** Export recovered records without claiming or changing live export ownership. */
+    protected final void exportHistoryToHealthConnect() {
+        if (isWearable || !Natives.gethealthConnect() || Build.VERSION.SDK_INT < 28) return;
+        final long sensorptr = nativeSensorPtr();
+        var health = HealthConnectAccess.get();
+        if (sensorptr != 0L && health != null) health.writeAll(sensorptr, SerialNumber);
     }
 
     /** Finish the accepted live path for a managed driver that publishes explicit lanes. */

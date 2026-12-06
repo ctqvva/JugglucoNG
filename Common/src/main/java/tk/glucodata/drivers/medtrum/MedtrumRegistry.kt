@@ -75,7 +75,7 @@ object MedtrumRegistry {
      * often a mistyped serial the patch rejected in setup. Left running it would keep its own
      * address and reconnect loop alongside the new one.
      */
-    private fun retireOtherDrivers(sensorId: String) {
+    internal fun retireOtherDrivers(sensorId: String) {
         SensorBluetooth.gattcallbacks
             .filterIsInstance<MedtrumBleManager>()
             .filterNot { SensorIdentity.matches(it.SerialNumber, sensorId) || it.matchesManagedSensorId(sensorId) }

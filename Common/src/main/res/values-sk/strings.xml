@@ -1,4 +1,0 @@
-<resources>
-    <string name="dashboard_glucose_chart_dots">Zobraziť hodnoty glukózy ako bodky</string>
-    <string name="dashboard_glucose_chart_dot_size">Veľkosť bodiek grafu glukózy</string>
-</resources>

@@ -36,44 +36,9 @@ struct accustream : streamdata {
       : streamdata(0x20, sensindex, sens) {};
 };
 
-#include "air/air.hpp"
-#include <sys/stat.h>
-#include <vector>
-// Maps one T from dir/name. A missing or short file is a sensor seen for the
-// first time; it starts from T's member defaults rather than zeros.
-template <typename T>
-inline Mmap<T> mmapWithDefaults(std::string_view dir, std::string_view name) {
-  const pathconcat path(dir, name);
-  struct stat st;
-  const bool fresh = stat(path, &st) != 0 || st.st_size < (off_t)sizeof(T);
-  Mmap<T> map(path, 1);
-  if (fresh && map.data())
-    *map.data() = T{};
-  return map;
-}
 struct airstream : streamdata {
-  Mmap<DeviceInfo3Obj> sensorInfo;
-  Mmap<air1_opcal4_arguments_t> generated;
-  int tmpiter = 0;
-  int tmptot = 0;
-  int ininfo = 0;
-  int errors = 0;
-  // Too large for the JNI thread's stack. The library writes one output and
-  // one debug record per record it processes, and processes up to four when
-  // it fills records it considers missed.
-  static constexpr int maxOutputs = 4;
-  air_input input;
-  air1_opcal4_output_t output[maxOutputs];
-  air1_opcal4_debug_t debug[maxOutputs];
-  // Debug-build comparison with the open engine, see airProcessData.
-  std::vector<uint8_t> shadowState;
-  int shadowCount = 0;
   airstream(int sensindex, SensorGlucoseData *sens)
-      : streamdata(careSensAirKind, sensindex, sens),
-        sensorInfo(mmapWithDefaults<DeviceInfo3Obj>(hist->getsensordir(),
-                                                    sensorInfoStr)),
-        generated(hist->getsensordir(), generatedStr, 1) {}
-  bool setNumberNew(int nr);
+      : streamdata(careSensAirKind, sensindex, sens) {}
 };
 #endif
 struct aidexstream : streamdata {

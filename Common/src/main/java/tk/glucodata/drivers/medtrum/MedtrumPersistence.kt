@@ -5,15 +5,24 @@ import android.content.SharedPreferences
 
 object MedtrumPersistence {
 
-    private const val PREFS_NAME = "tk.glucodata_medtrum_prefs"
-    private const val KEY_SERIAL_NUMBER = "medtrum_serial_number"
-    private const val KEY_BT_ADDRESS = "medtrum_bt_address"
-    private const val KEY_SENSOR_ID = "medtrum_sensor_id"
-    private const val KEY_LEGACY_AUTH = "medtrum_legacy_auth"
-    private const val KEY_SENSOR_START_MS = "medtrum_sensor_start_ms"
-    private const val KEY_SESSION_KEY = "medtrum_sensor_session_key"
+    const val PREFS_NAME = "tk.glucodata_medtrum_prefs"
+    internal const val KEY_SERIAL_NUMBER = "medtrum_serial_number"
+    internal const val KEY_BT_ADDRESS = "medtrum_bt_address"
+    internal const val KEY_SENSOR_ID = "medtrum_sensor_id"
+    internal const val KEY_LEGACY_AUTH = "medtrum_legacy_auth"
+    internal const val KEY_SENSOR_START_MS = "medtrum_sensor_start_ms"
+    internal const val KEY_SESSION_KEY = "medtrum_sensor_session_key"
     private const val KEY_PENDING_ARCHIVE = "medtrum_pending_calibration_archive"
     private const val KEY_PENDING_ARCHIVE_CUTOFF = "medtrum_pending_calibration_archive_cutoff"
+
+    internal val HANDOFF_KEYS: Set<String> = setOf(
+        KEY_SERIAL_NUMBER,
+        KEY_BT_ADDRESS,
+        KEY_SENSOR_ID,
+        KEY_LEGACY_AUTH,
+        KEY_SENSOR_START_MS,
+        KEY_SESSION_KEY,
+    )
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

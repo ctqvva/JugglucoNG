@@ -111,6 +111,7 @@ fun ExpressiveSettingsScreen(
     val showMqAccount = remember(context, sensorStatusRevision) {
         tk.glucodata.drivers.mq.MQRegistry.persistedRecords(context).isNotEmpty()
     }
+    val showLibre3 = rememberLibre3SettingsAvailable(context)
     // LibreView is relevant whenever the account is already set up *or* a Libre-family
     // sensor is active — the account no longer has to be configured in the setup wizard first.
     val showLibreView = remember {
@@ -127,6 +128,12 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
+    // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
+    // or while a pending sign-in is waiting to finish discovery.
+    val showClarity = remember {
+        hasActiveDexcomSensor() ||
+            runCatching { tk.glucodata.share.Clarity.hasAccountOrPendingLogin() }.getOrDefault(false)
+    }
     val showOttaiSettings = remember {
         SensorBluetooth.mygatts().any { callback ->
             (callback as? tk.glucodata.drivers.ottai.OttaiDriver)?.isUiEnabled() == true
@@ -232,14 +239,17 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val searchCandidates = remember(
-        context, searchLocales, showLibreView, showDexcomShare, showMqAccount, showOttaiSettings,
+        context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
         notificationChartEnabled, doseHints
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
+                SettingsSearchCondition.LIBRE3 -> showLibre3
                 SettingsSearchCondition.LIBREVIEW -> showLibreView
                 SettingsSearchCondition.DEXCOM_SHARE -> showDexcomShare
+                SettingsSearchCondition.CLARITY -> showClarity
+                SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
                 SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported
@@ -677,6 +687,16 @@ fun ExpressiveSettingsScreen(
                         onClick = { navController.navigate("settings/lumiflex") }
                     )
                 }
+                if (showClarity) {
+                    SettingsItem(
+                        title = stringResource(R.string.clarity_title),
+                        subtitle = stringResource(R.string.clarity_desc),
+                        icon = Symbols.CloudUploadFilled,
+                        iconTint = sharingColor,
+                        position = CardPosition.MIDDLE,
+                        onClick = { navController.navigate("settings/clarity") }
+                    )
+                }
                 if (showMqAccount) {
                     SettingsItem(
                         title = stringResource(R.string.mq_account_title),
@@ -758,9 +778,19 @@ fun ExpressiveSettingsScreen(
                     subtitle = stringResource(R.string.glucose_meters_desc),
                     icon = Symbols.BloodtypeFilled,
                     iconTint = devicesColor,
-                    position = CardPosition.BOTTOM,
+                    position = if (showLibre3) CardPosition.MIDDLE else CardPosition.BOTTOM,
                     onClick = { navController.navigate("settings/glucose-meters") }
                 )
+                if (showLibre3) {
+                    SettingsItem(
+                        title = stringResource(R.string.libre3_managed_title),
+                        subtitle = stringResource(R.string.libre3_managed_settings_desc),
+                        icon = Symbols.NfcFilled,
+                        iconTint = devicesColor,
+                        position = CardPosition.BOTTOM,
+                        onClick = { navController.navigate("settings/libre3") }
+                    )
+                }
             }
         }
 

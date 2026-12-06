@@ -5,7 +5,7 @@ package tk.glucodata
  *
  * The shared contract is one method. The phone copy was two lines whose `updateall` did
  * nothing, so per the ruling on #465 the phone registers nothing and the class is deleted
- * rather than kept as an empty shell; the three shared callers are on a path the phone runs
+ * rather than kept as an empty shell; the shared callers are on paths the phone runs
  * and simply have nothing to refresh there, which is what the no-op did.
  *
  * Not called WearGlucoseValue: there is already a composable of that name in

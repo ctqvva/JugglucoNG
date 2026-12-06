@@ -18,6 +18,7 @@
 
 <queries>
     <package android:name="com.google.android.apps.healthdata" />
+    <provider android:authorities="androidx.car.app.connection" />
 </queries>
 
     <queries>
@@ -205,6 +206,7 @@
                 <data android:host="*" android:pathPrefix="/wakestream" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/protocol" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/alertack" android:scheme="wear" />
+                <data android:host="*" android:pathPrefix="/alertconfig" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/askforstart" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/calibrate" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/sync2" android:scheme="wear" />
@@ -220,6 +222,10 @@
                 <data android:host="*" android:pathPrefix="/sensorhandoff" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/start" android:scheme="wear" />
 </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:host="*" android:path="/forecast" android:scheme="wear" />
+            </intent-filter>
         </service>
 
         <!-- PackageInstaller session status for the in-app updater. Never exported: the commit

@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -200,13 +201,19 @@ class HistoryBatchWriterTests {
     @Test
     fun aChunkThatNeverStoresDoesNotHoldUpTheRest() {
         val poison = base
-        val writer = writer(store = { sensor, readings ->
-            if (readings.any { it.timestamp == poison }) HistoryBatchWriter.Stored(BucketReplaceOutcome.FAILED)
-            else repository.writeBuckets(sensor, readings, 60_000L)
-        })
+        val stored = CompletableDeferred<Unit>()
+        val writer = writer(
+            store = { sensor, readings ->
+                if (readings.any { it.timestamp == poison }) HistoryBatchWriter.Stored(BucketReplaceOutcome.FAILED)
+                else repository.writeBuckets(sensor, readings, 60_000L)
+            },
+            onStored = { stored.complete(Unit) },
+        )
         // Two write chunks; the first holds the reading that cannot be stored.
         writer.submit(serial, (0 until 1_500).map { reading(it) })
-        eventually("second chunk stored") { rows().size == 500 }
+        // Room can expose the rows before the writer removes them from its pending queue.
+        runBlocking { withTimeout(20_000L) { stored.await() } }
+        assertEquals(500, rows().size)
         assertEquals(1_000, writer.pendingCount(serial))
     }
 

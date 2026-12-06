@@ -1252,6 +1252,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/restricted-mode") { RestrictedModeSettingsScreen(navController) }
     gatedComposable("settings/restricted-mode/pin") { RestrictedPinSetupScreen(navController) }
     gatedComposable("settings/nightscout") { NightscoutSettingsScreen(navController) }
+    gatedComposable("settings/libre3") { Libre3SettingsScreen(onBack = { navController.popBackStack() }) }
     gatedComposable("settings/libreview") { LibreViewSettingsScreen(navController) }
     gatedComposable("settings/mq-account") { MQAccountSettingsScreen(navController) }
     gatedComposable("settings/mq-follower") { MQFollowerSettingsScreen(navController) }
@@ -1259,6 +1260,11 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/mirror") { MirrorSettingsScreen(navController) }
     gatedComposable("settings/outbound-api") { OutboundApiSettingsScreen(navController) }
     gatedComposable("settings/dexcom-share") { DexcomShareSettingsScreen(navController) }
+    gatedComposable("settings/clarity") { ClaritySettingsScreen(navController) }
+    gatedComposable("settings/clarity/resume") { ClarityLoginScreen(navController, country = "", resume = true) }
+    gatedComposable("settings/clarity/login/{country}") { entry ->
+        ClarityLoginScreen(navController, entry.arguments?.getString("country").orEmpty())
+    }
     gatedComposable("settings/lumiflex") { LumiflexCloudSettingsScreen(navController) }
     gatedComposable("settings/lumiflex/followers") { LumiflexCloudFollowersScreen(navController) }
     gatedComposable("settings/api-source") { ApiSourceSettingsScreen(navController) }

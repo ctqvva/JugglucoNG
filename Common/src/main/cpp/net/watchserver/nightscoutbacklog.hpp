@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace nightscout_backlog {
@@ -36,39 +37,80 @@ public:
 enum class Pass { done, failed, interrupted };
 
 /* How one sensor's turn in a pass ended. `busy` is a sensor that had something to send or is
-   still receiving: the pass must keep visiting it. */
+   still receiving. */
 enum class Turn { idle, busy, failed, interrupted };
 
-struct Sweep {
-    Pass pass;
-    /* What to store as the lowest sensor the next pass has to visit. */
-    int nightsensor;
+/* Why a sensor slot in sensors.dat is included in or skipped by a Nightscout glucose pass
+   before its per-sensor directory is opened. Only checks provable from the slot's identity
+   alone: cached roster timestamps (`endtime`, `starttime`/`halfdays`) can be stale on
+   extended-life, restored or historically corrected sensors after a restart. */
+enum class SlotDecision {
+    include,
+    skipEmpty,
+    skipFollower,
 };
 
-/* Visit the sensors newest to oldest, from `last` down to `startsensor`.
+struct SensorSlotMeta {
+    bool populated = false;
+    bool follower = false;
+};
 
-   `nightsensor` says that every sensor below it has nothing left. A pass that ran to the end
-   may raise it to the lowest sensor that still had work. A pass that stopped early may not:
-   it has not seen the older sensors, so only `startsensor` is still known to be true. Raising
-   it anyway, to the sensor it stopped on, left everything older never visited again until
-   someone pressed Resend. */
-template <class Visit>
-Sweep sweep(const int last, const int startsensor, Visit &&visit) {
-    int newstart = startsensor;
-    for (int sensorid = last; sensorid >= startsensor; --sensorid) {
+inline SlotDecision decideSlot(const SensorSlotMeta &meta) {
+    if (!meta.populated)
+        return SlotDecision::skipEmpty;
+    if (meta.follower)
+        return SlotDecision::skipFollower;
+    return SlotDecision::include;
+}
+
+/* Maximum valid timestamp across [pos, len), or 0 if no position holds a valid reading.
+   Scans the full tail rather than trusting only the final storage slot, because native
+   poll writers do not universally enforce monotonic timestamps across storage positions. */
+template <class ValidTimeAt>
+uint32_t maxValidTimeInRange(const int pos, const int len, ValidTimeAt &&validTimeAt) {
+    uint32_t newest = 0;
+    for (int i = pos; i < len; ++i) {
+        const uint32_t t = validTimeAt(i);
+        if (t > newest)
+            newest = t;
+    }
+    return newest;
+}
+
+/* Visit every eligible sensor slot from `last` down to 0.
+
+   Numeric slot order does not reliably match chronological activation order (re-scanning,
+   starttime repair, or mirroring can place a newer or reactivated sensor in a lower slot),
+   and a lower-index sensor that was idle on an earlier pass may later receive live readings,
+   extended-life readings, backfill or a history rewind. Rather than advancing a global
+   numeric lower bound (`nightsensor`), every populated non-follower slot is visited and
+   each sensor's persisted `nightiter` prevents resending already-acknowledged readings. */
+template <class Inspect, class Visit, class OnSkip>
+Pass sweepSensors(const int last, Inspect &&inspect, Visit &&visit, OnSkip &&onSkip) {
+    for (int sensorid = last; sensorid >= 0; --sensorid) {
+        const SensorSlotMeta meta = inspect(sensorid);
+        const SlotDecision decision = decideSlot(meta);
+        if (decision != SlotDecision::include) {
+            onSkip(sensorid, meta, decision);
+            continue;
+        }
         switch (visit(sensorid)) {
         case Turn::failed:
-            return {Pass::failed, startsensor};
+            return Pass::failed;
         case Turn::interrupted:
-            return {Pass::interrupted, startsensor};
+            return Pass::interrupted;
         case Turn::busy:
-            newstart = sensorid;
-            break;
         case Turn::idle:
             break;
         }
     }
-    return {Pass::done, newstart};
+    return Pass::done;
+}
+
+template <class Inspect, class Visit>
+Pass sweepSensors(const int last, Inspect &&inspect, Visit &&visit) {
+    return sweepSensors(last, std::forward<Inspect>(inspect), std::forward<Visit>(visit),
+                        [](int, const SensorSlotMeta &, SlotDecision) {});
 }
 
 /* What one reading came to. `covered` was already sent ahead of the cursor. */
@@ -214,6 +256,10 @@ public:
     void clear() {
         for (auto &each : ranges)
             each.clear();
+    }
+    void clear(const int sensorid) {
+        if (auto *mine = row(sensorid))
+            mine->clear();
     }
     /* `time` was sent. `before` is the time of the reading just before it on the same
        sensor, 0 when that is not known. */
