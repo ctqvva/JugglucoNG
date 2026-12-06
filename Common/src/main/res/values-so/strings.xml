@@ -3601,7 +3601,9 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Geli lambarka taxanaha, furaha 8-byte iyo MAC-ga ku daabacan dareemaha</string>
+    <string name="futan_serial_hint">Lambarka taxanaha ee 14 xaraf</string>
     <string name="futan_key_label">Furaha 8-byte (hexadecimal)</string>
+    <string name="futan_mac_label">Cinwaanka MAC</string>
     <string name="futan_setup_failed">Dareemaha lama keydin karin. Hubi lambarka taxanaha, furaha iyo cinwaanka MAC.</string>
     <string name="futan_setup_saved_title">Dareemaha waa la keydiyay</string>
     <string name="futan_setup_searching">Weli lama xiriirin. Dareemaha wuu isku xiri doonaa marka uu u dhow yahay.</string>

@@ -51,6 +51,8 @@ class FutanSession(
     private var historyBatchReceivedCount: Int = 0
     private var historyGapEndOrder: Int = -1
     private val gapRequestAttempts = HashMap<Int, Int>()
+    private var expectedSettingsSubcode: Int? = null
+    private val handshakeAdvanced = HashSet<Int>()
     private var authFailed: Boolean = false
     private val keyBytes: ByteArray? = hexToBytes(authKeyHex)
     private val aesKey: ByteArray? = keyBytes?.let { FutanProtocol.deriveAesKey(it) }
@@ -67,6 +69,8 @@ class FutanSession(
         historyBatchReceivedCount = 0
         historyGapEndOrder = -1
         gapRequestAttempts.clear()
+        expectedSettingsSubcode = null
+        handshakeAdvanced.clear()
         val key = keyBytes ?: return listOf(Action.Status("invalid auth key"))
         return listOf(Action.Write(Target.AUTH, FutanProtocol.authCommand(key)))
     }
@@ -91,9 +95,13 @@ class FutanSession(
 
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
         FutanProtocol.Packet.AuthOk -> {
-            isAuthorized = true
-            if (requestPortableSerial) settingsWrite(FutanProtocol.SUB_SN)
-            else settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+            if (isAuthorized) {
+                emptyList()
+            } else {
+                isAuthorized = true
+                if (requestPortableSerial) settingsWrite(FutanProtocol.SUB_SN)
+                else settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+            }
         }
 
         is FutanProtocol.Packet.AuthFailed -> {
@@ -185,15 +193,29 @@ class FutanSession(
     private fun onSettingsValid(packet: FutanProtocol.Packet.Settings): List<Action> = when (packet.subcode) {
         FutanProtocol.SUB_MAX_INDEX -> {
             maxIndex = u16le(packet.params, 0)
-            settingsWrite(FutanProtocol.SUB_BATTERY)
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_MAX_INDEX, allowOutOfOrder = true)) {
+                settingsWrite(FutanProtocol.SUB_BATTERY)
+            } else {
+                emptyList()
+            }
         }
 
         FutanProtocol.SUB_BATTERY -> {
             val battery = packet.params.firstOrNull()?.toInt()?.and(0xFF) ?: return emptyList()
-            listOf(Action.Battery(battery)) + settingsWrite(FutanProtocol.SUB_STATE)
+            val next = if (shouldAdvanceHandshake(FutanProtocol.SUB_BATTERY)) {
+                settingsWrite(FutanProtocol.SUB_STATE)
+            } else {
+                emptyList()
+            }
+            listOf(Action.Battery(battery)) + next
         }
 
-        FutanProtocol.SUB_STATE -> settingsWrite(FutanProtocol.SUB_ACTIVATION_TIME)
+        FutanProtocol.SUB_STATE ->
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_STATE)) {
+                settingsWrite(FutanProtocol.SUB_ACTIVATION_TIME)
+            } else {
+                emptyList()
+            }
 
         FutanProtocol.SUB_ACTIVATION_TIME -> {
             val seconds = u32le(packet.params, 0)
@@ -202,7 +224,10 @@ class FutanSession(
                 activationMs = seconds * 1000L
                 actions += Action.Activation(activationMs)
             }
-            actions + settingsWrite(FutanProtocol.SUB_READY_TIME)
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_ACTIVATION_TIME)) {
+                actions += settingsWrite(FutanProtocol.SUB_READY_TIME)
+            }
+            actions
         }
 
         SUB_ACTIVATION_LEGACY_TIME -> {
@@ -213,21 +238,30 @@ class FutanSession(
             val minute = packet.params.getOrElse(5) { 0 }.toInt() and 0xFF
             val second = packet.params.getOrElse(6) { 0 }.toInt() and 0xFF
             val tz = packet.params.getOrElse(7) { 0 }.toInt() and 0xFF
+            val actions = mutableListOf<Action>()
             if (year in 2000..2100 && month in 1..12 && day in 1..31 && hour < 24 && minute < 60 && second < 60) {
                 val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT"))
                 calendar.clear()
                 calendar.set(year, month - 1, day, hour, minute, second)
                 activationMs = calendar.timeInMillis - tz * 3_600_000L
-                return listOf(Action.Activation(activationMs)) + settingsWrite(FutanProtocol.SUB_READY_TIME)
+                actions += Action.Activation(activationMs)
             }
-            settingsWrite(FutanProtocol.SUB_READY_TIME)
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_ACTIVATION_TIME)) {
+                actions += settingsWrite(FutanProtocol.SUB_READY_TIME)
+            }
+            actions
         }
 
-        FutanProtocol.SUB_READY_TIME -> settingsWrite(FutanProtocol.SUB_LATEST_INDEX)
+        FutanProtocol.SUB_READY_TIME ->
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_READY_TIME)) {
+                settingsWrite(FutanProtocol.SUB_LATEST_INDEX)
+            } else {
+                emptyList()
+            }
 
         FutanProtocol.SUB_LATEST_INDEX -> {
             val latest = u16le(packet.params, 0)
-            if (latest == 0xFFFF) {
+            if (latest == 0xFFFF || historyInFlight || !shouldAdvanceHandshake(FutanProtocol.SUB_LATEST_INDEX, allowOutOfOrder = true)) {
                 emptyList()
             } else {
                 val cappedLatest = latest.coerceAtMost(FutanProtocol.MAX_ORDER)
@@ -252,10 +286,21 @@ class FutanSession(
             val calibration = FutanCalibration.fromSn(psn)
             val actions = mutableListOf<Action>()
             if (calibration != null) actions += Action.Calibration(calibration)
-            actions + settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+            if (shouldAdvanceHandshake(FutanProtocol.SUB_SN, allowOutOfOrder = true)) {
+                actions += settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+            }
+            actions
         }
 
         else -> emptyList()
+    }
+
+    private fun shouldAdvanceHandshake(stepSubcode: Int, allowOutOfOrder: Boolean = false): Boolean {
+        if (stepSubcode in handshakeAdvanced) return false
+        if (expectedSettingsSubcode != stepSubcode && !allowOutOfOrder) return false
+        handshakeAdvanced.add(stepSubcode)
+        if (expectedSettingsSubcode == stepSubcode) expectedSettingsSubcode = null
+        return true
     }
 
     private fun startHistoryBatch(start: Int, gapEndOrder: Int = -1): List<Action> {
@@ -280,8 +325,10 @@ class FutanSession(
         return FutanProtocol.parseRecord(plain, eightByteTimestamp)
     }
 
-    private fun settingsWrite(sub: Int): List<Action> =
-        listOf(Action.Write(Target.SETTINGS, FutanProtocol.genericCommand(sub)))
+    private fun settingsWrite(sub: Int): List<Action> {
+        expectedSettingsSubcode = sub
+        return listOf(Action.Write(Target.SETTINGS, FutanProtocol.genericCommand(sub)))
+    }
 
     companion object {
         const val HISTORY_COUNT = 50

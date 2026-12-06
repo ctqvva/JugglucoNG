@@ -240,4 +240,23 @@ class FutanTransportTests {
         )
     }
 
+    @Test
+    fun silentConnectionTimeoutsCountTowardRetryBudgetAndRedactionHidesCredentials() {
+        val source = sourceOf("FutanBleManager")
+        val timeoutHook = source.indexOf("override fun onConnectionAttemptTimeout()")
+        assertTrue("FutanBleManager must override onConnectionAttemptTimeout", timeoutHook >= 0)
+        val timeoutBlock = source.substring(timeoutHook, source.indexOf("override fun ", timeoutHook + 20))
+        assertTrue("silent connect timeout must increment failedAttempts", timeoutBlock.contains("failedAttempts++"))
+        assertTrue("FutanBleManager must redact shared logSerial", source.contains("override fun logSerial()"))
+        assertTrue("FutanBleManager must redact shared logAddress", source.contains("override fun logAddress("))
+        assertTrue("transient writeCharacteristic busy must have bounded retries", source.contains("MAX_WRITE_RETRIES"))
+
+        val redactedSerial = FutanLogRedaction.redactSerial("26100AD6517F07")
+        val redactedMac = FutanLogRedaction.redactAddress("C0:51:D6:0A:10:26")
+        assertFalse(redactedSerial.contains("26100"))
+        assertFalse(redactedSerial.contains("7F07"))
+        assertFalse(redactedMac.contains("51"))
+        assertFalse(redactedMac.contains("26"))
+    }
+
 }

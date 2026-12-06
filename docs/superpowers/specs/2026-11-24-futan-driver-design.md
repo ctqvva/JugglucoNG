@@ -83,7 +83,8 @@ Protocol traceability lives there and in this document; production code carries 
 |---|---|---|
 | Settings notify | `180A` | `2AAC` |
 | Device-state notify | `180A` | `2AAE` |
-| Settings write (generic commands, SN, time) | `180A` | `2AAD` |
+| Settings write (generic commands, SN) | `180A` | `2AAB` |
+| Time / activation write | `180A` | `2AAD` |
 | Auth notify / write | `181E` | `2AA5` / `2AA4` |
 | Realtime notify | `181F` | `2AA7` |
 | History notify / request write | `181F` | `2AA9` / `2AA8` |
@@ -94,7 +95,7 @@ filter was found (OQ-2).
 
 ### Frames
 
-- Generic command: `02 07 4A <sub:u8> 03 <CRC16_LO> <CRC16_HI>` written to `2AAD`.
+- Generic command: `02 07 4A <sub:u8> 03 <CRC16_LO> <CRC16_HI>` written to `2AAB`.
 - Auth: `02 13 2A <authKey:8> 01 <encSlice:4> 03 <CRC16>` written to `2AA4`.
 - History request: `02 0A 3D <start LE16> <count LE16> 03 <CRC16>` written to `2AA8`.
 - CRC-16/CCITT-FALSE: poly `0x1021`, init `0xFFFF`, non-reflected, no final XOR, over all bytes

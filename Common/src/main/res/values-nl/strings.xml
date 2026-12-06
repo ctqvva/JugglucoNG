@@ -3460,7 +3460,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Voer het serienummer, de 8-byte sleutel en het MAC-adres in die op de sensor staan</string>
+    <string name="futan_serial_hint">Serienummer van 14 tekens</string>
     <string name="futan_key_label">8-byte sleutel (hexadecimaal)</string>
+    <string name="futan_mac_label">MAC-adres</string>
     <string name="futan_setup_failed">Sensor kon niet worden opgeslagen. Controleer het serienummer, de sleutel en het MAC-adres.</string>
     <string name="futan_setup_saved_title">Sensor opgeslagen</string>
     <string name="futan_setup_searching">Nog niet verbonden. De sensor maakt vanzelf verbinding zodra hij binnen bereik is.</string>

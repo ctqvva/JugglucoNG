@@ -89,7 +89,8 @@ object FutanRegistry {
             (callback as? FutanBleManager)?.takeIf { it.matchesManagedSensorId(sensorId) }
         }
 
-    private fun retireOtherDrivers(sensorId: String) {
+    @JvmStatic
+    fun retireOtherDrivers(sensorId: String) {
         SensorBluetooth.gattcallbacks
             .filterIsInstance<FutanBleManager>()
             .filterNot { it.matchesManagedSensorId(sensorId) }

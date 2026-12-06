@@ -3418,7 +3418,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Ange serienumret, 8-bytersnyckeln och MAC-adressen som står på sensorn</string>
+    <string name="futan_serial_hint">14-teckens serienummer</string>
     <string name="futan_key_label">8-bytersnyckel (hexadecimalt)</string>
+    <string name="futan_mac_label">MAC-adress</string>
     <string name="futan_setup_failed">Sensorn kunde inte sparas. Kontrollera serienumret, nyckeln och MAC-adressen.</string>
     <string name="futan_setup_saved_title">Sensorn sparad</string>
     <string name="futan_setup_searching">Inte ansluten än. Sensorn ansluter av sig själv när den är inom räckhåll.</string>

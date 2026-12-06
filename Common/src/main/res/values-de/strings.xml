@@ -3529,7 +3529,9 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Seriennummer, 8-Byte-Schlüssel und MAC-Adresse eingeben, die auf dem Sensor aufgedruckt sind</string>
+    <string name="futan_serial_hint">14-stellige Seriennummer</string>
     <string name="futan_key_label">8-Byte-Schlüssel (hexadezimal)</string>
+    <string name="futan_mac_label">MAC-Adresse</string>
     <string name="futan_setup_failed">Sensor konnte nicht gespeichert werden. Seriennummer, Schlüssel und MAC-Adresse prüfen.</string>
     <string name="futan_setup_saved_title">Sensor gespeichert</string>
     <string name="futan_setup_searching">Noch nicht verbunden. Der Sensor verbindet sich selbst, sobald er in Reichweite ist.</string>

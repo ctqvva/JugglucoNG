@@ -1128,10 +1128,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor" translatable="false">Futan CGM</string>
     <string name="futan_sensor_desc">Enter the serial number, 8-byte key and MAC printed on the sensor</string>
-    <string name="futan_serial_hint" translatable="false">14-character serial number</string>
+    <string name="futan_serial_hint">14-character serial number</string>
     <string name="futan_key_label">8-byte key (hexadecimal)</string>
     <string name="futan_key_hint" translatable="false">0011223344556677</string>
-    <string name="futan_mac_label" translatable="false">MAC address</string>
+    <string name="futan_mac_label">MAC address</string>
     <string name="futan_mac_hint" translatable="false">AA:BB:CC:DD:EE:FF</string>
     <string name="futan_setup_failed">Could not save the sensor. Check the serial number, key and MAC address.</string>
     <string name="futan_setup_saved_title">Sensor saved</string>

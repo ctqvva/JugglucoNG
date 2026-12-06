@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver;
+import tk.glucodata.drivers.futan.FutanLogRedaction;
 import tk.glucodata.share.DexcomShareSettings;
 import tk.glucodata.share.DexcomShareUploader;
 
@@ -125,6 +126,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     /** Let an opted-in driver adjust its retry policy after a silent connect attempt. */
     protected void onConnectionAttemptTimeout() { }
 
+    /** Identifier safe for shared connection logs; credential-bearing drivers override to redact. */
+    protected String logSerial() { return SerialNumber; }
+
+    /** BLE address safe for shared connection logs; credential-bearing drivers override to redact. */
+    protected String logAddress(String address) { return address; }
+
     protected final void watchConnectionAttempt(BluetoothGatt attempt) {
         synchronized (this) {
             if (mBluetoothGatt != attempt || stop) return;
@@ -138,7 +145,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         if (mBluetoothGatt != attempt || stop || (dataptr == 0L && !allowConnectWithoutDataptr())
                 || CloneSensorRegistry.isCloneSensor(SerialNumber)
                 || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return;
-        Log.i(LOG_ID, SerialNumber + " no connection result before deadline; retrying");
+        Log.i(LOG_ID, logSerial() + " no connection result before deadline; retrying");
         onConnectionAttemptTimeout();
         closeGattTransport();
         connectDevice(0);
@@ -146,7 +153,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     protected final synchronized boolean acceptConnectionAttemptCallback(BluetoothGatt gatt, int state) {
         if (gatt != mBluetoothGatt) {
-            Log.i(LOG_ID, SerialNumber + " ignore retired connection callback");
+            Log.i(LOG_ID, logSerial() + " ignore retired connection callback");
             return false;
         }
         if (state == android.bluetooth.BluetoothProfile.STATE_CONNECTED
@@ -169,8 +176,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         sensorgen = gen;
         {
             if (doLog) {
-                Log.i(LOG_ID, "new SuperGattCallback " + SerialNumber + " "
-                        + ((mActiveDeviceAddress != null) ? mActiveDeviceAddress : "null"));
+                Log.i(LOG_ID, "new SuperGattCallback " + logSerial() + " "
+                        + ((mActiveDeviceAddress != null) ? logAddress(mActiveDeviceAddress) : "null"));
             }
             ;
         }
@@ -318,7 +325,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         : (lastfoundL != 0L ? lastfoundL : Natives.lastglucosetime());
                 Notify.notifySignalLoss(lastReading);
             }
-            Log.i(LOG_ID, SerialNumber + " loss of signal, last reading "
+            Log.i(LOG_ID, logSerial() + " loss of signal, last reading "
                     + (charcha[0] == 0L ? "never" : (wallNow - charcha[0]) / 1000 + "s ago"));
         }
     }
@@ -346,7 +353,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             lossRecorded = false;
             lossNotified = false;
             if (Notify.hasSignalLoss() && isNotificationSensor()) Notify.clearSignalLoss();
-            if (hadLoss) Log.i(LOG_ID, SerialNumber + " loss of signal cleared");
+            if (hadLoss) Log.i(LOG_ID, logSerial() + " loss of signal cleared");
         }
     }
 
@@ -386,7 +393,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             final String main = Natives.lastsensorname();
             return main != null && SerialNumber != null && SensorIdentity.matches(SerialNumber, main);
         } catch (Throwable t) {
-            Log.stack(LOG_ID, SerialNumber + " isNotificationSensor", t);
+            Log.stack(LOG_ID, logSerial() + " isNotificationSensor", t);
             return false;
         }
     }
@@ -408,7 +415,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         if (charcha[1] < old && connectTime < (now - 60 * 1000)) {
             try {
                 if (doLog) {
-                    Log.i(LOG_ID, "reconnect " + SerialNumber);
+                    Log.i(LOG_ID, "reconnect " + logSerial());
                 }
                 ;
                 noteLossOfSignal(now);
@@ -955,7 +962,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         // reading is accepted: a delayed or replayed callback must not pick the selection.
         try {
             if (CurrentSensorSelection.followMainReading(SerialNumber, resolvedAsMain) && doLog) {
-                Log.i(LOG_ID, "No sensor selected; main reading adopted " + SerialNumber);
+                Log.i(LOG_ID, "No sensor selected; main reading adopted " + FutanLogRedaction.redactIfFutan(SerialNumber));
             }
         } catch (Throwable t) {
             Log.stack(LOG_ID, "followMainReading", t);
@@ -1011,14 +1018,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             }
             ;
         } catch (Throwable e) {
-            Log.stack(LOG_ID, SerialNumber, e);
+            Log.stack(LOG_ID, FutanLogRedaction.redactIfFutan(SerialNumber), e);
         }
         CustomAlertAccess.checkAndTrigger(Applic.app, reading, rate, timmsec, SerialNumber, sensorgen);
         // Opt-in forecast recording; returns at once and records off this thread.
         PredictionAnalysisAccess.onRealtimeReading(SerialNumber, timmsec);
         {
             if (doLog) {
-                Log.v(LOG_ID, SerialNumber + " " + tim + " glucose=" + gl + " " + rate);
+                Log.v(LOG_ID, FutanLogRedaction.redactIfFutan(SerialNumber) + " " + tim + " glucose=" + gl + " " + rate);
             }
             ;
         }
@@ -1487,7 +1494,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             String address = device.getAddress();
             {
                 if (doLog) {
-                    Log.i(LOG_ID, SerialNumber + " setDevice(" + address + ")");
+                    Log.i(LOG_ID, logSerial() + " setDevice(" + logAddress(address) + ")");
                 }
                 ;
             }
@@ -1496,7 +1503,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         } else {
             {
                 if (doLog) {
-                    Log.i(LOG_ID, SerialNumber + " setDevice(null)");
+                    Log.i(LOG_ID, logSerial() + " setDevice(null)");
                 }
                 ;
             }
@@ -1508,7 +1515,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     public void setDeviceAddress(String address) {
         {
             if (doLog) {
-                Log.i(LOG_ID, SerialNumber + " " + "setDeviceAddress(" + address + ")");
+                Log.i(LOG_ID, logSerial() + " " + "setDeviceAddress(" + logAddress(address) + ")");
             }
             ;
         }
@@ -1526,7 +1533,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     synchronized void discard() {
         retireCallback();
         if (doLog) {
-            Log.i(LOG_ID, "discard " + SerialNumber);
+            Log.i(LOG_ID, "discard " + logSerial());
         }
         close();
         dataptr = 0L;
@@ -1536,7 +1543,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         retireCallback();
         {
             if (doLog) {
-                Log.i(LOG_ID, "free " + SerialNumber);
+                Log.i(LOG_ID, "free " + logSerial());
             }
             ;
         }
@@ -1574,7 +1581,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         clearPendingConnect();
         {
             if (doLog) {
-                Log.i(LOG_ID, "close " + SerialNumber);
+                Log.i(LOG_ID, "close " + logSerial());
             }
             ;
         }
@@ -1597,7 +1604,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         ? Applic.getContext().getString(R.string.turn_on_nearby_devices_permission)
                         : mess);
                 Applic.Toaster(uit);
-                Log.stack(LOG_ID, SerialNumber + " " + "BluetoothGatt.close()", se);
+                Log.stack(LOG_ID, logSerial() + " " + "BluetoothGatt.close()", se);
             }
         } else {
             {
@@ -1661,7 +1668,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             return;
         connectGattAtMs = 0L;
         if (doLog) {
-            Log.i(LOG_ID, SerialNumber + " first GATT callback " + which + " "
+            Log.i(LOG_ID, logSerial() + " first GATT callback " + which + " "
                     + (System.currentTimeMillis() - started) + "ms after connectGatt autoConnect="
                     + useAutoConnect());
         }
@@ -1675,13 +1682,13 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             // stays non-null even though the connection is dead. Force close any
             // stale reference to allow reconnection (fixes Sibionics 1 CN reconnect bug).
             if (doLog)
-                Log.d(LOG_ID, SerialNumber + " getConnectDevice: clearing stale mBluetoothGatt");
+                Log.d(LOG_ID, logSerial() + " getConnectDevice: clearing stale mBluetoothGatt");
             closeGattTransport();
         }
         if (cb.mActiveDeviceAddress == null || cb.mActiveBluetoothDevice == null) {
             {
                 if (doLog) {
-                    Log.i(LOG_ID, SerialNumber + " " + "cb.mActiveBluetoothDevice == null");
+                    Log.i(LOG_ID, logSerial() + " " + "cb.mActiveBluetoothDevice == null");
                 }
             }
             if (blueone != null) {
@@ -1696,7 +1703,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             try {
             {
                 if (doLog) {
-                    Log.i(LOG_ID, "getConnectDevice Runnable " + SerialNumber);
+                    Log.i(LOG_ID, "getConnectDevice Runnable " + logSerial());
                 }
                 ;
             }
@@ -1705,7 +1712,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)
                     || (dataptr == 0L && !allowConnectWithoutDataptr())) {
                 if (doLog) {
-                    Log.i(LOG_ID, SerialNumber + " getConnectDevice: cancelled (stop=" + stop
+                    Log.i(LOG_ID, logSerial() + " getConnectDevice: cancelled (stop=" + stop
                             + ", clone=" + CloneSensorRegistry.isCloneSensor(SerialNumber)
                             + ", ownershipReleased=" + SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)
                             + ", dataptr=" + dataptr + ")");
@@ -1715,22 +1722,22 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             var device = cb.mActiveBluetoothDevice;
             var sensorbluetooth = blueone;
             if (sensorbluetooth == null) {
-                Log.e(LOG_ID, SerialNumber + " " + "sensorbluetooth==null");
+                Log.e(LOG_ID, logSerial() + " " + "sensorbluetooth==null");
                 return;
             }
             if (!sensorbluetooth.bluetoothIsEnabled()) {
-                Log.e(LOG_ID, SerialNumber + " " + "!sensorbluetooth.bluetoothIsEnabled()");
+                Log.e(LOG_ID, logSerial() + " " + "!sensorbluetooth.bluetoothIsEnabled()");
                 return;
             }
             if (device == null) {
-                Log.e(LOG_ID, SerialNumber + " " + "device==null");
+                Log.e(LOG_ID, logSerial() + " " + "device==null");
                 return;
             }
 
             if (cb.mBluetoothGatt != null) {
                 {
                     if (doLog) {
-                        Log.d(LOG_ID, SerialNumber + " cb.mBluetoothGatt!=null");
+                        Log.d(LOG_ID, logSerial() + " cb.mBluetoothGatt!=null");
                     }
                     ;
                 }
@@ -1743,7 +1750,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (doLog) {
                 {
                     if (doLog) {
-                        Log.d(LOG_ID, SerialNumber + " Try connection to " + device.getAddress() + " " + devname
+                        Log.d(LOG_ID, logSerial() + " Try connection to " + logAddress(device.getAddress()) + " " + devname
                                 + " autoconnect=" + cb.useAutoConnect());
                     }
                     ;
@@ -1770,7 +1777,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 // clientIf); drivers apply setpriority() once STATE_CONNECTED arrives.
                 {
                     if (doLog) {
-                        Log.i(LOG_ID, SerialNumber + " after connectGatt =" + cb.mBluetoothGatt);
+                        Log.i(LOG_ID, logSerial() + " after connectGatt =" + cb.mBluetoothGatt);
                     }
                     ;
                 }
@@ -1785,9 +1792,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         : mess);
                 Applic.Toaster(uit);
 
-                Log.stack(LOG_ID, SerialNumber + " " + "connectGatt", se);
+                Log.stack(LOG_ID, logSerial() + " " + "connectGatt", se);
             } catch (Throwable e) {
-                Log.stack(LOG_ID, SerialNumber + " " + "connectGatt", e);
+                Log.stack(LOG_ID, logSerial() + " " + "connectGatt", e);
 
             }
             } finally {
@@ -1811,7 +1818,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     public synchronized boolean connectDevice(long delayMillis) {
         if (doLog) {
-            Log.i(LOG_ID, "connectDevice(" + delayMillis + ") " + SerialNumber);
+            Log.i(LOG_ID, "connectDevice(" + delayMillis + ") " + logSerial());
         }
         ;
         if (stop || CloneSensorRegistry.isCloneSensor(SerialNumber)
@@ -1821,7 +1828,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         }
         if (connectPending) {
             if (doLog) {
-                Log.i(LOG_ID, "connectDevice skipped, connect already pending for " + SerialNumber);
+                Log.i(LOG_ID, "connectDevice skipped, connect already pending for " + logSerial());
             }
             return true;
         }
@@ -1870,7 +1877,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 }
             }
         } else {
-            Log.e(LOG_ID, SerialNumber + " " + "setpriority BluetoothGatt==null");
+            Log.e(LOG_ID, logSerial() + " " + "setpriority BluetoothGatt==null");
         }
     }
 
@@ -1900,7 +1907,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         gatt.setCharacteristicNotification(ch, false);
         BluetoothGattDescriptor descriptor = ch.getDescriptor(mCharacteristicConfigDescriptor);
         if (!descriptor.setValue(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)) {
-            Log.e(LOG_ID, SerialNumber + " " + "descriptor.setValue())  failed");
+            Log.e(LOG_ID, logSerial() + " " + "descriptor.setValue())  failed");
             return false;
         }
         return gatt.writeDescriptor(descriptor);
@@ -1922,12 +1929,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     protected final boolean enableNotification(BluetoothGatt bluetoothGatt1,
             BluetoothGattCharacteristic bluetoothGattCharacteristic) {
-        return enableNotificationnote(SerialNumber, bluetoothGatt1, bluetoothGattCharacteristic);
+        return enableNotificationnote(logSerial(), bluetoothGatt1, bluetoothGattCharacteristic);
     }
 
     protected final boolean enableIndication(BluetoothGatt bluetoothGatt1,
             BluetoothGattCharacteristic bluetoothGattCharacteristic) {
-        return enableIndicationnote(SerialNumber, bluetoothGatt1, bluetoothGattCharacteristic);
+        return enableIndicationnote(logSerial(), bluetoothGatt1, bluetoothGattCharacteristic);
     }
 
     static boolean enableNotificationnote(String note, BluetoothGatt bluetoothGatt1,
@@ -1942,7 +1949,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     protected boolean enableGattDescriptor(BluetoothGatt bluetoothGatt1,
             BluetoothGattCharacteristic bluetoothGattCharacteristic, byte[] type) {
-        return enableGattDescriptornote(SerialNumber, bluetoothGatt1, bluetoothGattCharacteristic, type);
+        return enableGattDescriptornote(logSerial(), bluetoothGatt1, bluetoothGattCharacteristic, type);
     }
 
     @SuppressLint("MissingPermission")
@@ -2072,13 +2079,13 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (!canReadRssi(gatt)) return false;
             try {
                 if (gatt.readRemoteRssi()) return true;
-                if (doLog) Log.i(LOG_ID, SerialNumber + " RSSI read rejected by Android");
+                if (doLog) Log.i(LOG_ID, logSerial() + " RSSI read rejected by Android");
             } catch (RuntimeException error) {
-                if (doLog) Log.stack(LOG_ID, SerialNumber + " RSSI request failed", error);
+                if (doLog) Log.stack(LOG_ID, logSerial() + " RSSI request failed", error);
             }
             return false;
         }, () -> {
-            if (doLog && canReadRssi(gatt)) Log.i(LOG_ID, SerialNumber + " RSSI callback timed out");
+            if (doLog && canReadRssi(gatt)) Log.i(LOG_ID, logSerial() + " RSSI callback timed out");
         });
     }
 
@@ -2088,7 +2095,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         rssiReads.onResult(gatt);
         if (!canReadRssi(gatt)) return;
         if (status == GATT_SUCCESS) readrssi = rssi;
-        if (doLog) Log.i(LOG_ID, SerialNumber + " onReadRemoteRssi rssi=" + rssi + " status=" + status);
+        if (doLog) Log.i(LOG_ID, logSerial() + " onReadRemoteRssi rssi=" + rssi + " status=" + status);
     }
 
     static public String bondString(int bonded) {

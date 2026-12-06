@@ -30,6 +30,8 @@ class FutanBleManager(
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val MAX_TX_QUEUE_SIZE = 64
+        private const val MAX_WRITE_RETRIES = 3
+        private const val WRITE_RETRY_DELAY_MS = 100L
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
         // Bluetooth's 20-byte default payload cannot carry one live frame or one
         // history record, so the link asks for a bigger packet before it is used.
@@ -92,14 +94,23 @@ class FutanBleManager(
     fun isAuthorized(): Boolean = session?.isAuthorized == true
 
     override fun getSensorStartMs(): Long =
-        Applic.app?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L
+        Applic.app?.let { FutanPersistence.getSensorStartMs(it, SerialNumber) } ?: 0L
 
     override fun matchesManagedSensorId(sensorId: String?): Boolean =
         sensorId?.trim()?.equals(SerialNumber, ignoreCase = true) == true
 
     override fun getService(): UUID? = null
 
+    protected override fun logSerial(): String = FutanLogRedaction.redactSerial(SerialNumber)
+
+    protected override fun logAddress(address: String?): String = FutanLogRedaction.redactAddress(address)
+
     protected override fun connectionAttemptTimeoutMillis(): Long = CONNECT_ATTEMPT_TIMEOUT_MS
+
+    protected override fun onConnectionAttemptTimeout() {
+        failedAttempts++
+        Log.w(TAG, "silent connect timeout ($failedAttempts/$MAX_FAILED_ATTEMPTS)")
+    }
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean =
         !deviceName.isNullOrBlank() && NAME_PREFIXES.any { deviceName.startsWith(it, ignoreCase = true) }
@@ -108,7 +119,7 @@ class FutanBleManager(
         val device = result.device ?: return false
         if (result.rssi <= -90) return false
         val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
-            ?: Applic.app?.let { FutanPersistence.getLastBtAddress(it) }
+            ?: Applic.app?.let { FutanPersistence.getLastBtAddress(it, SerialNumber) }
         if (!known.equals(device.address, ignoreCase = true)) return false
         return matchDeviceName(device.name, device.address)
     }
@@ -139,11 +150,12 @@ class FutanBleManager(
             BluetoothProfile.STATE_CONNECTED -> {
                 linkUp = true
                 authRejected = false
+                failedAttempts = 0
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { address ->
                     mActiveDeviceAddress = address
-                    Applic.app?.let { FutanPersistence.setLastBtAddress(it, address) }
+                    Applic.app?.let { FutanPersistence.setLastBtAddressForSensor(it, SerialNumber, address) }
                 }
                 connectionStatus = ManagedSensorStatusText.get(R.string.status_connected, "Connected")
                 handler.removeCallbacks(reconnectRunnable)
@@ -236,16 +248,16 @@ class FutanBleManager(
             // Re-check after potentially blocking persistence reload before creating the
             // session or starting authentication on a stopped or replaced link.
             if (stopped || mBluetoothGatt !== gatt) return
-            val key = context?.let { FutanPersistence.getAuthKeyHex(it) }.orEmpty()
+            val key = context?.let { FutanPersistence.getAuthKeyHex(it, SerialNumber) }.orEmpty()
             val askForPortableSerial = !portableSerialRequested ||
-                context?.let { FutanPersistence.effectiveCalibration(it) } == null
+                context?.let { FutanPersistence.effectiveCalibration(it, SerialNumber) } == null
             portableSerialRequested = true
             val replayStartCursor = if (context != null) sink.processedOrder() else -1
             session = FutanSession(
                 SerialNumber,
                 key,
                 mActiveDeviceAddress.orEmpty(),
-                context?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L,
+                context?.let { FutanPersistence.getSensorStartMs(it, SerialNumber) } ?: 0L,
                 replayStartCursor,
                 requestPortableSerial = askForPortableSerial,
             )
@@ -391,7 +403,7 @@ class FutanBleManager(
                     UiRefreshBus.requestStatusRefresh()
                 }
                 is FutanSession.Action.Activation -> {
-                    Applic.app?.let { FutanPersistence.setSensorStartMs(it, action.ms) }
+                    Applic.app?.let { FutanPersistence.setSensorStartMsForSensor(it, SerialNumber, action.ms) }
                 }
                 is FutanSession.Action.Status -> {
                     connectionStatus = action.text
@@ -403,15 +415,19 @@ class FutanBleManager(
                     UiRefreshBus.requestStatusRefresh()
                 }
                 is FutanSession.Action.Interval -> {
-                    Applic.app?.let { FutanPersistence.setIntervalSeconds(it, action.seconds) }
+                    Applic.app?.let { FutanPersistence.setIntervalSecondsForSensor(it, SerialNumber, action.seconds) }
                 }
 
                 is FutanSession.Action.Calibration -> {
-                    Applic.app?.let { FutanPersistence.setCalibration(it, action.calibration) }
-                    Log.i(
-                        TAG,
-                        "factory calibration applied k=${action.calibration.k} b=${action.calibration.b}",
-                    )
+                    val saved = Applic.app?.let {
+                        FutanPersistence.setCalibrationForSensor(it, SerialNumber, action.calibration)
+                    } ?: false
+                    if (saved) {
+                        Log.i(
+                            TAG,
+                            "factory calibration applied k=${action.calibration.k} b=${action.calibration.b}",
+                        )
+                    }
                 }
                 FutanSession.Action.HistoryComplete -> {
                     sink.flushPending().filterNot { it.isHistory }
@@ -449,7 +465,7 @@ class FutanBleManager(
         }
     }
 
-    private fun writeNow(bytes: ByteArray, target: FutanSession.Target) {
+    private fun writeNow(bytes: ByteArray, target: FutanSession.Target, attempt: Int = 0) {
         val gatt = mBluetoothGatt
         val characteristic = when (target) {
             FutanSession.Target.AUTH -> authWrite
@@ -460,6 +476,20 @@ class FutanBleManager(
         synchronized(txLock) { txInFlight = true }
         characteristic.value = bytes
         if (!gatt.writeCharacteristic(characteristic)) {
+            if (attempt < MAX_WRITE_RETRIES) {
+                Log.w(TAG, "writeCharacteristic busy; retrying ${attempt + 1}/$MAX_WRITE_RETRIES")
+                handler.postDelayed(
+                    {
+                        synchronized(txLock) {
+                            if (stopped || mBluetoothGatt !== gatt || !txInFlight) return@synchronized
+                            writeNow(bytes, target, attempt + 1)
+                        }
+                    },
+                    WRITE_RETRY_DELAY_MS,
+                )
+                return
+            }
+            Log.w(TAG, "writeCharacteristic failed after $MAX_WRITE_RETRIES retries; disconnecting")
             synchronized(txLock) {
                 txQueue.clear()
                 txInFlight = false
@@ -519,7 +549,7 @@ class FutanBleManager(
             mBluetoothGatt = null
             runCatching { Natives.finishSensorById(SerialNumber) }
                 .onFailure { Log.stack(TAG, "terminateManagedSensor(finishSensorById)", it) }
-            if (wipeData) Applic.app?.let { FutanPersistence.clear(it) }
+            if (wipeData) Applic.app?.let { FutanPersistence.clearForSensor(it, SerialNumber) }
         }
         thread.quit()
     }

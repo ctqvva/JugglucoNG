@@ -22,7 +22,7 @@ object FutanPersistence {
     /** Algorithm persistence schema version for native V2.1.16 state snapshots. */
     const val ALGORITHM_SCHEMA_VERSION = 2
 
-    private const val KEY_SN = "futan_sn"
+    const val KEY_SN = "futan_sn"
     private const val KEY_AUTH_KEY = "futan_auth_key_hex"
     private const val KEY_BT_ADDRESS = "futan_bt_address"
     private const val KEY_START_MS = "futan_start_ms"
@@ -56,6 +56,20 @@ object FutanPersistence {
 
     fun getSerialNumber(context: Context): String = prefs(context).getString(KEY_SN, "") ?: ""
 
+    fun isActiveSensor(context: Context, sn: String?): Boolean {
+        val canonical = canonicalSensorId(sn)
+        if (canonical.isBlank()) return false
+        val stored = getSerialNumber(context)
+        return stored.isNotBlank() && stored.equals(canonical, ignoreCase = true)
+    }
+
+    private fun canWriteForSensor(context: Context, sn: String): Boolean {
+        val canonical = canonicalSensorId(sn)
+        if (canonical.isBlank()) return false
+        val stored = getSerialNumber(context)
+        return stored.isBlank() || stored.equals(canonical, ignoreCase = true)
+    }
+
     fun setSerialNumber(context: Context, sn: String) {
         val canonical = canonicalSensorId(sn)
         val previous = getSerialNumber(context)
@@ -78,20 +92,41 @@ object FutanPersistence {
 
     fun getAuthKeyHex(context: Context): String = prefs(context).getString(KEY_AUTH_KEY, "") ?: ""
 
+    fun getAuthKeyHex(context: Context, expectedSn: String): String =
+        if (isActiveSensor(context, expectedSn)) getAuthKeyHex(context) else ""
+
     fun setAuthKeyHex(context: Context, hex: String) {
         prefs(context).edit().putString(KEY_AUTH_KEY, hex.trim()).apply()
     }
 
     fun getLastBtAddress(context: Context): String = prefs(context).getString(KEY_BT_ADDRESS, "") ?: ""
 
+    fun getLastBtAddress(context: Context, expectedSn: String): String =
+        if (isActiveSensor(context, expectedSn)) getLastBtAddress(context) else ""
+
     fun setLastBtAddress(context: Context, address: String) {
         prefs(context).edit().putString(KEY_BT_ADDRESS, address).apply()
     }
 
+    fun setLastBtAddressForSensor(context: Context, expectedSn: String, address: String): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        setLastBtAddress(context, address)
+        return true
+    }
+
     fun getSensorStartMs(context: Context): Long = prefs(context).getLong(KEY_START_MS, 0L)
+
+    fun getSensorStartMs(context: Context, expectedSn: String): Long =
+        if (isActiveSensor(context, expectedSn)) getSensorStartMs(context) else 0L
 
     fun setSensorStartMs(context: Context, startMs: Long) {
         prefs(context).edit().putLong(KEY_START_MS, startMs).apply()
+    }
+
+    fun setSensorStartMsForSensor(context: Context, expectedSn: String, startMs: Long): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        setSensorStartMs(context, startMs)
+        return true
     }
 
     fun getLastIndex(context: Context): Int = prefs(context).getInt(KEY_LAST_INDEX, -1)
@@ -143,7 +178,9 @@ object FutanPersistence {
     fun resetForAlgorithmUpgrade(
         context: Context,
         pendingArchive: PendingCalibrationArchive? = null,
+        expectedSn: String? = null,
     ): Boolean {
+        if (expectedSn != null && !isActiveSensor(context, expectedSn)) return false
         val editor = prefs(context).edit()
             .remove(KEY_ALG_STATE_LEGACY_V1)
             .remove(KEY_ALG_STATE)
@@ -199,6 +236,12 @@ object FutanPersistence {
         setCalibration(context, calibration.k, calibration.b)
     }
 
+    fun setCalibrationForSensor(context: Context, expectedSn: String, calibration: FutanCalibration?): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        setCalibration(context, calibration)
+        return true
+    }
+
     fun setCalibrationFromSn(context: Context, sn: String) {
         setCalibration(context, FutanCalibration.fromSn(sn))
     }
@@ -213,6 +256,11 @@ object FutanPersistence {
         return derived.k to derived.b
     }
 
+    fun effectiveCalibration(context: Context, expectedSn: String): Pair<Float, Float>? {
+        if (!isActiveSensor(context, expectedSn)) return null
+        return effectiveCalibration(context)
+    }
+
     fun clearCalibration(context: Context) {
         prefs(context).edit().remove(KEY_K).remove(KEY_B).apply()
     }
@@ -221,13 +269,15 @@ object FutanPersistence {
         context: Context,
         sn: String,
         state: FutanAlgorithmStateCodec.SavedState,
-    ): Boolean =
-        prefs(context).edit()
+    ): Boolean {
+        if (!canWriteForSensor(context, sn)) return false
+        return prefs(context).edit()
             .remove(KEY_ALG_STATE_LEGACY_V1)
             .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
             .putString(KEY_ALG_STATE_SN, canonicalSensorId(sn))
             .putString(KEY_ALG_STATE, FutanAlgorithmStateCodec.encode(state))
             .commit()
+    }
 
     /**
      * Atomically commits the V2.1.16 algorithm snapshot alongside the processed/persisted cursors
@@ -240,6 +290,7 @@ object FutanPersistence {
         persistedOrder: Int? = null,
         clearPendingReading: Boolean = false,
     ): Boolean {
+        if (!canWriteForSensor(context, sn)) return false
         val editor = prefs(context).edit()
             .remove(KEY_ALG_STATE_LEGACY_V1)
             .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
@@ -275,6 +326,7 @@ object FutanPersistence {
     }
 
     fun savePendingReading(context: Context, reading: PendingReading): Boolean {
+        if (!canWriteForSensor(context, reading.sensorId)) return false
         val fields = listOf(
             reading.sensorId,
             reading.order.toString(),
@@ -294,12 +346,24 @@ object FutanPersistence {
         return PendingReading(fields[0], order, timestampMs, mgdl)
     }
 
-    fun clearPendingReading(context: Context) {
+    fun clearPendingReading(context: Context, expectedSn: String? = null) {
+        if (expectedSn != null && !isActiveSensor(context, expectedSn)) return
         prefs(context).edit().remove(KEY_PENDING_READING).commit()
     }
 
     fun setIntervalSeconds(context: Context, seconds: Int) {
         prefs(context).edit().putInt(KEY_INTERVAL_S, seconds).apply()
+    }
+
+    fun setIntervalSecondsForSensor(context: Context, expectedSn: String, seconds: Int): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        setIntervalSeconds(context, seconds)
+        return true
+    }
+
+    fun clearForSensor(context: Context, expectedSn: String): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        return prefs(context).edit().clear().commit()
     }
 
     fun clear(context: Context) {

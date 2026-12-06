@@ -3547,7 +3547,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Введите серийный номер, 8-байтовый ключ и MAC-адрес, напечатанные на сенсоре</string>
+    <string name="futan_serial_hint">14-символьный серийный номер</string>
     <string name="futan_key_label">8-байтовый ключ (шестнадцатеричный)</string>
+    <string name="futan_mac_label">MAC-адрес</string>
     <string name="futan_setup_failed">Не удалось сохранить сенсор. Проверьте серийный номер, ключ и MAC-адрес.</string>
     <string name="futan_setup_saved_title">Сенсор сохранён</string>
     <string name="futan_setup_searching">Пока не подключён. Сенсор подключится сам, когда окажется рядом.</string>

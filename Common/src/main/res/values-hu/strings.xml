@@ -3485,7 +3485,9 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="sensor_vendor_futan">Futan</string>
     <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Adja meg a szenzorra nyomtatott sorozatszámot, 8 bájtos kulcsot és MAC-címet</string>
+    <string name="futan_serial_hint">14 karakteres sorozatszám</string>
     <string name="futan_key_label">8 bájtos kulcs (hexadecimális)</string>
+    <string name="futan_mac_label">MAC-cím</string>
     <string name="futan_setup_failed">A szenzort nem sikerült menteni. Ellenőrizze a sorozatszámot, a kulcsot és a MAC-címet.</string>
     <string name="futan_setup_saved_title">Szenzor mentve</string>
     <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>

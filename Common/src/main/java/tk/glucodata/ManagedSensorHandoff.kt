@@ -8,6 +8,9 @@ import java.util.LinkedHashSet
 import org.json.JSONArray
 import org.json.JSONObject
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
+import tk.glucodata.drivers.futan.FutanLogRedaction
+import tk.glucodata.drivers.futan.FutanPersistence
+import tk.glucodata.drivers.futan.FutanRegistry
 import tk.glucodata.drivers.medtrum.MedtrumPersistence
 import tk.glucodata.drivers.medtrum.MedtrumRegistry
 
@@ -113,7 +116,8 @@ object ManagedSensorHandoff {
                 val name = entries.optJSONObject(i)?.optString("prefs").orEmpty()
                 if (name.isNotEmpty()) perPrefs[name] = (perPrefs[name] ?: 0) + 1
             }
-            Log.i(LOG_ID, "handoff payload: ${entries.length()} entries $perPrefs candidates=$candidates")
+            val loggedCandidates = candidates.map { FutanLogRedaction.redactIfFutan(it) ?: it }
+            Log.i(LOG_ID, "handoff payload: ${entries.length()} entries $perPrefs candidates=$loggedCandidates")
         }
         return root.toString().toByteArray(StandardCharsets.UTF_8)
     }
@@ -138,12 +142,33 @@ object ManagedSensorHandoff {
             val dexcomSerial = DexcomWatchSetup.incomingSerial(root)
             val parts = handoffToApply(managedSensor, dexcomSerial) { SensorOwnershipRuntime.readsLocally(it) }
             if (parts == null) {
-                Log.i(LOG_ID, "handoff ignored: already reading ${managedSensor ?: dexcomSerial} here")
+                val loggedSensor = FutanLogRedaction.redactIfFutan(managedSensor ?: dexcomSerial)
+                Log.i(LOG_ID, "handoff ignored: already reading $loggedSensor here")
                 return@runCatching false
             }
             val entries = if (parts.managed) root.optJSONArray("entries") ?: JSONArray() else JSONArray()
-            if (parts.managed && entriesHasFutan(entries)) {
-                ctx.getSharedPreferences(FUTAN_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            val hasFutanEntries = parts.managed && entriesHasFutan(entries)
+            val incomingFutanId = if (hasFutanEntries) incomingFutanSensorId(entries) else null
+            val localFutanId = FutanPersistence.getSerialNumber(ctx).trim().takeIf { it.isNotEmpty() }
+            val applyFutan = hasFutanEntries && shouldApplyFutanHandoff(
+                incomingFutanId = incomingFutanId,
+                readsHere = { SensorOwnershipRuntime.readsLocally(it) },
+            )
+            if (hasFutanEntries && !applyFutan) {
+                Log.i(LOG_ID, "handoff skipped Futan entries: already reading ${FutanLogRedaction.redactSerial(incomingFutanId ?: localFutanId)} here")
+            }
+            if (applyFutan) {
+                // Futan uses a single-slot SharedPreferences file. Always retire any running
+                // writer for a different Futan sensor (and finish its native mirror) before
+                // clearing and replacing the shared slot so the old driver cannot read the new
+                // sensor's calibration or overwrite its persisted state.
+                runCatching { FutanRegistry.retireOtherDrivers(incomingFutanId!!) }
+                    .onFailure { Log.stack(LOG_ID, "retireOtherFutanDrivers", it) }
+                if (localFutanId != null && !SensorIdentity.matches(localFutanId, incomingFutanId!!)) {
+                    runCatching { Natives.finishSensorById(localFutanId) }
+                        .onFailure { Log.stack(LOG_ID, "finishPreviousFutanMirror", it) }
+                }
+                ctx.getSharedPreferences(FUTAN_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
             }
             val incomingMedtrumId = incomingMedtrumSensorId(entries)
             val localMedtrumId = MedtrumPersistence.getSensorId(ctx).trim().takeIf { it.isNotEmpty() }
@@ -167,8 +192,18 @@ object ManagedSensorHandoff {
             }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
+                val prefsName = entry.optString("prefs")
+                if (!applyFutan && hasFutanEntries) {
+                    if (prefsName == FUTAN_PREFS) continue
+                    if (incomingFutanId != null &&
+                        prefsName == MAIN_PREFS &&
+                        entry.optString("key") == KEY_MANAGED_CURRENT &&
+                        SensorIdentity.matches(entry.optString("value", ""), incomingFutanId)
+                    ) {
+                        continue
+                    }
+                }
                 if (!applyMedtrum && incomingMedtrumId != null) {
-                    val prefsName = entry.optString("prefs")
                     if (prefsName == MEDTRUM_PREFS) continue
                     if (prefsName == MAIN_PREFS &&
                         entry.optString("key") == KEY_MANAGED_CURRENT &&
@@ -193,6 +228,7 @@ object ManagedSensorHandoff {
             if (parts.managed) importLibre3(ctx, root.optJSONArray("libre3"))
             managedSensor
                 ?.takeIf { parts.managed }
+                ?.takeUnless { incomingFutanId != null && !applyFutan && SensorIdentity.matches(it, incomingFutanId) }
                 ?.takeUnless { incomingMedtrumId != null && !applyMedtrum && SensorIdentity.matches(it, incomingMedtrumId) }
                 ?.let { sensorId ->
                     if (!SensorIdentity.hasNativeSensorBacking(sensorId)) {
@@ -414,6 +450,17 @@ object ManagedSensorHandoff {
     private fun entriesHasFutan(entries: JSONArray): Boolean =
         (0 until entries.length()).any { entries.optJSONObject(it)?.optString("prefs") == FUTAN_PREFS }
 
+    private fun incomingFutanSensorId(entries: JSONArray): String? {
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index) ?: continue
+            if (entry.optString("prefs") != FUTAN_PREFS) continue
+            if (entry.optString("key") == FutanPersistence.KEY_SN) {
+                return entry.optString("value", "").trim().takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
+    }
+
     private fun importEntry(context: Context, entry: JSONObject) {
         val prefsName = entry.optString("prefs", "").takeIf { it.isNotBlank() } ?: return
         val key = entry.optString("key", "").takeIf { it.isNotBlank() } ?: return
@@ -521,5 +568,19 @@ internal fun shouldApplyMedtrumHandoff(
 ): Boolean {
     if (localMedtrumId != null && readsHere(localMedtrumId)) return false
     if (incomingMedtrumId != null && readsHere(incomingMedtrumId)) return false
+    return true
+}
+
+/**
+ * Futan uses a single-slot preference file. Require an explicit incoming sensor serial and
+ * never rewind/overwrite a Futan sensor this device is already reading locally; switching to a
+ * different incoming sensor is permitted once the previous writer is retired first.
+ */
+internal fun shouldApplyFutanHandoff(
+    incomingFutanId: String?,
+    readsHere: (String) -> Boolean,
+): Boolean {
+    if (incomingFutanId.isNullOrBlank()) return false
+    if (readsHere(incomingFutanId)) return false
     return true
 }

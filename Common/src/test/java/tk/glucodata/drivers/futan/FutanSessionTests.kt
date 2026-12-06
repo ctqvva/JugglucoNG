@@ -295,4 +295,39 @@ class FutanSessionTests {
         assertTrue(finalActs.any { it is FutanSession.Action.HistoryComplete })
     }
 
+    @Test
+    fun duplicateAuthOkAndDuplicateSettingsRepliesDoNotAmplifyHandshakeWrites() {
+        val s = session(lastIndex = 10)
+        assertTrue(subWrite(s.onPacket(FutanProtocol.Packet.AuthOk), FutanProtocol.SUB_SN))
+        // Unsolicited duplicate AuthOk once authorized must be ignored (no handshake restart)
+        assertTrue(s.onPacket(FutanProtocol.Packet.AuthOk).isEmpty())
+
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_SN, 0, 0)), FutanProtocol.SUB_MAX_INDEX))
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_SN, 0, 0))).isEmpty())
+
+        // Two identical SUB_MAX_INDEX replies -> only one SUB_BATTERY write
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_MAX_INDEX, 50, 0)), FutanProtocol.SUB_BATTERY))
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_MAX_INDEX, 50, 0))).isEmpty())
+
+        // Duplicate SUB_BATTERY still reports battery state, but emits SUB_STATE write only once
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_BATTERY, 88)), FutanProtocol.SUB_STATE))
+        val dupBattery = s.onPacket(settings(FutanProtocol.SUB_BATTERY, 88))
+        assertTrue(dupBattery.any { it is FutanSession.Action.Battery && it.percent == 88 })
+        assertTrue(writes(dupBattery).isEmpty())
+
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_STATE, 3)), FutanProtocol.SUB_ACTIVATION_TIME))
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_STATE, 3))).isEmpty())
+
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_ACTIVATION_TIME, 10, 0, 0, 0)), FutanProtocol.SUB_READY_TIME))
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_ACTIVATION_TIME, 10, 0, 0, 0))).isEmpty())
+
+        assertTrue(subWrite(s.onPacket(settings(FutanProtocol.SUB_READY_TIME, 0, 0)), FutanProtocol.SUB_LATEST_INDEX))
+        assertTrue(writes(s.onPacket(settings(FutanProtocol.SUB_READY_TIME, 0, 0))).isEmpty())
+
+        // Duplicate SUB_LATEST_INDEX must not issue duplicate history requests
+        val firstLatest = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 20, 0))
+        assertEquals(1, firstLatest.filterIsInstance<FutanSession.Action.RequestHistory>().size)
+        assertTrue(s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 20, 0)).isEmpty())
+    }
+
 }

@@ -314,10 +314,10 @@ class FutanPublishTests {
     }
 
     @Test
-    fun sinkUsesHistoryBatchWriterForRecoveredRecords() {
+    fun sinkUsesJournaledHistoryBatchWriterForAllRecordsAndRecovery() {
         val text = sourceOf("FutanPublish")
-        assertTrue("history records must use the backfill batch writer", text.contains("storeSensorHistoryBatchAsync"))
-        assertTrue("live records must keep the current-reading writer", text.contains("storeCurrentReadingAsync"))
+        assertTrue("records must use the journaled history batch writer", text.contains("storeSensorHistoryBatchAsync"))
+        assertFalse("FutanPublish must not rely on un-journaled storeCurrentReadingAsync", text.contains("storeCurrentReadingAsync"))
     }
 
     @Test

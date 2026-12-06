@@ -492,4 +492,99 @@ class FutanPublishPersistenceTests {
         assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
         assertEquals(0, upgraded.processedOrder())
     }
+
+    @Test
+    fun rejectedJournalWriteDoesNotAdvanceCursorsOrClearPendingReading() {
+        val context = context()
+        val records = loadCapturedRecords()
+        var acceptHistory = true
+        val storedOrders = mutableListOf<Long>()
+        val s = FutanAppSink(
+            context = context,
+            serial = serial,
+            family = ManagedSensorUiFamily.FUTAN,
+            publishLive = { _, _, _ -> },
+            deleteLegacyStockHistory = {},
+            storeHistoryBatch = { _, times, _, _ ->
+                if (!acceptHistory) false else {
+                    storedOrders += times[0]
+                    true
+                }
+            },
+        )
+        // Replay warm-up orders 0..11 so order 12 is the first published reading
+        for (i in 0..11) s.onRecord(records[i])
+        assertEquals(11, s.processedOrder())
+        assertEquals(-1, s.persistedOrder())
+
+        // Reject journal write for live order 12
+        acceptHistory = false
+        val live12 = records[12].copy(isHistory = false)
+        assertFalse(s.onRecord(live12))
+        assertEquals(11, s.processedOrder())
+        assertEquals(-1, s.persistedOrder())
+        assertNotNull("pending reading must stay until durable acceptance", FutanPersistence.loadPendingReading(context))
+
+        // Once journal accepts, retry succeeds, cursors advance, and pending reading clears
+        acceptHistory = true
+        assertTrue(s.flushPending().any { it.record.order == 12 })
+        assertEquals(12, s.processedOrder())
+        assertEquals(12, s.persistedOrder())
+        assertNull(FutanPersistence.loadPendingReading(context))
+        assertEquals(1, storedOrders.size)
+    }
+
+    @Test
+    fun pendingReadingRecoveryRetainsPendingEntryUntilJournalAccepts() {
+        val context = context()
+        val records = loadCapturedRecords()
+        val initial = sink(context)
+        for (i in 0..12) initial.onRecord(records[i])
+        assertEquals(12, initial.processedOrder())
+
+        // Simulate a crash where algorithm snapshot reached 12, persistedOrder stayed at -1, and pending reading 12 remained
+        FutanPersistence.setPersistedOrder(context, -1)
+        val pending = FutanPersistence.PendingReading(serial, 12, records[12].record.timestampMs, 95f)
+        assertTrue(FutanPersistence.savePendingReading(context, pending))
+
+        var acceptRecovery = false
+        val recovered = FutanAppSink(
+            context = context,
+            serial = serial,
+            family = ManagedSensorUiFamily.FUTAN,
+            publishLive = { _, _, _ -> },
+            deleteLegacyStockHistory = {},
+            storeHistoryBatch = { _, _, _, _ -> acceptRecovery },
+        )
+        assertEquals(-1, recovered.persistedOrder())
+        assertNotNull("pending reading must stay when recovery journal rejects", FutanPersistence.loadPendingReading(context))
+
+        acceptRecovery = true
+        recovered.reloadFromPersistence()
+        assertEquals(12, recovered.persistedOrder())
+        assertNull(FutanPersistence.loadPendingReading(context))
+    }
+
+    @Test
+    fun staleSensorSinkCannotUseNewSensorCalibrationOrOverwriteSingleSlotPrefs() {
+        val context = context()
+        val records = loadCapturedRecords()
+        val oldSink = sink(context)
+        oldSink.onRecord(records[0])
+        assertEquals(0, oldSink.processedOrder())
+
+        // Switch single-slot preferences to a different Futan sensor with different calibration
+        val otherSerial = "CB999906810468"
+        FutanPersistence.setSerialNumber(context, otherSerial)
+        FutanPersistence.setCalibration(context, FutanCalibration("06810468", 0.681f, 0.468f))
+        assertEquals(-1, FutanPersistence.getLastIndex(context))
+
+        // Old sink must not read new calibration or advance the new sensor's slot
+        assertNull(FutanPersistence.effectiveCalibration(context, serial))
+        assertFalse(FutanPersistence.setCalibrationForSensor(context, serial, FutanCalibration("15000200", 1.5f, 0.2f)))
+        assertFalse(oldSink.onRecord(records[1]))
+        assertEquals(otherSerial, FutanPersistence.getSerialNumber(context))
+        assertEquals(-1, FutanPersistence.getLastIndex(context))
+        assertEquals(0.681f, FutanPersistence.getCalibrationK(context), 1e-4f)
+    }
 }
