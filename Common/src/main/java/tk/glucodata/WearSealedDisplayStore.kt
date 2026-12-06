@@ -7,8 +7,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
@@ -40,18 +40,25 @@ object WearSealedDisplayStore {
     )
 
     private val lock = Any()
+    private val restoreLock = Any()
     private val bySensor = LinkedHashMap<String, HashMap<Long, Entry>>()
     @Volatile
     private var restored = false
-    private var dirty = false
     private var pendingFlush: ScheduledFuture<*>? = null
-    private val persistExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+    private var flushGeneration = 0L
+    private var flushIsImmediate = false
+    private val persistExecutor = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "WearSealedDisplayIO").apply { isDaemon = true }
+    }.apply {
+        removeOnCancelPolicy = true
     }
     @Volatile
     internal var writeCountForTests = 0
     @Volatile
     internal var fileOverrideForTests: File? = null
+    internal var debounceMsForTests: Long? = null
+    @Volatile
+    internal var beforeWriteForTests: (() -> Unit)? = null
 
     private fun sensorKey(serial: String): String =
         (runCatching { SensorIdentity.canonicalSensorId(serial) }.getOrNull() ?: serial)
@@ -60,13 +67,17 @@ object WearSealedDisplayStore {
 
     private fun storeFile(): File? = fileOverrideForTests ?: Applic.app?.filesDir?.let { File(it, FILE_NAME) }
 
-    private fun restoreLocked() {
+    private fun ensureRestored() {
         if (restored) return
-        restored = true
-        val file = storeFile() ?: return
-        if (!file.exists()) return
-        runCatching { readFile(file) }
-            .onFailure { Log.stack(LOG_ID, "restore", it) }
+        synchronized(restoreLock) {
+            if (restored) return
+            val file = storeFile()
+            if (file != null && file.exists()) {
+                runCatching { readFile(file) }
+                    .onFailure { Log.stack(LOG_ID, "restore", it) }
+            }
+            restored = true
+        }
     }
 
     internal fun readFile(file: File) {
@@ -141,33 +152,36 @@ object WearSealedDisplayStore {
     private fun persistSnapshot(snapshot: Map<String, Map<Long, Entry>>) {
         val file = storeFile() ?: return
         runCatching {
+            beforeWriteForTests?.invoke()
             writeFile(file, snapshot)
             writeCountForTests++
         }.onFailure { Log.stack(LOG_ID, "persist", it) }
     }
 
-    private fun scheduleDebouncedFlushLocked() {
+    private fun scheduleFlushLocked(immediate: Boolean) {
+        if (flushIsImmediate) return
         pendingFlush?.cancel(false)
+        val generation = ++flushGeneration
+        flushIsImmediate = immediate
+        val delayMs = if (immediate) 0L else debounceMsForTests ?: PERSIST_DEBOUNCE_MS
         pendingFlush = persistExecutor.schedule(
-            { flushPending() },
-            PERSIST_DEBOUNCE_MS,
+            { flushPending(generation) },
+            delayMs,
             TimeUnit.MILLISECONDS,
         )
     }
 
-    private fun flushPending() {
-        val snapshotToPersist: Map<String, Map<Long, Entry>>?
-        synchronized(lock) {
+    private fun flushPending(generation: Long) {
+        // Only the writer takes snapshots, in the same order it commits them.
+        val snapshot = synchronized(lock) {
+            // A cancellation can lose the race with a timer already waiting for lock.
+            if (generation != flushGeneration) return
             pendingFlush = null
-            if (!dirty) return
-            dirty = false
-            snapshotToPersist = snapshotLocked()
+            flushIsImmediate = false
+            bySensor.mapValues { HashMap(it.value) }
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        persistSnapshot(snapshot)
     }
-
-    private fun snapshotLocked(): Map<String, Map<Long, Entry>> =
-        bySensor.mapValues { HashMap(it.value) }
 
     /**
      * Updates sealed entries for [serial] across the minute span `[fromMinute..toMinute]` covered
@@ -178,6 +192,7 @@ object WearSealedDisplayStore {
      * re-serve. When [freezeEnabled] is true, minutes within `[fromMinute..toMinute]` absent from
      * [sealedByMinute] are removed (for example after increasing the seal grace window), while
      * earlier sealed minutes outside the chunk span are preserved.
+     * [persistNow] makes the flush eligible immediately on the writer, bypassing the debounce.
      */
     fun applyChunk(
         serial: String,
@@ -190,10 +205,8 @@ object WearSealedDisplayStore {
     ): Boolean {
         if (serial.isBlank()) return false
         val key = sensorKey(serial)
-        val snapshotToPersist: Map<String, Map<Long, Entry>>?
-        val changed: Boolean
-        synchronized(lock) {
-            restoreLocked()
+        ensureRestored()
+        return synchronized(lock) {
             var mutated = false
             if (!freezeEnabled) {
                 val removed = bySensor.remove(key)
@@ -252,30 +265,17 @@ object WearSealedDisplayStore {
                     mutated = true
                 }
             }
-            changed = mutated
-            if (mutated) {
-                dirty = true
-            }
-            snapshotToPersist = if (dirty && persistNow) {
-                pendingFlush?.cancel(false)
-                pendingFlush = null
-                dirty = false
-                snapshotLocked()
-            } else {
-                if (dirty) scheduleDebouncedFlushLocked()
-                null
-            }
+            if (mutated || pendingFlush != null) scheduleFlushLocked(immediate = persistNow)
+            mutated
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
-        return changed
     }
 
     fun lookup(serial: String?, timestampMs: Long): Entry? {
         if (serial.isNullOrBlank() || timestampMs <= 0L) return null
         val minute = timestampMs / MINUTE_MS
         val key = sensorKey(serial)
+        ensureRestored()
         synchronized(lock) {
-            restoreLocked()
             bySensor[key]?.get(minute)?.let { return it }
             for ((storedKey, map) in bySensor) {
                 if (storedKey != key && runCatching { SensorIdentity.matches(storedKey, serial) }.getOrDefault(false)) {
@@ -289,27 +289,34 @@ object WearSealedDisplayStore {
     fun clearSensor(serial: String?) {
         if (serial.isNullOrBlank()) return
         val key = sensorKey(serial)
-        val snapshotToPersist: Map<String, Map<Long, Entry>>?
+        ensureRestored()
         synchronized(lock) {
-            restoreLocked()
             val removed = bySensor.keys.removeAll { storedKey ->
                 storedKey == key || runCatching { SensorIdentity.matches(storedKey, serial) }.getOrDefault(false)
             }
-            snapshotToPersist = if (removed) snapshotLocked() else null
+            if (removed) scheduleFlushLocked(immediate = true)
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
     }
 
-    internal fun clearForTests() {
+    // Waits for ready writes; a delayed debounce still needs to become due.
+    internal fun awaitReadyWritesForTests() {
+        persistExecutor.submit {}.get(10, TimeUnit.SECONDS)
+    }
+
+    internal fun clearForTests(deleteFile: Boolean = true) {
         synchronized(lock) {
             pendingFlush?.cancel(false)
             pendingFlush = null
-            dirty = false
+            flushGeneration++
+            flushIsImmediate = false
             bySensor.clear()
             restored = false
         }
+        awaitReadyWritesForTests()
         writeCountForTests = 0
-        runCatching { storeFile()?.delete() }
+        if (deleteFile) runCatching { storeFile()?.delete() }
         fileOverrideForTests = null
+        debounceMsForTests = null
+        beforeWriteForTests = null
     }
 }
