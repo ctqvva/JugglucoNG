@@ -1021,19 +1021,7 @@ object WearSync2 {
             // cursor and rejects real readings when ownership returns.
             // The phone keeps synced data in Room; Wear needs native history.
             val mirrorNative = Applic.isWearable || !isLibre2NativeSensor(serial)
-            val sourceOrigin = peerShellOrigin(trailers.sourceOrigin, buf.getLong(triplesStart))
-            // The hint reserves space on a fresh mirror. Established ordinary
-            // imports keep their previous writer and origin policy: a populated
-            // legacy mirror lacks the sidecar that the peer writer requires
-            // before allowing it to replace a value.
-            val importOrigin = when {
-                repair -> sourceOrigin
-                Applic.isWearable && sourceOrigin > 0L && Natives.getSensorUiSnapshot(serial) == null -> sourceOrigin
-                else -> 0L
-            }
-            val peerImport = managedWatchImport || repair || importOrigin > 0L
             var written = 0
-            var earliest = 0L
             val stamps = LongArray(count)
             val values = FloatArray(count)
             val raws = FloatArray(count)
@@ -1044,16 +1032,8 @@ object WearSync2 {
                 val auto10 = buf.int
                 val raw10 = buf.int
                 if (t <= 0L || auto10 <= 0) continue
-                if (earliest == 0L) {
-                    earliest = t
-                    // Native scale contract (g.cpp addGlucoseStreamInternal):
-                    // glucose param = mgdl/10 (native ×10), raw param = plain
-                    // mgdl. Triples carry mgdl*10.
-                    if (mirrorNative && !peerImport) {
-                        Natives.ensureSensorShell(serial, (t - 3600L).coerceAtLeast(1L))
-                    }
-                }
                 val rawMgdl = if (raw10 > 0) raw10 / 10f else 0f
+                // Native multiplies its glucose argument by 10. Raw is plain mg/dL.
                 nativeSecs[written] = t
                 nativeValues[written] = auto10 / 100f
                 stamps[written] = t * 1000L
@@ -1063,26 +1043,16 @@ object WearSync2 {
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
-                // One JNI call for the chunk. Per reading, the native side
-                // re-seeded direct-stream state (stat + read + alloc), logged a
-                // line and rewound the stream cursor every time; a large chunk
-                // was enough to GC-stall the app. Same reason the Sibionics and
-                // Anytime history mirrors are batched.
-                nativeStored = if (peerImport) Natives.importWearGlucoseStreamBatchWithRawTemp(
+                val sourceOrigin = if (Applic.isWearable) peerShellOrigin(trailers.sourceOrigin, nativeSecs[0]) else 0L
+                nativeStored = Natives.importWearGlucoseStreamBatchWithRawTemp(
                     nativeSecs.copyOf(written),
                     nativeValues.copyOf(written),
                     raws.copyOf(written),
                     FloatArray(written),
                     serial,
                     localOwner,
-                    importOrigin,
+                    sourceOrigin,
                     repair,
-                ) else Natives.addGlucoseStreamBatchWithRawTemp(
-                    nativeSecs.copyOf(written),
-                    nativeValues.copyOf(written),
-                    raws.copyOf(written),
-                    FloatArray(written),
-                    serial,
                 )
                 if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
             }
@@ -1125,21 +1095,25 @@ object WearSync2 {
                 // with fresh chunks landing in the new one).
                 if (!localOwner && !repair) WearSensorSelectionSync.alignCurrentSensor(fallback = serial)
             }
-            if (written > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
+            if ((!repair && written > 0) || nativeStored > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
     }
 
     private fun peerShellOrigin(sourceOrigin: Long, firstSec: Long): Long {
-        if (sourceOrigin !in 1..firstSec) return 0L
         // A newly mirrored shell needs room before a tail-first delivery, but
         // an old sensor must not consume its poll capacity before the first
-        // write. Advance by whole five-minute periods to preserve phase on
-        // both minute and Dexcom grids. Native keeps any established origin.
+        // write. Use whole five-minute periods to preserve the sender's phase,
+        // or the first accepted sample's phase when the hint is unavailable.
+        // Native applies this hint only when initializing an origin.
         val repairFloor = System.currentTimeMillis() / 1000L -
             WearHistoryRepair.HORIZON_SEC - INCREMENTAL_OVERLAP_SEC - WearHistoryRepair.WINDOW_SEC
-        val reserveFrom = minOf(firstSec, repairFloor)
-        return sourceOrigin + ((reserveFrom - sourceOrigin).coerceAtLeast(0L) / 300L) * 300L
+        val reserveFrom = repairFloor.coerceIn(1L, firstSec)
+        return if (sourceOrigin in 1..firstSec) {
+            sourceOrigin + ((reserveFrom - sourceOrigin).coerceAtLeast(0L) / 300L) * 300L
+        } else {
+            (reserveFrom - (300L - (firstSec - reserveFrom) % 300L) % 300L).coerceAtLeast(1L)
+        }
     }
 
     internal fun applySealedTrailerFromChunk(

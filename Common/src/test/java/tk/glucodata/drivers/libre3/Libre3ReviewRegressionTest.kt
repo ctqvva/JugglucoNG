@@ -1018,6 +1018,11 @@ class Libre3ReviewNatives {
             t.indices.filter { t[it] !in refusedSeconds }.forEach { nativeWrites += t[it] to g[it] }
             stockWrites += accepted.size; nativeSeconds.addAll(accepted); return accepted.size
         }
+        @JvmStatic @Implementation fun importWearGlucoseStreamBatchWithRawTemp(
+            t: LongArray, g: FloatArray, r: FloatArray, temp: FloatArray, serial: String,
+            localOwner: Boolean, sourceOrigin: Long, repairOnly: Boolean,
+        ): Int = addGlucoseStreamBatchWithRawTemp(t, g, r, temp, serial)
+
         @JvmStatic @Implementation fun addGlucoseStreamBatchWithTrend(t: LongArray, g: FloatArray, r: FloatArray, temp: FloatArray, trends: IntArray, serial: String): Int {
             t.indices.forEach { nativeTrends += t[it] to trends[it] }
             return addGlucoseStreamBatchWithRawTemp(t, g, r, temp, serial)

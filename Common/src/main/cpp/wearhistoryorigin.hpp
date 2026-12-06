@@ -42,12 +42,13 @@ class WearHistoryOrigin {
   }
 
 public:
-  bool protectsExisting(std::string_view directory, bool hasSamples) {
+  bool protectsExisting(std::string_view directory, bool hasSamples,
+                        bool isLegacyMirror) {
     const auto origin = load(directory);
-    // An older build left no provenance. Never call populated unknown history
-    // peer-only merely because today's GATT/ownership proof is absent.
+    // Unknown populated stores may have local readings. Only a shell with no
+    // local driver may accept corrections without a peer-only sidecar.
     return origin == Local || origin == Unavailable ||
-           (origin == Unknown && hasSamples);
+           (origin == Unknown && hasSamples && !isLegacyMirror);
   }
 
   bool markLocal(std::string_view directory) { return save(directory, Local); }

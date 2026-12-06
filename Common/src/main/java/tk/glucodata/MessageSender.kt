@@ -599,6 +599,7 @@ companion object {
     }
 
     internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean {
+        if (!outgoingAllowed()) return false
         val sender = messagesender ?: return false
         if (sender.nodes?.any { it.id == nodeId } != true) return false
         return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = 5L)

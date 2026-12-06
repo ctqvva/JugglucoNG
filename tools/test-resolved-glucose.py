@@ -131,9 +131,12 @@ struct SensorGlucoseData {
     bool dex = false;
     bool libre2Patch = false;
     int dexSlot = -1;
+    int sensorIndex = 0;
     bool isDexcom() const { return dex; }
+    bool isMirrorShell() const { return !dex && !libre2Patch; }
     bool isLibre2() const { return libre2Patch; }
     bool hasLibrePatchInfo() const { return libre2Patch; }
+    void clearSensorError() {}
     int dexSlotFor(uint32_t) const { noteRead(); return dexSlot; }
     bool hasStreamID(int i) const { noteRead(); return polls[i].getmgdL() > 0; }
     int getRawForPoll(const ScanData *poll) const {
@@ -211,6 +214,11 @@ bool backup = false;
 void syncListStarttime(SensorGlucoseData *, uint32_t) {}
 SensorGlucoseData *batchSensor = nullptr;
 struct Sensors {
+    struct Sensor {
+        uint32_t starttime = 0;
+        void reactivateFromData() {}
+    } sensor;
+    Sensor *getsensor(int) { return &sensor; }
     SensorGlucoseData *getSensorData(const char *id) {
         return batchSensor && batchSensor->id == id ? batchSensor : nullptr;
     }
@@ -221,18 +229,16 @@ struct Sensors {
 Sensors *sensors = &sensorStore;
 int shellEnsures = 0, seeds = 0, streamings = 0;
 size_t shellMinimumRecords = 0;
-SensorGlucoseData *ensureDirectStreamShellForId(const char *, uint32_t) {
-    ++shellEnsures;
-    return batchSensor;
-}
-static jlong ensureSensorShellInternal(const char *, jlong start, size_t minimumRecords) {
+SensorGlucoseData *ensureDirectStreamShellForId(const char *, uint32_t start,
+                                               size_t minimumRecords = 0) {
     ++shellEnsures;
     shellMinimumRecords = minimumRecords;
-    assert(SensorGlucoseData::lockHeld());
-    if (!batchSensor) return 0;
-    if (!batchSensor->info.starttime || start < batchSensor->info.starttime)
+    // Sensoren::ensureDirectStreamShell also applies the requested earlier
+    // origin before ensureSensorShellInternal sees the resulting shell.
+    if (batchSensor && start && !batchSensor->dex &&
+        (!batchSensor->info.starttime || start < batchSensor->info.starttime))
         batchSensor->info.starttime = start;
-    return reinterpret_cast<jlong>(batchSensor);
+    return batchSensor;
 }
 bool isManagedDirectStreamSensorId(JNIEnv *, const char *id) {
     return string_view(id).starts_with("SIBI:");
@@ -277,6 +283,7 @@ void setstreaming(SensorGlucoseData *) { ++streamings; }
     code = code.replace("/* WEAR_HISTORY_ORIGIN */", (CPP / "wearhistoryorigin.hpp").read_text().replace('#pragma once', ''))
     code += "\n#define WEAROS\n"
     code += extract("g.cpp", "static bool addGlucoseStreamInternal(")
+    code += extract("g.cpp", "static jlong ensureSensorShellInternal(const char *str, jlong startTimeSec,\n                                       size_t minimumRecords) {")
     code += extract("g.cpp", "static jint addGlucoseStreamBatchWithRawTempInternal(")
     code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(importWearGlucoseStreamBatchWithRawTemp)(')
     code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(addGlucoseStreamBatchWithRawTemp)(')
@@ -637,16 +644,28 @@ int main() {
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
                     &raws, &temps, legacyMirror.id.c_str(), false, start, true) == 0);
         assert(legacyMirror.polls[slot].getmgdL() == 149);
-        assert(addGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                    &raws, &temps, legacyMirror.id.c_str()) == 1);
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start - 60, false) == 1);
         assert(legacyMirror.polls[slot].getmgdL() == 112 && legacyMirror.polls[slot].t == times[0]);
         assert(legacyMirror.rawpolls[slot].raw == compactRawMgdl(107));
         assert(legacyMirror.pollcount() == slot + 1 && legacyMirror.getstarttime() == start);
         assert(!filesystem::exists(legacyMirror.id + "/wear-history-origin"));
+        legacyMirror.info.family = 9;
+        values[0] = 15;
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, false) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 112);
+        legacyMirror.info.family = 0;
+        // Even a plain shell must honor a persisted transition to local history.
+        assert(legacyMirror.wearHistoryOrigin.markLocal(legacyMirror.id));
+        legacyMirror.wearHistoryOrigin = WearHistoryOrigin{};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, false) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 112);
         batchSensor = nullptr;
     }
     {
-        SensorGlucoseData mirror{"SIBI:repair-grid"};
+        SensorGlucoseData mirror{"0Dtail-first"};
         filesystem::create_directory(mirror.id);
         batchSensor = &mirror;
         const uint32_t origin = mirror.getstarttime();
@@ -660,6 +679,23 @@ int main() {
         assert(shellMinimumRecords == (15 * 24 * 60) + 60);
         assert(mirror.getstarttime() == origin && mirror.polls[60].t == times[0]);
         const auto tail = mirror.polls[60];
+        // An ordinary partial backfill from an older peer comes in without
+        // an origin hint. Its first rows would move the start and overwrite
+        // slot 0 or the tail before the remaining chunks could arrive.
+        times = {origin - 3600, origin - 1, origin, origin + 7 * 60};
+        values = {8, 9, 10, 11}; raws = {80, 90, 100, 110}; temps = {0, 0, 0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, 0, false) == 2);
+        assert(mirror.getstarttime() == origin && mirror.pollcount() == 61);
+        assert(mirror.polls[0].t == origin && mirror.polls[0].getmgdL() == 100);
+        assert(mirror.polls[7].t == times[3] && mirror.polls[7].getmgdL() == 110);
+        assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
+        times = {origin - 7}; values = {8}; raws = {80}; temps = {0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin - 60, false) == 0);
+        assert(mirror.polls[0].t == origin && mirror.polls[0].getmgdL() == 100);
+        assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
+
         const auto ensures = shellEnsures;
         times = {origin - 7, origin + 127, origin + 3607};
         values = {8, 11, 12}; raws = {80, 110, 120}; temps = {0, 0, 0};
@@ -668,7 +704,7 @@ int main() {
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
                     &raws, &temps, mirror.id.c_str(), false, origin - 60, true) == 1);
         assert(shellEnsures == ensures && mirror.getstarttime() == origin);
-        assert(mirror.polls[0].getmgdL() == 0 && mirror.polls[2].t == times[1]);
+        assert(mirror.polls[0].getmgdL() == 100 && mirror.polls[2].t == times[1]);
         assert(mirror.polls[2].getmgdL() == 110 && mirror.rawpolls[2].raw > 0);
         assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,

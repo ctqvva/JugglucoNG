@@ -1651,8 +1651,8 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
 
   std::unique_lock<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   uint32_t start = info->starttime;
-  // Owner backfill uses the driver's existing time origin. Moving it would
-  // reinterpret every stored slot; a sample before it must not land in slot 0.
+  // Gap-only writes require an existing grid. A sample before that grid must
+  // not land in slot 0.
   if (onlyIfMissing && (!start || timestamp < start))
     return false;
   if (!start && timestamp > 3600) {
@@ -1925,11 +1925,11 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
   // writes. A Kotlin ownership check followed by a JNI write leaves a race.
   std::unique_lock<std::recursive_mutex> importing(SensorGlucoseData::pollWriteMutex(),
                                                   std::defer_lock);
-  bool onlyIfMissing = forceOnlyMissing;
-  const bool keepOrigin = repairOnly || sourceOrigin > 0;
+  bool protectLocalHistory = forceOnlyMissing;
   bool localSource = false;
 #ifdef WEAROS
-  localSource = !wearPeerImport && isManagedDirectStreamSensorId(env, str);
+  const bool managed = isManagedDirectStreamSensorId(env, str);
+  localSource = !wearPeerImport && managed;
 #endif
   SensorGlucoseData *hist = nullptr;
   if (wearPeerImport) {
@@ -1937,23 +1937,30 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
     hist = sensors->getSensorData(str);
     if (!hist)
       hist = sensors->gethistshort(str);
-    if (hist && !hist->error()) {
-      onlyIfMissing |= hist->wearHistoryOrigin.protectsExisting(
-          hist->getsensordir(), hist->pollcount() > 0);
-      // Abbott BLE IDs are not elapsed-minute indices. A mirror shell has
-      // no patch info. Never insert into the actual sensor's poll grid here.
-      if (keepOrigin && hist->isLibre2() && hist->hasLibrePatchInfo()) {
-        onlyIfMissing = true;
-        hist = nullptr;
-      }
+    if (hist && hist->error())
+      hist = nullptr;
+    const bool hasSamples = hist && hist->pollcount() > 0;
+    const jlong establishedOrigin = hist ? hist->getstarttime() : 0;
+#ifdef WEAROS
+    if (hist) {
+      const bool legacyMirror = !managed && hist->isMirrorShell() &&
+                                hist->getinfo()->managedFamilyCode() == 0;
+      protectLocalHistory |= hist->wearHistoryOrigin.protectsExisting(
+          hist->getsensordir(), hasSamples, legacyMirror);
     }
-    const bool establishedOrigin = hist && !hist->error() && hist->getstarttime();
-    if (!onlyIfMissing && (!repairOnly || !establishedOrigin)) {
-      jlong start = std::max<jlong>(1, firstTimestamp - 3600);
-      if (keepOrigin && establishedOrigin)
-        start = hist->getstarttime();
-      else if (sourceOrigin > 0 && sourceOrigin <= firstTimestamp)
-        start = sourceOrigin;
+#endif
+    // Abbott BLE IDs are not elapsed-minute indices. A populated store with
+    // no origin also has no grid on which this writer can safely place data.
+    if ((hist && hist->isLibre2() && hist->hasLibrePatchInfo()) ||
+        (hasSamples && !establishedOrigin)) {
+      hist = nullptr;
+    } else if (!protectLocalHistory && firstTimestamp > 0 &&
+               (!repairOnly || !establishedOrigin)) {
+      // The sender's hint and the fallback are only for new origins. Passing
+      // an older origin to the shell initializer would reindex existing polls.
+      const jlong start = establishedOrigin ? establishedOrigin
+          : sourceOrigin > 0 && sourceOrigin <= firstTimestamp ? sourceOrigin
+          : std::max<jlong>(1, firstTimestamp - 3600);
       // A fresh generic mirror normally has at least 15 days of minute slots.
       // Reserving history before its first tail must leave it comparable
       // headroom for future live samples. Existing mappings never resize here.
@@ -1964,27 +1971,31 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
       }
       hist = reinterpret_cast<SensorGlucoseData *>(ensureSensorShellInternal(
           str, start, minimumRecords));
-      if (hist && !hist->wearHistoryOrigin.markPeerOnly(hist->getsensordir())) {
+#ifdef WEAROS
+      // Preserve unknown provenance on legacy mirrors, even when their shape
+      // permits revisions. A populated store is never relabeled peer-only.
+      if (hist && !hasSamples && !hist->wearHistoryOrigin.markPeerOnly(hist->getsensordir())) {
         LOGGER("cannot persist peer-only Wear history provenance for %s\n", str);
         hist = nullptr;
       }
+#endif
     }
   } else {
     hist = ensureDirectStreamShellForId(str, 0);
   }
   if (hist) {
-    if (!onlyIfMissing)
+    if (!protectLocalHistory)
       seedDirectStreamStateIfMissing(hist, firstTimestamp);
     int rewindFrom = -1;
     for (jsize index = 0; index < count; ++index) {
-      // The shell's existing grid is authoritative. A repair before its
+      // The shell's existing grid is authoritative. A sample before its
       // origin cannot be represented without remapping existing samples.
-      if (keepOrigin && timeValues[index] < hist->getstarttime())
+      if (wearPeerImport && timeValues[index] < hist->getstarttime())
         continue;
       if (storeGlucoseStreamSample(
               hist, str, timeValues[index], glucoseValues[index],
               rawValues[index], temperatureValues[index], true, true, true,
-              &rewindFrom, primaryIsResolved, onlyIfMissing || repairOnly, localSource,
+              &rewindFrom, primaryIsResolved, protectLocalHistory || repairOnly, localSource,
               trends ? trendValues[index] : 0)) {
         ++stored;
       }
@@ -1993,9 +2004,9 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
       hist->backstream(rewindFrom);
       hist->backhistory(rewindFrom);
     }
-    if (stored > 0 && !onlyIfMissing)
+    if (stored > 0 && !protectLocalHistory)
       setstreaming(hist);
-    if (!onlyIfMissing && stored < count) {
+    if (!protectLocalHistory && !repairOnly && stored < count) {
       LOGGER("native mirror %s stored=%d/%d start=%u polls=%d capacity=%zu\n",
              str, stored, count, hist->getstarttime(), hist->pollcount(),
              hist->pollStorageCapacity());
