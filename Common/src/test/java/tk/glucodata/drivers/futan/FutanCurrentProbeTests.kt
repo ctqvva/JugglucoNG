@@ -129,28 +129,49 @@ class FutanCurrentProbeTests {
     }
 
     @Test
-    fun trackerBoundsPollsDetectsIntraOrderChangesAndCorrelatesWith20SampleRecord() {
-        val tracker = FutanCurrentProbe.SessionTracker(maxPolls = 3)
-        repeat(3) {
-            assertTrue(tracker.canPoll())
-            tracker.notePollSent()
-        }
+    fun trackerEnforcesSingleInFlightRequestHandlesTimeoutAndCorrelatesWith20SampleRecord() {
+        val tracker = FutanCurrentProbe.SessionTracker(maxPolls = 4)
+
+        // Poll 1: in-flight blocks overlapping sends until response arrives
+        assertTrue(tracker.canPoll())
+        assertEquals(1, tracker.notePollSent(nowMs = 1_000L))
+        assertTrue(tracker.requestInFlight)
         assertFalse(tracker.canPoll())
 
-        // First probe for order 15
-        val obs1 = tracker.onCurrentSample(1_000L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3230, 650))
+        // First probe response for order 15 clears in-flight and records RTT
+        val obs1 = tracker.onCurrentSample(1_250L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3230, 650))
+        assertFalse(tracker.requestInFlight)
+        assertEquals(250L, obs1.rttMs)
         assertNull(obs1.changedWithinOrder)
+        assertTrue(obs1.logLine.contains("rttMs=250"))
         assertTrue(obs1.logLine.contains("changedWithinOrder=first"))
+        assertTrue(tracker.canPoll())
 
-        // Second probe for order 15 with identical glucoseAdc -> unchanged
-        val obs2 = tracker.onCurrentSample(61_000L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3230, 650))
+        // Poll 2: times out -> clears in-flight, increments timeout counter, allows next poll
+        assertEquals(2, tracker.notePollSent(nowMs = 31_000L))
+        assertFalse(tracker.canPoll())
+        val timeoutLog = tracker.onPollTimeout(nowMs = 41_000L)
+        assertTrue(timeoutLog != null && timeoutLog.contains("timeout") && timeoutLog.contains("elapsedMs=10000"))
+        assertFalse(tracker.requestInFlight)
+        assertEquals(1, tracker.timeoutsCount)
+        assertNull(tracker.onPollTimeout(nowMs = 42_000L))
+        assertTrue(tracker.canPoll())
+
+        // Poll 3: second probe for order 15 with identical glucoseAdc -> unchanged
+        assertEquals(3, tracker.notePollSent(nowMs = 61_000L))
+        val obs2 = tracker.onCurrentSample(61_180L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3230, 650))
+        assertEquals(180L, obs2.rttMs)
         assertEquals(false, obs2.changedWithinOrder)
         assertTrue(obs2.logLine.contains("changedWithinOrder=false"))
 
-        // Third probe for order 15 with different glucoseAdc -> changed within same order!
-        val obs3 = tracker.onCurrentSample(121_000L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3235, 672))
+        // Poll 4 (final poll): third probe for order 15 with different glucoseAdc -> changed within same order
+        assertEquals(4, tracker.notePollSent(nowMs = 91_000L))
+        assertTrue(tracker.isBudgetExhausted())
+        val obs3 = tracker.onCurrentSample(91_310L, FutanProtocol.FutanCurrentSample(15, 3, 95, 3235, 672))
+        assertEquals(310L, obs3.rttMs)
         assertEquals(true, obs3.changedWithinOrder)
         assertTrue(obs3.logLine.contains("changedWithinOrder=true"))
+        assertFalse(tracker.canPoll())
 
         // Subsequent 20-sample 5-minute record for order 16 containing 6.50 at index 3 and 6.72 at index 11
         val adc20 = FloatArray(20) { 6.00f + it * 0.01f }.apply {
@@ -187,7 +208,11 @@ class FutanCurrentProbeTests {
         for (forbidden in listOf("sink.", "FutanAlgorithm", "markLocalReadingAccepted", "noteLiveFrameWithoutReading", "Calibration", "HistorySync")) {
             assertFalse("CurrentSample handler must not touch $forbidden", handlerBlock.contains(forbidden))
         }
-        // Probe prefs must remain separate from tk.glucodata_futan_prefs (excluded from watch handoff)
+        // Bounded response timeout must be armed on send and cancelled on reply
+        assertTrue(bleSource.contains("handler.postDelayed(probeTimeoutRunnable, FutanCurrentProbe.RESPONSE_TIMEOUT_MS)"))
+        assertTrue(handlerBlock.contains("handler.removeCallbacks(probeTimeoutRunnable)"))
+        // Probe must remain opt-in OFF by default and separate from tk.glucodata_futan_prefs
+        assertFalse(FutanCurrentProbe.DEFAULT_ENABLED)
         assertFalse(FutanCurrentProbe.DIAG_PREFS_NAME == FutanPersistence.PREFS_NAME)
     }
 }
