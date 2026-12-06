@@ -217,6 +217,30 @@ class FutanAlgorithmTests {
     }
 
     @Test
+    fun permanentGapRecoveryReanchorsPredictorRetiresModuleGAndHandlesInitialFlashRollover() {
+        // Case 1: Initial flash rollover (orders 0..19 lost; first seen is nativeOrder 21)
+        val afterRollover = FutanAlgorithm()
+        afterRollover.onPermanentGap(19)
+        val first = afterRollover.sequence(FloatArray(10) { 6.5f }, 32.3f, 0.681f, 0.468f, 21, FutanAlgorithm.VENDOR_P)
+        assertTrue(
+            "first post-rollover reading ($first) must stay finite and plausible, not collapse to 0",
+            first.isFinite() && first in 6.0f..12.0f,
+        )
+
+        // Case 2: Mid-session permanent gap crossing order 600 with large glucose jump
+        val midGap = FutanAlgorithm()
+        for (o in 1..40) {
+            midGap.sequence(FloatArray(10) { 3.5f }, 32.3f, 0.681f, 0.468f, o, FutanAlgorithm.VENDOR_P)
+        }
+        assertTrue(midGap.snapshot().gEnabled)
+        midGap.onPermanentGap(869)
+        assertFalse("moduleG must be disabled when permanent gap crosses 600", midGap.snapshot().gEnabled)
+        assertEquals(1, midGap.snapshot().mjStartup)
+        val resumed = midGap.sequence(FloatArray(10) { 10.0f }, 32.3f, 0.681f, 0.468f, 871, FutanAlgorithm.VENDOR_P)
+        assertTrue("post-gap reading must not spike from stale AR state, got $resumed", resumed in 7.0f..16.0f)
+    }
+
+    @Test
     fun trendCodesFollowVendorThresholds() {
         assertEquals(-1, FutanAlgorithm.trend(emptyList()))
         assertEquals(0, FutanAlgorithm.trend(listOf(5f, 5f)))

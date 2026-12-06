@@ -240,6 +240,7 @@ class FutanAppSink(
     private var persistedCursor: Int = -1
     private val bufferedLiveTimestamps = mutableListOf<Long>()
     private var hasPendingCalibrationArchive: Boolean = false
+    private var legacyUpgradePending: Boolean = false
 
     init {
         synchronized(publishLock) {
@@ -251,7 +252,8 @@ class FutanAppSink(
         synchronized(publishLock) {
             if (isStopped()) return
             retryPendingCalibrationArchiveLocked()
-            val needsReload = FutanPersistence.hasLegacyPreV2116State(context) ||
+            val needsReload = legacyUpgradePending ||
+                FutanPersistence.hasLegacyPreV2116State(context) ||
                 FutanPersistence.getAlgorithmSchemaVersion(context) != FutanPersistence.ALGORITHM_SCHEMA_VERSION ||
                 FutanPersistence.loadAlgorithmState(context, serial)?.lastOrder != ordered.lastOrder()
             if (needsReload) {
@@ -311,14 +313,29 @@ class FutanAppSink(
                 pendingArchive = null
             }
         }
-        runCatching { deleteLegacyStockHistory(serial) }
-            .onFailure { Log.stack(TAG, "legacy history cleanup failed", it) }
-        FutanPersistence.resetForAlgorithmUpgrade(context, pendingArchive)
-        hasPendingCalibrationArchive = pendingArchive != null
+        val historyCleared = runCatching {
+            deleteLegacyStockHistory(serial)
+            true
+        }.onFailure {
+            Log.stack(TAG, "legacy history cleanup failed", it)
+        }.getOrDefault(false)
+
         algorithm.resetAll()
         ordered = FutanOrderedRecords(-1)
         persistedCursor = -1
         bufferedLiveTimestamps.clear()
+
+        if (!historyCleared) {
+            // Defer schema v2 commit until legacy stock history deletion succeeds so corrupted
+            // pre-V2.1.16 readings cannot mix with new V2.1.16 replay.
+            legacyUpgradePending = true
+            hasPendingCalibrationArchive = pendingArchive != null
+            return
+        }
+
+        FutanPersistence.resetForAlgorithmUpgrade(context, pendingArchive)
+        legacyUpgradePending = false
+        hasPendingCalibrationArchive = pendingArchive != null
         Log.i(TAG, "upgraded algorithm state to v2; triggering chronological replay from order 0")
     }
 
@@ -381,6 +398,10 @@ class FutanAppSink(
     override fun onRecord(record: FutanRawRecord): Boolean {
         synchronized(publishLock) {
             if (isStopped()) return false
+            if (legacyUpgradePending) {
+                performLegacyUpgradeLocked()
+                if (legacyUpgradePending) return false
+            }
             if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
             val incomingOrder = record.record.order
             ordered.buffer(record)
@@ -409,6 +430,10 @@ class FutanAppSink(
         val published = mutableListOf<FutanRawRecord>()
         synchronized(publishLock) {
             if (isStopped()) return emptyList()
+            if (legacyUpgradePending) {
+                performLegacyUpgradeLocked()
+                if (legacyUpgradePending) return emptyList()
+            }
             if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
             drainContiguousLocked(published)
         }
@@ -419,8 +444,13 @@ class FutanAppSink(
         val published = mutableListOf<FutanRawRecord>()
         synchronized(publishLock) {
             if (isStopped()) return emptyList()
+            if (legacyUpgradePending) {
+                performLegacyUpgradeLocked()
+                if (legacyUpgradePending) return emptyList()
+            }
             if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
             if (!ordered.markGapUnrecoverable(fromOrder, toOrder)) return emptyList()
+            algorithm.onPermanentGap(toOrder)
             FutanPersistence.commitProcessedStep(
                 context = context,
                 sn = serial,

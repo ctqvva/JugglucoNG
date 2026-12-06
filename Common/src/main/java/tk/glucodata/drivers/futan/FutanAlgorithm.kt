@@ -155,6 +155,23 @@ class FutanAlgorithm {
         beginSequence()
     }
 
+    /**
+     * Re-anchors gap-sensitive state after a sensor-confirmed permanent gap ending at [toOrder]
+     * (0-based BLE order): resets the RLS predictor so it cannot extrapolate across stale samples,
+     * clears stale pre-gap current-jump buffers, and retires early-life moduleG past order 600.
+     */
+    fun onPermanentGap(toOrder: Int) {
+        predictionReset()
+        kalmanX = 0f
+        kalmanP = 0f
+        maBuf1.fill(0f)
+        maBuf3.fill(0)
+        maBuf5.fill(0f)
+        if (toOrder + 1 >= 600) {
+            gEnabled = false
+        }
+    }
+
     data class Snapshot(
         val state: DoubleArray,
         val window: FloatArray,
@@ -414,6 +431,11 @@ class FutanAlgorithm {
         }
 
         val prevEst = maBuf1[8]
+        if (prevEst == 0f && maBuf5[8] == 0f) {
+            maBuf5[9] = outPre
+            maBuf3[9] = flag
+            return
+        }
         val diff = abs((est - prevEst).toDouble()).toFloat()
         val rel = diff / prevEst
         if (diff.toDouble() > 4.0 || (rel.toDouble() > 0.35 && est >= 1.5f)) {
@@ -523,7 +545,7 @@ class FutanAlgorithm {
     private fun moduleE(order: Int, value: Float): Float {
         kalmanQ = if (order <= 588) 0.2f else 0.8f
         kalmanR = 1.0f
-        if (order > 1) {
+        if (order > 1 && !(kalmanX == 0f && kalmanP == 0f)) {
             val gain = kalmanP / (kalmanP + kalmanR)
             val next = kalmanX + gain * (value - kalmanX)
             kalmanP = (1f - gain) * kalmanP + kalmanQ

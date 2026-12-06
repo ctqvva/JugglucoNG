@@ -452,4 +452,44 @@ class FutanPublishPersistenceTests {
         assertEquals(0, provider.clearAllCalls)
         assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
     }
+
+    @Test
+    fun failedLegacyHistoryDeletionDefersSchemaUpgradeAndBlocksPublishingUntilSucceeded() {
+        val context = context()
+        FutanPersistence.setCalibration(context, 0.681f, 0.468f)
+        val prefs = context.getSharedPreferences(FutanPersistence.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("futan_alg_state_v1", "Q1NBMQ==")
+            .putInt("futan_last_index", 100)
+            .remove("futan_alg_schema_version")
+            .commit()
+
+        var failDelete = true
+        var deleteAttempts = 0
+        val upgraded = FutanAppSink(
+            context = context,
+            serial = serial,
+            family = ManagedSensorUiFamily.FUTAN,
+            publishLive = { _, _, _ -> },
+            deleteLegacyStockHistory = {
+                deleteAttempts++
+                if (failDelete) throw IllegalStateException("db busy")
+            },
+        )
+        assertEquals(1, deleteAttempts)
+        assertTrue("legacy state must remain pending when delete fails", FutanPersistence.hasLegacyPreV2116State(context))
+        assertEquals(0, FutanPersistence.getAlgorithmSchemaVersion(context))
+
+        val records = loadCapturedRecords().filter { it.isHistory }
+        assertFalse(upgraded.onRecord(records[0]))
+        assertEquals(-1, upgraded.processedOrder())
+        assertEquals(2, deleteAttempts)
+
+        // Once DB delete succeeds, schema upgrades cleanly and replay from order 0 proceeds
+        failDelete = false
+        upgraded.onRecord(records[0])
+        assertEquals(3, deleteAttempts)
+        assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
+        assertEquals(0, upgraded.processedOrder())
+    }
 }
