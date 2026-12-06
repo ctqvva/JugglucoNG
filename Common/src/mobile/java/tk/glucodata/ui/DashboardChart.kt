@@ -177,6 +177,7 @@ import tk.glucodata.R
 import tk.glucodata.DataSmoothing
 import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.ui.journal.journalTypeColor
 import tk.glucodata.data.journal.JournalCurveEvidence
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.prediction.GlucosePredictionPoint
@@ -808,6 +809,8 @@ fun DashboardChartSection(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    healthConnectActivity: Boolean = false,
+    healthConnectExerciseEntries: Map<String, Long> = emptyMap(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -879,6 +882,8 @@ fun DashboardChartSection(
                     mainSensorOwnership = mainSensorOwnership,
                     peerPredictionSeries = peerPredictionSeries,
                     journalMarkers = journalMarkers,
+                    healthConnectActivity = healthConnectActivity,
+                    healthConnectExerciseEntries = healthConnectExerciseEntries,
                     activeInsulinSummary = activeInsulinSummary,
                     activeCarbsGrams = activeCarbsGrams,
                     stateDoseHint = stateDoseHint,
@@ -1055,6 +1060,8 @@ fun InteractiveGlucoseChart(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    healthConnectActivity: Boolean = false,
+    healthConnectExerciseEntries: Map<String, Long> = emptyMap(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -1501,6 +1508,23 @@ fun InteractiveGlucoseChart(
     
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
+    val observedRibbon by rememberHealthConnectRibbon(healthConnectActivity, centerTime, visibleDuration)
+    val activityRibbon = if (healthConnectActivity) observedRibbon else ActivityRibbonData()
+    val exerciseTargets by rememberUpdatedState(activityRibbon.exercises)
+    val exerciseEntries by rememberUpdatedState(healthConnectExerciseEntries)
+    val editExerciseEntry by rememberUpdatedState(onJournalMarkerClick)
+    val plotJournalMarkers = remember(journalMarkers, activityRibbon.exercises, healthConnectExerciseEntries) {
+        val inRibbon = activityRibbon.exercises.mapNotNull { healthConnectExerciseEntries[it.recordKey] }.toSet()
+        if (inRibbon.isEmpty()) journalMarkers else journalMarkers.filterNot { it.entryId in inRibbon }
+    }
+    val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
+    val activityLabelColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val activityLabelPaint = remember(xTextPaint, activityLabelColor) {
+        android.graphics.Paint(xTextPaint).apply {
+            color = activityLabelColor
+            textSize *= 0.9f
+        }
+    }
     var previewCenterTime by rememberSaveable {
         mutableLongStateOf(livePreviewCenterTimeFor(latestDataTimestamp.takeIf { it > 0L } ?: now, visibleDuration))
     }
@@ -1526,8 +1550,8 @@ fun InteractiveGlucoseChart(
     // Each insulin keeps its layer, and the band one scale, whatever part of the journal is on
     // screen, so nothing moves up or down as the chart is panned or zoomed: the band's height
     // is a typical day's peak, and a day that peaks higher stands taller than the band.
-    val insulinLayers = remember(journalMarkers) { insulinLayersOf(journalMarkers) }
-    val insulinDoses = remember(journalMarkers, insulinLayers) { insulinDosesOf(journalMarkers, insulinLayers) }
+    val insulinLayers = remember(plotJournalMarkers) { insulinLayersOf(plotJournalMarkers) }
+    val insulinDoses = remember(plotJournalMarkers, insulinLayers) { insulinDosesOf(plotJournalMarkers, insulinLayers) }
     val insulinBandScale by produceState(0f, insulinDoses) {
         value = withContext(Dispatchers.Default) {
             InsulinActivityStack.scaleFor(InsulinActivityStack.typicalDailyPeak(insulinDoses))
@@ -2610,7 +2634,22 @@ fun InteractiveGlucoseChart(
                                                 pointAtTouch.timestamp == currentSafeData.lastOrNull()?.timestamp &&
                                                 timeAtTouch > pointAtTouch.timestamp
 
-                                        if (isFutureTap && onTimelineTap != null) {
+                                        val exerciseEntry = if (
+                                            editExerciseEntry != null &&
+                                            down.position.y in activityRibbonTop.toPx()..(activityRibbonTop + 16.dp).toPx()
+                                        ) {
+                                            exerciseTargets.asSequence()
+                                                .filter { timeAtTouch >= it.start && timeAtTouch < it.end }
+                                                .mapNotNull { exerciseEntries[it.recordKey] }
+                                                .distinct().singleOrNull()
+                                        } else null
+
+                                        if (exerciseEntry != null) {
+                                            cancelPendingTimelineTap()
+                                            dismissJournalActionIfNeeded()
+                                            selectedPoint = null
+                                            editExerciseEntry?.invoke(exerciseEntry)
+                                        } else if (isFutureTap && onTimelineTap != null) {
                                             buildTimelineTapSuggestion(down.position, forceMenu = false)?.let { suggestion ->
                                                 cancelPendingTimelineTap()
                                                 selectedPoint = null
@@ -3065,6 +3104,11 @@ fun InteractiveGlucoseChart(
                         )
                     }
                 }
+
+                drawActivityRibbon(
+                    activityRibbon, viewportStart, viewportEnd, dataWidth, chartHeight,
+                    activityColor, activityLabelPaint, ::timeToDataX,
+                )
 
                 // --- 1. DRAW Y-AXIS GRID ---
                 val yStep = if (cYRange < 25) 2f else 50f
@@ -3799,7 +3843,7 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                val visibleJournalMarkers = journalMarkers.filter { marker ->
+                val visibleJournalMarkers = plotJournalMarkers.filter { marker ->
                     val bandStart = marker.activeStartMillis ?: marker.timestamp
                     val bandEnd = marker.activeEndMillis ?: marker.timestamp
                     bandEnd >= viewportStart && bandStart <= viewportEnd
@@ -4161,7 +4205,7 @@ fun InteractiveGlucoseChart(
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
-            val chipMarkers = journalMarkers
+            val chipMarkers = plotJournalMarkers
                 .filter { marker ->
                     marker.type != JournalEntryType.TEMP_BASAL &&
                         marker.timestamp in (overlayViewportStart - journalChipReachMillis)..(overlayViewportEnd + journalChipReachMillis)
@@ -4204,10 +4248,10 @@ fun InteractiveGlucoseChart(
             // across the curve. Keep the ordinary icon chips and their existing totals,
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
-                journalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
+                plotJournalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
                 journalChipTextStyle, journalChipDensity, renderedYMin, renderedYMax, chartModel, insulinStyle
             ) {
-                val entries = journalMarkers
+                val entries = plotJournalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
                 val leaders = JournalChipDensity.leaders(
