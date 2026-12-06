@@ -39,12 +39,18 @@ class IcanBackfillMultiSensorTests {
         Applic.app = previousApp
     }
 
-    private fun reading(serial: String, minute: Int, value: Float) = HistoryReading(
+    private fun reading(
+        serial: String,
+        minute: Int,
+        value: Float,
+        source: String = tk.glucodata.GlucoseReadingSource.SENSOR,
+    ) = HistoryReading(
         timestamp = base + minute * 60_000L,
         sensorSerial = serial,
         value = value,
         rawValue = value,
         rate = null,
+        source = source,
     )
 
     @Test
@@ -62,5 +68,27 @@ class IcanBackfillMultiSensorTests {
         assertEquals(setOf("OLD-SENSOR", "NEW-SENSOR"), bySensor.keys)
         assertEquals(100f, bySensor.getValue("OLD-SENSOR").values.single().value)
         assertEquals(110f, bySensor.getValue("NEW-SENSOR").values.single().value)
+    }
+
+    @Test
+    fun followedAndClonedRowsAreNotDeviceBackfill() = runBlocking {
+        val source = tk.glucodata.GlucoseReadingSource
+        database.historyDao().insertAll(
+            listOf(
+                reading("OWN-SENSOR", 0, 100f),
+                reading("OWN-SENSOR", 3, 105f, source.NIGHTSCOUT),
+                reading("NS-FOLLOW", 1, 110f, source.NIGHTSCOUT),
+                reading("API-FOLLOW", 2, 120f, source.API),
+                reading("MQ-FOLLOW", 4, 130f, source.MQ_FOLLOWER),
+                reading("LUMI-FOLLOW", 5, 140f, source.LUMIFLEX_FOLLOWER),
+                reading("CLONE-SENSOR", 7, 150f, source.CLONE),
+                reading(HistoryRepository.IMPORTED_SENSOR_SERIAL, 8, 160f, source.IMPORT),
+            )
+        )
+
+        val bySensor = repository.storedReadingsByMinuteBySensorSince(base)
+
+        assertEquals(setOf("OWN-SENSOR"), bySensor.keys)
+        assertEquals(listOf(100f), bySensor.getValue("OWN-SENSOR").values.map { it.value })
     }
 }

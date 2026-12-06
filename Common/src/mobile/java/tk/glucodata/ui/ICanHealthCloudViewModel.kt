@@ -240,7 +240,7 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
         val input = mutableState.value
         if (input.busy || input.syncing || !input.signedIn || !input.enabled) return
         mutableState.update { it.copy(syncing = true, error = null) }
-        icanAppScope.launch { ICanHealthCloudUploader.resume(getApplication()) }
+        icanAppScope.launch { ICanHealthCloudUploader.syncNow(getApplication()) }
         viewModelScope.launch {
             delay(SYNC_FEEDBACK_MS)
             mutableState.update { it.copy(syncing = false) }

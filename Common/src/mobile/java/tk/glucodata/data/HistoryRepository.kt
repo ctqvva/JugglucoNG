@@ -801,10 +801,15 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     dexcomRows(backfillRows, XdripBackfill.displayedRows(serial, backfillRows)),
                 )
             }
-            if (app != null && ICanHealthCloudSettings.isEnabled(app) && !isImportedHistorySerial(serial)) {
+            val ownRows = rows.filter { it.source == GlucoseReadingSource.SENSOR }
+            if (app != null && ownRows.isNotEmpty() &&
+                ICanHealthCloudSettings.isEnabled(app) && !isImportedHistorySerial(serial)) {
+                val ownBackfillRows = ownRows.map {
+                    XdripBackfill.Row(it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt)
+                }
                 ICanHealthCloudUploader.onHistoryStored(
                     serial,
-                    icnRows(serial, backfillRows, XdripBackfill.displayedRows(serial, backfillRows)),
+                    icnRows(serial, ownBackfillRows, XdripBackfill.displayedRows(serial, ownBackfillRows)),
                 )
             }
             if (app != null && LumiflexCloudSettings.isEnabled(app)) {
@@ -1167,13 +1172,15 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
 
     /**
      * Every owner sensor's stored rows from [fromMs] on, grouped by sensor and then by minute.
-     * Imported and ownerless rows are excluded: they must never be uploaded as a device reading.
+     * Imported, followed and ownerless rows are excluded: they must never be uploaded as a
+     * device reading. Only rows this phone read from a paired sensor are device readings.
      */
     suspend fun storedReadingsByMinuteBySensorSince(fromMs: Long = 0L): Map<String, Map<Long, HistoryReading>> =
         withContext(Dispatchers.IO) {
             val bySensor = HashMap<String, HashMap<Long, HistoryReading>>()
             dao.getReadingsSince(fromMs).forEach { row ->
                 if (isImportedHistorySerial(row.sensorSerial)) return@forEach
+                if (row.source != GlucoseReadingSource.SENSOR) return@forEach
                 bySensor.getOrPut(row.sensorSerial) { HashMap() }[ReadingDisplay.minuteOf(row.timestamp)] = row
             }
             bySensor

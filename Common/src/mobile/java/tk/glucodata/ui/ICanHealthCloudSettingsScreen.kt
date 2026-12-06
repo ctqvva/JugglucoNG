@@ -277,7 +277,7 @@ private fun UploadStatusCard(state: ICanHealthCloudUiState, onSyncNow: () -> Uni
                 Spacer(Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = onSyncNow,
-                    enabled = !state.busy && !state.syncing,
+                    enabled = !state.busy && !state.syncing && state.pending > 0,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 56.dp),
                 ) {

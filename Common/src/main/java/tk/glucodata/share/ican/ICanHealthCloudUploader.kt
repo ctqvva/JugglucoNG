@@ -313,21 +313,49 @@ class ICanHealthCloudUploader(
         }
 
         /**
-         * A pending flush is never replaced: a scheduled cooldown must not be cut short by the
-         * next live reading (new data simply waits queued for it), and a pending immediate
-         * flush already fires no later than any new request. Returns the delay to schedule,
-         * or null when the pending flush covers the request.
+         * A pending flush is never replaced by automatic work: a scheduled cooldown must not be
+         * cut short by the next live reading (new data simply waits queued for it), and a pending
+         * immediate flush already fires no later than any new request. An explicit user "Sync now"
+         * passes [replacePending] and may start the attempt immediately.
          */
-        internal fun resolveFlushRequest(pendingDueAtMs: Long, newDelayMs: Long, nowMs: Long): Long? =
-            if (pendingDueAtMs > 0L) null else newDelayMs
+        internal fun resolveFlushRequest(
+            pendingDueAtMs: Long,
+            newDelayMs: Long,
+            nowMs: Long,
+            replacePending: Boolean = false,
+        ): Long? = if (!replacePending && pendingDueAtMs > 0L) null else newDelayMs
 
-        private fun requestFlush(context: Context, delayMs: Long = 0L) {
+        private fun requestFlush(
+            context: Context,
+            delayMs: Long = 0L,
+            replacePending: Boolean = false,
+        ) {
             val appContext = context.applicationContext
             synchronized(lock) {
-                val delay = resolveFlushRequest(scheduledAtMs, delayMs, System.currentTimeMillis()) ?: return
+                val now = System.currentTimeMillis()
+                val delay = resolveFlushRequest(scheduledAtMs, delayMs, now, replacePending) ?: return
                 scheduledFlush?.cancel(false)
-                scheduledAtMs = System.currentTimeMillis() + delay
+                scheduledAtMs = now + delay
                 scheduledFlush = executor.schedule({ runFlush(appContext) }, delay, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        }
+
+        /**
+         * User-initiated sync: unlike live and history data it may replace a scheduled retry,
+         * so the button never appears to do nothing during the five-minute cooldown.
+         */
+        @JvmStatic
+        fun syncNow(context: Context) {
+            try {
+                val appContext = context.applicationContext
+                if (!ICanHealthCloudSettings.isEnabled(appContext)) return
+                val current = stateFor(appContext)
+                if (current.settings.token.isBlank()) return
+                current.queue.persistNow()
+                if (current.queue.size() <= 0) return
+                requestFlush(appContext, replacePending = true)
+            } catch (error: Throwable) {
+                tk.glucodata.Log.stack(LOG_ID, "syncNow", error)
             }
         }
 

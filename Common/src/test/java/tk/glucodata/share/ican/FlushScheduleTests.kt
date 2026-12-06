@@ -33,4 +33,30 @@ class FlushScheduleTests {
     fun immediateRequestDoesNotCancelPendingImmediate() {
         assertNull(resolveFlushRequest(pendingDueAtMs = now, newDelayMs = 0L, nowMs = now))
     }
+
+    @Test
+    fun forcedSyncReplacesPendingRetry() {
+        assertEquals(
+            0L,
+            resolveFlushRequest(
+                pendingDueAtMs = now + 300_000L,
+                newDelayMs = 0L,
+                nowMs = now,
+                replacePending = true,
+            ),
+        )
+    }
+
+    @Test
+    fun forcedSyncWithNoPendingSchedulesNow() {
+        assertEquals(
+            0L,
+            resolveFlushRequest(
+                pendingDueAtMs = 0L,
+                newDelayMs = 0L,
+                nowMs = now,
+                replacePending = true,
+            ),
+        )
+    }
 }
