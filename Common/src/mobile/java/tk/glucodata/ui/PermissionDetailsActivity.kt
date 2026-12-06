@@ -1,7 +1,6 @@
 package tk.glucodata.ui
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,29 +13,26 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.fromHtml
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.core.text.HtmlCompat
-import java.util.Locale
 import tk.glucodata.R
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.symbols.Symbols
 
 class PermissionDetailsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,19 +46,6 @@ class PermissionDetailsActivity : AppCompatActivity() {
             return
         }
 
-        val localized = getString(topic.copyRes)
-        val localizedHtml = localized.trimStart().startsWith("<p", ignoreCase = true)
-        val copy = if (localizedHtml) localized else {
-            val english = Configuration(resources.configuration).apply { setLocale(Locale.ENGLISH) }
-            createConfigurationContext(english).getString(topic.copyRes)
-        }
-        val details = permissionDetailsCopy(copy)
-        val title = when {
-            topic == PermissionDetailsTopic.HEALTH -> getString(R.string.health_connect_title)
-            !localizedHtml -> localized
-            details.title.isNotBlank() -> details.title
-            else -> null
-        }
         val savedTheme = getSharedPreferences(packageName + "_preferences", MODE_PRIVATE)
             .getString("theme_mode", null)
         val theme = ThemeMode.entries.firstOrNull { it.name == savedTheme }
@@ -84,25 +67,18 @@ class PermissionDetailsActivity : AppCompatActivity() {
                                 .verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            title?.let {
-                                Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                            }
-                            val linkColor = MaterialTheme.colorScheme.primary
-                            val body = remember(details.body, linkColor) {
-                                AnnotatedString.fromHtml(
-                                    details.body,
-                                    linkStyles = TextLinkStyles(
-                                        style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
-                                    ),
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(
+                                    topic.icon, contentDescription = null, modifier = Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
-                            }
-                            Text(body, style = MaterialTheme.typography.bodyLarge)
-                            if (topic == PermissionDetailsTopic.HEALTH) {
                                 Text(
-                                    text = stringResource(R.string.journal_import_health_activity_desc),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    stringResource(topic.title), Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall,
                                 )
                             }
+                            PermissionExplanation(R.string.permission_details_why, topic.why)
+                            PermissionExplanation(R.string.permission_details_without, topic.without)
                         }
                     }
                 }
@@ -111,14 +87,47 @@ class PermissionDetailsActivity : AppCompatActivity() {
     }
 }
 
+@Composable
+private fun PermissionExplanation(@StringRes heading: Int, @StringRes body: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(heading), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            stringResource(body), style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 private const val LEGACY_HEALTH_ACTION = "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
 private const val HEALTH_CATEGORY = "android.intent.category.HEALTH_PERMISSIONS"
 
-internal enum class PermissionDetailsTopic(@StringRes val copyRes: Int) {
-    HEALTH(R.string.healthpermission),
-    NOTIFICATIONS(R.string.notificationpermission),
-    NEARBY(R.string.nearbypermission),
-    CAMERA(R.string.camerapermission);
+internal enum class PermissionDetailsTopic(
+    @StringRes val title: Int,
+    @StringRes val why: Int,
+    @StringRes val without: Int,
+    private val symbol: () -> ImageVector,
+) {
+    HEALTH(
+        R.string.permission_details_health_title, R.string.permission_details_health_why,
+        R.string.permission_details_health_without, { Symbols.HealthAndSafetyFilled },
+    ),
+    NOTIFICATIONS(
+        R.string.permission_details_notifications_title, R.string.permission_details_notifications_why,
+        R.string.permission_details_notifications_without, { Symbols.NotificationsFilled },
+    ),
+    NEARBY(
+        R.string.permission_details_nearby_title, R.string.permission_details_nearby_why,
+        R.string.permission_details_nearby_without, { Symbols.BluetoothFilled },
+    ),
+    CAMERA(
+        R.string.permission_details_camera_title, R.string.permission_details_camera_why,
+        R.string.permission_details_camera_without, { Symbols.PhotoCameraFilled },
+    );
+
+    val icon get() = symbol()
 
     companion object {
         fun forIntent(action: String?, group: String?, healthCategory: Boolean): PermissionDetailsTopic? {
@@ -133,22 +142,4 @@ internal enum class PermissionDetailsTopic(@StringRes val copyRes: Int) {
             }
         }
     }
-}
-
-internal data class PermissionDetailsCopy(val title: String, val body: String)
-
-internal fun permissionDetailsCopy(html: String): PermissionDetailsCopy {
-    val content = html.trim()
-    // These help pages open with a row of links to other translations. Android selects the
-    // app locale already. Retain the prose and any links inside it.
-    val firstParagraph = content.substringBefore("</p>")
-    val body = if (firstParagraph.startsWith("<p><a href=\"https://www.juggluco.nl/Jugglucohelp/")) {
-        content.substringAfter("</p>").trim()
-    } else {
-        content
-    }
-    val heading = Regex("^<h1(?:\\s[^>]*)?>(.*?)</h1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        .find(body) ?: return PermissionDetailsCopy("", body)
-    val title = HtmlCompat.fromHtml(heading.groupValues[1], HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
-    return PermissionDetailsCopy(title, body.substring(heading.range.last + 1).trim())
 }

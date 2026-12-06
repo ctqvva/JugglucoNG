@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">为什么需要此权限</string>
+    <string name="permission_details_without">没有此权限时</string>
+    <string name="permission_details_health_title">与 Health Connect 同步</string>
+    <string name="permission_details_health_why">共享葡萄糖读数、导入锻炼和步数，或允许在后台更新活动。每个选项都有独立的权限。</string>
+    <string name="permission_details_health_without">被拒绝授权的 Health Connect 功能将保持关闭。你仍可在应用中接收和查看葡萄糖读数。</string>
+    <string name="permission_details_notifications_title">查看读数和提醒</string>
+    <string name="permission_details_notifications_why">使用其他应用时，通知可以显示当前葡萄糖值、警报和连接状态。</string>
+    <string name="permission_details_notifications_without">Android 将隐藏这些通知。你仍可在应用中查看读数。</string>
+    <string name="permission_details_nearby_title">连接传感器</string>
+    <string name="permission_details_nearby_why">应用通过蓝牙发现并连接附近兼容的葡萄糖传感器，自动接收读数。</string>
+    <string name="permission_details_nearby_without">无法通过蓝牙直接连接传感器。你仍可通过网络接收来自其他设备的读数。</string>
+    <string name="permission_details_camera_title">扫描设置码</string>
+    <string name="permission_details_camera_why">选择扫描时，应用使用相机扫描二维码和其他设置码。</string>
+    <string name="permission_details_camera_without">无法使用相机扫描。若设置流程提供手动输入选项，你仍可输入代码。</string>
+</resources>

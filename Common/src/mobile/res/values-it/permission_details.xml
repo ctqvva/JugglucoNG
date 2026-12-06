@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Perché serve questa autorizzazione</string>
+    <string name="permission_details_without">Cosa succede senza</string>
+    <string name="permission_details_health_title">Sincronizza con Health Connect</string>
+    <string name="permission_details_health_why">Condividi i valori di glucosio, importa allenamenti e passi o consenti gli aggiornamenti delle attività in background. Ogni opzione ha un’autorizzazione propria.</string>
+    <string name="permission_details_health_without">Le funzioni di Health Connect che rifiuti restano disattivate. Puoi comunque ricevere e vedere i valori di glucosio nell’app.</string>
+    <string name="permission_details_notifications_title">Visualizza valori e avvisi</string>
+    <string name="permission_details_notifications_why">Le notifiche possono mostrare il glucosio attuale, gli allarmi e lo stato della connessione mentre usi altre app.</string>
+    <string name="permission_details_notifications_without">Android nasconderà queste notifiche. Puoi comunque consultare i valori nell’app.</string>
+    <string name="permission_details_nearby_title">Connetti i tuoi sensori</string>
+    <string name="permission_details_nearby_why">Il Bluetooth consente all’app di trovare sensori di glucosio compatibili nelle vicinanze, connettersi e ricevere i valori in automatico.</string>
+    <string name="permission_details_nearby_without">La connessione diretta ai sensori via Bluetooth non funzionerà. Puoi comunque ricevere i valori da un altro dispositivo tramite la rete.</string>
+    <string name="permission_details_camera_title">Scansiona i codici di configurazione</string>
+    <string name="permission_details_camera_why">Quando scegli di fare una scansione, l’app usa la fotocamera per leggere i codici QR e gli altri codici di configurazione.</string>
+    <string name="permission_details_camera_without">La scansione con la fotocamera non sarà disponibile. Puoi inserire il codice dove è prevista l’immissione manuale.</string>
+</resources>

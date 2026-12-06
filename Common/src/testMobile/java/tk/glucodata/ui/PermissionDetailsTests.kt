@@ -44,16 +44,14 @@ class PermissionDetailsTests {
             PermissionDetailsTopic.forIntent("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE", null, false))
     }
 
-    @Test fun keepsInlineHelpLinksAfterRemovingLegacyLanguageControls() {
-        val details = permissionDetailsCopy(
-            """
-            <p><a href="https://www.juggluco.nl/Jugglucohelp/healthpermission.html">en</a></p>
-            <h1>Write <i>blood glucose</i></h1>
-            <p>Allow <a href="https://example.com/help">Health Connect</a> access.</p>
-            """.trimIndent(),
-        )
-        assertEquals("Write blood glucose", details.title)
-        assertTrue(details.body.contains("""href="https://example.com/help""""))
-        assertTrue(details.body.startsWith("<p>Allow"))
+    @Test fun everyTopicHasNativePermissionCopy() {
+        val app = RuntimeEnvironment.getApplication()
+        for (topic in PermissionDetailsTopic.entries) {
+            for (resource in listOf(topic.title, topic.why, topic.without)) {
+                val copy = app.getString(resource)
+                assertTrue(copy.isNotBlank())
+                assertTrue('<' !in copy && "https://" !in copy)
+            }
+        }
     }
 }
