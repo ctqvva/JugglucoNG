@@ -64,6 +64,31 @@ class FutanBleManager(
     private var portableSerialRequested = false
     private var notificationsStarted = false
     private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
+    private var probeTracker: FutanCurrentProbe.SessionTracker? = null
+    private var probeIntervalMs = FutanCurrentProbe.DEFAULT_INTERVAL_MS
+    private val probeRunnable = object : Runnable {
+        override fun run() {
+            if (stopped || !linkUp || mBluetoothGatt == null) return
+            val tracker = probeTracker ?: return
+            val current = session ?: return
+            if (!tracker.canPoll()) {
+                Log.i(TAG, "subCurrentProbe finished polls=${tracker.pollsSent} responses=${tracker.responsesReceived}")
+                return
+            }
+            val queueIdle = synchronized(txLock) { !txInFlight && txQueue.isEmpty() }
+            if (current.isAuthorized && !current.historyInFlight && queueIdle) {
+                val actions = current.requestCurrentSample()
+                if (actions.isNotEmpty()) {
+                    val count = tracker.notePollSent()
+                    Log.i(TAG, "subCurrentProbe poll=$count/${tracker.maxPolls} t=${System.currentTimeMillis()}")
+                    execute(actions)
+                }
+            }
+            if (tracker.canPoll()) {
+                handler.postDelayed(this, probeIntervalMs)
+            }
+        }
+    }
     private var linkUp = false
     private var paused = false
     private var batteryPercent = -1
@@ -363,6 +388,10 @@ class FutanBleManager(
                     FutanSession.Target.HISTORY,
                 )
                 is FutanSession.Action.Record -> {
+                    probeTracker?.let { tracker ->
+                        val corr = tracker.onFiveMinuteRecord(System.currentTimeMillis(), action.value, action.isHistory)
+                        Log.i(TAG, corr.logLine)
+                    }
                     val beforeProcessed = sink.processedOrder()
                     val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
                     if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
@@ -429,6 +458,20 @@ class FutanBleManager(
                         )
                     }
                 }
+                is FutanSession.Action.CurrentSample -> {
+                    val nowMs = System.currentTimeMillis()
+                    val tracker = probeTracker
+                    if (tracker != null) {
+                        Log.i(TAG, tracker.onCurrentSample(nowMs, action.sample).logLine)
+                    } else {
+                        Log.i(
+                            TAG,
+                            "subCurrentProbe unsolicited t=$nowMs order=${action.sample.orderNumber} " +
+                                "state=${action.sample.state} battery=${action.sample.battery} " +
+                                "tempAdc=${action.sample.tempAdc} glucoseAdc=${action.sample.glucoseAdc}",
+                        )
+                    }
+                }
                 FutanSession.Action.HistoryComplete -> {
                     sink.flushPending().filterNot { it.isHistory }
                         .forEach { markLocalReadingAccepted(it.record.timestampMs) }
@@ -446,6 +489,7 @@ class FutanBleManager(
                         "History download complete received=${session?.receivedOrder ?: -1} " +
                             "processed=${sink.processedOrder()} persisted=${sink.persistedOrder()}",
                     )
+                    maybeStartCurrentProbe()
                 }
             }
         }
@@ -500,8 +544,21 @@ class FutanBleManager(
 
     private fun writeNow(entry: Pair<ByteArray, FutanSession.Target>) = writeNow(entry.first, entry.second)
 
+    private fun maybeStartCurrentProbe() {
+        val context = Applic.app ?: return
+        if (!FutanCurrentProbe.isEnabled(context)) return
+        if (probeTracker != null || stopped || !linkUp || mBluetoothGatt == null) return
+        probeIntervalMs = FutanCurrentProbe.getIntervalMs(context)
+        val maxPolls = FutanCurrentProbe.getMaxPolls(context)
+        probeTracker = FutanCurrentProbe.SessionTracker(maxPolls)
+        Log.i(TAG, "subCurrentProbe armed intervalMs=$probeIntervalMs maxPolls=$maxPolls")
+        handler.removeCallbacks(probeRunnable)
+        handler.postDelayed(probeRunnable, probeIntervalMs)
+    }
+
     private fun resetTransport() {
         session = null
+        probeTracker = null
         settingsWrite = null
         historyWrite = null
         authWrite = null
