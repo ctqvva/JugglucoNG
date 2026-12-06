@@ -485,7 +485,7 @@ fun DashboardScreen(
     val showHealthConnectActivity = journalEnabled && healthConnectActivityEnabled &&
         JournalEntryType.ACTIVITY !in journalDashboardHiddenTypes
     val healthConnectExerciseEntries = remember(dashboardJournalEntries) {
-        dashboardJournalEntries.mapNotNull { entry -> entry.healthConnectExerciseId?.let { it to entry.id } }.toMap()
+        dashboardJournalEntries.filter { it.isRibbonExercise() }
     }
     val dashboardTempBasals = remember(journalEnabled, journalTempBasals, journalDashboardHiddenTypes) {
         if (!journalEnabled || JournalEntryType.TEMP_BASAL in journalDashboardHiddenTypes) {

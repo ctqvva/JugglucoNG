@@ -17,8 +17,54 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.R
+import tk.glucodata.data.journal.JournalEntry
+import tk.glucodata.data.journal.JournalEntrySource
+import tk.glucodata.data.journal.JournalEntryType
 
 class HealthConnectActivityRibbonTests {
+    @Test fun journalExerciseStartsInTheRibbonAndProviderMetadataKeepsItsPosition() {
+        val local = ribbonJournalEntry(120_000L)
+        val provider = RibbonExercise(119_999L, 3_260_000L, local.sourceRecordId!!, "Walking", "Park walk", "52 min")
+
+        val before = mergeRibbonExercises(emptyList(), listOf(local), "Workout") { "$it min" }.single()
+        val after = mergeRibbonExercises(listOf(provider), listOf(local), "Workout") { "$it min" }.single()
+        assertEquals("Workout · 52 min", before.label)
+        assertEquals("Park walk · 52 min", after.label)
+        assertEquals(before, after.copy(typeLabel = before.typeLabel, title = before.title))
+        assertEquals(local.id, before.entryId)
+    }
+
+    @Test fun providerRefreshKeepsLocallyEditedTitleTimeAndDuration() {
+        val edited = ribbonJournalEntry(300_000L).copy(
+            title = "Walk with Sam", durationMinutes = 23, originSource = JournalEntrySource.MANUAL,
+        )
+        val provider = RibbonExercise(0L, 3_120_000L, edited.sourceRecordId!!, "Walking", "Park walk", "52 min")
+        val workout = mergeRibbonExercises(listOf(provider), listOf(edited), "Workout") { "$it min" }.single()
+
+        assertEquals("Walk with Sam · 23 min", workout.label)
+        assertEquals(edited.timestamp, workout.start)
+        assertEquals(edited.timestamp + 23 * 60_000L, workout.end)
+        assertEquals(edited.id, workout.entryId)
+    }
+
+    @Test fun shortAndOverlappingWorkoutsKeepAllLinkedEntriesReachable() {
+        fun exercise(id: Long, start: Long, end: Long) =
+            RibbonExercise(start, end, "exercise:$id", "Walking", "Walking", "1 min", id)
+        val exercises = listOf(
+            exercise(1L, -10L, 2L),
+            exercise(2L, 30L, 31L),
+            exercise(3L, 108L, 170L).copy(entryId = null),
+            exercise(4L, 199L, 210L),
+            exercise(5L, 200L, 210L),
+        )
+        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, 48f) { it.toFloat() }
+
+        assertEquals(listOf(listOf(1L, 2L), listOf(4L)), groups.map { group -> group.exercises.map { it.entryId } })
+        assertEquals(0f, groups.first().left)
+        assertEquals(200f, groups.last().right)
+        assertEquals(48f, groups.last().right - groups.last().left)
+    }
+
     @Test fun aggregatesProviderStepsWithoutTheJournalCutoffAndOmitsEmptyBuckets() = runBlocking {
         val start = Instant.parse("2026-12-06T09:00:00Z")
         val end = start.plusSeconds(150)
@@ -63,3 +109,24 @@ class HealthConnectActivityRibbonTests {
         assertEquals(R.string.activity_ribbon_strength, exerciseRibbonLabel(ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING))
     }
 }
+
+internal fun ribbonJournalEntry(start: Long) = JournalEntry(
+    id = 42L,
+    timestamp = start,
+    sensorSerial = null,
+    type = JournalEntryType.ACTIVITY,
+    title = "Health activity",
+    note = null,
+    amount = null,
+    glucoseValueMgDl = null,
+    durationMinutes = 52,
+    intensity = null,
+    insulinPresetId = null,
+    foodId = null,
+    proteinGrams = null,
+    fatGrams = null,
+    source = JournalEntrySource.HEALTH_CONNECT,
+    sourceRecordId = "health_connect:exercise:park",
+    createdAt = start,
+    updatedAt = start,
+)

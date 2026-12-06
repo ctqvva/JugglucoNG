@@ -62,7 +62,7 @@ import tk.glucodata.data.journal.JournalIobCalculator
 import tk.glucodata.ui.ChartViewportSnapshot
 import tk.glucodata.ui.DashboardChartSection
 import tk.glucodata.ui.isRawHealthConnectStepBatch
-import tk.glucodata.ui.healthConnectExerciseId
+import tk.glucodata.ui.isRibbonExercise
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.JournalTimelineRow
 import tk.glucodata.ui.ReadingRow
@@ -167,7 +167,7 @@ fun JournalScreen(
         displayEntries.filter { it.type in selectedTypes }
     }
     val healthConnectExerciseEntries = remember(filteredEntries) {
-        filteredEntries.mapNotNull { entry -> entry.healthConnectExerciseId?.let { it to entry.id } }.toMap()
+        filteredEntries.filter { it.isRibbonExercise() }
     }
     val sections = remember(filteredEntries, sortedHistory, glucoseAnchors) {
         buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors)

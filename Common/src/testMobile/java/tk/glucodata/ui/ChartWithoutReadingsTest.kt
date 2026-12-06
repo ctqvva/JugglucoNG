@@ -2,14 +2,21 @@ package tk.glucodata.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +28,8 @@ import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 import tk.glucodata.Applic
 import tk.glucodata.Natives
+import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.data.journal.JournalEntry
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -74,5 +83,54 @@ class ChartWithoutReadingsTest {
         }
         compose.onNodeWithTag(GLUCOSE_CHART_PLOT_TAG, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("3H", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun importedWorkoutHasItsRibbonTapTargetBeforeProviderReadCompletes() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
+        compose.onNodeWithText("Legacy chip").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
+            .performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun overlappingWorkoutsOfferBothExistingJournalEntries() {
+        val first = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L).copy(title = "Park walk")
+        val second = first.copy(id = 43L, title = "Cycling", sourceRecordId = "health_connect:exercise:bike")
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(first, second)) { tapped = it } }
+
+        val groupLabel = RuntimeEnvironment.getApplication().resources.getQuantityString(
+            tk.glucodata.R.plurals.journal_chart_marker_count_description, 2, 2,
+        )
+        compose.onNodeWithContentDescription(groupLabel).performTouchInput { click() }
+        compose.onNodeWithText("Park walk · 52 min", substring = true).assertExists()
+        compose.onNodeWithText("Cycling · 52 min", substring = true).performClick()
+        compose.runOnIdle { assertEquals(second.id, tapped) }
+    }
+
+    @Composable
+    private fun WorkoutsChart(entries: List<JournalEntry>, onEntryClick: (Long) -> Unit) {
+        DashboardChartSection(
+            modifier = Modifier.fillMaxWidth().height(480.dp),
+            glucoseHistory = emptyList(),
+            graphLow = 2f,
+            graphHigh = 12f,
+            targetLow = 3.9f,
+            targetHigh = 10f,
+            unit = "mmol/L",
+            viewMode = 0,
+            onTimeRangeSelected = {},
+            selectedTimeRange = TimeRange.H3,
+            journalMarkers = entries.map {
+                JournalChartMarker(it.id, it.timestamp, it.type, it.title, 0, "", "Legacy chip")
+            },
+            healthConnectActivity = true,
+            healthConnectExerciseEntries = entries,
+            onJournalMarkerClick = onEntryClick,
+        )
     }
 }

@@ -2,9 +2,22 @@ package tk.glucodata.ui
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -13,8 +26,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -27,7 +47,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.Duration
 import java.time.Instant
+import java.util.Date
 import kotlin.math.ln1p
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,7 +64,9 @@ private const val MINUTE_MS = 60_000L
 private const val HOUR_MS = 60 * MINUTE_MS
 private const val DAY_MS = 24 * HOUR_MS
 private const val HISTORY_MS = 14 * DAY_MS
-internal val activityRibbonTop = 44.dp
+private val ribbonTop = 44.dp
+private val ribbonHeight = 28.dp
+private val ribbonTouchSize = 48.dp
 
 internal fun JournalEntry.isRawHealthConnectStepBatch(): Boolean =
     type == JournalEntryType.ACTIVITY && source == JournalEntrySource.HEALTH_CONNECT &&
@@ -52,6 +76,9 @@ internal val JournalEntry.healthConnectExerciseId: String?
     get() = sourceRecordId?.takeIf {
         type == JournalEntryType.ACTIVITY && it.startsWith("health_connect:exercise:")
     }
+
+internal fun JournalEntry.isRibbonExercise(): Boolean =
+    healthConnectExerciseId != null && (durationMinutes ?: 0) > 0
 
 internal data class ActivityRibbonWindow(val start: Long, val end: Long, val bucketMinutes: Long)
 
@@ -86,7 +113,37 @@ internal data class RibbonExercise(
     val typeLabel: String,
     val title: String,
     val durationLabel: String,
-)
+    val entryId: Long? = null,
+) {
+    val label: String get() = "$title · $durationLabel"
+}
+
+internal fun mergeRibbonExercises(
+    provider: List<RibbonExercise>,
+    entries: List<JournalEntry>,
+    workout: String,
+    formatDuration: (Int) -> String,
+): List<RibbonExercise> {
+    val sessions = provider.associateByTo(mutableMapOf()) { it.recordKey }
+    for (entry in entries) {
+        val id = entry.healthConnectExerciseId ?: continue
+        val minutes = entry.durationMinutes?.takeIf { it > 0 } ?: continue
+        val session = sessions[id]
+        val type = session?.typeLabel ?: workout
+        val title = when {
+            entry.originSource == JournalEntrySource.MANUAL -> entry.title.ifBlank { type }
+            session != null -> session.title
+            else -> entry.title.takeUnless { it.isBlank() || it == "Health activity" } ?: type
+        }
+        // Use the journal interval while linked so a provider refresh can enrich the
+        // label without moving the workout, and local edits stay visible after refresh.
+        sessions[id] = RibbonExercise(
+            entry.timestamp, entry.timestamp + minutes * MINUTE_MS, id, type, title,
+            formatDuration(minutes), entry.id,
+        )
+    }
+    return sessions.values.sortedBy { it.start }
+}
 
 internal data class ActivityRibbonData(
     val steps: List<StepRibbonBucket> = emptyList(),
@@ -215,56 +272,164 @@ internal fun DrawScope.drawActivityRibbon(
     dataWidth: Float,
     chartHeight: Float,
     color: Color,
+    labelBackground: Color,
     label: android.graphics.Paint,
     timeToX: (Long) -> Float,
 ) {
-    val top = activityRibbonTop.toPx()
-    val outlineHeight = 16.dp.toPx()
+    val top = ribbonTop.toPx()
+    val outlineHeight = ribbonHeight.toPx()
     if (top + outlineHeight > chartHeight) return
     val centerY = top + outlineHeight / 2f
     for (bucket in ribbon.steps) {
         if (bucket.end <= viewportStart || bucket.start >= viewportEnd) continue
         val left = timeToX(bucket.start).coerceIn(0f, dataWidth)
         val right = timeToX(bucket.end).coerceIn(left, dataWidth)
-        val thickness = (ln1p(bucket.stepsPerMinute) * 2.2).toFloat().coerceIn(1f, 12f).dp.toPx()
-        drawRoundRect(
-            color.copy(alpha = 0.26f), Offset(left, centerY - thickness / 2f),
-            Size(right - left, thickness), CornerRadius(minOf(right - left, thickness) / 2f),
+        val thickness = (ln1p(bucket.stepsPerMinute) * 4.2).toFloat().coerceIn(3f, 20f).dp.toPx()
+        drawRect(
+            color.copy(alpha = 0.72f), Offset(left, centerY - thickness / 2f),
+            Size(right - left, thickness),
         )
     }
 
-    var lastLabelRight = 0f
-    for (exercise in ribbon.exercises) {
-        if (exercise.end <= viewportStart || exercise.start >= viewportEnd) continue
-        val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
-        val right = timeToX(exercise.end).coerceIn(left, dataWidth)
-        val width = right - left
-        if (width <= 1.dp.toPx()) continue
+    val visible = ribbon.exercises.filter { it.end > viewportStart && it.start < viewportEnd }
+    for (exercise in visible) {
         val rawLeft = timeToX(exercise.start)
-        val rawWidth = timeToX(exercise.end) - rawLeft
+        val rawRight = timeToX(exercise.end)
+        val drawWidth = maxOf(rawRight - rawLeft, 8.dp.toPx())
+        val drawLeft = (rawLeft + rawRight - drawWidth) / 2f
         clipRect(right = dataWidth, bottom = chartHeight) {
+            val bounds = Offset(drawLeft, top)
+            val size = Size(drawWidth, outlineHeight)
+            val radius = CornerRadius(minOf(drawWidth, outlineHeight) / 2f)
+            drawRoundRect(color.copy(alpha = 0.20f), bounds, size, radius)
             drawRoundRect(
-                color.copy(alpha = 0.56f), Offset(rawLeft, top), Size(rawWidth, outlineHeight),
-                CornerRadius(minOf(rawWidth, outlineHeight) / 2f), style = Stroke(1.dp.toPx()),
+                color, bounds, size, radius, style = Stroke(2.dp.toPx()),
             )
         }
+    }
 
-        val pad = 8.dp.toPx()
-        val available = width - 2 * pad
-        val full = "${exercise.title} · ${exercise.durationLabel}"
+    var lastLabelRight = 0f
+    val pad = 8.dp.toPx()
+    val labelHeight = 24.dp.toPx()
+    for (exercise in visible) {
+        val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
+        val right = timeToX(exercise.end).coerceIn(left, dataWidth)
+        val available = right - left - 2 * pad
         val typed = "${exercise.typeLabel} · ${exercise.durationLabel}"
         val text = when {
-            label.measureText(full) <= available -> full
+            label.measureText(exercise.label) <= available -> exercise.label
+            label.measureText(exercise.title) <= available -> exercise.title
             label.measureText(typed) <= available -> typed
             label.measureText(exercise.typeLabel) <= available -> exercise.typeLabel
             else -> continue
         }
         val centerX = (left + right) / 2f
-        val halfWidth = label.measureText(text) / 2f
+        val halfWidth = label.measureText(text) / 2f + 4.dp.toPx()
         if (centerX - halfWidth < lastLabelRight) continue
+        drawRoundRect(
+            labelBackground, Offset(centerX - halfWidth, centerY - labelHeight / 2f),
+            Size(2 * halfWidth, labelHeight), CornerRadius(labelHeight / 2f),
+        )
         drawContext.canvas.nativeCanvas.drawText(
             text, centerX, centerY - (label.ascent() + label.descent()) / 2f, label,
         )
         lastLabelRight = centerX + halfWidth + pad
+    }
+}
+
+internal data class RibbonTouchTarget(
+    val left: Float,
+    val right: Float,
+    val exercises: List<RibbonExercise>,
+)
+
+internal fun ribbonTouchTargets(
+    exercises: List<RibbonExercise>,
+    viewportStart: Long,
+    viewportEnd: Long,
+    dataWidth: Float,
+    minWidth: Float,
+    timeToX: (Long) -> Float,
+): List<RibbonTouchTarget> {
+    val minimum = minOf(minWidth, dataWidth)
+    val targets = exercises.mapNotNull { exercise ->
+        if (exercise.entryId == null || exercise.end <= viewportStart || exercise.start >= viewportEnd) {
+            return@mapNotNull null
+        }
+        val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
+        val right = timeToX(exercise.end).coerceIn(left, dataWidth)
+        val width = (right - left).coerceAtLeast(minimum)
+        val touchLeft = ((left + right - width) / 2f).coerceIn(0f, dataWidth - width)
+        RibbonTouchTarget(touchLeft, touchLeft + width, listOf(exercise))
+    }.sortedBy { it.left }
+
+    val groups = mutableListOf<RibbonTouchTarget>()
+    for (target in targets) {
+        val previous = groups.lastOrNull()
+        if (previous != null && target.left < previous.right) {
+            groups[groups.lastIndex] = previous.copy(
+                right = maxOf(previous.right, target.right),
+                exercises = (previous.exercises + target.exercises).sortedBy { it.start },
+            )
+        } else {
+            groups += target
+        }
+    }
+    return groups
+}
+
+@Composable
+internal fun ActivityRibbonTargets(
+    exercises: List<RibbonExercise>,
+    viewportStart: Long,
+    viewportEnd: Long,
+    dataWidth: Float,
+    viewportDuration: Float,
+    chartHeight: Float,
+    activePointerIds: MutableSet<PointerId>,
+    onExerciseClick: (Long) -> Unit,
+) {
+    val density = LocalDensity.current
+    val touchTop = ribbonTop + (ribbonHeight - ribbonTouchSize) / 2
+    val touchWidth = with(density) { ribbonTouchSize.toPx() }
+    if (with(density) { (ribbonTop + ribbonHeight).toPx() } > chartHeight) return
+
+    val timeToX = { time: Long -> ((time - viewportStart).toFloat() / viewportDuration) * dataWidth }
+    for (target in ribbonTouchTargets(exercises, viewportStart, viewportEnd, dataWidth, touchWidth, timeToX)) {
+        key(target.exercises.map { it.recordKey }) {
+            var menuOpen by remember { mutableStateOf(false) }
+            val single = target.exercises.singleOrNull()
+            val description = single?.label ?: pluralStringResource(
+                R.plurals.journal_chart_marker_count_description, target.exercises.size, target.exercises.size,
+            )
+            val onActivate by rememberUpdatedState {
+                if (single?.entryId != null) onExerciseClick(single.entryId) else menuOpen = true
+            }
+            val activate = remember { { onActivate() } }
+            Box(
+                Modifier
+                    .zIndex(1f)
+                    .absoluteOffset { IntOffset(target.left.roundToInt(), touchTop.roundToPx()) }
+                    .size(with(density) { (target.right - target.left).toDp() }, ribbonTouchSize)
+                    .journalMarkerInput(activePointerIds, activate)
+                    .semantics { contentDescription = description },
+            ) {
+                if (menuOpen) {
+                    val context = LocalContext.current
+                    val timeFormat = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
+                    DropdownMenu(expanded = true, onDismissRequest = { menuOpen = false }) {
+                        for (exercise in target.exercises) {
+                            DropdownMenuItem(
+                                text = { Text("${timeFormat.format(Date(exercise.start))} · ${exercise.label}") },
+                                onClick = {
+                                    menuOpen = false
+                                    exercise.entryId?.let(onExerciseClick)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

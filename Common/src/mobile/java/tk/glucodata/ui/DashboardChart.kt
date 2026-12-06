@@ -179,6 +179,7 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.ui.journal.journalTypeColor
 import tk.glucodata.data.journal.JournalCurveEvidence
+import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.GlucosePredictionSeries
@@ -810,7 +811,7 @@ fun DashboardChartSection(
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
-    healthConnectExerciseEntries: Map<String, Long> = emptyMap(),
+    healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -1061,7 +1062,7 @@ fun InteractiveGlucoseChart(
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
-    healthConnectExerciseEntries: Map<String, Long> = emptyMap(),
+    healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -1509,20 +1510,39 @@ fun InteractiveGlucoseChart(
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
     val observedRibbon by rememberHealthConnectRibbon(healthConnectActivity, centerTime, visibleDuration)
-    val activityRibbon = if (healthConnectActivity) observedRibbon else ActivityRibbonData()
-    val exerciseTargets by rememberUpdatedState(activityRibbon.exercises)
-    val exerciseEntries by rememberUpdatedState(healthConnectExerciseEntries)
-    val editExerciseEntry by rememberUpdatedState(onJournalMarkerClick)
-    val plotJournalMarkers = remember(journalMarkers, activityRibbon.exercises, healthConnectExerciseEntries) {
-        val inRibbon = activityRibbon.exercises.mapNotNull { healthConnectExerciseEntries[it.recordKey] }.toSet()
-        if (inRibbon.isEmpty()) journalMarkers else journalMarkers.filterNot { it.entryId in inRibbon }
+    val ribbonResources = androidx.compose.ui.platform.LocalResources.current
+    val activityRibbon = remember(healthConnectActivity, observedRibbon, healthConnectExerciseEntries, ribbonResources) {
+        if (healthConnectActivity) {
+            observedRibbon.copy(exercises = mergeRibbonExercises(
+                observedRibbon.exercises, healthConnectExerciseEntries,
+                ribbonResources.getString(R.string.activity_ribbon_workout),
+            ) { ribbonResources.getString(R.string.minutes_short_format, it) })
+        } else {
+            ActivityRibbonData()
+        }
     }
-    val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
-    val activityLabelColor = MaterialTheme.colorScheme.onSurface.toArgb()
-    val activityLabelPaint = remember(xTextPaint, activityLabelColor) {
+    val plotJournalMarkers = remember(journalMarkers, healthConnectActivity, healthConnectExerciseEntries) {
+        if (healthConnectActivity && healthConnectExerciseEntries.isNotEmpty()) {
+            val ribbonIds = healthConnectExerciseEntries.mapTo(mutableSetOf()) { it.id }
+            journalMarkers.filterNot { it.entryId in ribbonIds }
+        } else {
+            journalMarkers
+        }
+    }
+    val activityTextColor = MaterialTheme.colorScheme.onSurface
+    val activityColor = androidx.compose.ui.graphics.lerp(
+        journalTypeColor(JournalEntryType.ACTIVITY), activityTextColor, 0.30f,
+    )
+    val activityLabelBackground = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.surfaceContainerHigh, activityColor, 0.16f,
+    )
+    val activityLabelColor = activityTextColor.toArgb()
+    val activityLabelSize = with(LocalDensity.current) { 13.sp.toPx() }
+    val activityLabelPaint = remember(xTextPaint, activityLabelColor, activityLabelSize) {
         android.graphics.Paint(xTextPaint).apply {
             color = activityLabelColor
-            textSize *= 0.9f
+            isAntiAlias = true
+            textSize = activityLabelSize
         }
     }
     var previewCenterTime by rememberSaveable {
@@ -2634,22 +2654,7 @@ fun InteractiveGlucoseChart(
                                                 pointAtTouch.timestamp == currentSafeData.lastOrNull()?.timestamp &&
                                                 timeAtTouch > pointAtTouch.timestamp
 
-                                        val exerciseEntry = if (
-                                            editExerciseEntry != null &&
-                                            down.position.y in activityRibbonTop.toPx()..(activityRibbonTop + 16.dp).toPx()
-                                        ) {
-                                            exerciseTargets.asSequence()
-                                                .filter { timeAtTouch >= it.start && timeAtTouch < it.end }
-                                                .mapNotNull { exerciseEntries[it.recordKey] }
-                                                .distinct().singleOrNull()
-                                        } else null
-
-                                        if (exerciseEntry != null) {
-                                            cancelPendingTimelineTap()
-                                            dismissJournalActionIfNeeded()
-                                            selectedPoint = null
-                                            editExerciseEntry?.invoke(exerciseEntry)
-                                        } else if (isFutureTap && onTimelineTap != null) {
+                                        if (isFutureTap && onTimelineTap != null) {
                                             buildTimelineTapSuggestion(down.position, forceMenu = false)?.let { suggestion ->
                                                 cancelPendingTimelineTap()
                                                 selectedPoint = null
@@ -3107,7 +3112,7 @@ fun InteractiveGlucoseChart(
 
                 drawActivityRibbon(
                     activityRibbon, viewportStart, viewportEnd, dataWidth, chartHeight,
-                    activityColor, activityLabelPaint, ::timeToDataX,
+                    activityColor, activityLabelBackground, activityLabelPaint, ::timeToDataX,
                 )
 
                 // --- 1. DRAW Y-AXIS GRID ---
@@ -4132,6 +4137,17 @@ fun InteractiveGlucoseChart(
             val overlayDurationMillis = overlayDuration.toLong()
             val overlayViewportStart = centerTime - overlayDurationMillis / 2
             val overlayViewportEnd = centerTime + overlayDurationMillis / 2
+            if (onJournalMarkerClick != null && activityRibbon.exercises.isNotEmpty()) {
+                ActivityRibbonTargets(
+                    activityRibbon.exercises, overlayViewportStart, overlayViewportEnd,
+                    overlayDataWidthPx, overlayDuration, chartHeightPx, activeJournalMarkerPointers,
+                ) { entryId ->
+                    cancelPendingTimelineTap()
+                    onDismissJournalAction?.invoke()
+                    selectedPoint = null
+                    onJournalMarkerClick(entryId)
+                }
+            }
             val journalChipMinTopPx = with(LocalDensity.current) { 8.dp.toPx() }
             val journalActionChipYOffsetPx = with(LocalDensity.current) { (chartHeightPx - 34.dp.toPx()).coerceAtLeast(12.dp.toPx()) }
             val journalActionDotInsetPx = with(LocalDensity.current) { 12.dp.toPx() }
@@ -6153,7 +6169,7 @@ internal fun Density.insulinSeparateCurveHeight(amount: Float?, chartHeight: Flo
     return base + extra * amountFactor
 }
 
-private fun Modifier.journalMarkerInput(
+internal fun Modifier.journalMarkerInput(
     activePointerIds: MutableSet<PointerId>,
     activateMarker: () -> Unit
 ): Modifier = this
