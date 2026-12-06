@@ -12,7 +12,6 @@
 extern jlong glucoseback(uint32_t nu, uint32_t glval, float drate,
                          SensorGlucoseData *hist);
 extern void wakewithcurrent();
-extern void invalidateHealthConnectPollBatch(SensorGlucoseData *hist);
 
 static bool prepareAidexStore(jlong dataptr, jlong mmsec, jfloat glucose,
                               jfloat rawGlucose, aidexstream *&sdata,
@@ -45,11 +44,7 @@ static bool prepareAidexStore(jlong dataptr, jlong mmsec, jfloat glucose,
   id = 0;
   uint32_t start = info->starttime;
   if (start > 0 && timsec >= start) {
-    id = sens->aidexPollSlot(timsec);
-  } else if (info->aidexSessionStart > 0 && info->aidexSessionStart < start) {
-    // BLE can backfill earlier than a window populated by the phone. These
-    // samples have no native slot and must not be appended after newer polls.
-    return false;
+    id = (timsec - start + 30) / 60;
   } else {
     id = info->pollcount;
   }
@@ -161,8 +156,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexStoreHistoryData)(
 extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
                                                               jclass cl,
                                                               jlong dataptr,
-                                                              jlong timeMs,
-                                                              jboolean confirmed) {
+                                                              jlong timeMs) {
   aidexstream *sdata = reinterpret_cast<aidexstream *>(dataptr);
   if (sdata && sdata->hist) {
     const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
@@ -170,35 +164,23 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
     const uint32_t newstart = timeMs / 1000L;
     const uint32_t oldstart = info->starttime;
     const uint32_t pollcount = info->pollcount;
-    const auto oldSessionStart = sdata->hist->getSessionStarttime();
-    if (pollcount > 0 && oldstart > 0 && newstart > oldSessionStart + 30 * 60 &&
-        newstart > oldstart) {
-      // An offset estimate that overlaps stored readings could be a clock
-      // correction. Wait for the BLE session start before moving that grid.
-      if (!confirmed && newstart <= sdata->hist->newestPollTime())
-        return;
+    if (pollcount > 0 && oldstart > 0 && newstart > oldstart + 30 * 60) {
       LOGGER("aidexSetStartTime: new session rebase oldstart=%u newstart=%u "
              "pollcount=%u\n",
              oldstart, newstart, pollcount);
-      sdata->hist->rebaseDirectStreamWindow(newstart, newstart);
-      invalidateHealthConnectPollBatch(sdata->hist);
+      sdata->hist->rebaseDirectStreamWindow(newstart);
       info = sdata->hist->getinfo();
-      if (sensors)
-        sensors->setSensorStarttime(sdata->sensorindex, info->starttime);
-    } else if (!pollcount || !oldstart) {
+    } else {
       info->setStreamStart(newstart);
     }
-    // A BLE start report can precede a populated mirror's storage origin.
-    // Keep the slots on that grid and remember the real session time separately.
-    info->aidexSessionStart = newstart;
     if (info->days >= 10 && info->days <= maxdays && !info->wearduration2) {
       info->wearduration2 = static_cast<uint16_t>(info->days * 24 * 60);
     } else if (info->days < 10 || info->days > maxdays) {
       LOGGER("aidexSetStartTime: wear days unknown days=%u wear=%u\n",
              info->days, info->wearduration2);
     }
-    LOGGER("aidexSetStartTime: session=%u pollOrigin=%u days=%u wear=%u\n",
-           newstart, info->starttime, info->days, info->wearduration2);
+    LOGGER("aidexSetStartTime: %ld -> starttime=%u days=%u wear=%u\n", timeMs,
+           info->starttime, info->days, info->wearduration2);
   }
 }
 

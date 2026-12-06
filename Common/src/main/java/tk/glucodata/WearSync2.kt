@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
+import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.libre3.Libre3Persistence
 import tk.glucodata.Log.doLog
 import tk.glucodata.wear.WearHistoryRepair
@@ -380,8 +381,13 @@ object WearSync2 {
             .filter { SensorIdentity.isUsableSensorId(it) }
             .map { SensorIdentity.canonicalSensorId(it) ?: it }
             .distinctBy { it.lowercase() }
+            .filterNot(::isAiDexForRepair)
             .filterNot(::isRemovedForRepair)
             .take(MAX_SERVED_SENSORS)
+
+    private fun isAiDexForRepair(serial: String): Boolean =
+        AiDexManagedSensorIdentityAdapter.isManagedSensorId(serial) ||
+            AiDexManagedSensorIdentityAdapter.isManagedSensorId(Natives.resolveFullSensorName(serial))
 
     private fun isRemovedForRepair(serial: String): Boolean =
         shouldIgnoreRemovedSensor(serial) ||
@@ -972,7 +978,9 @@ object WearSync2 {
             stopRepair()
             return
         }
-        if (!receipt.isStored(::storedStamps)) {
+        // A phone with an earlier repair implementation may still offer AiDex.
+        val offered = receipt.copy(stamps = receipt.stamps.filterKeys { !isAiDexForRepair(it) })
+        if (!offered.isStored(::storedStamps)) {
             if (doLog) Log.i(LOG_ID, "history repair receipt still has missing samples")
             return
         }
@@ -1040,7 +1048,7 @@ object WearSync2 {
                 val pending = pendingRepair ?: return
                 if (nodeId != pending.first || trailers.repairTicket != pending.second.ticket || !canRepairWith(pending.first)) return
                 if ((0 until count).any { buf.getLong(triplesStart + 16 * it) !in pending.second.window }) return
-                if (isRemovedForRepair(serial)) return
+                if (isAiDexForRepair(serial) || isRemovedForRepair(serial)) return
             }
             val peerLibre3Grid = trailers.libre3Grid
             val context = Applic.app

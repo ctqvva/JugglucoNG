@@ -116,7 +116,6 @@ struct SensorGlucoseData {
     int getDexMaxSecs() const { return 10 * 86400; }
     int getmaxdexcount() const { return 2880; }
     Info *getinfo() { return &metadata; }
-    bool isAiDex() const { return false; }
     const Info *getinfo() const { return &metadata; }
     uint32_t getstarttime() const { return metadata.starttime; }
     int pollcount() const { return metadata.pollcount; }

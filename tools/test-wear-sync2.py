@@ -79,10 +79,16 @@ object Libre3Persistence {
     fun historyGrid(context: Any, serial: String) = 0L
     fun acceptsPeerHistory(context: Any, serial: String, peerZeroMs: Long) = true
 }
+object AiDexManagedSensorIdentityAdapter {
+    /* AIDEX ID */
+    private const val PREFIX = "X-"
+    private fun normalized(sensorId: String?) = sensorId?.trim()?.takeIf { it.isNotEmpty() }
+}
 object SensorIdentity {
     var managed = false
     fun usesNativeDirectStreamShell(serial: String) = managed
     fun canonicalSensorId(serial: String) = serial
+    fun isUsableSensorId(serial: String) = serial.isNotBlank()
     fun resolveAppSensorId(serial: String?) = serial
     fun resolveMainSensor(): String? = null
     fun shouldUseNativeHistorySync(serial: String) = true
@@ -111,8 +117,11 @@ object Natives {
     var temporaryOrigin = false
     var watchLocalHistory = false
     var activeSensor = "SIBI:0111801JGS9"
+    var fullNames = emptyMap<String, String>()
     val watchHistory = sortedMapOf<Long, Pair<Float, Float>>()
     fun activeSensors() = arrayOf(activeSensor)
+    fun wearHistorySensors(start: Long, end: Long) = emptyArray<String>()
+    fun resolveFullSensorName(serial: String) = fullNames[serial]
     fun getGlucoseHistoryForSensor(serial: String, start: Long): LongArray = watchHistory
         .filterKeys { it > start }.flatMap { (t, v) -> listOf(t, (v.first * 10).toLong(), (v.second * 10).toLong()) }
         .toLongArray()
@@ -345,7 +354,8 @@ object WearSync2 {
         doubleArrayOf(if (isRawMode) 90.0 else 100.0, 115.0, 1234.0)
     private fun canonicalIntegrationAnchors(serial: String, isRawMode: Boolean) =
         if (isRawMode) doubleArrayOf() else doubleArrayOf(102.0, 115.0, 1234.0)
-    private fun repairSerials(window: WearHistoryRepair.Window) = Natives.activeSensors().toList()
+    private const val MAX_SERVED_SENSORS = WearHistoryRepair.MAX_SENSORS
+    private fun serveSerials() = Natives.activeSensors().toList()
     private fun isRemovedForRepair(serial: String) = removed
     val served = ArrayList<Long>()
     private fun serveSince(fromSec: Long, allowTailInterleave: Boolean = false) = served.add(fromSec)
@@ -369,6 +379,8 @@ object WearSync2 {
 sender = (root / 'Common/src/main/java/tk/glucodata/MessageSender.kt').read_text()
 refresh = (root / 'Common/src/main/java/tk/glucodata/UiRefreshBus.kt').read_text()
 kotlin = kotlin.replace('/* REPAIR_TRANSPORT */', method('internal fun sendHistoryRepairTo(', sender))
+aidex_identity = (root / 'Common/src/main/java/tk/glucodata/drivers/aidex/AiDexManagedSensorIdentityAdapter.kt').read_text()
+kotlin = kotlin.replace('/* AIDEX ID */', method('fun isManagedSensorId(', aidex_identity).strip())
 kotlin = kotlin.replace('/* SURFACE_REFRESH */',
     refresh[refresh.index('    private enum class WearRefresh'):refresh.index('    private fun requestDataRefresh(')] +
     refresh[refresh.index('    // Keep the existing spacing'):refresh.index('    @JvmStatic\n    fun requestStatusRefresh(')])
@@ -385,6 +397,7 @@ kotlin += method('private fun allowDeepServe(') + '\n'
 kotlin += method('fun requestSync(') + '\n'
 kotlin += method('internal fun incrementalFromSec(') + '\n'
 kotlin += method('private class RepairReply(') + '\n'
+kotlin += source[source.index('    private fun repairSerials('):source.index('    private fun isRemovedForRepair(')]
 kotlin += method('private fun serveRepair(') + '\n'
 kotlin += source[source.index('    internal fun onPhoneProtocol('):source.index('    private fun isLibre2NativeSensor(')].replace(
     '    private fun repairPrefs() = Applic.app?.getSharedPreferences("wear_history_repair", 0)\n', '')
@@ -742,13 +755,13 @@ fun main(args: Array<String>) {
             check(next.window.end == exchange.window.start && next.ticket != exchange.ticket)
             check(application.getInt("attempts", -1) == 1)
         }
-        "aidex-temporary-origin", "aidex-authoritative-origin" -> {
+        "temporary-origin", "authoritative-origin" -> {
             val now = System.currentTimeMillis() / 1000L
-            val serial = "X-replay"
+            val serial = "SIBI:0111801JGS9"
             val missing = now - 7200
             val phoneOrigin = missing - 60
-            val temporary = scenario == "aidex-temporary-origin"
-            val shellSnapshot = longArrayOf(0x30, 0, now * 1000L, 0, 0, 0)
+            val temporary = scenario == "temporary-origin"
+            val shellSnapshot = longArrayOf(0x10, 0, now * 1000L, 0, 0, 0)
             Applic.app = FakeApp()
             Applic.isWearable = true
             Natives.activeSensor = serial
@@ -761,7 +774,7 @@ fun main(args: Array<String>) {
             check(exchange.firstWritable[serial] == if (temporary) null else exchange.window.end + 1)
 
             Applic.isWearable = false
-            Natives.snapshot = longArrayOf(0x30, 0, phoneOrigin * 1000, 0, 0, 0)
+            Natives.snapshot = longArrayOf(0x10, 0, phoneOrigin * 1000, 0, 0, 0)
             Natives.temporaryOrigin = false
             HistoryRepositoryAccess.phoneHistory = listOf(GlucosePoint(missing * 1000, 112f, 104f))
             check(WearSync2.onRequest(request, "watch"))
@@ -776,6 +789,46 @@ fun main(args: Array<String>) {
             } else {
                 check(Natives.watchHistory.isEmpty())
             }
+        }
+        "aidex-ordinary-without-repair" -> {
+            val now = System.currentTimeMillis() / 1000L
+            val missing = now - 7_200
+            val app = FakeApp()
+            val alias = "2222258CUW"
+            Applic.app = app
+            Applic.isWearable = true
+            Natives.activeSensor = alias
+            Natives.fullNames = mapOf(alias to "X-$alias")
+            Natives.snapshot = longArrayOf(0x30, 0, now * 1000L, 0, 0, 0)
+            Natives.temporaryOrigin = true
+            WearSync2.onPhoneProtocol("phone", WearProtocol.handshake())
+            val request = MessageSender.repairRequests.single()
+            val exchange = decodeRepair(request)
+            check(exchange.stamps.isEmpty() && exchange.firstWritable.isEmpty())
+
+            Applic.isWearable = false
+            HistoryRepositoryAccess.phoneHistory = listOf(GlucosePoint(missing * 1000, 112f, 104f))
+            check(WearSync2.onRequest(request, "watch"))
+            check(MessageSender.chunks.size == 1 && MessageSender.calibrations.isEmpty()) // Receipt only.
+
+            Applic.isWearable = true
+            // An earlier peer may still send AiDex data and seals under a valid repair ticket.
+            val repair = WearSync2.encodeChunk(
+                alias, longArrayOf(missing, 1120, 1040), 0, 1, true, 0L,
+                true, true, intArrayOf(1120), byteArrayOf(0), repairTicket = exchange.ticket,
+            )
+            WearSync2.onChunk(repair, "phone")
+            check(Natives.batches == 0 && WearSealedDisplayStore.coverage == null)
+            val olderReceipt = WearHistoryRepair.encode(exchange.copy(stamps = mapOf(alias to setOf(missing))))
+            WearSync2.onChunk(byteArrayOf(1, WearHistoryRepair.FLAG_RECEIPT.toByte(), 0, 0, 0) + olderReceipt, "phone")
+            check(app.getLong("end", 0) == exchange.window.start)
+
+            val tail = WearSync2.encodeChunk(
+                alias, longArrayOf(missing, 1120, 1040), 0, 1, true, 0L,
+                true, true, null, null, sourceOrigin = missing - 60,
+            )
+            WearSync2.onChunk(tail, "phone")
+            check(Natives.batches == 1 && Natives.watchHistory == mapOf(missing to (112f to 104f)))
         }
         "repair-transport-retry", "repair-disconnect", "repair-watch-disabled", "repair-capability-revoked" -> {
             val app = FakeApp()
@@ -861,7 +914,7 @@ scenarios = [
     'managed-watch-handover', 'managed-watch-disconnect', 'managed-watch-stale', 'removed', 'companion-disabled',
     'request-encoding', 'request-serving', 'legacy-watch-correction', 'libre3-fill-in-correction', 'fresh-watch-origin',
     'older-peer-partial-backfill', 'history-repair', 'disable-repair-after-calibration', 'disable-repair-before-receipt',
-    'aidex-temporary-origin', 'aidex-authoritative-origin', 'repair-transport-retry', 'repair-disconnect',
+    'temporary-origin', 'authoritative-origin', 'aidex-ordinary-without-repair', 'repair-transport-retry', 'repair-disconnect',
     'repair-watch-disabled', 'repair-capability-revoked', 'repair-resume-and-finish-sweep',
 ]
 with tempfile.TemporaryDirectory(prefix='wear-sync2-test-') as directory:

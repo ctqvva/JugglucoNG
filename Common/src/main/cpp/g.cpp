@@ -508,10 +508,6 @@ static jint sensorKindForUi(const SensorGlucoseData *sens) {
 }
 
 static HealthConnectBackfillProgress healthConnectBackfillProgress;
-void invalidateHealthConnectPollBatch(SensorGlucoseData *hist) {
-  auto &cursor = hist->getinfo()->healthconnectiter;
-  healthConnectBackfillProgress.rewind(hist, cursor, cursor);
-}
 
 extern "C" JNIEXPORT void JNICALL fromjava(healthConnectReset)(JNIEnv *env,
                                                                jclass cl) {
@@ -519,7 +515,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(healthConnectReset)(JNIEnv *env,
     std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
     auto *info = sens->getinfo();
     info->healthconnectiter = info->pollstart;
-    if (info->managedFamilyCode() == 9u || sens->isAiDex())
+    if (info->managedFamilyCode() == 9u)
       healthConnectBackfillProgress.rewind(sens, info->pollstart, info->healthconnectiter);
   });
 }
@@ -536,7 +532,7 @@ fromjava(healthConnectfromSensorptr)(JNIEnv *env, jclass cl, jlong sensorptr) {
   if (!start) {
     info->healthconnectiter = start = info->pollstart;
   }
-  if (info->managedFamilyCode() == 9u || hist->isAiDex())
+  if (info->managedFamilyCode() == 9u)
     healthConnectBackfillProgress.begin(hist, start, info->pollcount);
   auto res = start | ((int)info->pollcount << 16);
   LOGGER("healthConnectfromSensorptr=%x\n", res);
@@ -550,7 +546,7 @@ extern "C" JNIEXPORT jboolean JNICALL fromjava(healthConnectWritten)(
   std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   auto *hist = reinterpret_cast<SensorGlucoseData *>(sensorptr);
   auto *info = hist->getinfo();
-  if (info->managedFamilyCode() == 9u || hist->isAiDex())
+  if (info->managedFamilyCode() == 9u)
     return healthConnectBackfillProgress.acknowledge(hist, pos, info->healthconnectiter)
                ? JNI_TRUE : JNI_FALSE;
   info->healthconnectiter = pos;
@@ -562,7 +558,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(getSensorStartmsec)(JNIEnv *env,
   if (!dataptr)
     return 0LL;
   const streamdata *sdata = reinterpret_cast<const streamdata *>(dataptr);
-  return sdata->hist->getSessionStarttime() * 1000LL;
+  return sdata->hist->getstarttime() * 1000LL;
 }
 extern "C" JNIEXPORT jint JNICALL
 fromjava(getSensorWarmupMinutes)(JNIEnv *env, jclass cl, jlong dataptr) {
@@ -1239,7 +1235,7 @@ fromjava(getSensorUiSnapshot)(JNIEnv *env, jclass cl, jstring jsensor) {
   const jlong values[6]{
       static_cast<jlong>(sensorKindForUi(sens)),
       static_cast<jlong>(info ? info->viewMode : 0),
-      static_cast<jlong>(sens->getSessionStarttime()) * 1000LL,
+      static_cast<jlong>(sens->getstarttime()) * 1000LL,
       static_cast<jlong>(sens->expectedEndTime()) * 1000LL,
       static_cast<jlong>(sens->officialendtime()) * 1000LL,
       static_cast<jlong>(info ? info->managedFamilyCode() : 0)};
@@ -1680,7 +1676,6 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
   int lifeCount = 0;
   if (start > 0 && timestamp >= start)
     lifeCount = dexslots ? hist->dexSlotFor(timestamp)
-                         : hist->isAiDex() ? hist->aidexPollSlot(timestamp)
                          : (timestamp - start) / 60;
   const uint16_t mgVal = (uint16_t)(glucose * 10.0f);
 
@@ -1952,6 +1947,7 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
       hist = sensors->gethistshort(str);
     if (hist && hist->error())
       hist = nullptr;
+    const bool aidex = hist ? hist->isAiDex() : std::string_view(str).starts_with("X-");
     const bool hasSamples = hist && hist->pollcount() > 0;
     const bool temporaryOrigin = hist && hist->hasTemporaryStreamOrigin();
     const jlong establishedOrigin = hist && !temporaryOrigin ? hist->getstarttime() : 0;
@@ -1965,30 +1961,31 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
 #endif
     // Abbott BLE IDs are not elapsed-minute indices. A populated store with
     // no origin also has no grid on which this writer can safely place data.
+    // AiDex BLE can reset its origin and rounds slots differently from this
+    // writer. Keep optional repair off its grid and let pending local setup
+    // establish its own origin before accepting ordinary history.
     if ((hist && hist->isLibre2() && hist->hasLibrePatchInfo()) ||
-        (hasSamples && !establishedOrigin)) {
+        (hasSamples && !establishedOrigin) ||
+        (aidex && (repairOnly || (temporaryOrigin && protectLocalHistory)))) {
       hist = nullptr;
     } else if ((!protectLocalHistory || temporaryOrigin) && firstTimestamp > 0 &&
                (!repairOnly || !establishedOrigin)) {
       // The sender's hint and the fallback are only for new origins. Passing
       // an older origin to the shell initializer would reindex existing polls.
+      const jlong originHint = aidex ? 0 : sourceOrigin;
       const jlong start = establishedOrigin ? establishedOrigin
-          : sourceOrigin > 0 && sourceOrigin <= firstTimestamp ? sourceOrigin
+          : originHint > 0 && originHint <= firstTimestamp ? originHint
           : std::max<jlong>(1, firstTimestamp - 3600);
       // A fresh generic mirror normally has at least 15 days of minute slots.
       // Reserving history before its first tail must leave it comparable
       // headroom for future live samples. Existing mappings never resize here.
       size_t minimumRecords = 0;
-      if (!establishedOrigin && sourceOrigin > 0 && firstTimestamp - start > 3600) {
+      if (!establishedOrigin && originHint > 0 && firstTimestamp - start > 3600) {
         const auto reservedMinutes = std::min<jlong>((firstTimestamp - start) / 60, 4 * 24 * 60);
         minimumRecords = 15 * 24 * 60 + static_cast<size_t>(reservedMinutes);
       }
       hist = reinterpret_cast<SensorGlucoseData *>(ensureSensorShellInternal(
           str, start, minimumRecords));
-      if (hist && !establishedOrigin && hist->isAiDex()) {
-        hist->getinfo()->aidexMirrorGrid = true;
-        hist->getinfo()->aidexSlotPolicyKnown = true;
-      }
 #ifdef WEAROS
       // Preserve unknown provenance on legacy mirrors, even when their shape
       // permits revisions. A populated store is never relabeled peer-only.

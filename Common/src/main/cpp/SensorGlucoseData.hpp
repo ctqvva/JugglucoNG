@@ -291,9 +291,6 @@ public:
       struct {
         uint16_t wearduration2;
         uint8_t warmup2;
-        // AiDex uses its serial for identity. These bytes are the Libre
-        // ident payload on Libre records and the BLE activation on AiDex.
-        uint32_t aidexSessionStart;
       };
       // Air alone uses askEarlier; its wear/warmup live in the first union.
       struct { // Do not read wearduration2/warmup2 for an Air sensor.
@@ -371,10 +368,6 @@ public:
     uint8_t managedFamilyHigh : 1;
     // Set only by generic shell initialization. Existing files read zero.
     uint8_t temporaryStreamStart : 1;
-    // WearSync2 has always indexed mirror windows by elapsed whole minutes.
-    // Locally initialized AiDex windows retain the driver's nearest-minute grid.
-    uint8_t aidexMirrorGrid : 1;
-    uint8_t aidexSlotPolicyKnown : 1;
 
     void setStreamStart(uint32_t start) {
       starttime = start;
@@ -963,7 +956,7 @@ public:
   }
   int getWarmupSEC() const { return getWarmupMIN() * 60; }
   uint32_t officialendtime() const {
-    return getSessionStarttime() + getweardurationSEC();
+    return getstarttime() + getweardurationSEC();
   }
   int expectedWearDuration() const {
     if (isSibionics()) {
@@ -982,7 +975,7 @@ public:
     return getweardurationSEC() + 12 * 60 * 60;
   }
   uint32_t expectedEndTime() const {
-    return getSessionStarttime() + expectedWearDuration();
+    return getstarttime() + expectedWearDuration();
   }
 
   uint32_t getmaxtime() const {
@@ -1012,7 +1005,7 @@ public:
     // Without this checkinfo() retires a sensor that is still sending.
     if (isManagedLibre3())
       minutes += 24 * 60;
-    uint32_t maxtime = minutes * 60 + getSessionStarttime();
+    uint32_t maxtime = minutes * 60 + getstarttime();
 
     // ARCHITECTURAL FIX: Support Custom Calibration for aged sensors.
     // If user enabled Custom Calibration (index != 0), we allow the sensor to
@@ -1030,12 +1023,6 @@ public:
   uint32_t getstarttime() const {
     auto *info = getinfo();
     return info ? info->starttime : 0;
-  }
-  uint32_t getSessionStarttime() const {
-    const auto *info = getinfo();
-    if (!info)
-      return 0;
-    return info->aidex && info->aidexSessionStart ? info->aidexSessionStart : info->starttime;
   }
   int32_t getstarthistory() const {
     auto *info = getinfo();
@@ -1553,30 +1540,6 @@ static int getgeneration(const char *info) {
   }
   bool isAccuChek() const { return getinfo()->accuChek; }
   bool isAiDex() const { return getinfo()->aidex; }
-  int aidexPollSlot(uint32_t timestamp) {
-    auto *info = getinfo();
-    if (!info->aidexSlotPolicyKnown) {
-      // Older records lack the policy bit. Only a sample in the second half
-      // of a minute can distinguish the mirror and driver grids.
-      bool floorSlots = false;
-      bool nearestSlots = false;
-      for (int index = info->pollstart, count = pollcount(); index < count; ++index) {
-        const auto &sample = polls[index];
-        if (sample.getmgdL() <= 0 || sample.t < info->starttime)
-          continue;
-        const auto elapsed = sample.t - info->starttime;
-        if (elapsed % 60 >= 30) {
-          const int minute = elapsed / 60;
-          floorSlots |= minute == index;
-          nearestSlots |= minute + 1 == index;
-        }
-      }
-      info->aidexMirrorGrid = floorSlots && !nearestSlots;
-      info->aidexSlotPolicyKnown = true;
-    }
-    const auto elapsed = static_cast<uint64_t>(timestamp - info->starttime);
-    return (elapsed + (info->aidexMirrorGrid ? 0 : 30)) / 60;
-  }
   bool isAir() const { return getinfo()->air; }
   int streaminterval() const {
     const int res = (isDexcom() || isAccuChek() || isAir()) ? 5 : 1;
@@ -2473,7 +2436,7 @@ uint32_t getlastpolltime() const {
       LOGGER("savepollallIDsonly count=%d<id=%d\n", count, id);
       const uint32_t startiter = tim - (id - count) * secs;
       if constexpr (secs == 60) {
-        if (!count && !isAiDex()) {
+        if (!count) {
           LOGAR("savepollallIDsonly !count");
           const auto starttime = getinfo()->starttime;
           if (starttime > startiter || (startiter - starttime) > 60 * 60) {
@@ -2512,7 +2475,7 @@ uint32_t getlastpolltime() const {
     if (count < id) {
       const uint32_t startiter = tim - (id - count) * secs;
       if constexpr (secs == 60) {
-        if (!count && !isAiDex()) {
+        if (!count) {
           const auto starttime = getinfo()->starttime;
           if (starttime > startiter || (startiter - starttime) > 60 * 60) {
             getinfo()->starttime = startiter - 80;
@@ -3122,39 +3085,10 @@ void setbackuptime(int ind,uint32_t starttime) {
     }
   }
 
-  void rebaseDirectStreamWindow(uint32_t starttime, uint32_t retainFrom = 0) {
+  void rebaseDirectStreamWindow(uint32_t starttime) {
     auto *info = getinfo();
     if (!info || !starttime)
       return;
-
-    const int64_t shiftMinutes =
-        (static_cast<int64_t>(starttime) - info->starttime) / 60;
-    int first = 0;
-    int end = 0;
-    if (retainFrom && shiftMinutes > 0 && shiftMinutes < pollcount()) {
-      // Move only towards lower indices. Keep the existing minute phase so
-      // every surviving timestamp maps to its old slot minus the same shift.
-      const int count = pollcount();
-      for (int from = shiftMinutes; from < count; ++from) {
-        const int to = from - shiftMinutes;
-        const auto scan = polls[from];
-        if (scan.getmgdL() > 0 && scan.t >= retainFrom) {
-          polls[to] = scan;
-          polls[to].id = to;
-          rawpolls[to] = rawpolls[from];
-          temppolls[to] = temppolls[from];
-          if (!end)
-            first = to;
-          end = to + 1;
-        } else {
-          polls[to] = {};
-          rawpolls[to] = {};
-          temppolls[to] = 0;
-        }
-      }
-      if (end)
-        starttime = info->starttime + shiftMinutes * 60;
-    }
 
     // The Health Connect cursor is a poll index, and direct-stream indices
     // count minutes from starttime. Left alone it points into the old window:
@@ -3165,32 +3099,27 @@ void setbackuptime(int ind,uint32_t starttime) {
     // duplicates. 0 (a window that starts past the cursor) means "from
     // pollstart", i.e. everything in the new window is still to export.
     if (const int cursor = info->healthconnectiter; cursor > 0) {
+      const int64_t shiftMinutes =
+          (static_cast<int64_t>(starttime) - info->starttime) / 60;
       const int64_t moved = cursor - shiftMinutes;
       info->healthconnectiter = static_cast<uint16_t>(
           std::clamp<int64_t>(moved, 0, UINT16_MAX));
     }
 
-    info->setStreamStart(starttime);
-    info->pollcount = end;
-    info->pollstart = first;
+    info->starttime = starttime;
+    info->temporaryStreamStart = false;
+    info->pollcount = 0;
+    info->pollstart = 0;
     info->lastHistoricLifeCountReceivedPos = 12;
 
-    auto clearTail = [end](auto &lane) {
-      if (auto *data = std::data(lane))
-        std::fill(data + end, data + std::size(lane), std::remove_reference_t<decltype(*data)>{});
-    };
-    clearTail(polls);
-    clearTail(rawpolls);
-    clearTail(temppolls);
-
-    if (retainFrom && shiftMinutes > 0) {
-      const auto shiftCursor = [shiftMinutes](int64_t cursor) {
-        return std::max<int64_t>(0, cursor - shiftMinutes);
-      };
-      const auto upload = __atomic_load_n(&info->nightiter, __ATOMIC_RELAXED);
-      nightscoutHistoryProgress.rewind(shiftCursor(upload), info->nightiter);
-      info->broadcastfrom = shiftCursor(info->broadcastfrom);
-      info->libreCurrentIter = shiftCursor(info->libreCurrentIter);
+    if (polls.data()) {
+      memset(polls.data(), 0, polls.count() * sizeof(ScanData));
+    }
+    if (rawpolls.data()) {
+      memset(rawpolls.data(), 0, rawpolls.count() * sizeof(RawData));
+    }
+    if (temppolls.data()) {
+      memset(temppolls.data(), 0, temppolls.count() * sizeof(uint16_t));
     }
 
     for (auto &up : info->update) {
