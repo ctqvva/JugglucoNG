@@ -98,6 +98,33 @@ class FutanAlgorithmTests {
     }
 
     @Test
+    fun highSlopeAndEdgeCasesMatchNativePreprocessOracle() {
+        val root = resource("high-slope-oracle.json")
+        val hsCases = root.getJSONArray("high_slope_cases")
+        assertEquals(19, hsCases.length())
+        for (i in 0 until hsCases.length()) {
+            val c = hsCases.getJSONObject(i)
+            val adcJson = c.getJSONArray("adc")
+            val adc = FloatArray(adcJson.length()) { adcJson.getDouble(it).toFloat() }
+            val got = FutanAlgorithm.preprocessAdc(adc)
+            val expectedV2110 = c.getDouble("expected_v2110").toFloat()
+            val expectedV2116 = c.getDouble("expected_v2116").toFloat()
+            assertEquals("id=${c.getString("id")} v2110", expectedV2110, got, 1e-5f)
+            assertEquals("id=${c.getString("id")} v2116", expectedV2116, got, 1e-5f)
+        }
+        val edgeCases = root.getJSONArray("edge_cases")
+        assertTrue(edgeCases.length() >= 5)
+        for (i in 0 until edgeCases.length()) {
+            val c = edgeCases.getJSONObject(i)
+            val adcJson = c.getJSONArray("adc")
+            val adc = FloatArray(adcJson.length()) { adcJson.getDouble(it).toFloat() }
+            val got = FutanAlgorithm.preprocessAdc(adc)
+            val expected = c.getDouble("expected_v2116").toFloat()
+            assertEquals("edge=${c.getString("id")}", expected, got, 1e-5f)
+        }
+    }
+
+    @Test
     fun trendCodesFollowVendorThresholds() {
         assertEquals(-1, FutanAlgorithm.trend(emptyList()))
         assertEquals(0, FutanAlgorithm.trend(listOf(5f, 5f)))

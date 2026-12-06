@@ -281,68 +281,74 @@ class FutanAlgorithm {
         return fitted
     }
 
-    private fun preprocess(values: FloatArray): Float {
-        val filtered = FloatArray(values.size)
-        var count = 0
-        for (v in values) {
-            if (v >= 0.5f && v < 50f && !v.isNaN()) {
-                filtered[count++] = v
-            }
-        }
-        if (count == 0) return 0f
-        val mean = calcMean(filtered, count)
-        val std = calcStd(filtered, count)
-        if (std.toDouble() / (mean.toDouble() + 1e-6) < 0.025) return mean
-        val second = FloatArray(count)
-        var secondCount = 0
-        for (i in 0 until count) {
-            if (abs(filtered[i] - mean) < std) second[secondCount++] = filtered[i]
-        }
-        if (secondCount == 0) return mean
-        val (slope, _) = linearFitting(second, secondCount)
-        return if (abs(slope).toDouble() < 0.025) calcMean(second, secondCount)
-        else (secondCount - 1).toFloat()
-    }
-
-    private fun calcMean(values: FloatArray, count: Int): Float {
-        var sum = 0f
-        for (i in 0 until count) sum += values[i]
-        return sum / count.toFloat()
-    }
-
-    private fun calcStd(values: FloatArray, count: Int): Float {
-        if (count < 1) return 0f
-        var sum = 0f
-        for (i in 0 until count) sum += values[i]
-        val mean = sum / count.toFloat()
-        var squares = 0f
-        for (i in 0 until count) {
-            val diff = values[i] - mean
-            squares += diff * diff
-        }
-        return kotlin.math.sqrt(squares / count.toFloat())
-    }
-
-    private fun linearFitting(values: FloatArray, count: Int): Pair<Float, Float> {
-        var sx2 = 0f
-        var sxy = 0f
-        var sy = 0f
-        var sx = 0f
-        for (i in 0 until count) {
-            val x = i.toFloat()
-            val y = values[i]
-            sx2 += x * x
-            sxy += x * y
-            sy += y
-            sx += x
-        }
-        val n = count.toFloat()
-        val slope = (n * sxy - sy * sx) / (n * sx2 - sx * sx)
-        val intercept = sy / n - (sx / n) * slope
-        return slope to intercept
-    }
+    private fun preprocess(values: FloatArray): Float = preprocessAdc(values)
 
     companion object {
+        fun preprocessAdc(values: FloatArray): Float {
+            if (values.isEmpty()) return 0f
+            val filtered = FloatArray(values.size)
+            var count = 0
+            for (v in values) {
+                if (v > 0.5f && v < 50f) {
+                    filtered[count++] = v
+                }
+            }
+            if (count == 0) {
+                return if (values[values.size - 1] >= 50f) 50f else 0f
+            }
+            val mean = calcMean(filtered, count)
+            val std = calcStd(filtered, count)
+            if ((std.toDouble() / (mean.toDouble() + 1e-6)).toFloat() < 0.025f) return mean
+            val second = FloatArray(count)
+            var secondCount = 0
+            for (i in 0 until count) {
+                if (abs(filtered[i] - mean) < std) second[secondCount++] = filtered[i]
+            }
+            if (secondCount == 0) return 0f
+            val (slope, intercept) = linearFitting(second, secondCount)
+            if (abs(slope) <= 0.025f) return calcMean(second, secondCount)
+            val fitted = slope * (secondCount - 1).toFloat() + intercept
+            return if (fitted < 1f || !(fitted <= 50f)) second[secondCount - 1] else fitted
+        }
+
+        private fun calcMean(values: FloatArray, count: Int): Float {
+            var sum = 0f
+            for (i in 0 until count) sum += values[i]
+            return sum / count.toFloat()
+        }
+
+        private fun calcStd(values: FloatArray, count: Int): Float {
+            if (count < 1) return 0f
+            var sum = 0f
+            for (i in 0 until count) sum += values[i]
+            val mean = sum / count.toFloat()
+            var squares = 0f
+            for (i in 0 until count) {
+                val diff = values[i] - mean
+                squares += diff * diff
+            }
+            return kotlin.math.sqrt(squares / count.toFloat())
+        }
+
+        private fun linearFitting(values: FloatArray, count: Int): Pair<Float, Float> {
+            var sx2 = 0f
+            var sxy = 0f
+            var sy = 0f
+            var sx = 0f
+            for (i in 0 until count) {
+                val x = i.toFloat()
+                val y = values[i]
+                sx2 += x * x
+                sxy += x * y
+                sy += y
+                sx += x
+            }
+            val n = count.toFloat()
+            val slope = (n * sxy - sy * sx) / (n * sx2 - sx * sx)
+            val intercept = sy / n - (sx / n) * slope
+            return slope to intercept
+        }
+
         fun trend(records: List<Float>): Int {
             if (records.isEmpty()) return -1
             val n = records.size
