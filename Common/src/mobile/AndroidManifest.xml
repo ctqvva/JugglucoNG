@@ -128,9 +128,6 @@
             android:resizeableActivity="true"
             android:screenOrientation="user"
             tools:ignore="DiscouragedApi">
-            <intent-filter>
-                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
-            </intent-filter>
             <!-- Long press on the quiet-window tile: the alert settings. -->
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
@@ -182,16 +179,28 @@
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
-  <activity-alias
-      android:name="ViewPermissionUsageActivity"
-      android:exported="true"
-      android:targetActivity=".MainActivity"
-      android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
-    <intent-filter>
-      <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
-      <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
-    </intent-filter>
-  </activity-alias>
+        <activity
+            android:name=".ui.PermissionDetailsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".ui.PermissionDetailsActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".MessageReceiver"
