@@ -57,7 +57,8 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
     private var nexttimes:LongArray?=null
 
     private fun setnodes(ns:Set<Node>) {
-        val wasEmpty = nodes?.isEmpty()
+        val previous = nodes
+        val wasEmpty = previous?.isEmpty()
         nodes = ns
         val len: Int = nodes?.size ?: 0
         nexttimes = LongArray(len)
@@ -68,6 +69,16 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
             runCatching { SensorOwnershipRuntime.onPeerReachabilityChanged(!ns.isEmpty()) }
         }
         ns.forEach { WearAlertSync.pushTo(it.id) }
+        val previousIds = previous.orEmpty().mapTo(HashSet()) { it.id }
+        val reachableIds = ns.mapTo(HashSet()) { it.id }
+        if (previousIds != reachableIds) {
+            if (isWearable) WearSync2.onRepairPeersChanged(reachableIds)
+            // Negotiate along with discovery traffic, including when the phone
+            // re-enables sync and a watch reading locally has no history request.
+            for (id in reachableIds - previousIds) {
+                nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake())
+            }
+        }
         sendnetinfo();
     }
     public fun nulltimes() {
@@ -385,6 +396,7 @@ companion object {
         wearableApiUnavailable = true
         messagesender?.nodes = emptySet()
         messagesender?.nexttimes = LongArray(0)
+        if (isWearable) WearSync2.onRepairPeersChanged(emptySet())
         val now = System.currentTimeMillis()
         if (now - wearableApiUnavailableLoggedAt >= WEAR_API_UNAVAILABLE_LOG_INTERVAL_MS) {
             val detail = th?.message ?: "API_UNAVAILABLE"
@@ -474,6 +486,7 @@ companion object {
     fun shutdownwearos() {
         val sender = messagesender ?: return
         messagesender = null
+        if (isWearable) WearSync2.onRepairPeersChanged(emptySet())
         runCatching {
             sender.nodes = emptySet()
             sender.nexttimes = LongArray(0)
@@ -500,14 +513,14 @@ companion object {
         // Advertise the protocol version on the same handshake, so the phone can answer with its
         // own and both sides can see a mismatched build (plan §6 Q2). A missed report is harmless:
         // each managed message also carries its own version.
-        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.handshake())
       }
 
     /** Advertises this build's protocol version (plan §6 Q2). */
     @JvmStatic
     public fun sendProtocol() {
         val sender = messagesender ?: return
-        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.sendmessage(WearMessagePath.PROTOCOL, WearProtocol.handshake())
     }
 
     /** Advertises this build's protocol version to one peer. */
@@ -515,7 +528,16 @@ companion object {
     public fun sendProtocol(nodeName: String?) {
         val target = nodeName ?: return
         val sender = messagesender ?: return
-        sender.nameSendMessage(target, WearMessagePath.PROTOCOL, WearProtocol.versionLine().toByteArray(Charsets.UTF_8))
+        sender.nameSendMessage(target, WearMessagePath.PROTOCOL, WearProtocol.handshake())
+    }
+
+    /** Called while the companion transport can still notify connected watches. */
+    internal fun withdrawHistoryRepairCapability() {
+        val sender = messagesender ?: return
+        val payload = WearProtocol.versionLine().toByteArray(Charsets.UTF_8)
+        for (node in sender.nodes.orEmpty()) {
+            sender.nameSendMessage(node.id, WearMessagePath.PROTOCOL, payload)
+        }
     }
 
     @JvmStatic
@@ -596,6 +618,13 @@ companion object {
         val sender = messagesender ?: return false
         val targets = sender.nodes?.takeIf { it.isNotEmpty() } ?: return false
         return targets.all { node -> sender.nameSendMessageResult(node.id, messagePath, data, timeoutSeconds = timeoutSeconds) }
+    }
+
+    internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean {
+        if (!outgoingAllowed()) return false
+        val sender = messagesender ?: return false
+        if (sender.nodes?.any { it.id == nodeId } != true) return false
+        return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = 5L)
     }
 
     @Keep

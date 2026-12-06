@@ -526,10 +526,12 @@ public:
     // A Dexcom's start comes from the sensor, and its slots are counted from
     // it. A start guessed from mirrored readings must not move it.
     if (starttime > 0 && !(info && info->dexcom)) {
-      if (info && (info->starttime == 0 || starttime < info->starttime)) {
-        info->starttime = starttime;
+      const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
+      const bool temporary = hist[ind]->hasTemporaryStreamOrigin();
+      if (info && (temporary || info->starttime == 0 || starttime <= info->starttime)) {
+        info->setStreamStart(starttime);
       }
-      if (sensorlist()[ind].starttime == 0 || starttime < sensorlist()[ind].starttime) {
+      if (temporary || sensorlist()[ind].starttime == 0 || starttime < sensorlist()[ind].starttime) {
         sensorlist()[ind].starttime = starttime;
       }
     } else if (sensorlist()[ind].starttime == 0) {

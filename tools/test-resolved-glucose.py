@@ -64,12 +64,15 @@ def main():
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <thread>
 #include <vector>
 using namespace std;
 /* WEAR_HISTORY_ORIGIN */
 /* NIGHTSCOUT_HISTORY */
 #define LOGGER(...) ((void)0)
+#define LOGAR(...) ((void)0)
+#define LOGSTRING(...) ((void)0)
 #define JNIEXPORT
 #define JNICALL
 #define JNI_TRUE true
@@ -92,8 +95,36 @@ constexpr float convfactordL = 180.182f;
 constexpr int maxminutes = 100000;
 float gconvert(int value) { return value; }
 /* SCANDATA */;
-struct Info { unsigned family = 0; unsigned managedFamilyCode() const { return family; } uint16_t healthconnectiter = 0; uint32_t caliNr = 1, viewMode = 0, starttime = 1760000000, pollcount = 0, pollstart = 0; uint16_t nightiter = 0; CaliPara caliPara[1]; };
+struct Info {
+    unsigned family = 0;
+    unsigned managedFamilyCode() const { return family; }
+    uint32_t caliNr = 1, viewMode = 0, starttime = 1760000000, pollcount = 0, pollstart = 0;
+    uint32_t lastscantime = 0, scancount = 0, endStreamhistory = 0;
+    int32_t endhistory = 0;
+    uint16_t startedwithStreamhistory = 0, interval = 0, warmup = 0, wearduration = 0, wearduration2 = 0;
+    uint16_t healthconnectiter = 0, nightiter = 0, lastLifeCountReceived = 0, lastHistoricLifeCountReceivedPos = 0;
+    uint8_t days = 0, dupl = 0;
+    double pollinterval = 0;
+    struct { int len; } ident{}, info{};
+    bool temporaryStreamStart = false;
+    CaliPara caliPara[1];
+    /* SET STREAM START */
+};
+template<class T> struct Readall : vector<T> {
+    explicit Readall(const char *filename) {
+        ifstream input(filename, ios::binary);
+        this->assign(istreambuf_iterator<char>(input), istreambuf_iterator<char>());
+    }
+};
+void writeall(const char *filename, const void *data, size_t size) {
+    ofstream output(filename, ios::binary);
+    output.write(static_cast<const char *>(data), size);
+}
+constexpr int maxdays = 30;
 struct SensorGlucoseData {
+    static constexpr uint16_t defaultinterval = 900;
+    /* INIT INFO FILE */
+    /* TEMPORARY STREAM ORIGIN */
     static recursive_mutex &pollWriteMutex() { static recursive_mutex lock; return lock; }
     // Whether the calling thread holds the poll write lock: it is a recursive mutex,
     // so only another thread's failed try_lock can tell.
@@ -129,8 +160,21 @@ struct SensorGlucoseData {
     int getTempForPoll(int) const { noteRead(); return 0; }
     bool validPollIndex(int i) const { return i >= 0 && i < capacity; }
     bool dex = false;
+    bool libre2Patch = false;
+    bool aidex = false;
     int dexSlot = -1;
+    int sensorIndex = 0;
     bool isDexcom() const { return dex; }
+    bool isAiDex() const { return aidex; }
+    bool isSibionics() const { return false; }
+    bool isAccuChek() const { return false; }
+    bool isAir() const { return false; }
+    bool isLibre3() const { return false; }
+    bool isMirrorShell() const { return !dex && !libre2Patch && !aidex; }
+    bool isLibre2() const { return libre2Patch; }
+    bool hasLibrePatchInfo() const { return libre2Patch; }
+    void clearSensorError() {}
+    void rebaseDirectStreamWindow(uint32_t) { assert(false); }
     int dexSlotFor(uint32_t) const { noteRead(); return dexSlot; }
     bool hasStreamID(int i) const { noteRead(); return polls[i].getmgdL() > 0; }
     int getRawForPoll(const ScanData *poll) const {
@@ -189,6 +233,11 @@ void copyfixedsensorname(char *out, size_t size, const sensorname_t *name) {
 }
 '''
     code = code.replace("/* SCANDATA */", extract("SensorGlucoseData.hpp", "struct ScanData"))
+    for token, signature in (
+            ("SET STREAM START", "void setStreamStart("),
+            ("INIT INFO FILE", "static void initInfoFile("),
+            ("TEMPORARY STREAM ORIGIN", "bool hasTemporaryStreamOrigin() const")):
+        code = code.replace(f"/* {token} */", extract("SensorGlucoseData.hpp", signature))
     code = code.replace("/* NIGHTSCOUT_HISTORY */", "\n".join(
         (CPP / name).read_text().replace("#pragma once", "")
         for name in ("nightscouthistoryprogress.hpp", "net/watchserver/nightscoutbacklog.hpp")
@@ -206,35 +255,67 @@ using jfloat = float;
 using RawData = SensorGlucoseData::RawData;
 bool backup = false;
 void syncListStarttime(SensorGlucoseData *, uint32_t) {}
-int compactRawMgdl(float) { return 0; }
 SensorGlucoseData *batchSensor = nullptr;
+SensorGlucoseData *unregisteredSensor = nullptr;
 struct Sensors {
+    struct Sensor {
+        uint32_t starttime = 0;
+        void reactivateFromData() {}
+    } sensor;
+    Sensor *getsensor(int) { return &sensor; }
+    int sensorindexshort(const char *id) { return getSensorData(id) ? 0 : -1; }
+    SensorGlucoseData *getSensorData(int index) { return index == 0 ? batchSensor : nullptr; }
     SensorGlucoseData *getSensorData(const char *id) {
         return batchSensor && batchSensor->id == id ? batchSensor : nullptr;
     }
     SensorGlucoseData *gethistshort(const char *id) {
         return string_view(id) == "legacy-alias" ? batchSensor : nullptr;
     }
+    int addsensor(string_view id) {
+        assert(unregisteredSensor && unregisteredSensor->id == id && id.starts_with("X-"));
+        batchSensor = unregisteredSensor;
+        unregisteredSensor = nullptr;
+        const auto infoPath = batchSensor->id + "/info.dat";
+        SensorGlucoseData::initInfoFile(infoPath.c_str());
+        ifstream(infoPath, ios::binary).read(reinterpret_cast<char *>(&batchSensor->info), sizeof(Info));
+        batchSensor->aidex = true;
+        sensor.starttime = batchSensor->getstarttime();
+        return 0;
+    }
 } sensorStore;
 Sensors *sensors = &sensorStore;
 int shellEnsures = 0, seeds = 0, streamings = 0;
-SensorGlucoseData *ensureDirectStreamShellForId(const char *, uint32_t) {
+size_t shellMinimumRecords = 0;
+SensorGlucoseData *ensureDirectStreamShellForId(const char *, uint32_t start,
+                                               size_t minimumRecords = 0) {
     ++shellEnsures;
+    shellMinimumRecords = minimumRecords;
+    // Sensoren::ensureDirectStreamShell also applies the requested earlier
+    // origin before ensureSensorShellInternal sees the resulting shell.
+    if (batchSensor && start && !batchSensor->dex &&
+        (batchSensor->hasTemporaryStreamOrigin() || !batchSensor->info.starttime || start <= batchSensor->info.starttime)) {
+        if (batchSensor->hasTemporaryStreamOrigin()) sensorStore.sensor.starttime = start;
+        batchSensor->info.setStreamStart(start);
+    }
     return batchSensor;
-}
-static jlong ensureSensorShellInternal(const char *, jlong start, size_t) {
-    ++shellEnsures;
-    assert(SensorGlucoseData::lockHeld());
-    if (!batchSensor) return 0;
-    if (!batchSensor->info.starttime || start < batchSensor->info.starttime)
-        batchSensor->info.starttime = start;
-    return reinterpret_cast<jlong>(batchSensor);
 }
 bool isManagedDirectStreamSensorId(JNIEnv *, const char *id) {
     return string_view(id).starts_with("SIBI:");
 }
 void seedDirectStreamStateIfMissing(SensorGlucoseData *, time_t) { ++seeds; }
 void setstreaming(SensorGlucoseData *) { ++streamings; }
+bool streamHistory() { return false; }
+struct streamdata {
+    streamdata(int index, SensorGlucoseData *hist) : sensorindex(index), hist(hist) {}
+    int sensorindex;
+    SensorGlucoseData *hist;
+    bool good() const { return true; }
+};
+using aidexstream = streamdata;
+using accustream = streamdata;
+using airstream = streamdata;
+using libre2stream = streamdata;
+using libre3stream = streamdata;
 """
     trend = (CPP / "exchangetrend.hpp").read_text() if not args.trend_ref else subprocess.check_output(
         ["git", "show", f"{args.trend_ref}:Common/src/main/cpp/exchangetrend.hpp"], cwd=ROOT, text=True,
@@ -261,6 +342,7 @@ void setstreaming(SensorGlucoseData *) { ++streamings; }
     code += (CPP / "healthconnectbackfill.hpp").read_text().replace('#pragma once', '')
     code += "\nstatic HealthConnectBackfillProgress healthConnectBackfillProgress;\n"
     code += extract("net/libreview/libreview.hpp", "constexpr const char *trendName(")
+    code += extract("g.cpp", "static int compactRawMgdl(")
     code += extract("g.cpp", "static bool storeGlucoseStreamSample(")
     code += "\njint " + extract("g.cpp", "fromjava(healthConnectfromSensorptr)(")
     code += extract("g.cpp", 'extern "C" JNIEXPORT jboolean JNICALL fromjava(healthConnectWritten)(')
@@ -271,9 +353,15 @@ void setstreaming(SensorGlucoseData *) { ++streamings; }
     code += "\njint " + extract("g.cpp", "fromjava(getSensorManagedFamilyFromSensorptr)(")
     code = code.replace("/* WEAR_HISTORY_ORIGIN */", (CPP / "wearhistoryorigin.hpp").read_text().replace('#pragma once', ''))
     code += "\n#define WEAROS\n"
+    code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getdataptr)(')
+    code += extract("g.cpp", "static SensorGlucoseData *findSensorByName(")
+    code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getWearStreamOrigin)(')
+    code += extract("aidex/java.cpp", 'extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(')
     code += extract("g.cpp", "static bool addGlucoseStreamInternal(")
+    code += extract("g.cpp", "static jlong ensureSensorShellInternal(const char *str, jlong startTimeSec,\n                                       size_t minimumRecords) {")
     code += extract("g.cpp", "static jint addGlucoseStreamBatchWithRawTempInternal(")
     code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(importWearGlucoseStreamBatchWithRawTemp)(')
+    code += extract("g.cpp", 'extern "C" JNIEXPORT jint JNICALL fromjava(addGlucoseStreamBatchWithRawTemp)(')
     code += "\n#undef WEAROS\n"
     for signature in [
         "double calibrateValue(const CaliPara &cali ,const ScanData &el)",
@@ -505,7 +593,7 @@ int main() {
         // object also models process restart before the delayed older chunk.
         managed.wearHistoryOrigin = WearHistoryOrigin{};
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                                                     &raws, &temps, managed.id.c_str(), false) == 1);
+                                                     &raws, &temps, managed.id.c_str(), false, 0, false) == 1);
         managed.watching = false;
         assert(managed.readsHeld > 0 && managed.readsUnheld == 0);
         assert(managed.polls[2].getmgdL() == 100);
@@ -516,16 +604,16 @@ int main() {
         assert(shellEnsures == 0 && seeds == 0 && streamings == 0);
         // Replay, including a native alias, is a no-op.
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                                                     &raws, &temps, "legacy-alias", false) == 0);
+                                                     &raws, &temps, "legacy-alias", false, 0, false) == 0);
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                                                     &raws, &temps, "unknown", true) == 0);
+                                                     &raws, &temps, "unknown", true, 0, false) == 0);
         assert(shellEnsures == 0);
         // A subsequent local sample/algorithm rebuild can replace a filled gap.
         assert(storeGlucoseStreamSample(&managed, managed.id.c_str(), start + 2*60,
                                         12.3f, 120, 35, true, true, true, nullptr));
         assert(managed.polls[2].getmgdL() == 123);
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                                                     &raws, &temps, managed.id.c_str(), true) == 0);
+                                                     &raws, &temps, managed.id.c_str(), true, 0, false) == 0);
         assert(managed.polls[2].getmgdL() == 123);
         // Whichever thread gets the slot first, the local driver wins. Both
         // use the production writer and the same recursive poll-write lock.
@@ -535,7 +623,7 @@ int main() {
             managed.polls[3] = {};
             thread peer([&] {
                 importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &racingTimes,
-                    &racingValues, &racingRaws, &racingTemps, managed.id.c_str(), false);
+                    &racingValues, &racingRaws, &racingTemps, managed.id.c_str(), false, 0, false);
             });
             thread live([&] {
                 assert(storeGlucoseStreamSample(&managed, managed.id.c_str(), start + 3*60,
@@ -546,7 +634,7 @@ int main() {
         }
         managed.info.starttime = 0;
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                                                     &raws, &temps, managed.id.c_str(), false) == 0);
+                                                     &raws, &temps, managed.id.c_str(), false, 0, false) == 0);
         assert(managed.getstarttime() == 0);
         batchSensor = nullptr;
     }
@@ -560,11 +648,11 @@ int main() {
         vector<float> values{10}, raws{100}, temps{0};
         // A fresh watch that has only mirrored retains normal phone revisions.
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                    &raws, &temps, peer.id.c_str(), false) == 1);
+                    &raws, &temps, peer.id.c_str(), false, 0, false) == 1);
         peer.wearHistoryOrigin = WearHistoryOrigin{};
         values[0] = 12;
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                    &raws, &temps, peer.id.c_str(), false) == 1);
+                    &raws, &temps, peer.id.c_str(), false, 0, false) == 1);
         assert(peer.polls[60].getmgdL() == 120);
         // Takeover: the actual driver batch writer persists local provenance.
         times[0] += 60;
@@ -581,7 +669,7 @@ int main() {
         times = {start - 60, start + 120, start + 3660};
         values = {9, 10, 20}; raws = {90, 100, 200}; temps = {0, 0, 0};
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                    &raws, &temps, peer.id.c_str(), false) == 1);
+                    &raws, &temps, peer.id.c_str(), false, 0, false) == 1);
         assert(shellEnsures == ensures && peer.getstarttime() == start);
         assert(!memcmp(&local, &peer.polls[61], sizeof(local)));
         assert(peer.rawpolls[61].raw == 89 && peer.temppolls[61] == localTemp);
@@ -592,13 +680,183 @@ int main() {
         assert(peer.getstarttime() == start && peer.polls[62].getmgdL() == 172);
         assert(!memcmp(&local, &peer.polls[61], sizeof(local)));
         assert(peer.rawpolls[61].raw == 89 && peer.temppolls[61] == localTemp);
-        // Pre-upgrade populated records have unknown provenance: protect them.
+        // A pre-upgrade local store may lack the provenance sidecar. A pending
+        // ordinary chunk and a repair after handoff still protect its sample.
         remove((peer.id + "/wear-history-origin").c_str());
         peer.wearHistoryOrigin = WearHistoryOrigin{};
         assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
-                    &raws, &temps, peer.id.c_str(), false) == 0);
+                    &raws, &temps, peer.id.c_str(), false, 0, false) == 0);
         assert(peer.getstarttime() == start && shellEnsures == ensures + 1);
+        times = {start + 240, start + 3660};
+        values = {11, 20}; raws = {110, 200}; temps = {0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, peer.id.c_str(), false, start - 60, true) == 1);
+        assert(peer.polls[4].getmgdL() == 110 && peer.getstarttime() == start);
         assert(!memcmp(&local, &peer.polls[61], sizeof(local)));
+        assert(peer.rawpolls[61].raw == 89 && peer.temppolls[61] == localTemp);
+        assert(!filesystem::exists(peer.id + "/wear-history-origin"));
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData legacyMirror{"0D1234ABC"};
+        filesystem::create_directory(legacyMirror.id);
+        legacyMirror.capacity = 128;
+        batchSensor = &legacyMirror;
+        const auto start = legacyMirror.getstarttime();
+        const auto slot = 60;
+        vector<jlong> times{start + slot * 60};
+        vector<float> values{14.9f}, raws{141}, temps{0};
+        // Ordinary WearSync2's original JNI entry point wrote this phone
+        // fill-in when the watch had no local driver for the sensor.
+        assert(addGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str()) == 1);
+        assert(legacyMirror.polls[slot].getmgdL() == 149);
+        assert(!filesystem::exists(legacyMirror.id + "/wear-history-origin"));
+        values[0] = 11.2f;
+        raws[0] = 107;
+        // The late clinical minute replaces the five-minute fill-in at the
+        // same timestamp. An optional repair can never perform this revision.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, true) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 149);
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start - 60, false) == 1);
+        assert(legacyMirror.polls[slot].getmgdL() == 112 && legacyMirror.polls[slot].t == times[0]);
+        assert(legacyMirror.rawpolls[slot].raw == compactRawMgdl(107));
+        assert(legacyMirror.pollcount() == slot + 1 && legacyMirror.getstarttime() == start);
+        assert(!filesystem::exists(legacyMirror.id + "/wear-history-origin"));
+        legacyMirror.info.family = 9;
+        values[0] = 15;
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, false) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 112);
+        legacyMirror.info.family = 0;
+        // Even a plain shell must honor a persisted transition to local history.
+        assert(legacyMirror.wearHistoryOrigin.markLocal(legacyMirror.id));
+        legacyMirror.wearHistoryOrigin = WearHistoryOrigin{};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, legacyMirror.id.c_str(), false, start, false) == 0);
+        assert(legacyMirror.polls[slot].getmgdL() == 112);
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData mirror{"0Dtail-first"};
+        filesystem::create_directory(mirror.id);
+        batchSensor = &mirror;
+        const uint32_t origin = mirror.getstarttime();
+        mirror.info.starttime = 0;
+        mirror.capacity = 128;
+        vector<jlong> times{origin + 3607};
+        vector<float> values{14}, raws{145}, temps{0};
+        // A tail-first import reserves the sender's phase for later repair.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin, false) == 1);
+        assert(shellMinimumRecords == (15 * 24 * 60) + 60);
+        assert(mirror.getstarttime() == origin && mirror.polls[60].t == times[0]);
+        const auto tail = mirror.polls[60];
+        // An ordinary partial backfill from an older peer comes in without
+        // an origin hint. Its first rows would move the start and overwrite
+        // slot 0 or the tail before the remaining chunks could arrive.
+        times = {origin - 3600, origin - 1, origin, origin + 7 * 60};
+        values = {8, 9, 10, 11}; raws = {80, 90, 100, 110}; temps = {0, 0, 0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, 0, false) == 2);
+        assert(mirror.getstarttime() == origin && mirror.pollcount() == 61);
+        assert(mirror.polls[0].t == origin && mirror.polls[0].getmgdL() == 100);
+        assert(mirror.polls[7].t == times[3] && mirror.polls[7].getmgdL() == 110);
+        assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
+        times = {origin - 7}; values = {8}; raws = {80}; temps = {0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin - 60, false) == 0);
+        assert(mirror.polls[0].t == origin && mirror.polls[0].getmgdL() == 100);
+        assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
+
+        const auto ensures = shellEnsures;
+        times = {origin - 7, origin + 127, origin + 3607};
+        values = {8, 11, 12}; raws = {80, 110, 120}; temps = {0, 0, 0};
+        // An older request from a different origin cannot rebase or replace
+        // the established store. Only the missing, addressable slot lands.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin - 60, true) == 1);
+        assert(shellEnsures == ensures && mirror.getstarttime() == origin);
+        assert(mirror.polls[0].getmgdL() == 100 && mirror.polls[2].t == times[1]);
+        assert(mirror.polls[2].getmgdL() == 110 && mirror.rawpolls[2].raw > 0);
+        assert(!memcmp(&tail, &mirror.polls[60], sizeof(tail)));
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin, true) == 0);
+        mirror.libre2Patch = true;
+        times = {origin + 187}; values = {12}; raws = {120}; temps = {0};
+        // A real Libre 2 record has an Abbott ID grid, even while disconnected.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, mirror.id.c_str(), false, origin, true) == 0);
+        assert(mirror.polls[3].getmgdL() == 0);
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData aidex{"X-ordinary"};
+        filesystem::create_directory(aidex.id);
+        aidex.capacity = 128;
+        unregisteredSensor = &aidex;
+        const jlong tailTime = time(nullptr) - 60;
+        const jlong origin = tailTime - 3600;
+        const jlong repairOrigin = tailTime - 78 * 3600;
+        vector<jlong> times{tailTime};
+        vector<float> values{12}, raws{112}, temps{0};
+        const auto ensures = shellEnsures;
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, repairOrigin, true) == 0);
+        assert(shellEnsures == ensures && batchSensor == nullptr);
+
+        // Fresh AiDex setup reaches addsensor via the real getdataptr path.
+        const auto ptr = getdataptr(&env, nullptr, aidex.id.c_str());
+        assert(ptr && batchSensor == &aidex && aidex.isAiDex());
+        assert(aidex.getstarttime() > 0 && aidex.hasTemporaryStreamOrigin());
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == 0);
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, repairOrigin, true) == 0);
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), true, repairOrigin, false) == 0);
+        assert(aidex.hasTemporaryStreamOrigin() && aidex.pollcount() == 0);
+        // A watch mirroring the phone can still ingest ordinary Sync2 history
+        // on the original one-hour-tail grid, even for an older sensor.
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, repairOrigin, false) == 1);
+        assert(!aidex.hasTemporaryStreamOrigin() && aidex.getstarttime() == origin);
+        assert(sensorStore.sensor.starttime == origin && aidex.polls[60].getmgdL() == 120);
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == origin);
+        assert(!filesystem::exists(aidex.id + "/wear-history-origin"));
+        // Older sync after setup cannot shift the origin or replace occupied slots.
+        times = {origin - 1, tailTime}; values = {8, 10}; raws = {80, 90}; temps = {0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, origin - 3600, false) == 0);
+        assert(aidex.getstarttime() == origin && aidex.polls[0].g == 0 && aidex.polls[60].getmgdL() == 120);
+        delete reinterpret_cast<streamdata *>(ptr);
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData aidex{"X-anchored"};
+        filesystem::create_directory(aidex.id);
+        unregisteredSensor = &aidex;
+        const auto ptr = getdataptr(&env, nullptr, aidex.id.c_str());
+        assert(ptr && aidex.hasTemporaryStreamOrigin());
+        const jlong authoritative = aidex.getstarttime();
+        // Same second as allocation, but explicitly reported by the driver.
+        aidexSetStartTime(&env, nullptr, ptr, authoritative * 1000);
+        assert(!aidex.hasTemporaryStreamOrigin() && aidex.pollcount() == 0);
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == authoritative);
+        vector<jlong> times{authoritative - 60, authoritative + 60};
+        vector<float> values{8, 12}, raws{80, 112}, temps{0, 0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), true, authoritative - 3600, true) == 0);
+        assert(aidex.getstarttime() == authoritative && aidex.pollcount() == 0);
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), true, authoritative - 3600, false) == 1);
+        assert(aidex.getstarttime() == authoritative && aidex.polls[0].g == 0 && aidex.polls[1].getmgdL() == 120);
+        // A downgraded writer can leave the bit behind when populating a grid.
+        aidex.info.temporaryStreamStart = true;
+        assert(!aidex.hasTemporaryStreamOrigin());
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == authoritative);
+        delete reinterpret_cast<streamdata *>(ptr);
         batchSensor = nullptr;
     }
     {

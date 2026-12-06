@@ -188,12 +188,15 @@ public class Natives {
         public static native long getSensorEndTime(long dataptr, boolean official);
 
         public static native long[] getSensorUiSnapshot(String sensorname);
+        /** Native history grid in seconds, or zero for an uninitialized grid. */
+        public static native long getWearStreamOrigin(String sensorname);
 
         public static native String getSensorStatusByName(String sensorname);
 
         public static native long getSensorEndTimeFromSensorptr(long sensorptr, boolean official);
 
         public static native String[] activeSensors();
+        public static native String[] wearHistorySensors(long afterSec, long throughSec);
 
         public static native byte[] bluetoothOnKey(byte[] sensorident, byte[] patchinfo);
 
@@ -783,11 +786,11 @@ public class Natives {
          * quickly) to 5 (rising quickly), or 0 for a reading that came without one. */
         public static native int addGlucoseStreamBatchWithTrend(long[] times, float[] glucoses, float[] raws, float[] temperatures, int[] trends, String sensorId);
 
-        /** Import managed Wear history. Local/unknown populated records retain their
-         * origin and occupied samples even while disconnected. Proven peer-only records
-         * retain ordinary import behavior. The provenance check and import are atomic
-         * with local writes; localOwner also forces gap-only import during warm-up. */
-        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner);
+        /** Import WearSync2 history on the existing native grid. A source origin can
+         * initialize a fresh grid. On Wear, ordinary sync may correct mirror slots,
+         * while local or unclassified driver history and repairs only fill gaps.
+         * The provenance check and import are atomic with local writes. */
+        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner, long sourceOrigin, boolean repairOnly);
 
         /** Stores an upstream final primary with persisted per-reading provenance. */
         public static native int addResolvedGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId);

@@ -202,6 +202,7 @@ object WearSealedDisplayStore {
         sealedByMinute: Map<Long, Entry>,
         nowMs: Long = System.currentTimeMillis(),
         persistNow: Boolean = true,
+        coveredMinutes: Set<Long>? = null,
     ): Boolean {
         if (serial.isBlank()) return false
         val key = sensorKey(serial)
@@ -219,7 +220,8 @@ object WearSealedDisplayStore {
                     val iter = map.entries.iterator()
                     while (iter.hasNext()) {
                         val (minute, _) = iter.next()
-                        if (minute in fromMinute..toMinute && !sealedByMinute.containsKey(minute)) {
+                        val covered = coveredMinutes?.contains(minute) ?: (minute in fromMinute..toMinute)
+                        if (covered && minute !in sealedByMinute) {
                             iter.remove()
                             mutated = true
                         }
