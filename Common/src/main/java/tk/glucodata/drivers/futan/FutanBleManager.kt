@@ -64,27 +64,51 @@ class FutanBleManager(
     private var portableSerialRequested = false
     private var notificationsStarted = false
     private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
+    @Volatile
     private var probeTracker: FutanCurrentProbe.SessionTracker? = null
     private var probeIntervalMs = FutanCurrentProbe.DEFAULT_INTERVAL_MS
+    private val probeTimeoutRunnable = Runnable {
+        if (stopped || !linkUp || mBluetoothGatt == null) return@Runnable
+        val tracker = probeTracker ?: return@Runnable
+        tracker.onPollTimeout(System.currentTimeMillis())?.let { Log.w(TAG, it) }
+        if (tracker.isBudgetExhausted()) {
+            Log.i(
+                TAG,
+                "subCurrentProbe finished polls=${tracker.pollsSent} responses=${tracker.responsesReceived} timeouts=${tracker.timeoutsCount}",
+            )
+        }
+    }
     private val probeRunnable = object : Runnable {
         override fun run() {
             if (stopped || !linkUp || mBluetoothGatt == null) return
             val tracker = probeTracker ?: return
             val current = session ?: return
-            if (!tracker.canPoll()) {
-                Log.i(TAG, "subCurrentProbe finished polls=${tracker.pollsSent} responses=${tracker.responsesReceived}")
+            if (tracker.isBudgetExhausted()) {
+                if (!tracker.requestInFlight) {
+                    Log.i(
+                        TAG,
+                        "subCurrentProbe finished polls=${tracker.pollsSent} responses=${tracker.responsesReceived} timeouts=${tracker.timeoutsCount}",
+                    )
+                }
                 return
             }
-            val queueIdle = synchronized(txLock) { !txInFlight && txQueue.isEmpty() }
-            if (current.isAuthorized && !current.historyInFlight && queueIdle) {
-                val actions = current.requestCurrentSample()
-                if (actions.isNotEmpty()) {
-                    val count = tracker.notePollSent()
-                    Log.i(TAG, "subCurrentProbe poll=$count/${tracker.maxPolls} t=${System.currentTimeMillis()}")
-                    execute(actions)
-                }
-            }
             if (tracker.canPoll()) {
+                val queueIdle = synchronized(txLock) { !txInFlight && txQueue.isEmpty() }
+                if (current.isAuthorized && !current.historyInFlight && queueIdle) {
+                    val actions = current.requestCurrentSample()
+                    if (actions.isNotEmpty()) {
+                        val nowMs = System.currentTimeMillis()
+                        val count = tracker.notePollSent(nowMs)
+                        Log.i(TAG, "subCurrentProbe poll=$count/${tracker.maxPolls} t=$nowMs")
+                        handler.removeCallbacks(probeTimeoutRunnable)
+                        handler.postDelayed(probeTimeoutRunnable, FutanCurrentProbe.RESPONSE_TIMEOUT_MS)
+                        execute(actions)
+                    }
+                }
+            } else {
+                Log.w(TAG, "subCurrentProbe skip: previous request still in flight poll=${tracker.pollsSent}/${tracker.maxPolls}")
+            }
+            if (!tracker.isBudgetExhausted()) {
                 handler.postDelayed(this, probeIntervalMs)
             }
         }
@@ -460,9 +484,16 @@ class FutanBleManager(
                 }
                 is FutanSession.Action.CurrentSample -> {
                     val nowMs = System.currentTimeMillis()
+                    handler.removeCallbacks(probeTimeoutRunnable)
                     val tracker = probeTracker
                     if (tracker != null) {
                         Log.i(TAG, tracker.onCurrentSample(nowMs, action.sample).logLine)
+                        if (tracker.isBudgetExhausted()) {
+                            Log.i(
+                                TAG,
+                                "subCurrentProbe finished polls=${tracker.pollsSent} responses=${tracker.responsesReceived} timeouts=${tracker.timeoutsCount}",
+                            )
+                        }
                     } else {
                         Log.i(
                             TAG,
@@ -552,6 +583,7 @@ class FutanBleManager(
         val maxPolls = FutanCurrentProbe.getMaxPolls(context)
         probeTracker = FutanCurrentProbe.SessionTracker(maxPolls)
         Log.i(TAG, "subCurrentProbe armed intervalMs=$probeIntervalMs maxPolls=$maxPolls")
+        handler.removeCallbacks(probeTimeoutRunnable)
         handler.removeCallbacks(probeRunnable)
         handler.postDelayed(probeRunnable, probeIntervalMs)
     }

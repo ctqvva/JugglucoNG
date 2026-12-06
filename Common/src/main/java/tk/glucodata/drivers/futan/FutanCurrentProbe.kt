@@ -23,9 +23,12 @@ object FutanCurrentProbe {
     const val KEY_INTERVAL_MS = "sub_current_probe_interval_ms"
     const val KEY_MAX_POLLS = "sub_current_probe_max_polls"
 
+    const val DEFAULT_ENABLED = false
+
     const val MIN_INTERVAL_MS = 30_000L
     const val DEFAULT_INTERVAL_MS = 60_000L
     const val MAX_INTERVAL_MS = 300_000L
+    const val RESPONSE_TIMEOUT_MS = 10_000L
 
     const val DEFAULT_MAX_POLLS = 20
     const val MAX_ALLOWED_POLLS = 30
@@ -42,6 +45,7 @@ object FutanCurrentProbe {
         val responseCount: Int,
         val maxPolls: Int,
         val receivedAtMs: Long,
+        val rttMs: Long,
         val sample: FutanProtocol.FutanCurrentSample,
         /** `null` = first probe for this order, `true` = glucoseAdc changed within same order, `false` = unchanged. */
         val changedWithinOrder: Boolean?,
@@ -62,7 +66,7 @@ object FutanCurrentProbe {
         context.getSharedPreferences(DIAG_PREFS_NAME, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, false)
+        prefs(context).getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
 
     fun getIntervalMs(context: Context): Long =
         prefs(context).getLong(KEY_INTERVAL_MS, DEFAULT_INTERVAL_MS)
@@ -95,15 +99,51 @@ object FutanCurrentProbe {
             private set
         var responsesReceived: Int = 0
             private set
+        var timeoutsCount: Int = 0
+            private set
+        var requestInFlight: Boolean = false
+            private set
+        var requestSentAtMs: Long = 0L
+            private set
 
-        fun canPoll(): Boolean = pollsSent < cappedMaxPolls
+        fun isBudgetExhausted(): Boolean = pollsSent >= cappedMaxPolls
 
-        fun notePollSent(): Int {
+        fun canPoll(): Boolean = !requestInFlight && !isBudgetExhausted()
+
+        fun notePollSent(nowMs: Long = 0L): Int {
+            check(!requestInFlight) { "SUB_CURRENT probe request already in flight" }
+            check(!isBudgetExhausted()) { "SUB_CURRENT probe poll budget exhausted" }
+            requestInFlight = true
+            requestSentAtMs = nowMs
             pollsSent++
             return pollsSent
         }
 
+        fun onPollTimeout(nowMs: Long): String? {
+            if (!requestInFlight) return null
+            val elapsedMs = if (requestSentAtMs > 0L) (nowMs - requestSentAtMs).coerceAtLeast(0L) else -1L
+            requestInFlight = false
+            requestSentAtMs = 0L
+            timeoutsCount++
+            return String.format(
+                Locale.US,
+                "subCurrentProbe timeout poll=%d/%d timeouts=%d elapsedMs=%d t=%d",
+                pollsSent,
+                cappedMaxPolls,
+                timeoutsCount,
+                elapsedMs,
+                nowMs,
+            )
+        }
+
         fun onCurrentSample(nowMs: Long, sample: FutanProtocol.FutanCurrentSample): SampleObservation {
+            val rttMs = if (requestInFlight && requestSentAtMs > 0L) {
+                (nowMs - requestSentAtMs).coerceAtLeast(0L)
+            } else {
+                -1L
+            }
+            requestInFlight = false
+            requestSentAtMs = 0L
             val priorSameOrder = recent.filter { it.sample.orderNumber == sample.orderNumber }
             val changedWithinOrder = when {
                 priorSameOrder.isEmpty() -> null
@@ -121,10 +161,11 @@ object FutanCurrentProbe {
             }
             val logLine = String.format(
                 Locale.US,
-                "subCurrentProbe resp=%d/%d t=%d order=%d state=%d battery=%d tempAdc=%d glucoseAdc=%d changedWithinOrder=%s",
+                "subCurrentProbe resp=%d/%d t=%d rttMs=%d order=%d state=%d battery=%d tempAdc=%d glucoseAdc=%d changedWithinOrder=%s",
                 responsesReceived,
                 cappedMaxPolls,
                 nowMs,
+                rttMs,
                 sample.orderNumber,
                 sample.state,
                 sample.battery,
@@ -136,6 +177,7 @@ object FutanCurrentProbe {
                 responseCount = responsesReceived,
                 maxPolls = cappedMaxPolls,
                 receivedAtMs = nowMs,
+                rttMs = rttMs,
                 sample = sample,
                 changedWithinOrder = changedWithinOrder,
                 logLine = logLine,
