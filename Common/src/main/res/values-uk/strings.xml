@@ -3575,11 +3575,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID приймача і дані для підключення</string>
-    <string name="libre3_managed_receiver_account">Використовувати обліковий запис LibreView як ID приймача</string>
-    <string name="libre3_managed_receiver_desc">ID приймача в команді NFC: %1$s. Для раніше запущених у Juggluco сенсорів збережіть ID облікового запису; вимкніть для ID цього телефона.</string>
-    <string name="libre3_managed_identity_none">Дані для підключення ще не завантажені. Натисніть «Завантажити ключі», потім відскануйте сенсор.</string>
+    <string name="libre3_managed_receiver_account">Використовувати ID облікового запису LibreView</string>
+    <string name="libre3_managed_receiver_desc">ID приймача %1$s</string>
+    <string name="libre3_managed_identity_none">Не завантажено</string>
     <string name="libre3_managed_identity_list">Набір ключів %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Застосунок автоматично завантажує й перевіряє дані для підключення та зберігає їх зашифрованими на телефоні для роботи без інтернету. Імпорт файлу й інше джерело доступні в додаткових налаштуваннях.</string>
+    <string name="libre3_managed_identity_desc">Зазвичай JugglucoNG завантажує ці дані під час сканування датчика Libre 3.</string>
+    <string name="libre3_managed_receiver_own">ID приймача телефону %1$s</string>
+    <string name="libre3_managed_receiver_help">Переносячи активний датчик, використовуйте той самий ID приймача.</string>
+    <string name="libre3_managed_credentials">Дані для підключення</string>
+    <string name="libre3_managed_identity_ready">Збережено на цьому телефоні</string>
+    <string name="libre3_managed_source_title">Користувацьке джерело</string>
+    <string name="libre3_managed_remove_title">Видалити дані для підключення?</string>
+    <string name="libre3_managed_remove_desc">Підключені датчики можуть припинити передавати показники, доки дані не буде відновлено.</string>
     <string name="libre3_managed_identity_source">Джерело %1$s (sha256 %2$s…) з %3$s</string>
     <string name="libre3_managed_identity_download">Завантажити ключі</string>
     <string name="libre3_managed_source_url">URL джерела ключів (https)</string>
@@ -3591,9 +3598,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_identity_remove">Видалити</string>
     <string name="libre3_managed_identity_imported">Імпортовано ключів: %1$d</string>
     <string name="libre3_managed_identity_import_failed">Не вдалося завантажити дані для підключення: %1$s</string>
-    <string name="libre3_managed_identity_missing">Немає даних для підключення. Відкрийте Налаштування → Libre 3, перевірте інтернет і повторіть завантаження. Сенсор не змінено.</string>
+    <string name="libre3_managed_identity_missing">У розділі «Датчики» відкрийте «Додати датчик → Libre → Libre 3», щоб завантажити дані для підключення.</string>
     <string name="libre3_status_services_missing">Немає потрібних служб сенсора; повторюємо спробу</string>
-    <string name="libre3_lingo_identity_missing">Перед скануванням цього сенсора імпортуйте ключі застосунку Lingo: Налаштування → Libre 3.</string>
+    <string name="libre3_lingo_identity_missing">У розділі «Датчики» відкрийте «Додати датчик → Libre → Libre 3», щоб імпортувати файл ідентифікації Lingo перед скануванням.</string>
     <string name="libre3_lingo_version_unsupported">Цей сенсор Lingo використовує непідтримувану версію протоколу безпеки.</string>
     <string name="libre3_status_certificate_rejected">Сертифікат сенсора не розпізнано; відскануйте сенсор знову</string>
     <string name="libre3_status_identity_missing">Ключі застосунку Libre 3 не імпортовані</string>

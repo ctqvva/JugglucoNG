@@ -3529,11 +3529,18 @@
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID do receptor e credenciais de conexão</string>
-    <string name="libre3_managed_receiver_account">Usar a conta do LibreView como ID do receptor</string>
-    <string name="libre3_managed_receiver_desc">ID do receptor enviado no comando NFC: %1$s. Mantenha o ID da conta para sensores já iniciados pelo Juggluco. Desative para usar um ID próprio deste celular.</string>
-    <string name="libre3_managed_identity_none">As credenciais de conexão ainda não foram baixadas. Selecione “Baixar identidades” e escaneie o sensor.</string>
+    <string name="libre3_managed_receiver_account">Usar o ID da conta LibreView</string>
+    <string name="libre3_managed_receiver_desc">ID do receptor %1$s</string>
+    <string name="libre3_managed_identity_none">Não baixadas</string>
     <string name="libre3_managed_identity_list">Conjunto de identidades do app %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">O app baixa e verifica as credenciais de conexão automaticamente e as armazena criptografadas neste celular para uso offline. A importação de arquivos e as fontes personalizadas são opções avançadas.</string>
+    <string name="libre3_managed_identity_desc">O JugglucoNG normalmente baixa essas credenciais ao escanear um sensor Libre 3.</string>
+    <string name="libre3_managed_receiver_own">ID do receptor do celular %1$s</string>
+    <string name="libre3_managed_receiver_help">Use o mesmo ID do receptor ao transferir um sensor ativo.</string>
+    <string name="libre3_managed_credentials">Credenciais de conexão</string>
+    <string name="libre3_managed_identity_ready">Salvas neste celular</string>
+    <string name="libre3_managed_source_title">Fonte personalizada</string>
+    <string name="libre3_managed_remove_title">Remover as credenciais de conexão?</string>
+    <string name="libre3_managed_remove_desc">Os sensores conectados podem parar de enviar leituras até que as credenciais sejam restauradas.</string>
     <string name="libre3_managed_identity_source">Fonte %1$s (SHA-256 %2$s…) de %3$s</string>
     <string name="libre3_managed_identity_download">Baixar identidades</string>
     <string name="libre3_managed_source_url">URL da fonte de identidades (HTTPS)</string>
@@ -3545,8 +3552,8 @@
     <string name="libre3_managed_identity_remove">Remover</string>
     <string name="libre3_managed_identity_imported">%1$d identidades do app importadas</string>
     <string name="libre3_managed_identity_import_failed">Não foi possível carregar as credenciais de conexão: %1$s</string>
-    <string name="libre3_managed_identity_missing">Credenciais de conexão indisponíveis. Abra Configurações → Libre 3, verifique a conexão com a internet e tente baixar novamente. O sensor não foi alterado.</string>
-    <string name="libre3_lingo_identity_missing">Importe uma identidade do app Lingo em Configurações → Libre 3 antes de escanear este sensor.</string>
+    <string name="libre3_managed_identity_missing">Em Sensores, abra Adicionar sensor → Libre → Libre 3 para baixar as credenciais de conexão.</string>
+    <string name="libre3_lingo_identity_missing">Em Sensores, abra Adicionar sensor → Libre → Libre 3 para importar um arquivo de identidade Lingo antes de escanear.</string>
     <string name="libre3_lingo_version_unsupported">Este sensor Lingo usa uma versão do protocolo de segurança que não é compatível.</string>
     <string name="libre3_status_services_missing">Serviços do sensor não encontrados. Tentando novamente</string>
     <string name="libre3_status_certificate_rejected">Certificado do sensor não reconhecido. Escaneie o sensor novamente</string>

@@ -192,6 +192,7 @@ class DashboardHeaderLayoutTests {
         fontScale: Float = 1f,
         testControls: Boolean = false,
         showPeer: () -> Boolean = { paired },
+        extraPeerCount: () -> Int = { 0 },
         status: () -> String = { "" }
     ) {
         val now = System.currentTimeMillis()
@@ -215,6 +216,11 @@ class DashboardHeaderLayoutTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
+                    val peers = if (showPeer()) {
+                        listOf(peer) + List(extraPeerCount()) { index ->
+                            PeerCurrentReading("EXTRA${index + 2}", "${index + 4},2", null, 0f, at)
+                        }
+                    } else emptyList()
                     var expanded by remember { mutableStateOf(false) }
                     val expansion = rememberSensorCardExpansion(expanded)
                     var anchor by remember { mutableStateOf<DashboardSensorControlsAnchor?>(null) }
@@ -230,14 +236,14 @@ class DashboardHeaderLayoutTests {
                                 viewMode = 0,
                                 latestPoint = history.last(),
                                 sensorName = sensorName,
-                                activeSensors = if (showPeer()) listOf(sensorName, peer.sensorId) else emptyList(),
+                                activeSensors = listOf(sensorName) + peers.map { it.sensorId },
                                 daysRemaining = "5 / 15",
                                 sensorStatus = status(),
                                 sensorProgress = 0.33f,
                                 currentDay = 5,
                                 history = history,
                                 currentSnapshot = snapshot,
-                                peerReadings = if (showPeer()) listOf(peer) else emptyList(),
+                                peerReadings = peers,
                                 dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
                                 isMmol = true,
                                 showDelta = true,
@@ -415,17 +421,81 @@ class DashboardHeaderLayoutTests {
         header(showReadingAge = true, sensorName = name, widthDp = 360, testControls = true, showPeer = { peerVisible })
         val before = panelBounds(name)
         compose.onNodeWithText(name).performClick()
-        compose.runOnIdle { peerVisible = false }
-
-        val panel = panelBounds(name)
-        assertTrue("switching sensors changed the card width", before.width != panel.width)
-        val pixels = compose.onRoot().captureToImage().toPixelMap()
-        val x = panel.left.roundToInt() - HeroSensorGap.value.roundToInt()
-        val background = pixels[x, panel.center.y.roundToInt()]
-        for (y in panel.center.y.roundToInt() until panel.bottom.roundToInt()) {
-            assertEquals("chart gap at y=$y", background, pixels[x, y])
+        compose.mainClock.autoAdvance = false
+        for (visible in listOf(false, true, false)) {
+            compose.runOnIdle { peerVisible = visible }
+            repeat(8) {
+                compose.mainClock.advanceTimeByFrame()
+                val panel = panelBounds(name)
+                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                val left = panel.left.roundToInt()
+                val seamY = panel.bottom.roundToInt() + 2
+                val outside = left - HeroSensorGap.value.roundToInt()
+                val background = pixels[outside, panel.center.y.roundToInt()]
+                assertEquals("chart gap beside the join", background, pixels[outside, seamY])
+                assertEquals(
+                    "join starts at the sensor edge",
+                    pixels[panel.center.x.roundToInt(), seamY],
+                    pixels[left + 2, seamY]
+                )
+            }
         }
+        compose.mainClock.autoAdvance = true
+        assertTrue("switching sensors changed the card width", before.width != panelBounds(name).width)
+
         compose.onNodeWithText("Another sensor").assertExists()
+    }
+
+    @Test fun thirdReadingFitsBesideThePairWithoutGrowingTheHero() {
+        var extraPeerCount by mutableStateOf(0)
+        header(showReadingAge = false, paired = true, widthDp = 393, extraPeerCount = { extraPeerCount })
+        val twoSensorBottom = panelBounds(SENSOR).bottom
+
+        compose.runOnIdle { extraPeerCount = 1 }
+        val paired = compose.onNodeWithText("3,7", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val third = compose.onNodeWithText("4,2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("third reading sits beside the pair", third.left > paired.right)
+        assertEquals(paired.center.y, third.center.y, 3f)
+        assertEquals(twoSensorBottom, panelBounds(SENSOR).bottom, 1f)
+    }
+
+    @Test fun thirdReadingWrapsWhenThePairNeedsTheWidth() {
+        header(showReadingAge = true, paired = true, widthDp = 260, fontScale = 1.3f, extraPeerCount = { 1 })
+        val paired = compose.onNodeWithText("3,7", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val third = compose.onNodeWithText("4,2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("third reading remains visible below the pair", third.height > 0 && third.top >= paired.bottom)
+    }
+
+    @Test fun additionalReadingsWrapAndTheOpenControlsFollowTheHeaderOnToggle() {
+        var extraPeerCount by mutableStateOf(0)
+        header(
+            showReadingAge = true,
+            paired = true,
+            widthDp = 320,
+            fontScale = 1.3f,
+            testControls = true,
+            extraPeerCount = { extraPeerCount }
+        )
+        compose.onNodeWithText(SENSOR).performClick()
+        val twoSensorBottom = panelBounds(SENSOR).bottom
+
+        compose.runOnIdle { extraPeerCount = 3 }
+        val panel = panelBounds(SENSOR)
+        val pair = compose.onNodeWithText("3,7", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (text in listOf("4,2", "5,2", "6,2")) {
+            val chip = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$text is visible below the pair", chip.height > 0 && chip.top >= pair.bottom)
+            assertTrue("$text is inside the Hero card", chip.bottom < panel.bottom && chip.right < panel.left)
+        }
+        assertTrue(panel.bottom > twoSensorBottom)
+        val controls = compose.onNodeWithText("Sensor controls")
+        for (count in listOf(0, 3, 0)) {
+            compose.runOnIdle { extraPeerCount = count }
+            val bottom = panelBounds(SENSOR).bottom
+            assertTrue(controls.fetchSemanticsNode().boundsInRoot.top >= bottom)
+        }
+        assertEquals(twoSensorBottom, panelBounds(SENSOR).bottom, 1f)
+        compose.onNodeWithText("4,2", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun openingKeepsTheBottomControlWhole() {

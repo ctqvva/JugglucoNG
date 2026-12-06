@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -766,7 +767,8 @@ private class HeroLayout(
      */
     val contentNeedPx: Int?,
     /** [contentNeedPx] with the delta beside the value, when the card would put it there. */
-    val roomyContentNeedPx: Int?
+    val roomyContentNeedPx: Int?,
+    val inlinePairMinWidthPx: Int?
 ) {
     val contentPadding: PaddingValues
         get() = PaddingValues(start = startPadding, top = verticalPadding, end = endPadding, bottom = verticalPadding)
@@ -865,7 +867,7 @@ private fun resolveHeroLayout(
     val stackDotGap = HeroSeparatorDot.gap(secondaryStackStyle)
     val stackDotDiameter = HeroSeparatorDot.diameter(secondaryStackStyle)
     val givesWidth = !hasStatus && !isLandscape && !peers.any
-    val pairedNeedPx = peers.paired?.takeIf { !hasStatus && !isLandscape && peers.others.isEmpty() }?.let { peer ->
+    fun pairContentWidthPx(peer: PeerCurrentReading, minimumPrimaryStyle: TextStyle): Int {
         val measured = measureHeroSensorPair(
             textMeasurer = textMeasurer,
             primaryText = reading.primaryText,
@@ -880,18 +882,24 @@ private fun resolveHeroLayout(
             rangeStyle = typography.labelMedium.copy(fontFeatureSettings = "tnum")
         )
         val minimumScale = maxOf(
-            typography.headlineSmall.fontSize.value / primaryStyle.fontSize.value,
+            minimumPrimaryStyle.fontSize.value / primaryStyle.fontSize.value,
             typography.labelLarge.fontSize.value / secondaryInlineStyle.fontSize.value
         ).coerceAtMost(1f)
-        with(density) {
+        return with(density) {
             val clusterWidth = maxOf(
                 (measured.valueWidth + HeroPairChrome.toPx()) * minimumScale,
                 measured.rangeWidth + (measured.peerWidth + HeroPairPeerChrome.toPx()) * minimumScale
             )
-            val need = kotlin.math.ceil(clusterWidth + measured.deltaWidth).toInt() +
-                startPadding.roundToPx() + endPadding.roundToPx() + HeroPairInsets.roundToPx() + 1.dp.roundToPx()
-            need.takeIf { it <= widthPx }
+            kotlin.math.ceil(clusterWidth + measured.deltaWidth).toInt() +
+                HeroPairInsets.roundToPx() + 1.dp.roundToPx()
         }
+    }
+    val pairedNeedPx = peers.paired?.takeIf { !hasStatus && !isLandscape && peers.others.isEmpty() }?.let { peer ->
+        val padding = with(density) { startPadding.roundToPx() + endPadding.roundToPx() }
+        (pairContentWidthPx(peer, typography.headlineSmall) + padding).takeIf { it <= widthPx }
+    }
+    val inlinePairMinWidthPx = peers.paired?.takeIf { !hasStatus && peers.others.isNotEmpty() }?.let {
+        pairContentWidthPx(it, typography.headlineMedium)
     }
     fun contentNeedPx(deltaBeside: Boolean): Int? = with(density) {
         val delta = reading.deltaText.takeUnless { it.isNullOrEmpty() }
@@ -939,7 +947,8 @@ private fun resolveHeroLayout(
         statusTitleStyle = statusTitleStyle,
         deltaBesideValue = deltaBesideValue,
         contentNeedPx = if (givesWidth) contentNeedPx(deltaBesideValue) else pairedNeedPx,
-        roomyContentNeedPx = if (givesWidth && deltaFitsBesideValue) contentNeedPx(deltaBeside = true) else null
+        roomyContentNeedPx = if (givesWidth && deltaFitsBesideValue) contentNeedPx(deltaBeside = true) else null,
+        inlinePairMinWidthPx = inlinePairMinWidthPx
     )
 }
 
@@ -1077,7 +1086,7 @@ private fun HeroStatusContent(
     }
 }
 
-/** Two sensors side by side, fitted into the single-reading card height. */
+/** Fit the extra peers beside the pair when their full chips and readable values fit. */
 @Composable
 private fun HeroPairedContent(
     layout: HeroLayout,
@@ -1086,32 +1095,56 @@ private fun HeroPairedContent(
     paired: PeerCurrentReading,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .height(layout.contentMinHeight)
-            .padding(layout.contentPadding),
-        verticalArrangement = Arrangement.Center
-    ) {
-        DashboardHeroSensorPair(
-            primarySensorId = peers.mainSensorId,
-            uncertaintyEnabled = peers.uncertaintyEnabled,
-            contentHeight = layout.contentMinHeight - layout.verticalPadding * 2,
-            primaryText = reading.primaryText,
-            primaryStyle = layout.primaryStyle,
-            primarySecondaryText = reading.pairedSupportText,
-            primarySecondaryStyle = layout.secondaryInlineStyle,
-            primaryColor = reading.valueColor,
-            primaryRangeText = reading.rangeText,
-            primaryTrend = reading.trend,
-            primaryArrowColor = reading.arrowColor,
-            primaryDeltaText = reading.deltaText,
-            peer = paired,
-            peerStyle = layout.secondaryInlineStyle,
-            selectedSensorIds = peers.selectedSensorIds,
-            contentColor = reading.contentColor,
-            onPeerClick = peers.onPeerClick
+    Layout(
+        modifier = modifier.heightIn(min = layout.contentMinHeight).padding(layout.contentPadding),
+        content = {
+            DashboardHeroSensorPair(
+                primarySensorId = peers.mainSensorId,
+                uncertaintyEnabled = peers.uncertaintyEnabled,
+                contentHeight = layout.contentMinHeight - layout.verticalPadding * 2,
+                primaryText = reading.primaryText,
+                primaryStyle = layout.primaryStyle,
+                primarySecondaryText = reading.pairedSupportText,
+                primarySecondaryStyle = layout.secondaryInlineStyle,
+                primaryColor = reading.valueColor,
+                primaryRangeText = reading.rangeText,
+                primaryTrend = reading.trend,
+                primaryArrowColor = reading.arrowColor,
+                primaryDeltaText = reading.deltaText,
+                peer = paired,
+                peerStyle = layout.secondaryInlineStyle,
+                selectedSensorIds = peers.selectedSensorIds,
+                contentColor = reading.contentColor,
+                onPeerClick = peers.onPeerClick
+            )
+            HeroOtherPeers(peers, reading.contentColor, Modifier)
+        }
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val strip = measurables.getOrNull(1)
+        val stripWidth = strip?.maxIntrinsicWidth(Constraints.Infinity) ?: 0
+        val inlineGap = 8.dp.roundToPx()
+        val minPairWidth = layout.inlinePairMinWidthPx ?: width
+        val inline = strip != null && stripWidth <= width - inlineGap - minPairWidth
+        val pairWidth = if (inline) width - stripWidth - inlineGap else width
+        val pair = measurables[0].measure(Constraints(minWidth = pairWidth, maxWidth = pairWidth, maxHeight = constraints.maxHeight))
+        val belowGap = if (strip != null && !inline) 4.dp.roundToPx() else 0
+        val stripMaxHeight = if (inline || !constraints.hasBoundedHeight) constraints.maxHeight
+        else (constraints.maxHeight - pair.height - belowGap).coerceAtLeast(0)
+        val extra = strip?.measure(
+            Constraints(maxWidth = if (inline) stripWidth else width, maxHeight = stripMaxHeight)
         )
-        HeroOtherPeers(peers, reading.contentColor)
+        val extraHeight = extra?.height ?: 0
+        val contentHeight = if (inline) maxOf(pair.height, extraHeight) else pair.height + belowGap + extraHeight
+        val height = constraints.constrainHeight(contentHeight)
+        layout(width, height) {
+            val top = ((height - contentHeight) / 2).coerceAtLeast(0)
+            pair.placeRelative(0, top + if (inline) (contentHeight - pair.height) / 2 else 0)
+            extra?.let {
+                if (inline) it.placeRelative(pairWidth + inlineGap, top + (contentHeight - it.height) / 2)
+                else it.placeRelative(0, top + pair.height + belowGap)
+            }
+        }
     }
 }
 
@@ -1267,14 +1300,14 @@ private fun HeroValueCluster(
 }
 
 @Composable
-private fun HeroOtherPeers(peers: HeroPeers, contentColor: Color) {
+private fun HeroOtherPeers(peers: HeroPeers, contentColor: Color, modifier: Modifier = Modifier.padding(top = 4.dp)) {
     if (peers.others.isNotEmpty()) {
         DashboardHeroPeerStrip(
             peerReadings = peers.others,
             selectedSensorIds = peers.selectedSensorIds,
             contentColor = contentColor,
             onPeerClick = peers.onPeerClick,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = modifier
         )
     }
 }
@@ -1540,16 +1573,12 @@ private fun DashboardHeroPeerStrip(
     selectedSensorIds: List<String>,
     contentColor: Color,
     onPeerClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    valueStyle: TextStyle? = null,
-    stackSecondary: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = 12.dp,
-    minChipHeight: androidx.compose.ui.unit.Dp = 0.dp
+    modifier: Modifier = Modifier
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val colorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
         val selectedColors = remember(selectedSensorIds, peerReadings, colorRevision) {
@@ -1579,46 +1608,31 @@ private fun DashboardHeroPeerStrip(
                     .background(identityColor.copy(alpha = 0.14f))
                     .clickable(role = Role.Button) { onPeerClick(peer.sensorId) }
                     .semantics { contentDescription = peer.sensorId }
-                    .heightIn(min = minChipHeight)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Text(
+                    text = peer.primaryStr,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    color = textColor,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                peer.secondaryStr?.let { secondary ->
                     Text(
-                        text = peer.primaryStr,
-                        style = valueStyle ?: MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        color = textColor,
+                        text = " · $secondary",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = textColor.copy(alpha = 0.72f),
                         softWrap = false,
                         maxLines = 1
                     )
-                    if (stackSecondary) {
-                        peer.secondaryStr?.let { secondary ->
-                            Text(
-                                text = secondary,
-                                style = (valueStyle ?: MaterialTheme.typography.titleSmall).scaleForHero(0.72f),
-                                color = textColor.copy(alpha = 0.72f),
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                if (!stackSecondary) {
-                    peer.secondaryStr?.let { secondary ->
-                        Text(
-                            text = " · $secondary",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = textColor.copy(alpha = 0.72f),
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 tk.glucodata.ui.components.TrendIndicator(
                     trendResult = peerTrend,
                     color = textColor,
-                    modifier = Modifier.size(iconSize)
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }

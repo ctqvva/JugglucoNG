@@ -8,7 +8,8 @@ merge preparation retained the same runner, corpus, production code and
 fixture payloads and passed all 30 checks at `dfc42a1ba386a824008e9b5acae3651800cbfd15`.
 All 16 combined JSON cohort summaries, including the separate 20808/24
 replay, match the archived results field for field.
-The vendor remains the app's reading source.
+At the frozen revision the app used the vendor library for readings.
+The [managed collector report](../caresens-air-experimental.md) covers the later production cutover.
 
 The [calculation specification](../caresens-air-open-calibration.md) gives
 pipeline order and recovered rules. [State format 11](state-format.md)

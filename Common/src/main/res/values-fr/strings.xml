@@ -3487,11 +3487,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID du récepteur et données de connexion</string>
-    <string name="libre3_managed_receiver_account">Utiliser le compte LibreView comme ID du récepteur</string>
-    <string name="libre3_managed_receiver_desc">ID du récepteur envoyé par NFC : %1$s. Gardez l’ID du compte pour les capteurs démarrés auparavant par Juggluco ; désactivez pour utiliser un ID propre à ce téléphone.</string>
-    <string name="libre3_managed_identity_none">Données de connexion non téléchargées. Choisissez « Télécharger les identités », puis scannez le capteur.</string>
+    <string name="libre3_managed_receiver_account">Utiliser l’identifiant du compte LibreView</string>
+    <string name="libre3_managed_receiver_desc">Identifiant du récepteur %1$s</string>
+    <string name="libre3_managed_identity_none">Non téléchargés</string>
     <string name="libre3_managed_identity_list">Jeu d’identités %1$s : %2$s</string>
-    <string name="libre3_managed_identity_desc">L’application télécharge et vérifie automatiquement les données de connexion, puis les conserve chiffrées sur ce téléphone pour une utilisation hors ligne. L’import de fichiers et les sources personnalisées sont des options avancées.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG télécharge normalement ces identifiants lors du scan d’un capteur Libre 3.</string>
+    <string name="libre3_managed_receiver_own">Identifiant du récepteur du téléphone %1$s</string>
+    <string name="libre3_managed_receiver_help">Conservez le même identifiant de récepteur lors du transfert d’un capteur actif.</string>
+    <string name="libre3_managed_credentials">Identifiants de connexion</string>
+    <string name="libre3_managed_identity_ready">Enregistrés sur ce téléphone</string>
+    <string name="libre3_managed_source_title">Source personnalisée</string>
+    <string name="libre3_managed_remove_title">Supprimer les identifiants de connexion ?</string>
+    <string name="libre3_managed_remove_desc">Les capteurs connectés peuvent cesser d’envoyer des mesures tant que les identifiants ne sont pas restaurés.</string>
     <string name="libre3_managed_identity_source">Source %1$s (sha256 %2$s…) via %3$s</string>
     <string name="libre3_managed_identity_download">Télécharger les identités</string>
     <string name="libre3_managed_source_url">URL de la source d’identités (https)</string>
@@ -3503,9 +3510,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_identity_remove">Supprimer</string>
     <string name="libre3_managed_identity_imported">%1$d identités importées</string>
     <string name="libre3_managed_identity_import_failed">Impossible de charger les données de connexion : %1$s</string>
-    <string name="libre3_managed_identity_missing">Données de connexion indisponibles. Ouvrez Réglages → Libre 3, vérifiez Internet et réessayez le téléchargement. Le capteur n’a pas été modifié.</string>
+    <string name="libre3_managed_identity_missing">Dans Capteurs, ouvrez Ajouter un capteur → Libre → Libre 3 pour télécharger les identifiants de connexion.</string>
     <string name="libre3_status_services_missing">Services du capteur absents ; nouvelle tentative</string>
-    <string name="libre3_lingo_identity_missing">Importez une identité d’application Lingo dans Réglages → Libre 3 avant de scanner ce capteur.</string>
+    <string name="libre3_lingo_identity_missing">Dans Capteurs, ouvrez Ajouter un capteur → Libre → Libre 3 pour importer un fichier d’identité Lingo avant le scan.</string>
     <string name="libre3_lingo_version_unsupported">Ce capteur Lingo utilise une version du protocole de sécurité qui n’est pas prise en charge.</string>
     <string name="libre3_status_certificate_rejected">Certificat du capteur non reconnu ; scannez à nouveau le capteur</string>
     <string name="libre3_status_identity_missing">Aucune identité d’application Libre 3 importée</string>

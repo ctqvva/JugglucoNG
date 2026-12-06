@@ -1619,20 +1619,21 @@ public class Natives {
         public static native long accuProcessData(long dataptr, byte[] value, long mmsec);
 
         // CareSens Air (cpp/air/java.cpp)
-        public static native long airProcessData(long dataptr, byte[] value, long[] msecptr);
-
-        public static native int airGetLast(long dataptr);
-
-        public static native boolean airSaveSensorInfo(long dataptr, byte[] value);
-
-        public static native boolean airSaveSensorInfo2(long dataptr, byte[] value);
-
-        public static native void airSaveStartSensor(long dataptr, float eapp, float vref, int elapsedSecs);
-
         public static native byte[] airGetPin(long dataptr);
 
-        /** Debug builds: also run each record through the open engine and log differences. */
-        public static native void airSetOpenCalibrationShadow(boolean on);
+        public static native long airManagedExistingStart(long dataptr);
+        public static native int airManagedExistingTail(long dataptr);
+        public static native byte[] airManagedLegacyCheckpoint(long dataptr);
+        public static native byte[] airBuildManagedFactory(long start, float eapp, float vref,
+                                                            byte[] wire, int[] sizes);
+
+        public static native void airManagedReportError(long dataptr, long receivedSeconds);
+        public static native boolean airManagedSetStart(long dataptr, long startSeconds);
+
+        public static native long airManagedPublish(long dataptr, int sequence, long timestampSeconds,
+                                                    int glucoseMgdl, float rate, boolean live);
+        public static native void airManagedSaveHistory(long dataptr, int sequence, long timestampSeconds,
+                                                        double glucoseMgdl, int[] ids, double[] values);
 
         /**
          * Pass as {@code trendByte} when the AiDex frame carried no trend field — the direct F003

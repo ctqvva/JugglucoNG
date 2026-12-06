@@ -16,6 +16,15 @@ import android.os.CancellationSignal
 import android.os.Looper
 import android.os.OperationCanceledException
 import android.speech.tts.TextToSpeech
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +43,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowTextToSpeech
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * End-to-end Robolectric verification of [VoiceAudioTrigger] + [VoiceReadings] + [Talker]:
@@ -54,10 +64,12 @@ class VoiceAudioTriggerTests {
     private lateinit var app: SpeechTestApplication
     private lateinit var audio: AudioManager
     private lateinit var uiMode: UiModeManager
+    private var previousApp: Applic? = null
 
     @Before
     fun setUp() {
         app = RuntimeEnvironment.getApplication() as SpeechTestApplication
+        previousApp = Applic.app
         Applic.app = app
         audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         uiMode = app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
@@ -78,19 +90,69 @@ class VoiceAudioTriggerTests {
 
         app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         VoiceAudioTrigger.resetForTests()
+        // Tests that exercise retry scheduling opt into it explicitly.
+        VoiceAudioTrigger.carProjectionRetryDelaysMs = longArrayOf()
         shadowOf(audio).setOutputDevices(emptyList())
         uiMode.disableCarMode(0)
     }
 
     @After
     fun tearDown() {
-        FakeCarConnectionProvider.reset()
-        VoiceAudioTrigger.resetForTests()
-        SuperGattCallback.dotalk = false
-        SuperGattCallback.talker?.destruct()
-        SuperGattCallback.talker = null
-        Notify.doTurnFocusoff()
+        if (!::app.isInitialized) return
+        try {
+            VoiceAudioTrigger.setEnabled(app, false)
+            awaitMonitoringWork()
+            assertEquals("No provider call may outlive the test", 0, FakeCarConnectionProvider.activeQueries.get())
+        } finally {
+            VoiceAudioTrigger.resetForTests()
+            FakeCarConnectionProvider.reset()
+            SuperGattCallback.dotalk = false
+            SuperGattCallback.talker?.destruct()
+            SuperGattCallback.talker = null
+            Notify.doTurnFocusoff()
+            shadowOf(Looper.getMainLooper()).idle()
+            SensorTraceRing.reset()
+            Applic.app = previousApp
+        }
+    }
+
+    private fun awaitMonitoringWork() {
         shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Projection queries must finish", VoiceAudioTrigger.awaitCarProjectionIdleForTests())
+        // Check all workers: a single scheduler marker can run alongside a bonded-cache refresh.
+        withSchedulerHeld { }
+    }
+
+    private fun <T> withSchedulerHeld(timeoutMs: Long = 5_000L, action: () -> T): T {
+        val scheduler = Applic.scheduler as ScheduledThreadPoolExecutor
+        val entered = CountDownLatch(scheduler.corePoolSize)
+        val release = CountDownLatch(1)
+        val markers = List(scheduler.corePoolSize) {
+            scheduler.submit {
+                entered.countDown()
+                release.await()
+            }
+        }
+        try {
+            assertTrue("All application scheduler workers must reach the barrier", entered.await(timeoutMs, TimeUnit.MILLISECONDS))
+            return action()
+        } finally {
+            release.countDown()
+            markers.forEach { it.get(5, TimeUnit.SECONDS) }
+        }
+    }
+
+    private fun awaitWorkerExit(worker: Thread, executorField: String) {
+        val pool = ReflectionHelpers.getStaticField<ThreadPoolExecutor>(VoiceAudioTrigger::class.java, executorField)
+        val keepAlive = pool.getKeepAliveTime(TimeUnit.NANOSECONDS)
+        // These pools have zero core threads. Retire this worker as soon as its current task returns.
+        pool.setKeepAliveTime(0, TimeUnit.NANOSECONDS)
+        try {
+            worker.join(2_000L)
+            assertFalse("${worker.name} must finish its in-flight task", worker.isAlive)
+        } finally {
+            pool.setKeepAliveTime(keepAlive, TimeUnit.NANOSECONDS)
+        }
     }
 
     private fun fakeBtDevice(
@@ -386,18 +448,15 @@ class VoiceAudioTriggerTests {
 
         // Wait for startup's async projection refresh to settle, then verify activation.
         assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
-        VoiceAudioTrigger.refreshCarProjectionNow(app)
         assertTrue("Android Auto CarConnection projection must activate voice", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
         assertEquals("car_mode", VoiceAudioTrigger.currentMatch(app).triggerKey)
 
         // Critical: the live glucose reading path (off the main thread) must NEVER perform a
         // synchronous contentResolver.query() against the external Android Auto provider.
         val queriesBeforeReading = FakeCarConnectionProvider.queryCount.get()
-        var activeOnWorker = false
-        val worker = Thread { activeOnWorker = VoiceAudioTrigger.refreshAndCheckReadingSpeech(app) }
-        worker.start()
-        worker.join(5_000L)
-        assertTrue(activeOnWorker)
+        val reading = FutureTask { VoiceAudioTrigger.refreshAndCheckReadingSpeech(app) }
+        Thread(reading).start()
+        assertTrue(reading.get(5, TimeUnit.SECONDS))
         assertEquals(
             "Glucose reading path must read cached projection state without synchronous IPC",
             queriesBeforeReading,
@@ -406,7 +465,8 @@ class VoiceAudioTriggerTests {
 
         // Disconnect projection via async projection refresh -> deactivates cleanly.
         FakeCarConnectionProvider.state = VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED
-        VoiceAudioTrigger.refreshCarProjectionNow(app)
+        VoiceAudioTrigger.refreshCarProjectionAsync(app)
+        assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
         assertFalse(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
     }
 
@@ -437,12 +497,12 @@ class VoiceAudioTriggerTests {
             Talker.nexttime <= afterFirst,
         )
         // Duplicate delivery of the exact same reading timestamp must NOT speak twice.
-        Thread.sleep(5L)
+        // Simulate crossing Talker's strict wall-clock gate, even within the same JVM clock tick.
+        Talker.nexttime = afterFirst - 1L
         talker.selspeak("6.1, stable", 1_000L)
         assertEquals("Same reading timestamp must be deduplicated in Every reading mode", 1, VoiceTriggerTestEngine.speakCount)
 
         // Newer reading arriving right after must speak immediately (no 60s throttle).
-        Thread.sleep(5L)
         talker.selspeak("6.2, stable", 2_000L)
         assertEquals("Every reading preset must speak consecutive readings without 60s skipping", 2, VoiceTriggerTestEngine.speakCount)
     }
@@ -619,19 +679,20 @@ class VoiceAudioTriggerTests {
             }
         }
 
-        VoiceAudioTrigger.refreshCarProjectionAsync(app)
-        assertTrue("First provider query should start on dedicated executor", enteredFirstQuery.await(5L, java.util.concurrent.TimeUnit.SECONDS))
-
-        // Applic.scheduler must stay completely unblocked while the external provider query stalls.
-        val schedulerRan = java.util.concurrent.CountDownLatch(1)
-        Applic.scheduler.execute { schedulerRan.countDown() }
-        assertTrue("Shared Applic.scheduler must not be blocked by CarConnection query", schedulerRan.await(1L, java.util.concurrent.TimeUnit.SECONDS))
-
-        // Burst of 5 refresh requests during an in-flight query must coalesce into at most 1 follow-up.
-        repeat(5) {
+        try {
             VoiceAudioTrigger.refreshCarProjectionAsync(app)
+            assertTrue("First provider query should start on dedicated executor", enteredFirstQuery.await(5, TimeUnit.SECONDS))
+
+            // Both scheduler workers must stay available while the external provider query stalls.
+            withSchedulerHeld(1_000L) { }
+
+            // Burst of 5 refresh requests during an in-flight query must coalesce into at most 1 follow-up.
+            repeat(5) {
+                VoiceAudioTrigger.refreshCarProjectionAsync(app)
+            }
+        } finally {
+            releaseFirstQuery.countDown()
         }
-        releaseFirstQuery.countDown()
         assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
 
         assertEquals("Dedicated worker must never overlap provider queries", 1, FakeCarConnectionProvider.maxConcurrentQueries.get())
@@ -649,17 +710,23 @@ class VoiceAudioTriggerTests {
         Robolectric.buildContentProvider(FakeCarConnectionProvider::class.java)
             .create(VoiceAudioTrigger.CAR_CONNECTION_AUTHORITY)
 
-        val canceled = java.util.concurrent.CountDownLatch(1)
+        val queryEntered = CountDownLatch(1)
+        val canceled = CountDownLatch(1)
         FakeCarConnectionProvider.onQuery = { signal ->
             signal?.setOnCancelListener { canceled.countDown() }
-            if (canceled.await(5L, java.util.concurrent.TimeUnit.SECONDS)) {
+            queryEntered.countDown()
+            if (canceled.await(5, TimeUnit.SECONDS)) {
                 throw OperationCanceledException()
             }
         }
         VoiceAudioTrigger.carProjectionQueryTimeoutMs = 50L
 
-        val result = VoiceAudioTrigger.queryCarProjectionProvider(app)
-        assertEquals(VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED, result)
+        val query = FutureTask { VoiceAudioTrigger.queryCarProjectionProvider(app) }
+        withSchedulerHeld {
+            Thread(query).start()
+            assertTrue("Provider must install its cancellation listener", queryEntered.await(2, TimeUnit.SECONDS))
+        }
+        assertEquals(VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED, query.get(5, TimeUnit.SECONDS))
         assertEquals(0L, canceled.count)
     }
 
@@ -861,12 +928,15 @@ class VoiceAudioTriggerTests {
         // Android Auto becomes active without a broadcast arriving while monitoring is already registered.
         FakeCarConnectionProvider.state = VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION
         VoiceAudioTrigger.acquireUiMonitoring(app)
-        assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
-        assertTrue(
-            "Opening Voice settings must re-query Android Auto projection even when monitoring is already registered",
-            VoiceAudioTrigger.isAutoReadingSpeechActive(app),
-        )
-        VoiceAudioTrigger.releaseUiMonitoring(app)
+        try {
+            assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
+            assertTrue(
+                "Opening Voice settings must re-query Android Auto projection even when monitoring is already registered",
+                VoiceAudioTrigger.isAutoReadingSpeechActive(app),
+            )
+        } finally {
+            VoiceAudioTrigger.releaseUiMonitoring(app)
+        }
     }
 
     @Test
@@ -887,20 +957,34 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
+
+        fun snapshotDiagnostics() = SensorTraceRing.snapshot().filter {
+            it.contains("/VoiceAudioTrigger state[") ||
+                it.contains("/VoiceAudioTrigger outputs[") ||
+                it.contains("/VoiceAudioTrigger match[")
+        }
 
         // Connect a device with the same name but a different MAC -> must reject with mac_mismatch.
-        SensorTraceRing.reset()
         shadowOf(audio).setOutputDevices(listOf(fakeBtDevice(otherMac, "My Car")))
+        SensorTraceRing.reset()
         VoiceAudioTrigger.refreshState(app, "test_first")
-        val afterFirst = SensorTraceRing.snapshot().filter { it.contains("VoiceAudioTrigger") }
+        val afterFirst = snapshotDiagnostics()
         assertTrue("Expected state diagnostic line", afterFirst.any { it.contains("NO_MATCH") })
         assertTrue("Expected raw output diagnostic line", afterFirst.any { it.contains("A2DP:My Car(**55:02)") })
         assertTrue("Expected explicit rejection reason", afterFirst.any { it.contains("mac_mismatch") })
 
-        // Repeated refresh with unchanged state must emit zero duplicate lines.
+        // A provider error logs under the same tag without changing the route snapshot.
+        FakeCarConnectionProvider.onQuery = { throw SecurityException("projection provider denied access") }
+        Robolectric.buildContentProvider(FakeCarConnectionProvider::class.java)
+            .create(VoiceAudioTrigger.CAR_CONNECTION_AUTHORITY)
+        VoiceAudioTrigger.refreshCarProjectionAsync(app)
+        assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests())
+        assertTrue(SensorTraceRing.snapshot().any { it.contains("/VoiceAudioTrigger carProjection failure=security_exception") })
+
+        // Repeated refresh with unchanged state must emit zero duplicate snapshot lines.
         VoiceAudioTrigger.refreshState(app, "test_repeat")
-        val afterRepeat = SensorTraceRing.snapshot().filter { it.contains("VoiceAudioTrigger") }
-        assertEquals("Unchanged snapshots must be deduplicated", afterFirst.size, afterRepeat.size)
+        assertEquals("Unchanged snapshots must be deduplicated", afterFirst, snapshotDiagnostics())
 
         // Switch to the matching saved device -> activates and logs sanitized key.
         shadowOf(audio).setOutputDevices(listOf(fakeBtDevice(savedMac, "My Car")))
@@ -940,6 +1024,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
 
         // Start with bonded cache empty and a connected output reporting only the name -> matches name fallback,
         // then populate bonded devices with two same-name devices (ambiguous!) and call refreshBondedCacheNow:
@@ -989,6 +1074,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
         VoiceAudioTrigger.refreshBondedCacheNow(app)
 
         // AudioManager omits MAC for the active A2DP output (two bonded cars share "Car Multimedia").
@@ -1044,6 +1130,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
         VoiceAudioTrigger.refreshBondedCacheNow(app)
 
         // Unselected same-name car on HFP proxy with NO media output -> must NOT activate (strict identity matching).
@@ -1097,37 +1184,44 @@ class VoiceAudioTriggerTests {
         assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
         assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
-        // Transient query failure within grace window preserves CONNECTED and schedules bounded retry.
-        val confirmedAt = VoiceAudioTrigger.carProjectionConfirmedAtMs
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = true),
-            nowMs = confirmedAt + 5_000L,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        assertTrue("Transient failure inside grace window must not drop active Android Auto session", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        // Keep the real retry from racing the explicitly timed results below.
+        withSchedulerHeld {
+            val confirmedAt = VoiceAudioTrigger.carProjectionConfirmedAtMs
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = true),
+                nowMs = confirmedAt + 5_000L,
+            )
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            assertTrue("Transient failure inside grace window must not drop active Android Auto session", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+            val retry = ReflectionHelpers.getStaticField<ScheduledFuture<*>?>(
+                VoiceAudioTrigger::class.java, "carProjectionRetryTask",
+            )
+            assertNotNull("A retryable failure must schedule a retry", retry)
 
-        // Failure past grace window expires to UNKNOWN and deactivates speech (never stuck on).
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
-            nowMs = confirmedAt + 90_000L,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.UNKNOWN, VoiceAudioTrigger.carProjectionStatus)
-        assertFalse("Expired Android Auto session must deactivate speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+            // Failure past grace window expires to UNKNOWN and deactivates speech.
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
+                nowMs = confirmedAt + 90_000L,
+            )
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.UNKNOWN, VoiceAudioTrigger.carProjectionStatus)
+            assertFalse("Expired Android Auto session must deactivate speech", VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
-        // Definitive NOT_CONNECTED immediately sets DISCONNECTED (no grace delay).
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
-        )
-        assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED),
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.DISCONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        assertFalse(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+            // Definitive NOT_CONNECTED immediately sets DISCONNECTED (no grace delay).
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
+            )
+            assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+            assertTrue("Definitive recovery cancels the queued retry", retry!!.isCancelled)
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED),
+            )
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.DISCONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            assertFalse(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
+        }
     }
 
     @Test
@@ -1143,31 +1237,41 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, true)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
 
-        val enteredHungQuery = java.util.concurrent.CountDownLatch(1)
-        val releaseHungQuery = java.util.concurrent.CountDownLatch(1)
+        val enteredHungQuery = CountDownLatch(1)
+        val releaseHungQuery = CountDownLatch(1)
+        val hungWorker = AtomicReference<Thread>()
+        FakeCarConnectionProvider.ignoreCancellation = true
         FakeCarConnectionProvider.onQuery = { _ ->
             if (FakeCarConnectionProvider.queryCount.get() == 1) {
+                hungWorker.set(Thread.currentThread())
                 enteredHungQuery.countDown()
                 // Deliberately ignore CancellationSignal to simulate a hung remote Binder provider.
-                releaseHungQuery.await(5L, java.util.concurrent.TimeUnit.SECONDS)
+                releaseHungQuery.await(5, TimeUnit.SECONDS)
             }
         }
 
-        VoiceAudioTrigger.refreshCarProjectionAsync(app)
-        assertTrue(enteredHungQuery.await(2L, java.util.concurrent.TimeUnit.SECONDS))
-        // Wait for the 50 ms timeout to release single-flight state even while the hung thread is blocked.
-        assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests(2_000L))
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.UNKNOWN, VoiceAudioTrigger.carProjectionStatus)
+        try {
+            withSchedulerHeld {
+                VoiceAudioTrigger.refreshCarProjectionAsync(app)
+                assertTrue(enteredHungQuery.await(2, TimeUnit.SECONDS))
+            }
+            // The logical timeout releases single-flight even while the first worker is blocked.
+            assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests(2_000L))
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.UNKNOWN, VoiceAudioTrigger.carProjectionStatus)
 
-        // Subsequent reconciliation request succeeds immediately on the spare worker slot!
-        VoiceAudioTrigger.refreshCarProjectionAsync(app)
-        assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests(2_000L))
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            // Subsequent reconciliation succeeds on the spare worker slot.
+            withSchedulerHeld {
+                VoiceAudioTrigger.refreshCarProjectionAsync(app)
+                assertTrue(VoiceAudioTrigger.awaitCarProjectionIdleForTests(2_000L))
+                assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            }
 
-        // Release the old hung call (which would have returned NOT_CONNECTED if state changed) -> stale result ignored!
-        FakeCarConnectionProvider.state = VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED
-        releaseHungQuery.countDown()
-        Thread.sleep(50L)
+            // Return a stale NOT_CONNECTED from the first provider call.
+            FakeCarConnectionProvider.state = VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED
+        } finally {
+            releaseHungQuery.countDown()
+            hungWorker.get()?.let { awaitWorkerExit(it, "carProjectionExecutor") }
+        }
         assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
     }
 
@@ -1202,6 +1306,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
         VoiceAudioTrigger.refreshBondedCacheNow(app)
 
         shadowOf(audio).setOutputDevices(listOf(fakeBtDevice("", "Car Multimedia", AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)))
@@ -1266,25 +1371,31 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, true)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
 
-        val queryEntered = java.util.concurrent.CountDownLatch(1)
-        val cancelEntered = java.util.concurrent.CountDownLatch(1)
-        val releaseAll = java.util.concurrent.CountDownLatch(1)
+        val queryEntered = CountDownLatch(1)
+        val cancelEntered = CountDownLatch(1)
+        val releaseAll = CountDownLatch(1)
+        val queryWorker = AtomicReference<Thread>()
+        val cancelWorker = AtomicReference<Thread>()
         FakeCarConnectionProvider.onQuery = { signal ->
             signal?.setOnCancelListener {
                 // Simulate a wedged remote ICancellationSignal.cancel() Binder call.
+                cancelWorker.set(Thread.currentThread())
                 cancelEntered.countDown()
-                releaseAll.await(5L, java.util.concurrent.TimeUnit.SECONDS)
+                releaseAll.await(5, TimeUnit.SECONDS)
             }
+            queryWorker.set(Thread.currentThread())
             queryEntered.countDown()
-            releaseAll.await(5L, java.util.concurrent.TimeUnit.SECONDS)
+            releaseAll.await(5, TimeUnit.SECONDS)
         }
 
         try {
-            VoiceAudioTrigger.refreshCarProjectionAsync(app)
-            assertTrue(queryEntered.await(2L, java.util.concurrent.TimeUnit.SECONDS))
+            withSchedulerHeld {
+                VoiceAudioTrigger.refreshCarProjectionAsync(app)
+                assertTrue(queryEntered.await(2, TimeUnit.SECONDS))
+            }
             assertTrue(
                 "Dedicated cancel worker should invoke CancellationSignal.cancel()",
-                cancelEntered.await(2L, java.util.concurrent.TimeUnit.SECONDS),
+                cancelEntered.await(2, TimeUnit.SECONDS),
             )
             // Logical timeout must already have completed even while CancellationSignal.cancel() is still blocked.
             assertTrue(
@@ -1293,15 +1404,12 @@ class VoiceAudioTriggerTests {
             )
             assertEquals(VoiceAudioTrigger.CarProjectionStatus.UNKNOWN, VoiceAudioTrigger.carProjectionStatus)
 
-            // Shared Applic.scheduler must remain completely unblocked while the remote cancel blocks.
-            val schedulerProbe = java.util.concurrent.CountDownLatch(1)
-            Applic.scheduler.execute { schedulerProbe.countDown() }
-            assertTrue(
-                "Shared Applic.scheduler must not block on remote CancellationSignal.cancel()",
-                schedulerProbe.await(1L, java.util.concurrent.TimeUnit.SECONDS),
-            )
+            // Both scheduler workers must remain available while the remote cancel blocks.
+            withSchedulerHeld(1_000L) { }
         } finally {
             releaseAll.countDown()
+            queryWorker.get()?.let { awaitWorkerExit(it, "carProjectionExecutor") }
+            cancelWorker.get()?.let { awaitWorkerExit(it, "carProjectionCancelExecutor") }
         }
     }
 
@@ -1324,20 +1432,29 @@ class VoiceAudioTriggerTests {
         assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
         assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
+        val projectionLock = ReflectionHelpers.getStaticField<ReentrantLock>(
+            VoiceAudioTrigger::class.java, "carProjectionLock",
+        )
+        fun scheduledExpiry() = checkNotNull(ReflectionHelpers.getStaticField<ScheduledFuture<*>?>(
+            VoiceAudioTrigger::class.java, "carProjectionExpiryTask",
+        )) { "Projection failure within grace must schedule expiration" }
+        val failure = VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false)
+
         // 1) Failure schedules expiry, then recovery cancels it before deadline -> stays CONNECTED.
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
-            nowMs = fakeMonotonicMs,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        fakeMonotonicMs += 20L
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
-            nowMs = fakeMonotonicMs,
-        )
-        Thread.sleep(160L)
+        // Hold the transition lock to order recovery before expiry even if the scheduler wakes early.
+        val cancelledExpiry = projectionLock.withLock {
+            VoiceAudioTrigger.applyCarProjectionResult(app, failure, nowMs = fakeMonotonicMs)
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            val expiry = scheduledExpiry()
+            fakeMonotonicMs += 20L
+            VoiceAudioTrigger.applyCarProjectionResult(
+                app,
+                VoiceAudioTrigger.CarProjectionQueryResult.Definitive(VoiceAudioTrigger.CONNECTION_TYPE_PROJECTION),
+                nowMs = fakeMonotonicMs,
+            )
+            expiry
+        }
+        assertTrue("Definitive recovery must cancel the scheduled expiry", cancelledExpiry.isCancelled)
         assertEquals(
             "Definitive recovery must cancel any pending grace-expiry timer",
             VoiceAudioTrigger.CarProjectionStatus.CONNECTED,
@@ -1346,20 +1463,14 @@ class VoiceAudioTriggerTests {
         assertTrue(VoiceAudioTrigger.isAutoReadingSpeechActive(app))
 
         // 2) Persistent failure with ZERO subsequent refreshes automatically expires at deadline.
-        VoiceAudioTrigger.applyCarProjectionResult(
-            app,
-            VoiceAudioTrigger.CarProjectionQueryResult.Failure("timeout(5000ms)", retryable = false),
-            nowMs = fakeMonotonicMs,
-        )
-        assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
-        assertTrue(VoiceAudioTrigger.state.value.autoActive)
-
-        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2L)
-        while (VoiceAudioTrigger.carProjectionStatus == VoiceAudioTrigger.CarProjectionStatus.CONNECTED &&
-            System.nanoTime() < deadline
-        ) {
-            Thread.sleep(20L)
+        val expiry = projectionLock.withLock {
+            VoiceAudioTrigger.applyCarProjectionResult(app, failure, nowMs = fakeMonotonicMs)
+            assertEquals(VoiceAudioTrigger.CarProjectionStatus.CONNECTED, VoiceAudioTrigger.carProjectionStatus)
+            assertTrue(VoiceAudioTrigger.state.value.autoActive)
+            scheduledExpiry()
         }
+        // UNKNOWN becomes visible before refreshState publishes. Wait for the whole callback.
+        expiry.get(2, TimeUnit.SECONDS)
         assertEquals(
             "Scheduled grace expiration must transition CONNECTED -> UNKNOWN without needing another query",
             VoiceAudioTrigger.CarProjectionStatus.UNKNOWN,
@@ -1430,6 +1541,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setUseMediaStream(app, true)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
         VoiceAudioTrigger.refreshBondedCacheNow(app)
 
         // Baseline: unselected HFP device connected (hfp=1, a2dp=0, raw=[none]) -> must stay inactive.
@@ -1547,6 +1659,7 @@ class VoiceAudioTriggerTests {
         VoiceAudioTrigger.setIncludeCarMode(app, false)
         VoiceAudioTrigger.setAnnounceOnConnect(app, false)
         VoiceAudioTrigger.setEnabled(app, true)
+        awaitMonitoringWork()
 
         // 1) Unbonded SCO device must NOT trigger even if its MAC matches a saved entry.
         val carA = adapter.getRemoteDevice(carAMac)
@@ -1598,7 +1711,7 @@ class FakeCarConnectionProvider : ContentProvider() {
         queryCount.incrementAndGet()
         try {
             onQuery?.invoke(cancellationSignal)
-            cancellationSignal?.throwIfCanceled()
+            if (!ignoreCancellation) cancellationSignal?.throwIfCanceled()
             val cursor = MatrixCursor(arrayOf(VoiceAudioTrigger.CAR_CONNECTION_COLUMN))
             cursor.addRow(arrayOf(state))
             return cursor
@@ -1622,6 +1735,8 @@ class FakeCarConnectionProvider : ContentProvider() {
         var lastQueryThreadName: String? = null
         @Volatile
         var onQuery: ((CancellationSignal?) -> Unit)? = null
+        @Volatile
+        var ignoreCancellation = false
 
         fun reset() {
             state = VoiceAudioTrigger.CONNECTION_TYPE_NOT_CONNECTED
@@ -1630,6 +1745,7 @@ class FakeCarConnectionProvider : ContentProvider() {
             maxConcurrentQueries.set(0)
             lastQueryThreadName = null
             onQuery = null
+            ignoreCancellation = false
         }
     }
 }

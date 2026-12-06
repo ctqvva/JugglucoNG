@@ -1953,7 +1953,7 @@ public class SensorBluetooth {
                     return new AccuGattCallback(name, dataptr);
                 }
                 if (vers == SensorSourceResolver.SENSOR_KIND_CARESENS_AIR) {
-                    return new AirGattCallback(name, dataptr);
+                    return CareSensAirGattCallback.create(name, dataptr);
                 }
             }
             if (tk.glucodata.BuildConfig.SiBionics == 1) {

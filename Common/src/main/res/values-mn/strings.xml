@@ -3579,11 +3579,18 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Хүлээн авагчийн ID ба холболтын мэдээлэл</string>
-    <string name="libre3_managed_receiver_account">LibreView бүртгэлийг хүлээн авагчийн ID болгох</string>
-    <string name="libre3_managed_receiver_desc">NFC командын хүлээн авагчийн ID: %1$s. Juggluco-оор өмнө нь эхлүүлсэн мэдрэгчид бүртгэлийн ID-г хадгална; унтраавал энэ утасны өөрийн ID-г ашиглана.</string>
-    <string name="libre3_managed_identity_none">Холболтын мэдээлэл хараахан татагдаагүй. «Таних мэдээлэл татах»-ыг сонгоод мэдрэгчийг уншуулна уу.</string>
+    <string name="libre3_managed_receiver_account">LibreView бүртгэлийн ID ашиглах</string>
+    <string name="libre3_managed_receiver_desc">Хүлээн авагчийн ID %1$s</string>
+    <string name="libre3_managed_identity_none">Татаж аваагүй</string>
     <string name="libre3_managed_identity_list">Аппын таних мэдээллийн багц %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Апп холболтын мэдээллийг автоматаар татаж шалгаад, офлайн ашиглахын тулд утсан дээр шифрлэж хадгална. Файл импортлох болон өөр эх үүсвэр нь нэмэлт тохиргоо юм.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG нь ихэвчлэн Libre 3 мэдрэгчийг уншуулах үед эдгээр өгөгдлийг татдаг.</string>
+    <string name="libre3_managed_receiver_own">Утасны хүлээн авагчийн ID %1$s</string>
+    <string name="libre3_managed_receiver_help">Идэвхтэй мэдрэгчийг шилжүүлэхдээ ижил хүлээн авагчийн ID ашиглана уу.</string>
+    <string name="libre3_managed_credentials">Холболтын баталгаажуулах өгөгдөл</string>
+    <string name="libre3_managed_identity_ready">Энэ утсанд хадгалсан</string>
+    <string name="libre3_managed_source_title">Тусгай эх сурвалж</string>
+    <string name="libre3_managed_remove_title">Холболтын өгөгдлийг устгах уу?</string>
+    <string name="libre3_managed_remove_desc">Өгөгдлийг сэргээх хүртэл холбогдсон мэдрэгчүүд хэмжилт дамжуулахаа зогсоож магадгүй.</string>
     <string name="libre3_managed_identity_source">%3$s дахь %1$s эх үүсвэр (sha256 %2$s…)</string>
     <string name="libre3_managed_identity_download">Таних мэдээлэл татах</string>
     <string name="libre3_managed_source_url">Таних мэдээллийн эх үүсвэрийн URL (https)</string>
@@ -3595,9 +3602,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="libre3_managed_identity_remove">Устгах</string>
     <string name="libre3_managed_identity_imported">%1$d таних мэдээлэл импортоллоо</string>
     <string name="libre3_managed_identity_import_failed">Холболтын мэдээллийг ачаалж чадсангүй: %1$s</string>
-    <string name="libre3_managed_identity_missing">Холболтын мэдээлэл алга. Тохиргоо → Libre 3-ыг нээж, интернетээ шалгаад дахин татна уу. Мэдрэгч өөрчлөгдөөгүй.</string>
+    <string name="libre3_managed_identity_missing">Холболтын өгөгдлийг татахын тулд Мэдрэгч хэсгээс Мэдрэгч нэмэх → Libre → Libre 3-ыг нээнэ үү.</string>
     <string name="libre3_status_services_missing">Мэдрэгчийн үйлчилгээ дутуу; дахин оролдож байна</string>
-    <string name="libre3_lingo_identity_missing">Энэ мэдрэгчийг уншуулахаас өмнө Тохиргоо → Libre 3 хэсэгт Lingo аппын таних мэдээллийг импортолно уу.</string>
+    <string name="libre3_lingo_identity_missing">Уншуулахын өмнө Lingo таних файлыг импортлохын тулд Мэдрэгч хэсгээс Мэдрэгч нэмэх → Libre → Libre 3-ыг нээнэ үү.</string>
     <string name="libre3_lingo_version_unsupported">Энэ Lingo мэдрэгчийн ашиглаж буй аюулгүй байдлын протоколын хувилбарыг дэмжихгүй.</string>
     <string name="libre3_status_certificate_rejected">Мэдрэгчийн гэрчилгээ танигдсангүй; дахин уншуулна уу</string>
     <string name="libre3_status_identity_missing">Libre 3 аппын таних мэдээлэл импортлоогүй</string>

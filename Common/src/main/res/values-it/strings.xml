@@ -3471,11 +3471,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID ricevitore e credenziali di connessione</string>
-    <string name="libre3_managed_receiver_account">Usa l’account LibreView come ID ricevitore</string>
-    <string name="libre3_managed_receiver_desc">ID ricevitore inviato via NFC: %1$s. Mantieni l’ID account per i sensori già avviati da Juggluco; disattiva per usare un ID di questo telefono.</string>
-    <string name="libre3_managed_identity_none">Credenziali non ancora scaricate. Seleziona «Scarica identità», poi scansiona il sensore.</string>
+    <string name="libre3_managed_receiver_account">Usa l’ID dell’account LibreView</string>
+    <string name="libre3_managed_receiver_desc">ID ricevitore %1$s</string>
+    <string name="libre3_managed_identity_none">Non scaricate</string>
     <string name="libre3_managed_identity_list">Set di identità %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">L’app scarica e verifica automaticamente le credenziali e le conserva cifrate sul telefono per l’uso offline. L’importazione di file e le fonti personalizzate sono opzioni avanzate.</string>
+    <string name="libre3_managed_identity_desc">Di norma JugglucoNG scarica queste credenziali quando esegui la scansione di un sensore Libre 3.</string>
+    <string name="libre3_managed_receiver_own">ID ricevitore del telefono %1$s</string>
+    <string name="libre3_managed_receiver_help">Usa lo stesso ID ricevitore quando trasferisci un sensore attivo.</string>
+    <string name="libre3_managed_credentials">Credenziali di connessione</string>
+    <string name="libre3_managed_identity_ready">Salvate su questo telefono</string>
+    <string name="libre3_managed_source_title">Sorgente personalizzata</string>
+    <string name="libre3_managed_remove_title">Rimuovere le credenziali di connessione?</string>
+    <string name="libre3_managed_remove_desc">I sensori collegati potrebbero smettere di inviare letture finché non vengono ripristinate le credenziali.</string>
     <string name="libre3_managed_identity_source">Fonte %1$s (sha256 %2$s…) da %3$s</string>
     <string name="libre3_managed_identity_download">Scarica identità</string>
     <string name="libre3_managed_source_url">URL della fonte delle identità (https)</string>
@@ -3487,9 +3494,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_identity_remove">Rimuovi</string>
     <string name="libre3_managed_identity_imported">Importate %1$d identità</string>
     <string name="libre3_managed_identity_import_failed">Impossibile caricare le credenziali: %1$s</string>
-    <string name="libre3_managed_identity_missing">Credenziali non disponibili. Apri Impostazioni → Libre 3, controlla Internet e riprova il download. Il sensore non è stato modificato.</string>
+    <string name="libre3_managed_identity_missing">In Sensori, apri Aggiungi sensore → Libre → Libre 3 per scaricare le credenziali di connessione.</string>
     <string name="libre3_status_services_missing">Servizi del sensore mancanti; nuovo tentativo in corso</string>
-    <string name="libre3_lingo_identity_missing">Prima di scansionare questo sensore, importa un’identità dell’app Lingo in Impostazioni → Libre 3.</string>
+    <string name="libre3_lingo_identity_missing">In Sensori, apri Aggiungi sensore → Libre → Libre 3 per importare un file di identità Lingo prima della scansione.</string>
     <string name="libre3_lingo_version_unsupported">Questo sensore Lingo usa una versione del protocollo di sicurezza non supportata.</string>
     <string name="libre3_status_certificate_rejected">Certificato del sensore non riconosciuto; scansiona di nuovo il sensore</string>
     <string name="libre3_status_identity_missing">Nessuna identità Libre 3 importata</string>

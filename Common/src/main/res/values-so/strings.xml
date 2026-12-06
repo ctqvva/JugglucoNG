@@ -3663,11 +3663,18 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Aqoonsiga qaataha iyo xogta isku xirka</string>
-    <string name="libre3_managed_receiver_account">Koontada LibreView u isticmaal aqoonsiga qaataha</string>
-    <string name="libre3_managed_receiver_desc">Aqoonsiga qaataha ee amarka NFC: %1$s. Hay aqoonsiga koontada dareemayaasha hore Juggluco ugu bilaabmay; dami si loo isticmaalo aqoonsiga taleefankan.</string>
-    <string name="libre3_managed_identity_none">Xogta isku xirka weli lama soo dejin. Dooro “Soo deji aqoonsiyada”, ka dibna iskaan garee dareemaha.</string>
+    <string name="libre3_managed_receiver_account">Adeegso aqoonsiga akoonka LibreView</string>
+    <string name="libre3_managed_receiver_desc">Aqoonsiga qaataha %1$s</string>
+    <string name="libre3_managed_identity_none">Lama soo dejin</string>
     <string name="libre3_managed_identity_list">Xirmada aqoonsiga abka %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Abku si toos ah ayuu u soo dejiyaa una hubiyaa xogta isku xirka, wuxuuna ku kaydiyaa taleefankan iyadoo sirgashan si internet la’aan loo isticmaalo. Fayl soo gelinta iyo ilo gaar ah waa dejimo sare oo ikhtiyaari ah.</string>
+    <string name="libre3_managed_identity_desc">JugglucoNG badanaa waxay soo dejisaa xogtan marka aad iskaanto dareemaha Libre 3.</string>
+    <string name="libre3_managed_receiver_own">Aqoonsiga qaataha taleefanka %1$s</string>
+    <string name="libre3_managed_receiver_help">Adeegso isla aqoonsiga qaataha marka aad wareejinayso dareeme shaqaynaya.</string>
+    <string name="libre3_managed_credentials">Xogta aqoonsiga ee isku xirka</string>
+    <string name="libre3_managed_identity_ready">Waxaa lagu kaydiyey taleefankan</string>
+    <string name="libre3_managed_source_title">Ilo gaar ah</string>
+    <string name="libre3_managed_remove_title">Ma tirtiraysaa xogta aqoonsiga ee isku xirka?</string>
+    <string name="libre3_managed_remove_desc">Dareemayaasha ku xiran way joojin karaan dirista cabbirrada ilaa xogta aqoonsiga la soo celiyo.</string>
     <string name="libre3_managed_identity_source">Isha %1$s (sha256 %2$s…) ee %3$s</string>
     <string name="libre3_managed_identity_download">Soo deji aqoonsiyada</string>
     <string name="libre3_managed_source_url">URL-ka isha aqoonsiga (https)</string>
@@ -3679,9 +3686,9 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="libre3_managed_identity_remove">Ka saar</string>
     <string name="libre3_managed_identity_imported">%1$d aqoonsi abka ayaa la soo geliyey</string>
     <string name="libre3_managed_identity_import_failed">Xogta isku xirka lama soo gelin karin: %1$s</string>
-    <string name="libre3_managed_identity_missing">Xogta isku xirka lama heli karo. Fur Dejimaha → Libre 3, hubi internetka oo mar kale soo deji. Dareemaha lama beddelin.</string>
+    <string name="libre3_managed_identity_missing">Qaybta Dareemayaasha, fur Ku dar dareeme → Libre → Libre 3 si aad u soo dejiso xogta aqoonsiga ee isku xirka.</string>
     <string name="libre3_status_services_missing">Adeegyada dareemaha ayaa maqan; mar kale ayaa la isku dayayaa</string>
-    <string name="libre3_lingo_identity_missing">Ka hor intaadan iskaanka ka qaadin dareemahan, aqoonsiga abka Lingo ka soo geli Dejimaha → Libre 3.</string>
+    <string name="libre3_lingo_identity_missing">Qaybta Dareemayaasha, fur Ku dar dareeme → Libre → Libre 3 si aad u soo geliso faylka aqoonsiga Lingo ka hor iskaanka.</string>
     <string name="libre3_lingo_version_unsupported">Dareemahan Lingo wuxuu adeegsadaa nooc borotokool amni oo aan la taageerin.</string>
     <string name="libre3_status_certificate_rejected">Shahaadada dareemaha lama aqoonsan; mar kale iskaan garee</string>
     <string name="libre3_status_identity_missing">Aqoonsiga abka Libre 3 lama soo gelin</string>

@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -829,26 +832,24 @@ fun SelectTypeStep(
             .fillMaxSize()
             .padding(horizontal = horizontalPadding, vertical = verticalPadding)
     ) {
-        Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
-        SensorWizardHero(
-            SensorType.SIBIONICS,
-            title = stringResource(R.string.select_sibionics_type),
-            compact = rememberSensorHeroCompact(sharesScreen = true),
-            // The model picked below comes to the front of the pair.
-            pairLead = selectedType == SibionicsType.SIBIONICS2,
-        )
-        Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
-        tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
-        Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
-
-        // Selection Cards (M3 Expressive - no dividers, surface tonality)
-        val listScrollState = rememberScrollState()
+        // Scroll the illustration and readiness banner with the choices so tall
+        // content cannot leave the choices without a viewport above Continue.
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(listScrollState),
-            verticalArrangement = Arrangement.spacedBy(listGap) // Generous spacing instead of dividers
+                .verticalScroll(rememberScrollState()),
         ) {
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+            SensorWizardHero(
+                SensorType.SIBIONICS,
+                compact = rememberSensorHeroCompact(sharesScreen = true),
+                // The model picked below comes to the front of the pair.
+                pairLead = selectedType == SibionicsType.SIBIONICS2,
+            )
+            Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
+            tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+
             Column(
                 modifier = Modifier.selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(listGap),
@@ -864,7 +865,7 @@ fun SelectTypeStep(
                         animationSpec = androidx.compose.animation.core.tween(250),
                         label = "containerColor"
                     )
-                
+
                     val borderColor by animateColorAsState(
                         targetValue = if (isSelected)
                             MaterialTheme.colorScheme.primary
@@ -879,9 +880,12 @@ fun SelectTypeStep(
                         label = "checkAlpha"
                     )
                     val cardShape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
-                
+
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
+                        selected = isSelected,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { role = Role.RadioButton },
                         onClick = { onTypeSelected(type) },
                         shape = cardShape,
                         color = containerColor,
@@ -903,7 +907,7 @@ fun SelectTypeStep(
                                     MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
                             )
-                        
+
                             Box(
                                 modifier = Modifier.size(if (compact) 24.dp else 28.dp),
                                 contentAlignment = Alignment.Center
