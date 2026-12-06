@@ -1,8 +1,11 @@
 package tk.glucodata.share.ican
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.share.ican.ICanHealthCloudUploader.Companion.appliesToAccount
 import tk.glucodata.share.ican.ICanHealthCloudUploader.Companion.resolveFlushRequest
 
 class FlushScheduleTests {
@@ -58,5 +61,11 @@ class FlushScheduleTests {
                 replacePending = true,
             ),
         )
+    }
+
+    @Test
+    fun staleFlushDoesNotApplyStatusToANewAccount() {
+        assertTrue(appliesToAccount(flushAccountKey = "account-a", currentAccountKey = "account-a"))
+        assertFalse(appliesToAccount(flushAccountKey = "account-a", currentAccountKey = "account-b"))
     }
 }

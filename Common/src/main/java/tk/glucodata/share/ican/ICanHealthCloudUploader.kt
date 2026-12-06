@@ -325,6 +325,10 @@ class ICanHealthCloudUploader(
             replacePending: Boolean = false,
         ): Long? = if (!replacePending && pendingDueAtMs > 0L) null else newDelayMs
 
+        /** A finished flush may only update the account it started under. */
+        internal fun appliesToAccount(flushAccountKey: String, currentAccountKey: String): Boolean =
+            flushAccountKey == currentAccountKey
+
         private fun requestFlush(
             context: Context,
             delayMs: Long = 0L,
@@ -366,7 +370,12 @@ class ICanHealthCloudUploader(
             }
             try {
                 val current = stateFor(context)
+                // A flush belongs to the account it started under. The session can be replaced
+                // while the request is in flight; its result must not paint the new account's
+                // status or schedule its retry.
+                val flushAccountKey = current.settings.accountKey
                 val result = ICanHealthCloudUploader(current.client, current.settings, current.queue).flush(BATCHES_PER_RUN)
+                if (!appliesToAccount(flushAccountKey, current.settings.accountKey)) return
                 when {
                     result.success || result is ICanHealthCloudUploader.FlushResult.More ->
                         current.settings.clearSyncError()
