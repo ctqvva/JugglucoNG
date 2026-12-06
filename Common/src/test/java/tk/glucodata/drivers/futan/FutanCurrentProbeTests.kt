@@ -211,8 +211,10 @@ class FutanCurrentProbeTests {
         // Bounded response timeout must be armed on send and cancelled on reply
         assertTrue(bleSource.contains("handler.postDelayed(probeTimeoutRunnable, FutanCurrentProbe.RESPONSE_TIMEOUT_MS)"))
         assertTrue(handlerBlock.contains("handler.removeCallbacks(probeTimeoutRunnable)"))
-        // Probe must remain opt-in OFF by default and separate from tk.glucodata_futan_prefs
-        assertFalse(FutanCurrentProbe.DEFAULT_ENABLED)
+        // Temporary test build enables 30s/30-poll probe by default; still isolated from watch handoff prefs
+        assertTrue(FutanCurrentProbe.DEFAULT_ENABLED)
+        assertEquals(30_000L, FutanCurrentProbe.DEFAULT_INTERVAL_MS)
+        assertEquals(30, FutanCurrentProbe.DEFAULT_MAX_POLLS)
         assertFalse(FutanCurrentProbe.DIAG_PREFS_NAME == FutanPersistence.PREFS_NAME)
     }
 }

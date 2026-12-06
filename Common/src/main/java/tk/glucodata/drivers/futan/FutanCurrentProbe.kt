@@ -23,14 +23,15 @@ object FutanCurrentProbe {
     const val KEY_INTERVAL_MS = "sub_current_probe_interval_ms"
     const val KEY_MAX_POLLS = "sub_current_probe_max_polls"
 
-    const val DEFAULT_ENABLED = false
+    // TEMPORARY TEST BUILD OVERRIDE (DO NOT MERGE): 30s cadence x 30 polls = 15 min capture.
+    const val DEFAULT_ENABLED = true
 
     const val MIN_INTERVAL_MS = 30_000L
-    const val DEFAULT_INTERVAL_MS = 60_000L
+    const val DEFAULT_INTERVAL_MS = 30_000L
     const val MAX_INTERVAL_MS = 300_000L
     const val RESPONSE_TIMEOUT_MS = 10_000L
 
-    const val DEFAULT_MAX_POLLS = 20
+    const val DEFAULT_MAX_POLLS = 30
     const val MAX_ALLOWED_POLLS = 30
     const val MAX_RETAINED_SAMPLES = 32
 
