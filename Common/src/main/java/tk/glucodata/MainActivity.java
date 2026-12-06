@@ -831,6 +831,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         ;
         super.onResume();
         thisone = this;
+        var healthConnect = HealthConnectAccess.get();
+        if (healthConnect != null) healthConnect.onActivityResumed(this);
         // Bluetooth was turned on while no Activity could show the permission
         // dialog (companion message, handoff, restart). Now there is one.
         if (Applic.scanPermissionPending && Applic.Nativesloaded && Natives.getusebluetooth()) {
@@ -1131,6 +1133,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
 
     @Override
     protected void onPause() {
+        var healthConnect = HealthConnectAccess.get();
+        if (healthConnect != null) healthConnect.onActivityPaused(this);
         if (doLog) {
             Log.i(LOG_ID, "onPause");
         }

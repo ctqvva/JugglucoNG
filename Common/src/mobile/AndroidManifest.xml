@@ -14,6 +14,7 @@
 <uses-permission android:name="android.permission.health.WRITE_BLOOD_GLUCOSE"/>
 <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
 <uses-permission android:name="android.permission.health.READ_STEPS"/>
+<uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"/>
 <uses-feature android:name="android.hardware.type.automotive" android:required="false" />
 
 <queries>
