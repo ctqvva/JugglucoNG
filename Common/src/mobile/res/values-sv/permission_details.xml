@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Varför behörigheten behövs</string>
+    <string name="permission_details_without">Vad som händer utan behörigheten</string>
+    <string name="permission_details_health_title">Synkronisera med Health Connect</string>
+    <string name="permission_details_health_why">Dela glukosvärden, importera träningspass och steg eller tillåt aktivitetsuppdateringar i bakgrunden. Varje alternativ har en egen behörighet.</string>
+    <string name="permission_details_health_without">Health Connect-funktioner som du nekar förblir avstängda. Du kan fortfarande ta emot och se glukosvärden i appen.</string>
+    <string name="permission_details_notifications_title">Se värden och varningar</string>
+    <string name="permission_details_notifications_why">Aviseringar kan visa aktuellt glukosvärde, larm och anslutningsstatus när du använder andra appar.</string>
+    <string name="permission_details_notifications_without">Android döljer dessa aviseringar. Du kan fortfarande se värdena i appen.</string>
+    <string name="permission_details_nearby_title">Anslut dina sensorer</string>
+    <string name="permission_details_nearby_why">Med Bluetooth kan appen hitta och ansluta till kompatibla glukossensorer i närheten och automatiskt ta emot värden.</string>
+    <string name="permission_details_nearby_without">Direkta Bluetooth-anslutningar till sensorer fungerar inte. Du kan fortfarande ta emot värden från en annan enhet via nätverket.</string>
+    <string name="permission_details_camera_title">Skanna konfigurationskoder</string>
+    <string name="permission_details_camera_why">Appen använder kameran för att läsa QR-koder och andra konfigurationskoder när du väljer att skanna.</string>
+    <string name="permission_details_camera_without">Skanning med kameran är inte tillgänglig. Du kan skriva in koden där manuell inmatning erbjuds.</string>
+</resources>

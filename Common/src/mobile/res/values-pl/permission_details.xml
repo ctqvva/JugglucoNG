@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Dlaczego potrzebne jest to uprawnienie</string>
+    <string name="permission_details_without">Co się stanie bez uprawnienia</string>
+    <string name="permission_details_health_title">Synchronizuj z Health Connect</string>
+    <string name="permission_details_health_why">Udostępniaj pomiary glukozy, importuj treningi i kroki lub zezwól na aktualizowanie aktywności w tle. Każda opcja ma osobne uprawnienie.</string>
+    <string name="permission_details_health_without">Funkcje Health Connect, na które nie zezwolisz, pozostaną wyłączone. Nadal możesz odbierać i przeglądać pomiary glukozy w aplikacji.</string>
+    <string name="permission_details_notifications_title">Wyświetlaj pomiary i alerty</string>
+    <string name="permission_details_notifications_why">Powiadomienia mogą wyświetlać bieżący poziom glukozy, alarmy i stan połączenia podczas korzystania z innych aplikacji.</string>
+    <string name="permission_details_notifications_without">Android ukryje te powiadomienia. Nadal możesz sprawdzać pomiary w aplikacji.</string>
+    <string name="permission_details_nearby_title">Połącz swoje czujniki</string>
+    <string name="permission_details_nearby_why">Bluetooth pozwala aplikacji znajdować zgodne czujniki glukozy w pobliżu, łączyć się z nimi i automatycznie odbierać pomiary.</string>
+    <string name="permission_details_nearby_without">Bezpośrednie połączenia Bluetooth z czujnikami nie będą działać. Nadal możesz odbierać pomiary z innego urządzenia przez sieć.</string>
+    <string name="permission_details_camera_title">Skanuj kody konfiguracji</string>
+    <string name="permission_details_camera_why">Jeśli wybierzesz skanowanie, aplikacja użyje aparatu do odczytania kodów QR i innych kodów konfiguracji.</string>
+    <string name="permission_details_camera_without">Skanowanie aparatem nie będzie dostępne. Możesz wpisać kod, jeśli konfiguracja umożliwia wprowadzanie ręczne.</string>
+</resources>

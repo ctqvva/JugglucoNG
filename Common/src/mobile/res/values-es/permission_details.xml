@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Por qué se necesita este permiso</string>
+    <string name="permission_details_without">Qué ocurre sin el permiso</string>
+    <string name="permission_details_health_title">Sincroniza con Health Connect</string>
+    <string name="permission_details_health_why">Comparte lecturas de glucosa, importa entrenamientos y pasos o permite actualizar la actividad en segundo plano. Cada opción tiene su propio permiso.</string>
+    <string name="permission_details_health_without">Las funciones de Health Connect que rechaces seguirán desactivadas. Puedes seguir recibiendo y consultando lecturas de glucosa en la aplicación.</string>
+    <string name="permission_details_notifications_title">Consulta lecturas y avisos</string>
+    <string name="permission_details_notifications_why">Las notificaciones pueden mostrar la glucosa actual, las alarmas y el estado de la conexión mientras usas otras aplicaciones.</string>
+    <string name="permission_details_notifications_without">Android ocultará estas notificaciones. Puedes seguir consultando las lecturas en la aplicación.</string>
+    <string name="permission_details_nearby_title">Conecta tus sensores</string>
+    <string name="permission_details_nearby_why">El Bluetooth permite que la aplicación encuentre sensores de glucosa compatibles cercanos, se conecte a ellos y reciba lecturas automáticamente.</string>
+    <string name="permission_details_nearby_without">La conexión directa por Bluetooth con los sensores no funcionará. Puedes seguir recibiendo lecturas de otro dispositivo a través de la red.</string>
+    <string name="permission_details_camera_title">Escanea códigos de configuración</string>
+    <string name="permission_details_camera_why">La aplicación usa la cámara para escanear códigos QR y otros códigos de configuración cuando eliges escanear.</string>
+    <string name="permission_details_camera_without">No podrás escanear con la cámara. Puedes introducir un código donde la configuración ofrezca la entrada manual.</string>
+</resources>
