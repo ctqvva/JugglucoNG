@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,13 @@ import tk.glucodata.share.ican.ICanHealthCloudClient
 import tk.glucodata.share.ican.ICanHealthCloudQueue
 import tk.glucodata.share.ican.ICanHealthCloudSettings
 import tk.glucodata.share.ican.ICanHealthCloudUploader
+
+/**
+ * History import and sign-out belong to the app, not to the settings screen: leaving the
+ * screen while Room is read, or while the token is being decrypted, must not cancel work
+ * that has already been requested.
+ */
+private val icanAppScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 internal data class ICanHealthCloudUiState(
     val account: String = "",
@@ -184,9 +193,11 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
         if (mutableState.value.busy) return
         val generation = ++actionGeneration
         mutableState.update { it.copy(busy = true, error = null, notice = null) }
-        viewModelScope.launch {
-            val token = withContext(io) { settings.token }
-            withContext(io) { settings.signOut() }
+        // App-owned: a sign-out requested by the user must finish even if the screen closes
+        // while the token is being decrypted. Local state is cleared before the network call.
+        icanAppScope.launch {
+            val token = runCatching { settings.token }.getOrDefault("")
+            runCatching { settings.signOut() }
             if (generation != actionGeneration) return@launch
             mutableState.update {
                 it.copy(
@@ -199,9 +210,9 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
                     notice = null,
                 )
             }
-            refresh()
+            refreshNow()
             if (token.isNotBlank()) {
-                withContext(io) { runCatching { client.logout(token) } }
+                runCatching { client.logout(token) }
             }
         }
     }
@@ -212,17 +223,15 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
         settings.enabled = value
         mutableState.update { it.copy(enabled = value, error = null) }
         if (!value) return
-        viewModelScope.launch {
-            withContext(io) {
-                if (settings.backfillProgressMs <= 0L) {
-                    settings.backfillProgressMs = ICanHealthCloudBackfill.historyStart(
-                        settings, System.currentTimeMillis(),
-                    )
-                }
+        icanAppScope.launch {
+            if (settings.backfillProgressMs <= 0L) {
+                settings.backfillProgressMs = ICanHealthCloudBackfill.historyStart(
+                    settings, System.currentTimeMillis(),
+                )
             }
             startBackfill()
-            withContext(io) { ICanHealthCloudUploader.resume(getApplication()) }
-            refresh()
+            ICanHealthCloudUploader.resume(getApplication())
+            refreshNow()
         }
     }
 
@@ -231,8 +240,8 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
         val input = mutableState.value
         if (input.busy || input.syncing || !input.signedIn || !input.enabled) return
         mutableState.update { it.copy(syncing = true, error = null) }
+        icanAppScope.launch { ICanHealthCloudUploader.resume(getApplication()) }
         viewModelScope.launch {
-            withContext(io) { ICanHealthCloudUploader.resume(getApplication()) }
             delay(SYNC_FEEDBACK_MS)
             mutableState.update { it.copy(syncing = false) }
             refresh()
@@ -244,39 +253,38 @@ class ICanHealthCloudViewModel @JvmOverloads constructor(
      * account that was signed in when the upload was started.
      */
     private fun startBackfill() {
-        viewModelScope.launch {
-            withContext(io) {
-                runCatching {
-                    if (!settings.enabled || !settings.hasSession()) return@runCatching
-                    val since = settings.backfillProgressMs.takeIf { it > 0L } ?: return@runCatching
-                    val expectedAccountKey = settings.accountKey
-                    val bySensor = HistoryRepository(getApplication()).storedReadingsByMinuteBySensorSince(since)
-                    val uploads = ArrayList<EgvUpload>()
-                    val historyRows = ArrayList<ICanHealthCloudUploader.Row>()
-                    for ((roomSerial, readingsByMinute) in bySensor) {
-                        val rows = readingsByMinute.values.map {
-                            tk.glucodata.XdripBackfill.Row(
-                                it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt,
-                            )
-                        }
-                        val rateByTime = rows.associateBy({ it.timeMs }, { it.rate })
-                        val displayed = tk.glucodata.XdripBackfill.displayedRows(roomSerial, rows)
-                        for (row in displayed) {
-                            if (row.mgdl <= 0) continue
-                            val trend = icanBackfillTrendIndex(rateByTime[row.timeMs])
-                            uploads += EgvUpload(roomSerial, row.timeMs, row.mgdl, trend)
-                            historyRows += ICanHealthCloudUploader.Row(roomSerial, row.timeMs, row.mgdl, trend)
-                        }
+        // App-owned: a Room read or a queue write must not be cut short by leaving settings.
+        icanAppScope.launch {
+            runCatching {
+                if (!settings.enabled || !settings.hasSession()) return@runCatching
+                val since = settings.backfillProgressMs.takeIf { it > 0L } ?: return@runCatching
+                val expectedAccountKey = settings.accountKey
+                val bySensor = HistoryRepository(getApplication()).storedReadingsByMinuteBySensorSince(since)
+                val uploads = ArrayList<EgvUpload>()
+                val historyRows = ArrayList<ICanHealthCloudUploader.Row>()
+                for ((roomSerial, readingsByMinute) in bySensor) {
+                    val rows = readingsByMinute.values.map {
+                        tk.glucodata.XdripBackfill.Row(
+                            it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt,
+                        )
                     }
-                    ICanHealthCloudUploader.onHistoryStored(
-                        historyRows.firstOrNull()?.serial ?: return@runCatching,
-                        historyRows,
-                        expectedAccountKey = expectedAccountKey,
-                    )
-                    ICanHealthCloudUploader.durableBackfillRows(
-                        queue(), settings, uploads, expectedAccountKey,
-                    )
+                    val rateByTime = rows.associateBy({ it.timeMs }, { it.rate })
+                    val displayed = tk.glucodata.XdripBackfill.displayedRows(roomSerial, rows)
+                    for (row in displayed) {
+                        if (row.mgdl <= 0) continue
+                        val trend = icanBackfillTrendIndex(rateByTime[row.timeMs])
+                        uploads += EgvUpload(roomSerial, row.timeMs, row.mgdl, trend)
+                        historyRows += ICanHealthCloudUploader.Row(roomSerial, row.timeMs, row.mgdl, trend)
+                    }
                 }
+                ICanHealthCloudUploader.onHistoryStored(
+                    historyRows.firstOrNull()?.serial ?: return@runCatching,
+                    historyRows,
+                    expectedAccountKey = expectedAccountKey,
+                )
+                ICanHealthCloudUploader.durableBackfillRows(
+                    queue(), settings, uploads, expectedAccountKey,
+                )
             }
         }
     }
