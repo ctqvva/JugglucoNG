@@ -508,6 +508,10 @@ static jint sensorKindForUi(const SensorGlucoseData *sens) {
 }
 
 static HealthConnectBackfillProgress healthConnectBackfillProgress;
+void invalidateHealthConnectPollBatch(SensorGlucoseData *hist) {
+  auto &cursor = hist->getinfo()->healthconnectiter;
+  healthConnectBackfillProgress.rewind(hist, cursor, cursor);
+}
 
 extern "C" JNIEXPORT void JNICALL fromjava(healthConnectReset)(JNIEnv *env,
                                                                jclass cl) {
@@ -515,7 +519,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(healthConnectReset)(JNIEnv *env,
     std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
     auto *info = sens->getinfo();
     info->healthconnectiter = info->pollstart;
-    if (info->managedFamilyCode() == 9u)
+    if (info->managedFamilyCode() == 9u || sens->isAiDex())
       healthConnectBackfillProgress.rewind(sens, info->pollstart, info->healthconnectiter);
   });
 }
@@ -532,7 +536,7 @@ fromjava(healthConnectfromSensorptr)(JNIEnv *env, jclass cl, jlong sensorptr) {
   if (!start) {
     info->healthconnectiter = start = info->pollstart;
   }
-  if (info->managedFamilyCode() == 9u)
+  if (info->managedFamilyCode() == 9u || hist->isAiDex())
     healthConnectBackfillProgress.begin(hist, start, info->pollcount);
   auto res = start | ((int)info->pollcount << 16);
   LOGGER("healthConnectfromSensorptr=%x\n", res);
@@ -546,7 +550,7 @@ extern "C" JNIEXPORT jboolean JNICALL fromjava(healthConnectWritten)(
   std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   auto *hist = reinterpret_cast<SensorGlucoseData *>(sensorptr);
   auto *info = hist->getinfo();
-  if (info->managedFamilyCode() == 9u)
+  if (info->managedFamilyCode() == 9u || hist->isAiDex())
     return healthConnectBackfillProgress.acknowledge(hist, pos, info->healthconnectiter)
                ? JNI_TRUE : JNI_FALSE;
   info->healthconnectiter = pos;
@@ -1676,6 +1680,7 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
   int lifeCount = 0;
   if (start > 0 && timestamp >= start)
     lifeCount = dexslots ? hist->dexSlotFor(timestamp)
+                         : hist->isAiDex() ? hist->aidexPollSlot(timestamp)
                          : (timestamp - start) / 60;
   const uint16_t mgVal = (uint16_t)(glucose * 10.0f);
 
@@ -1980,6 +1985,10 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
       }
       hist = reinterpret_cast<SensorGlucoseData *>(ensureSensorShellInternal(
           str, start, minimumRecords));
+      if (hist && !establishedOrigin && hist->isAiDex()) {
+        hist->getinfo()->aidexMirrorGrid = true;
+        hist->getinfo()->aidexSlotPolicyKnown = true;
+      }
 #ifdef WEAROS
       // Preserve unknown provenance on legacy mirrors, even when their shape
       // permits revisions. A populated store is never relabeled peer-only.

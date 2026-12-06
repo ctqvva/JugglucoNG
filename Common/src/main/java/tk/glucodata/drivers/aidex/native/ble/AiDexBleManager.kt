@@ -3012,14 +3012,16 @@ class AiDexBleManager(
             } catch (_: Throwable) {}
         }
 
-        if (sensorstartmsec <= 0L || kotlin.math.abs(sensorstartmsec - startMs) > 60_000L) {
-            Log.i(TAG, "Updating sensorstartmsec from $source: $sensorstartmsec → $startMs")
-            synchronized(algorithmRuntime.controller.lock) {
-                if (algorithmRuntime.controller.isClosed()) return
+        synchronized(algorithmRuntime.controller.lock) {
+            if (algorithmRuntime.controller.isClosed()) return
+            if (sensorstartmsec <= 0L || kotlin.math.abs(sensorstartmsec - startMs) > 60_000L) {
+                Log.i(TAG, "Updating sensorstartmsec from $source: $sensorstartmsec → $startMs")
                 algorithmRuntime.controller.invalidateReferences()
                 sensorstartmsec = startMs
-                withNativeData { Natives.aidexSetStartTime(it, startMs) }
             }
+            // Confirm even if BLE agrees with the offset estimate. Native can
+            // still be retaining a populated grid from the previous session.
+            withNativeData { Natives.aidexSetStartTime(it, startMs, true) }
         }
         if (lastGlucoseTimeMs < startMs) {
             armFirstValidReadingWait(startMs, "$source-authoritative-start")
@@ -5974,7 +5976,7 @@ class AiDexBleManager(
                         } catch (_: Throwable) {}
                     }
                     try {
-                        withNativeData { Natives.aidexSetStartTime(it, sensorstartmsec) }
+                        withNativeData { Natives.aidexSetStartTime(it, sensorstartmsec, false) }
                     } catch (_: Throwable) {}
                 }
             }

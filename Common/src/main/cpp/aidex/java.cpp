@@ -12,6 +12,7 @@
 extern jlong glucoseback(uint32_t nu, uint32_t glval, float drate,
                          SensorGlucoseData *hist);
 extern void wakewithcurrent();
+extern void invalidateHealthConnectPollBatch(SensorGlucoseData *hist);
 
 static bool prepareAidexStore(jlong dataptr, jlong mmsec, jfloat glucose,
                               jfloat rawGlucose, aidexstream *&sdata,
@@ -44,7 +45,7 @@ static bool prepareAidexStore(jlong dataptr, jlong mmsec, jfloat glucose,
   id = 0;
   uint32_t start = info->starttime;
   if (start > 0 && timsec >= start) {
-    id = (timsec - start + 30) / 60;
+    id = sens->aidexPollSlot(timsec);
   } else if (info->aidexSessionStart > 0 && info->aidexSessionStart < start) {
     // BLE can backfill earlier than a window populated by the phone. These
     // samples have no native slot and must not be appended after newer polls.
@@ -160,7 +161,8 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexStoreHistoryData)(
 extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
                                                               jclass cl,
                                                               jlong dataptr,
-                                                              jlong timeMs) {
+                                                              jlong timeMs,
+                                                              jboolean confirmed) {
   aidexstream *sdata = reinterpret_cast<aidexstream *>(dataptr);
   if (sdata && sdata->hist) {
     const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
@@ -170,12 +172,19 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
     const uint32_t pollcount = info->pollcount;
     const auto oldSessionStart = sdata->hist->getSessionStarttime();
     if (pollcount > 0 && oldstart > 0 && newstart > oldSessionStart + 30 * 60 &&
-        newstart > sdata->hist->newestPollTime()) {
+        newstart > oldstart) {
+      // An offset estimate that overlaps stored readings could be a clock
+      // correction. Wait for the BLE session start before moving that grid.
+      if (!confirmed && newstart <= sdata->hist->newestPollTime())
+        return;
       LOGGER("aidexSetStartTime: new session rebase oldstart=%u newstart=%u "
              "pollcount=%u\n",
              oldstart, newstart, pollcount);
-      sdata->hist->rebaseDirectStreamWindow(newstart);
+      sdata->hist->rebaseDirectStreamWindow(newstart, newstart);
+      invalidateHealthConnectPollBatch(sdata->hist);
       info = sdata->hist->getinfo();
+      if (sensors)
+        sensors->setSensorStarttime(sdata->sensorindex, info->starttime);
     } else if (!pollcount || !oldstart) {
       info->setStreamStart(newstart);
     }
