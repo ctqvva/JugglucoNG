@@ -3452,6 +3452,16 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="futan_setup_saved_title">Sensör kaydedildi</string>
     <string name="futan_setup_searching">Henüz bağlanmadı. Sensör menzile girdiğinde kendiliğinden bağlanacak.</string>
     <string name="futan_scan_rejected">Bu QR kod bir Futan sensör kodu değil.</string>
+    <string name="futan_update_interval_title">Güncelleme aralığı</string>
+    <string name="futan_update_interval_desc">Sensörün 5 dakikalık kayıtları arasında canlı glikoz değerinin ne sıklıkla güncelleneceğini belirler. Yetkili 5 dakikalık algoritma durumu, kalibrasyon ve geçmiş her zaman korunur.</string>
+    <string name="futan_update_interval_15s">15 saniye</string>
+    <string name="futan_update_interval_30s">30 saniye</string>
+    <string name="futan_update_interval_1m">1 dakika (varsayılan)</string>
+    <string name="futan_update_interval_2m">2 dakika</string>
+    <string name="futan_update_interval_3m">3 dakika</string>
+    <string name="futan_update_interval_5m">5 dakika (yerel)</string>
+    <string name="futan_update_interval_5m_desc">Yalnızca 5 dakikalık sensör kayıtlarını kullanır; ek sorgulamayı kapatır</string>
+    <string name="futan_update_interval_estimated_desc">5 dakikalık sensör kayıtları arasındaki ara tahminler</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth ve araç sesi</string>
     <string name="voice_bt_audio_desc">Araç veya Bluetooth sesine bağlandığında değerleri otomatik seslendir</string>

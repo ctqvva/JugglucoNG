@@ -3492,6 +3492,16 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="futan_setup_saved_title">Szenzor mentve</string>
     <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>
     <string name="futan_scan_rejected">Ez a QR-kód nem egy Futan szenzorkód.</string>
+    <string name="futan_update_interval_title">Frissítési időköz</string>
+    <string name="futan_update_interval_desc">Meghatározza, milyen gyakran frissül az élő glükózérték a szenzor 5 perces mérései között. A hiteles 5 perces algoritmusállapot, a kalibráció és az előzmények mindig megmaradnak.</string>
+    <string name="futan_update_interval_15s">15 másodperc</string>
+    <string name="futan_update_interval_30s">30 másodperc</string>
+    <string name="futan_update_interval_1m">1 perc (alapértelmezett)</string>
+    <string name="futan_update_interval_2m">2 perc</string>
+    <string name="futan_update_interval_3m">3 perc</string>
+    <string name="futan_update_interval_5m">5 perc (natív)</string>
+    <string name="futan_update_interval_5m_desc">Csak az 5 perces szenzorméréseket használja; letiltja az extra lekérdezést</string>
+    <string name="futan_update_interval_estimated_desc">Köztes becslések a szenzor 5 perces mérései között</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth és autóhang</string>
     <string name="voice_bt_audio_desc">Értékek automatikus felolvasása autó- vagy Bluetooth-hang csatlakozásakor</string>

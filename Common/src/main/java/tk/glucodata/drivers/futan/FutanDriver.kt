@@ -20,6 +20,8 @@ interface FutanDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDr
     fun isConnected(): Boolean = false
     fun getBatteryPercent(): Int = -1
     fun getSensorStartMs(): Long = 0L
+    fun getUpdateInterval(): FutanUpdateInterval = FutanUpdateInterval.DEFAULT
+    fun setUpdateInterval(interval: FutanUpdateInterval) {}
 
     override fun getManagedUiSnapshot(activeSensorId: String?): ManagedSensorUiSnapshot? {
         val sn = getSerialNumber().takeIf { FutanPersistence.isValidSn(it) } ?: return null
@@ -34,6 +36,7 @@ interface FutanDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDr
             startTimeMs = getSensorStartMs(),
             batteryPercent = getBatteryPercent(),
             viewMode = viewMode,
+            updateIntervalSeconds = getUpdateInterval().seconds,
         )
     }
 

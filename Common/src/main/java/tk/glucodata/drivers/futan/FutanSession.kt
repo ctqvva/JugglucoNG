@@ -96,7 +96,7 @@ class FutanSession(
 
     /**
      * Emits the verified vendor `SUB_CURRENT (0x0B)` read command when authorized and idle.
-     * Strictly diagnostic; never alters history/realtime cursors or triggers history transfers.
+     * Never alters authoritative history/realtime cursors or triggers history transfers.
      */
     fun requestCurrentSample(): List<Action> {
         if (!isAuthorized || authFailed || historyInFlight) return emptyList()

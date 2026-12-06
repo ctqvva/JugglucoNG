@@ -105,6 +105,8 @@ data class SensorInfo(
     val isIcan: Boolean = false,
     val isAnytime: Boolean = false,  // Anytime/Yuwell: vendor reports battery as percent + voltage
     val isMedtrum: Boolean = false,  // Medtrum EasySense: manual calibration via the patch's 0x40 command
+    val isFutan: Boolean = false,
+    val updateIntervalSeconds: Int = 0,
     val vendor: SensorVendor = SensorVendor.UNKNOWN,
     val sensorType: SensorTypeName = SensorTypeName.UNKNOWN,
     /** Libre 1/2: the two lanes are the Stream and the sensor's own History. */
@@ -465,6 +467,7 @@ class SensorViewModel : ViewModel() {
         val isIcan = snapshot.uiFamily == ManagedSensorUiFamily.ICAN
         val isAnytime = snapshot.uiFamily == ManagedSensorUiFamily.ANYTIME
         val isMedtrum = snapshot.uiFamily == ManagedSensorUiFamily.MEDTRUM
+        val isFutan = snapshot.uiFamily == ManagedSensorUiFamily.FUTAN
         val isSibionics = snapshot.uiFamily == ManagedSensorUiFamily.SIBIONICS
         val isSibionics2 = isSibionics && snapshot.vendorModel.equals("Sibionics 2", ignoreCase = true)
         val detailsConnectionStatus = if (snapshot.showConnectionStatusInDetails) {
@@ -507,6 +510,8 @@ class SensorViewModel : ViewModel() {
             isIcan = isIcan,
             isAnytime = isAnytime,
             isMedtrum = isMedtrum,
+            isFutan = isFutan,
+            updateIntervalSeconds = snapshot.updateIntervalSeconds,
             vendor = SensorVendor.fromManagedFamily(snapshot.uiFamily),
             sensorType = SensorTypeName.fromManagedFamily(snapshot.uiFamily, snapshot.vendorModel),
             startMs = snapshot.startTimeMs,
@@ -926,6 +931,19 @@ class SensorViewModel : ViewModel() {
     }
 
     private val aiDexAlgorithmChoices by lazy { OrderedSensorActions(viewModelScope) }
+
+    fun setFutanUpdateInterval(serial: String, intervalSeconds: Int) {
+        val interval = tk.glucodata.drivers.futan.FutanUpdateInterval.fromSeconds(intervalSeconds)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val saved = tk.glucodata.drivers.futan.FutanRegistry.setUpdateInterval(
+                Applic.app,
+                serial,
+                interval,
+            )
+            android.util.Log.i("SensorVM", "Futan update interval=${interval.seconds}s result=$saved")
+            refreshSensors()
+        }
+    }
 
     fun setSibionicsAlgorithmSensitivity(serial: String, sensitivity: Float?) {
         val gatt = findGatt(serial) ?: return

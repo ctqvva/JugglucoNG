@@ -3430,6 +3430,16 @@
     <string name="futan_setup_saved_title">传感器已保存</string>
     <string name="futan_setup_searching">尚未连接。传感器进入范围后会自动连接。</string>
     <string name="futan_scan_rejected">此二维码不是 Futan 传感器代码。</string>
+    <string name="futan_update_interval_title">更新间隔</string>
+    <string name="futan_update_interval_desc">控制传感器 5 分钟记录之间实时血糖的更新频率。权威的 5 分钟算法状态、校准和历史记录始终保持不变。</string>
+    <string name="futan_update_interval_15s">15 秒</string>
+    <string name="futan_update_interval_30s">30 秒</string>
+    <string name="futan_update_interval_1m">1 分钟（默认）</string>
+    <string name="futan_update_interval_2m">2 分钟</string>
+    <string name="futan_update_interval_3m">3 分钟</string>
+    <string name="futan_update_interval_5m">5 分钟（原生）</string>
+    <string name="futan_update_interval_5m_desc">仅使用 5 分钟传感器记录；禁用额外轮询</string>
+    <string name="futan_update_interval_estimated_desc">在 5 分钟传感器记录之间的中间估算值</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">蓝牙与车载音频</string>
     <string name="voice_bt_audio_desc">连接车载或蓝牙音频时自动语音播报血糖</string>

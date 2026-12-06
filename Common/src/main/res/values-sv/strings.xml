@@ -3425,6 +3425,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Sensorn sparad</string>
     <string name="futan_setup_searching">Inte ansluten än. Sensorn ansluter av sig själv när den är inom räckhåll.</string>
     <string name="futan_scan_rejected">Denna QR-kod är ingen Futan-sensorkod.</string>
+    <string name="futan_update_interval_title">Uppdateringsintervall</string>
+    <string name="futan_update_interval_desc">Styr hur ofta liveglukos uppdateras mellan sensorns 5-minutersposter. Det auktoritativa 5-minutersalgoritmtillståndet, kalibreringen och historiken bevaras alltid.</string>
+    <string name="futan_update_interval_15s">15 sekunder</string>
+    <string name="futan_update_interval_30s">30 sekunder</string>
+    <string name="futan_update_interval_1m">1 minut (standard)</string>
+    <string name="futan_update_interval_2m">2 minuter</string>
+    <string name="futan_update_interval_3m">3 minuter</string>
+    <string name="futan_update_interval_5m">5 minuter (ursprunglig)</string>
+    <string name="futan_update_interval_5m_desc">Använder endast 5-minutersposter från sensorn; inaktiverar extra förfrågningar</string>
+    <string name="futan_update_interval_estimated_desc">Mellanliggande uppskattningar mellan sensorns 5-minutersposter</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth och billjud</string>
     <string name="voice_bt_audio_desc">Läs upp värden automatiskt när bil- eller Bluetooth-ljud är anslutet</string>

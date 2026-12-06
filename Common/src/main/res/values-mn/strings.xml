@@ -3524,6 +3524,16 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="futan_setup_saved_title">Мэдрэгч хадгалагдлаа</string>
     <string name="futan_setup_searching">Одоогоор холбогдоогүй. Мэдрэгч ойр байх үед өөрөө холбогдоно.</string>
     <string name="futan_scan_rejected">Энэ QR код нь Futan мэдрэгчийн код биш байна.</string>
+    <string name="futan_update_interval_title">Шинэчлэх давтамж</string>
+    <string name="futan_update_interval_desc">Мэдрэгчийн 5 минутын бичлэгүүдийн хооронд шууд сахарын утгыг хэр олон шинэчлэхийг тохируулна. Үндсэн 5 минутын алгоритмын төлөв, тохиргоо болон түүх үргэлж хадгалагдана.</string>
+    <string name="futan_update_interval_15s">15 секунд</string>
+    <string name="futan_update_interval_30s">30 секунд</string>
+    <string name="futan_update_interval_1m">1 минут (анхдагч)</string>
+    <string name="futan_update_interval_2m">2 минут</string>
+    <string name="futan_update_interval_3m">3 минут</string>
+    <string name="futan_update_interval_5m">5 минут (үндсэн)</string>
+    <string name="futan_update_interval_5m_desc">Зөвхөн 5 минутын мэдрэгчийн бичлэгийг ашиглана; нэмэлт асуулгыг унтраана</string>
+    <string name="futan_update_interval_estimated_desc">Мэдрэгчийн 5 минутын бичлэгүүдийн хоорондох завсрын тооцоо</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth ба машины аудио</string>
     <string name="voice_bt_audio_desc">Машин эсвэл Bluetooth аудионд холбогдоход уншилтыг автоматаар хэлэх</string>

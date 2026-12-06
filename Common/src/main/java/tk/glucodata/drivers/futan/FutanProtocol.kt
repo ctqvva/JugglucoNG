@@ -118,8 +118,9 @@ object FutanProtocol {
     )
 
     /**
-     * Decrypted 10-byte diagnostic payload returned by vendor read command `SUB_CURRENT (0x0B)`.
-     * Strictly diagnostic: never fed into [FutanAlgorithm] or clinical publication.
+     * Decrypted 10-byte live sample payload returned by vendor read command `SUB_CURRENT (0x0B)`.
+     * Used strictly for non-committing intermediate shadow estimation between authoritative
+     * 5-minute records; never mutates persisted V2.1.16 algorithm state or stored history.
      */
     data class FutanCurrentSample(
         val orderNumber: Int,

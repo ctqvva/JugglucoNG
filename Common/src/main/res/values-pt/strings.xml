@@ -3427,6 +3427,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Sensor guardado</string>
     <string name="futan_setup_searching">Ainda não ligado. O sensor liga-se sozinho quando estiver ao alcance.</string>
     <string name="futan_scan_rejected">Este código QR não é um código de sensor Futan.</string>
+    <string name="futan_update_interval_title">Intervalo de atualização</string>
+    <string name="futan_update_interval_desc">Controla a frequência com que a glicemia em direto é atualizada entre os registos de 5 minutos do sensor. O estado do algoritmo de 5 minutos, a calibração e o histórico são sempre preservados.</string>
+    <string name="futan_update_interval_15s">15 segundos</string>
+    <string name="futan_update_interval_30s">30 segundos</string>
+    <string name="futan_update_interval_1m">1 minuto (predefinido)</string>
+    <string name="futan_update_interval_2m">2 minutos</string>
+    <string name="futan_update_interval_3m">3 minutos</string>
+    <string name="futan_update_interval_5m">5 minutos (nativo)</string>
+    <string name="futan_update_interval_5m_desc">Usa apenas registos de 5 minutos do sensor; desativa consultas adicionais</string>
+    <string name="futan_update_interval_estimated_desc">Estimativas intermédias entre os registos de 5 minutos do sensor</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth e áudio do carro</string>
     <string name="voice_bt_audio_desc">Falar leituras automaticamente ao conectar ao carro ou áudio Bluetooth</string>

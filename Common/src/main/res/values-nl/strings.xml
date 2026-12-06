@@ -3467,6 +3467,16 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="futan_setup_saved_title">Sensor opgeslagen</string>
     <string name="futan_setup_searching">Nog niet verbonden. De sensor maakt vanzelf verbinding zodra hij binnen bereik is.</string>
     <string name="futan_scan_rejected">Deze QR-code is geen Futan-sensorcode.</string>
+    <string name="futan_update_interval_title">Update-interval</string>
+    <string name="futan_update_interval_desc">Bepaalt hoe vaak de live glucosewaarde wordt bijgewerkt tussen de 5-minutenmetingen van de sensor. De officiële 5-minutenalgoritmestatus, kalibratie en geschiedenis blijven altijd behouden.</string>
+    <string name="futan_update_interval_15s">15 seconden</string>
+    <string name="futan_update_interval_30s">30 seconden</string>
+    <string name="futan_update_interval_1m">1 minuut (standaard)</string>
+    <string name="futan_update_interval_2m">2 minuten</string>
+    <string name="futan_update_interval_3m">3 minuten</string>
+    <string name="futan_update_interval_5m">5 minuten (origineel)</string>
+    <string name="futan_update_interval_5m_desc">Gebruikt alleen 5-minutenmetingen van de sensor; schakelt extra polling uit</string>
+    <string name="futan_update_interval_estimated_desc">Tussentijdse schattingen tussen de 5-minutenmetingen van de sensor</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth &amp; auto-audio</string>
     <string name="voice_bt_audio_desc">Metingen automatisch voorlezen bij verbinding met auto- of Bluetooth-audio</string>

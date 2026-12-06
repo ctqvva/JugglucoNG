@@ -195,6 +195,10 @@ internal class FutanOrderedRecords(
 
 interface FutanPublishSink {
     fun onRecord(record: FutanRawRecord): Boolean
+    fun onCurrentSample(
+        sample: FutanProtocol.FutanCurrentSample,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = false
     fun flushPending(): List<FutanRawRecord>
     fun onGapUnrecoverable(fromOrder: Int, toOrder: Int): List<FutanRawRecord> = emptyList()
     fun reloadFromPersistence() {}
@@ -231,6 +235,7 @@ class FutanAppSink(
     private val storeHistoryBatch: (String, LongArray, FloatArray, FloatArray) -> Boolean = { sensorId, timestamps, values, raws ->
         HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, raws)
     },
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val isStopped: () -> Boolean = { false },
 ) : FutanPublishSink {
     private data class ProcessOutcome(
@@ -239,6 +244,7 @@ class FutanAppSink(
     )
 
     private val algorithm = FutanAlgorithm()
+    private val shadowEstimator = FutanShadowEstimator()
     private lateinit var ordered: FutanOrderedRecords
     private var persistedCursor: Int = -1
     private val bufferedLiveTimestamps = mutableListOf<Long>()
@@ -268,6 +274,7 @@ class FutanAppSink(
     }
 
     private fun loadOrResetStateLocked() {
+        shadowEstimator.clear()
         if (!FutanPersistence.isActiveSensor(context, serial)) {
             algorithm.resetAll()
             ordered = FutanOrderedRecords(-1)
@@ -338,6 +345,7 @@ class FutanAppSink(
         }.getOrDefault(false)
 
         algorithm.resetAll()
+        shadowEstimator.clear()
         ordered = FutanOrderedRecords(-1)
         persistedCursor = -1
         bufferedLiveTimestamps.clear()
@@ -477,6 +485,7 @@ class FutanAppSink(
             }
             if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
             if (!ordered.markGapUnrecoverable(fromOrder, toOrder)) return emptyList()
+            shadowEstimator.clear()
             algorithm.onPermanentGap(toOrder)
             if (!FutanPersistence.commitProcessedStep(
                     context = context,
@@ -490,6 +499,32 @@ class FutanAppSink(
             drainContiguousLocked(published)
         }
         return published
+    }
+
+    override fun onCurrentSample(
+        sample: FutanProtocol.FutanCurrentSample,
+        nowMs: Long,
+    ): Boolean {
+        synchronized(publishLock) {
+            if (isStopped() || !FutanPersistence.isActiveSensor(context, serial)) return false
+            if (legacyUpgradePending) return false
+            if (!FutanPersistence.getUpdateInterval(context).requiresSubCurrentPolling) return false
+            val estimate = shadowEstimator.estimate(sample, nowMs) ?: return false
+            val unit = Applic.unit
+            val stock = LiveReadingLanes.stock(
+                if (unit == 1) estimate.mgdl / FutanPublish.MGDL_PER_MMOL else estimate.mgdl,
+                Float.NaN,
+            )
+            publishLive(stock, estimate.timestampMs, FutanPersistence.getSensorStartMs(context, serial))
+            Log.i(
+                TAG,
+                "futan shadow order=${sample.orderNumber} elapsedMs=${estimate.elapsedMs} " +
+                    "frac=${formatFloat(estimate.blendFraction)} slot=${estimate.slot} " +
+                    "samples=${estimate.sampleCount} shadowMmol=${formatFloat(estimate.shadowMmol)} " +
+                    "stockMmol=${formatFloat(estimate.mmol)}",
+            )
+            return true
+        }
     }
 
     private fun drainContiguousLocked(published: MutableList<FutanRawRecord>) {
@@ -567,10 +602,11 @@ class FutanAppSink(
             family,
         )
         val nextPersistedCursor = maxOf(persistedCursor, order)
+        val committedSnapshot = algorithm.snapshot()
         if (!FutanPersistence.commitProcessedStep(
                 context = context,
                 sn = serial,
-                state = FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+                state = FutanAlgorithmStateCodec.SavedState(order, committedSnapshot),
                 persistedOrder = nextPersistedCursor,
                 clearPendingReading = true,
             )
@@ -581,6 +617,25 @@ class FutanAppSink(
         }
         ordered.commit(order)
         persistedCursor = nextPersistedCursor
+        val anchorNowMs = clockMs()
+        val withinActiveWindow = !record.isHistory ||
+            (reading.timestampMs in (anchorNowMs - FutanShadowEstimator.AUTHORITATIVE_INTERVAL_MS)..(anchorNowMs + 60_000L))
+        if (withinActiveWindow) {
+            shadowEstimator.onAuthoritativeRecord(
+                FutanShadowEstimator.Anchor(
+                    order = order,
+                    recordTimestampMs = reading.timestampMs,
+                    receivedAtMs = if (!record.isHistory) anchorNowMs else minOf(anchorNowMs, reading.timestampMs),
+                    authoritativeMmol = reading.mmol,
+                    temperatureC = record.record.temperatureC,
+                    adc20 = record.record.adc,
+                    snapshot = committedSnapshot,
+                    k = calibration.first,
+                    b = calibration.second,
+                    p = VENDOR_P,
+                ),
+            )
+        }
         var resolvedLabel = "history"
         if (!record.isHistory) {
             val unit = Applic.unit

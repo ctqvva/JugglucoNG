@@ -29,6 +29,7 @@ object FutanPersistence {
     private const val KEY_LAST_INDEX = "futan_last_index"
     private const val KEY_PERSISTED_ORDER = "futan_persisted_order"
     private const val KEY_INTERVAL_S = "futan_interval_s"
+    private const val KEY_UPDATE_INTERVAL_S = "futan_update_interval_s"
     private const val KEY_K = "futan_cal_k"
     private const val KEY_B = "futan_cal_b"
     private const val KEY_ALG_STATE_LEGACY_V1 = "futan_alg_state_v1"
@@ -215,6 +216,25 @@ object FutanPersistence {
             .joinToString(FIELD_SEPARATOR.toString())
 
     fun getIntervalSeconds(context: Context): Int = prefs(context).getInt(KEY_INTERVAL_S, 300)
+
+    fun getUpdateInterval(context: Context): FutanUpdateInterval =
+        FutanUpdateInterval.fromSeconds(
+            prefs(context).getInt(KEY_UPDATE_INTERVAL_S, FutanUpdateInterval.DEFAULT_SECONDS),
+        )
+
+    fun setUpdateInterval(context: Context, interval: FutanUpdateInterval) {
+        prefs(context).edit().putInt(KEY_UPDATE_INTERVAL_S, interval.seconds).apply()
+    }
+
+    fun setUpdateIntervalForSensor(
+        context: Context,
+        expectedSn: String,
+        interval: FutanUpdateInterval,
+    ): Boolean {
+        if (!isActiveSensor(context, expectedSn)) return false
+        setUpdateInterval(context, interval)
+        return true
+    }
 
     fun getCalibrationK(context: Context): Float = prefs(context).getFloat(KEY_K, Float.NaN)
 

@@ -5,6 +5,7 @@ import android.content.Context
 import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.SensorBluetooth
+import tk.glucodata.UiRefreshBus
 
 object FutanRegistry {
 
@@ -88,6 +89,20 @@ object FutanRegistry {
         SensorBluetooth.gattcallbacks.firstNotNullOfOrNull { callback ->
             (callback as? FutanBleManager)?.takeIf { it.matchesManagedSensorId(sensorId) }
         }
+
+    @JvmStatic
+    fun setUpdateInterval(
+        context: Context,
+        sensorId: String,
+        interval: FutanUpdateInterval,
+    ): Boolean {
+        if (!FutanPersistence.setUpdateIntervalForSensor(context, sensorId, interval)) {
+            return false
+        }
+        findDriver(sensorId)?.setUpdateInterval(interval)
+        UiRefreshBus.requestStatusRefresh()
+        return true
+    }
 
     @JvmStatic
     fun retireOtherDrivers(sensorId: String) {

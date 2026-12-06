@@ -3515,6 +3515,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Сэнсар захаваны</string>
     <string name="futan_setup_searching">Пакуль не падключаны. Сэнсар падключыцца сам, калі будзе побач.</string>
     <string name="futan_scan_rejected">Гэты QR-код не з’яўляецца кодам сэнсара Futan.</string>
+    <string name="futan_update_interval_title">Інтэрвал абнаўлення</string>
+    <string name="futan_update_interval_desc">Вызначае, як часта абнаўляецца бягучая глюкоза паміж 5-хвіліннымі запісамі сэнсара. Асноўны 5-хвілінны стан алгарытму, каліброўка і гісторыя заўсёды захоўваюцца.</string>
+    <string name="futan_update_interval_15s">15 секунд</string>
+    <string name="futan_update_interval_30s">30 секунд</string>
+    <string name="futan_update_interval_1m">1 хвіліна (па змаўчанні)</string>
+    <string name="futan_update_interval_2m">2 хвіліны</string>
+    <string name="futan_update_interval_3m">3 хвіліны</string>
+    <string name="futan_update_interval_5m">5 хвілін (стандартны)</string>
+    <string name="futan_update_interval_5m_desc">Выкарыстоўвае толькі 5-хвілінныя запісы сэнсара; адключае дадатковыя апытанні</string>
+    <string name="futan_update_interval_estimated_desc">Прамежкавыя ацэнкі паміж 5-хвіліннымі запісамі сэнсара</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth і аўдыё аўто</string>
     <string name="voice_bt_audio_desc">Аўтаматычна агучваць паказчыкі пры падключэнні да аўто або Bluetooth-аўдыё</string>
