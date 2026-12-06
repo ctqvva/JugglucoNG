@@ -212,4 +212,32 @@ class FutanTransportTests {
         )
     }
 
+    @Test
+    fun descriptorCompletionRunsOnWorkerAndRechecksStaleGattBeforeAuth() {
+        val source = sourceOf("FutanBleManager")
+        val descWrite = source.indexOf("override fun onDescriptorWrite(")
+        val nextOverride = source.indexOf("override fun ", descWrite + 10)
+        val post = source.indexOf("handler.post {", descWrite)
+        val guard = source.indexOf("if (stopped || mBluetoothGatt !== gatt) return@post", post)
+        val advance = source.indexOf("notifyIndex++", post)
+        val enable = source.indexOf("enableNextNotification(gatt)", post)
+        assertTrue(
+            "descriptor completion must post onto the worker and re-check stopped/GATT before advancing notifyIndex",
+            descWrite >= 0 && post in descWrite until nextOverride &&
+                guard in post until nextOverride &&
+                advance in guard until nextOverride &&
+                enable in advance until nextOverride,
+        )
+
+        val enableFn = source.indexOf("private fun enableNextNotification(")
+        val reload = source.indexOf("sink.reloadFromPersistence()", enableFn)
+        val postReloadGuard = source.indexOf("if (stopped || mBluetoothGatt !== gatt) return", reload)
+        val createSession = source.indexOf("session = FutanSession(", reload)
+        val startAuth = source.indexOf("session!!.onConnected()", reload)
+        assertTrue(
+            "enableNextNotification must re-check stopped/GATT after persistence reload before creating session or authenticating",
+            reload > enableFn && postReloadGuard > reload && createSession > postReloadGuard && startAuth > createSession,
+        )
+    }
+
 }

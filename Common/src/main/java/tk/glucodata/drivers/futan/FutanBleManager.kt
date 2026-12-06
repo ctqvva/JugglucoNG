@@ -229,13 +229,17 @@ class FutanBleManager(
     }
 
     private fun enableNextNotification(gatt: BluetoothGatt) {
+        if (stopped || mBluetoothGatt !== gatt) return
         if (notifyIndex >= NOTIFY_UUIDS.size) {
             val context = Applic.app
+            if (context != null) sink.reloadFromPersistence()
+            // Re-check after potentially blocking persistence reload before creating the
+            // session or starting authentication on a stopped or replaced link.
+            if (stopped || mBluetoothGatt !== gatt) return
             val key = context?.let { FutanPersistence.getAuthKeyHex(it) }.orEmpty()
             val askForPortableSerial = !portableSerialRequested ||
                 context?.let { FutanPersistence.effectiveCalibration(it) } == null
             portableSerialRequested = true
-            if (context != null) sink.reloadFromPersistence()
             val replayStartCursor = if (context != null) sink.processedOrder() else -1
             session = FutanSession(
                 SerialNumber,
@@ -280,8 +284,11 @@ class FutanBleManager(
             runCatching { gatt.disconnect() }
             return
         }
-        notifyIndex++
-        enableNextNotification(gatt)
+        handler.post {
+            if (stopped || mBluetoothGatt !== gatt) return@post
+            notifyIndex++
+            enableNextNotification(gatt)
+        }
     }
 
     override fun onCharacteristicWrite(
