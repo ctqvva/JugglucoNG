@@ -821,52 +821,112 @@ object OttaiCloudClient {
         JSONObject().put("mac", mac).put("deviceType", "cgm").put("deviceVersion", version)
             .put("activeTime", startMs).put("newBindType", 1).put("deviceInfo", "")
 
-    private val syaiBinding = SyaiBindingOperations()
+    internal enum class ActivationBindContract(val apiBase: String) {
+        SYAI(OttaiConstants.API_BASE_SYAI),
+        GLOBAL(OttaiConstants.API_BASE_GLOBAL),
+        CN_V3(OttaiConstants.API_BASE),
+    }
 
-    internal fun finishPendingSyaiActivation(
+    internal fun activationBindOwner(ctx: Context, id: String): OttaiRegistry.ActivationBindOwner? {
+        val session = OttaiRegistry.cloudSession(ctx)
+        if (session.userId.isBlank() || !canFinishActivationBind(session)) return null
+        val contract = when (session.apiBase) {
+            OttaiConstants.API_BASE_SYAI -> ActivationBindContract.SYAI
+            OttaiConstants.API_BASE_GLOBAL -> ActivationBindContract.GLOBAL
+            OttaiConstants.API_BASE -> {
+                if (OttaiRegistry.loadLastValidatedDeviceVersion(ctx, id).isNullOrBlank()) return null
+                ActivationBindContract.CN_V3
+            }
+            else -> return null
+        }
+        return OttaiRegistry.ActivationBindOwner(contract, session.userId)
+    }
+
+    internal fun canFinishActivationBind(session: OttaiRegistry.CloudSession): Boolean =
+        session.accessToken.isNotBlank() && supportsActiveAuth(session.apiBase, profileFor(session.apiBase, session.profile))
+
+    private val activationBinding = ActivationBindingOperations()
+
+    internal fun finishPendingActivation(
         ctx: Context,
         id: String,
         version: String,
-        pending: OttaiRegistry.PendingSyaiBind,
-        post: (String, JSONObject, Map<String, String>) -> CloudRequestResult = ::postActivationRequest,
+        pending: OttaiRegistry.PendingActivationBind,
+        request: (String, String, JSONObject?, Map<String, String>) -> CloudRequestResult = ::activationRequest,
     ): Boolean =
-        syaiBinding.finish(
-            pending = { OttaiRegistry.pendingSyaiBind(ctx, id) == pending },
+        activationBinding.finish(
+            pending = { OttaiRegistry.pendingActivationBind(ctx, id) == pending },
             bind = {
                 val session = OttaiRegistry.cloudSession(ctx)
-                pending.matches(session) && session.accessToken.isNotBlank() &&
-                    finishSyaiActivation(ctx, id, version, pending.startMs, session, post)
+                pending.owner.matches(session) && canFinishActivationBind(session) &&
+                    finishActivation(ctx, id, version, pending, session, request)
             },
-            clear = { OttaiRegistry.clearPendingSyaiBind(ctx, id, pending) },
+            clear = { OttaiRegistry.clearPendingActivationBind(ctx, id, pending) },
         )
 
-    private fun postActivationRequest(url: String, body: JSONObject, headers: Map<String, String>): CloudRequestResult =
-        requestWithResult("POST", url, body.toString(), headers + ("Content-Type" to "application/json;charset=UTF-8"))
+    private fun activationRequest(
+        method: String,
+        url: String,
+        body: JSONObject?,
+        headers: Map<String, String>,
+    ): CloudRequestResult = requestWithResult(method, url, body?.toString(),
+        if (body == null) headers else headers + ("Content-Type" to "application/json;charset=UTF-8"))
 
-    private fun finishSyaiActivation(
+    private fun finishActivation(
         ctx: Context,
         id: String,
         version: String,
-        startMs: Long,
+        pending: OttaiRegistry.PendingActivationBind,
         session: OttaiRegistry.CloudSession,
-        post: (String, JSONObject, Map<String, String>) -> CloudRequestResult,
+        request: (String, String, JSONObject?, Map<String, String>) -> CloudRequestResult,
     ): Boolean {
         val api = session.apiBase
         val mac = OttaiConstants.canonicalSensorId(id)
-        fun send(path: String, body: JSONObject): CloudRequestResult =
-            post(api + path, body, headers(ctx, now(), api, session.accessToken, profileFor(api, session.profile)))
+        val contract = pending.owner.contract
+        val isSyai = contract == ActivationBindContract.SYAI
+        val deviceVersion = version.trim()
+        fun send(method: String, path: String, body: JSONObject? = null): CloudRequestResult =
+            request(method, api + path, body, headers(ctx, now(), api, session.accessToken, profileFor(api, session.profile)))
 
-        fun mark(state: Int) = send(OttaiConstants.PREFIX + "/deviceBind/markDeviceStatus",
+        fun mark(state: Int) = send("POST", OttaiConstants.PREFIX + "/deviceBind/markDeviceStatus",
             JSONObject().put("mac", mac).put("state", state).put("duration", 5))
 
-        mark(1)
+        if (isSyai) {
+            mark(1)
+        } else {
+            // Updating the start must preserve an intentional unbind or a newer sensor binding.
+            val matches = bindingMatchesSensor(send("GET", OttaiConstants.EP_GET_BIND_DEVICE), mac) ?: return false
+            if (!matches) return true
+        }
         return try {
-            val result = send(OttaiConstants.EP_BIND_V3, syaiActivationBindBody(mac, version, startMs))
+            if (OttaiRegistry.pendingActivationBind(ctx, id) != pending) return true
+            val (path, body) = when (contract) {
+                ActivationBindContract.SYAI -> OttaiConstants.EP_BIND_V3 to
+                    syaiActivationBindBody(mac, deviceVersion, pending.startMs)
+                ActivationBindContract.GLOBAL -> OttaiConstants.EP_BIND to
+                    bindRequestBody(mac, deviceVersion, session.userId, pending.startMs, BindContract.LEGACY)
+                ActivationBindContract.CN_V3 -> OttaiConstants.EP_BIND_V3 to
+                    bindRequestBody(mac, deviceVersion, session.userId, pending.startMs / 1_000L, BindContract.V3)
+            }
+            val result = send("POST", path, body)
             result.body != null && result.failure == null
         } finally {
-            mark(0)
+            if (isSyai) mark(0)
         }
     }
+
+    private fun bindingMatchesSensor(result: CloudRequestResult, mac: String): Boolean? {
+        val body = result.body?.takeIf { result.failure == null } ?: return null
+        val data = body.optJSONObject("data") ?: body.optJSONObject("result")
+        val device = data?.optJSONObject("cgmDeviceRespVO") ?: data
+        val boundMac = device?.optString("mac").orEmptyIfNull()
+        if (OttaiConstants.looksLikeMac(boundMac)) return OttaiConstants.canonicalSensorId(boundMac) == mac
+        return if (bindingIsEmpty(body, data)) false else null
+    }
+
+    private fun bindingIsEmpty(body: JSONObject, data: JSONObject?): Boolean =
+        if (data != null) data.length() == 0 else
+            (body.has("data") && body.isNull("data")) || (body.has("result") && body.isNull("result"))
 
     /** POST /deviceBind/composite/bind — unsigned; binds the cloud account and returns keyA. */
     fun bind(ctx: Context, mac: String, deviceVersion: String, userId: String): DeviceResp? =
@@ -877,8 +937,10 @@ object OttaiCloudClient {
      * Requires a signed-in session ([OttaiRegistry.loadUserId]) and an Active Auth handshake that
      * completed server-side — without it the server answers DEVICE_AUTH_ILLEGAL_ERROR.
      */
-    fun bindV3(ctx: Context, mac: String, deviceVersion: String): DeviceResp? =
-        bind(ctx, mac, deviceVersion, OttaiRegistry.loadUserId(ctx), BindContract.V3)
+    fun bindV3(ctx: Context, mac: String, deviceVersion: String): DeviceResp? {
+        val session = OttaiRegistry.cloudSession(ctx)
+        return bind(ctx, mac, deviceVersion, session.userId, BindContract.V3, session)
+    }
 
     /**
      * Result of the server-mediated V3 `Active_Auth` handshake. The server takes the sensor-read
@@ -944,6 +1006,7 @@ object OttaiCloudClient {
         deviceVersion: String,
         userId: String?,
         contract: BindContract,
+        session: OttaiRegistry.CloudSession = OttaiRegistry.cloudSession(ctx),
     ): DeviceResp? {
         val canonical = OttaiConstants.canonicalSensorId(mac)
         if (canonical.isBlank() || deviceVersion.isBlank()) {
@@ -965,7 +1028,9 @@ object OttaiCloudClient {
             contract,
         )
         val endpoint = if (contract == BindContract.V3) OttaiConstants.EP_BIND_V3 else OttaiConstants.EP_BIND
-        val resp = httpPostJson(base(ctx) + endpoint, body.toString(), headers(ctx, ts, base(ctx))) ?: return null
+        val api = session.apiBase
+        val resp = httpPostJson(api + endpoint, body.toString(),
+            headers(ctx, ts, api, session.accessToken, profileFor(api, session.profile))) ?: return null
         return parseDeviceResp(resp)
     }
 
@@ -979,20 +1044,22 @@ object OttaiCloudClient {
         mac: String,
         deviceVersion: String,
         historicalActiveTimeMs: Long = 0L,
-    ): DeviceResp? {
+    ): DeviceResp? = synchronized(activationBinding) {
+        // Finalization must never mistake the temporary binding for the user's current sensor.
+        val session = OttaiRegistry.cloudSession(ctx)
         val canonical = OttaiConstants.canonicalSensorId(mac)
-        val userId = OttaiRegistry.loadUserId(ctx)
-        val resp = bind(ctx, canonical, deviceVersion.trim(), userId, BindContract.LEGACY) ?: return null
+        val resp = bind(ctx, canonical, deviceVersion.trim(), session.userId, BindContract.LEGACY, session)
+            ?: return@synchronized null
         val bindFailure = lastFailure
         // The phone app waits before releasing the temporary binding. More importantly, never
         // return the synthetic activeTime=now from this request as the sensor's historical start.
         runCatching { Thread.sleep(TEMPORARY_UNBIND_DELAY_MS) }
-        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx)).released }
+        val released = runCatching { sendUnbind(ctx, canonical, session).released }
             .onFailure { Log.w(TAG, "unbind after material fetch failed: ${it.message}") }
             .getOrDefault(false)
         if (!released) Log.w(TAG, "temporary material binding cleanup was not confirmed")
         lastFailure = bindFailure
-        return sanitizeTemporaryBindResponse(resp, historicalActiveTimeMs)
+        sanitizeTemporaryBindResponse(resp, historicalActiveTimeMs)
     }
 
     internal fun sanitizeTemporaryBindResponse(
@@ -1005,12 +1072,11 @@ object OttaiCloudClient {
 
     fun unbindWithResult(ctx: Context, mac: String): UnbindResult {
         val session = OttaiRegistry.cloudSession(ctx)
-        if (session.apiBase != OttaiConstants.API_BASE_SYAI) return sendUnbind(ctx, mac, session)
-        return syaiBinding.unbind(
+        return activationBinding.unbind(
             release = { sendUnbind(ctx, mac, session) },
             clear = {
-                OttaiRegistry.pendingSyaiBind(ctx, mac)?.takeIf { it.matches(session) }?.let {
-                    OttaiRegistry.clearPendingSyaiBind(ctx, mac, it)
+                OttaiRegistry.pendingActivationBind(ctx, mac)?.takeIf { it.owner.matches(session) }?.let {
+                    OttaiRegistry.clearPendingActivationBind(ctx, mac, it)
                 }
             },
         )
@@ -1114,9 +1180,7 @@ object OttaiCloudClient {
         if (!OttaiConstants.looksLikeMac(mac)) {
             // Explicit null/empty data means no binding. An unfamiliar non-empty response must
             // not be presented as proof that a sensor is unbound.
-            val explicitlyEmpty = if (data != null) data.length() == 0 else
-                (body.has("data") && body.isNull("data")) || (body.has("result") && body.isNull("result"))
-            if (!explicitlyEmpty) {
+            if (!bindingIsEmpty(body, data)) {
                 return AccountDevicesResult(null, CloudFailure("Account binding response has no valid sensor MAC"))
             }
             if (history.failure != null) return AccountDevicesResult(null, history.failure)
@@ -1872,7 +1936,7 @@ object OttaiCloudClient {
 }
 
 /** Order cloud writes and their local acknowledgement, across the wizard and BLE workers. */
-internal class SyaiBindingOperations {
+internal class ActivationBindingOperations {
     @Synchronized
     fun finish(pending: () -> Boolean, bind: () -> Boolean, clear: () -> Unit): Boolean {
         if (!pending()) return true
