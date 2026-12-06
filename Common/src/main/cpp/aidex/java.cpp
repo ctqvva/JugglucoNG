@@ -45,6 +45,10 @@ static bool prepareAidexStore(jlong dataptr, jlong mmsec, jfloat glucose,
   uint32_t start = info->starttime;
   if (start > 0 && timsec >= start) {
     id = (timsec - start + 30) / 60;
+  } else if (info->aidexSessionStart > 0 && info->aidexSessionStart < start) {
+    // BLE can backfill earlier than a window populated by the phone. These
+    // samples have no native slot and must not be appended after newer polls.
+    return false;
   } else {
     id = info->pollcount;
   }
@@ -164,23 +168,28 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
     const uint32_t newstart = timeMs / 1000L;
     const uint32_t oldstart = info->starttime;
     const uint32_t pollcount = info->pollcount;
-    if (pollcount > 0 && oldstart > 0 && newstart > oldstart + 30 * 60) {
+    const auto oldSessionStart = sdata->hist->getSessionStarttime();
+    if (pollcount > 0 && oldstart > 0 && newstart > oldSessionStart + 30 * 60 &&
+        newstart > sdata->hist->newestPollTime()) {
       LOGGER("aidexSetStartTime: new session rebase oldstart=%u newstart=%u "
              "pollcount=%u\n",
              oldstart, newstart, pollcount);
       sdata->hist->rebaseDirectStreamWindow(newstart);
       info = sdata->hist->getinfo();
-    } else {
+    } else if (!pollcount || !oldstart) {
       info->setStreamStart(newstart);
     }
+    // A BLE start report can precede a populated mirror's storage origin.
+    // Keep the slots on that grid and remember the real session time separately.
+    info->aidexSessionStart = newstart;
     if (info->days >= 10 && info->days <= maxdays && !info->wearduration2) {
       info->wearduration2 = static_cast<uint16_t>(info->days * 24 * 60);
     } else if (info->days < 10 || info->days > maxdays) {
       LOGGER("aidexSetStartTime: wear days unknown days=%u wear=%u\n",
              info->days, info->wearduration2);
     }
-    LOGGER("aidexSetStartTime: %ld -> starttime=%u days=%u wear=%u\n", timeMs,
-           info->starttime, info->days, info->wearduration2);
+    LOGGER("aidexSetStartTime: session=%u pollOrigin=%u days=%u wear=%u\n",
+           newstart, info->starttime, info->days, info->wearduration2);
   }
 }
 

@@ -558,7 +558,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(getSensorStartmsec)(JNIEnv *env,
   if (!dataptr)
     return 0LL;
   const streamdata *sdata = reinterpret_cast<const streamdata *>(dataptr);
-  return sdata->hist->getstarttime() * 1000LL;
+  return sdata->hist->getSessionStarttime() * 1000LL;
 }
 extern "C" JNIEXPORT jint JNICALL
 fromjava(getSensorWarmupMinutes)(JNIEnv *env, jclass cl, jlong dataptr) {
@@ -1235,7 +1235,7 @@ fromjava(getSensorUiSnapshot)(JNIEnv *env, jclass cl, jstring jsensor) {
   const jlong values[6]{
       static_cast<jlong>(sensorKindForUi(sens)),
       static_cast<jlong>(info ? info->viewMode : 0),
-      static_cast<jlong>(sens->getstarttime()) * 1000LL,
+      static_cast<jlong>(sens->getSessionStarttime()) * 1000LL,
       static_cast<jlong>(sens->expectedEndTime()) * 1000LL,
       static_cast<jlong>(sens->officialendtime()) * 1000LL,
       static_cast<jlong>(info ? info->managedFamilyCode() : 0)};

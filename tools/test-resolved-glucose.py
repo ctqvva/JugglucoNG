@@ -100,13 +100,14 @@ struct Info {
     unsigned managedFamilyCode() const { return family; }
     uint32_t caliNr = 1, viewMode = 0, starttime = 1760000000, pollcount = 0, pollstart = 0;
     uint32_t lastscantime = 0, scancount = 0, endStreamhistory = 0;
+    uint32_t aidexSessionStart = 0;
     int32_t endhistory = 0;
     uint16_t startedwithStreamhistory = 0, interval = 0, warmup = 0, wearduration = 0, wearduration2 = 0;
     uint16_t healthconnectiter = 0, nightiter = 0, lastLifeCountReceived = 0, lastHistoricLifeCountReceivedPos = 0;
     uint8_t days = 0, dupl = 0;
     double pollinterval = 0;
     struct { int len; } ident{}, info{};
-    bool temporaryStreamStart = false;
+    bool temporaryStreamStart = false, aidex = false;
     CaliPara caliPara[1];
     /* SET STREAM START */
 };
@@ -125,6 +126,8 @@ struct SensorGlucoseData {
     static constexpr uint16_t defaultinterval = 900;
     /* INIT INFO FILE */
     /* TEMPORARY STREAM ORIGIN */
+    /* SESSION START */
+    /* NEWEST POLL TIME */
     static recursive_mutex &pollWriteMutex() { static recursive_mutex lock; return lock; }
     // Whether the calling thread holds the poll write lock: it is a recursive mutex,
     // so only another thread's failed try_lock can tell.
@@ -152,6 +155,7 @@ struct SensorGlucoseData {
     const sensorname_t *shortsensorname() const { return &alias; }
     size_t capacity = 12;
     ScanData polls[128]{};
+    const ScanData *beginpolls() const { return polls; }
     ScanData *getPollsData() { noteRead(); return polls; }
     const ScanData *getPollsData() const { noteRead(); return polls; }
     struct RawData { uint16_t raw; } rawpolls[128]{};
@@ -161,20 +165,25 @@ struct SensorGlucoseData {
     bool validPollIndex(int i) const { return i >= 0 && i < capacity; }
     bool dex = false;
     bool libre2Patch = false;
-    bool aidex = false;
     int dexSlot = -1;
     int sensorIndex = 0;
     bool isDexcom() const { return dex; }
-    bool isAiDex() const { return aidex; }
+    bool isAiDex() const { return info.aidex; }
     bool isSibionics() const { return false; }
     bool isAccuChek() const { return false; }
     bool isAir() const { return false; }
     bool isLibre3() const { return false; }
-    bool isMirrorShell() const { return !dex && !libre2Patch && !aidex; }
+    bool isMirrorShell() const { return !dex && !libre2Patch && !isAiDex(); }
     bool isLibre2() const { return libre2Patch; }
     bool hasLibrePatchInfo() const { return libre2Patch; }
     void clearSensorError() {}
-    void rebaseDirectStreamWindow(uint32_t) { assert(false); }
+    int maxstreampos() const { return capacity; }
+    int rebases = 0;
+    void rebaseDirectStreamWindow(uint32_t start) {
+        ++rebases;
+        info.setStreamStart(start);
+        info.pollcount = 0;
+    }
     int dexSlotFor(uint32_t) const { noteRead(); return dexSlot; }
     bool hasStreamID(int i) const { noteRead(); return polls[i].getmgdL() > 0; }
     int getRawForPoll(const ScanData *poll) const {
@@ -236,7 +245,9 @@ void copyfixedsensorname(char *out, size_t size, const sensorname_t *name) {
     for token, signature in (
             ("SET STREAM START", "void setStreamStart("),
             ("INIT INFO FILE", "static void initInfoFile("),
-            ("TEMPORARY STREAM ORIGIN", "bool hasTemporaryStreamOrigin() const")):
+            ("TEMPORARY STREAM ORIGIN", "bool hasTemporaryStreamOrigin() const"),
+            ("SESSION START", "uint32_t getSessionStarttime() const"),
+            ("NEWEST POLL TIME", "uint32_t newestPollTime() const")):
         code = code.replace(f"/* {token} */", extract("SensorGlucoseData.hpp", signature))
     code = code.replace("/* NIGHTSCOUT_HISTORY */", "\n".join(
         (CPP / name).read_text().replace("#pragma once", "")
@@ -278,7 +289,7 @@ struct Sensors {
         const auto infoPath = batchSensor->id + "/info.dat";
         SensorGlucoseData::initInfoFile(infoPath.c_str());
         ifstream(infoPath, ios::binary).read(reinterpret_cast<char *>(&batchSensor->info), sizeof(Info));
-        batchSensor->aidex = true;
+        batchSensor->info.aidex = true;
         sensor.starttime = batchSensor->getstarttime();
         return 0;
     }
@@ -356,7 +367,11 @@ using libre3stream = streamdata;
     code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getdataptr)(')
     code += extract("g.cpp", "static SensorGlucoseData *findSensorByName(")
     code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getWearStreamOrigin)(')
+    code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getSensorStartmsec)(')
     code += extract("aidex/java.cpp", 'extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(')
+    code += extract("aidex/java.cpp", 'static bool prepareAidexStore(')
+    code += extract("aidex/java.cpp", 'static bool aidexStoreIndexInRange(')
+    code += extract("aidex/java.cpp", 'extern "C" JNIEXPORT void JNICALL fromjava(aidexStoreHistoryData)(')
     code += extract("g.cpp", "static bool addGlucoseStreamInternal(")
     code += extract("g.cpp", "static jlong ensureSensorShellInternal(const char *str, jlong startTimeSec,\n                                       size_t minimumRecords) {")
     code += extract("g.cpp", "static jint addGlucoseStreamBatchWithRawTempInternal(")
@@ -839,6 +854,48 @@ int main() {
         aidex.info.temporaryStreamStart = true;
         assert(!aidex.hasTemporaryStreamOrigin());
         assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == authoritative);
+        delete reinterpret_cast<streamdata *>(ptr);
+        batchSensor = nullptr;
+    }
+    {
+        SensorGlucoseData aidex{"X-clipped"};
+        filesystem::create_directory(aidex.id);
+        aidex.capacity = 128;
+        unregisteredSensor = &aidex;
+        const auto ptr = getdataptr(&env, nullptr, aidex.id.c_str());
+        assert(ptr && aidex.hasTemporaryStreamOrigin());
+        const jlong origin = aidex.getstarttime() - 78 * 3600;
+        const jlong activation = origin - 30 * 60;
+        const jlong tailTime = origin + 90 * 60;
+        const jlong missingTime = tailTime - 30 * 60;
+        vector<jlong> times{tailTime};
+        vector<float> values{12}, raws{112}, temps{0};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, origin, false) == 1);
+        const auto tail = aidex.polls[90];
+        assert(tail.t == tailTime && aidex.polls[60].g == 0);
+
+        aidexSetStartTime(&env, nullptr, ptr, activation * 1000);
+        assert(getSensorStartmsec(&env, nullptr, ptr) == activation * 1000);
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == origin);
+        // Changing starttime to activation would send this repair to the tail's slot.
+        times = {missingTime}; values = {14};
+        assert(importWearGlucoseStreamBatchWithRawTemp(&env, nullptr, &times, &values,
+                    &raws, &temps, aidex.id.c_str(), false, activation, true) == 1);
+        assert(aidex.polls[60].t == missingTime && aidex.polls[60].getmgdL() == 140);
+        assert(!memcmp(&tail, &aidex.polls[90], sizeof(tail)));
+
+        // Local backfill and a repeated BLE start report share the stable grid.
+        aidexStoreHistoryData(&env, nullptr, ptr, (origin - 60) * 1000, 170, 160);
+        assert(aidex.pollcount() == 91 && aidex.polls[91].g == 0);
+        aidexStoreHistoryData(&env, nullptr, ptr, (tailTime + 60) * 1000, 135, 125);
+        aidexSetStartTime(&env, nullptr, ptr, activation * 1000);
+        assert(aidex.polls[91].t == tailTime + 60 && aidex.polls[91].getmgdL() == 135);
+        assert(aidex.rebases == 0 && aidex.getstarttime() == origin);
+        const auto nextSession = tailTime + 3600;
+        aidexSetStartTime(&env, nullptr, ptr, nextSession * 1000);
+        assert(aidex.rebases == 1 && getSensorStartmsec(&env, nullptr, ptr) == nextSession * 1000);
+        assert(getWearStreamOrigin(&env, nullptr, aidex.id.c_str()) == nextSession);
         delete reinterpret_cast<streamdata *>(ptr);
         batchSensor = nullptr;
     }

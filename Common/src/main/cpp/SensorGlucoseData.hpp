@@ -291,6 +291,9 @@ public:
       struct {
         uint16_t wearduration2;
         uint8_t warmup2;
+        // AiDex uses its serial for identity. These bytes are the Libre
+        // ident payload on Libre records and the BLE activation on AiDex.
+        uint32_t aidexSessionStart;
       };
       // Air alone uses askEarlier; its wear/warmup live in the first union.
       struct { // Do not read wearduration2/warmup2 for an Air sensor.
@@ -956,7 +959,7 @@ public:
   }
   int getWarmupSEC() const { return getWarmupMIN() * 60; }
   uint32_t officialendtime() const {
-    return getstarttime() + getweardurationSEC();
+    return getSessionStarttime() + getweardurationSEC();
   }
   int expectedWearDuration() const {
     if (isSibionics()) {
@@ -975,7 +978,7 @@ public:
     return getweardurationSEC() + 12 * 60 * 60;
   }
   uint32_t expectedEndTime() const {
-    return getstarttime() + expectedWearDuration();
+    return getSessionStarttime() + expectedWearDuration();
   }
 
   uint32_t getmaxtime() const {
@@ -1005,7 +1008,7 @@ public:
     // Without this checkinfo() retires a sensor that is still sending.
     if (isManagedLibre3())
       minutes += 24 * 60;
-    uint32_t maxtime = minutes * 60 + getstarttime();
+    uint32_t maxtime = minutes * 60 + getSessionStarttime();
 
     // ARCHITECTURAL FIX: Support Custom Calibration for aged sensors.
     // If user enabled Custom Calibration (index != 0), we allow the sensor to
@@ -1023,6 +1026,12 @@ public:
   uint32_t getstarttime() const {
     auto *info = getinfo();
     return info ? info->starttime : 0;
+  }
+  uint32_t getSessionStarttime() const {
+    const auto *info = getinfo();
+    if (!info)
+      return 0;
+    return info->aidex && info->aidexSessionStart ? info->aidexSessionStart : info->starttime;
   }
   int32_t getstarthistory() const {
     auto *info = getinfo();
