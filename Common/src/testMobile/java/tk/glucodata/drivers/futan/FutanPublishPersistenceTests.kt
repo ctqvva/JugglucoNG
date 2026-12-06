@@ -2,16 +2,22 @@ package tk.glucodata.drivers.futan
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import tk.glucodata.CalibrationAccess
+import tk.glucodata.CalibrationProvider
+import tk.glucodata.ManagedSensorHandoff
 import tk.glucodata.drivers.ManagedSensorUiFamily
+import java.nio.charset.StandardCharsets
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -29,16 +35,61 @@ class FutanPublishPersistenceTests {
     private fun sink(
         context: Context,
         publishedLive: MutableList<Long>? = null,
+        deletedLegacyHistory: MutableList<String>? = null,
     ) = FutanAppSink(
         context = context,
         serial = serial,
         family = ManagedSensorUiFamily.FUTAN,
         publishLive = { _, timestampMs, _ -> publishedLive?.add(timestampMs) },
+        deleteLegacyStockHistory = { sensorId -> deletedLegacyHistory?.add(sensorId) },
     )
+
+    private class RecordingCalibrationProvider(
+        var archiveSucceeds: Boolean = true,
+    ) : CalibrationProvider {
+        val declaredBoundaries = mutableListOf<Triple<String, String, Long>>()
+        val archivedSensors = mutableListOf<Triple<String, String, Long>>()
+        var clearAllCalls = 0
+        var deleteAtCalls = 0
+
+        override fun hasActiveCalibration(isRawMode: Boolean, sensorId: String?): Boolean = false
+
+        override fun getCalibratedValue(
+            value: Float,
+            timestamp: Long,
+            isRawMode: Boolean,
+            emitDiagnostics: Boolean,
+            sensorId: String?,
+        ): Float = value
+
+        override fun declareSessionBoundary(sensorId: String, archiveId: String, cutoffMs: Long) {
+            declaredBoundaries += Triple(sensorId, archiveId, cutoffMs)
+        }
+
+        override fun archiveSensorCalibrationsBlocking(
+            sensorId: String,
+            archiveId: String,
+            cutoffMs: Long,
+        ): Boolean {
+            archivedSensors += Triple(sensorId, archiveId, cutoffMs)
+            return archiveSucceeds
+        }
+
+        override fun clearAllBlocking(): Boolean {
+            clearAllCalls++
+            return true
+        }
+
+        override fun deleteCalibrationAtBlocking(timestamp: Long): Boolean {
+            deleteAtCalls++
+            return true
+        }
+    }
 
     @Test
     fun missingSnapshotForcesFullHistoryReplay() {
         val context = context()
+        FutanPersistence.setAlgorithmSchemaVersion(context, FutanPersistence.ALGORITHM_SCHEMA_VERSION)
         FutanPersistence.setLastIndex(context, 600)
 
         sink(context)
@@ -134,6 +185,78 @@ class FutanPublishPersistenceTests {
     }
 
     @Test
+    fun legacyPreV2116InstallationArchivesCalibrationsClearsCorruptStockHistoryAndReplaysFromOrderZero() {
+        val context = context()
+        val prefs = context.getSharedPreferences(FutanPersistence.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("futan_alg_state_v1", "Q1NBMQ==")
+            .putString("futan_alg_state_sn", serial)
+            .putInt("futan_last_index", 250)
+            .putInt("futan_persisted_order", 250)
+            .remove("futan_alg_schema_version")
+            .commit()
+        assertTrue(FutanPersistence.hasLegacyPreV2116State(context))
+
+        val provider = RecordingCalibrationProvider(archiveSucceeds = true)
+        val deletedHistory = mutableListOf<String>()
+        CalibrationAccess.register(provider)
+        try {
+            val upgraded = sink(context, deletedLegacyHistory = deletedHistory)
+            assertEquals(-1, upgraded.processedOrder())
+            assertEquals(-1, upgraded.persistedOrder())
+        } finally {
+            CalibrationAccess.unregisterForTests()
+        }
+
+        // User-entered calibrations MUST be archived (never deleted)
+        assertEquals(0, provider.clearAllCalls)
+        assertEquals(0, provider.deleteAtCalls)
+        assertEquals(1, provider.declaredBoundaries.size)
+        assertEquals(1, provider.archivedSensors.size)
+        assertEquals(serial, provider.archivedSensors.single().first)
+        assertTrue(provider.archivedSensors.single().second.startsWith("${serial}_pre_v2116_"))
+
+        // Corrupted pre-V2.1.16 stock history MUST be cleared for chronological reconstruction
+        assertEquals(listOf(serial), deletedHistory)
+        assertFalse(prefs.contains("futan_alg_state_v1"))
+        assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
+        assertEquals(-1, FutanPersistence.getProcessedOrder(context))
+        assertEquals(-1, FutanPersistence.getPersistedOrder(context))
+        assertNull(FutanPersistence.loadPendingCalibrationArchive(context))
+    }
+
+    @Test
+    fun deferredCalibrationArchiveRetriesOnceProviderRegisters() {
+        val context = context()
+        val prefs = context.getSharedPreferences(FutanPersistence.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("futan_alg_state_v1", "Q1NBMQ==")
+            .putInt("futan_last_index", 100)
+            .remove("futan_alg_schema_version")
+            .commit()
+
+        CalibrationAccess.unregisterForTests()
+        val deletedHistory = mutableListOf<String>()
+        val upgraded = sink(context, deletedLegacyHistory = deletedHistory)
+        assertEquals(listOf(serial), deletedHistory)
+        assertEquals(-1, upgraded.processedOrder())
+        assertNotNull("pending archive must persist until provider registers", FutanPersistence.loadPendingCalibrationArchive(context))
+
+        val provider = RecordingCalibrationProvider(archiveSucceeds = true)
+        CalibrationAccess.register(provider)
+        try {
+            upgraded.reloadFromPersistence()
+        } finally {
+            CalibrationAccess.unregisterForTests()
+        }
+
+        assertEquals(1, provider.declaredBoundaries.size)
+        assertEquals(1, provider.archivedSensors.size)
+        assertEquals(0, provider.clearAllCalls)
+        assertNull(FutanPersistence.loadPendingCalibrationArchive(context))
+    }
+
+    @Test
     fun warmupProcessedSeparatelyFromPersistedAndSurvivesProcessRestart() {
         val context = context()
         FutanPersistence.setCalibration(context, 0.681f, 0.468f)
@@ -161,19 +284,22 @@ class FutanPublishPersistenceTests {
         assertEquals(49, FutanPersistence.getProcessedOrder(context))
         assertEquals(49, FutanPersistence.getPersistedOrder(context))
 
-        // Compare saved state against uninterrupted 0..49 algorithm replay
+        // Compare saved V2.1.16 state against uninterrupted 0..49 algorithm replay
         val reference = FutanAlgorithm()
         for (order in 0..49) {
-            FutanPublish.map(records[order], 0.681f, 0.468f, 1.1f, reference)
+            FutanPublish.map(records[order], 0.681f, 0.468f, FutanAlgorithm.VENDOR_P, reference)
         }
         val saved = FutanPersistence.loadAlgorithmState(context, serial)!!
         assertEquals(49, saved.lastOrder)
         assertEquals(reference.snapshot().kalmanX, saved.snapshot.kalmanX, 0f)
         assertEquals(reference.snapshot().kalmanP, saved.snapshot.kalmanP, 0f)
+        assertEquals(reference.snapshot().mjAhat, saved.snapshot.mjAhat, 0f)
+        assertEquals(reference.snapshot().mjPsi, saved.snapshot.mjPsi, 0f)
+        assertTrue(reference.snapshot().maBuf1.contentEquals(saved.snapshot.maBuf1))
     }
 
     @Test
-    fun processRestartAndGapRecoveryDrainBufferedLiveWithoutSkippingGap() {
+    fun processRestartAndPermanentGapRecoveryDrainBufferedLiveConsistently() {
         val context = context()
         FutanPersistence.setCalibration(context, 0.681f, 0.468f)
         val all = loadCapturedRecords()
@@ -211,7 +337,119 @@ class FutanPublishPersistenceTests {
         assertTrue(afterRestart.flushPending().isEmpty())
         assertEquals(449, afterRestart.processedOrder())
         assertEquals(449, afterRestart.persistedOrder())
-        assertEquals(449, FutanPersistence.getProcessedOrder(context))
-        assertEquals(449, FutanPersistence.getPersistedOrder(context))
+
+        // Once sensor explicitly confirms 450..869 is unrecoverable, onGapUnrecoverable advances
+        // cursor atomically and immediately publishes buffered live 870!
+        val drainedAfterGap = afterRestart.onGapUnrecoverable(450, 869)
+        assertEquals(listOf(870), drainedAfterGap.map { it.record.order })
+        assertEquals(870, afterRestart.processedOrder())
+        assertEquals(870, afterRestart.persistedOrder())
+        assertEquals(870, FutanPersistence.getProcessedOrder(context))
+        assertEquals(870, FutanPersistence.getPersistedOrder(context))
+
+        // Restarting after permanent gap keeps consistent persisted cursor 870
+        val afterGapRestart = sink(context)
+        assertEquals(870, afterGapRestart.processedOrder())
+        assertEquals(870, afterGapRestart.persistedOrder())
+    }
+
+    @Test
+    fun phoneWatchHandoffTransfersV2StateAndTakeoverReloadsBitIdentically() {
+        val context = context()
+        FutanPersistence.setCalibration(context, 0.681f, 0.468f)
+        FutanPersistence.setAuthKeyHex(context, "0102030405060708")
+        FutanPersistence.setLastBtAddress(context, "AA:BB:CC:DD:EE:FF")
+        val history = loadCapturedRecords().filter { it.isHistory }
+
+        // Phone processes 0..30
+        val phoneSink = sink(context)
+        for (order in 0..30) phoneSink.onRecord(history[order])
+        assertEquals(30, phoneSink.processedOrder())
+        assertEquals(30, phoneSink.persistedOrder())
+
+        // Snapshot FUTAN_PREFS as a ManagedSensorHandoff v1 payload (same encoding used phone<->watch)
+        val exportedEntries = JSONArray()
+        val prefs = context.getSharedPreferences(FutanPersistence.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.all.forEach { (k, v) ->
+            val obj = JSONObject().put("prefs", FutanPersistence.PREFS_NAME).put("key", k)
+            when (v) {
+                is String -> obj.put("type", "string").put("value", v)
+                is Int -> obj.put("type", "int").put("value", v)
+                is Long -> obj.put("type", "long").put("value", v)
+                is Float -> obj.put("type", "float").put("value", v.toDouble())
+                is Boolean -> obj.put("type", "boolean").put("value", v)
+            }
+            exportedEntries.put(obj)
+        }
+        val payload = JSONObject()
+            .put("version", 1)
+            .put("takeover", true)
+            .put("managedSensorId", serial)
+            .put("refresh", false)
+            .put("entries", exportedEntries)
+            .toString()
+            .toByteArray(StandardCharsets.UTF_8)
+
+        // Wipe local prefs to simulate fresh watch receiving handoff
+        FutanPersistence.clear(context)
+        assertTrue(ManagedSensorHandoff.applyIncoming(context, payload))
+
+        // Watch sink resumes from order 30 and processes 31..49
+        val watchSink = sink(context)
+        assertEquals(30, watchSink.processedOrder())
+        assertEquals(30, watchSink.persistedOrder())
+        for (order in 31..49) watchSink.onRecord(history[order])
+        assertEquals(49, watchSink.processedOrder())
+
+        // Existing phoneSink (which was still at order 30 in memory) takes back over via reloadFromPersistence()
+        phoneSink.reloadFromPersistence()
+        assertEquals(49, phoneSink.processedOrder())
+        assertEquals(49, phoneSink.persistedOrder())
+
+        // Verify bit-identical state to uninterrupted 0..49 replay
+        val reference = FutanAlgorithm()
+        for (order in 0..49) {
+            FutanPublish.map(history[order], 0.681f, 0.468f, FutanAlgorithm.VENDOR_P, reference)
+        }
+        val saved = FutanPersistence.loadAlgorithmState(context, serial)!!
+        assertEquals(49, saved.lastOrder)
+        assertEquals(reference.snapshot().kalmanX, saved.snapshot.kalmanX, 0f)
+        assertEquals(reference.snapshot().mjAhat, saved.snapshot.mjAhat, 0f)
+        assertTrue(reference.snapshot().mhBuf2.contentEquals(saved.snapshot.mhBuf2))
+    }
+
+    @Test
+    fun legacyV1HandoffPayloadIsRejectedAndTriggersCleanV2Reconstruction() {
+        val context = context()
+        val legacyEntries = JSONArray()
+            .put(JSONObject().put("prefs", FutanPersistence.PREFS_NAME).put("key", "futan_sn").put("type", "string").put("value", serial))
+            .put(JSONObject().put("prefs", FutanPersistence.PREFS_NAME).put("key", "futan_alg_state_v1").put("type", "string").put("value", "Q1NBMQ=="))
+            .put(JSONObject().put("prefs", FutanPersistence.PREFS_NAME).put("key", "futan_last_index").put("type", "int").put("value", 120))
+        val payload = JSONObject()
+            .put("version", 1)
+            .put("takeover", true)
+            .put("managedSensorId", serial)
+            .put("refresh", false)
+            .put("entries", legacyEntries)
+            .toString()
+            .toByteArray(StandardCharsets.UTF_8)
+
+        assertTrue(ManagedSensorHandoff.applyIncoming(context, payload))
+
+        val deletedHistory = mutableListOf<String>()
+        val provider = RecordingCalibrationProvider(archiveSucceeds = true)
+        CalibrationAccess.register(provider)
+        try {
+            val receiverSink = sink(context, deletedLegacyHistory = deletedHistory)
+            assertEquals(-1, receiverSink.processedOrder())
+            assertEquals(-1, receiverSink.persistedOrder())
+        } finally {
+            CalibrationAccess.unregisterForTests()
+        }
+
+        assertEquals(listOf(serial), deletedHistory)
+        assertEquals(1, provider.archivedSensors.size)
+        assertEquals(0, provider.clearAllCalls)
+        assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
     }
 }

@@ -29,6 +29,7 @@ class FutanBleManager(
         private const val TAG = "FutanBLE"
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_FAILED_ATTEMPTS = 5
+        private const val MAX_TX_QUEUE_SIZE = 64
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
         // Bluetooth's 20-byte default payload cannot carry one live frame or one
         // history record, so the link asks for a bigger packet before it is used.
@@ -234,6 +235,7 @@ class FutanBleManager(
             val askForPortableSerial = !portableSerialRequested ||
                 context?.let { FutanPersistence.effectiveCalibration(it) } == null
             portableSerialRequested = true
+            if (context != null) sink.reloadFromPersistence()
             val replayStartCursor = if (context != null) sink.processedOrder() else -1
             session = FutanSession(
                 SerialNumber,
@@ -342,21 +344,40 @@ class FutanBleManager(
                     FutanSession.Target.HISTORY,
                 )
                 is FutanSession.Action.Record -> {
+                    val beforeProcessed = sink.processedOrder()
                     val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
                     if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
                     val drainedLive = sink.drainPublishedLiveTimestamps()
                     drainedLive.forEach { markLocalReadingAccepted(it) }
-                    if (!accepted && drainedLive.isEmpty()) {
-                        noteLiveFrameWithoutReading(System.currentTimeMillis())
-                    }
-                    session?.onProcessedOrderAdvanced(sink.processedOrder())
+                    val afterProcessed = sink.processedOrder()
+                    session?.onProcessedOrderAdvanced(afterProcessed)
+                    var recoveryLaunched = false
                     if (!action.isHistory) {
                         val missing = sink.missingHistoryRange()
                         if (missing != null) {
                             val recovery = session?.requestMissingHistory(missing.first, missing.last).orEmpty()
-                            if (recovery.isNotEmpty()) execute(recovery)
+                            if (recovery.isNotEmpty()) {
+                                recoveryLaunched = true
+                                execute(recovery)
+                            }
                         }
                     }
+                    // Keep transport liveness distinct from glucose freshness: only hold back
+                    // link loss-of-signal during active warm-up, history catch-up, or active
+                    // gap recovery — never indefinitely on stalled or rejected frames.
+                    val madeNonPublishingProgress = (afterProcessed > beforeProcessed &&
+                        (action.isHistory || FutanPublish.isWarmupOrder(action.value.order))) ||
+                        recoveryLaunched
+                    if (!accepted && drainedLive.isEmpty() && madeNonPublishingProgress) {
+                        noteLiveFrameWithoutReading(System.currentTimeMillis())
+                    }
+                }
+                is FutanSession.Action.GapUnrecoverable -> {
+                    sink.onGapUnrecoverable(action.fromOrder, action.toOrder)
+                        .filterNot { it.isHistory }
+                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+                    sink.drainPublishedLiveTimestamps().forEach { markLocalReadingAccepted(it) }
+                    session?.onProcessedOrderAdvanced(sink.processedOrder())
                 }
                 is FutanSession.Action.Battery -> {
                     batteryPercent = action.percent
@@ -412,6 +433,10 @@ class FutanBleManager(
             if (!txInFlight) {
                 writeNow(bytes, target)
             } else {
+                if (txQueue.size >= MAX_TX_QUEUE_SIZE) {
+                    txQueue.pollFirst()
+                    Log.w(TAG, "tx queue full ($MAX_TX_QUEUE_SIZE); dropping oldest queued command")
+                }
                 txQueue.addLast(bytes to target)
             }
         }

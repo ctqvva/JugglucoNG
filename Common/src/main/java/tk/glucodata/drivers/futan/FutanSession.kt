@@ -20,6 +20,7 @@ class FutanSession(
         data class Status(val text: String) : Action()
         data class Interval(val seconds: Int) : Action()
         data class Calibration(val calibration: FutanCalibration) : Action()
+        data class GapUnrecoverable(val fromOrder: Int, val toOrder: Int) : Action()
         object AuthRejected : Action()
         object HistoryComplete : Action()
     }
@@ -45,8 +46,10 @@ class FutanSession(
     private var lastSeenOrder: Int = initialLastIndex
     private var historyTargetIndex: Int = -1
     private var historyBatchStart: Int = -1
+    private var historyBatchMinOrder: Int = Int.MAX_VALUE
     private var historyBatchMaxOrder: Int = -1
     private var historyBatchReceivedCount: Int = 0
+    private var historyGapEndOrder: Int = -1
     private val gapRequestAttempts = HashMap<Int, Int>()
     private var authFailed: Boolean = false
     private val keyBytes: ByteArray? = hexToBytes(authKeyHex)
@@ -59,8 +62,10 @@ class FutanSession(
         historyTargetIndex = -1
         latestAdvertisedIndex = -1
         historyBatchStart = -1
+        historyBatchMinOrder = Int.MAX_VALUE
         historyBatchMaxOrder = -1
         historyBatchReceivedCount = 0
+        historyGapEndOrder = -1
         gapRequestAttempts.clear()
         val key = keyBytes ?: return listOf(Action.Status("invalid auth key"))
         return listOf(Action.Write(Target.AUTH, FutanProtocol.authCommand(key)))
@@ -81,7 +86,7 @@ class FutanSession(
         gapRequestAttempts[startOrder] = attempts + 1
         val cappedEnd = endOrder.coerceAtMost(FutanProtocol.MAX_ORDER)
         if (cappedEnd > historyTargetIndex) historyTargetIndex = cappedEnd
-        return startHistoryBatch(startOrder)
+        return startHistoryBatch(startOrder, gapEndOrder = cappedEnd)
     }
 
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
@@ -119,15 +124,35 @@ class FutanSession(
                 val record = decode(ciphertext, isHistory = true)
                 if (record != null) {
                     advance(record.order)
+                    if (record.order < historyBatchMinOrder) historyBatchMinOrder = record.order
                     if (record.order > historyBatchMaxOrder) historyBatchMaxOrder = record.order
                     historyBatchReceivedCount++
                     actions += Action.Record(record, true)
                 }
             }
             if (packet.last) {
-                val madeProgress = historyBatchReceivedCount > 0 && historyBatchMaxOrder >= historyBatchStart
-                val nextBatchStart = historyBatchMaxOrder + 1
+                val batchStart = historyBatchStart
+                val batchMin = historyBatchMinOrder
+                val batchMax = historyBatchMaxOrder
+                val batchCount = historyBatchReceivedCount
+                val gapEnd = historyGapEndOrder
                 historyInFlight = false
+                historyGapEndOrder = -1
+
+                if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
+                    // Sensor returned history starting strictly after the requested index,
+                    // confirming that [batchStart .. batchMin - 1] are no longer in sensor memory.
+                    actions += Action.GapUnrecoverable(batchStart, batchMin - 1)
+                } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0 &&
+                    (gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS
+                ) {
+                    // Sensor returned empty completed history batches across all bounded recovery
+                    // attempts for a gap that has newer records buffered behind it.
+                    actions += Action.GapUnrecoverable(batchStart, gapEnd)
+                }
+
+                val madeProgress = batchCount > 0 && batchMax >= batchStart
+                val nextBatchStart = batchMax + 1
                 if (madeProgress && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
                     nextBatchStart <= FutanProtocol.MAX_ORDER
                 ) {
@@ -233,11 +258,13 @@ class FutanSession(
         else -> emptyList()
     }
 
-    private fun startHistoryBatch(start: Int): List<Action> {
+    private fun startHistoryBatch(start: Int, gapEndOrder: Int = -1): List<Action> {
         historyInFlight = true
         historyBatchStart = start
+        historyBatchMinOrder = Int.MAX_VALUE
         historyBatchMaxOrder = -1
         historyBatchReceivedCount = 0
+        historyGapEndOrder = gapEndOrder
         return listOf(Action.RequestHistory(start, HISTORY_COUNT))
     }
 

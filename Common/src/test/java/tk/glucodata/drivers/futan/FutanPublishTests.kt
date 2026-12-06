@@ -1,12 +1,12 @@
 package tk.glucodata.drivers.futan
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.json.JSONObject
 import java.io.File
 
 class FutanPublishTests {
@@ -38,17 +38,28 @@ class FutanPublishTests {
     @Test
     fun mapsValidatedMmolToMgdl() {
         val algorithm = FutanAlgorithm()
-        val reading = FutanPublish.map(raw(), 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
+        val reference = FutanAlgorithm()
+        val sample = raw()
+        val expectedMmol = reference.sequence(
+            sample.record.adc,
+            sample.record.temperatureC,
+            1.31742978f,
+            0.782566547f,
+            1,
+            FutanAlgorithm.VENDOR_P,
+        )
+        val reading = FutanPublish.map(sample, 1.31742978f, 0.782566547f, FutanAlgorithm.VENDOR_P, algorithm)
             ?: throw AssertionError("reading rejected")
         assertEquals(1_700_000_000_000L, reading.timestampMs)
-        assertEquals(0.791782f, reading.mmol, 5e-5f)
+        assertEquals(expectedMmol, reading.mmol, 0f)
         assertEquals(reading.mmol * 18f, reading.mgdl, 1e-5f)
+        assertTrue(reading.isWarmup)
     }
 
     @Test
     fun rawOrderIsConvertedToNativeOrder() {
         val rawEleven = raw(order = 11)
-        val published = FutanPublish.map(rawEleven, 1.31742978f, 0.782566547f, 1.1000973f, FutanAlgorithm())
+        val published = FutanPublish.map(rawEleven, 1.31742978f, 0.782566547f, FutanAlgorithm.VENDOR_P, FutanAlgorithm())
             ?: throw AssertionError("reading rejected")
         val native = FutanAlgorithm().sequence(
             rawEleven.record.adc,
@@ -56,7 +67,7 @@ class FutanPublishTests {
             1.31742978f,
             0.782566547f,
             12,
-            1.1000973f,
+            FutanAlgorithm.VENDOR_P,
         )
         assertEquals(native, published.mmol, 0f)
     }
@@ -68,68 +79,79 @@ class FutanPublishTests {
         val algorithm = FutanAlgorithm()
         val reference = FutanAlgorithm()
         for (instance in listOf(algorithm, reference)) {
-            instance.sequence(boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f, 1, 1.1000973f)
+            instance.sequence(
+                boundary.record.adc,
+                boundary.record.temperatureC,
+                1.31742978f,
+                0.782566547f,
+                1,
+                FutanAlgorithm.VENDOR_P,
+            )
         }
         val expectedMmol = reference.sequence(
-            boundary.record.adc, boundary.record.temperatureC, 1.31742978f, 0.782566547f,
-            FutanPublish.MAX_VALIDATED_ORDER, 1.1000973f,
+            boundary.record.adc,
+            boundary.record.temperatureC,
+            1.31742978f,
+            0.782566547f,
+            FutanPublish.MAX_VALIDATED_ORDER,
+            FutanAlgorithm.VENDOR_P,
         )
-        val reading = FutanPublish.map(boundary, 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
+        val reading = FutanPublish.map(boundary, 1.31742978f, 0.782566547f, FutanAlgorithm.VENDOR_P, algorithm)
         assertNotNull(reading)
         assertEquals(expectedMmol, reading!!.mmol, 0f)
     }
 
     @Test
-    fun publishedBoundaryMatchesContiguousOracle() {
-        val stream = javaClass.getResourceAsStream("/futan/vectors-contiguous.json")
-            ?: throw AssertionError("vectors-contiguous.json missing")
-        val seq = JSONObject(stream.bufferedReader().use { it.readText() })
-            .getJSONArray("sequences").getJSONObject(0)
-        val k = seq.getDouble("k").toFloat()
-        val b = seq.getDouble("b").toFloat()
-        val p = seq.getDouble("p").toFloat()
-        val temp = seq.getDouble("temp").toFloat()
-        val steps = seq.getJSONArray("steps")
+    fun publishedPipelineMatchesV2116CapturedOracle() {
+        val stream = javaClass.getResourceAsStream("/futan/v2116-captured-oracle.json")
+            ?: throw AssertionError("v2116-captured-oracle.json missing")
+        val root = JSONObject(stream.bufferedReader().use { it.readText() })
+        val k = root.getDouble("k").toFloat()
+        val b = root.getDouble("b").toFloat()
+        val p = root.getDouble("p").toFloat()
+        val records = root.getJSONArray("records")
         val algorithm = FutanAlgorithm()
-        for (t in 0 until steps.length() - 1) {
-            val step = steps.getJSONObject(t)
-            val adc = step.getJSONArray("adc")
-            algorithm.sequence(
-                FloatArray(adc.length()) { adc.getDouble(it).toFloat() }, temp, k, b,
-                step.getInt("order"), p,
+        var publishedCount = 0
+        for (i in 0 until records.length()) {
+            val rec = records.getJSONObject(i)
+            val order = rec.getInt("order")
+            val adcJson = rec.getJSONArray("adc")
+            val rawRecord = FutanRawRecord(
+                FutanProtocol.FutanRecord(
+                    order = order,
+                    state = 0,
+                    battery = 100,
+                    temperatureC = rec.getDouble("temp").toFloat(),
+                    adc = FloatArray(adcJson.length()) { adcJson.getDouble(it).toFloat() },
+                    timestampMs = 1_700_000_000_000L + order * 300_000L,
+                ),
+                isHistory = true,
             )
+            val reading = FutanPublish.map(rawRecord, k, b, p, algorithm)
+            assertNotNull("order=$order rejected", reading)
+            assertEquals("order=$order warmup mismatch", order < 12, reading!!.isWarmup)
+            assertEquals("order=$order oracle mismatch", rec.getDouble("oracle").toFloat(), reading.mmol, 5e-5f)
+            if (!reading.isWarmup) {
+                publishedCount++
+                assertEquals(rec.getDouble("pdf"), FutanAlgorithm.roundDisplayMmol(reading.mmol), 1e-6)
+            }
         }
-        val finalStep = steps.getJSONObject(steps.length() - 1)
-        val adc = finalStep.getJSONArray("adc")
-        val record = FutanRawRecord(
-            FutanProtocol.FutanRecord(
-                order = FutanPublish.MAX_VALIDATED_ORDER - 1,
-                state = 0,
-                battery = 80,
-                temperatureC = temp,
-                adc = FloatArray(adc.length()) { adc.getDouble(it).toFloat() },
-                timestampMs = 1_700_000_000_000L,
-            ),
-            isHistory = false,
-        )
-        val reading = FutanPublish.map(record, k, b, p, algorithm)
-        assertNotNull(reading)
-        assertEquals(finalStep.getDouble("expected").toFloat(), reading!!.mmol, 5e-5f)
+        assertEquals(438, publishedCount)
     }
 
     @Test
     fun ordersBeyondValidatedEnvelopeAreRejected() {
-        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
-        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER + 1), 1.3f, 0.78f, 1.1f, FutanAlgorithm()))
+        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER), 1.3f, 0.78f, FutanAlgorithm.VENDOR_P, FutanAlgorithm()))
+        assertNull(FutanPublish.map(raw(order = FutanPublish.MAX_VALIDATED_ORDER + 1), 1.3f, 0.78f, FutanAlgorithm.VENDOR_P, FutanAlgorithm()))
     }
 
     @Test
     fun rejectsMissingCalibrationAndTimestamp() {
         val algorithm = FutanAlgorithm()
-        assertNull(FutanPublish.map(raw(), Float.NaN, 0.78f, 1.1f, algorithm))
-        assertNull(FutanPublish.map(raw(), 0f, 0.78f, 1.1f, algorithm))
-        assertNull(FutanPublish.map(raw(), 1.3f, -1f, 1.1f, algorithm))
-        assertNull(FutanPublish.map(raw(timestamp = 0L), 1.3f, 0.78f, 1.1f, algorithm))
+        assertNull(FutanPublish.map(raw(), Float.NaN, 0.78f, FutanAlgorithm.VENDOR_P, algorithm))
+        assertNull(FutanPublish.map(raw(), 0f, 0.78f, FutanAlgorithm.VENDOR_P, algorithm))
+        assertNull(FutanPublish.map(raw(), 1.3f, -1f, FutanAlgorithm.VENDOR_P, algorithm))
+        assertNull(FutanPublish.map(raw(timestamp = 0L), 1.3f, 0.78f, FutanAlgorithm.VENDOR_P, algorithm))
     }
 
     @Test
@@ -166,6 +188,45 @@ class FutanPublishTests {
         ordered.commit(100)
         assertEquals(listOf(101, 102), ordered.flush().map { it.record.order })
         assertNull(ordered.missingRange())
+    }
+
+    @Test
+    fun confirmedPermanentGapAdvancesCursorAndReleasesBufferedRecords() {
+        val ordered = FutanOrderedRecords(99)
+        assertNull(ordered.offer(raw(order = 105)))
+        assertNull(ordered.offer(raw(order = 106)))
+        assertEquals(100..104, ordered.missingRange())
+
+        // Non-adjacent gap cannot advance cursor
+        assertFalse(ordered.markGapUnrecoverable(101, 104))
+        assertEquals(99, ordered.lastOrder())
+
+        // Sensor-confirmed gap 100..104 advances cursor cleanly and releases 105..106
+        assertTrue(ordered.markGapUnrecoverable(100, 104))
+        assertEquals(104, ordered.lastOrder())
+        assertNull(ordered.missingRange())
+        assertEquals(listOf(105, 106), ordered.flush().map { it.record.order })
+    }
+
+    @Test
+    fun pendingBufferIsStrictlyBoundedAndRetainsClosestOrders() {
+        val ordered = FutanOrderedRecords(0)
+        // Buffer MAX_PENDING_RECORDS + 50 records behind missing order 1
+        val total = FutanOrderedRecords.MAX_PENDING_RECORDS + 50
+        for (i in 0 until total) {
+            ordered.buffer(raw(order = 2 + i))
+        }
+        assertEquals(FutanOrderedRecords.MAX_PENDING_RECORDS, ordered.pendingCount())
+        assertEquals(50, ordered.evictedPendingCount)
+        assertEquals(1..1, ordered.missingRange())
+
+        // Filling order 1 drains all MAX_PENDING_RECORDS lowest contiguous orders (2..513)
+        assertEquals(1, ordered.offer(raw(order = 1))?.record?.order)
+        ordered.commit(1)
+        val drained = ordered.flush()
+        assertEquals(FutanOrderedRecords.MAX_PENDING_RECORDS, drained.size)
+        assertEquals(2, drained.first().record.order)
+        assertEquals(1 + FutanOrderedRecords.MAX_PENDING_RECORDS, drained.last().record.order)
     }
 
     @Test
@@ -227,12 +288,12 @@ class FutanPublishTests {
         assertFalse("order 12 is the first published reading", FutanPublish.isWarmupOrder(12))
 
         val algorithm = FutanAlgorithm()
-        val warmupReading = FutanPublish.map(raw(order = 0), 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
+        val warmupReading = FutanPublish.map(raw(order = 0), 1.31742978f, 0.782566547f, FutanAlgorithm.VENDOR_P, algorithm)
         assertNotNull(warmupReading)
         assertTrue(warmupReading!!.isWarmup)
         assertTrue(warmupReading.preprocessedAdc.isFinite())
 
-        val publishedReading = FutanPublish.map(raw(order = 12), 1.31742978f, 0.782566547f, 1.1000973f, FutanAlgorithm())
+        val publishedReading = FutanPublish.map(raw(order = 12), 1.31742978f, 0.782566547f, FutanAlgorithm.VENDOR_P, FutanAlgorithm())
         assertNotNull(publishedReading)
         assertFalse(publishedReading!!.isWarmup)
     }

@@ -2,6 +2,7 @@ package tk.glucodata.drivers.futan
 
 import android.content.Context
 import tk.glucodata.Applic
+import tk.glucodata.CalibrationAccess
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.DisplayTrendSource
 import tk.glucodata.HistorySyncAccess
@@ -30,6 +31,7 @@ data class FutanPublishReading(
 object FutanPublish {
     const val MGDL_PER_MMOL = 18f
     const val MAX_VALIDATED_ORDER = 4044
+
     /**
      * BLE orders 0..11 cover the sensor's 60-minute warm-up period. The vendor app
      * feeds them into the algorithm state sequentially starting at order 0, but does
@@ -76,6 +78,7 @@ internal class FutanOrderedRecords(
 ) {
     companion object {
         const val MAX_FAILURES = 3
+        const val MAX_PENDING_RECORDS = 512
 
         fun acceptsIncoming(incomingOrder: Int, publishedOrder: Int, published: Boolean): Boolean =
             published && publishedOrder == incomingOrder
@@ -84,6 +87,9 @@ internal class FutanOrderedRecords(
     private val pending = TreeMap<Int, FutanRawRecord>()
     private val failures = HashMap<Int, Int>()
     private var committed = initialLastOrder
+
+    var evictedPendingCount: Int = 0
+        private set
 
     fun lastOrder(): Int = committed
 
@@ -106,6 +112,20 @@ internal class FutanOrderedRecords(
         if (existing == null || (existing.isHistory && !record.isHistory)) {
             pending[order] = record
         }
+        val maxAllowed = if (pending.firstEntry()?.key == committed + 1) MAX_PENDING_RECORDS + 1 else MAX_PENDING_RECORDS
+        while (pending.size > maxAllowed) {
+            // Retain the lowest pending orders closest to committed + 1 so chronological
+            // catch-up stays intact while strictly bounding in-memory buffering.
+            val evictedOrder = pending.lastKey()
+            pending.remove(evictedOrder)
+            evictedPendingCount++
+            if (evictedPendingCount == 1 || evictedPendingCount % 64 == 0) {
+                Log.w(
+                    "FutanPublish",
+                    "pending buffer full ($MAX_PENDING_RECORDS); evicting order $evictedOrder (total=$evictedPendingCount)",
+                )
+            }
+        }
     }
 
     fun takeNextContiguous(): FutanRawRecord? {
@@ -125,6 +145,22 @@ internal class FutanOrderedRecords(
             expected++
         }
         return all
+    }
+
+    /**
+     * Advances the cursor past a sensor-confirmed unrecoverable history gap `[fromOrder..toOrder]`.
+     * Never called by a timer or disconnect; only when the sensor confirms those orders are absent.
+     */
+    fun markGapUnrecoverable(fromOrder: Int, toOrder: Int): Boolean {
+        if (toOrder < fromOrder || toOrder <= committed) return false
+        if (fromOrder > committed + 1) return false
+        committed = toOrder
+        pending.headMap(toOrder, true).clear()
+        val iter = failures.entries.iterator()
+        while (iter.hasNext()) {
+            if (iter.next().key <= toOrder) iter.remove()
+        }
+        return true
     }
 
     fun fail(record: FutanRawRecord) {
@@ -160,6 +196,8 @@ internal class FutanOrderedRecords(
 interface FutanPublishSink {
     fun onRecord(record: FutanRawRecord): Boolean
     fun flushPending(): List<FutanRawRecord>
+    fun onGapUnrecoverable(fromOrder: Int, toOrder: Int): List<FutanRawRecord> = emptyList()
+    fun reloadFromPersistence() {}
     fun processedOrder(): Int = -1
     fun persistedOrder(): Int = -1
     fun missingHistoryRange(): IntRange? = null
@@ -187,6 +225,9 @@ class FutanAppSink(
         )
         UiRefreshBus.requestDataRefresh()
     },
+    private val deleteLegacyStockHistory: (String) -> Unit = { sensorId ->
+        HistorySyncAccess.deleteReadingsForSensorAfter(sensorId, 1L)
+    },
     private val isStopped: () -> Boolean = { false },
 ) : FutanPublishSink {
     private data class ProcessOutcome(
@@ -195,56 +236,131 @@ class FutanAppSink(
     )
 
     private val algorithm = FutanAlgorithm()
-    private val ordered: FutanOrderedRecords
+    private lateinit var ordered: FutanOrderedRecords
     private var persistedCursor: Int = -1
     private val bufferedLiveTimestamps = mutableListOf<Long>()
+    private var hasPendingCalibrationArchive: Boolean = false
 
     init {
+        synchronized(publishLock) {
+            loadOrResetStateLocked()
+        }
+    }
+
+    override fun reloadFromPersistence() {
+        synchronized(publishLock) {
+            if (isStopped()) return
+            retryPendingCalibrationArchiveLocked()
+            val needsReload = FutanPersistence.hasLegacyPreV2116State(context) ||
+                FutanPersistence.getAlgorithmSchemaVersion(context) != FutanPersistence.ALGORITHM_SCHEMA_VERSION ||
+                FutanPersistence.loadAlgorithmState(context, serial)?.lastOrder != ordered.lastOrder()
+            if (needsReload) {
+                loadOrResetStateLocked()
+            }
+        }
+    }
+
+    private fun loadOrResetStateLocked() {
+        retryPendingCalibrationArchiveLocked()
+        if (FutanPersistence.hasLegacyPreV2116State(context)) {
+            performLegacyUpgradeLocked()
+            return
+        }
         val saved = FutanPersistence.loadAlgorithmState(context, serial)
         val usable = saved != null && saved.lastOrder in -1 until FutanPublish.MAX_VALIDATED_ORDER
         if (usable) {
-            algorithm.restore(saved!!.snapshot)
+            algorithm.restore(saved.snapshot)
             ordered = FutanOrderedRecords(saved.lastOrder)
             val cursor = FutanPersistence.getProcessedOrder(context)
-            if (cursor > ordered.lastOrder()) FutanPersistence.setProcessedOrder(context, ordered.lastOrder())
+            if (cursor != ordered.lastOrder()) {
+                FutanPersistence.setProcessedOrder(context, ordered.lastOrder())
+            }
             val storedPersisted = FutanPersistence.getPersistedOrder(context)
             persistedCursor = when {
                 storedPersisted >= 0 -> minOf(storedPersisted, ordered.lastOrder())
                 ordered.lastOrder() >= FutanPublish.FIRST_PUBLISHED_ORDER -> ordered.lastOrder()
                 else -> -1
             }
-            if (storedPersisted > ordered.lastOrder()) {
+            if (storedPersisted != persistedCursor) {
                 FutanPersistence.setPersistedOrder(context, persistedCursor)
             }
-            FutanPersistence.loadPendingReading(context)?.let { pending ->
-                if (pending.sensorId.equals(serial, ignoreCase = true) &&
-                    pending.order <= ordered.lastOrder() &&
-                    !FutanPublish.isWarmupOrder(pending.order)
-                ) {
-                    HistorySyncAccess.storeCurrentReadingAsync(pending.timestampMs, pending.mgdl, 0f, 0f, serial)
-                    VirtualGlucoseSensorBridge.mirrorToNative(
-                        serial,
-                        listOf(
-                            VirtualGlucoseSensorBridge.Reading(
-                                timestampMs = pending.timestampMs,
-                                glucoseMgdl = pending.mgdl,
-                            ),
-                        ),
-                        "Futan",
-                        family,
-                    )
-                    if (pending.order > persistedCursor) {
-                        persistedCursor = pending.order
-                        FutanPersistence.setPersistedOrder(context, persistedCursor)
-                    }
-                }
-                FutanPersistence.clearPendingReading(context)
+            if (FutanPersistence.getAlgorithmSchemaVersion(context) != FutanPersistence.ALGORITHM_SCHEMA_VERSION) {
+                FutanPersistence.setAlgorithmSchemaVersion(context, FutanPersistence.ALGORITHM_SCHEMA_VERSION)
             }
+            recoverPendingReadingLocked()
         } else {
+            algorithm.resetAll()
             ordered = FutanOrderedRecords(-1)
             persistedCursor = -1
-            FutanPersistence.setProcessedOrder(context, -1)
-            FutanPersistence.setPersistedOrder(context, -1)
+            bufferedLiveTimestamps.clear()
+            FutanPersistence.resetForAlgorithmUpgrade(
+                context,
+                FutanPersistence.loadPendingCalibrationArchive(context),
+            )
+        }
+    }
+
+    private fun performLegacyUpgradeLocked() {
+        val cutoffMs = System.currentTimeMillis().coerceAtLeast(1L)
+        val archiveId = "${serial}_pre_v2116_$cutoffMs"
+        var pendingArchive: FutanPersistence.PendingCalibrationArchive? =
+            FutanPersistence.PendingCalibrationArchive(serial, archiveId, cutoffMs)
+        if (CalibrationAccess.isRegistered()) {
+            CalibrationAccess.declareSessionBoundary(serial, archiveId, cutoffMs)
+            if (CalibrationAccess.archiveSensorCalibrations(serial, archiveId, cutoffMs)) {
+                pendingArchive = null
+            }
+        }
+        runCatching { deleteLegacyStockHistory(serial) }
+            .onFailure { Log.stack(TAG, "legacy history cleanup failed", it) }
+        FutanPersistence.resetForAlgorithmUpgrade(context, pendingArchive)
+        hasPendingCalibrationArchive = pendingArchive != null
+        algorithm.resetAll()
+        ordered = FutanOrderedRecords(-1)
+        persistedCursor = -1
+        bufferedLiveTimestamps.clear()
+        Log.i(TAG, "upgraded algorithm state to v2; triggering chronological replay from order 0")
+    }
+
+    private fun retryPendingCalibrationArchiveLocked() {
+        val pending = FutanPersistence.loadPendingCalibrationArchive(context)
+        if (pending == null) {
+            hasPendingCalibrationArchive = false
+            return
+        }
+        hasPendingCalibrationArchive = true
+        if (!pending.sensorId.equals(serial, ignoreCase = true)) return
+        if (!CalibrationAccess.isRegistered()) return
+        CalibrationAccess.declareSessionBoundary(pending.sensorId, pending.archiveId, pending.cutoffMs)
+        if (CalibrationAccess.archiveSensorCalibrations(pending.sensorId, pending.archiveId, pending.cutoffMs)) {
+            FutanPersistence.clearPendingCalibrationArchive(context)
+            hasPendingCalibrationArchive = false
+        }
+    }
+
+    private fun recoverPendingReadingLocked() {
+        FutanPersistence.loadPendingReading(context)?.let { pending ->
+            if (pending.sensorId.equals(serial, ignoreCase = true) &&
+                pending.order <= ordered.lastOrder() &&
+                !FutanPublish.isWarmupOrder(pending.order)
+            ) {
+                HistorySyncAccess.storeCurrentReadingAsync(pending.timestampMs, pending.mgdl, 0f, 0f, serial)
+                VirtualGlucoseSensorBridge.mirrorToNative(
+                    serial,
+                    listOf(
+                        VirtualGlucoseSensorBridge.Reading(
+                            timestampMs = pending.timestampMs,
+                            glucoseMgdl = pending.mgdl,
+                        ),
+                    ),
+                    "Futan",
+                    family,
+                )
+                if (pending.order > persistedCursor) {
+                    persistedCursor = pending.order
+                    FutanPersistence.setPersistedOrder(context, persistedCursor)
+                }
+            }
             FutanPersistence.clearPendingReading(context)
         }
     }
@@ -265,6 +381,7 @@ class FutanAppSink(
     override fun onRecord(record: FutanRawRecord): Boolean {
         synchronized(publishLock) {
             if (isStopped()) return false
+            if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
             val incomingOrder = record.record.order
             ordered.buffer(record)
             var incomingPublished = false
@@ -292,18 +409,40 @@ class FutanAppSink(
         val published = mutableListOf<FutanRawRecord>()
         synchronized(publishLock) {
             if (isStopped()) return emptyList()
-            while (true) {
-                val next = ordered.takeNextContiguous() ?: break
-                val outcome = processRecord(next)
-                if (!outcome.processed) {
-                    ordered.fail(next)
-                    break
-                }
-                ordered.clearFailures(next.record.order)
-                if (outcome.published) published += next
-            }
+            if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
+            drainContiguousLocked(published)
         }
         return published
+    }
+
+    override fun onGapUnrecoverable(fromOrder: Int, toOrder: Int): List<FutanRawRecord> {
+        val published = mutableListOf<FutanRawRecord>()
+        synchronized(publishLock) {
+            if (isStopped()) return emptyList()
+            if (hasPendingCalibrationArchive) retryPendingCalibrationArchiveLocked()
+            if (!ordered.markGapUnrecoverable(fromOrder, toOrder)) return emptyList()
+            FutanPersistence.commitProcessedStep(
+                context = context,
+                sn = serial,
+                state = FutanAlgorithmStateCodec.SavedState(ordered.lastOrder(), algorithm.snapshot()),
+            )
+            Log.w(TAG, "confirmed permanent history gap $fromOrder..$toOrder; advancing cursor")
+            drainContiguousLocked(published)
+        }
+        return published
+    }
+
+    private fun drainContiguousLocked(published: MutableList<FutanRawRecord>) {
+        while (true) {
+            val next = ordered.takeNextContiguous() ?: break
+            val outcome = processRecord(next)
+            if (!outcome.processed) {
+                ordered.fail(next)
+                break
+            }
+            ordered.clearFailures(next.record.order)
+            if (outcome.published) published += next
+        }
     }
 
     private fun processRecord(record: FutanRawRecord): ProcessOutcome {
@@ -317,10 +456,10 @@ class FutanAppSink(
             ?: return ProcessOutcome(processed = false, published = false)
         val mode = if (record.isHistory) "history" else "live"
         if (reading.isWarmup) {
-            if (!FutanPersistence.saveAlgorithmState(
-                    context,
-                    serial,
-                    FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+            if (!FutanPersistence.commitProcessedStep(
+                    context = context,
+                    sn = serial,
+                    state = FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
                 )
             ) {
                 algorithm.restore(before)
@@ -328,7 +467,6 @@ class FutanAppSink(
                 return ProcessOutcome(processed = false, published = false)
             }
             ordered.commit(order)
-            FutanPersistence.setProcessedOrder(context, order)
             logDiagnostic(
                 order = order,
                 mode = mode,
@@ -364,10 +502,13 @@ class FutanAppSink(
             "Futan",
             family,
         )
-        if (!FutanPersistence.saveAlgorithmState(
-                context,
-                serial,
-                FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+        val nextPersistedCursor = maxOf(persistedCursor, order)
+        if (!FutanPersistence.commitProcessedStep(
+                context = context,
+                sn = serial,
+                state = FutanAlgorithmStateCodec.SavedState(order, algorithm.snapshot()),
+                persistedOrder = nextPersistedCursor,
+                clearPendingReading = true,
             )
         ) {
             algorithm.restore(before)
@@ -375,11 +516,7 @@ class FutanAppSink(
             return ProcessOutcome(processed = false, published = false)
         }
         ordered.commit(order)
-        FutanPersistence.setProcessedOrder(context, order)
-        if (order > persistedCursor) {
-            persistedCursor = order
-            FutanPersistence.setPersistedOrder(context, persistedCursor)
-        }
+        persistedCursor = nextPersistedCursor
         var resolvedLabel = "history"
         if (!record.isHistory) {
             val unit = Applic.unit
@@ -402,7 +539,6 @@ class FutanAppSink(
             stockMmol = reading.mmol,
             resolvedLabel = resolvedLabel,
         )
-        FutanPersistence.clearPendingReading(context)
         return ProcessOutcome(processed = true, published = true)
     }
 
@@ -451,6 +587,6 @@ class FutanAppSink(
     companion object {
         private const val TAG = "FutanPublish"
         private const val SENSOR_GEN = 0
-        private const val VENDOR_P = 1.1f
+        const val VENDOR_P = FutanAlgorithm.VENDOR_P
     }
 }

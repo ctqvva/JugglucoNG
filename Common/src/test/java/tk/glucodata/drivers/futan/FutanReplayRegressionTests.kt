@@ -17,7 +17,7 @@ class FutanReplayRegressionTests {
     private val baseEpochMs = 1_700_000_000_000L
     private val testK = 0.681f
     private val testB = 0.468f
-    private val testP = 1.1f
+    private val testP = FutanAlgorithm.VENDOR_P
 
     private fun loadCapturedFixture(): Pair<Int, List<FutanRawRecord>> {
         val stream = javaClass.getResourceAsStream("/futan/captured-replay-506.json")
@@ -155,7 +155,10 @@ class FutanReplayRegressionTests {
         assertEquals(449, harness.persistedOrder)
 
         // Now deliver all 56 live records (870..930 with missing 450..869, 879, 884, 919..921)
+        // Without handling GapUnrecoverable yet, observe that the session tries MAX_GAP_REQUEST_ATTEMPTS
+        // and only declares 450..869 unrecoverable once the sensor exhausts empty completed replies.
         val gapRequests = mutableListOf<Int>()
+        val unrecoverableGaps = mutableListOf<FutanSession.Action.GapUnrecoverable>()
         for (live in liveRecords) {
             val liveActions = session.onPacket(FutanProtocol.Packet.Realtime(encryptRecord(live.record)))
             liveActions.filterIsInstance<FutanSession.Action.Record>().forEach { rec ->
@@ -167,7 +170,8 @@ class FutanReplayRegressionTests {
                     recovery.filterIsInstance<FutanSession.Action.RequestHistory>().forEach { gapReq ->
                         gapRequests += gapReq.start
                         // Simulate sensor still unable to provide 450..869
-                        session.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+                        val reply = session.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+                        unrecoverableGaps += reply.filterIsInstance<FutanSession.Action.GapUnrecoverable>()
                     }
                 }
             }
@@ -180,7 +184,21 @@ class FutanReplayRegressionTests {
         assertEquals(450..869, harness.ordered.missingRange())
         assertEquals(56, harness.ordered.pendingCount())
         assertEquals(listOf(450, 450, 450), gapRequests)
+        assertEquals(listOf(FutanSession.Action.GapUnrecoverable(450, 869)), unrecoverableGaps)
         assertTrue("flush must never skip unresolved gap", harness.ordered.flush().isEmpty())
+
+        // Applying the sensor-confirmed GapUnrecoverable(450..869) unblocks buffered 870..878 cleanly
+        // and stops cleanly at the next gap (879..879)!
+        assertTrue(harness.ordered.markGapUnrecoverable(450, 869))
+        while (true) {
+            val next = harness.ordered.takeNextContiguous() ?: break
+            val reading = FutanPublish.map(next, testK, testB, testP, harness.algorithm)!!
+            harness.ordered.commit(next.record.order)
+            harness.persistedOrder = maxOf(harness.persistedOrder, next.record.order)
+            harness.published += next.record.order to reading.mmol
+        }
+        assertEquals(878, harness.ordered.lastOrder())
+        assertEquals(879..879, harness.ordered.missingRange())
     }
 
     @Test

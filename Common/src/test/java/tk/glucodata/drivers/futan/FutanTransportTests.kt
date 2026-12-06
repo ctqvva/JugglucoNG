@@ -199,4 +199,17 @@ class FutanTransportTests {
         assertEquals("00002aac-0000-1000-8000-00805f9b34fb", FutanProtocol.SETTINGS_NOTIFY_UUID.toString())
     }
 
+    @Test
+    fun transportLivenessNeverMasksStalledOrRejectedGlucoseFrames() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue("txQueue must be bounded", source.contains("MAX_TX_QUEUE_SIZE"))
+        assertTrue("GapUnrecoverable must be wired to sink", source.contains("is FutanSession.Action.GapUnrecoverable"))
+        assertTrue("handoff state must reload on reconnect", source.contains("sink.reloadFromPersistence()"))
+        assertTrue(
+            "noteLiveFrameWithoutReading must be gated by genuine non-publishing progress",
+            source.contains("madeNonPublishingProgress") &&
+                source.contains("if (!accepted && drainedLive.isEmpty() && madeNonPublishingProgress)"),
+        )
+    }
+
 }

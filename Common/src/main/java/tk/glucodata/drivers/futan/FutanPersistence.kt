@@ -12,7 +12,16 @@ object FutanPersistence {
         val mgdl: Float,
     )
 
+    data class PendingCalibrationArchive(
+        val sensorId: String,
+        val archiveId: String,
+        val cutoffMs: Long,
+    )
+
     const val PREFS_NAME = "tk.glucodata_futan_prefs"
+    /** Algorithm persistence schema version for native V2.1.16 state snapshots. */
+    const val ALGORITHM_SCHEMA_VERSION = 2
+
     private const val KEY_SN = "futan_sn"
     private const val KEY_AUTH_KEY = "futan_auth_key_hex"
     private const val KEY_BT_ADDRESS = "futan_bt_address"
@@ -22,9 +31,12 @@ object FutanPersistence {
     private const val KEY_INTERVAL_S = "futan_interval_s"
     private const val KEY_K = "futan_cal_k"
     private const val KEY_B = "futan_cal_b"
-    private const val KEY_ALG_STATE = "futan_alg_state_v1"
+    private const val KEY_ALG_STATE_LEGACY_V1 = "futan_alg_state_v1"
+    private const val KEY_ALG_STATE = "futan_alg_state_v2"
     private const val KEY_ALG_STATE_SN = "futan_alg_state_sn"
+    private const val KEY_ALG_SCHEMA_VERSION = "futan_alg_schema_version"
     private const val KEY_PENDING_READING = "futan_pending_reading_v1"
+    private const val KEY_PENDING_CAL_ARCHIVE = "futan_pending_cal_archive_v1"
     private const val FIELD_SEPARATOR = '\u001F'
 
     private fun prefs(context: Context): SharedPreferences =
@@ -48,12 +60,18 @@ object FutanPersistence {
         val canonical = canonicalSensorId(sn)
         val previous = getSerialNumber(context)
         if (previous.isNotBlank() && !previous.equals(canonical, ignoreCase = true)) {
-            clearAlgorithmState(context)
             prefs(context).edit()
+                .remove(KEY_ALG_STATE)
+                .remove(KEY_ALG_STATE_LEGACY_V1)
+                .remove(KEY_ALG_STATE_SN)
                 .remove(KEY_LAST_INDEX)
                 .remove(KEY_PERSISTED_ORDER)
                 .remove(KEY_PENDING_READING)
-                .apply()
+                .remove(KEY_PENDING_CAL_ARCHIVE)
+                .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
+                .putString(KEY_SN, canonical)
+                .commit()
+            return
         }
         prefs(context).edit().putString(KEY_SN, canonical).apply()
     }
@@ -95,6 +113,69 @@ object FutanPersistence {
     fun setPersistedOrder(context: Context, order: Int) {
         prefs(context).edit().putInt(KEY_PERSISTED_ORDER, order).apply()
     }
+
+    fun getAlgorithmSchemaVersion(context: Context): Int =
+        prefs(context).getInt(KEY_ALG_SCHEMA_VERSION, 0)
+
+    fun setAlgorithmSchemaVersion(context: Context, version: Int): Boolean =
+        prefs(context).edit().putInt(KEY_ALG_SCHEMA_VERSION, version).commit()
+
+    /**
+     * Returns true when persisted Futan state originated from a pre-V2.1.16 experimental build
+     * (either via in-place upgrade or legacy phone/watch handoff) and must undergo safe history
+     * cleanup, calibration archiving, and full chronological reconstruction from order 0.
+     */
+    fun hasLegacyPreV2116State(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.contains(KEY_ALG_STATE_LEGACY_V1)) return true
+        val schema = p.getInt(KEY_ALG_SCHEMA_VERSION, 0)
+        if (schema >= ALGORITHM_SCHEMA_VERSION) return false
+        return p.getInt(KEY_LAST_INDEX, -1) >= 0 ||
+            p.getInt(KEY_PERSISTED_ORDER, -1) >= 0 ||
+            p.contains(KEY_PENDING_READING) ||
+            (p.contains(KEY_ALG_STATE_SN) && !p.contains(KEY_ALG_STATE))
+    }
+
+    /**
+     * Atomically clears legacy/incompatible algorithm state and cursors and stamps the current
+     * schema version so chronological V2.1.16 reconstruction starts cleanly from order 0.
+     */
+    fun resetForAlgorithmUpgrade(
+        context: Context,
+        pendingArchive: PendingCalibrationArchive? = null,
+    ): Boolean {
+        val editor = prefs(context).edit()
+            .remove(KEY_ALG_STATE_LEGACY_V1)
+            .remove(KEY_ALG_STATE)
+            .remove(KEY_ALG_STATE_SN)
+            .remove(KEY_PENDING_READING)
+            .putInt(KEY_LAST_INDEX, -1)
+            .putInt(KEY_PERSISTED_ORDER, -1)
+            .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
+        if (pendingArchive != null) {
+            editor.putString(KEY_PENDING_CAL_ARCHIVE, encodePendingArchive(pendingArchive))
+        } else {
+            editor.remove(KEY_PENDING_CAL_ARCHIVE)
+        }
+        return editor.commit()
+    }
+
+    fun loadPendingCalibrationArchive(context: Context): PendingCalibrationArchive? {
+        val fields = prefs(context).getString(KEY_PENDING_CAL_ARCHIVE, "")?.split(FIELD_SEPARATOR) ?: return null
+        if (fields.size != 3) return null
+        val sensorId = fields[0].trim()
+        val archiveId = fields[1].trim()
+        val cutoffMs = fields[2].toLongOrNull() ?: return null
+        if (sensorId.isEmpty() || archiveId.isEmpty() || cutoffMs <= 0L) return null
+        return PendingCalibrationArchive(sensorId, archiveId, cutoffMs)
+    }
+
+    fun clearPendingCalibrationArchive(context: Context): Boolean =
+        prefs(context).edit().remove(KEY_PENDING_CAL_ARCHIVE).commit()
+
+    private fun encodePendingArchive(archive: PendingCalibrationArchive): String =
+        listOf(archive.sensorId, archive.archiveId, archive.cutoffMs.toString())
+            .joinToString(FIELD_SEPARATOR.toString())
 
     fun getIntervalSeconds(context: Context): Int = prefs(context).getInt(KEY_INTERVAL_S, 300)
 
@@ -142,19 +223,55 @@ object FutanPersistence {
         state: FutanAlgorithmStateCodec.SavedState,
     ): Boolean =
         prefs(context).edit()
+            .remove(KEY_ALG_STATE_LEGACY_V1)
+            .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
             .putString(KEY_ALG_STATE_SN, canonicalSensorId(sn))
             .putString(KEY_ALG_STATE, FutanAlgorithmStateCodec.encode(state))
             .commit()
 
+    /**
+     * Atomically commits the V2.1.16 algorithm snapshot alongside the processed/persisted cursors
+     * so a crash between writes can never leave the snapshot and cursors out of sync.
+     */
+    fun commitProcessedStep(
+        context: Context,
+        sn: String,
+        state: FutanAlgorithmStateCodec.SavedState,
+        persistedOrder: Int? = null,
+        clearPendingReading: Boolean = false,
+    ): Boolean {
+        val editor = prefs(context).edit()
+            .remove(KEY_ALG_STATE_LEGACY_V1)
+            .putInt(KEY_ALG_SCHEMA_VERSION, ALGORITHM_SCHEMA_VERSION)
+            .putString(KEY_ALG_STATE_SN, canonicalSensorId(sn))
+            .putString(KEY_ALG_STATE, FutanAlgorithmStateCodec.encode(state))
+            .putInt(KEY_LAST_INDEX, state.lastOrder)
+        if (persistedOrder != null) {
+            editor.putInt(KEY_PERSISTED_ORDER, persistedOrder)
+        }
+        if (clearPendingReading) {
+            editor.remove(KEY_PENDING_READING)
+        }
+        return editor.commit()
+    }
+
     fun loadAlgorithmState(context: Context, sn: String): FutanAlgorithmStateCodec.SavedState? {
-        val owner = prefs(context).getString(KEY_ALG_STATE_SN, "") ?: ""
+        val p = prefs(context)
+        if (p.contains(KEY_ALG_STATE_LEGACY_V1)) return null
+        val schema = p.getInt(KEY_ALG_SCHEMA_VERSION, 0)
+        if (schema != 0 && schema != ALGORITHM_SCHEMA_VERSION) return null
+        val owner = p.getString(KEY_ALG_STATE_SN, "") ?: ""
         if (!owner.equals(canonicalSensorId(sn), ignoreCase = true)) return null
-        val encoded = prefs(context).getString(KEY_ALG_STATE, "") ?: return null
+        val encoded = p.getString(KEY_ALG_STATE, "") ?: return null
         return FutanAlgorithmStateCodec.decode(encoded)
     }
 
     fun clearAlgorithmState(context: Context) {
-        prefs(context).edit().remove(KEY_ALG_STATE).remove(KEY_ALG_STATE_SN).apply()
+        prefs(context).edit()
+            .remove(KEY_ALG_STATE)
+            .remove(KEY_ALG_STATE_LEGACY_V1)
+            .remove(KEY_ALG_STATE_SN)
+            .commit()
     }
 
     fun savePendingReading(context: Context, reading: PendingReading): Boolean {
