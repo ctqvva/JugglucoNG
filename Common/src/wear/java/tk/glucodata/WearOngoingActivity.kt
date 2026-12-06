@@ -60,6 +60,7 @@ object WearOngoingActivity : OngoingNotification {
         val text = statusText(context)
         val toPublish = gate.planStatusUpdate(
             displayOff = isDisplayOff(context),
+            canDefer = displayListenerRegistered,
             notificationId = notificationId,
             currentText = text,
         ) ?: return
@@ -112,10 +113,9 @@ object WearOngoingActivity : OngoingNotification {
                     Applic.scheduler.execute {
                         try {
                             synchronized(publishLock) {
-                                if (!gate.hasDeferred()) return@synchronized
-                                if (isDisplayOff(appContext)) return@synchronized
-                                val pendingId = gate.consumeDeferredOnDisplayActive()
+                                val pendingId = gate.pendingDeferredNotificationId()
                                     ?: return@synchronized
+                                if (isDisplayOff(appContext)) return@synchronized
                                 updateStatusLocked(appContext, pendingId)
                             }
                         } catch (th: Throwable) {
@@ -155,25 +155,31 @@ object WearOngoingActivity : OngoingNotification {
  */
 internal class OngoingActivityUpdateGate {
     private var shownStatus: String? = null
-    @Volatile private var deferredNotificationId: Int? = null
+    private var deferredNotificationId: Int? = null
 
     fun hasDeferred(): Boolean = deferredNotificationId != null
+
+    fun pendingDeferredNotificationId(): Int? = deferredNotificationId
 
     fun onAttached(initialText: String) {
         shownStatus = initialText
         deferredNotificationId = null
     }
 
-    fun planStatusUpdate(displayOff: Boolean, notificationId: Int, currentText: String): String? {
+    fun planStatusUpdate(
+        displayOff: Boolean,
+        notificationId: Int,
+        currentText: String,
+        canDefer: Boolean = true,
+    ): String? {
         if (currentText == shownStatus) {
             deferredNotificationId = null
             return null
         }
-        if (displayOff) {
+        if (displayOff && canDefer) {
             deferredNotificationId = notificationId
             return null
         }
-        deferredNotificationId = null
         return currentText
     }
 
@@ -185,11 +191,5 @@ internal class OngoingActivityUpdateGate {
     fun onExplicitTextPublished(text: String) {
         shownStatus = text
         deferredNotificationId = null
-    }
-
-    fun consumeDeferredOnDisplayActive(): Int? {
-        val pending = deferredNotificationId
-        deferredNotificationId = null
-        return pending
     }
 }
