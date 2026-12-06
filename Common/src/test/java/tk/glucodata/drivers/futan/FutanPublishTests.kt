@@ -151,12 +151,21 @@ class FutanPublishTests {
     }
 
     @Test
-    fun historyCompletionFlushesRemainingRecordsInOrder() {
+    fun flushDrainsOnlyContiguousRecordsAndPreservesGaps() {
         val ordered = FutanOrderedRecords(99)
         assertNull(ordered.offer(raw(order = 101)))
         assertNull(ordered.offer(raw(order = 102)))
 
+        // Missing order 100 must NOT be skipped on flush
+        assertTrue(ordered.flush().isEmpty())
+        assertEquals(100..100, ordered.missingRange())
+        assertEquals(2, ordered.pendingCount())
+
+        // Once 100 arrives and commits, 101 and 102 drain contiguously in order
+        assertEquals(100, ordered.offer(raw(order = 100))?.record?.order)
+        ordered.commit(100)
         assertEquals(listOf(101, 102), ordered.flush().map { it.record.order })
+        assertNull(ordered.missingRange())
     }
 
     @Test
@@ -191,13 +200,49 @@ class FutanPublishTests {
     }
 
     @Test
-    fun aFrameThatNeverArrivesStopsBlockingLaterReadings() {
-        var now = 1_000L
-        val ordered = FutanOrderedRecords(99, clock = { now })
+    fun recoverableGapIsNeverSkippedMerelyBecauseTimeElapsed() {
+        val ordered = FutanOrderedRecords(99)
         assertNull(ordered.offer(raw(order = 101)))
-        assertNull("still held while the window is open", ordered.offer(raw(order = 101)))
-        now += FutanOrderedRecords.REORDER_WINDOW_MS
-        assertEquals(101, ordered.offer(raw(order = 101))?.record?.order)
+        assertNull("duplicate offer behind gap still waits", ordered.offer(raw(order = 101)))
+        assertNull("later live order still waits behind gap", ordered.offer(raw(order = 102)))
+        assertEquals(99, ordered.lastOrder())
+        assertEquals(100..100, ordered.missingRange())
+
+        // Filling the gap immediately releases 100, then 101 and 102 contiguously
+        val first = ordered.offer(raw(order = 100))
+        assertEquals(100, first?.record?.order)
+        ordered.commit(100)
+        assertEquals(101, ordered.takeNextContiguous()?.record?.order)
+        ordered.commit(101)
+        assertEquals(102, ordered.takeNextContiguous()?.record?.order)
+        ordered.commit(102)
+        assertNull(ordered.takeNextContiguous())
+    }
+
+    @Test
+    fun warmupOrdersZeroThroughElevenAreSeparatedFromPublication() {
+        for (order in 0..11) {
+            assertTrue("order $order must be warm-up", FutanPublish.isWarmupOrder(order))
+        }
+        assertFalse("order 12 is the first published reading", FutanPublish.isWarmupOrder(12))
+
+        val algorithm = FutanAlgorithm()
+        val warmupReading = FutanPublish.map(raw(order = 0), 1.31742978f, 0.782566547f, 1.1000973f, algorithm)
+        assertNotNull(warmupReading)
+        assertTrue(warmupReading!!.isWarmup)
+        assertTrue(warmupReading.preprocessedAdc.isFinite())
+
+        val publishedReading = FutanPublish.map(raw(order = 12), 1.31742978f, 0.782566547f, 1.1000973f, FutanAlgorithm())
+        assertNotNull(publishedReading)
+        assertFalse(publishedReading!!.isWarmup)
+    }
+
+    @Test
+    fun diagnosticLoggingReportsSeparateFields() {
+        val text = sourceOf("FutanPublish")
+        for (field in listOf("algOrder=", "k=", "b=", "p=", "tempC=", "preAdc=", "stockMmol=", "resolvedMmol=")) {
+            assertTrue("missing diagnostic field $field", text.contains(field))
+        }
     }
 
     @Test

@@ -187,4 +187,80 @@ class FutanSessionTests {
         assertTrue(subWrite(actions, FutanProtocol.SUB_MAX_INDEX))
     }
 
+    @Test
+    fun paginatesHistoryThroughAdvertisedLatestIndex() {
+        val s = session(lastIndex = -1)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        // latestIndex = 120 (0x0078): requires batches 0..49, 50..99, 100..120
+        val initActions = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 120, 0))
+        val req0 = initActions.filterIsInstance<FutanSession.Action.RequestHistory>().single()
+        assertEquals(0, req0.start)
+        assertEquals(FutanSession.HISTORY_COUNT, req0.count)
+        assertTrue(s.historyInFlight)
+
+        val batch1 = s.onPacket(
+            FutanProtocol.Packet.History((0..49).map { encryptedRecord(it) }, last = true),
+        )
+        assertFalse("must not complete before latestIndex", batch1.any { it is FutanSession.Action.HistoryComplete })
+        val req1 = batch1.filterIsInstance<FutanSession.Action.RequestHistory>().single()
+        assertEquals(50, req1.start)
+        assertEquals(FutanSession.HISTORY_COUNT, req1.count)
+
+        val batch2 = s.onPacket(
+            FutanProtocol.Packet.History((50..99).map { encryptedRecord(it) }, last = true),
+        )
+        assertFalse(batch2.any { it is FutanSession.Action.HistoryComplete })
+        val req2 = batch2.filterIsInstance<FutanSession.Action.RequestHistory>().single()
+        assertEquals(100, req2.start)
+
+        val batch3 = s.onPacket(
+            FutanProtocol.Packet.History((100..120).map { encryptedRecord(it) }, last = true),
+        )
+        assertTrue(batch3.filterIsInstance<FutanSession.Action.RequestHistory>().isEmpty())
+        assertTrue(batch3.any { it is FutanSession.Action.HistoryComplete })
+        assertFalse(s.historyInFlight)
+        assertEquals(120, s.receivedOrder)
+    }
+
+    @Test
+    fun stopsPaginationWhenBatchMakesNoForwardProgress() {
+        val s = session(lastIndex = -1)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 120, 0))
+
+        // Batch 1 advances to 49 -> requests 50
+        val batch1 = s.onPacket(FutanProtocol.Packet.History((0..49).map { encryptedRecord(it) }, last = true))
+        assertEquals(50, batch1.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+
+        // Batch 2 returns empty with last=true -> must terminate cleanly, not loop forever
+        val emptyBatch = s.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+        assertTrue(emptyBatch.filterIsInstance<FutanSession.Action.RequestHistory>().isEmpty())
+        assertTrue(emptyBatch.any { it is FutanSession.Action.HistoryComplete })
+        assertFalse(s.historyInFlight)
+    }
+
+    @Test
+    fun gapRecoveryRequestsMissingHistoryAndBoundsRetries() {
+        val s = session(lastIndex = 10)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        // Caught up at 10 -> emits HistoryComplete immediately
+        val caughtUp = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 10, 0))
+        assertTrue(caughtUp.any { it is FutanSession.Action.HistoryComplete })
+
+        // Request missing gap 11..12 repeatedly up to MAX_GAP_REQUEST_ATTEMPTS
+        repeat(FutanSession.MAX_GAP_REQUEST_ATTEMPTS) {
+            val req = s.requestMissingHistory(11, 12).filterIsInstance<FutanSession.Action.RequestHistory>().single()
+            assertEquals(11, req.start)
+            // Simulate empty reply ending the in-flight batch
+            s.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+        }
+        // Further retries for the same start order are bounded
+        assertTrue(s.requestMissingHistory(11, 12).isEmpty())
+
+        // Advancing processedOrder clears old retry budget
+        s.onProcessedOrderAdvanced(11)
+        val fresh = s.requestMissingHistory(12, 13).filterIsInstance<FutanSession.Action.RequestHistory>().single()
+        assertEquals(12, fresh.start)
+    }
+
 }

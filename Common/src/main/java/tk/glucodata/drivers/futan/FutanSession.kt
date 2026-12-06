@@ -30,10 +30,24 @@ class FutanSession(
         private set
     var maxIndex: Int = 0
         private set
+    /** Session-local received history cursor; never authoritative for algorithm persistence. */
     var lastIndex: Int = initialLastIndex
+        private set
+    /** Highest record order (history or live) received over BLE in this session. */
+    var receivedOrder: Int = initialLastIndex
+        private set
+    /** Highest advertised sensor index we are paginating history toward. */
+    var latestAdvertisedIndex: Int = -1
+        private set
+    var historyInFlight: Boolean = false
         private set
 
     private var lastSeenOrder: Int = initialLastIndex
+    private var historyTargetIndex: Int = -1
+    private var historyBatchStart: Int = -1
+    private var historyBatchMaxOrder: Int = -1
+    private var historyBatchReceivedCount: Int = 0
+    private val gapRequestAttempts = HashMap<Int, Int>()
     private var authFailed: Boolean = false
     private val keyBytes: ByteArray? = hexToBytes(authKeyHex)
     private val aesKey: ByteArray? = keyBytes?.let { FutanProtocol.deriveAesKey(it) }
@@ -41,8 +55,33 @@ class FutanSession(
     fun onConnected(): List<Action> {
         isAuthorized = false
         authFailed = false
+        historyInFlight = false
+        historyTargetIndex = -1
+        latestAdvertisedIndex = -1
+        historyBatchStart = -1
+        historyBatchMaxOrder = -1
+        historyBatchReceivedCount = 0
+        gapRequestAttempts.clear()
         val key = keyBytes ?: return listOf(Action.Status("invalid auth key"))
         return listOf(Action.Write(Target.AUTH, FutanProtocol.authCommand(key)))
+    }
+
+    fun onProcessedOrderAdvanced(processedOrder: Int) {
+        val iter = gapRequestAttempts.entries.iterator()
+        while (iter.hasNext()) {
+            if (iter.next().key <= processedOrder) iter.remove()
+        }
+    }
+
+    fun requestMissingHistory(startOrder: Int, endOrder: Int): List<Action> {
+        if (!isAuthorized || authFailed || historyInFlight) return emptyList()
+        if (startOrder < 0 || startOrder > FutanProtocol.MAX_ORDER || endOrder < startOrder) return emptyList()
+        val attempts = gapRequestAttempts[startOrder] ?: 0
+        if (attempts >= MAX_GAP_REQUEST_ATTEMPTS) return emptyList()
+        gapRequestAttempts[startOrder] = attempts + 1
+        val cappedEnd = endOrder.coerceAtMost(FutanProtocol.MAX_ORDER)
+        if (cappedEnd > historyTargetIndex) historyTargetIndex = cappedEnd
+        return startHistoryBatch(startOrder)
     }
 
     fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
@@ -55,6 +94,7 @@ class FutanSession(
         is FutanProtocol.Packet.AuthFailed -> {
             isAuthorized = false
             authFailed = true
+            historyInFlight = false
             listOf(Action.Status("auth rejected"), Action.AuthRejected)
         }
 
@@ -66,6 +106,7 @@ class FutanSession(
                 val record = decode(packet.ciphertext, isHistory = false)
                 if (record == null) emptyList() else {
                     if (record.order > lastSeenOrder) lastSeenOrder = record.order
+                    if (record.order > receivedOrder) receivedOrder = record.order
                     listOf(Action.Record(record, false))
                 }
             }
@@ -78,10 +119,23 @@ class FutanSession(
                 val record = decode(ciphertext, isHistory = true)
                 if (record != null) {
                     advance(record.order)
+                    if (record.order > historyBatchMaxOrder) historyBatchMaxOrder = record.order
+                    historyBatchReceivedCount++
                     actions += Action.Record(record, true)
                 }
             }
-            if (packet.last) actions += Action.HistoryComplete
+            if (packet.last) {
+                val madeProgress = historyBatchReceivedCount > 0 && historyBatchMaxOrder >= historyBatchStart
+                val nextBatchStart = historyBatchMaxOrder + 1
+                historyInFlight = false
+                if (madeProgress && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
+                    nextBatchStart <= FutanProtocol.MAX_ORDER
+                ) {
+                    actions += startHistoryBatch(nextBatchStart)
+                } else {
+                    actions += Action.HistoryComplete
+                }
+            }
             actions
         }
     }
@@ -148,9 +202,19 @@ class FutanSession(
 
         FutanProtocol.SUB_LATEST_INDEX -> {
             val latest = u16le(packet.params, 0)
-            if (latest == 0xFFFF) emptyList() else listOf(
-                Action.RequestHistory(nextStart(lastIndex), HISTORY_COUNT),
-            )
+            if (latest == 0xFFFF) {
+                emptyList()
+            } else {
+                val cappedLatest = latest.coerceAtMost(FutanProtocol.MAX_ORDER)
+                latestAdvertisedIndex = cappedLatest
+                if (cappedLatest > historyTargetIndex) historyTargetIndex = cappedLatest
+                val start = nextStart(lastIndex)
+                if (start <= historyTargetIndex && start <= FutanProtocol.MAX_ORDER) {
+                    startHistoryBatch(start)
+                } else {
+                    listOf(Action.HistoryComplete)
+                }
+            }
         }
 
         FutanProtocol.SUB_INTERVAL -> {
@@ -169,8 +233,17 @@ class FutanSession(
         else -> emptyList()
     }
 
+    private fun startHistoryBatch(start: Int): List<Action> {
+        historyInFlight = true
+        historyBatchStart = start
+        historyBatchMaxOrder = -1
+        historyBatchReceivedCount = 0
+        return listOf(Action.RequestHistory(start, HISTORY_COUNT))
+    }
+
     private fun advance(order: Int) {
         if (order > lastIndex) lastIndex = order
+        if (order > receivedOrder) receivedOrder = order
     }
 
     private fun decode(ciphertext: ByteArray, isHistory: Boolean): FutanProtocol.FutanRecord? {
@@ -185,6 +258,7 @@ class FutanSession(
 
     companion object {
         const val HISTORY_COUNT = 50
+        const val MAX_GAP_REQUEST_ATTEMPTS = 3
         private const val SUB_ACTIVATION_LEGACY_TIME = 0x05
 
         fun nextStart(lastIndex: Int): Int = maxOf(0, lastIndex + 1)

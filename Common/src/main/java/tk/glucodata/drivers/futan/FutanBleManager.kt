@@ -231,14 +231,16 @@ class FutanBleManager(
         if (notifyIndex >= NOTIFY_UUIDS.size) {
             val context = Applic.app
             val key = context?.let { FutanPersistence.getAuthKeyHex(it) }.orEmpty()
-            val askForPortableSerial = !portableSerialRequested
+            val askForPortableSerial = !portableSerialRequested ||
+                context?.let { FutanPersistence.effectiveCalibration(it) } == null
             portableSerialRequested = true
+            val replayStartCursor = if (context != null) sink.processedOrder() else -1
             session = FutanSession(
                 SerialNumber,
                 key,
                 mActiveDeviceAddress.orEmpty(),
                 context?.let { FutanPersistence.getSensorStartMs(it) } ?: 0L,
-                context?.let { FutanPersistence.getLastIndex(it) } ?: 0,
+                replayStartCursor,
                 requestPortableSerial = askForPortableSerial,
             )
             val actions = session!!.onConnected()
@@ -342,6 +344,19 @@ class FutanBleManager(
                 is FutanSession.Action.Record -> {
                     val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
                     if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
+                    val drainedLive = sink.drainPublishedLiveTimestamps()
+                    drainedLive.forEach { markLocalReadingAccepted(it) }
+                    if (!accepted && drainedLive.isEmpty()) {
+                        noteLiveFrameWithoutReading(System.currentTimeMillis())
+                    }
+                    session?.onProcessedOrderAdvanced(sink.processedOrder())
+                    if (!action.isHistory) {
+                        val missing = sink.missingHistoryRange()
+                        if (missing != null) {
+                            val recovery = session?.requestMissingHistory(missing.first, missing.last).orEmpty()
+                            if (recovery.isNotEmpty()) execute(recovery)
+                        }
+                    }
                 }
                 is FutanSession.Action.Battery -> {
                     batteryPercent = action.percent
@@ -365,12 +380,28 @@ class FutanBleManager(
 
                 is FutanSession.Action.Calibration -> {
                     Applic.app?.let { FutanPersistence.setCalibration(it, action.calibration) }
+                    Log.i(
+                        TAG,
+                        "factory calibration applied k=${action.calibration.k} b=${action.calibration.b}",
+                    )
                 }
                 FutanSession.Action.HistoryComplete -> {
                     sink.flushPending().filterNot { it.isHistory }
                         .forEach { markLocalReadingAccepted(it.record.timestampMs) }
-                    Applic.app?.let { FutanPersistence.setLastIndex(it, session?.lastIndex ?: 0) }
-                    Log.i(TAG, "History download complete")
+                    sink.drainPublishedLiveTimestamps().forEach { markLocalReadingAccepted(it) }
+                    val missing = sink.missingHistoryRange()
+                    if (missing != null) {
+                        val recovery = session?.requestMissingHistory(missing.first, missing.last).orEmpty()
+                        if (recovery.isNotEmpty()) {
+                            execute(recovery)
+                            return@forEach
+                        }
+                    }
+                    Log.i(
+                        TAG,
+                        "History download complete received=${session?.receivedOrder ?: -1} " +
+                            "processed=${sink.processedOrder()} persisted=${sink.persistedOrder()}",
+                    )
                 }
             }
         }

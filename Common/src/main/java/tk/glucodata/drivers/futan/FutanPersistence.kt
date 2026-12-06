@@ -18,6 +18,7 @@ object FutanPersistence {
     private const val KEY_BT_ADDRESS = "futan_bt_address"
     private const val KEY_START_MS = "futan_start_ms"
     private const val KEY_LAST_INDEX = "futan_last_index"
+    private const val KEY_PERSISTED_ORDER = "futan_persisted_order"
     private const val KEY_INTERVAL_S = "futan_interval_s"
     private const val KEY_K = "futan_cal_k"
     private const val KEY_B = "futan_cal_b"
@@ -48,6 +49,11 @@ object FutanPersistence {
         val previous = getSerialNumber(context)
         if (previous.isNotBlank() && !previous.equals(canonical, ignoreCase = true)) {
             clearAlgorithmState(context)
+            prefs(context).edit()
+                .remove(KEY_LAST_INDEX)
+                .remove(KEY_PERSISTED_ORDER)
+                .remove(KEY_PENDING_READING)
+                .apply()
         }
         prefs(context).edit().putString(KEY_SN, canonical).apply()
     }
@@ -74,6 +80,20 @@ object FutanPersistence {
 
     fun setLastIndex(context: Context, index: Int) {
         prefs(context).edit().putInt(KEY_LAST_INDEX, index).apply()
+    }
+
+    /** Highest record order fed into the algorithm and durably snapshotted. */
+    fun getProcessedOrder(context: Context): Int = getLastIndex(context)
+
+    fun setProcessedOrder(context: Context, order: Int) {
+        setLastIndex(context, order)
+    }
+
+    /** Highest record order whose glucose reading was persisted/published (excludes warm-up). */
+    fun getPersistedOrder(context: Context): Int = prefs(context).getInt(KEY_PERSISTED_ORDER, -1)
+
+    fun setPersistedOrder(context: Context, order: Int) {
+        prefs(context).edit().putInt(KEY_PERSISTED_ORDER, order).apply()
     }
 
     fun getIntervalSeconds(context: Context): Int = prefs(context).getInt(KEY_INTERVAL_S, 300)
