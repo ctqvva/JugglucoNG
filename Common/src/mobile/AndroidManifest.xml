@@ -183,7 +183,8 @@
             android:name=".ui.PermissionDetailsActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:taskAffinity="">
+            android:taskAffinity=""
+            android:theme="@style/Theme.PermissionDetails">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
                 <category android:name="android.intent.category.DEFAULT" />

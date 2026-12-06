@@ -3,6 +3,7 @@ package tk.glucodata.ui
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.view.ContextThemeWrapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import tk.glucodata.R
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -27,6 +29,20 @@ class PermissionDetailsTests {
             val alias = manager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)!!.activityInfo
             assertEquals(PermissionDetailsActivity::class.java.name, alias.targetActivity)
             assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", alias.permission)
+        }
+    }
+
+    @Test fun permissionActivityHasAFloatingWindowTheme() {
+        val app = RuntimeEnvironment.getApplication()
+        val activity = android.content.ComponentName(app, PermissionDetailsActivity::class.java)
+        val theme = app.packageManager.getActivityInfo(activity, 0).themeResource
+        assertEquals(R.style.Theme_PermissionDetails, theme)
+        val context = ContextThemeWrapper(app, theme)
+        val attributes = context.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsFloating))
+        try {
+            assertTrue(attributes.getBoolean(0, false))
+        } finally {
+            attributes.recycle()
         }
     }
 

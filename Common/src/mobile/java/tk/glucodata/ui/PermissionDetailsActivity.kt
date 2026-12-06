@@ -3,23 +3,22 @@ package tk.glucodata.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,9 +28,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import tk.glucodata.R
-import tk.glucodata.ui.components.AppScaffold
-import tk.glucodata.ui.components.AppTopBar
-import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.symbols.Symbols
 
 class PermissionDetailsActivity : AppCompatActivity() {
@@ -51,38 +47,47 @@ class PermissionDetailsActivity : AppCompatActivity() {
         val theme = ThemeMode.entries.firstOrNull { it.name == savedTheme }
             ?: ThemeMode.SYSTEM
 
-        enableEdgeToEdge()
+        setFinishOnTouchOutside(true)
         window.decorView.optOutOfForceDark()
         setContent {
             JugglucoTheme(theme) {
-                val permissionLabel = stringResource(R.string.permission)
-                AppScaffold(topBar = { AppTopBar(title = permissionLabel, onNavigateBack = ::finish) }) { insets ->
-                    val scroll = rememberScrollState().scrollsUnderTopBar()
-                    Box(
-                        Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Column(
-                            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
-                                .verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(
-                                    topic.icon, contentDescription = null, modifier = Modifier.size(24.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    stringResource(topic.title), Modifier.semantics { heading() },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                )
-                            }
-                            PermissionExplanation(R.string.permission_details_why, topic.why)
-                            PermissionExplanation(R.string.permission_details_without, topic.without)
-                        }
-                    }
-                }
+                PermissionDetailsDialog(topic, onClose = ::finish)
             }
+        }
+    }
+}
+
+@Composable
+private fun PermissionDetailsDialog(topic: PermissionDetailsTopic, onClose: () -> Unit) {
+    Surface(
+        modifier = Modifier.widthIn(max = 400.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(
+                        topic.icon, contentDescription = null, modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        stringResource(topic.title), Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                }
+                PermissionExplanation(R.string.permission_details_why, topic.why)
+                PermissionExplanation(R.string.permission_details_without, topic.without)
+            }
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.End),
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = ButtonDefaults.TextButtonContentPadding,
+            ) { Text(stringResource(R.string.close)) }
         }
     }
 }
