@@ -3266,7 +3266,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_desc">Ladda upp mätvärden till SinoCare iCan Health</string>
     <string name="ican_health_settings_title">iCan Health-molnet</string>
     <string name="ican_health_active">Ladda upp till iCan Health</string>
-    <string name="ican_health_active_desc">Skicka mätvärden i realtid från telefonen till SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Skicka live- och sparade värden från sensorer som är kopplade till den här telefonen till SinoCare iCan Health</string>
     <string name="ican_health_section_account">Konto</string>
     <string name="ican_health_account">Konto (e-post)</string>
     <string name="ican_health_password">Lösenord</string>
@@ -3275,7 +3275,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_logged_in">Inloggad</string>
     <string name="ican_health_login_failed">Inloggningen misslyckades: %1$s</string>
     <string name="ican_health_credentials_required">Ange konto och lösenord</string>
-    <string name="ican_health_last_sync">Senaste synkronisering: %1$s</string>
+    <string name="ican_health_last_sync">Senast uppladdat värde: %1$s</string>
     <string name="ican_health_never">aldrig</string>
     <string name="ican_health_manage_followers">Hantera följare</string>
     <string name="ican_health_followers_title">iCan Health-följare</string>
@@ -3292,6 +3292,21 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_follower_status">Status: %1$s</string>
     <string name="ican_health_show_password">Visa lösenord</string>
     <string name="ican_health_hide_password">Dölj lösenord</string>
+    <string name="ican_health_status_title">Uppladdningsstatus</string>
+    <string name="ican_health_status_auth_required">Logga in för att ladda upp värden</string>
+    <string name="ican_health_status_paused">Uppladdning är pausad</string>
+    <string name="ican_health_status_pending">%1$d värden väntar på uppladdning</string>
+    <string name="ican_health_status_never">Inga värden har laddats upp än</string>
+    <string name="ican_health_status_error">Uppladdningen misslyckades: %1$s</string>
+    <string name="ican_health_sign_out">Logga ut</string>
+    <string name="ican_health_sync_now">Synkronisera nu</string>
+    <string name="ican_health_manage_followers_desc">Välj vem som får se dina värden</string>
+    <string name="ican_health_area_code">Riktnummer</string>
+    <string name="ican_health_followers_empty">Inga följare än</string>
+    <string name="ican_health_followers_loading">Laddar följare…</string>
+    <string name="ican_health_removed">Följaren har tagits bort</string>
+    <string name="ican_health_remove_confirm_title">Ta bort följare</string>
+    <string name="ican_health_remove_confirm_message">Ta bort %1$s? Personen slutar då ta emot dina värden.</string>
 <string name="ican_health_secure_storage_failed">Det gick inte att spara iCan Health-sessionen på ett säkert sätt</string>
 
     <!-- Restricted mode -->

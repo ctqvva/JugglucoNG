@@ -246,7 +246,7 @@ fun ExpressiveSettingsScreen(
     val searchCandidates = remember(
         context, searchLocales, showLibreView, showDexcomShare, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
-        notificationChartEnabled, doseHints
+        showICanHealth, notificationChartEnabled, doseHints
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -268,6 +268,7 @@ fun ExpressiveSettingsScreen(
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
+                SettingsSearchCondition.ICAN_HEALTH -> showICanHealth
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
                 SettingsSearchCondition.NOTIFICATION_IOB_COB -> notificationRows.iobOrCob
                 SettingsSearchCondition.NOTIFICATION_RISK -> notificationRows.iobOrCob && notificationRows.riskColored

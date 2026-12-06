@@ -1132,7 +1132,10 @@ public class Applic extends Application implements androidx.work.Configuration.P
         updateWearMessageReceiverComponent();
         if (DiskSpace.check(this)) {
             initproc();
-            tk.glucodata.share.ican.ICanHealthCloudUploader.resume(this);
+            // The resume path persists the pending queue; keep that disk I/O off the
+            // main thread, as the settings screen does.
+            scheduler.execute(() ->
+                    tk.glucodata.share.ican.ICanHealthCloudUploader.resume(this));
         } else {
             android.util.Log.e(LOG_ID, "Stop program");
             stopprogram = 1;

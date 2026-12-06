@@ -3273,7 +3273,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_desc">Envoyer les mesures vers SinoCare iCan Health</string>
     <string name="ican_health_settings_title">Cloud iCan Health</string>
     <string name="ican_health_active">Envoyer vers iCan Health</string>
-    <string name="ican_health_active_desc">Envoyer les mesures en direct de ce téléphone vers SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Envoyer les lectures en direct et enregistrées des capteurs associés à ce téléphone vers SinoCare iCan Health</string>
     <string name="ican_health_section_account">Compte</string>
     <string name="ican_health_account">Compte (e-mail)</string>
     <string name="ican_health_password">Mot de passe</string>
@@ -3282,7 +3282,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_logged_in">Connecté</string>
     <string name="ican_health_login_failed">Échec de la connexion\u00A0: %1$s</string>
     <string name="ican_health_credentials_required">Saisir le compte et le mot de passe</string>
-    <string name="ican_health_last_sync">Dernière synchronisation\u00A0: %1$s</string>
+    <string name="ican_health_last_sync">Dernière lecture envoyée : %1$s</string>
     <string name="ican_health_never">jamais</string>
     <string name="ican_health_manage_followers">Gérer les suiveurs</string>
     <string name="ican_health_followers_title">Suiveurs iCan Health</string>
@@ -3299,6 +3299,21 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_follower_status">Statut\u00A0: %1$s</string>
     <string name="ican_health_show_password">Afficher le mot de passe</string>
     <string name="ican_health_hide_password">Masquer le mot de passe</string>
+    <string name="ican_health_status_title">État de l\'envoi</string>
+    <string name="ican_health_status_auth_required">Connectez-vous pour envoyer des lectures</string>
+    <string name="ican_health_status_paused">L\'envoi est en pause</string>
+    <string name="ican_health_status_pending">%1$d lectures en attente d\'envoi</string>
+    <string name="ican_health_status_never">Aucune lecture envoyée pour l\'instant</string>
+    <string name="ican_health_status_error">Échec de l\'envoi : %1$s</string>
+    <string name="ican_health_sign_out">Se déconnecter</string>
+    <string name="ican_health_sync_now">Synchroniser</string>
+    <string name="ican_health_manage_followers_desc">Choisissez qui peut voir vos lectures</string>
+    <string name="ican_health_area_code">Indicatif</string>
+    <string name="ican_health_followers_empty">Aucun suiveur pour l\'instant</string>
+    <string name="ican_health_followers_loading">Chargement des suiveurs…</string>
+    <string name="ican_health_removed">Suiveur supprimé</string>
+    <string name="ican_health_remove_confirm_title">Supprimer le suiveur</string>
+    <string name="ican_health_remove_confirm_message">Supprimer %1$s ? Cette personne ne recevra plus vos lectures.</string>
     <string name="ican_health_secure_storage_failed">Impossible d\'enregistrer la session iCan Health de manière sécurisée</string>
 
     <!-- Restricted mode -->

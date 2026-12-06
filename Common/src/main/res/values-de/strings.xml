@@ -3378,7 +3378,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="ican_health_desc">Messwerte zu SinoCare iCan Health hochladen</string>
     <string name="ican_health_settings_title">iCan Health Cloud</string>
     <string name="ican_health_active">Upload zu iCan Health</string>
-    <string name="ican_health_active_desc">Live-Messwerte dieses Telefons an SinoCare iCan Health senden</string>
+    <string name="ican_health_active_desc">Live- und gespeicherte Werte von mit diesem Telefon gekoppelten Sensoren an SinoCare iCan Health senden</string>
     <string name="ican_health_section_account">Konto</string>
     <string name="ican_health_account">Konto (E-Mail)</string>
     <string name="ican_health_password">Passwort</string>
@@ -3387,7 +3387,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="ican_health_logged_in">Angemeldet</string>
     <string name="ican_health_login_failed">Anmeldung fehlgeschlagen: %1$s</string>
     <string name="ican_health_credentials_required">Konto und Passwort eingeben</string>
-    <string name="ican_health_last_sync">Letzte Synchronisierung: %1$s</string>
+    <string name="ican_health_last_sync">Zuletzt hochgeladener Wert: %1$s</string>
     <string name="ican_health_never">nie</string>
     <string name="ican_health_manage_followers">Follower verwalten</string>
     <string name="ican_health_followers_title">iCan Health Follower</string>
@@ -3404,6 +3404,21 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="ican_health_follower_status">Status: %1$s</string>
     <string name="ican_health_show_password">Passwort anzeigen</string>
     <string name="ican_health_hide_password">Passwort ausblenden</string>
+    <string name="ican_health_status_title">Upload-Status</string>
+    <string name="ican_health_status_auth_required">Melden Sie sich an, um Werte hochzuladen</string>
+    <string name="ican_health_status_paused">Upload pausiert</string>
+    <string name="ican_health_status_pending">%1$d Werte warten auf den Upload</string>
+    <string name="ican_health_status_never">Noch keine Werte hochgeladen</string>
+    <string name="ican_health_status_error">Upload fehlgeschlagen: %1$s</string>
+    <string name="ican_health_sign_out">Abmelden</string>
+    <string name="ican_health_sync_now">Jetzt synchronisieren</string>
+    <string name="ican_health_manage_followers_desc">Wählen Sie, wer Ihre Werte sehen darf</string>
+    <string name="ican_health_area_code">Ländervorwahl</string>
+    <string name="ican_health_followers_empty">Noch keine Follower</string>
+    <string name="ican_health_followers_loading">Follower werden geladen…</string>
+    <string name="ican_health_removed">Follower entfernt</string>
+    <string name="ican_health_remove_confirm_title">Follower entfernen</string>
+    <string name="ican_health_remove_confirm_message">%1$s entfernen? Die Person erhält dann keine Ihrer Werte mehr.</string>
     <string name="ican_health_secure_storage_failed">iCan Health-Sitzung konnte nicht sicher gespeichert werden</string>
 
     <!-- Restricted mode -->

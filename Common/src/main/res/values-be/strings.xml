@@ -3351,16 +3351,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_desc">Выгрузка паказанняў у SinoCare iCan Health</string>
     <string name="ican_health_settings_title">Воблака iCan Health</string>
     <string name="ican_health_active">Выгружаць у iCan Health</string>
-    <string name="ican_health_active_desc">Адпраўляць паказанні з гэтага тэлефона ў SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Адпраўляць бягучыя і захаваныя паказанні датчыкаў, спалучаных з гэтым тэлефонам, у SinoCare iCan Health</string>
     <string name="ican_health_section_account">Уліковы запіс</string>
     <string name="ican_health_account">Уліковы запіс (email)</string>
     <string name="ican_health_password">Пароль</string>
     <string name="ican_health_sign_in">Увайсці</string>
     <string name="ican_health_signing_in">Уваход…</string>
-    <string name="ican_health_logged_in">Вы ўвайшлі</string>
+    <string name="ican_health_logged_in">Увайшлі</string>
     <string name="ican_health_login_failed">Памылка ўваходу: %1$s</string>
     <string name="ican_health_credentials_required">Увядзіце ўліковы запіс і пароль</string>
-    <string name="ican_health_last_sync">Апошняя сінхранізацыя: %1$s</string>
+    <string name="ican_health_last_sync">Апошняе выгружанае паказанне: %1$s</string>
     <string name="ican_health_never">ніколі</string>
     <string name="ican_health_manage_followers">Кіраванне фоловерамі</string>
     <string name="ican_health_followers_title">Фоловеры iCan Health</string>
@@ -3377,6 +3377,21 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_follower_status">Статус: %1$s</string>
     <string name="ican_health_show_password">Паказаць пароль</string>
     <string name="ican_health_hide_password">Схаваць пароль</string>
+    <string name="ican_health_status_title">Стан выгрузкі</string>
+    <string name="ican_health_status_auth_required">Увайдзіце, каб выгружаць паказанні</string>
+    <string name="ican_health_status_paused">Выгрузка прыпынена</string>
+    <string name="ican_health_status_pending">%1$d паказанняў чакаюць выгрузкі</string>
+    <string name="ican_health_status_never">Паказанні яшчэ не выгружаліся</string>
+    <string name="ican_health_status_error">Памылка выгрузкі: %1$s</string>
+    <string name="ican_health_sign_out">Выйсці</string>
+    <string name="ican_health_sync_now">Сінхранізаваць</string>
+    <string name="ican_health_manage_followers_desc">Выберыце, хто можа бачыць вашыя паказанні</string>
+    <string name="ican_health_area_code">Код краіны</string>
+    <string name="ican_health_followers_empty">Пакуль няма фолловераў</string>
+    <string name="ican_health_followers_loading">Загрузка фолловераў…</string>
+    <string name="ican_health_removed">Фолловер выдалены</string>
+    <string name="ican_health_remove_confirm_title">Выдаліць фолловера</string>
+    <string name="ican_health_remove_confirm_message">Выдаліць %1$s? Ён/яна больш не будзе атрымліваць вашыя паказанні.</string>
     <string name="ican_health_secure_storage_failed">Не ўдалося бяспечна захаваць сеанс iCan Health</string>
 
     <!-- Restricted mode -->

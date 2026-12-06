@@ -3356,7 +3356,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_desc">Вивантаження показань у SinoCare iCan Health</string>
     <string name="ican_health_settings_title">Хмара iCan Health</string>
     <string name="ican_health_active">Вивантажувати в iCan Health</string>
-    <string name="ican_health_active_desc">Надсилати показання з цього телефону до SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Надсилати поточні та збережені показання датчиків, підключених до цього телефона, у SinoCare iCan Health</string>
     <string name="ican_health_section_account">Обліковий запис</string>
     <string name="ican_health_account">Обліковий запис (email)</string>
     <string name="ican_health_password">Пароль</string>
@@ -3365,7 +3365,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_logged_in">Ви увійшли</string>
     <string name="ican_health_login_failed">Помилка входу: %1$s</string>
     <string name="ican_health_credentials_required">Введіть обліковий запис і пароль</string>
-    <string name="ican_health_last_sync">Остання синхронізація: %1$s</string>
+    <string name="ican_health_last_sync">Останнє вивантажене показання: %1$s</string>
     <string name="ican_health_never">ніколи</string>
     <string name="ican_health_manage_followers">Керування фоловерами</string>
     <string name="ican_health_followers_title">Фоловери iCan Health</string>
@@ -3382,6 +3382,21 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_follower_status">Статус: %1$s</string>
     <string name="ican_health_show_password">Показати пароль</string>
     <string name="ican_health_hide_password">Сховати пароль</string>
+    <string name="ican_health_status_title">Стан вивантаження</string>
+    <string name="ican_health_status_auth_required">Увійдіть, щоб вивантажувати показання</string>
+    <string name="ican_health_status_paused">Вивантаження призупинено</string>
+    <string name="ican_health_status_pending">%1$d показань очікують вивантаження</string>
+    <string name="ican_health_status_never">Показання ще не вивантажувалися</string>
+    <string name="ican_health_status_error">Помилка вивантаження: %1$s</string>
+    <string name="ican_health_sign_out">Вийти</string>
+    <string name="ican_health_sync_now">Синхронізувати</string>
+    <string name="ican_health_manage_followers_desc">Виберіть, хто може бачити ваші показання</string>
+    <string name="ican_health_area_code">Код країни</string>
+    <string name="ican_health_followers_empty">Поки немає фоловерів</string>
+    <string name="ican_health_followers_loading">Завантаження фоловерів…</string>
+    <string name="ican_health_removed">Фоловера видалено</string>
+    <string name="ican_health_remove_confirm_title">Видалити фоловера</string>
+    <string name="ican_health_remove_confirm_message">Видалити %1$s? Ця людина більше не отримуватиме ваші показання.</string>
 <string name="ican_health_secure_storage_failed">Не вдалося безпечно зберегти сеанс iCan Health</string>
 
     <!-- Restricted mode -->

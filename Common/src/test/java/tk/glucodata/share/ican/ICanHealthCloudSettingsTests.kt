@@ -135,6 +135,34 @@ class ICanHealthCloudSettingsTests {
         assertEquals(0L, settings.lastSyncMs)
     }
 
+    @Test
+    fun signOutRemovesCredentialsAndStopsUploads() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = ICanHealthCloudSettings(context, B64PasswordCipher())
+        settings.clear()
+        settings.installLogin(
+            "user@example.test", "pwd",
+            ICanHealthCloudClient.LoginResult.Ok("access", LoginModel(userId = "U", tenantId = "T", refreshToken = "refresh")),
+        )
+        settings.enabled = true
+        settings.backfillProgressMs = 456L
+        settings.recordSyncError(500, "server error")
+
+        settings.signOut()
+
+        assertEquals("user@example.test", settings.account)
+        assertEquals("", settings.token)
+        assertEquals("", settings.refreshToken)
+        assertEquals("", settings.password)
+        assertEquals("", settings.lastError)
+        assertTrue(!settings.enabled)
+        assertTrue(!settings.hasSession())
+        // Queue ownership and the durable backfill cursor survive so the same patient can resume.
+        assertEquals(456L, settings.backfillProgressMs)
+        assertEquals("U", settings.userId)
+        assertEquals("T", settings.tenantId)
+    }
+
 }
 
 class ICanHealthCloudSettingsTestApplication : Applic() {

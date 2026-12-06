@@ -3293,16 +3293,16 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="ican_health_desc">Ölçümleri SinoCare iCan Health servisine yükle</string>
     <string name="ican_health_settings_title">iCan Health Bulutu</string>
     <string name="ican_health_active">iCan Health\'a yükle</string>
-    <string name="ican_health_active_desc">Bu telefondan canlı ölçümleri SinoCare iCan Health\'a gönder</string>
+    <string name="ican_health_active_desc">Bu telefonla eşleştirilmiş sensörlerin canlı ve kayıtlı okumalarını SinoCare iCan Health\'e gönder</string>
     <string name="ican_health_section_account">Hesap</string>
     <string name="ican_health_account">Hesap (e-posta)</string>
     <string name="ican_health_password">Şifre</string>
     <string name="ican_health_sign_in">Oturum aç</string>
     <string name="ican_health_signing_in">Oturum açılıyor…</string>
-    <string name="ican_health_logged_in">Oturum açıldı</string>
+    <string name="ican_health_logged_in">Oturum açık</string>
     <string name="ican_health_login_failed">Oturum açma hatası: %1$s</string>
     <string name="ican_health_credentials_required">Hesap ve şifreyi girin</string>
-    <string name="ican_health_last_sync">Son senkronizasyon: %1$s</string>
+    <string name="ican_health_last_sync">Son yüklenen okuma: %1$s</string>
     <string name="ican_health_never">hiç</string>
     <string name="ican_health_manage_followers">Takipçileri yönet</string>
     <string name="ican_health_followers_title">iCan Health takipçileri</string>
@@ -3319,6 +3319,21 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="ican_health_follower_status">Durum: %1$s</string>
     <string name="ican_health_show_password">Şifreyi göster</string>
     <string name="ican_health_hide_password">Şifreyi gizle</string>
+    <string name="ican_health_status_title">Yükleme durumu</string>
+    <string name="ican_health_status_auth_required">Okumaları yüklemek için oturum açın</string>
+    <string name="ican_health_status_paused">Yükleme duraklatıldı</string>
+    <string name="ican_health_status_pending">%1$d okuma yüklenmeyi bekliyor</string>
+    <string name="ican_health_status_never">Henüz okuma yüklenmedi</string>
+    <string name="ican_health_status_error">Yükleme başarısız: %1$s</string>
+    <string name="ican_health_sign_out">Çıkış yap</string>
+    <string name="ican_health_sync_now">Şimdi eşitle</string>
+    <string name="ican_health_manage_followers_desc">Okumalarınızı kimin görebileceğini seçin</string>
+    <string name="ican_health_area_code">Ülke kodu</string>
+    <string name="ican_health_followers_empty">Henüz takipçi yok</string>
+    <string name="ican_health_followers_loading">Takipçiler yükleniyor…</string>
+    <string name="ican_health_removed">Takipçi kaldırıldı</string>
+    <string name="ican_health_remove_confirm_title">Takipçiyi kaldır</string>
+    <string name="ican_health_remove_confirm_message">%1$s kaldırılsın mı? Artık okumalarınızı almayacaksınız.</string>
 <string name="ican_health_secure_storage_failed">iCan Health oturumu güvenli şekilde kaydedilemedi</string>
 
     <!-- Restricted mode -->

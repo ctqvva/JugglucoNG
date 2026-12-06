@@ -104,6 +104,44 @@ class ICanHealthCloudSettings(
             }
         }
 
+    /** The last upload failure the user should see, cleared by the next successful upload. */
+    var lastError: String
+        get() = prefs.getString(KEY_LAST_ERROR, "") ?: ""
+        private set(value) {
+            prefs.edit().putString(KEY_LAST_ERROR, value).apply()
+        }
+
+    /**
+     * Whether a session token is stored, without decrypting it: the settings screens poll this
+     * every second and Keystore decryption is too expensive to repeat at that rate.
+     */
+    fun hasSession(): Boolean = (prefs.getString(KEY_TOKEN, "") ?: "").isNotEmpty()
+
+    fun recordSyncError(code: Int, message: String) {
+        val text = message.trim().ifBlank { if (code > 0) "HTTP $code" else "" }.take(160)
+        if (text.isEmpty()) return
+        prefs.edit().putString(KEY_LAST_ERROR, text).apply()
+    }
+
+    fun clearSyncError() {
+        prefs.edit().remove(KEY_LAST_ERROR).apply()
+    }
+
+    /**
+     * Ends the session and removes the stored credentials. The account name and the account's
+     * queue ownership key stay, so the same patient can sign in again without losing queued
+     * readings; another account cannot adopt them.
+     */
+    fun signOut() = synchronized(sessionLock) {
+        prefs.edit()
+            .putBoolean(KEY_ENABLED, false)
+            .remove(KEY_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_PASSWORD)
+            .remove(KEY_LAST_ERROR)
+            .apply()
+    }
+
     internal data class Session(val token: String, val accountKey: String)
 
     internal val accountKey: String
@@ -167,6 +205,7 @@ class ICanHealthCloudSettings(
         private const val KEY_LAST_SYNC_MS = "ican_cloud_last_sync_ms"
         private const val KEY_BACKFILL_PROGRESS_MS = "ican_cloud_backfill_progress_ms"
         private const val KEY_PASSWORD = "ican_cloud_password"
+        private const val KEY_LAST_ERROR = "ican_cloud_last_error"
         private const val SECRET_PREFIX = "v1:"
     }
 }

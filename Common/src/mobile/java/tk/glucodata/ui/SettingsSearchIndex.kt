@@ -94,6 +94,9 @@ internal enum class SettingsSearchTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL, 
 internal enum class SettingsSearchCondition {
     LIBREVIEW, DEXCOM_SHARE, MQ_ACCOUNT, OTTAI, HEALTH_CONNECT, LIBRE2_IDENTITY, APP_TREND,
 
+    /** iCan Health cloud is shown once set up, or while an iCan sensor is active. */
+    ICAN_HEALTH,
+
     /** Nightscout's upload options: its Follow mode has no such rows. */
     NIGHTSCOUT_UPLOAD,
 
@@ -585,7 +588,8 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.nightscout_settings_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/nightscout"),
             keywords = listOf(R.string.nightscout_desc)),
         SettingsSearchEntry(R.string.ican_health_title, SHARING, Symbols.CloudUploadFilled, T,
-            route("settings/ican-health"), terms = listOf("iCan", "cloud")),
+            route("settings/ican-health"), terms = listOf("iCan", "cloud"),
+            condition = SettingsSearchCondition.ICAN_HEALTH),
         SettingsSearchEntry(R.string.nightscout_send_treatments, NIGHTSCOUT, Symbols.MedicationFilled, T,
             route("settings/nightscout"), terms = listOf("treatments"), condition = SettingsSearchCondition.JOURNAL,
             anchor = SettingsSearchAnchors.NIGHTSCOUT_SEND_TREATMENTS),

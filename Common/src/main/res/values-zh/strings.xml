@@ -3274,7 +3274,7 @@
     <string name="ican_health_desc">将读数上传至 SinoCare iCan Health</string>
     <string name="ican_health_settings_title">iCan Health 云端</string>
     <string name="ican_health_active">上传到 iCan Health</string>
-    <string name="ican_health_active_desc">将此手机的实时读数发送到 SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">将此手机所连接传感器的实时和已存读数上传到 SinoCare iCan Health</string>
     <string name="ican_health_section_account">账户</string>
     <string name="ican_health_account">账户（邮箱）</string>
     <string name="ican_health_password">密码</string>
@@ -3283,7 +3283,7 @@
     <string name="ican_health_logged_in">已登录</string>
     <string name="ican_health_login_failed">登录失败：%1$s</string>
     <string name="ican_health_credentials_required">请输入账户和密码</string>
-    <string name="ican_health_last_sync">上次同步：%1$s</string>
+    <string name="ican_health_last_sync">最近上传的读数：%1$s</string>
     <string name="ican_health_never">从未</string>
     <string name="ican_health_manage_followers">管理关注者</string>
     <string name="ican_health_followers_title">iCan Health 关注者</string>
@@ -3300,6 +3300,21 @@
     <string name="ican_health_follower_status">状态：%1$s</string>
     <string name="ican_health_show_password">显示密码</string>
     <string name="ican_health_hide_password">隐藏密码</string>
+    <string name="ican_health_status_title">上传状态</string>
+    <string name="ican_health_status_auth_required">登录以上传读数</string>
+    <string name="ican_health_status_paused">上传已暂停</string>
+    <string name="ican_health_status_pending">%1$d 条读数等待上传</string>
+    <string name="ican_health_status_never">尚未上传任何读数</string>
+    <string name="ican_health_status_error">上传失败：%1$s</string>
+    <string name="ican_health_sign_out">退出登录</string>
+    <string name="ican_health_sync_now">立即同步</string>
+    <string name="ican_health_manage_followers_desc">选择谁可以查看您的读数</string>
+    <string name="ican_health_area_code">区号</string>
+    <string name="ican_health_followers_empty">暂无关注者</string>
+    <string name="ican_health_followers_loading">正在加载关注者…</string>
+    <string name="ican_health_removed">已移除关注者</string>
+    <string name="ican_health_remove_confirm_title">移除关注者</string>
+    <string name="ican_health_remove_confirm_message">移除 %1$s？对方将不再接收您的读数。</string>
 <string name="ican_health_secure_storage_failed">无法安全保存 iCan Health 会话</string>
 
     <!-- Restricted mode -->

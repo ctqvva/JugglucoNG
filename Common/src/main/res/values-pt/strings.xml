@@ -3268,7 +3268,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_desc">Enviar leituras para SinoCare iCan Health</string>
     <string name="ican_health_settings_title">Nuvem iCan Health</string>
     <string name="ican_health_active">Enviar para iCan Health</string>
-    <string name="ican_health_active_desc">Enviar leituras em tempo real deste telefone para SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Enviar leituras ao vivo e guardadas dos sensores emparelhados com este telefone para o SinoCare iCan Health</string>
     <string name="ican_health_section_account">Conta</string>
     <string name="ican_health_account">Conta (email)</string>
     <string name="ican_health_password">Palavra-passe</string>
@@ -3277,7 +3277,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_logged_in">Sessão iniciada</string>
     <string name="ican_health_login_failed">Falha ao iniciar sessão: %1$s</string>
     <string name="ican_health_credentials_required">Introduza a conta e a palavra-passe</string>
-    <string name="ican_health_last_sync">Última sincronização: %1$s</string>
+    <string name="ican_health_last_sync">Última leitura enviada: %1$s</string>
     <string name="ican_health_never">nunca</string>
     <string name="ican_health_manage_followers">Gerir seguidores</string>
     <string name="ican_health_followers_title">Seguidores iCan Health</string>
@@ -3294,6 +3294,21 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ican_health_follower_status">Estado: %1$s</string>
     <string name="ican_health_show_password">Mostrar palavra-passe</string>
     <string name="ican_health_hide_password">Ocultar palavra-passe</string>
+    <string name="ican_health_status_title">Estado do envio</string>
+    <string name="ican_health_status_auth_required">Inicie sessão para enviar leituras</string>
+    <string name="ican_health_status_paused">O envio está em pausa</string>
+    <string name="ican_health_status_pending">%1$d leituras à espera de envio</string>
+    <string name="ican_health_status_never">Ainda não foi enviada nenhuma leitura</string>
+    <string name="ican_health_status_error">Falha no envio: %1$s</string>
+    <string name="ican_health_sign_out">Terminar sessão</string>
+    <string name="ican_health_sync_now">Sincronizar agora</string>
+    <string name="ican_health_manage_followers_desc">Escolha quem pode ver as suas leituras</string>
+    <string name="ican_health_area_code">Indicativo</string>
+    <string name="ican_health_followers_empty">Ainda não há seguidores</string>
+    <string name="ican_health_followers_loading">A carregar seguidores…</string>
+    <string name="ican_health_removed">Seguidor removido</string>
+    <string name="ican_health_remove_confirm_title">Remover seguidor</string>
+    <string name="ican_health_remove_confirm_message">Remover %1$s? Deixará de receber as suas leituras.</string>
     <string name="ican_health_secure_storage_failed">Não foi possível guardar a sessão do iCan Health em segurança</string>
 
     <!-- Restricted mode -->

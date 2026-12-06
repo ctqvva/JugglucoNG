@@ -3321,7 +3321,7 @@
     <string name="ican_health_desc">Przesyłanie odczytów do SinoCare iCan Health</string>
     <string name="ican_health_settings_title">Chmura iCan Health</string>
     <string name="ican_health_active">Przesyłaj do iCan Health</string>
-    <string name="ican_health_active_desc">Wysyłaj odczyty na żywo z tego telefonu do SinoCare iCan Health</string>
+    <string name="ican_health_active_desc">Wysyłaj bieżące i zapisane odczyty czujników połączonych z tym telefonem do SinoCare iCan Health</string>
     <string name="ican_health_section_account">Konto</string>
     <string name="ican_health_account">Konto (e-mail)</string>
     <string name="ican_health_password">Hasło</string>
@@ -3330,7 +3330,7 @@
     <string name="ican_health_logged_in">Zalogowano</string>
     <string name="ican_health_login_failed">Błąd logowania: %1$s</string>
     <string name="ican_health_credentials_required">Podaj konto i hasło</string>
-    <string name="ican_health_last_sync">Ostatnia synchronizacja: %1$s</string>
+    <string name="ican_health_last_sync">Ostatni przesłany odczyt: %1$s</string>
     <string name="ican_health_never">nigdy</string>
     <string name="ican_health_manage_followers">Zarządzaj obserwującymi</string>
     <string name="ican_health_followers_title">Obserwujący iCan Health</string>
@@ -3347,6 +3347,21 @@
     <string name="ican_health_follower_status">Stan: %1$s</string>
     <string name="ican_health_show_password">Pokaż hasło</string>
     <string name="ican_health_hide_password">Ukryj hasło</string>
+    <string name="ican_health_status_title">Stan wysyłania</string>
+    <string name="ican_health_status_auth_required">Zaloguj się, aby wysyłać odczyty</string>
+    <string name="ican_health_status_paused">Wysyłanie wstrzymane</string>
+    <string name="ican_health_status_pending">%1$d odczytów czeka na wysłanie</string>
+    <string name="ican_health_status_never">Nie wysłano jeszcze żadnych odczytów</string>
+    <string name="ican_health_status_error">Wysyłanie nie powiodło się: %1$s</string>
+    <string name="ican_health_sign_out">Wyloguj</string>
+    <string name="ican_health_sync_now">Synchronizuj teraz</string>
+    <string name="ican_health_manage_followers_desc">Wybierz, kto może widzieć Twoje odczyty</string>
+    <string name="ican_health_area_code">Kod kierunkowy</string>
+    <string name="ican_health_followers_empty">Brak obserwujących</string>
+    <string name="ican_health_followers_loading">Ładowanie obserwujących…</string>
+    <string name="ican_health_removed">Usunięto obserwującego</string>
+    <string name="ican_health_remove_confirm_title">Usuń obserwującego</string>
+    <string name="ican_health_remove_confirm_message">Usunąć %1$s? Ta osoba przestanie otrzymywać Twoje odczyty.</string>
     <string name="ican_health_secure_storage_failed">Nie udało się bezpiecznie zapisać sesji iCan Health</string>
 
     <!-- Restricted mode -->

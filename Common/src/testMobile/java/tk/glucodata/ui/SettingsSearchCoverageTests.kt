@@ -50,7 +50,7 @@ class SettingsSearchCoverageTests {
         )
         because(
             "an action or a way into a sub-list, found through the screen that holds it",
-            "api_source_settings_title", "lumiflex_manage_followers",
+            "api_source_settings_title", "lumiflex_manage_followers", "ican_health_manage_followers",
             "mq_follower_settings_title", "sensor_handover_old_action_title",
         )
         because(

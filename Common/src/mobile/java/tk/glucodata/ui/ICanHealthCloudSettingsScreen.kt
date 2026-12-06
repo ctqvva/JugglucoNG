@@ -7,328 +7,286 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import tk.glucodata.ui.symbols.Symbols
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import tk.glucodata.R
-import tk.glucodata.data.icanBackfillTrendIndex
-import tk.glucodata.share.ican.EgvUpload
-import tk.glucodata.share.ican.ICanHealthCloudBackfill
-import tk.glucodata.share.ican.ICanHealthCloudClient
-import tk.glucodata.share.ican.ICanHealthCloudQueue
-import tk.glucodata.share.ican.ICanHealthCloudSettings
-import tk.glucodata.share.ican.ICanHealthCloudUploader
+import tk.glucodata.ui.components.AccountPasswordField
+import tk.glucodata.ui.components.AdaptiveTrailingRow
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
-import tk.glucodata.ui.components.IconButtonTooltip
+import tk.glucodata.ui.components.IconTile
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
+import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.symbols.Symbols
 
-/**
- * The password field stays editable whenever the stored password could not be recovered:
- * otherwise a session without a usable password would block re-entering credentials.
- */
-internal fun passwordFieldLocked(
-    hasSession: Boolean,
-    account: String,
-    storedAccount: String,
-    password: String,
-): Boolean = hasSession && password.isNotBlank() && account.trim() == storedAccount.trim()
-
-private val backfillScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-private fun startIcanBackfill(context: android.content.Context, expectedAccountKey: String?) {
-    backfillScope.launch {
-        runCatching {
-            val settings = ICanHealthCloudSettings(context)
-            if (!settings.enabled || settings.token.isBlank()) return@runCatching
-            val since = settings.backfillProgressMs.takeIf { it > 0L } ?: return@runCatching
-            val bySensor = tk.glucodata.data.HistoryRepository(context)
-                .storedReadingsByMinuteBySensorSince(since)
-            val uploads = ArrayList<EgvUpload>()
-            val historyRows = ArrayList<ICanHealthCloudUploader.Row>()
-            for ((roomSerial, readingsByMinute) in bySensor) {
-                val rows = readingsByMinute.values.map {
-                    tk.glucodata.XdripBackfill.Row(
-                        it.timestamp, it.value, it.rawValue, it.rate, it.firstStoredAt,
-                    )
-                }
-                val rateByTime = rows.associateBy({ it.timeMs }, { it.rate })
-                val displayed = tk.glucodata.XdripBackfill.displayedRows(roomSerial, rows)
-                for (it in displayed) {
-                    if (it.mgdl <= 0) continue
-                    val trend = icanBackfillTrendIndex(rateByTime[it.timeMs])
-                    uploads += EgvUpload(roomSerial, it.timeMs, it.mgdl, trend)
-                    historyRows += ICanHealthCloudUploader.Row(roomSerial, it.timeMs, it.mgdl, trend)
-                }
-            }
-            ICanHealthCloudUploader.onHistoryStored(
-                historyRows.firstOrNull()?.serial ?: return@runCatching,
-                historyRows,
-                expectedAccountKey = expectedAccountKey,
-            )
-            ICanHealthCloudUploader.durableBackfillRows(
-                ICanHealthCloudQueue.shared(context), settings, uploads, expectedAccountKey,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ICanHealthCloudSettingsScreen(navController: NavController) {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val initial = remember { ICanHealthCloudSettings(context) }
+    val model: ICanHealthCloudViewModel = viewModel()
+    val state by model.state.collectAsStateWithLifecycle()
+    ICanHealthCloudSettingsContent(
+        state = state,
+        onBack = { navController.popBackStack() },
+        onAccount = model::accountChanged,
+        onPassword = model::passwordChanged,
+        onSignIn = model::signIn,
+        onSignOut = model::signOut,
+        onEnabled = model::setEnabled,
+        onSyncNow = model::syncNow,
+        onFollowers = { navController.navigate("settings/ican-health/followers") },
+    )
+}
 
-    var enabled by remember { mutableStateOf(initial.enabled) }
-    var account by remember { mutableStateOf(initial.account) }
-    var password by remember { mutableStateOf(initial.password) }
-    var showPassword by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(initial.lastSyncMs) }
-    var testing by remember { mutableStateOf(false) }
-    var testMessage by remember { mutableStateOf<String?>(null) }
-    val hasCredentials = account.isNotBlank() && password.isNotBlank()
-    var hasSession by remember { mutableStateOf(initial.token.isNotBlank()) }
-    var storedAccount by remember { mutableStateOf(initial.account) }
-    val passwordLocked = passwordFieldLocked(hasSession, account, storedAccount, password)
-
-    fun save() {
-        val s = ICanHealthCloudSettings(context)
-        s.enabled = enabled
-        status = s.lastSyncMs
-    }
-
-    fun login() {
-        if (!hasCredentials) {
-            testMessage = context.getString(R.string.ican_health_credentials_required)
-            return
-        }
-        val loginAccount = account.trim()
-        val loginPassword = password
-        testing = true
-        testMessage = null
-        coroutineScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                ICanHealthCloudClient().login(loginAccount, loginPassword)
-            }
-            withContext(Dispatchers.Main) {
-                when (result) {
-                    is ICanHealthCloudClient.LoginResult.Ok -> {
-                        val s = ICanHealthCloudSettings(context)
-                        val saved = withContext(Dispatchers.IO) {
-                            runCatching { s.installLogin(loginAccount, loginPassword, result) }
-                        }
-                        if (saved.isFailure) {
-                            testing = false
-                            testMessage = context.getString(R.string.ican_health_secure_storage_failed)
-                            return@withContext
-                        }
-                        hasSession = true
-                        storedAccount = loginAccount
-                        s.enabled = enabled
-                        if (s.backfillProgressMs <= 0L) {
-                            s.backfillProgressMs = ICanHealthCloudBackfill.historyStart(s, System.currentTimeMillis())
-                        }
-                        status = s.lastSyncMs
-                        testMessage = context.getString(R.string.ican_health_logged_in)
-                        startIcanBackfill(context, s.accountKey)
-                    }
-                    is ICanHealthCloudClient.LoginResult.Failed -> {
-                        testMessage = context.getString(R.string.ican_health_login_failed, result.message.ifBlank { result.kind.name })
-                    }
-                }
-                testing = false
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { if (account != initial.account || enabled != initial.enabled) save() }
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            val current = ICanHealthCloudSettings(context)
-            status = current.lastSyncMs
-            hasSession = current.token.isNotBlank()
-            delay(1_000)
-        }
-    }
-
-    Scaffold(
-        contentWindowInsets = WindowInsets(0.dp),
-        topBar = {
-            AppTopBar(
-                title = stringResource(R.string.ican_health_settings_title),
-                onNavigateBack = { navController.popBackStack() },
-            )
-        }
-    ) { padding ->
+@Composable
+internal fun ICanHealthCloudSettingsContent(
+    state: ICanHealthCloudUiState,
+    onBack: () -> Unit = {},
+    onAccount: (String) -> Unit = {},
+    onPassword: (String) -> Unit = {},
+    onSignIn: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onEnabled: (Boolean) -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onFollowers: () -> Unit = {},
+) {
+    AppScaffold(contentWindowInsets = WindowInsets(0.dp), topBar = {
+        AppTopBar(
+            title = stringResource(R.string.ican_health_settings_title),
+            onNavigateBack = onBack,
+        )
+    }) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
+                .padding(horizontal = 16.dp)
+                .padding(top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             MasterSwitchCard(
                 title = stringResource(R.string.ican_health_title),
                 subtitle = stringResource(R.string.ican_health_active_desc),
-                checked = enabled,
-                onCheckedChange = {
-                    enabled = it
-                    save()
-                    if (it) {
-                        val settings = ICanHealthCloudSettings(context)
-                        if (settings.token.isNotBlank()) {
-                            if (settings.backfillProgressMs <= 0L) {
-                                settings.backfillProgressMs = ICanHealthCloudBackfill.historyStart(
-                                    settings, System.currentTimeMillis(),
-                                )
-                            }
-                            startIcanBackfill(context, settings.accountKey)
-                        }
-                        ICanHealthCloudUploader.resume(context)
-                    }
-                    testMessage = null
-                },
-                icon = Symbols.CloudUploadFilled
+                checked = state.enabled,
+                onCheckedChange = onEnabled,
+                icon = Symbols.CloudUploadFilled,
+                enabled = state.signedIn && !state.busy,
             )
 
-            SectionLabel(text = stringResource(R.string.ican_health_section_account), topPadding = 0.dp)
+            if (state.signedIn) {
+                SignedInAccount(state, onSignOut)
+            }
 
-            OutlinedTextField(
-                value = account,
-                onValueChange = { account = it },
-                label = { Text(stringResource(R.string.ican_health_account)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            )
+            UploadStatusCard(state, onSyncNow)
 
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text(stringResource(R.string.ican_health_password)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                enabled = !passwordLocked,
-                visualTransformation = if (showPassword) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    val image = if (showPassword) Symbols.VisibilityFilled else Symbols.VisibilityOffFilled
-                    IconButtonTooltip(
-                        if (showPassword) stringResource(R.string.ican_health_hide_password) else stringResource(R.string.ican_health_show_password)
+            state.error?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            state.notice?.let { notice ->
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (!state.signedIn) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SectionLabel(
+                        text = stringResource(R.string.ican_health_section_account),
+                        topPadding = 0.dp,
+                    )
+                    OutlinedTextField(
+                        value = state.account,
+                        onValueChange = onAccount,
+                        label = { Text(stringResource(R.string.ican_health_account)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !state.busy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            autoCorrectEnabled = false,
+                        ),
+                    )
+                    AccountPasswordField(
+                        value = state.password,
+                        onValueChange = onPassword,
+                        enabled = !state.busy,
+                        onDone = onSignIn,
+                    )
+                    Button(
+                        onClick = onSignIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ContentPadding,
+                        enabled = state.canSignIn,
                     ) {
-                        IconButton(onClick = { showPassword = !showPassword }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(
-                                imageVector = image,
-                                contentDescription = if (showPassword) stringResource(R.string.ican_health_hide_password) else stringResource(R.string.ican_health_show_password)
-                            )
+                        if (state.busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
                         }
+                        Text(
+                            stringResource(
+                                if (state.busy) R.string.ican_health_signing_in else R.string.ican_health_sign_in,
+                            ),
+                        )
                     }
                 }
-            )
-
-            if (!hasCredentials && !hasSession && enabled) {
-                Text(
-                    text = stringResource(R.string.ican_health_credentials_required),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+            } else {
+                SettingsItem(
+                    title = stringResource(R.string.ican_health_manage_followers),
+                    subtitle = stringResource(R.string.ican_health_manage_followers_desc),
+                    icon = Symbols.GroupFilled,
+                    onClick = onFollowers,
                 )
             }
+        }
+    }
+}
 
-            Button(
-                onClick = { login() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-                shapes = ButtonDefaults.shapes(),
-                contentPadding = ButtonDefaults.ContentPadding,
-                enabled = !testing,
-            ) {
-                if (testing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.size(8.dp))
-                }
-                Text(if (testing) stringResource(R.string.ican_health_signing_in) else stringResource(R.string.ican_health_sign_in))
-            }
-
-            if (testMessage != null) {
-                Text(
-                    text = testMessage!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            Text(
-                text = stringResource(
-                    R.string.ican_health_last_sync,
-                    if (status > 0) DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault()).format(Date(status))
-                    else stringResource(R.string.ican_health_never),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
+@Composable
+private fun SignedInAccount(state: ICanHealthCloudUiState, onSignOut: () -> Unit) {
+    AdaptiveTrailingRow(
+        modifier = Modifier.fillMaxWidth(),
+        trailingContent = {
             OutlinedButton(
+                onClick = onSignOut,
                 shapes = ButtonDefaults.shapes(),
-                onClick = { navController.navigate("settings/ican-health/followers") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
+                enabled = !state.busy,
             ) {
-                Text(stringResource(R.string.ican_health_manage_followers))
+                Text(stringResource(R.string.ican_health_sign_out))
+            }
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon = Symbols.AccountCircleFilled, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(state.account, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.ican_health_logged_in),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadStatusCard(state: ICanHealthCloudUiState, onSyncNow: () -> Unit) {
+    val timestamp = if (state.lastSyncMs > 0L) {
+        DateFormat.getDateTimeInstance(
+            DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault(),
+        ).format(Date(state.lastSyncMs))
+    } else {
+        ""
+    }
+    val pending = stringResource(R.string.ican_health_status_pending, state.pending)
+    val lastUpload = if (timestamp.isNotEmpty()) {
+        stringResource(R.string.ican_health_last_sync, timestamp)
+    } else {
+        ""
+    }
+    val status = when {
+        !state.signedIn -> stringResource(R.string.ican_health_status_auth_required)
+        !state.enabled -> stringResource(R.string.ican_health_status_paused)
+        state.pending > 0 -> pending
+        lastUpload.isNotEmpty() -> lastUpload
+        else -> stringResource(R.string.ican_health_status_never)
+    }
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.ican_health_status_title),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (state.signedIn && state.pending > 0 && status != pending) {
+                Text(
+                    text = pending,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (lastUpload.isNotEmpty() && status != lastUpload) {
+                Text(
+                    text = lastUpload,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.lastError.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.ican_health_status_error, state.lastError),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (state.signedIn && state.enabled) {
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = onSyncNow,
+                    enabled = !state.busy && !state.syncing,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 56.dp),
+                ) {
+                    if (state.syncing) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.ican_health_sync_now))
+                }
             }
         }
     }

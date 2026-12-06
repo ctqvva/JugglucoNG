@@ -339,6 +339,12 @@ class ICanHealthCloudUploader(
             try {
                 val current = stateFor(context)
                 val result = ICanHealthCloudUploader(current.client, current.settings, current.queue).flush(BATCHES_PER_RUN)
+                when {
+                    result.success || result is ICanHealthCloudUploader.FlushResult.More ->
+                        current.settings.clearSyncError()
+                    result !is ICanHealthCloudUploader.FlushResult.Disabled ->
+                        current.settings.recordSyncError(result.code, result.message)
+                }
                 if (result is FlushResult.More) {
                     requestFlush(context)
                     return

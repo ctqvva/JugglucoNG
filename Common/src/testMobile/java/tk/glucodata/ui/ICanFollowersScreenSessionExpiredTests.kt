@@ -5,12 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,10 +51,16 @@ class ICanFollowersScreenSessionExpiredTests {
             ICanHealthCloudClient(RejectingTransport()),
             ICanHealthCloudSettings(context),
         )
+        val model = ICanHealthCloudFollowersViewModel(context, manager)
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
+                val state by model.state.collectAsStateWithLifecycle()
                 Box(Modifier.fillMaxSize().testTag("screen")) {
-                    ICanHealthCloudFollowersContent(rememberNavController(), manager)
+                    ICanHealthCloudFollowersContent(
+                        state = state,
+                        onBack = {},
+                        actions = ICanFollowerActions(),
+                    )
                 }
             }
         }
