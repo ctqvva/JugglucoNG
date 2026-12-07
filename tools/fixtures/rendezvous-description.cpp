@@ -9,6 +9,7 @@
 #include <functional>
 
 #define LOGGERICE(...) ((void)0)
+#define LOGGERICEWIRE(...) ((void)0)
 struct juice_agent {};
 struct ICEConnect {
     std::atomic_bool endConnect{false}, remoteDescriptionWasLocal{false};
