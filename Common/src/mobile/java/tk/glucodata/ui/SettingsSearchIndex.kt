@@ -115,6 +115,8 @@ internal enum class SettingsSearchCondition {
     /** Lumiflex cloud is offered in Russian only, as its Settings row is. */
     LUMIFLEX,
 
+    GLUCOSE_CHART_DOTS,
+
     /** The notification's chart options, shown while either chart is on. */
     NOTIFICATION_CHART,
 
@@ -463,6 +465,11 @@ internal object SettingsSearchIndex {
             keywords = listOf(R.string.glucose_palette_edit_title, R.string.glucose_arrow_forecast_title,
                 R.string.glucose_chart_range_colors_title, R.string.glucose_app_chart_range_colors_title),
             anchor = SettingsSearchAnchors.RANGE_COLORS),
+        SettingsSearchEntry(R.string.dashboard_glucose_chart_dots, DISPLAY + R.string.settings_dashboard_charts_title,
+            Symbols.ShowChartFilled, S, route("settings/display-colors"), anchor = row(R.string.dashboard_glucose_chart_dots)),
+        SettingsSearchEntry(R.string.dashboard_glucose_chart_dot_size, DISPLAY + R.string.settings_dashboard_charts_title,
+            Symbols.ShowChartFilled, S, route("settings/display-colors"), condition = SettingsSearchCondition.GLUCOSE_CHART_DOTS,
+            anchor = row(R.string.dashboard_glucose_chart_dot_size), otherwise = row(R.string.dashboard_glucose_chart_dots)),
         SettingsSearchEntry(R.string.dashboard_show_delta_title, DISPLAY + R.string.settings_dashboard_charts_title,
             Symbols.PaletteFilled, S, route("settings/display-colors"),
             anchor = SettingsSearchAnchors.DASHBOARD_DELTA),

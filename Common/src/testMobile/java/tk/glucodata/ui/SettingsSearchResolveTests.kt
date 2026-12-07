@@ -24,6 +24,8 @@ class SettingsSearchResolveTests {
     @Test
     fun aShownRowIsFoundWhereItIs() {
         val results = resolve(shown = true)
+        assertEquals(SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dot_size),
+            results.of(R.string.dashboard_glucose_chart_dot_size)?.anchor)
         assertEquals(SettingsSearchAnchors.forRow(R.string.state_dose_hint_horizon),
             results.of(R.string.state_dose_hint_horizon)?.anchor)
         assertEquals(SettingsSearchAnchors.forRow(R.string.restricted_biometric_title),
@@ -33,6 +35,8 @@ class SettingsSearchResolveTests {
     @Test
     fun aHiddenRowLeadsToWhatBringsItBackOrIsNotFound() {
         val results = resolve(shown = false)
+        assertEquals(SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dots),
+            results.of(R.string.dashboard_glucose_chart_dot_size)?.anchor)
         assertEquals(SettingsSearchAnchors.forRow(R.string.state_dose_hint_title),
             results.of(R.string.state_dose_hint_horizon)?.anchor)
         assertEquals(SettingsSearchAnchors.forRow(R.string.watch_forwarding_title),
