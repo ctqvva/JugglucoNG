@@ -28,12 +28,14 @@
 #include "passhost.hpp"
 #include "crypt.h"
 #include "backup.hpp"
+#include "CloneCheckpointDelivery.hpp"
 template<int nr> using unique_al= std::unique_ptr<uint8_t[],ardeleter<nr,uint8_t>> ;
 inline constexpr int clone_transport_unknown = 0;
 inline constexpr int clone_transport_local_ice = 1;
 inline constexpr int clone_transport_turn = 2;
 
 class Connect {
+    CloneCheckpointDelivery cloneCheckpoints;
 protected:
 public:
     std::atomic_flag senduprunning{};
@@ -45,6 +47,8 @@ public:
     Connect(int index):allindex(index) {}
     void setReceiverCommandsEnabled(bool enabled) {
         receiverCommandsEnabled.store(enabled, std::memory_order_release);
+        if (!enabled)
+            resetCloneCheckpoints();
     }
     void waitForReceiverCommandsIdle() {
         std::lock_guard<std::mutex> lock(receiverCommandsMutex);
@@ -75,6 +79,9 @@ virtual int setindex(int index) {
     bool getack();
     bool sendcommand(const unsigned char *buf,int buflen);
     bool sendfile(crypt_t *pass,const char *filename,uint32_t off,uint32_t len);
+    bool sendScanCheckpoint(crypt_t *pass, std::string_view statePath, std::string_view bytes,
+                            std::string_view pointerPath, std::string_view stateName);
+    void resetCloneCheckpoints() { cloneCheckpoints.reset(); }
     bool sendcommandpass(ascon_aead_ctx_t *ctx,const unsigned char *buf,int buflen,bool askack);
     bool sendcommand(crypt_t *pass,const unsigned char *buf,int buflen);
 //    bool noacksendcommand(crypt_t *pass,const unsigned char *buf,int buflen);
