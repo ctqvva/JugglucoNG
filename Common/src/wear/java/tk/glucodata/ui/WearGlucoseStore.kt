@@ -432,6 +432,7 @@ object WearGlucoseStore {
                 GlucosePoint(point.timestamp, value, raw).also {
                     it.color = point.color
                     it.sensorSerial = point.sensorSerial
+                    it.source = point.source
                     it.sealedDisplayValue = point.sealedDisplayValue
                     it.sealedDisplayViewMode = point.sealedDisplayViewMode
                 }
@@ -447,6 +448,7 @@ object WearGlucoseStore {
         if (points.isEmpty()) return points
         if (points.none { it.sealedDisplayValue.isFinite() && it.sealedDisplayValue > 0.1f }) return points
         return points.map { point ->
+            if (point.source == tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE) return@map point
             val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f } ?: return@map point
             val value = if (isRawMode) point.value else sealed
             val raw = if (isRawMode) sealed else point.rawValue
@@ -456,6 +458,7 @@ object WearGlucoseStore {
                 GlucosePoint(point.timestamp, value, raw).also {
                     it.color = point.color
                     it.sensorSerial = point.sensorSerial
+                    it.source = point.source
                     it.sealedDisplayValue = point.sealedDisplayValue
                     it.sealedDisplayViewMode = point.sealedDisplayViewMode
                 }
@@ -509,6 +512,7 @@ object WearGlucoseStore {
                     GlucosePoint(point.timestamp, auto, raw).also {
                         it.color = point.color
                         it.sensorSerial = point.sensorSerial
+                        it.source = point.source
                         it.sealedDisplayValue = point.sealedDisplayValue
                         it.sealedDisplayViewMode = point.sealedDisplayViewMode
                     }

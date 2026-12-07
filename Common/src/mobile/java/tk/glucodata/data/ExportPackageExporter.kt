@@ -611,7 +611,11 @@ object ExportPackageExporter {
                     sealedDisplayKey(page.last().timestamp)
                 )
                 val sealedOf: (HistoryReading) -> ReadingDisplay? = { reading ->
-                    sealedByKey[sealedDisplayKey(reading.timestamp)]
+                    if (reading.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+                        null
+                    } else {
+                        sealedByKey[sealedDisplayKey(reading.timestamp)]
+                    }
                 }
                 page.forEach { emit(it.toJson(isMmol, viewModeOf, sealedOf)) }
                 if ((exportedReadings + page.size) / PROGRESS_LOG_READINGS > exportedReadings / PROGRESS_LOG_READINGS) {

@@ -33,28 +33,90 @@ object NotificationHistorySource {
 
     private fun loadHistory(startTimeMs: Long, isMmol: Boolean, sensorSerial: String?): List<GlucosePoint> {
         val roomHistory = loadRoomHistory(startTimeMs, isMmol, sensorSerial)?.takeIf { it.isNotEmpty() }
-        if (roomHistory != null) {
-            // On the phone Room is authoritative. On the companion it only ever
-            // holds what arrived live while the app was running, so returning it
-            // hid the WearSync2 backfill sitting in native storage — the watch
-            // showed a few hours of a full day. Merge instead of shadowing.
-            if (!Applic.isWearable) return roomHistory
-            val nativeHistory = loadNativeHistory(startTimeMs, isMmol, sensorSerial)
-            if (nativeHistory.isEmpty()) return roomHistory
-            // Key by minute: the two sources timestamp the same reading
-            // differently (native is minute-aligned, Room keeps the arrival
-            // millisecond), which listed one reading two or three times.
-            val merged = TreeMap<Long, GlucosePoint>()
-            fun minuteOf(timestamp: Long) = timestamp / 60_000L
-            nativeHistory.forEach { merged[minuteOf(it.timestamp)] = it }
-            roomHistory.forEach { point ->
-                val key = minuteOf(point.timestamp)
-                val existing = merged[key]
-                if (existing == null || shouldReplace(existing, point)) merged[key] = point
-            }
-            return merged.values.sortedBy { it.timestamp }
+        if (!Applic.isWearable) {
+            return roomHistory ?: loadNativeHistory(startTimeMs, isMmol, sensorSerial)
         }
-        return loadNativeHistory(startTimeMs, isMmol, sensorSerial)
+        val base = if (roomHistory != null) {
+            // On the watch Room only holds what arrived live while the app was
+            // running, so merge with WearSync2 backfill in native storage instead
+            // of shadowing it. Preserve sub-minute SENSOR_ESTIMATE rows rather
+            // than collapsing them into minute buckets.
+            val nativeHistory = loadNativeHistory(startTimeMs, isMmol, sensorSerial)
+            if (nativeHistory.isEmpty()) roomHistory else mergeWearRoomAndNative(nativeHistory, roomHistory)
+        } else {
+            loadNativeHistory(startTimeMs, isMmol, sensorSerial)
+        }
+        val resolvedSerial = resolveSensorSerial(sensorSerial)
+        return mergeWearEstimates(base, resolvedSerial, startTimeMs, isMmol)
+    }
+
+    private fun mergeWearRoomAndNative(
+        nativeHistory: List<GlucosePoint>,
+        roomHistory: List<GlucosePoint>,
+    ): List<GlucosePoint> {
+        val mergedByMinute = TreeMap<Long, GlucosePoint>()
+        fun minuteOf(timestamp: Long) = timestamp / 60_000L
+        nativeHistory.forEach { mergedByMinute[minuteOf(it.timestamp)] = it }
+        val estimates = ArrayList<GlucosePoint>()
+        roomHistory.forEach { point ->
+            if (point.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+                estimates.add(point)
+            } else {
+                val key = minuteOf(point.timestamp)
+                val existing = mergedByMinute[key]
+                if (existing == null || shouldReplace(existing, point)) mergedByMinute[key] = point
+            }
+        }
+        val authoritative = mergedByMinute.values.sortedBy { it.timestamp }
+        if (estimates.isEmpty()) return authoritative
+        return combineAuthoritativeAndEstimates(authoritative, estimates)
+    }
+
+    private fun mergeWearEstimates(
+        authoritative: List<GlucosePoint>,
+        resolvedSerial: String?,
+        startTimeMs: Long,
+        isMmol: Boolean,
+    ): List<GlucosePoint> {
+        if (resolvedSerial.isNullOrBlank()) return authoritative
+        val stored = WearEstimateHistoryStore.getSince(resolvedSerial, startTimeMs)
+        if (stored.isEmpty()) return authoritative
+        val estimates = stored.map { entry ->
+            var value = entry.valueMgdl
+            var rawValue = entry.rawValueMgdl
+            if (isMmol) {
+                value /= MGDL_PER_MMOL
+                rawValue /= MGDL_PER_MMOL
+            }
+            GlucosePoint(entry.timestampMs, value, rawValue).also {
+                it.sensorSerial = resolvedSerial
+                it.source = GlucoseReadingSource.SENSOR_ESTIMATE
+            }
+        }
+        return combineAuthoritativeAndEstimates(authoritative, estimates)
+    }
+
+    private fun combineAuthoritativeAndEstimates(
+        authoritative: List<GlucosePoint>,
+        estimates: List<GlucosePoint>,
+    ): List<GlucosePoint> {
+        val combined = ArrayList<GlucosePoint>(authoritative.size + estimates.size)
+        combined.addAll(authoritative)
+        val acceptedEstimates = ArrayList<GlucosePoint>(estimates.size)
+        for (estimate in estimates.sortedBy { it.timestamp }) {
+            val nearAuthoritative = authoritative.any { auth ->
+                kotlin.math.abs(auth.timestamp - estimate.timestamp) < WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS
+            }
+            if (nearAuthoritative) continue
+            val nearAccepted = acceptedEstimates.any { existing ->
+                kotlin.math.abs(existing.timestamp - estimate.timestamp) < WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS
+            }
+            if (nearAccepted) continue
+            acceptedEstimates.add(estimate)
+            combined.add(estimate)
+        }
+        combined.sortBy { it.timestamp }
+        return combined
     }
 
     private fun loadNativeHistory(startTimeMs: Long, isMmol: Boolean, sensorSerial: String?): List<GlucosePoint> {

@@ -1534,6 +1534,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 val graceMs = ReadingDisplay.sealGraceMs()
                 val indexed = display.indexedDisplay()
                 mapped.map { point ->
+                    if (point.source == GlucoseReadingSource.SENSOR_ESTIMATE) return@map point
                     val sealed = indexed[displayKey(point.timestamp)]
                         ?.takeIf { it.isUsable && it.isSealedAt(nowMs, graceMs) }
                         ?.takeIf { SensorIdentity.matches(point.sensorSerial, it.sensorSerial) }
@@ -1550,6 +1551,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         value = value,
         rawValue = rawValue,
         rate = rate,
+        source = source,
     )
 
     private fun List<HistoryReadingWithUncertainty>.indexedUncertainty(): Map<Long, ReadingUncertainty> {
@@ -2252,7 +2254,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         // The lane tag travels with the value as provenance. It does not gate
         // the record: a statistic describes the main value that was shown,
         // whichever lane showed it — see HistoryChartModelBuilder.recordedMainValue.
-        val sealed = if (!freezeEnabled) {
+        val sealed = if (!freezeEnabled || reading.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
             null
         } else {
             display[displayKey(reading.timestamp)]
@@ -2932,6 +2934,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         nowMs: Long,
         graceMs: Long,
     ): ReadingDisplay? {
+        if (reading.source == GlucoseReadingSource.SENSOR_ESTIMATE) return null
         val record = display[displayKey(reading.timestamp)] ?: return null
         if (!record.isUsable || !record.isSealedAt(nowMs, graceMs)) return null
         if (!SensorIdentity.matches(reading.sensorSerial, record.sensorSerial)) return null

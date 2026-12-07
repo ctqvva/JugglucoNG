@@ -3,11 +3,14 @@ package tk.glucodata.drivers.futan
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +21,9 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import tk.glucodata.Applic
+import tk.glucodata.CloneRecoveryDirection
+import tk.glucodata.CloneRecoveryMode
+import tk.glucodata.CloneRecoveryPackageIO
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistoryRepositoryBridge
@@ -26,13 +32,24 @@ import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearEstimateHistoryStore
+import tk.glucodata.WearSync2
+import tk.glucodata.chart.HistoryChartModelBuilder
+import tk.glucodata.chart.MainSensorOwnership
+import tk.glucodata.data.CloneGlucoseRecoveryRecords
+import tk.glucodata.data.CloneGlucoseRecoveryStore
 import tk.glucodata.data.HistoryDatabase
 import tk.glucodata.data.HistoryExporter
+import tk.glucodata.data.HistoryReading
 import tk.glucodata.data.HistoryRepository
 import tk.glucodata.data.MobileHistoryRepositoryBridge
+import tk.glucodata.data.ReadingDisplay
+import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.drivers.ManagedSensorUiFamily
+import tk.glucodata.ui.buildSmoothedConsumerHistory
 import tk.glucodata.ui.stats.StatsAnalytics
 import tk.glucodata.ui.stats.StatsDateRange
+import tk.glucodata.ui.util.toSharedGlucosePoint
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -65,7 +82,17 @@ class FutanUpdateIntervalIntegrationTests {
             @JvmStatic @Implementation fun __staticInitializer__() {}
             @JvmStatic @Implementation fun lastsensorname(): String? = null
             @JvmStatic @Implementation fun activeSensors(): Array<String> = emptyArray()
-            @JvmStatic @Implementation fun getSensorUiSnapshot(serial: String?): FloatArray? = null
+            @JvmStatic @Implementation fun getSensorUiSnapshot(serial: String?): LongArray? = null
+            @JvmStatic @Implementation fun ensureSensorShell(sensorId: String?, startTimeSec: Long): Long = 1L
+            @JvmStatic @Implementation fun addGlucoseStreamBatchWithRawTemp(
+                times: LongArray?,
+                glucoses: FloatArray?,
+                raws: FloatArray?,
+                temperatures: FloatArray?,
+                sensorId: String?,
+            ): Int = times?.size ?: 0
+            @JvmStatic @Implementation fun getdataptr(serial: String?): Long = 0L
+            @JvmStatic @Implementation fun getSensorStartmsec(ptr: Long): Long = 0L
         }
     }
 
@@ -425,5 +452,395 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(expectedTimestamps.size, csvLines.size)
         assertEquals(expectedTimestamps, csvLines.map { it.substringBefore(',').toLong() })
         csvFile.delete()
+    }
+
+    private fun setFreezeDisplayedValues(enabled: Boolean) {
+        app.getSharedPreferences("calibration_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("calibration_freeze_displayed_values", enabled)
+            .commit()
+        CalibrationManager.init(app)
+    }
+
+    @Test
+    fun reactivePerSensorFlowsPreserveFifteenSecondEstimatesAndSourceProvenance(): Unit = runBlocking {
+        setFreezeDisplayedValues(false)
+        val repository = HistoryRepository(database)
+        val minute0 = 1_750_000_020_000L
+        val minute1 = minute0 + 60_000L
+
+        assertTrue(
+            repository.storeReadingsReplacingSensorBuckets(
+                sn,
+                listOf(
+                    HistoryReading(
+                        timestamp = minute0,
+                        sensorSerial = sn,
+                        value = 120f,
+                        rawValue = 0f,
+                        rate = 0f,
+                        source = GlucoseReadingSource.SENSOR,
+                    ),
+                ),
+                60_000L,
+            ),
+        )
+        val estimatePoints = listOf(
+            (minute0 + 15_000L) to 122f,
+            (minute0 + 30_000L) to 124f,
+            (minute0 + 45_000L) to 126f,
+            (minute1) to 128f,
+            (minute1 + 15_000L) to 130f,
+            (minute1 + 30_000L) to 132f,
+            (minute1 + 45_000L) to 134f,
+        )
+        estimatePoints.forEach { (ts, value) ->
+            assertTrue(
+                repository.storeSubMinuteReading(
+                    timestamp = ts,
+                    value = value,
+                    rawValue = 0f,
+                    rate = 0f,
+                    sensorSerial = sn,
+                    source = GlucoseReadingSource.SENSOR_ESTIMATE,
+                ),
+            )
+        }
+
+        val expectedTimestamps = listOf(minute0) + estimatePoints.map { it.first }
+        val expectedSources = listOf(GlucoseReadingSource.SENSOR) +
+            List(estimatePoints.size) { GlucoseReadingSource.SENSOR_ESTIMATE }
+
+        val sensorFlow = repository.getHistoryFlowForSensor(sn, minute0 - 60_000L).first()
+        val displaySensorFlow = repository.getHistoryFlowForDisplaySensor(sn, minute0 - 60_000L).first()
+
+        assertEquals(expectedTimestamps, sensorFlow.map { it.timestamp })
+        assertEquals(expectedSources, sensorFlow.map { it.source })
+        assertEquals(expectedTimestamps, displaySensorFlow.map { it.timestamp })
+        assertEquals(expectedSources, displaySensorFlow.map { it.source })
+    }
+
+    @Test
+    fun displayFreezingPreservesDistinctSubMinuteEstimateValuesAndOnlySealsAuthoritativeReadings(): Unit = runBlocking {
+        setFreezeDisplayedValues(true)
+        try {
+            val repository = HistoryRepository(database)
+            val minute0 = ReadingDisplay.minuteOf(System.currentTimeMillis() - 4L * 60L * 60L * 1000L)
+            val minute1 = minute0 + 60_000L
+
+            // Authoritative reading + three sibling 15s estimates in minute0, plus sibling estimates in minute1.
+            assertTrue(
+                repository.storeReadingsReplacingSensorBuckets(
+                    sn,
+                    listOf(
+                        HistoryReading(
+                            timestamp = minute0 + 40_000L,
+                            sensorSerial = sn,
+                            value = 118f,
+                            rawValue = 0f,
+                            rate = 0f,
+                            source = GlucoseReadingSource.SENSOR,
+                        ),
+                    ),
+                    60_000L,
+                ),
+            )
+            listOf(
+                (minute0 + 10_000L) to 135f,
+                (minute0 + 25_000L) to 138f,
+                (minute0 + 55_000L) to 141f,
+                (minute1 + 15_000L) to 144f,
+                (minute1 + 30_000L) to 147f,
+            ).forEach { (ts, value) ->
+                assertTrue(
+                    repository.storeSubMinuteReading(
+                        timestamp = ts,
+                        value = value,
+                        rawValue = 0f,
+                        rate = 0f,
+                        sensorSerial = sn,
+                        source = GlucoseReadingSource.SENSOR_ESTIMATE,
+                    ),
+                )
+            }
+
+            // Sealed ReadingDisplay exists for minute0 (well past seal grace window).
+            database.readingDisplayDao().sealAll(
+                listOf(
+                    ReadingDisplay(
+                        timestamp = minute0,
+                        sensorSerial = sn,
+                        displayMgdl = 124f,
+                        viewMode = 0,
+                        calibrationFingerprint = 1L,
+                        recordedAt = minute0 + 60_000L,
+                    ),
+                ),
+            )
+
+            val queries = listOf(
+                repository.getHistoryForDisplaySensor(sn, minute0 - 60_000L),
+                repository.getHistoryFlowForDisplaySensor(sn, minute0 - 60_000L).first(),
+                repository.getHistoryFlowForSensor(sn, minute0 - 60_000L).first(),
+            )
+            queries.forEach { points ->
+                assertEquals(6, points.size)
+                val auth = points.single { it.source == GlucoseReadingSource.SENSOR }
+                assertEquals(124f, auth.sealedDisplayValue)
+                val estimates = points.filter { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }
+                assertEquals(5, estimates.size)
+                assertTrue(
+                    "Minute-keyed ReadingDisplay must never attach to sibling SENSOR_ESTIMATE rows",
+                    estimates.all { it.sealedDisplayValue == null },
+                )
+
+                val chartModel = HistoryChartModelBuilder.build(
+                    inputs = listOf(
+                        HistoryChartModelBuilder.SeriesInput(
+                            sensorId = sn,
+                            isPrimary = true,
+                            viewMode = 0,
+                            colorArgb = 0xFF00AAFF.toInt(),
+                            points = points.map { it.toSharedGlucosePoint() },
+                        ),
+                    ),
+                    ownership = MainSensorOwnership.NONE,
+                    calibration = { _, _, _, _ -> null },
+                )
+                val drawn = chartModel.primary!!.runs.flatMap { it.points }
+                assertEquals(listOf(135f, 138f, 124f, 141f, 144f, 147f), drawn.map { it.value })
+                assertTrue(
+                    "Estimates must not be reported as presentedMainValues to hijack minute-keyed ReadingDisplay",
+                    chartModel.presentedMainValues(minute0, minute1 + 60_000L).isEmpty(),
+                )
+            }
+
+            // Smoothing pipeline preserves source provenance.
+            val smoothed = buildSmoothedConsumerHistory(
+                queries.first(),
+                evaluationSmoothingMinutes = 3,
+                evaluationCollapseMinutes = 0,
+            )
+            assertEquals(
+                queries.first().map { it.source },
+                smoothed.map { it.source },
+            )
+        } finally {
+            setFreezeDisplayedValues(false)
+        }
+    }
+
+    @Test
+    fun wearSync2RoundTripsWatchEstimatesToPhoneAndPreservesAuthoritativeOnHandoffEcho(): Unit = runBlocking {
+        setFreezeDisplayedValues(false)
+        val repository = HistoryRepository(database)
+        val baseSec = (System.currentTimeMillis() / 60_000L - 10L) * 60L
+        val baseMs = baseSec * 1000L
+
+        // 1. Watch direct-connect chunk arrives on Phone: authoritative 5m row in main triples,
+        //    three 15s sibling estimates in EST1 trailer.
+        val watchChunk = WearSync2.encodeChunk(
+            serial = sn,
+            triples = longArrayOf(baseSec, 1200L, 0L),
+            offset = 0,
+            count = 1,
+            final = true,
+            libre3Grid = 0L,
+            includeSealedTrailer = false,
+            freezeEnabled = false,
+            sealedMgdl10 = null,
+            sealedViewModes = null,
+            estimates = listOf(
+                WearSync2.EstimateWireEntry(baseSec + 15L, 1235, 0),
+                WearSync2.EstimateWireEntry(baseSec + 30L, 1260, 0),
+                WearSync2.EstimateWireEntry(baseSec + 45L, 1290, 0),
+            ),
+        )
+        WearSync2.handleChunkNow(watchChunk, readsLocallyOverride = false, companionEnabledOverride = true)
+
+        // Wait for async HistoryRepository writes to settle.
+        var stored = emptyList<HistoryReading>()
+        repeat(40) {
+            stored = database.historyDao().getReadingsSinceForSensor(sn, baseMs - 60_000L)
+            if (stored.size >= 4) return@repeat
+            delay(25L)
+        }
+        assertEquals(
+            listOf(baseMs, baseMs + 15_000L, baseMs + 30_000L, baseMs + 45_000L),
+            stored.map { it.timestamp },
+        )
+        assertEquals(GlucoseReadingSource.SENSOR, stored[0].source)
+        assertEquals(120f, stored[0].value, 0.01f)
+        assertEquals(
+            listOf(
+                GlucoseReadingSource.SENSOR_ESTIMATE,
+                GlucoseReadingSource.SENSOR_ESTIMATE,
+                GlucoseReadingSource.SENSOR_ESTIMATE,
+            ),
+            stored.drop(1).map { it.source },
+        )
+
+        // 2. Estimate-only watch chunk (count=0, EST1 only) also lands in Phone Room as SENSOR_ESTIMATE,
+        //    while an estimate colliding within <5s of authoritative baseMs is rejected and never overwrites it.
+        val echoChunk = WearSync2.encodeChunk(
+            serial = sn,
+            triples = LongArray(0),
+            offset = 0,
+            count = 0,
+            final = true,
+            libre3Grid = 0L,
+            includeSealedTrailer = false,
+            freezeEnabled = false,
+            sealedMgdl10 = null,
+            sealedViewModes = null,
+            estimates = listOf(
+                WearSync2.EstimateWireEntry(baseSec + 2L, 880, 0), // collides within <5s of authoritative baseSec
+                WearSync2.EstimateWireEntry(baseSec + 60L, 1320, 0), // valid new estimate
+            ),
+        )
+        WearSync2.handleChunkNow(echoChunk, readsLocallyOverride = false, companionEnabledOverride = true)
+
+        repeat(40) {
+            stored = database.historyDao().getReadingsSinceForSensor(sn, baseMs - 60_000L)
+            if (stored.any { it.timestamp == baseMs + 60_000L }) return@repeat
+            delay(25L)
+        }
+        assertEquals(
+            listOf(baseMs, baseMs + 15_000L, baseMs + 30_000L, baseMs + 45_000L, baseMs + 60_000L),
+            stored.map { it.timestamp },
+        )
+        assertEquals(GlucoseReadingSource.SENSOR, stored.first { it.timestamp == baseMs }.source)
+        assertEquals(120f, stored.first { it.timestamp == baseMs }.value, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, stored.last().source)
+
+        // 3. Authoritative backfill arriving later supersedes <5s estimate while keeping sibling estimates.
+        assertTrue(
+            repository.storeReadingsReplacingSensorBuckets(
+                sn,
+                listOf(
+                    HistoryReading(
+                        timestamp = baseMs + 62_000L,
+                        sensorSerial = sn,
+                        value = 135f,
+                        rawValue = 0f,
+                        rate = 0f,
+                        source = GlucoseReadingSource.SENSOR,
+                    ),
+                ),
+                60_000L,
+            ),
+        )
+        val afterBackfill = repository.getHistoryFlowForDisplaySensor(sn, baseMs - 60_000L).first()
+        assertEquals(
+            listOf(baseMs, baseMs + 15_000L, baseMs + 30_000L, baseMs + 45_000L, baseMs + 62_000L),
+            afterBackfill.map { it.timestamp },
+        )
+        assertEquals(GlucoseReadingSource.SENSOR, afterBackfill.last().source)
+        assertEquals(135f, afterBackfill.last().value, 0.01f)
+    }
+
+    @Test
+    fun cloneRecoveryOmitsEstimatesOnExportAndPreservesProvenanceOnImport(): Unit = runBlocking {
+        val repository = HistoryRepository(database)
+        val store = CloneGlucoseRecoveryStore(database)
+        val baseMs = 1_750_000_020_000L
+
+        assertTrue(
+            repository.storeReadingsReplacingSensorBuckets(
+                sn,
+                listOf(
+                    HistoryReading(
+                        timestamp = baseMs,
+                        sensorSerial = sn,
+                        value = 120f,
+                        rawValue = 0f,
+                        rate = 0f,
+                        source = GlucoseReadingSource.SENSOR,
+                    ),
+                ),
+                60_000L,
+            ),
+        )
+        assertTrue(
+            repository.storeSubMinuteReading(
+                timestamp = baseMs + 15_000L,
+                value = 125f,
+                rawValue = 0f,
+                rate = 0f,
+                sensorSerial = sn,
+                source = GlucoseReadingSource.SENSOR_ESTIMATE,
+            ),
+        )
+
+        // 1. Export omits SENSOR_ESTIMATE so older Clone peers cannot relabel estimates as authoritative.
+        val exportedFile = File(app.cacheDir, "clone-recovery-export-test.bin").apply { delete() }
+        try {
+            val manifest = store.createGlucosePackage(
+                file = exportedFile,
+                direction = CloneRecoveryDirection.SEND_TO_RECEIVER,
+                mode = CloneRecoveryMode.ONLY_MISSING,
+            )
+            assertEquals(1L, manifest.recordCounts[CloneGlucoseRecoveryRecords.READING])
+        } finally {
+            exportedFile.delete()
+        }
+
+        // 2. Defensively importing a package containing SENSOR_ESTIMATE rows preserves SENSOR_ESTIMATE
+        //    and refuses to place an estimate within <5s of an existing authoritative reading.
+        val craftedFile = File(app.cacheDir, "clone-recovery-import-test.bin").apply { delete() }
+        try {
+            val stats = CloneRecoveryPackageIO.write(
+                file = craftedFile,
+                declaredRecordTypes = CloneGlucoseRecoveryRecords.recordTypes,
+            ) { sink ->
+                sink.write(
+                    CloneGlucoseRecoveryRecords.READING,
+                    CloneGlucoseRecoveryRecords.encode(
+                        HistoryReading(
+                            timestamp = baseMs + 2_000L,
+                            sensorSerial = sn,
+                            value = 88f,
+                            rawValue = 0f,
+                            rate = 0f,
+                            source = GlucoseReadingSource.SENSOR_ESTIMATE,
+                        ),
+                    ),
+                )
+                sink.write(
+                    CloneGlucoseRecoveryRecords.READING,
+                    CloneGlucoseRecoveryRecords.encode(
+                        HistoryReading(
+                            timestamp = baseMs + 45_000L,
+                            sensorSerial = sn,
+                            value = 133f,
+                            rawValue = 0f,
+                            rate = 0f,
+                            source = GlucoseReadingSource.SENSOR_ESTIMATE,
+                        ),
+                    ),
+                )
+            }
+            val manifest = tk.glucodata.CloneRecoveryManifest(
+                protocolVersion = tk.glucodata.CloneHistoryRecoveryProtocol.PROTOCOL_VERSION,
+                jobId = tk.glucodata.CloneHistoryRecoveryProtocol.newJobId(),
+                direction = CloneRecoveryDirection.SEND_TO_RECEIVER,
+                mode = CloneRecoveryMode.ONLY_MISSING,
+                categories = tk.glucodata.CloneRecoveryCategories.GLUCOSE,
+                compressedBytes = stats.compressedBytes,
+                uncompressedBytes = stats.uncompressedBytes,
+                recordCounts = stats.recordCounts,
+                sha256 = stats.sha256,
+            )
+            store.importGlucosePackage(craftedFile, manifest, GlucoseReadingSource.CLONE_LOCAL_ICE)
+            val afterImport = database.historyDao().getReadingsSinceForSensor(sn, baseMs - 60_000L)
+            assertEquals(listOf(baseMs, baseMs + 15_000L, baseMs + 45_000L), afterImport.map { it.timestamp })
+            assertEquals(GlucoseReadingSource.SENSOR, afterImport[0].source)
+            assertEquals(120f, afterImport[0].value, 0.01f)
+            assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, afterImport[1].source)
+            assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, afterImport[2].source)
+            assertEquals(133f, afterImport[2].value, 0.01f)
+            assertNull(afterImport.firstOrNull { it.timestamp == baseMs + 2_000L })
+        } finally {
+            craftedFile.delete()
+        }
     }
 }

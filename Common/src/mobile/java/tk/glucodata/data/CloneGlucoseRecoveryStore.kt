@@ -111,6 +111,7 @@ internal class CloneGlucoseRecoveryStore(
             val page = historyDao.getRecoveryReadingsPage(afterId = afterId, limit = PAGE_SIZE)
             if (page.isEmpty()) return
             page.forEach { reading ->
+                if (reading.source == GlucoseReadingSource.SENSOR_ESTIMATE) return@forEach
                 sink.write(
                     CloneGlucoseRecoveryRecords.READING,
                     CloneGlucoseRecoveryRecords.encode(reading),
@@ -237,7 +238,14 @@ internal class CloneGlucoseRecoveryStore(
                 rows = readings,
                 deletedReadingKeys = deletedReadingKeys(readings),
                 recoverySource = recoverySource,
-            )
+            ).filterNot { row ->
+                row.source == GlucoseReadingSource.SENSOR_ESTIMATE &&
+                    historyDao.getSensorReadingsInTimeRange(
+                        sensorSerial = row.sensorSerial,
+                        startTimeInclusive = row.timestamp - ESTIMATE_AUTHORITATIVE_WINDOW_MS + 1L,
+                        endTimeExclusive = row.timestamp + ESTIMATE_AUTHORITATIVE_WINDOW_MS,
+                    ).any { it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
+            }
             if (candidates.isNotEmpty()) historyDao.insertAllIgnoring(candidates)
             readings.clear()
         }
@@ -314,7 +322,9 @@ internal class CloneGlucoseRecoveryStore(
                     val from = minutes.min()
                     val to = minutes.max() + ReadingDisplay.MINUTE_MS
                     historyDao.getReadingsBetween(from, to).forEach { reading ->
-                        existing += ReadingDisplay.minuteOf(reading.timestamp)
+                        if (reading.source != GlucoseReadingSource.SENSOR_ESTIMATE) {
+                            existing += ReadingDisplay.minuteOf(reading.timestamp)
+                        }
                     }
                 }
             return existing
@@ -332,5 +342,6 @@ internal class CloneGlucoseRecoveryStore(
     private companion object {
         const val PAGE_SIZE = 500
         const val SQL_IN_LIMIT = 900
+        const val ESTIMATE_AUTHORITATIVE_WINDOW_MS = 5_000L
     }
 }

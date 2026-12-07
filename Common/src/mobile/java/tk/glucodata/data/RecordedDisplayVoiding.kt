@@ -30,7 +30,10 @@ object RecordedDisplayVoiding {
         if (!autoLaneRewritten && !rawLaneRewritten) return emptyList()
         fun index(readings: List<HistoryReading>): Map<Long, HistoryReading> =
             HistoryBucketReplacement.collapseReadings(
-                readings.filter { tk.glucodata.SensorIdentity.matches(it.sensorSerial, sensorSerial) },
+                readings.filter {
+                    it.source != tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE &&
+                        tk.glucodata.SensorIdentity.matches(it.sensorSerial, sensorSerial)
+                },
                 ReadingDisplay.MINUTE_MS,
             ).associateBy { ReadingDisplay.minuteOf(it.timestamp) }
         val before = index(previous)
@@ -104,6 +107,7 @@ object RecordedDisplayVoiding {
         if (records.isEmpty() || rewritten.isEmpty() || historyTimestamps.isEmpty()) return emptyList()
         val byMinute = HashMap<Long, HistoryReading>(rewritten.size)
         for (reading in rewritten) {
+            if (reading.source == tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE) continue
             if (!tk.glucodata.SensorIdentity.matches(reading.sensorSerial, sensorSerial)) continue
             byMinute[ReadingDisplay.minuteOf(reading.timestamp)] = reading
         }

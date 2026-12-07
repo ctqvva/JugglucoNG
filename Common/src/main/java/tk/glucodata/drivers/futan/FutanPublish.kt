@@ -11,6 +11,7 @@ import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearEstimateHistoryStore
 import tk.glucodata.drivers.ManagedSensorUiFamily
 import tk.glucodata.drivers.VirtualGlucoseSensorBridge
 import java.util.Locale
@@ -239,14 +240,18 @@ class FutanAppSink(
         HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, raws)
     },
     private val storeIntermediateReading: (Long, Float, String) -> Unit = { timestampMs, mgdl, sensorId ->
-        HistorySyncAccess.storeSubMinuteReadingAsync(
-            timestamp = timestampMs,
-            valueMgdl = mgdl,
-            rawValueMgdl = 0f,
-            rate = 0f,
-            sensorSerial = sensorId,
-            source = GlucoseReadingSource.SENSOR_ESTIMATE,
-        )
+        if (Applic.isWearable) {
+            WearEstimateHistoryStore.record(sensorId, timestampMs, mgdl, 0f)
+        } else {
+            HistorySyncAccess.storeSubMinuteReadingAsync(
+                timestamp = timestampMs,
+                valueMgdl = mgdl,
+                rawValueMgdl = 0f,
+                rate = 0f,
+                sensorSerial = sensorId,
+                source = GlucoseReadingSource.SENSOR_ESTIMATE,
+            )
+        }
     },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val isStopped: () -> Boolean = { false },
@@ -648,6 +653,9 @@ class FutanAppSink(
             "Futan",
             family,
         )
+        if (Applic.isWearable) {
+            WearEstimateHistoryStore.pruneNear(serial, longArrayOf(reading.timestampMs))
+        }
         val nextPersistedCursor = maxOf(persistedCursor, order)
         val committedSnapshot = algorithm.snapshot()
         if (!FutanPersistence.commitProcessedStep(
