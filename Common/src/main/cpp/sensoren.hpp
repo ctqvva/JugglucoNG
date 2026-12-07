@@ -1884,14 +1884,13 @@ public:
         std::string relpath = "mirror/calibration/";
         relpath += serial;
         relpath += ".json";
-        if (!connect->senddata(pass, 0,
-                      reinterpret_cast<const senddata_t *>(json.data()),
-                      static_cast<int>(json.size()), relpath)) {
+        const int pushed = connect->pushMirrorCalibrationProfile(pass, relpath, json);
+        if (!pushed) {
           LOGGER("sendCalibrates: failed sending Kotlin profile for %s\n",
                  serial);
           return 0;
         }
-        did |= 1;
+        did |= pushed;
       }
       // Pull even when this device cannot export a profile for the sensor.
       if (!connect->pullMirrorCalibrationProfile(pass, id))

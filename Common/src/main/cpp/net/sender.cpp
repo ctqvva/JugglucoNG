@@ -162,8 +162,8 @@ std::array<unsigned char,sizeof(sendmagic)>  sendmagicspec=getsendmagic();
       }
    LOGGERTAG("testsendmagic %d success\n",getSenderIdent());
    // A new sender handshake can reuse the ICE agent. The previous logical
-   // session's acknowledged checkpoint pairs are not valid for this session.
-   resetCloneCheckpoints();
+   // session's acknowledged files are not valid for this session.
+   resetCloneDeliveryCaches();
    if(!buf[recsize-1]) {
       extern void resethost(passhost_t &host) ;
       resethost(*pass);

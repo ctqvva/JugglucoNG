@@ -765,7 +765,7 @@ public:
     if (ph.index >= 0) {
       int tohost = ph.index;
       if (auto *connect = getupdatedata()->tosend[tohost].getConnect()) {
-        connect->resetCloneCheckpoints();
+        connect->resetCloneDeliveryCaches();
       }
       clearhost(tohost);
     }
