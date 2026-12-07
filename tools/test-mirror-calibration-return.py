@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the production calibration pull/response code over an in-memory wire."""
+"""Run production calibration push, pull and response code over an in-memory wire."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +15,7 @@ def between(path, start, end):
 
 def main():
     sender = between('Common/src/main/cpp/net/sendcommands.cpp',
-                     'int Connect::pullMirrorCalibrationProfile(', 'bool Connect::sendBlueWatch(')
+                     'int Connect::pushMirrorCalibrationProfile(', 'bool Connect::sendBlueWatch(')
     receiver = between('Common/src/main/cpp/net/getcommand.cpp',
                        'static bool sendMirrorCalibrationProfile(', 'static std::string collectFileOncePayload(')
     code = r'''
@@ -29,6 +29,7 @@ def main():
 #include <string>
 #include <vector>
 #include "net/MirrorCalibrationExchange.hpp"
+#include "net/CloneAcknowledgedDelivery.hpp"
 using senddata_t = uint8_t;
 using crypt_t = int;
 constexpr uint16_t saskfile = 15;
@@ -45,7 +46,16 @@ std::string javaExportCalibrationProfile(const char *) { return receiverProfile;
 void javaImportMirrorCalibrationProfile(const char *id, const char *json) {
     importedId = id; imported = json;
 }
+struct TestClock {
+    using time_point = std::chrono::steady_clock::time_point;
+    inline static time_point time{};
+    static time_point now() { return time; }
+};
 struct Connect {
+    CloneAcknowledgedDelivery<64, 16 * 1024, 15 * 60, TestClock> cloneCalibrationProfiles;
+    std::vector<std::pair<std::string, std::string>> writes;
+    bool ice = true, failApply = false, failPush = false;
+    std::string applied;
     std::vector<uint8_t> wire;
     int requests = 0;
     bool oldPeer = false, failWrite = false, failRead = false;
@@ -55,6 +65,16 @@ struct Connect {
     uint64_t generation = 1;
     uint64_t senderConnectionGeneration() const { return generation; }
     bool isConnectedSender() const { return true; }
+    bool isICE() const { return ice; }
+    int pushMirrorCalibrationProfile(crypt_t *, std::string_view, std::string_view);
+    bool senddata(crypt_t *, int offset, const senddata_t *data,
+                  int bytes, std::string_view path) {
+        assert(offset == 0 && isMirrorCalibrationProfilePath(path));
+        writes.emplace_back(path, std::string(reinterpret_cast<const char *>(data), bytes));
+        if (failPush) return false;
+        if (!failApply) applied = writes.back().second;
+        return true;
+    }
     int pullMirrorCalibrationProfile(crypt_t *, std::string_view);
     bool s_noacksendcommand(crypt_t *, const uint8_t *, int);
     bool r_noacksendcommand(crypt_t *, const uint8_t *frame, int bytes) {
@@ -142,6 +162,60 @@ int main() {
     assert(mirrorCalibrationResponseLength(100, 0, 0) == 100);
     assert(mirrorCalibrationResponseLength(100, 0, 99) == -1);
     assert(mirrorCalibrationResponseLength(100, 0, 120) == 100);
+
+    // GlucyScope / older peers still use the same path and fileOnce bytes,
+    // answer no profile to the pull, and benefit without a peer upgrade.
+    const std::string original = R"({"revision":20,"calibrations":[{"userValue":7}]})";
+    const std::string edit = R"({"revision":20,"calibrations":[{"userValue":8}]})";
+    const std::string deletion = R"({"revision":21,"calibrations":[]})";
+    assert(original.size() == edit.size());
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, original) == 2);
+    assert(old.writes.size() == 1 && old.writes.back().first == path && old.applied == original);
+    assert(old.pullMirrorCalibrationProfile(nullptr, id) == 2 && old.requests == 2);
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, edit) == 1);
+    assert(old.applied == edit);
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+    assert(old.applied == deletion);
+    ++old.generation;
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+    old.cloneCalibrationProfiles.reset();
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+    assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 2);
+
+    // An ACK can occur even if the importer could not apply the JSON. Retry
+    // on the next ordinary sync at/after the bounded refresh time.
+    Connect transportOnly;
+    transportOnly.failApply = true;
+    assert(transportOnly.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+    assert(transportOnly.applied.empty());
+    transportOnly.failApply = false;
+    TestClock::time += std::chrono::seconds(899);
+    assert(transportOnly.pushMirrorCalibrationProfile(nullptr, path, deletion) == 2);
+    TestClock::time += std::chrono::seconds(1);
+    assert(transportOnly.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+    assert(transportOnly.applied == deletion);
+    transportOnly.failPush = true;
+    assert(transportOnly.pushMirrorCalibrationProfile(nullptr, path, edit) == 0);
+    transportOnly.failPush = false;
+    // Do not suppress the old payload after a changed write partly failed.
+    assert(transportOnly.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
+
+    // A cached outbound profile must not prevent a new remote import,
+    // including profiles from peers predating the revision field.
+    Connect both;
+    assert(both.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
+    assert(both.pushMirrorCalibrationProfile(nullptr, path, original) == 2);
+    receiverProfile = R"({"calibrations":[{"timestamp":5,"userValue":8}]})";
+    assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1);
+    assert(imported == receiverProfile);
+    receiverProfile = deletion;
+    assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1 && imported == deletion);
+
+    Connect tcp; tcp.ice = false;
+    assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
+    assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
+    assert(tcp.writes.size() == 2);
 }
 '''
     with tempfile.TemporaryDirectory(prefix='mirror-calibration-return-') as tmp:

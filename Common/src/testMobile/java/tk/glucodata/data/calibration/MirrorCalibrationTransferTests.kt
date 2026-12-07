@@ -72,6 +72,27 @@ class MirrorCalibrationTransferTests {
     }
 
     @Test
+    fun mirrorPayloadIsStableWhileManualExportKeepsItsOwnCreationTime() = runBlocking {
+        CalibrationManager.addCalibration(1_000L, 6f, 5f, 7f, sensorId = sensor)
+        val first = exported(sensor)
+        val revision = JSONObject(first).getLong("revision")
+        assertEquals(revision, JSONObject(first).getLong("createdAt"))
+        assertEquals(first, exported(sensor))
+
+        val started = System.currentTimeMillis()
+        val manual = JSONObject(requireNotNull(CalibrationManager.exportProfileForSensorAsJson(sensor)))
+        assertTrue(manual.getLong("createdAt") >= started)
+        manual.put("createdAt", revision)
+        assertEquals(first, manual.toString(2))
+
+        CalibrationManager.deleteCalibration(CalibrationManager.calibrations.value.single())
+        val deletion = exported(sensor)
+        assertNotEquals(first, deletion)
+        assertEquals(0, JSONObject(deletion).getJSONArray("calibrations").length())
+        assertEquals(deletion, exported(sensor))
+    }
+
+    @Test
     fun deletingLastPointStillOffersAnEmptyNewerProfileAfterReload() = runBlocking {
         CalibrationManager.addCalibration(1_000L, 6f, 5f, 7f, sensorId = sensor)
         val oldProfile = JSONObject(requireNotNull(CalibrationProfileAccess.exportProfileForSensorAsJson(sensor)))

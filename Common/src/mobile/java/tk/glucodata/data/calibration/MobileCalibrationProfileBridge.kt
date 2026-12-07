@@ -15,7 +15,7 @@ object MobileCalibrationProfileBridge : CalibrationProfileBridge {
         CalibrationManager.mirrorProfileSensorIds()
 
     override fun exportProfileForSensorAsJson(sensorId: String): String? =
-        CalibrationManager.exportProfileForSensorAsJson(sensorId)
+        CalibrationManager.exportProfileForSensorAsJson(sensorId, forMirror = true)
 
     override fun importMirrorProfileFromJson(json: String, overrideSensorId: String?): Boolean {
         // The old reflective bridge reported "true" whenever the call returned at all;
