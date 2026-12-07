@@ -3422,6 +3422,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Les éléments au-dessus se placent avant la caméra, les autres après</string>
     <string name="floating_layout_hidden">Masqué</string>
     <string name="floating_layout_order_desc">Faites glisser une poignée pour déplacer un élément</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Saisissez le numéro de série, la clé de 8 octets et l\'adresse MAC imprimés sur le capteur</string>
+    <string name="futan_serial_hint">Numéro de série à 14 caractères</string>
+    <string name="futan_key_label">Clé de 8 octets (hexadécimal)</string>
+    <string name="futan_mac_label">Adresse MAC</string>
+    <string name="futan_setup_failed">Impossible d\'enregistrer le capteur. Vérifiez le numéro de série, la clé et l\'adresse MAC.</string>
+    <string name="futan_setup_saved_title">Capteur enregistré</string>
+    <string name="futan_setup_searching">Pas encore connecté. Le capteur se connectera seul dès qu\'il sera à portée.</string>
+    <string name="futan_scan_rejected">Ce code QR n’est pas un code de capteur Futan.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth et audio voiture</string>
     <string name="voice_bt_audio_desc">Annoncer automatiquement les mesures en voiture ou sur un appareil Bluetooth</string>
@@ -3476,7 +3486,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d s</string>
     <string name="voice_bt_media_stream_title">Passer par le flux multimédia</string>
     <string name="voice_bt_media_stream_desc">Diffuser via l\'audio multimédia de la voiture afin que les notifications silencieuses ne le coupent pas</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID du récepteur et données de connexion</string>
@@ -3512,7 +3521,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_lingo_identity_missing">Aucune identité d’application Lingo importée</string>
     <string name="libre3_status_identity_rejected">Le capteur a refusé l’identité de l’application</string>
     <string name="libre3_managed_receiver_save_failed">Impossible d’enregistrer l’ID du récepteur. Vérifiez le stockage et réessayez. L’association NFC reste bloquée tant que l’ID n’est pas enregistré.</string>
-
     <string name="font_weight_light">Léger</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Moyen</string>

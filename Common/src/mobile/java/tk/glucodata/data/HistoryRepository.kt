@@ -1119,16 +1119,18 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 if (storedReadings.isEmpty()) {
                     return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 }
+                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
                 BatteryTrace.bump(
                     "room.history.replace_bucket_batch",
                     logEvery = 20L,
-                    detail = "serial=$sensorSerial size=${collapsedReadings.size} bucket=${bucketDurationMs}"
+                    detail = "serial=$loggedSerial size=${collapsedReadings.size} bucket=${bucketDurationMs}"
                 )
                 HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Error replacing bucket history batch for $sensorSerial", e)
+                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
+                Log.e(TAG, "Error replacing bucket history batch for $loggedSerial", e)
                 HistoryBatchWriter.Stored(BucketReplaceOutcome.FAILED)
             }
         }

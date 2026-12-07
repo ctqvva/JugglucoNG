@@ -3442,6 +3442,16 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="floating_layout_camera_desc">Üstündeki öğeler kameradan önce, diğerleri sonra yer alır</string>
     <string name="floating_layout_hidden">Gizli</string>
     <string name="floating_layout_order_desc">Bir öğeyi taşımak için tutamacı sürükleyin</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Sensör üzerinde yazan seri numarasını, 8 baytlık anahtarı ve MAC adresini girin</string>
+    <string name="futan_serial_hint">14 karakterli seri numarası</string>
+    <string name="futan_key_label">8 baytlık anahtar (onaltılık)</string>
+    <string name="futan_mac_label">MAC adresi</string>
+    <string name="futan_setup_failed">Sensör kaydedilemedi. Seri numarasını, anahtarı ve MAC adresini kontrol edin.</string>
+    <string name="futan_setup_saved_title">Sensör kaydedildi</string>
+    <string name="futan_setup_searching">Henüz bağlanmadı. Sensör menzile girdiğinde kendiliğinden bağlanacak.</string>
+    <string name="futan_scan_rejected">Bu QR kod bir Futan sensör kodu değil.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth ve araç sesi</string>
     <string name="voice_bt_audio_desc">Araç veya Bluetooth sesine bağlandığında değerleri otomatik seslendir</string>
@@ -3496,7 +3506,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="voice_bt_announce_delay_value">%1$d sn</string>
     <string name="voice_bt_media_stream_title">Medya sesi üzerinden çal</string>
     <string name="voice_bt_media_stream_desc">Sessize alınan bildirimlerin engellememesi için araç medya kanalından çal</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Alıcı kimliği ve bağlantı bilgileri</string>
@@ -3532,7 +3541,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_status_lingo_identity_missing">Lingo uygulama kimliği içe aktarılmadı</string>
     <string name="libre3_status_identity_rejected">Sensör uygulama kimliğini kabul etmedi</string>
     <string name="libre3_managed_receiver_save_failed">Alıcı kimliği kaydedilemedi. Cihaz depolamasını kontrol edip yeniden deneyin. Kimlik kaydedilene kadar NFC eşleştirmesi engellenir.</string>
-
     <string name="font_weight_light">İnce</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Orta</string>
