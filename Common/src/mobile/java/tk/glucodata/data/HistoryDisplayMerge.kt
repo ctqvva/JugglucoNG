@@ -7,6 +7,7 @@ import kotlin.math.abs
 internal object HistoryDisplayMerge {
     private const val SENSOR_MINUTE_BUCKET_MS = 60_000L
     private const val SUB_MINUTE_DEDUP_WINDOW_MS = 5_000L
+    private const val STATS_ESTIMATE_CADENCE_MS = 300_000L
     /**
      * How far past its own rows a sensor keeps ownership of a stretch.
      *
@@ -105,6 +106,52 @@ internal object HistoryDisplayMerge {
 
         val coalesced = collapseLogicalSensorBuckets(readings, resolver, logicalResolver)
         return mergeCoalesced(coalesced, resolver, RowCoverage(coalesced, resolver, logicalResolver))
+    }
+
+    /**
+     * Prevents sub-5-minute [GlucoseReadingSource.SENSOR_ESTIMATE] rows from overweighting
+     * faster-polled periods in sample-counted statistics (average, TIR, GMI, coverage).
+     *
+     * Authoritative rows are always retained unchanged. An intermediate estimate is omitted
+     * whenever an authoritative row for the same sensor already covers its 5-minute window
+     * (within [STATS_ESTIMATE_CADENCE_MS]), and any uncovered estimates are thinned to at most
+     * one representative per [STATS_ESTIMATE_CADENCE_MS].
+     */
+    fun normalizeSubMinuteEstimatesForStats(readings: List<HistoryReading>): List<HistoryReading> {
+        if (readings.none { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }) return readings
+        val authTimestampsBySensor = HashMap<String, ArrayList<Long>>()
+        for (reading in readings) {
+            if (reading.source != GlucoseReadingSource.SENSOR_ESTIMATE) {
+                authTimestampsBySensor.getOrPut(reading.sensorSerial) { ArrayList() }.add(reading.timestamp)
+            }
+        }
+        val authCursorBySensor = HashMap<String, Int>()
+        val lastKeptEstimateBySensor = HashMap<String, Long>()
+        val result = ArrayList<HistoryReading>(readings.size)
+        for (reading in readings) {
+            if (reading.source != GlucoseReadingSource.SENSOR_ESTIMATE) {
+                result.add(reading)
+                continue
+            }
+            val authTs = authTimestampsBySensor[reading.sensorSerial]
+            if (authTs != null && authTs.isNotEmpty()) {
+                var cursor = authCursorBySensor[reading.sensorSerial] ?: 0
+                while (cursor < authTs.size && authTs[cursor] <= reading.timestamp - STATS_ESTIMATE_CADENCE_MS) {
+                    cursor++
+                }
+                authCursorBySensor[reading.sensorSerial] = cursor
+                val coveredByAuth = cursor < authTs.size &&
+                    abs(authTs[cursor] - reading.timestamp) < STATS_ESTIMATE_CADENCE_MS
+                if (coveredByAuth) continue
+            }
+            val lastEstimate = lastKeptEstimateBySensor[reading.sensorSerial]
+            if (lastEstimate != null && (reading.timestamp - lastEstimate) < STATS_ESTIMATE_CADENCE_MS) {
+                continue
+            }
+            lastKeptEstimateBySensor[reading.sensorSerial] = reading.timestamp
+            result.add(reading)
+        }
+        return result
     }
 
     /**

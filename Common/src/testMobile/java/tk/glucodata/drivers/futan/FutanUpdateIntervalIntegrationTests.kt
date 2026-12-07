@@ -393,18 +393,22 @@ class FutanUpdateIntervalIntegrationTests {
         val afterRestart = restartedRepo.loadMergedWindow(sn, baseTs, anchor15Ts + 60_000L)
         assertEquals(expectedTimestamps, afterRestart.map { it.timestamp })
 
-        // 3. Statistics consumer (`getDisplayHistoryForStats` + `StatsAnalytics`) sees sub-minute points
-        // and computes sub-minute 15s cadence instead of falling back to 5 minutes!
+        // 3. Statistics consumer (`getDisplayHistoryForStats` + `StatsAnalytics`) normalizes
+        // sub-minute estimates to consistent 5-minute cadence so 15s polling cannot overweight
+        // a fast-polled interval relative to 5m native backfill.
         val statsHistory = restartedRepo.getDisplayHistoryForStats(sn, baseTs)
-        assertEquals(expectedTimestamps, statsHistory.map { it.timestamp })
-        val denseFirstWindow = statsHistory.filter { it.timestamp in anchor12Ts..(anchor12Ts + 115_000L) }
-        val cadenceMs = StatsAnalytics.estimateCadenceMillis(denseFirstWindow)
-        assertTrue("Expected ~15s cadence for 15s sub-minute stream, got ${cadenceMs}ms", cadenceMs in 14_000L..17_000L)
+        assertEquals(listOf(anchor12Ts, anchor13Ts, anchor14Ts, anchor15Ts), statsHistory.map { it.timestamp })
+        assertEquals(300_000L, StatsAnalytics.estimateCadenceMillis(statsHistory))
         val coverage = StatsAnalytics.sensorCoverage(
-            denseFirstWindow,
-            StatsDateRange(anchor12Ts, anchor12Ts + 120_000L),
+            statsHistory,
+            StatsDateRange(anchor12Ts, anchor15Ts + 300_000L),
         )
-        assertTrue("Expected high coverage for dense 15s window, got ${coverage.percent}%", coverage.percent >= 85f)
+        assertEquals(100f, coverage.percent, 0.5f)
+        // Meanwhile, an estimate-only slice (starting after anchor12Ts and ending before anchor13Ts)
+        // still yields 1 representative estimate rather than being empty or 20x over-counted.
+        val estimateOnlyStats = restartedRepo.getDisplayHistoryForStats(sn, anchor12Ts + 5_000L)
+            .filter { it.timestamp < anchor13Ts }
+        assertTrue("Estimate-only slice before next anchor should not over-count", estimateOnlyStats.size <= 1)
 
         // 4. CSV export consumer (`HistoryExporter.exportToCsv`) exports every authoritative + intermediate reading
         val csvFile = File(app.cacheDir, "futan-subminute-export-test.csv").apply { delete() }

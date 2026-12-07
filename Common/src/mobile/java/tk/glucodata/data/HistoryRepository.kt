@@ -1610,7 +1610,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             return kotlinx.coroutines.flow.flowOf(emptyList())
         }
         return dao.getHistoryFlowForSensors(serials, startTime).map { readings ->
-            mergeQueryReadings(readings, serial).map { reading ->
+            HistoryDisplayMerge.normalizeSubMinuteEstimatesForStats(mergeQueryReadings(readings, serial)).map { reading ->
                 GlucosePoint(
                     value = reading.value,
                     time = "",
@@ -1646,7 +1646,9 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)
             val nowMs = System.currentTimeMillis()
             val graceMs = ReadingDisplay.sealGraceMs()
-            mergeQueryReadings(readings, preferredSerial).map { reading ->
+            HistoryDisplayMerge.normalizeSubMinuteEstimatesForStats(
+                mergeQueryReadings(readings, preferredSerial)
+            ).map { reading ->
                 mapReadingForStats(reading, indexed, freezeEnabled, nowMs, graceMs)
             }
         }.flowOn(Dispatchers.IO)
@@ -1722,7 +1724,9 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 val display = displayRecordsFor(startTime)
                 val nowMs = System.currentTimeMillis()
                 val graceMs = ReadingDisplay.sealGraceMs()
-                mergeQueryReadings(readings, preferredSerial).map { reading ->
+                HistoryDisplayMerge.normalizeSubMinuteEstimatesForStats(
+                    mergeQueryReadings(readings, preferredSerial)
+                ).map { reading ->
                     mapReadingForStats(reading, display, display.isNotEmpty(), nowMs, graceMs)
                 }
             } catch (e: Exception) {
