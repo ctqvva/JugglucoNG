@@ -42,11 +42,11 @@ bool isNext(uint16_t prev, uint16_t next) {
     }
 bool setNext(uint16_t &prev, uint16_t next) {
     if(isNext(prev,next)) {
-        LOGGERICE("setNext prev=%d set to next=%d\n",prev,next);
+        LOGGERICEWIRE("setNext prev=%d set to next=%d\n",prev,next);
         prev=next;
         return true;
         }
-    LOGGERICE("setNext prev=%d not followed by next=%d\n",prev,next);
+    LOGGERICEWIRE("setNext prev=%d not followed by next=%d\n",prev,next);
      return false;
      }
 #ifdef JACOBSON
@@ -132,9 +132,7 @@ void ICE_data::ackeddata(juice_agent_t *agent,udp_header  *head) {
           uint32_t rel_msec=getRelMsec(starttime) ;
           int RTT=rel_msec-head->rel_msec;
           acknowledged[index]=true;
-#ifndef NOLOG
-          auto oldRTO=RTO;
-#endif
+          [[maybe_unused]] const auto oldRTO=RTO;
           setRTO(RTT);
           if(head->fin) {
             ++nextAck;
@@ -143,7 +141,7 @@ void ICE_data::ackeddata(juice_agent_t *agent,udp_header  *head) {
             std::lock_guard<std::mutex> sendWindowLock(doSendMutex);
             doSend=false;
             }
-            LOGGERICE("ackeddata: last ack ++send_trans_id=%d\n",send_trans_id);
+            LOGGERICEWIRE("ackeddata: last ack ++send_trans_id=%d\n",send_trans_id);
             lastAcked=true;
             sendCond.notify_one();
             }
@@ -165,10 +163,10 @@ void ICE_data::ackeddata(juice_agent_t *agent,udp_header  *head) {
                       }
                   } */
                }
-          LOGGERICE("ackeddata: %d trans_id=%d received acknowledgement for %d old RTO=%d  RTT=%d new RTO=%d\n",side,head->trans_id,index,oldRTO,RTT,RTO);
+          LOGGERICEWIRE("ackeddata: %d trans_id=%d received acknowledgement for %d old RTO=%d  RTT=%d new RTO=%d\n",side,head->trans_id,index,oldRTO,RTT,RTO);
           }
      else {
-          LOGGERICE("ackeddata: %d received acknowledgement for %d for different trans_id %d != %d\n",side,index,head->trans_id,send_trans_id);
+          LOGGERICEWIRE("ackeddata: %d received acknowledgement for %d for different trans_id %d != %d\n",side,index,head->trans_id,send_trans_id);
           }
     }
 void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int allindex) {
@@ -215,7 +213,7 @@ void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int a
             if(!head->ack) {
                 bool acceptedTransaction;
                 bool implicitlyAcknowledgedPrevious=false;
-                uint16_t currentSendTransaction;
+                [[maybe_unused]] uint16_t currentSendTransaction;
                 {
                 std::lock_guard<std::mutex> sendLock(sendMutex);
                 acceptedTransaction=head->trans_id==send_trans_id;
@@ -233,8 +231,8 @@ void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int a
                 }
                 if(acceptedTransaction) {
                     if(implicitlyAcknowledgedPrevious)
-                        LOGGERICE("on_recv ASK trans_id=%d implicitly acknowledged previous transaction\n",head->trans_id);
-                    LOGGERICE("on_recv allindex=%d side=%d ASK trans_id=%d same as send_trans_id\n",allindex,side,head->trans_id);
+                        LOGGERICEWIRE("on_recv ASK trans_id=%d implicitly acknowledged previous transaction\n",head->trans_id);
+                    LOGGERICEWIRE("on_recv allindex=%d side=%d ASK trans_id=%d same as send_trans_id\n",allindex,side,head->trans_id);
                     head->ack=true;
                     if(!sendWithError(agent, data,sizeof(udp_header))) {
                             return;
@@ -248,20 +246,20 @@ void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int a
                         doSendCond.notify_one();                        
                     
                     }
-                    LOGGERICE("on_recv ASK allindex=%d side=%d doSend(%p).release()\n",allindex,side,&doSend);
+                    LOGGERICEWIRE("on_recv ASK allindex=%d side=%d doSend(%p).release()\n",allindex,side,&doSend);
 
                     }
                  else
-                    LOGGERICE("on_recv side=%d ASK trans_id=%d != send_trans_id=%d\n",side,head->trans_id,currentSendTransaction);
+                    LOGGERICEWIRE("on_recv side=%d ASK trans_id=%d != send_trans_id=%d\n",side,head->trans_id,currentSendTransaction);
                 return;
                 }
          else {
             if(head->trans_id==receive_trans_id) {
-                LOGGERICE("on_recv allindex=%d side=%d ASK acknowledged trans_id=%d same as receive_trans_id\n",allindex,side,head->trans_id);
+                LOGGERICEWIRE("on_recv allindex=%d side=%d ASK acknowledged trans_id=%d same as receive_trans_id\n",allindex,side,head->trans_id);
                 askedData=true;
                 }
           else
-                LOGGERICE("on_recv side=%d ASK acknowledged trans_id=%d != receive_trans_id=%d\n",side,head->trans_id,receive_trans_id);
+                LOGGERICEWIRE("on_recv side=%d ASK acknowledged trans_id=%d != receive_trans_id=%d\n",side,head->trans_id,receive_trans_id);
             }
          };break;
        case SHUTDOWN: {
@@ -311,17 +309,17 @@ void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int a
                            }
                   if(head->trans_id==receive_trans_id) {
                     askedData=true;
-                    LOGGERICE("trans_id=%d side=%d received packet %d\n",head->trans_id,side,index);
+                    LOGGERICEWIRE("trans_id=%d side=%d received packet %d\n",head->trans_id,side,index);
                     if(index<acknowledged.size()) {
                         const char *input=data+sizeof(udp_header);
                         int  inputlen=size-sizeof(udp_header);
                         int pos= index*dataunit;
-                        LOGGERICE("%d index %d wrote %d-%d\n",side,index,pos,pos+inputlen);
+                        LOGGERICEWIRE("%d index %d wrote %d-%d\n",side,index,pos,pos+inputlen);
                         databuf.place(pos,input,inputlen);
                         if(head->fin) {
                             handledata(pos+inputlen);
                             ++receive_trans_id;
-                            LOGGERICE("%d on_recv: final packet received, handle data ++receive_trans_id =%d\n",side,receive_trans_id); 
+                            LOGGERICEWIRE("%d on_recv: final packet received, handle data ++receive_trans_id =%d\n",side,receive_trans_id);
                             
                             }
                         }
@@ -331,7 +329,7 @@ void ICE_data::on_recv(juice_agent_t *agent, const char *data, size_t size,int a
                      return;
                       }
                    }
-                LOGGERICE("%d received packet %d with different id=%d\n",side,index,head->trans_id);
+                LOGGERICEWIRE("%d received packet %d with different id=%d\n",side,index,head->trans_id);
                 return;
                 }
          else {
@@ -356,7 +354,7 @@ bool ICE_data::sendRetry(juice_agent_t *agent,const char *data, int len) {
         }
 bool ICE_data::sendWithError(juice_agent_t *agent,const char *data, int len) {
         if(ICE_data::sendRetry(agent,data,  len))  {
-            LOGGER("allindex=%d sendWithError success\n",allindex);
+            LOGGERICEWIRE("allindex=%d sendWithError success\n",allindex);
             return true;
             }
         ICEConnect *con=owner;
@@ -365,7 +363,7 @@ bool ICE_data::sendWithError(juice_agent_t *agent,const char *data, int len) {
         return false;
         }
 void ICE_data::askdata(juice_agent_t *agent) {
-        LOGGERICE("askdata receive_trans_id=%d side=%d RTO=%d\n",receive_trans_id,side,RTO);
+        LOGGERICEWIRE("askdata receive_trans_id=%d side=%d RTO=%d\n",receive_trans_id,side,RTO);
         uint32_t rel_msec=getRelMsec(starttime);
         udp_header  head{.rel_msec=rel_msec,.com=ASK,.side=side,.ack=false,.trans_id=receive_trans_id};
         sendWithError( agent, reinterpret_cast<const char *>(&head),sizeof(udp_header));
@@ -404,12 +402,12 @@ uint32_t ICE_data::sendpacket(juice_agent_t *agent,uint16_t trans_id,const char 
             bool fin;
             int sendsize;
             if(left>dataunit) {
-                LOGGERICE("side=%d trans_id=%d sendpacket send non-final %d\n",side,trans_id,index);
+                LOGGERICEWIRE("side=%d trans_id=%d sendpacket send non-final %d\n",side,trans_id,index);
                 fin=false;
                 sendsize=dataunit;
                 }
             else {
-                LOGGERICE("side=%d trans_id=%d sendpacket send final %d\n",side,trans_id,index);
+                LOGGERICEWIRE("side=%d trans_id=%d sendpacket send final %d\n",side,trans_id,index);
                 fin=true;
                 sendsize=left;
                 }
@@ -429,7 +427,7 @@ int ICE_data::senddata(juice_agent_t *agent, const char *data,int len) {
            LOGGERICE("allindex=%d side=%d: senddata  agent==null 1\n",allindex,side);
            return -1;
            }
-        LOGGERICE("allindex=%d side=%d senddata doSend(%p).acquire();\n",allindex,side,&doSend);
+        LOGGERICEWIRE("allindex=%d side=%d senddata doSend(%p).acquire();\n",allindex,side,&doSend);
         static constexpr const int waitsec=30;
         bool readyToSend;
         {
@@ -461,13 +459,14 @@ int ICE_data::senddata(juice_agent_t *agent, const char *data,int len) {
                 con->endConnection();
                 return -1;
                 }
-        LOGGERICE("side=%d start senddata %.*s %d\n",side,40,data,len);
+        LOGGERICEWIRE("host=%d side=%d starting send bytes=%d\n",allindex,side,len);
         struct timeval tv;
         gettimeofday(&tv, nullptr);
 
         uint32_t starttime2=tv.tv_sec,rel_msec;
    //     uint32_t startmsec=tv.tv_usec/100;
         int totalminuslastunits=(len-1)/dataunit;
+        unsigned retries=0;
         int trans_id;
         {
         std::lock_guard<std::mutex> lck(sendMutex);
@@ -513,7 +512,7 @@ int ICE_data::senddata(juice_agent_t *agent, const char *data,int len) {
                         auto waittime= std::chrono::microseconds(RTO*timesRTO*100);
                         auto newnow = std::chrono::system_clock::now();
                         auto waited=newnow-now;
-                        LOGGER("waited=%u msec waittime=%u msec\n", 
+                        LOGGERICEWIRE("waited=%u msec waittime=%u msec\n",
 std::chrono::duration_cast<std::chrono::milliseconds>(waited).count(),
 std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
 
@@ -536,7 +535,8 @@ std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
                                     break;
                                 if(!acknowledged[index]) {
                                         ++notack;
-                                        LOGGERICE("side=%d trans_id %d senddata packet %d not acknowledged\n",side,trans_id,index);
+                                        ++retries;
+                                        LOGGERICEWIRE("side=%d trans_id %d senddata packet %d not acknowledged\n",side,trans_id,index);
                                         // libjuice holds its connection mutex while
                                         // delivering acknowledgements. Release our
                                         // acknowledgement mutex before entering it,
@@ -555,7 +555,7 @@ std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
                                  auto newnow = std::chrono::system_clock::now();
                                  endwait=now+newwait;
                                  if(newnow<endwait) {
-                                    LOGGER("wait longer waittime=%u waited=%u\n",std::chrono::duration_cast<std::chrono::milliseconds>(newwait).count(), std::chrono::duration_cast<std::chrono::milliseconds>(newnow-now).count());
+                                    LOGGERICEWIRE("wait longer waittime=%u waited=%u\n",std::chrono::duration_cast<std::chrono::milliseconds>(newwait).count(), std::chrono::duration_cast<std::chrono::milliseconds>(newnow-now).count());
                                     sendCond.wait_until(lck,endwait, [this]{
                                                return shutdown|| sentAck;
                                                });
@@ -602,7 +602,7 @@ std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
               else {
                 auto newnow = std::chrono::system_clock::now();
                 if(newnow>=endwait) {
-                       LOGGER("trans_id=%d RTO=%d waittime=%d final took too long\n",trans_id,RTO,waittime);
+                       LOGGERICEWIRE("trans_id=%d RTO=%d waittime=%d final took too long\n",trans_id,RTO,waittime);
                        if((newnow-now)> std::chrono::microseconds(RTO*timesRTO*100*16)) {
                             LOGGERICE("%d senddata endConnection c\n",side);
                             lck.unlock();
@@ -610,7 +610,8 @@ std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
                             return -1;
                             }
                         if(!acknowledged[totalminuslastunits]) {
-                                LOGGERICE("trans_id=%d side=%d senddata final packet %d not acknowledged\n",trans_id,side,totalminuslastunits);
+                                ++retries;
+                                LOGGERICEWIRE("trans_id=%d side=%d senddata final packet %d not acknowledged\n",trans_id,side,totalminuslastunits);
                                 lck.unlock();
                                 rel_msec= sendpacket(agent, trans_id,data,len, totalminuslastunits, starttime2);
                                 lck.lock();
@@ -631,11 +632,14 @@ std::chrono::duration_cast<std::chrono::milliseconds>(waittime).count());
                             }
                      }
                   }
-        LOGGERICE("side=%d senddata last acknowledged send_trans_id =%d\n",side,send_trans_id);
         if(shutdown) {
             LOGGERICE("%d senddata: shutdown 5\n",side);
             return -1;
             }
+        // Keep a short record of bulk transfers or retries, not every ACK.
+        if (len >= 16*1024 || retries)
+            LOGGERICE("transfer complete host=%d side=%d bytes=%d packets=%d retries=%u\n",
+                      allindex,side,len,totalminuslastunits+1,retries);
         return len;
 
         }
@@ -740,7 +744,7 @@ int ICE_data::receive(juice_agent_t *agent,char *buf, const int maxbuf,int timeo
                     }
                 waittime=std::min<intmax_t>(waittime,left);
                 }
-            LOGGERICE("side=%d ICE_data::receive before wait_for %d microsecs\n",side,waittime);
+            LOGGERICEWIRE("side=%d ICE_data::receive before wait_for %d microsecs\n",side,waittime);
             {
             std::unique_lock<std::mutex> lck(receiveMutex);
             receiveCond.wait_for(lck,std::chrono::microseconds(waittime), [this,agent,&waittime,&asked,beginReceive,&lck]{
@@ -773,12 +777,12 @@ int ICE_data::receive(juice_agent_t *agent,char *buf, const int maxbuf,int timeo
                                 }
                            }
                     else {
-                        LOGGER("receive: allindex=%d side=%d receive:~isConnected\n",allindex,side);
+                        LOGGERICEWIRE("receive: allindex=%d side=%d receive:~isConnected\n",allindex,side);
                         waittime=5*60*1000*1000;
                         }
                     }
                  else {
-                      LOGGER("receive: allindex=%d side=%d askedData\n",allindex,side);
+                      LOGGERICEWIRE("receive: allindex=%d side=%d askedData\n",allindex,side);
                       waittime=5*60*1000*1000;
                       }
                  return datalen>offset;
@@ -800,7 +804,7 @@ int ICE_data::receive(juice_agent_t *agent,char *buf, const int maxbuf,int timeo
         int left=databuf.size()-offset;
         int use=std::min(left,maxbuf);
         memcpy(buf,&databuf[offset],use);
-        LOGGERICE("receivedata offset=%d len=%d\n",offset,use);
+        LOGGERICEWIRE("receivedata offset=%d len=%d\n",offset,use);
         offset+=use;
         if(offset==datalen) {
             resetReceive();

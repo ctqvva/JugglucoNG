@@ -68,7 +68,6 @@ using namespace std::literals;
 #include "net/makerandom.hpp"
 #include "BundledTurnServers.hpp"
 #include "TurnTokenResponse.hpp"
-#include "IceLogPrivacy.hpp"
 
 extern std::mutex turn_server_mutex;
 
@@ -86,7 +85,7 @@ constexpr const uLong hashfunc(const char *d, int len) {
     }
 int hostselect(std::string_view name) {
     int hash=hashfunc(name.data(),name.size())%nrhostnames;
-    LOGGERICE("hostselect(%.*s)=%d %.*s\n",name.data(),name.data(),hash,hostnames[hash].size(),hostnames[hash].data());
+    LOGGERICEWIRE("rendezvous host bucket=%d\n",hash);
     return hash;
     }
 static std::mutex ice_config_mutex;
@@ -330,8 +329,7 @@ static bool restartRejectedNegotiation(ICEConnect *con,juice_agent_t *agent,
         return false;
     traceIceRecovery(allindex,generation,"restart-requested");
     const passhost_t &host=getBackupHosts()[allindex];
-    LOGGERICE("%s %d: restart rejected negotiation: %s\n",
-              host.getICEname().data(),host.side,reason);
+    LOGGERICE("host=%d side=%d: restart rejected negotiation: %s\n",allindex,host.side,reason);
     wakeCloneSender(host,wakeall|wakereconnect);
     {
     std::lock_guard<std::mutex> lock(con->receiveThreadMutex);
@@ -665,16 +663,16 @@ static void on_candidate1(juice_agent_t *agent, const char *sdp, void *user_ptr)
        if(!con->isCurrentAgent(agent,generation))
            return;
        if(code==200) {
-             LOGGERICE( "putaddress %s %d: success: %s\n",commonLabel.data(),side, sdp);
+             LOGGERICEWIRE("putaddress host=%d side=%d candidate delivered\n",allindex,side);
             break;
             }
        if(code==400) {
-            LOGGERICE( "putaddress %s %d: failed: %s\n",commonLabel.data(),side, sdp);
+            LOGGERICE("putaddress host=%d side=%d candidate rejected HTTP=%d\n",allindex,side,code);
             restartRejectedNegotiation(con,agent,generation,allindex,
                                        "local candidate rejected");
             return;
             }
-      LOGGERICE("putaddress %s %d: ERROR: %s\n",commonLabel.data(),side,  sdp);
+      LOGGERICE("putaddress host=%d side=%d candidate delivery failed code=%d\n",allindex,side,code);
       if(!waitForCurrentAgent(con,agent,20))
           return;
       }
@@ -704,7 +702,7 @@ static void on_gathering_done1(juice_agent_t *agent, void *user_ptr) {
     std::vector<char> doneBody(body.data(),body.data()+body.size());
     std::thread th{[allindex,agent,generation,commonLabel,side,endpoint,
                     doneBody=std::move(doneBody)] {
-        LOGGERICE("Gathering done %s %d\n",commonLabel.data(),side);
+        LOGGERICE("Gathering done host=%d side=%d\n",allindex,side);
         ICEConnect *con=iceConnectionAt(allindex);
         if(!con||!con->isCurrentAgent(agent,generation))
             return;
@@ -719,14 +717,14 @@ static void on_gathering_done1(juice_agent_t *agent, void *user_ptr) {
             if(!con->isCurrentAgent(agent,generation))
                 return;
             if(code==200) {
-                LOGGERICE("%s %d: OK DONE\n",commonLabel.data(),side);
+                LOGGERICE("host=%d side=%d: OK DONE\n",allindex,side);
                 break;
                }
             if(code==400) {
-                LOGGERICE("%s %d: WRONG DONE\n",commonLabel.data(),side);
+                LOGGERICE("host=%d side=%d: WRONG DONE\n",allindex,side);
                 break;
                 }
-            LOGGERICE("%s %d: ERROR DONE code=%d\n",commonLabel.data(),side,code);
+            LOGGERICE("host=%d side=%d: ERROR DONE code=%d\n",allindex,side,code);
             if(!waitForCurrentAgent(con,agent,10))
                 return;
               };
@@ -745,7 +743,7 @@ static void on_recv1(juice_agent_t *agent, const char *data, size_t size, void *
         return;
     const passhost_t &host= getBackupHosts()[allindex];
     if(!host.ICE) {
-            LOGGERICE("ERROR: on_recv1 called on non-ICE host allindex=%d name=%s\n",allindex, host.getICEname());
+            LOGGERICE("ERROR: on_recv1 called on non-ICE host allindex=%d\n",allindex);
             return;
             }
     if(size<sizeof(udp_header)) {
@@ -773,6 +771,9 @@ static void refreshSelectedCloneTransport(ICEConnect *connection,
     const int transport = strstr(localAddr, " Relay") || strstr(remoteAddr, " Relay")
         ? clone_transport_turn
         : clone_transport_local_ice;
+    if (connection->selectedCloneTransport.load() != transport)
+        LOGGERICE("selected route host=%d transport=%s\n",connection->allindex,
+                  transport==clone_transport_turn?"relay":"direct");
     connection->selectedCloneTransport.store(transport);
 }
 
@@ -800,32 +801,6 @@ static void wakeCloneSender(const passhost_t &host,uintptr_t reason) {
         }
 }
 
-static bool diagnostics(juice_agent *agent,const char *name,bool side) {
-    bool success=true;
-    // Retrieve candidates
-    char local[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
-    char remote[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
-    if (int  res=juice_get_selected_candidates(agent, local, JUICE_MAX_CANDIDATE_SDP_STRING_LEN, remote,
-                                       JUICE_MAX_CANDIDATE_SDP_STRING_LEN);res==0) {
-        LOGGERICE("%s %d: Local candidate: %s\n",name,side, local);
-        LOGGERICE("%s %d: Remote candidate: %s\n",name,side, remote);
-        }
-    else {
-        success=false;
-        }
-    // Retrieve addresses
-    char localAddr[JUICE_MAX_ADDRESS_STRING_LEN];
-    char remoteAddr[JUICE_MAX_ADDRESS_STRING_LEN];
-    if (int res=juice_get_selected_addresses_inc_type(agent, localAddr, JUICE_MAX_ADDRESS_STRING_LEN, remoteAddr, JUICE_MAX_ADDRESS_STRING_LEN);res == 0) {
-        LOGGERICE("%s %d: Local address: %s\n", name,side,localAddr);
-        LOGGERICE("%s %d: Remote address: %s\n", name,side,remoteAddr);
-    }
-   else {
-        LOGGERICE("%s %d: juice_get_selected_addresses failed: %s (%d)\n",name,side,juiceErrorString(res),res);
-        success=false;
-      }
-      return success;
-    }
 
 /*
 void startICEReceiver(passhost_t *host,ICEConnect *con) {
@@ -848,7 +823,7 @@ static void on_state_changed1(juice_agent_t *agent, juice_state_t state, void *u
     if(!con)
         return;
     const passhost_t &host= getBackupHosts()[allindex];
-    LOGGERICE("%s %d State: %s\n", host.getICEname().data(),host.side,juice_state_to_string(state));
+    LOGGERICE("host=%d side=%d State: %s\n",allindex,host.side,juice_state_to_string(state));
     con->state=state;
     switch(state) {
         case	JUICE_STATE_GATHERING:
@@ -904,7 +879,6 @@ static void on_state_changed1(juice_agent_t *agent, juice_state_t state, void *u
                    };
             std::thread th(CONNECTED::thread,agent,allindex,generation);
             th.detach();
-            diagnostics(agent,host.getICEname().data(),host.side);
             }; break;
         case JUICE_STATE_COMPLETED:
             // libjuice reaches COMPLETED immediately after CONNECTED once the
@@ -933,7 +907,7 @@ static void on_state_changed1(juice_agent_t *agent, juice_state_t state, void *u
             con->wakeReceiver=true;
             con->receiveThreadCon.notify_one();
             }
-            std::thread th{[commonLabel,side,endpoint,
+            std::thread th{[allindex,side,endpoint,
                             failureBody=std::move(failureBody)] {
                 std::string_view failure{"/failure"sv};
                 for(int i=0;i<3;++i) {
@@ -942,10 +916,10 @@ static void on_state_changed1(juice_agent_t *agent, juice_state_t state, void *u
                         std::span(failureBody.data(),failureBody.size()),{},
                         {.verifyCertificate=endpoint.verifyCertificate});
                     if(code==200) {
-                        LOGGERICE("%s %d: OK FAILURE\n",commonLabel.data(),side);
+                        LOGGERICE("host=%d side=%d: OK FAILURE\n",allindex,side);
                         return;
                         }
-                    LOGGERICE("%s %d: ERROR FAILURE code=%d\n",commonLabel.data(),side,code);
+                    LOGGERICE("host=%d side=%d: ERROR FAILURE code=%d\n",allindex,side,code);
                     sleep(5);
                     }
                 }};
@@ -1138,8 +1112,8 @@ void wakeICEReceiversForNetworkChange(bool resetConnections,
     }
 }
 static  void juice_logger(juice_log_level_t level, const char *message) {
-        if(message&&iceLogContainsCredentials(message)) {
-            LOGGER("libjuice%d: credential details omitted\n",level);
+        if(message&&iceLogContainsPrivateDetails(message)) {
+            LOGGER("libjuice%d: private details omitted\n",level);
             return;
             }
         if(message) {
@@ -1148,16 +1122,13 @@ static  void juice_logger(juice_log_level_t level, const char *message) {
         else
             LOGGER("libjuice%d: NO MESSAGE!!!\n",level);
         }
-//juice_log_level_t juice_log_level=JUICE_LOG_LEVEL_DEBUG;
-//juice_log_level_t juice_log_level=JUICE_LOG_LEVEL_VERBOSE;
-//   juice_set_log_level(JUICE_LOG_LEVEL_WARN);
 
 class initJuice {
   public:
   initJuice() {
         LOGAR("initJuice()");
          juice_set_log_handler(&juice_logger);
-         juice_set_log_level(juice_log_level);
+         juice_set_log_level(iceJuiceLogLevel);
          };
      };
 
@@ -1382,9 +1353,9 @@ static RendezvousAttemptResult waitonDescription(
         return RendezvousAttemptResult::Failed;
     const uint64_t generation=con->currentAgentGeneration();
     CreateAgentData sdpdata(commonLabel,side,"");
-    LOGGERICE("getdescription %s via %s\n",sdpdata.data(),endpoint.host.c_str());
+    LOGGERICE("getdescription host=%d side=%d via %s\n",allindex,side,endpoint.host.c_str());
     if(commonLabel.size()<10) { //TODO: becomes 16 later
-        LOGGERICE("getdescription: ERROR %s size=%d side=%d\n",commonLabel.data(),commonLabel.size(),side);
+        LOGGERICE("getdescription host=%d side=%d: invalid label length=%zu\n",allindex,side,commonLabel.size());
         return RendezvousAttemptResult::Failed;
     }
     while(true) {
@@ -1410,7 +1381,7 @@ static RendezvousAttemptResult waitonDescription(
         if(code== 200) {
             if(resbody.size()>= (sizeof(BackDescription )+20)) {
                 const BackDescription *other=reinterpret_cast<const BackDescription *>(resbody.data());
-                LOGGERICE("getdescription SUCCESS: %s %d: Remote description in:\n%*.s\n",commonLabel.data(),side,resbody.size()-offsetof(BackDescription,description),other->description);
+                LOGGERICEWIRE("getdescription host=%d side=%d received answer bytes=%zu\n",allindex,side,resbody.size());
                 if(applyRemoteDescription(allindex,agent,generation,
                                           other->description,false))
                     return RendezvousAttemptResult::Won;
@@ -1418,7 +1389,7 @@ static RendezvousAttemptResult waitonDescription(
                     return RendezvousAttemptResult::Lost;
                 }
              else {
-                LOGGERICE("getdescription failure %s size=%d: getdescription Remote small body in :\n%.*s\n",commonLabel.data(),(int)resbody.size(),(int)resbody.size(),(const char *)resbody.data());
+                LOGGERICE("getdescription host=%d side=%d: short reply bytes=%zu\n",allindex,side,resbody.size());
                 if(!waitForAttempt(con,agent,attempt,1))
                     return stoppedAttempt(attempt);
                 }
@@ -1426,7 +1397,7 @@ static RendezvousAttemptResult waitonDescription(
          else {
             if(code<0)
                 attempt.connectFailures.fetch_add(1,std::memory_order_release);
-            LOGGERICE("getdescription failure %s %d: %s via %s returns code=%d\n",commonLabel.data(),side,sdpdata.data(),endpoint.host.c_str(),code);
+            LOGGERICE("getdescription host=%d side=%d via %s failed code=%d\n",allindex,side,endpoint.host.c_str(),code);
             if(!waitForAttempt(con,agent,attempt,5))
                 return stoppedAttempt(attempt);
             }
@@ -1438,10 +1409,9 @@ static RendezvousAttemptResult waitonDescription(
 
 // Reads our description once per agent. libjuice makes the agent that asks
 // first controlling, so side 1 must only do this after applying the offer.
-static bool prepareLocalDescription(ICEConnect *con,juice_agent *agent,
-                                    std::string_view commonLabel,bool side) {
+static bool prepareLocalDescription(ICEConnect *con,juice_agent *agent,bool side) {
     if(const int error=juice_get_local_description(agent, con->sdp, JUICE_MAX_SDP_STRING_LEN);JUICE_ERR_SUCCESS!=error) {
-        LOGGERICE("%s %d: juice_get_local_description failed: %s (%d)\n",commonLabel.data(),side,juiceErrorString(error),error);
+        LOGGERICE("host=%d side=%d: juice_get_local_description failed: %s (%d)\n",con->allindex,side,juiceErrorString(error),error);
         return  false;
         }
      con->sdplen=strlen(con->sdp);
@@ -1465,7 +1435,7 @@ static RendezvousAttemptResult putDescription(
     if(!con) return RendezvousAttemptResult::Failed;
     CreateAgentData sdpdata(commonLabel,side,con->sdp,con->sdplen);
     if(commonLabel.size()<10) { //TODO: becomes 16 later
-        LOGGERICE("putdescription: ERROR %s size=%d side=%d\n",commonLabel.data(),commonLabel.size(),side);
+        LOGGERICE("putdescription host=%d side=%d: invalid label length=%zu\n",allindex,side,commonLabel.size());
         return RendezvousAttemptResult::Failed;
     }
     const uint64_t generation=con->currentAgentGeneration();
@@ -1491,7 +1461,7 @@ static RendezvousAttemptResult putDescription(
                 }
             if(attempt.isSuperseded())
                 return RendezvousAttemptResult::Lost;
-            LOGGERICE("putdescription: %s %d via %s: Local description:\n%s\n",commonLabel.data(),side,endpoint.host.c_str(), con->sdp);
+            LOGGERICEWIRE("putdescription host=%d side=%d via %s\n",allindex,side,endpoint.host.c_str());
             auto [resbody,code]=ContextHTTPS::getContext().putRequest(
                 endpoint.host,endpoint.port,description,
                 std::span((const char *)sdpdata.data(),sdpdata.size()),{},
@@ -1507,7 +1477,7 @@ static RendezvousAttemptResult putDescription(
             if(code==200) {
                 if(resbody.size()>= (sizeof(BackDescription )+20)) {
                     const BackDescription *other=reinterpret_cast<const BackDescription *>(resbody.data());
-                    LOGGERICE("putdescription %s %d: received Remote in:\n%s\n",commonLabel.data(),side,other->description);
+                    LOGGERICEWIRE("putdescription host=%d side=%d received answer bytes=%zu\n",allindex,side,resbody.size());
                     if(side!=givefirst||
                        applyRemoteDescription(allindex,agent,generation,
                                               other->description,false))
@@ -1516,7 +1486,7 @@ static RendezvousAttemptResult putDescription(
                         return RendezvousAttemptResult::Lost;
                     }
                  else {
-                    LOGGERICE("putdescription: %s %d: Remote small body in :\n%s\n",commonLabel.data(),side,(const char *)resbody.data());
+                    LOGGERICE("putdescription host=%d side=%d: short reply bytes=%zu\n",allindex,side,resbody.size());
                     if(answerUndeliverable())
                         return RendezvousAttemptResult::Failed;
                     if(!waitForAttempt(con,agent,attempt,1))
@@ -1524,7 +1494,7 @@ static RendezvousAttemptResult putDescription(
                     }
                 }
              else if(code==400) {
-                LOGGERICE("putdescription: %s %d via %s: generation rejected\n",commonLabel.data(),side,endpoint.host.c_str());
+                LOGGERICE("putdescription host=%d side=%d via %s: generation rejected\n",allindex,side,endpoint.host.c_str());
                 // Side 1 cannot switch servers after accepting an offer. A
                 // terminal rejection must also stop the other held polls.
                 answerUndeliverable(true);
@@ -1533,7 +1503,7 @@ static RendezvousAttemptResult putDescription(
              else {
                 if(code<0)
                     attempt.connectFailures.fetch_add(1,std::memory_order_release);
-                LOGGERICE("putdescription: %s %d via %s: Http error\n",commonLabel.data(),side,endpoint.host.c_str());
+                LOGGERICE("putdescription host=%d side=%d via %s failed code=%d\n",allindex,side,endpoint.host.c_str(),code);
                 if(answerUndeliverable())
                     return RendezvousAttemptResult::Failed;
                 if(!waitForAttempt(con,agent,attempt,5))
@@ -1551,7 +1521,7 @@ static RendezvousAttemptResult putDescription(
 static bool exchangeDescriptions(ICEConnect *con,juice_agent *agent,int allindex,
                                  std::string_view commonLabel,bool side,
                                  uint64_t generation) {
-    if(side==givefirst&&!prepareLocalDescription(con,agent,commonLabel,side))
+    if(side==givefirst&&!prepareLocalDescription(con,agent,side))
         return false;
     con->phase=side!=givefirst?GetDescription:PutDescription;
     const auto &endpoints=con->rendezvousEndpoints;
@@ -1566,7 +1536,7 @@ static bool exchangeDescriptions(ICEConnect *con,juice_agent *agent,int allindex
                 if(offer!=RendezvousAttemptResult::Won)
                     return offer;
                 // Only the attempt that applied the offer gets here.
-                if(!prepareLocalDescription(con,agent,commonLabel,side))
+                if(!prepareLocalDescription(con,agent,side))
                     return RendezvousAttemptResult::Failed;
                 con->phase=PutDescription;
                 }
@@ -1579,8 +1549,8 @@ static bool exchangeDescriptions(ICEConnect *con,juice_agent *agent,int allindex
         [] { return elapsedRealtimeMilliseconds(); },
         [] { std::this_thread::sleep_for(std::chrono::milliseconds(250)); },
         [&] {
-            LOGGERICE("rendezvous %s %d: %s struggling, also trying %zu more server(s)\n",
-                      commonLabel.data(),side,endpoints.front().host.c_str(),
+            LOGGERICE("rendezvous host=%d side=%d: %s struggling, also trying %zu more server(s)\n",
+                      allindex,side,endpoints.front().host.c_str(),
                       endpoints.size()-1);
         });
     if(outcome.escalated)
@@ -1590,17 +1560,17 @@ static bool exchangeDescriptions(ICEConnect *con,juice_agent *agent,int allindex
     if(outcome.winner) {
         con->setActiveRendezvous(*outcome.winner);
         con->rendezvousExchangedUnconnected=true;
-        LOGGERICE("rendezvous %s %d: descriptions exchanged via %s\n",commonLabel.data(),
+        LOGGERICE("rendezvous host=%d side=%d: descriptions exchanged via %s\n",allindex,
                   side,endpoints[*outcome.winner].host.c_str());
         return true;
         }
     if(con->remoteDescriptionWasLocal.load()) {
-        if(side!=givefirst&&!prepareLocalDescription(con,agent,commonLabel,side))
+        if(side!=givefirst&&!prepareLocalDescription(con,agent,side))
             return false;
         con->beginRendezvous();
         return true;
         }
-    LOGGERICE("rendezvous %s %d: no server completed the exchange\n",commonLabel.data(),side);
+    LOGGERICE("rendezvous host=%d side=%d: no server completed the exchange\n",allindex,side);
     return false;
     }
 
@@ -1614,7 +1584,7 @@ bool initAgent(juice_agent *agent,int allindex) {
     if(!con) return false;
     const std::string hostname=con->rendezvousHost;
     const uint16_t rendezvousPort=con->rendezvousPort;
-    LOGGER("initAgent %s allindex=%d side=%d\n",commonLabel.data(),allindex,host.side);
+    LOGGERICE("initAgent host=%d side=%d\n",allindex,host.side);
     int32_t firstfailed=getConnectTime(allindex);
     int32_t now=time(nullptr);
     if(!firstfailed)
@@ -1633,7 +1603,7 @@ bool initAgent(juice_agent *agent,int allindex) {
                              rendezvousPort);
     const uint64_t generation=con->currentAgentGeneration();
     if(!exchangeDescriptions(con,agent,allindex,commonLabel,side,generation)) {
-        LOGGERICE("initAgent %s %d: description exchange failed\n",commonLabel.data(),side);
+        LOGGERICE("initAgent host=%d side=%d: description exchange failed\n",allindex,side);
         return false;
         }
     if(!stillworking(allindex))
@@ -1645,12 +1615,12 @@ bool initAgent(juice_agent *agent,int allindex) {
                                   std::string(commonLabel),side,
                                   con->activeRendezvousEndpoint());
         }
-    LOGGERICE("initAgent %s %d: Before juice_gather_candidates\n",commonLabel.data(),side);
+    LOGGERICEWIRE("initAgent host=%d side=%d: gathering candidates\n",allindex,side);
     con->phase=GatherCandidates;
     int ret=juice_gather_candidates(agent);
     if(con->endConnect.load()||!stillworking(allindex))
         return false;
-    LOGGERICE("initAgent %s %d: After juice_gather_candidates(%p)=%d\n",commonLabel.data(),side,agent,ret);
+    LOGGERICE("initAgent host=%d side=%d: gather candidates result=%d\n",allindex,side,ret);
     if(ret!=JUICE_ERR_SUCCESS)
         return false;
     // Callers shake hands as soon as this returns, so keep negotiating until
