@@ -1509,16 +1509,18 @@ fun InteractiveGlucoseChart(
     
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
-    val stepBuckets by rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
+    val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
     val observedExercises by rememberHealthConnectExercises(healthConnectActivity)
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
-    val ribbonExercises = remember(observedExercises, healthConnectExerciseEntries, ribbonResources) {
-        observedExercises?.let { sessions ->
+    val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
+        if (healthConnectActivity) {
             mergeRibbonExercises(
-                sessions, healthConnectExerciseEntries,
+                observedExercises, healthConnectExerciseEntries,
                 ribbonResources.getString(R.string.activity_ribbon_workout),
             ) { ribbonResources.getString(R.string.minutes_short_format, it) }
-        }.orEmpty()
+        } else {
+            emptyList()
+        }
     }
     val plotJournalMarkers = remember(journalMarkers, healthConnectActivity, healthConnectExerciseEntries) {
         if (healthConnectActivity && healthConnectExerciseEntries.isNotEmpty()) {
@@ -4183,7 +4185,6 @@ fun InteractiveGlucoseChart(
                 ActivityRibbonTargets(
                     ribbonExercises, overlayViewportStart, overlayViewportEnd,
                     overlayDataWidthPx, overlayDuration, chartHeightPx, activityColor, activeJournalMarkerPointers,
-                    chipWidth = { journalChipChromePx + journalChipTextWidth(it).coerceAtMost(journalChipMaxTextPx) + 1f },
                 ) { entryId ->
                     cancelPendingTimelineTap()
                     onDismissJournalAction?.invoke()
@@ -6019,7 +6020,7 @@ private class JournalChipMotion(private var spot: JournalChipSpot, private var t
 @Composable
 internal fun JournalMarkerChip(
     marker: JournalChartMarker,
-    label: String,
+    label: String?,
     activePointerIds: MutableSet<PointerId>,
     widthPx: Float,
     modifier: Modifier = Modifier,
@@ -6074,7 +6075,8 @@ internal fun JournalMarkerChip(
                 modifier = Modifier
                     .padding(horizontal = 8.dp, vertical = 5.dp)
                     .graphicsLayer { alpha = 1f - dim * 0.6f },
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (label == null) Arrangement.Center else Arrangement.Start,
             ) {
                 Icon(
                     imageVector = icon ?: when (marker.type) {
@@ -6087,17 +6089,19 @@ internal fun JournalMarkerChip(
                     },
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(if (label == null) 20.dp else 14.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                if (label != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 88.dp)
+                    )
+                }
                 // ui-guardrails: allow-end
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 88.dp)
-                )
             }
         }
         // Sits on the pill's corner rather than inside it, so a count coming and going never

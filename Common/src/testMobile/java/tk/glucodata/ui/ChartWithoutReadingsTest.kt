@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -95,15 +94,12 @@ class ChartWithoutReadingsTest {
         val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("Workout · 52 min")).fetchSemanticsNodes().isNotEmpty()
-        }
+        val workout = compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
         compose.onNodeWithText("Legacy chip").assertDoesNotExist()
         compose.onNodeWithText("6H").performClick()
         compose.onNodeWithText("Legacy chip").assertDoesNotExist()
-        compose.onNodeWithText("Workout · 52 min").assertExists()
-        compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
-            .performTouchInput { click() }
+        compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
+        workout.performTouchInput { click() }
         compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
@@ -114,9 +110,6 @@ class ChartWithoutReadingsTest {
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(first, second)) { tapped = it } }
 
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("Park walk · 52 min")).fetchSemanticsNodes().isNotEmpty()
-        }
         compose.onNodeWithContentDescription("Park walk · 52 min").performTouchInput { click() }
         compose.onNodeWithText(" · Park walk · 52 min", substring = true).assertExists()
         compose.onNodeWithText(" · Cycling · 52 min", substring = true).performClick()

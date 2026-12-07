@@ -37,12 +37,13 @@ class ActivityRibbonRenderingTests {
         }
         fun alpha(x: Int, y: Int) = android.graphics.Color.alpha(bitmap.getPixel(x, y))
 
-        assertTrue((32..118).all { x -> alpha(x, 76) > 0 })
-        assertTrue(alpha(75, 71) > alpha(45, 71))
-        assertEquals(0, alpha(34, 70)) // Round first cap, above the thin part of the trace.
-        assertEquals(0, alpha(135, 76)) // Missing bucket.
-        assertEquals(0, alpha(270, 73)) // Workout has no measured step contour.
-        assertTrue(alpha(270, 76) in 1..100)
-        assertEquals(0, alpha(206, 76))
+        assertTrue((32..118).all { x -> alpha(x, 96) > 0 })
+        assertTrue(alpha(75, 91) > alpha(45, 91))
+        assertEquals(0, alpha(34, 90)) // Round first cap, above the thin part of the trace.
+        assertTrue((36 until 88).all { y -> alpha(75, y) == 0 }) // Chip and gap stay clear of measured steps.
+        assertEquals(0, alpha(135, 96)) // Missing bucket.
+        assertEquals(0, alpha(270, 93)) // Workout has no measured step contour.
+        assertTrue(alpha(270, 96) in 1..100)
+        assertEquals(0, alpha(206, 96))
     }
 }

@@ -70,7 +70,7 @@ class HealthConnectActivityRibbonTests {
             exercise(4L, 199L, 210L),
             exercise(5L, 200L, 210L),
         )
-        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, { 48f }) { it.toFloat() }
+        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, 48f) { it.toFloat() }
 
         assertEquals(listOf(listOf(1L, 2L), listOf(4L)), groups.map { group -> group.exercises.map { it.entryId } })
         assertEquals(0f, groups.first().left)
@@ -106,13 +106,14 @@ class HealthConnectActivityRibbonTests {
     @Test fun viewportUsesStablePaddedQueriesAndCoarserBucketsAtWideZoom() {
         val day = 86_400_000L
         val center = Instant.parse("2026-12-06T09:10:00Z").toEpochMilli()
-        val close = activityRibbonWindow(center, 3 * 3_600_000L)
-        val wide = activityRibbonWindow(center, 3 * day)
-        assertEquals(close, activityRibbonWindow(center + 5 * 60_000L, 3 * 3_600_000L))
-        assertEquals(1L, close.bucketMinutes)
-        assertEquals(60L, wide.bucketMinutes)
-        assertTrue(wide.start <= center - 3 * day / 2)
-        assertTrue(wide.end >= center + 3 * day / 2)
+        val now = center + 2 * day
+        val close = activityStepDays(center, 3 * 3_600_000L, now)
+        val wide = activityStepDays(center, 3 * day, now)
+        assertEquals(close, activityStepDays(center + 5 * 3_600_000L, 3 * 3_600_000L, now))
+        assertEquals(1L, close.first().bucketMinutes)
+        assertEquals(60L, wide.first().bucketMinutes)
+        assertTrue(wide.minOf { it.start } <= center - 3 * day / 2)
+        assertTrue(wide.maxOf { it.end } >= center + 3 * day / 2)
     }
 
     @Test fun recognizedExercisesHaveTypeSpecificTitles() {
