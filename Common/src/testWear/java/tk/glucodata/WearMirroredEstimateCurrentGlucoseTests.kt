@@ -56,12 +56,14 @@ class WearMirroredEstimateCurrentGlucoseTests {
             var latestGlobal: strGlucose? = null
             val latestBySensor = LinkedHashMap<String, strGlucose>()
             val historyBySensor = LinkedHashMap<String, LongArray>()
+            var onNativeBatchWrite: (() -> Unit)? = null
 
             fun reset() {
                 selectedSensor = null
                 latestGlobal = null
                 latestBySensor.clear()
                 historyBySensor.clear()
+                onNativeBatchWrite = null
             }
 
             @JvmStatic @Implementation fun __staticInitializer__() {}
@@ -74,6 +76,28 @@ class WearMirroredEstimateCurrentGlucoseTests {
             @JvmStatic @Implementation fun getGlucoseHistoryForSensor(serial: String?, startSec: Long): LongArray? =
                 if (serial == null) null else historyBySensor[serial]
             @JvmStatic @Implementation fun getSensorUiSnapshot(serial: String?): LongArray? = null
+            @JvmStatic @Implementation fun ensureSensorShell(sensorId: String?, startTimeSec: Long): Long = 1L
+            @JvmStatic @Implementation fun addGlucoseStreamBatchWithRawTemp(
+                times: LongArray?,
+                glucoses: FloatArray?,
+                raws: FloatArray?,
+                temperatures: FloatArray?,
+                sensorId: String?,
+            ): Int {
+                onNativeBatchWrite?.invoke()
+                return times?.size ?: 0
+            }
+            @JvmStatic @Implementation fun importWearGlucoseStreamBatchWithRawTemp(
+                times: LongArray?,
+                glucoses: FloatArray?,
+                raws: FloatArray?,
+                temperatures: FloatArray?,
+                sensorId: String?,
+                localOwner: Boolean,
+            ): Int {
+                onNativeBatchWrite?.invoke()
+                return times?.size ?: 0
+            }
         }
     }
 
@@ -223,5 +247,104 @@ class WearMirroredEstimateCurrentGlucoseTests {
         assertNotNull(complicationAfterAuth)
         assertEquals(newerAuthMs, complicationAfterAuth!!.timeMillis)
         assertEquals(148.0f, complicationAfterAuth.value, 0.01f)
+    }
+
+    @Test
+    fun nonFinalBackfillChunkPersistsEstimatesBeforeNativeHistoryAdvancesSoRestartRetainsThem() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val authSec = nowSec - 600L
+        val est1Sec = authSec + 15L
+        val est2Sec = authSec + 30L
+
+        var writesObservedBeforeNative = -1
+        var fileExistedBeforeNative = false
+        ShadowWearNatives.onNativeBatchWrite = {
+            writesObservedBeforeNative = WearEstimateHistoryStore.writeCountForTests
+            fileExistedBeforeNative = storeFile.isFile && storeFile.length() > 0L
+        }
+
+        // Non-final backfill chunk containing both authoritative main triple and EST1 estimates.
+        val backfillChunk = WearSync2.encodeChunk(
+            serial = futanSerial,
+            triples = longArrayOf(authSec, 1200L, 0L),
+            offset = 0,
+            count = 1,
+            final = false,
+            libre3Grid = 0L,
+            includeSealedTrailer = false,
+            freezeEnabled = false,
+            sealedMgdl10 = null,
+            sealedViewModes = null,
+            estimates = listOf(
+                WearSync2.EstimateWireEntry(est1Sec, 1230, 0),
+                WearSync2.EstimateWireEntry(est2Sec, 1255, 0),
+            ),
+        )
+        WearSync2.handleChunkNow(backfillChunk, readsLocallyOverride = false)
+
+        // Estimates were durably flushed to disk BEFORE native history advanced.
+        assertEquals(1, writesObservedBeforeNative)
+        assertEquals(true, fileExistedBeforeNative)
+
+        // Simulate OS killing the watch process right after chunk 0 before final chunk arrives:
+        // drop in-memory map and force reload from disk.
+        val loadedField = WearEstimateHistoryStore::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+        val bySensorField = WearEstimateHistoryStore::class.java.getDeclaredField("bySensor").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (bySensorField.get(WearEstimateHistoryStore) as MutableMap<*, *>).clear()
+        loadedField.setBoolean(WearEstimateHistoryStore, false)
+
+        val reloaded = WearEstimateHistoryStore.getSince(futanSerial, authSec * 1000L)
+        assertEquals(listOf(est1Sec * 1000L, est2Sec * 1000L), reloaded.map { it.timestampMs })
+        assertEquals(listOf(123.0f, 125.5f), reloaded.map { it.valueMgdl })
+    }
+
+    @Test
+    fun locallyPublishedFutanEstimateCallbackIsExcludedFromCalibrationMeasuredResolution() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val authSec = nowSec - 180L
+        val estSec = nowSec - 20L
+        val authMs = authSec * 1000L
+        val estMs = estSec * 1000L
+
+        // Authoritative 5m reading sits in native storage.
+        ShadowWearNatives.selectedSensor = futanSerial
+        val authNative = strGlucose(authMs, "120", futanSerial, 0f, 1, 0)
+        ShadowWearNatives.latestGlobal = authNative
+        ShadowWearNatives.latestBySensor[futanSerial] = authNative
+        ShadowWearNatives.historyBySensor[futanSerial] = longArrayOf(authSec, 1200L, 0L)
+
+        // Local Futan driver publishes a shadow estimate 160s later through SuperGattCallback.
+        SuperGattCallback.previousglucose = notGlucose(estMs, "142", 0f, 0)
+        SuperGattCallback.previousglucosevalue = 142f
+        SuperGattCallback.previousglucosereading = LiveReadingLanes.stockEstimate(142f, Float.NaN)
+        SuperGattCallback.previousglucosesensorid = futanSerial
+
+        // Normal current resolution uses the fresh local estimate and preserves SENSOR_ESTIMATE provenance.
+        val current = CurrentGlucoseSource.getFresh(15 * 60_000L, futanSerial)
+        assertNotNull(current)
+        assertEquals(estMs, current!!.timeMillis)
+        assertEquals(142.0f, current.numericValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, current.source)
+
+        val display = CurrentDisplaySource.resolveCurrent(15 * 60_000L, futanSerial)
+        assertNotNull(display)
+        assertEquals(estMs, display!!.timeMillis)
+        assertEquals(142.0f, display.primaryValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, display.source)
+
+        // Calibration anchoring (includeEstimates=false / resolveCurrentMeasured) skips the local
+        // callback estimate and falls back cleanly to the authoritative 120 mg/dL native reading.
+        val measuredFresh = CurrentGlucoseSource.getFresh(15 * 60_000L, futanSerial, includeEstimates = false)
+        assertNotNull(measuredFresh)
+        assertEquals(authMs, measuredFresh!!.timeMillis)
+        assertEquals(120.0f, measuredFresh.numericValue, 0.01f)
+        assertEquals("native", measuredFresh.source)
+
+        val measuredDisplay = CurrentDisplaySource.resolveCurrentMeasured(15 * 60_000L, futanSerial)
+        assertNotNull(measuredDisplay)
+        assertEquals(authMs, measuredDisplay!!.timeMillis)
+        assertEquals(120.0f, measuredDisplay.primaryValue, 0.01f)
+        assertFalse(measuredDisplay.source == GlucoseReadingSource.SENSOR_ESTIMATE)
     }
 }

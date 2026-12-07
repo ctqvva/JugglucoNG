@@ -65,14 +65,14 @@ object CurrentGlucoseSource {
 
     @JvmStatic
     fun getFresh(maxAgeMillis: Long, preferredSensorId: String?): Snapshot? {
-        return getFresh(maxAgeMillis, preferredSensorId, includeSyncedEstimates = true)
+        return getFresh(maxAgeMillis, preferredSensorId, includeEstimates = true)
     }
 
     @JvmStatic
     fun getFresh(
         maxAgeMillis: Long,
         preferredSensorId: String?,
-        includeSyncedEstimates: Boolean,
+        includeEstimates: Boolean,
     ): Snapshot? {
         val now = System.currentTimeMillis()
         val targetSensor = preferredSensorId ?: SensorIdentity.resolveMainSensor()
@@ -90,7 +90,7 @@ object CurrentGlucoseSource {
                     maxAgeMillis = maxAgeMillis,
                     targetSensor = targetSensor,
                     preferredSensorId = preferredSensorId,
-                    includeSyncedEstimates = includeSyncedEstimates,
+                    includeEstimates = includeEstimates,
                 )
             },
             isTakenOver = !isCloneSensor && CloneSensorRegistry.isTakenOver(targetSensor)
@@ -127,7 +127,7 @@ object CurrentGlucoseSource {
         maxAgeMillis: Long,
         targetSensor: String?,
         preferredSensorId: String?,
-        includeSyncedEstimates: Boolean = true,
+        includeEstimates: Boolean = true,
     ): Snapshot? {
         // A sensor we handed to the other device leaves its driver holding the
         // last value it read. That value stopped being current at the handover,
@@ -135,7 +135,10 @@ object CurrentGlucoseSource {
         // and the fresh ones arriving from the device that now holds the sensor.
         val stoodDown = runCatching { SensorOwnershipRuntime.hasStoodDown(targetSensor) }
             .getOrDefault(false)
-        val callback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
+        val rawCallback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
+        val callbackIsEstimate = rawCallback?.source == GlucoseReadingSource.SENSOR_ESTIMATE
+        val authoritativeCallback = if (callbackIsEstimate) null else rawCallback
+        val localEstimateCallback = if (includeEstimates && callbackIsEstimate) rawCallback else null
         val managed = if (stoodDown) null else getFromManaged(now, maxAgeMillis, targetSensor)
         val native = if (targetSensor == null || SensorIdentity.hasNativeSensorBacking(targetSensor)) {
             getFromNative(now, maxAgeMillis)
@@ -145,26 +148,24 @@ object CurrentGlucoseSource {
         val authoritative = if (preferredSensorId.isNullOrBlank()) {
             when {
                 managed != null -> managed
-                callback != null && (targetSensor == null || SensorIdentity.matches(callback.sensorId, targetSensor)) ->
-                    enrichWithManagedRaw(callback)
+                authoritativeCallback != null &&
+                    (targetSensor == null || SensorIdentity.matches(authoritativeCallback.sensorId, targetSensor)) ->
+                    enrichWithManagedRaw(authoritativeCallback)
                 else -> enrichWithManagedRaw(native)
             }
         } else {
             when {
                 managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId) -> managed
-                callback != null && SensorIdentity.matches(callback.sensorId, preferredSensorId) ->
-                    enrichWithManagedRaw(callback)
+                authoritativeCallback != null && SensorIdentity.matches(authoritativeCallback.sensorId, preferredSensorId) ->
+                    enrichWithManagedRaw(authoritativeCallback)
                 native != null && SensorIdentity.matches(native.sensorId, preferredSensorId) ->
                     enrichWithManagedRaw(native)
                 else -> null
             }
         }
-        if (!includeSyncedEstimates) {
-            return authoritative
-        }
-        // When a preferred sensor is not the latest global native sensor, still
-        // check its own native authoritative reading so an older estimate can
-        // never override that sensor's fresher authoritative native slot.
+        // When a preferred sensor is not the latest global native sensor (or when a
+        // local callback holds an estimate while estimates are excluded for calibration),
+        // check its own native authoritative reading so authoritative precedence holds.
         val authoritativeForSensor = authoritative ?: if (!preferredSensorId.isNullOrBlank() &&
             SensorIdentity.hasNativeSensorBacking(preferredSensorId)
         ) {
@@ -172,21 +173,28 @@ object CurrentGlucoseSource {
         } else {
             null
         }
+        if (!includeEstimates) {
+            return authoritativeForSensor
+        }
+        val expectedSensor = preferredSensorId?.takeIf { it.isNotBlank() } ?: targetSensor
+        val matchingLocalEstimate = localEstimateCallback?.takeIf { candidate ->
+            expectedSensor == null || SensorIdentity.matches(candidate.sensorId, expectedSensor)
+        }
         val estimateSensor = if (!preferredSensorId.isNullOrBlank()) {
             preferredSensorId
         } else {
-            targetSensor ?: authoritativeForSensor?.sensorId
+            targetSensor ?: authoritativeForSensor?.sensorId ?: matchingLocalEstimate?.sensorId
         }
-        val estimate = getFromSyncedEstimate(
+        val syncedEstimate = getFromSyncedEstimate(
             now = now,
             maxAgeMillis = maxAgeMillis,
             targetSensor = estimateSensor,
-            allowRoomLookup = stoodDown || (managed == null && callback == null),
+            allowRoomLookup = stoodDown || (managed == null && rawCallback == null),
         )?.takeIf { candidate ->
-            val expected = preferredSensorId?.takeIf { it.isNotBlank() } ?: targetSensor
-            expected == null || SensorIdentity.matches(candidate.sensorId, expected)
+            expectedSensor == null || SensorIdentity.matches(candidate.sensorId, expectedSensor)
         }
-        return preferFresherEstimate(authoritativeForSensor, estimate)
+        val freshestEstimate = listOfNotNull(matchingLocalEstimate, syncedEstimate).maxByOrNull { it.timeMillis }
+        return preferFresherEstimate(authoritativeForSensor, freshestEstimate)
     }
 
     /**
@@ -327,7 +335,7 @@ object CurrentGlucoseSource {
             sensorId = sensorId,
             sensorGen = latest.sensorgen2,
             index = 0,
-            source = "callback"
+            source = if (reading?.isEstimate == true) GlucoseReadingSource.SENSOR_ESTIMATE else "callback"
         )
     }
 

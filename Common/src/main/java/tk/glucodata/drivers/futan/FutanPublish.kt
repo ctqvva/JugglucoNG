@@ -545,7 +545,7 @@ class FutanAppSink(
                 }
             }
             val unit = Applic.unit
-            val stock = LiveReadingLanes.stock(
+            val stock = LiveReadingLanes.stockEstimate(
                 if (unit == 1) estimate.mgdl / FutanPublish.MGDL_PER_MMOL else estimate.mgdl,
                 Float.NaN,
             )

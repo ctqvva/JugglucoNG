@@ -234,6 +234,28 @@ object WearEstimateHistoryStore {
         }
     }
 
+    /**
+     * Flushes any dirty state onto disk via [persistExecutor] before returning.
+     *
+     * Used only by background `WearSync2` chunk ingestion before advancing
+     * authoritative native history so an OS process kill mid-backfill cannot
+     * leave native history ahead of unsaved estimates. Never call from BLE
+     * GATT callbacks.
+     */
+    fun flushBlocking() {
+        val future = synchronized(lock) {
+            if (dirty) {
+                pendingFlush?.cancel(false)
+                pendingFlush = null
+            }
+            // Always submit onto persistExecutor so even an already in-flight
+            // disk write completes its atomic rename before returning.
+            persistExecutor.submit { flushPending() }
+        }
+        runCatching { future.get() }
+            .onFailure { Log.w(TAG, "flushBlocking failed: ${it.message}") }
+    }
+
     internal fun flushForTests() {
         val snapshotToPersist: Map<String, List<Entry>>?
         synchronized(lock) {
