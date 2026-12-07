@@ -184,3 +184,27 @@ shared Juggluco pipeline. It does not apply the vendor's `rateFollow` smoothing.
   small per-sensor correction; without credentials this cannot be checked.
 * The `0x0C` encoding: the vendor parser looks unused, so the driver only accepts
   values that survive a plausibility gate.
+
+## 7. First hardware run (2026-12-07)
+
+Two exported connection logs from a real patch showed three transport problems;
+none of the raw logs (sensor code, BLE address) is stored in the repository.
+
+* The advertised name ended with two U+FFFD replacement characters after the
+  six-character code. The strict `DeviceCode` regex rejects that, so the scanner
+  and the driver now read the first six valid characters after `BECGMCARE_`
+  (`normalizeBroadcastName`); QR/manual onboarding stays strict.
+* MTU negotiated to 260 ms, and the phone already reported `bond=12`
+  (`BOND_BONDED`). On several attempts the driver requested MTU immediately after
+  connect and called `discoverServices()` 250 ms later; `onServicesDiscovered`
+  never arrived and the link sat until the 10-minute watchdog. The driver now
+  discovers services first, requests MTU from `onServicesDiscovered`, waits 600 ms
+  before the CCCD write, and has a 30-second setup deadline.
+* When discovery did complete, the CCCD write returned status 129. That points at
+  a stale bond/encryption state inherited from another app or an earlier firmware.
+  The driver now removes the bond (hidden `removeBond` via reflection), waits for
+  the state to leave `BOND_BONDED`, reconnects, and re-pairs; it gives up after two
+  recovery rounds.
+
+These changes have not yet been retested against the physical patch. Until they
+are, the driver remains experimental and the K/B caveat above still applies.

@@ -226,7 +226,7 @@ fun ZikiSetupWizard(
                     runCatching { result.device?.name }.getOrNull()?.let(::add)
                     result.scanRecord?.deviceName?.let(::add)
                 }
-                val code = names.firstNotNullOfOrNull { ZikiConstants.normalizeSensorCode(it) }
+                val code = names.firstNotNullOfOrNull { ZikiConstants.normalizeBroadcastName(it) }
                 if (code != null) {
                     scope.launch {
                         if (devices.none { it == code }) devices = devices + code
