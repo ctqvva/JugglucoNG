@@ -69,10 +69,10 @@ class FutanBleManager(
     private var updateInterval: FutanUpdateInterval = Applic.app?.let {
         FutanPersistence.getUpdateInterval(it)
     } ?: FutanUpdateInterval.DEFAULT
+    private val subCurrentScheduler = FutanSubCurrentScheduler()
     private var historyCompleted = false
     private var subCurrentInFlight = false
     private var subCurrentSentAtMs = 0L
-    private var lastSubCurrentActivityMs = 0L
     private val subCurrentTimeoutRunnable = Runnable {
         if (stopped || !linkUp || mBluetoothGatt == null || !subCurrentInFlight) return@Runnable
         val elapsedMs = if (subCurrentSentAtMs > 0L) (System.currentTimeMillis() - subCurrentSentAtMs).coerceAtLeast(0L) else -1L
@@ -86,15 +86,15 @@ class FutanBleManager(
             val interval = updateInterval
             if (!interval.requiresSubCurrentPolling) return
             val current = session ?: return
+            val nowMs = System.currentTimeMillis()
             if (!subCurrentInFlight) {
                 val queueIdle = synchronized(txLock) { !txInFlight && txQueue.isEmpty() }
                 if (current.isAuthorized && !current.historyInFlight && queueIdle) {
                     val actions = current.requestCurrentSample()
                     if (actions.isNotEmpty()) {
-                        val nowMs = System.currentTimeMillis()
                         subCurrentInFlight = true
                         subCurrentSentAtMs = nowMs
-                        lastSubCurrentActivityMs = nowMs
+                        subCurrentScheduler.notePollSent(nowMs)
                         handler.removeCallbacks(subCurrentTimeoutRunnable)
                         handler.postDelayed(subCurrentTimeoutRunnable, SUB_CURRENT_TIMEOUT_MS)
                         execute(actions)
@@ -103,10 +103,7 @@ class FutanBleManager(
             } else {
                 Log.w(TAG, "subCurrent poll skipped: previous request still in flight")
             }
-            handler.removeCallbacks(this)
-            if (updateInterval.requiresSubCurrentPolling) {
-                handler.postDelayed(this, updateInterval.intervalMs)
-            }
+            scheduleSubCurrentPolling(ignorePreviousCadence = false, nowMs = nowMs, logSchedule = false)
         }
     }
     private var linkUp = false
@@ -147,7 +144,7 @@ class FutanBleManager(
         updateInterval = interval
         Applic.app?.let { FutanPersistence.setUpdateIntervalForSensor(it, SerialNumber, interval) }
         handler.post {
-            if (!stopped) scheduleSubCurrentPolling(realignNow = false)
+            if (!stopped) scheduleSubCurrentPolling(ignorePreviousCadence = true)
         }
         UiRefreshBus.requestStatusRefresh()
     }
@@ -422,15 +419,20 @@ class FutanBleManager(
                     FutanSession.Target.HISTORY,
                 )
                 is FutanSession.Action.Record -> {
+                    val nowMs = System.currentTimeMillis()
+                    if (!action.isHistory) {
+                        subCurrentScheduler.onLiveRealtimeAnchor(nowMs)
+                    }
                     val beforeProcessed = sink.processedOrder()
                     val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
                     if (accepted && !action.isHistory) {
                         markLocalReadingAccepted(action.value.timestampMs)
-                        lastSubCurrentActivityMs = System.currentTimeMillis()
-                        if (historyCompleted) scheduleSubCurrentPolling(realignNow = true)
                     }
                     val drainedLive = sink.drainPublishedLiveTimestamps()
                     drainedLive.forEach { markLocalReadingAccepted(it) }
+                    if (!action.isHistory && historyCompleted) {
+                        scheduleSubCurrentPolling(ignorePreviousCadence = false, nowMs = nowMs)
+                    }
                     val afterProcessed = sink.processedOrder()
                     session?.onProcessedOrderAdvanced(afterProcessed)
                     var recoveryLaunched = false
@@ -497,8 +499,19 @@ class FutanBleManager(
                     handler.removeCallbacks(subCurrentTimeoutRunnable)
                     subCurrentInFlight = false
                     subCurrentSentAtMs = 0L
+                    val phaseMs = subCurrentScheduler.phaseRelativeToGridMs(nowMs)
+                    val offsetBefore = subCurrentScheduler.currentPhaseOffsetMs()
+                    val phaseAdjusted = subCurrentScheduler.onSampleResponse(nowMs, action.sample.glucoseAdc)
                     if (updateInterval.requiresSubCurrentPolling) {
-                        sink.onCurrentSample(action.sample, nowMs)
+                        sink.onCurrentSample(action.sample, nowMs, phaseMs, offsetBefore)
+                        if (phaseAdjusted) {
+                            Log.i(
+                                TAG,
+                                "subCurrent phase adjusted rawAdc=${action.sample.glucoseAdc} " +
+                                    "phaseMs=$phaseMs nextOffsetMs=${subCurrentScheduler.currentPhaseOffsetMs()}",
+                            )
+                            scheduleSubCurrentPolling(ignorePreviousCadence = false, nowMs = nowMs)
+                        }
                     }
                 }
                 FutanSession.Action.HistoryComplete -> {
@@ -519,7 +532,7 @@ class FutanBleManager(
                             "processed=${sink.processedOrder()} persisted=${sink.persistedOrder()}",
                     )
                     historyCompleted = true
-                    scheduleSubCurrentPolling(realignNow = false)
+                    scheduleSubCurrentPolling(ignorePreviousCadence = false)
                 }
             }
         }
@@ -574,30 +587,41 @@ class FutanBleManager(
 
     private fun writeNow(entry: Pair<ByteArray, FutanSession.Target>) = writeNow(entry.first, entry.second)
 
-    private fun scheduleSubCurrentPolling(realignNow: Boolean) {
+    private fun scheduleSubCurrentPolling(
+        ignorePreviousCadence: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        logSchedule: Boolean = true,
+    ) {
         handler.removeCallbacks(subCurrentPollRunnable)
         val interval = updateInterval
         if (!interval.requiresSubCurrentPolling) {
-            Log.i(TAG, "subCurrent polling disabled (interval=5m)")
+            if (logSchedule) Log.i(TAG, "subCurrent polling disabled (interval=5m)")
             return
         }
         if (stopped || !linkUp || mBluetoothGatt == null || !historyCompleted) return
-        val delayMs = if (realignNow || lastSubCurrentActivityMs <= 0L) {
-            interval.intervalMs
-        } else {
-            val elapsedMs = (System.currentTimeMillis() - lastSubCurrentActivityMs).coerceAtLeast(0L)
-            (interval.intervalMs - elapsedMs).coerceAtLeast(0L)
+        val delayMs = subCurrentScheduler.nextPollDelayMs(
+            nowMs = nowMs,
+            interval = interval,
+            ignorePreviousCadence = ignorePreviousCadence,
+        )
+        if (delayMs < 0L) return
+        if (logSchedule) {
+            Log.i(
+                TAG,
+                "subCurrent polling armed interval=${interval.seconds}s delayMs=$delayMs " +
+                    "offsetMs=${subCurrentScheduler.currentPhaseOffsetMs()} " +
+                    "phaseMs=${subCurrentScheduler.phaseRelativeToGridMs(nowMs)}",
+            )
         }
-        Log.i(TAG, "subCurrent polling armed interval=${interval.seconds}s delayMs=$delayMs")
         handler.postDelayed(subCurrentPollRunnable, delayMs)
     }
 
     private fun resetTransport() {
         session = null
+        subCurrentScheduler.reset()
         historyCompleted = false
         subCurrentInFlight = false
         subCurrentSentAtMs = 0L
-        lastSubCurrentActivityMs = 0L
         settingsWrite = null
         historyWrite = null
         authWrite = null

@@ -84,11 +84,25 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(1, historyBatches.size)
         assertEquals(1, livePublished.size)
 
-        // 1. Default (1m): intermediate SUB_CURRENT sample publishes live ONLY, zero history writes, zero state change
+        // 1. Default (1m): zero-ADC SUB_CURRENT response is never published as glucose
+        assertFalse(
+            sink.onCurrentSample(
+                FutanProtocol.FutanCurrentSample(12, 3, 85, 3320, 0),
+                nowMs = nowMs + 55_000L,
+                phaseMs = 500L,
+                phaseOffsetMs = 10_000L,
+            ),
+        )
+        assertEquals(1, historyBatches.size)
+        assertEquals(1, livePublished.size)
+
+        // Valid nonzero SUB_CURRENT sample publishes live ONLY, zero history writes, zero state change
         assertTrue(
             sink.onCurrentSample(
                 FutanProtocol.FutanCurrentSample(12, 3, 85, 3320, 440),
                 nowMs = nowMs + 60_000L,
+                phaseMs = 10_000L,
+                phaseOffsetMs = 10_000L,
             ),
         )
         assertEquals(1, historyBatches.size)

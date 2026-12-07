@@ -198,6 +198,8 @@ interface FutanPublishSink {
     fun onCurrentSample(
         sample: FutanProtocol.FutanCurrentSample,
         nowMs: Long = System.currentTimeMillis(),
+        phaseMs: Long = -1L,
+        phaseOffsetMs: Long = -1L,
     ): Boolean = false
     fun flushPending(): List<FutanRawRecord>
     fun onGapUnrecoverable(fromOrder: Int, toOrder: Int): List<FutanRawRecord> = emptyList()
@@ -504,12 +506,28 @@ class FutanAppSink(
     override fun onCurrentSample(
         sample: FutanProtocol.FutanCurrentSample,
         nowMs: Long,
+        phaseMs: Long,
+        phaseOffsetMs: Long,
     ): Boolean {
         synchronized(publishLock) {
+            val adc = sample.glucoseAdc * 0.01f
+            val tempC = sample.tempAdc * 0.01f
             if (isStopped() || !FutanPersistence.isActiveSensor(context, serial)) return false
-            if (legacyUpgradePending) return false
-            if (!FutanPersistence.getUpdateInterval(context).requiresSubCurrentPolling) return false
-            val estimate = shadowEstimator.estimate(sample, nowMs) ?: return false
+            if (legacyUpgradePending) {
+                logShadowRejected("legacy_upgrade_pending", sample, adc, tempC, phaseMs, phaseOffsetMs)
+                return false
+            }
+            if (!FutanPersistence.getUpdateInterval(context).requiresSubCurrentPolling) {
+                logShadowRejected("polling_disabled", sample, adc, tempC, phaseMs, phaseOffsetMs)
+                return false
+            }
+            val estimate = when (val result = shadowEstimator.evaluate(sample, nowMs)) {
+                is FutanShadowEstimator.EstimateResult.Accepted -> result.estimate
+                is FutanShadowEstimator.EstimateResult.Rejected -> {
+                    logShadowRejected(result.reason, sample, adc, tempC, phaseMs, phaseOffsetMs)
+                    return false
+                }
+            }
             val unit = Applic.unit
             val stock = LiveReadingLanes.stock(
                 if (unit == 1) estimate.mgdl / FutanPublish.MGDL_PER_MMOL else estimate.mgdl,
@@ -518,13 +536,30 @@ class FutanAppSink(
             publishLive(stock, estimate.timestampMs, FutanPersistence.getSensorStartMs(context, serial))
             Log.i(
                 TAG,
-                "futan shadow order=${sample.orderNumber} elapsedMs=${estimate.elapsedMs} " +
+                "futan shadow order=${sample.orderNumber} adc=${formatFloat(adc)} tempC=${formatFloat(tempC)} " +
+                    "phaseMs=$phaseMs offsetMs=$phaseOffsetMs elapsedMs=${estimate.elapsedMs} " +
                     "frac=${formatFloat(estimate.blendFraction)} slot=${estimate.slot} " +
                     "samples=${estimate.sampleCount} shadowMmol=${formatFloat(estimate.shadowMmol)} " +
                     "stockMmol=${formatFloat(estimate.mmol)}",
             )
             return true
         }
+    }
+
+    private fun logShadowRejected(
+        reason: String,
+        sample: FutanProtocol.FutanCurrentSample,
+        adc: Float,
+        tempC: Float,
+        phaseMs: Long,
+        phaseOffsetMs: Long,
+    ) {
+        Log.i(
+            TAG,
+            "futan shadow rejected reason=$reason order=${sample.orderNumber} " +
+                "rawAdc=${sample.glucoseAdc} adc=${formatFloat(adc)} tempC=${formatFloat(tempC)} " +
+                "phaseMs=$phaseMs offsetMs=$phaseOffsetMs",
+        )
     }
 
     private fun drainContiguousLocked(published: MutableList<FutanRawRecord>) {

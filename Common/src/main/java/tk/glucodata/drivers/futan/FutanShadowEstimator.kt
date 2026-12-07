@@ -42,6 +42,11 @@ internal class FutanShadowEstimator {
         val sampleCount: Int,
     )
 
+    sealed class EstimateResult {
+        data class Accepted(val estimate: Estimate) : EstimateResult()
+        data class Rejected(val reason: String) : EstimateResult()
+    }
+
     private val shadowAlgorithm = FutanAlgorithm()
     private val observedBySlot = TreeMap<Int, Float>()
     private var anchor: Anchor? = null
@@ -74,15 +79,22 @@ internal class FutanShadowEstimator {
         lastEstimateTimestampMs = newAnchor.recordTimestampMs
     }
 
-    fun estimate(sample: FutanProtocol.FutanCurrentSample, nowMs: Long): Estimate? {
-        val current = anchor ?: return null
-        if (sample.orderNumber != current.order) return null
+    fun estimate(sample: FutanProtocol.FutanCurrentSample, nowMs: Long): Estimate? =
+        (evaluate(sample, nowMs) as? EstimateResult.Accepted)?.estimate
+
+    fun evaluate(sample: FutanProtocol.FutanCurrentSample, nowMs: Long): EstimateResult {
+        if (sample.glucoseAdc <= 0) return EstimateResult.Rejected("zero_adc")
+        val adc = sample.glucoseAdc * 0.01f
+        if (!adc.isFinite() || adc <= MIN_VALID_ADC || adc >= MAX_VALID_ADC) {
+            return EstimateResult.Rejected("adc_out_of_range")
+        }
+
+        val current = anchor ?: return EstimateResult.Rejected("no_anchor")
+        if (sample.orderNumber != current.order) return EstimateResult.Rejected("order_mismatch")
 
         val elapsedMs = nowMs - current.receivedAtMs
-        if (elapsedMs < MIN_ESTIMATE_ELAPSED_MS || elapsedMs >= AUTHORITATIVE_INTERVAL_MS) return null
-
-        val adc = sample.glucoseAdc * 0.01f
-        if (!adc.isFinite() || adc <= MIN_VALID_ADC || adc >= MAX_VALID_ADC) return null
+        if (elapsedMs < MIN_ESTIMATE_ELAPSED_MS) return EstimateResult.Rejected("elapsed_too_early")
+        if (elapsedMs >= AUTHORITATIVE_INTERVAL_MS) return EstimateResult.Rejected("elapsed_expired")
 
         val rawTemp = sample.tempAdc * 0.01f
         val tempC = if (rawTemp.isFinite() && rawTemp in MIN_VALID_TEMP_C..MAX_VALID_TEMP_C) {
@@ -105,31 +117,37 @@ internal class FutanShadowEstimator {
             order = nextNativeOrder,
             p = current.p,
         )
-        if (!shadowMmol.isFinite() || shadowMmol <= 0f || shadowMmol > MAX_VALID_MMOL) return null
+        if (!shadowMmol.isFinite() || shadowMmol <= 0f || shadowMmol > MAX_VALID_MMOL) {
+            return EstimateResult.Rejected("invalid_shadow_output")
+        }
 
         val frac = (elapsedMs.toDouble() / AUTHORITATIVE_INTERVAL_MS.toDouble()).coerceIn(0.0, 1.0).toFloat()
         val blendedMmol = (1f - frac) * current.authoritativeMmol + frac * shadowMmol
-        if (!blendedMmol.isFinite() || blendedMmol <= 0f || blendedMmol > MAX_VALID_MMOL) return null
+        if (!blendedMmol.isFinite() || blendedMmol <= 0f || blendedMmol > MAX_VALID_MMOL) {
+            return EstimateResult.Rejected("invalid_blended_output")
+        }
 
         // Keep estimate timestamps strictly monotonic, never in the future, and strictly below
         // `anchor.recordTimestampMs + 300s` so the next authoritative 5-minute record is never
         // rejected as out-of-order even when sensor RTC lags behind phone wall clock.
         val maxAllowedTs = minOf(nowMs, current.recordTimestampMs + AUTHORITATIVE_INTERVAL_MS - NEXT_RECORD_MARGIN_MS)
         val minAllowedTs = maxOf(current.recordTimestampMs, lastEstimateTimestampMs) + 1L
-        if (minAllowedTs > maxAllowedTs) return null
+        if (minAllowedTs > maxAllowedTs) return EstimateResult.Rejected("timestamp_out_of_window")
         val desiredTs = current.recordTimestampMs + elapsedMs
         val estimateTs = desiredTs.coerceIn(minAllowedTs, maxAllowedTs)
         lastEstimateTimestampMs = estimateTs
 
-        return Estimate(
-            timestampMs = estimateTs,
-            mmol = blendedMmol,
-            mgdl = blendedMmol * FutanPublish.MGDL_PER_MMOL,
-            shadowMmol = shadowMmol,
-            elapsedMs = elapsedMs,
-            blendFraction = frac,
-            slot = slot,
-            sampleCount = observedBySlot.size,
+        return EstimateResult.Accepted(
+            Estimate(
+                timestampMs = estimateTs,
+                mmol = blendedMmol,
+                mgdl = blendedMmol * FutanPublish.MGDL_PER_MMOL,
+                shadowMmol = shadowMmol,
+                elapsedMs = elapsedMs,
+                blendFraction = frac,
+                slot = slot,
+                sampleCount = observedBySlot.size,
+            ),
         )
     }
 
@@ -138,7 +156,7 @@ internal class FutanShadowEstimator {
         const val SLOT_DURATION_MS = 15_000L
         const val ADC_WINDOW_SIZE = 20
         const val MAX_FILL_SLOTS = 4
-        const val MIN_ESTIMATE_ELAPSED_MS = 10_000L
+        const val MIN_ESTIMATE_ELAPSED_MS = 5_000L
         const val NEXT_RECORD_MARGIN_MS = 1_000L
         const val MIN_VALID_ADC = 0.5f
         const val MAX_VALID_ADC = 50f

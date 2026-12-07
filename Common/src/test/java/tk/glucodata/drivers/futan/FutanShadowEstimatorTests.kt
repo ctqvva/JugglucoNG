@@ -484,10 +484,26 @@ class FutanShadowEstimatorTests {
         assertTrue(estimator.hasAnchor())
 
         // Wrong orderNumber rejected
-        assertNull(
-            estimator.estimate(
+        assertEquals(
+            FutanShadowEstimator.EstimateResult.Rejected("order_mismatch"),
+            estimator.evaluate(
                 FutanProtocol.FutanCurrentSample(619, 3, 85, 3350, 450),
                 nowMs = anchorTs + 60_000L,
+            ),
+        )
+
+        // Zero ADC with valid order/state/battery/temp must NEVER publish as glucose
+        assertEquals(
+            FutanShadowEstimator.EstimateResult.Rejected("zero_adc"),
+            estimator.evaluate(
+                FutanProtocol.FutanCurrentSample(620, 3, 85, 3350, 0),
+                nowMs = anchorTs + 15_000L,
+            ),
+        )
+        assertNull(
+            estimator.estimate(
+                FutanProtocol.FutanCurrentSample(620, 3, 85, 3350, 0),
+                nowMs = anchorTs + 30_000L,
             ),
         )
 
