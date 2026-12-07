@@ -64,7 +64,7 @@ def replace_region(readme, start, end, content):
 
 def rewrite(readme, release):
     tag = release['tag_name']
-    info = (f'[![Download JugglucoNG {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
+    info = (f'[![Download Glucy {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
             '[![Nightly builds](docs/assets/download-nightly.svg)]'
             f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true)')
     readme = replace_region(readme, INFO_START, INFO_END, info)
