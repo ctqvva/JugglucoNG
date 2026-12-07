@@ -46,12 +46,18 @@ class WearEstimateSyncTests {
         assertEquals(listOf(baseMs + 15_000L, baseMs + 32_000L, baseMs + 45_000L), initial.map { it.timestampMs })
         assertEquals(124.0f, initial[1].valueMgdl, 0.01f)
 
+        // Rapid 15-second updates must coalesce off the caller thread (no synchronous disk writes).
+        assertEquals(0, WearEstimateHistoryStore.writeCountForTests)
+
         // Authoritative pruning removes estimates within <5s while keeping siblings >=5s away.
         assertTrue(WearEstimateHistoryStore.pruneNear(serial, longArrayOf(baseMs + 14_000L)))
         val afterPrune = WearEstimateHistoryStore.getSince(serial, baseMs)
         assertEquals(listOf(baseMs + 32_000L, baseMs + 45_000L), afterPrune.map { it.timestampMs })
+        assertEquals(0, WearEstimateHistoryStore.writeCountForTests)
 
-        // Disk reload preserves remaining sub-minute estimates.
+        // Explicit flush persists once, and disk reload preserves remaining sub-minute estimates.
+        WearEstimateHistoryStore.flushForTests()
+        assertEquals(1, WearEstimateHistoryStore.writeCountForTests)
         val loadedField = WearEstimateHistoryStore::class.java.getDeclaredField("loaded").apply { isAccessible = true }
         val bySensorField = WearEstimateHistoryStore::class.java.getDeclaredField("bySensor").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -73,12 +79,157 @@ class WearEstimateSyncTests {
             ),
             authoritativeTimestampsMs = longArrayOf(baseMs + 60_000L),
             preserveExistingLocal = true,
-            persistNow = true,
+            persistNow = false,
         )
         val afterBatch = WearEstimateHistoryStore.getSince(serial, baseMs)
         assertEquals(listOf(baseMs + 32_000L, baseMs + 45_000L, baseMs + 75_000L), afterBatch.map { it.timestampMs })
         assertEquals(124.0f, afterBatch[0].valueMgdl, 0.01f)
         assertEquals(132.5f, afterBatch[2].valueMgdl, 0.01f)
+        assertEquals(baseMs + 75_000L, WearEstimateHistoryStore.getLatest(serial)!!.timestampMs)
+    }
+
+    @Test
+    fun interruptedHighDensitySyncResumesFromNativeCursorWithoutSkippingEstimates() {
+        // 23h20m of steady 5-minute authoritative readings (280) and 15-second estimates (5,320),
+        // strictly inside the 24h WearEstimateHistoryStore retention horizon.
+        val authCountTotal = 280
+        val baseSec = (System.currentTimeMillis() / 300_000L - authCountTotal.toLong()) * 300L
+        val authTimesSec = LongArray(authCountTotal) { idx -> baseSec + idx * 300L }
+        val estTimesList = ArrayList<Long>(authCountTotal * 19)
+        for (idx in 0 until authCountTotal) {
+            val anchor = authTimesSec[idx]
+            for (step in 1..19) {
+                estTimesList.add(anchor + step * 15L)
+            }
+        }
+        val estTimesSec = estTimesList.toLongArray()
+
+        val fullPlans = WearSync2.buildChunkPlans(authTimesSec, estTimesSec)
+        assertTrue("24h 15s stream must span multiple chunks", fullPlans.size >= 15)
+
+        // Lockstep chronological invariant: no chunk sends an authoritative reading past an unsent estimate.
+        for ((chunkIdx, plan) in fullPlans.withIndex()) {
+            assertTrue(plan.authCount <= 360)
+            assertTrue(plan.estCount <= 360)
+            val nextEstIndex = plan.estOffset + plan.estCount
+            if (plan.authCount > 0 && nextEstIndex < estTimesSec.size) {
+                val maxAuthSent = authTimesSec[plan.authOffset + plan.authCount - 1]
+                val firstUnsentEst = estTimesSec[nextEstIndex]
+                assertTrue(
+                    "chunk $chunkIdx sent authoritative $maxAuthSent ahead of unsent estimate $firstUnsentEst",
+                    maxAuthSent <= firstUnsentEst,
+                )
+            }
+        }
+
+        // Simulate link drops after chunk 0, chunk 3, and chunk 10; verify routine reconnect
+        // (fromSec = lastAuthSec - 15m overlap, no extra persistent cursor) recovers 100% of
+        // authoritative readings and 100% of estimates with idempotent duplicate overlap.
+        val incrementalOverlapSec = 15L * 60L
+        for (dropAfterChunk in listOf(0, 3, 10)) {
+            WearEstimateHistoryStore.clearForTests()
+            val receivedAuth = LinkedHashSet<Long>()
+
+            fun deliverRange(fromSec: Long, stopAfterChunk: Int?) {
+                val sliceAuth = authTimesSec.filter { it >= fromSec }.toLongArray()
+                val sliceEst = estTimesSec.filter { it >= fromSec }.toLongArray()
+                val plans = WearSync2.buildChunkPlans(sliceAuth, sliceEst)
+                for ((idx, plan) in plans.withIndex()) {
+                    val authStampsMs = LongArray(plan.authCount) { i ->
+                        val sec = sliceAuth[plan.authOffset + i]
+                        receivedAuth.add(sec)
+                        sec * 1000L
+                    }
+                    val estEntries = List(plan.estCount) { i ->
+                        val sec = sliceEst[plan.estOffset + i]
+                        WearEstimateHistoryStore.Entry(sec * 1000L, 115f + (i % 20) * 0.5f, 0f)
+                    }
+                    WearEstimateHistoryStore.recordBatch(
+                        serial = serial,
+                        entries = estEntries,
+                        authoritativeTimestampsMs = authStampsMs,
+                        preserveExistingLocal = false,
+                        persistNow = false,
+                    )
+                    if (stopAfterChunk != null && idx == stopAfterChunk) break
+                }
+            }
+
+            // Initial transfer drops mid-flight.
+            deliverRange(fromSec = baseSec, stopAfterChunk = dropAfterChunk)
+            assertTrue("partial transfer must have received some authoritative rows", receivedAuth.isNotEmpty())
+            assertTrue("partial transfer must not have received all estimates yet",
+                WearEstimateHistoryStore.getSince(serial, baseSec * 1000L).size < estTimesSec.size)
+
+            // Routine reconnect resumes from latest native authoritative timestamp minus 15m overlap.
+            val resumeFromSec = (receivedAuth.max() - incrementalOverlapSec).coerceAtLeast(baseSec)
+            deliverRange(fromSec = resumeFromSec, stopAfterChunk = null)
+
+            // Also deliver a duplicate tail push to verify idempotence.
+            deliverRange(fromSec = authTimesSec.last() - 8L * 60L, stopAfterChunk = null)
+
+            assertEquals("all authoritative rows must be recovered after drop@$dropAfterChunk",
+                authTimesSec.toList(), receivedAuth.sorted())
+            val storedEstSecs = WearEstimateHistoryStore.getSince(serial, baseSec * 1000L)
+                .map { it.timestampMs / 1000L }
+            assertEquals("all 5,472 estimates must be recovered without gaps after drop@$dropAfterChunk",
+                estTimesSec.toList(), storedEstSecs)
+        }
+
+        // Estimate-only gap >360 estimates before a later authoritative reading keeps authCount=0 first
+        // so native cursor does not jump ahead of unsent estimates, and marks lastAuthChunk final for older peers.
+        val gapEstTimes = LongArray(400) { i -> baseSec + i * 15L }
+        val laterAuthTimes = longArrayOf(baseSec + 420L * 15L)
+        val gapPlans = WearSync2.buildChunkPlans(laterAuthTimes, gapEstTimes)
+        assertEquals(2, gapPlans.size)
+        assertEquals(0, gapPlans[0].authCount)
+        assertEquals(360, gapPlans[0].estCount)
+        assertFalse(gapPlans[0].final)
+        assertEquals(1, gapPlans[1].authCount)
+        assertEquals(40, gapPlans[1].estCount)
+        assertTrue(gapPlans[1].final)
+
+        // Older-peer compatibility: when trailing estimate-only chunks follow the last authoritative chunk,
+        // the last authoritative chunk still carries final=true so older watches persist sealed metadata.
+        val earlyAuth = longArrayOf(baseSec)
+        val trailingEst = LongArray(400) { i -> baseSec + (i + 1) * 15L }
+        val trailingPlans = WearSync2.buildChunkPlans(earlyAuth, trailingEst)
+        assertEquals(2, trailingPlans.size)
+        assertEquals(1, trailingPlans[0].authCount)
+        assertTrue("last authoritative chunk must be marked final for older peers", trailingPlans[0].final)
+        assertEquals(0, trailingPlans[1].authCount)
+        assertEquals(40, trailingPlans[1].estCount)
+        assertTrue(trailingPlans[1].final)
+    }
+
+    @Test
+    fun currentGlucoseSourcePreferFresherEstimateEnforcesAuthoritativePrecedence() {
+        val t0 = 1_795_000_020_000L
+        fun snap(timeMs: Long, value: Float, source: String) = CurrentGlucoseSource.Snapshot(
+            timeMillis = timeMs,
+            valueText = "",
+            numericValue = value,
+            rawNumericValue = Float.NaN,
+            rate = Float.NaN,
+            sensorId = serial,
+            sensorGen = 0,
+            index = 0,
+            source = source,
+        )
+        val auth = snap(t0, 120f, "native")
+
+        // Estimate within <5s of authoritative loses to authoritative.
+        assertEquals(auth, CurrentGlucoseSource.preferFresherEstimate(auth, snap(t0 + 4_999L, 125f, GlucoseReadingSource.SENSOR_ESTIMATE)))
+        // Older estimate loses to authoritative.
+        assertEquals(auth, CurrentGlucoseSource.preferFresherEstimate(auth, snap(t0 - 15_000L, 118f, GlucoseReadingSource.SENSOR_ESTIMATE)))
+        // Estimate >= 5s newer wins and keeps SENSOR_ESTIMATE provenance.
+        val freshEst = snap(t0 + 15_000L, 128f, GlucoseReadingSource.SENSOR_ESTIMATE)
+        val chosen = CurrentGlucoseSource.preferFresherEstimate(auth, freshEst)
+        assertEquals(freshEst, chosen)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, chosen!!.source)
+        // Null authoritative falls back to fresh estimate; null estimate returns authoritative.
+        assertEquals(freshEst, CurrentGlucoseSource.preferFresherEstimate(null, freshEst))
+        assertEquals(auth, CurrentGlucoseSource.preferFresherEstimate(auth, null))
     }
 
     @Test

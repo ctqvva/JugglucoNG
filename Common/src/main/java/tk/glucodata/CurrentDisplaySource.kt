@@ -118,7 +118,8 @@ object CurrentDisplaySource {
         maxAgeMillis = maxAgeMillis,
         preferredSensorId = preferredSensorId,
         historyWindowMs = DEFAULT_HISTORY_WINDOW_MS,
-        smoothingMode = MEASURED
+        smoothingMode = MEASURED,
+        allowEstimates = false,
     )?.snapshot
 
     private fun resolveCurrentInternal(
@@ -126,13 +127,14 @@ object CurrentDisplaySource {
         preferredSensorId: String?,
         historyWindowMs: Long,
         smoothingMode: SmoothingMode,
-        preferIncomingSample: Boolean = false
+        preferIncomingSample: Boolean = false,
+        allowEstimates: Boolean = true,
     ): ResolvedReading? {
         val resolvedSensorId = preferredSensorId ?: SensorIdentity.resolveMainSensor()
         // History below would otherwise hand the removed sensor's last reading to every surface
         // as current. A watch can show the phone's readings without a native sensor.
         if (resolvedSensorId == null && !Applic.isWearable) return null
-        val current = CurrentGlucoseSource.getFresh(maxAgeMillis, resolvedSensorId)
+        val current = CurrentGlucoseSource.getFresh(maxAgeMillis, resolvedSensorId, includeSyncedEstimates = allowEstimates)
         val isMmol = Applic.unit == 1
         val now = System.currentTimeMillis()
         val liveHistoryWindowMs = liveHistoryWindowMs(
@@ -146,10 +148,15 @@ object CurrentDisplaySource {
             preferIncomingSample -> now - 2 * liveHistoryWindowMs
             else -> now - liveHistoryWindowMs
         }
-        val recentPoints = try {
+        val rawRecentPoints = try {
             NotificationHistorySource.getDisplayHistory(historyStart, isMmol, resolvedSensorId)
         } catch (_: Throwable) {
             emptyList()
+        }
+        val recentPoints = if (allowEstimates) {
+            rawRecentPoints
+        } else {
+            rawRecentPoints.filter { it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
         }
         // The causal filter loads a longer window than the caller asked for. With no live sample,
         // a point only that longer window reaches must not become the current value; within
@@ -741,7 +748,12 @@ object CurrentDisplaySource {
             current.timeMillis,
             liveAuto.takeIf { it.isFinite() && it > 0.1f } ?: 0f,
             liveRawDirect ?: 0f
-        )
+        ).also {
+            it.sensorSerial = current.sensorId
+            if (current.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+                it.source = GlucoseReadingSource.SENSOR_ESTIMATE
+            }
+        }
         if (points.isEmpty()) {
             return listOf(candidate)
         }
@@ -782,6 +794,10 @@ object CurrentDisplaySource {
         }
         val merged = GlucosePoint(historyPoint.timestamp, mergedValue, mergedRawValue)
         merged.color = historyPoint.color
+        merged.sensorSerial = historyPoint.sensorSerial ?: livePoint.sensorSerial
+        merged.source = historyPoint.source
+        merged.sealedDisplayValue = historyPoint.sealedDisplayValue
+        merged.sealedDisplayViewMode = historyPoint.sealedDisplayViewMode
         return merged
     }
 

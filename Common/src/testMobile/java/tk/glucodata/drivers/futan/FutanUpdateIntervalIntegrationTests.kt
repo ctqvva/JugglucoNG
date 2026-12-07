@@ -24,6 +24,8 @@ import tk.glucodata.Applic
 import tk.glucodata.CloneRecoveryDirection
 import tk.glucodata.CloneRecoveryMode
 import tk.glucodata.CloneRecoveryPackageIO
+import tk.glucodata.CurrentDisplaySource
+import tk.glucodata.CurrentGlucoseSource
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistoryRepositoryBridge
@@ -842,5 +844,83 @@ class FutanUpdateIntervalIntegrationTests {
         } finally {
             craftedFile.delete()
         }
+    }
+
+    @Test
+    fun mirroredPhoneCurrentGlucoseSourceSurfacesWatchEstimateAndKeepsCalibrationAnchoredOnAuthoritative(): Unit = runBlocking {
+        setFreezeDisplayedValues(false)
+        val repository = HistoryRepository(database)
+        val nowSec = System.currentTimeMillis() / 1000L
+        val authSec = nowSec - 180L
+        val estSec = nowSec - 20L
+        val authMs = authSec * 1000L
+        val estMs = estSec * 1000L
+
+        // Watch syncs an authoritative 5m reading (3m ago) and a fresh EST1 estimate (20s ago) to Phone.
+        val chunk = WearSync2.encodeChunk(
+            serial = sn,
+            triples = longArrayOf(authSec, 1200L, 0L),
+            offset = 0,
+            count = 1,
+            final = true,
+            libre3Grid = 0L,
+            includeSealedTrailer = false,
+            freezeEnabled = false,
+            sealedMgdl10 = null,
+            sealedViewModes = null,
+            estimates = listOf(WearSync2.EstimateWireEntry(estSec, 1380, 0)),
+        )
+        WearSync2.handleChunkNow(chunk, readsLocallyOverride = false, companionEnabledOverride = true)
+
+        repeat(40) {
+            val rows = database.historyDao().getReadingsSinceForSensor(sn, authMs - 60_000L)
+            if (rows.size >= 2) return@repeat
+            delay(25L)
+        }
+
+        // Shared CurrentGlucoseSource surfaces the fresh mirrored watch estimate with SENSOR_ESTIMATE provenance.
+        val current = CurrentGlucoseSource.getFresh(15 * 60_000L, sn)
+        assertNotNull(current)
+        assertEquals(estMs, current!!.timeMillis)
+        assertEquals(138.0f, current.numericValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, current.source)
+
+        // Shared CurrentDisplaySource.resolveCurrent surfaces the fresh mirrored estimate.
+        val resolved = CurrentDisplaySource.resolveCurrent(15 * 60_000L, sn)
+        assertNotNull(resolved)
+        assertEquals(estMs, resolved!!.timeMillis)
+        assertEquals(138.0f, resolved.primaryValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, resolved.source)
+
+        // Calibration anchoring (resolveCurrentMeasured) excludes estimates and stays on authoritative reading.
+        val measured = CurrentDisplaySource.resolveCurrentMeasured(15 * 60_000L, sn)
+        assertNotNull(measured)
+        assertEquals(authMs, measured!!.timeMillis)
+        assertEquals(120.0f, measured.primaryValue, 0.01f)
+        assertFalse(measured.source == GlucoseReadingSource.SENSOR_ESTIMATE)
+
+        // Once a newer authoritative reading arrives, authoritative takes precedence over the estimate.
+        val newerAuthMs = (nowSec - 5L) * 1000L
+        assertTrue(
+            repository.storeReadingsReplacingSensorBuckets(
+                sn,
+                listOf(
+                    HistoryReading(
+                        timestamp = newerAuthMs,
+                        sensorSerial = sn,
+                        value = 145f,
+                        rawValue = 0f,
+                        rate = 0f,
+                        source = GlucoseReadingSource.SENSOR,
+                    ),
+                ),
+                60_000L,
+            ),
+        )
+        val afterNewerAuth = CurrentDisplaySource.resolveCurrent(15 * 60_000L, sn)
+        assertNotNull(afterNewerAuth)
+        assertEquals(newerAuthMs, afterNewerAuth!!.timeMillis)
+        assertEquals(145.0f, afterNewerAuth.primaryValue, 0.01f)
+        assertFalse(afterNewerAuth.source == GlucoseReadingSource.SENSOR_ESTIMATE)
     }
 }

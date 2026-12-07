@@ -1,9 +1,16 @@
 package tk.glucodata
 
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.TreeMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -13,9 +20,13 @@ import kotlin.math.roundToInt
  *
  * Wear has no Room database and native storage is minute-aligned and
  * authoritative. Keeping intermediate estimates in this separate store lets
- * the watch retain sub-minute readings for its own chart and synchronize them
- * to/from the phone without writing estimates into authoritative native slots
- * or leaking them onto older peers.
+ * the watch retain sub-minute readings for its chart, current-reading
+ * resolution and phone synchronization without writing estimates into
+ * authoritative native slots or leaking them onto older peers.
+ *
+ * Persistence is asynchronous and coalesced on a dedicated single-thread IO
+ * executor so continuous 15-second BLE updates never block GATT callbacks or
+ * rewrite flash on every sample.
  */
 object WearEstimateHistoryStore {
     private const val TAG = "WearEstimateStore"
@@ -26,6 +37,7 @@ object WearEstimateHistoryStore {
     internal const val RETENTION_MS = 24L * 60L * 60L * 1000L
     private const val MAX_ENTRIES_PER_SENSOR = 6_000
     private const val MAX_SENSORS = 4
+    private const val PERSIST_COALESCE_MS = 60_000L
 
     data class Entry(
         val timestampMs: Long,
@@ -36,6 +48,14 @@ object WearEstimateHistoryStore {
     private val lock = Any()
     private val bySensor = LinkedHashMap<String, TreeMap<Long, Entry>>()
     private var loaded = false
+    private var dirty = false
+    private var pendingFlush: ScheduledFuture<*>? = null
+    private val persistExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "WearEstimateStoreIO").apply { isDaemon = true }
+    }
+
+    @Volatile
+    internal var writeCountForTests = 0
 
     @Volatile
     internal var fileOverrideForTests: File? = null
@@ -45,7 +65,7 @@ object WearEstimateHistoryStore {
         timestampMs: Long,
         valueMgdl: Float,
         rawValueMgdl: Float = 0f,
-        persistNow: Boolean = true,
+        persistNow: Boolean = false,
     ): Boolean {
         val key = canonicalKey(serial)
         if (key.isEmpty() || timestampMs <= 0L || !GlucoseValuePlausibility.isPlausibleMgdl(valueMgdl)) {
@@ -59,7 +79,8 @@ object WearEstimateHistoryStore {
             map[timestampMs] = Entry(timestampMs, valueMgdl, cleanRaw)
             pruneMapLocked(map, maxOf(System.currentTimeMillis(), map.lastKey()))
             trimSensorsLocked()
-            if (persistNow) saveLocked()
+            dirty = true
+            scheduleFlushLocked(immediate = persistNow)
             return true
         }
     }
@@ -69,7 +90,7 @@ object WearEstimateHistoryStore {
         entries: List<Entry>,
         authoritativeTimestampsMs: LongArray = LongArray(0),
         preserveExistingLocal: Boolean = false,
-        persistNow: Boolean = true,
+        persistNow: Boolean = false,
     ): Boolean {
         val key = canonicalKey(serial)
         if (key.isEmpty()) return false
@@ -119,7 +140,12 @@ object WearEstimateHistoryStore {
                 }
             }
             if (trimSensorsLocked()) changed = true
-            if (changed && persistNow) saveLocked()
+            if (changed) {
+                dirty = true
+            }
+            if (dirty) {
+                scheduleFlushLocked(immediate = persistNow)
+            }
             return changed
         }
     }
@@ -127,7 +153,7 @@ object WearEstimateHistoryStore {
     fun pruneNear(
         serial: String,
         authoritativeTimestampsMs: LongArray,
-        persistNow: Boolean = true,
+        persistNow: Boolean = false,
     ): Boolean {
         val key = canonicalKey(serial)
         if (key.isEmpty() || authoritativeTimestampsMs.isEmpty()) return false
@@ -142,7 +168,10 @@ object WearEstimateHistoryStore {
             if (map.isEmpty()) {
                 bySensor.remove(matchedKey)
             }
-            if (changed && persistNow) saveLocked()
+            if (changed) {
+                dirty = true
+                scheduleFlushLocked(immediate = persistNow)
+            }
             return changed
         }
     }
@@ -159,6 +188,38 @@ object WearEstimateHistoryStore {
         }
     }
 
+    /** O(1) lookup of the newest stored estimate for [serial]. */
+    fun getLatest(serial: String): Entry? {
+        val key = canonicalKey(serial)
+        if (key.isEmpty()) return null
+        synchronized(lock) {
+            ensureLoadedLocked()
+            val matchedKey = findMatchingKeyLocked(key) ?: return null
+            val map = bySensor[matchedKey] ?: return null
+            return if (map.isEmpty()) null else map.lastEntry()?.value
+        }
+    }
+
+    /** Newest stored estimate across tracked sensors when no sensor id is pinned. */
+    fun getLatestAny(): Pair<String, Entry>? {
+        synchronized(lock) {
+            ensureLoadedLocked()
+            var bestSensor: String? = null
+            var bestEntry: Entry? = null
+            bySensor.forEach { (sensorKey, map) ->
+                val last = if (map.isEmpty()) null else map.lastEntry()?.value
+                val currentBest = bestEntry
+                if (last != null && (currentBest == null || last.timestampMs > currentBest.timestampMs)) {
+                    bestSensor = sensorKey
+                    bestEntry = last
+                }
+            }
+            val sensor = bestSensor
+            val entry = bestEntry
+            return if (sensor != null && entry != null) sensor to entry else null
+        }
+    }
+
     fun clearSensor(serial: String): Boolean {
         val key = canonicalKey(serial)
         if (key.isEmpty()) return false
@@ -167,17 +228,34 @@ object WearEstimateHistoryStore {
             val toRemove = bySensor.keys.filter { it == key || SensorIdentity.matches(it, key) }
             if (toRemove.isEmpty()) return false
             toRemove.forEach { bySensor.remove(it) }
-            saveLocked()
+            dirty = true
+            scheduleFlushLocked(immediate = true)
             return true
         }
     }
 
+    internal fun flushForTests() {
+        val snapshotToPersist: Map<String, List<Entry>>?
+        synchronized(lock) {
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+            if (!dirty) return
+            dirty = false
+            snapshotToPersist = snapshotLocked()
+        }
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+    }
+
     internal fun clearForTests() {
         synchronized(lock) {
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+            dirty = false
             bySensor.clear()
             loaded = false
-            storeFile()?.let { runCatching { it.delete() } }
         }
+        writeCountForTests = 0
+        storeFile()?.let { runCatching { it.delete() } }
     }
 
     private fun canonicalKey(serial: String): String =
@@ -253,100 +331,146 @@ object WearEstimateHistoryStore {
         return File(dir, FILE_NAME)
     }
 
+    /**
+     * Schedules an asynchronous disk write off the caller thread.
+     *
+     * Routine 15-second updates (`immediate = false`) coalesce onto a single
+     * fixed-delay timer ([PERSIST_COALESCE_MS]) rather than resetting on every
+     * sample, bounding flash writes to at most once per minute without starving
+     * persistence. Final sync chunks and sensor removals (`immediate = true`)
+     * dispatch immediately on [persistExecutor].
+     */
+    private fun scheduleFlushLocked(immediate: Boolean) {
+        if (immediate) {
+            pendingFlush?.cancel(false)
+            pendingFlush = persistExecutor.schedule({ flushPending() }, 0L, TimeUnit.MILLISECONDS)
+        } else {
+            val existing = pendingFlush
+            if (existing == null || existing.isDone || existing.isCancelled) {
+                pendingFlush = persistExecutor.schedule(
+                    { flushPending() },
+                    PERSIST_COALESCE_MS,
+                    TimeUnit.MILLISECONDS,
+                )
+            }
+        }
+    }
+
+    private fun flushPending() {
+        val snapshotToPersist: Map<String, List<Entry>>?
+        synchronized(lock) {
+            pendingFlush = null
+            if (!dirty) return
+            dirty = false
+            snapshotToPersist = snapshotLocked()
+        }
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+    }
+
+    private fun snapshotLocked(): Map<String, List<Entry>> {
+        val copy = LinkedHashMap<String, List<Entry>>(bySensor.size)
+        bySensor.forEach { (key, map) ->
+            if (map.isNotEmpty()) {
+                copy[key] = ArrayList(map.values)
+            }
+        }
+        return copy
+    }
+
     private fun ensureLoadedLocked() {
         if (loaded) return
         loaded = true
         val file = storeFile() ?: return
-        if (!file.isFile || file.length() < 10L) return
+        if (!file.isFile || file.length() < 8L) return
         runCatching {
-            val bytes = file.readBytes()
-            val buf = ByteBuffer.wrap(bytes)
-            if (buf.int != MAGIC) return
-            if (buf.short.toInt() != VERSION) return
-            val sensorCount = buf.short.toInt() and 0xFFFF
-            repeat(sensorCount) {
-                if (buf.remaining() < 2) return@repeat
-                val keyLen = buf.short.toInt() and 0xFFFF
-                if (keyLen <= 0 || buf.remaining() < keyLen + 4) return@repeat
-                val keyBytes = ByteArray(keyLen)
-                buf.get(keyBytes)
-                val key = String(keyBytes, Charsets.UTF_8)
-                val entryCount = buf.int
-                if (entryCount < 0 || buf.remaining() < entryCount.toLong() * 16L) return@repeat
-                val map = TreeMap<Long, Entry>()
-                repeat(entryCount) {
-                    val timestampMs = buf.long
-                    val value10 = buf.int
-                    val raw10 = buf.int
-                    val valueMgdl = value10 / 10f
-                    val rawMgdl = if (raw10 > 0) raw10 / 10f else 0f
-                    if (timestampMs > 0L && GlucoseValuePlausibility.isPlausibleMgdl(valueMgdl)) {
-                        map[timestampMs] = Entry(timestampMs, valueMgdl, rawMgdl)
+            DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
+                if (input.readInt() != MAGIC) return
+                if (input.readShort().toInt() != VERSION) return
+                val sensorCount = input.readUnsignedShort()
+                if (sensorCount > MAX_SENSORS) return
+                repeat(sensorCount) {
+                    val keyLen = input.readUnsignedShort()
+                    if (keyLen <= 0 || keyLen > 512) return
+                    val keyBytes = ByteArray(keyLen)
+                    input.readFully(keyBytes)
+                    val key = String(keyBytes, Charsets.UTF_8)
+                    val entryCount = input.readInt()
+                    if (entryCount < 0 || entryCount > MAX_ENTRIES_PER_SENSOR) return
+                    val map = TreeMap<Long, Entry>()
+                    repeat(entryCount) {
+                        val timestampMs = input.readLong()
+                        val value10 = input.readInt()
+                        val raw10 = input.readInt()
+                        val valueMgdl = value10 / 10f
+                        val rawMgdl = if (raw10 > 0) raw10 / 10f else 0f
+                        if (timestampMs > 0L && GlucoseValuePlausibility.isPlausibleMgdl(valueMgdl)) {
+                            map[timestampMs] = Entry(timestampMs, valueMgdl, rawMgdl)
+                        }
+                    }
+                    if (map.isNotEmpty()) {
+                        pruneMapLocked(map, maxOf(System.currentTimeMillis(), map.lastKey()))
+                        if (map.isNotEmpty()) bySensor[key] = map
                     }
                 }
-                if (map.isNotEmpty()) {
-                    pruneMapLocked(map, maxOf(System.currentTimeMillis(), map.lastKey()))
-                    if (map.isNotEmpty()) bySensor[key] = map
-                }
+                trimSensorsLocked()
             }
-            trimSensorsLocked()
         }.onFailure {
             Log.w(TAG, "failed reading wear estimate history store: ${it.message}")
             bySensor.clear()
         }
     }
 
-    private fun saveLocked() {
+    private fun persistSnapshot(snapshot: Map<String, List<Entry>>) {
         val file = storeFile() ?: return
         runCatching {
-            if (bySensor.isEmpty()) {
+            if (snapshot.isEmpty()) {
                 if (file.exists()) file.delete()
+                writeCountForTests++
                 return
-            }
-            var totalBytes = 4 + 2 + 2
-            val encodedSensors = ArrayList<Pair<ByteArray, TreeMap<Long, Entry>>>(bySensor.size)
-            bySensor.forEach { (key, map) ->
-                if (map.isNotEmpty()) {
-                    val keyBytes = key.toByteArray(Charsets.UTF_8)
-                    encodedSensors.add(keyBytes to map)
-                    totalBytes += 2 + keyBytes.size + 4 + map.size * 16
-                }
-            }
-            if (encodedSensors.isEmpty()) {
-                if (file.exists()) file.delete()
-                return
-            }
-            val buf = ByteBuffer.allocate(totalBytes)
-            buf.putInt(MAGIC)
-            buf.putShort(VERSION.toShort())
-            buf.putShort(encodedSensors.size.toShort())
-            encodedSensors.forEach { (keyBytes, map) ->
-                buf.putShort(keyBytes.size.toShort())
-                buf.put(keyBytes)
-                buf.putInt(map.size)
-                map.values.forEach { entry ->
-                    buf.putLong(entry.timestampMs)
-                    buf.putInt((entry.valueMgdl * 10f).roundToInt())
-                    buf.putInt(
-                        if (GlucoseValuePlausibility.isPlausibleMgdl(entry.rawValueMgdl)) {
-                            (entry.rawValueMgdl * 10f).roundToInt()
-                        } else {
-                            0
-                        },
-                    )
-                }
             }
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "${file.name}.tmp")
-            RandomAccessFile(tmp, "rw").use { raf ->
-                raf.setLength(0L)
-                raf.write(buf.array())
-                raf.fd.sync()
+            DataOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { out ->
+                out.writeInt(MAGIC)
+                out.writeShort(VERSION)
+                val sensors = snapshot.entries
+                    .filter { it.value.isNotEmpty() }
+                    .sortedByDescending { it.value.lastOrNull()?.timestampMs ?: Long.MIN_VALUE }
+                    .take(MAX_SENSORS)
+                out.writeShort(sensors.size)
+                sensors.forEach { (key, entries) ->
+                    val keyBytes = key.toByteArray(Charsets.UTF_8)
+                    out.writeShort(keyBytes.size)
+                    out.write(keyBytes)
+                    val bounded = if (entries.size <= MAX_ENTRIES_PER_SENSOR) {
+                        entries
+                    } else {
+                        entries.subList(entries.size - MAX_ENTRIES_PER_SENSOR, entries.size)
+                    }
+                    out.writeInt(bounded.size)
+                    bounded.forEach { entry ->
+                        out.writeLong(entry.timestampMs)
+                        out.writeInt((entry.valueMgdl * 10f).roundToInt())
+                        out.writeInt(
+                            if (GlucoseValuePlausibility.isPlausibleMgdl(entry.rawValueMgdl)) {
+                                (entry.rawValueMgdl * 10f).roundToInt()
+                            } else {
+                                0
+                            },
+                        )
+                    }
+                }
+                out.flush()
             }
             if (!tmp.renameTo(file)) {
-                file.writeBytes(buf.array())
-                tmp.delete()
+                if (file.exists()) file.delete()
+                if (!tmp.renameTo(file)) {
+                    tmp.delete()
+                    Log.w(TAG, "failed to replace ${file.name}")
+                    return
+                }
             }
+            writeCountForTests++
         }.onFailure {
             Log.w(TAG, "failed saving wear estimate history store: ${it.message}")
         }

@@ -5,6 +5,7 @@ import tk.glucodata.drivers.ManagedSensorRuntime
 object CurrentGlucoseSource {
     private const val DEFAULT_MAX_AGE_MS = 15 * 60 * 1000L
     private const val SECONDS_EPOCH_CUTOFF = 10_000_000_000L
+    private const val MGDL_PER_MMOL = 18.0182f
 
     data class Snapshot(
         val timeMillis: Long,
@@ -64,6 +65,15 @@ object CurrentGlucoseSource {
 
     @JvmStatic
     fun getFresh(maxAgeMillis: Long, preferredSensorId: String?): Snapshot? {
+        return getFresh(maxAgeMillis, preferredSensorId, includeSyncedEstimates = true)
+    }
+
+    @JvmStatic
+    fun getFresh(
+        maxAgeMillis: Long,
+        preferredSensorId: String?,
+        includeSyncedEstimates: Boolean,
+    ): Snapshot? {
         val now = System.currentTimeMillis()
         val targetSensor = preferredSensorId ?: SensorIdentity.resolveMainSensor()
         // The last callback reading outlives its sensor, so with none left it must not pass
@@ -74,7 +84,15 @@ object CurrentGlucoseSource {
             isCloneSensor = isCloneSensor,
             targetSensorId = targetSensor,
             readNative = { getFromNative(now, maxAgeMillis, targetSensor) },
-            readLocal = { getFromLocalOrNative(now, maxAgeMillis, targetSensor, preferredSensorId) },
+            readLocal = {
+                getFromLocalOrNative(
+                    now = now,
+                    maxAgeMillis = maxAgeMillis,
+                    targetSensor = targetSensor,
+                    preferredSensorId = preferredSensorId,
+                    includeSyncedEstimates = includeSyncedEstimates,
+                )
+            },
             isTakenOver = !isCloneSensor && CloneSensorRegistry.isTakenOver(targetSensor)
         )
     }
@@ -108,7 +126,8 @@ object CurrentGlucoseSource {
         now: Long,
         maxAgeMillis: Long,
         targetSensor: String?,
-        preferredSensorId: String?
+        preferredSensorId: String?,
+        includeSyncedEstimates: Boolean = true,
     ): Snapshot? {
         // A sensor we handed to the other device leaves its driver holding the
         // last value it read. That value stopped being current at the handover,
@@ -123,26 +142,145 @@ object CurrentGlucoseSource {
         } else {
             null
         }
-        if (preferredSensorId.isNullOrBlank()) {
-            if (managed != null) {
-                return managed
+        val authoritative = if (preferredSensorId.isNullOrBlank()) {
+            when {
+                managed != null -> managed
+                callback != null && (targetSensor == null || SensorIdentity.matches(callback.sensorId, targetSensor)) ->
+                    enrichWithManagedRaw(callback)
+                else -> enrichWithManagedRaw(native)
             }
-            if (callback != null && (targetSensor == null || SensorIdentity.matches(callback.sensorId, targetSensor))) {
-                return enrichWithManagedRaw(callback)
+        } else {
+            when {
+                managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId) -> managed
+                callback != null && SensorIdentity.matches(callback.sensorId, preferredSensorId) ->
+                    enrichWithManagedRaw(callback)
+                native != null && SensorIdentity.matches(native.sensorId, preferredSensorId) ->
+                    enrichWithManagedRaw(native)
+                else -> null
             }
-            return enrichWithManagedRaw(native)
         }
+        if (!includeSyncedEstimates) {
+            return authoritative
+        }
+        // When a preferred sensor is not the latest global native sensor, still
+        // check its own native authoritative reading so an older estimate can
+        // never override that sensor's fresher authoritative native slot.
+        val authoritativeForSensor = authoritative ?: if (!preferredSensorId.isNullOrBlank() &&
+            SensorIdentity.hasNativeSensorBacking(preferredSensorId)
+        ) {
+            enrichWithManagedRaw(getFromNative(now, maxAgeMillis, preferredSensorId))
+        } else {
+            null
+        }
+        val estimateSensor = if (!preferredSensorId.isNullOrBlank()) {
+            preferredSensorId
+        } else {
+            targetSensor ?: authoritativeForSensor?.sensorId
+        }
+        val estimate = getFromSyncedEstimate(
+            now = now,
+            maxAgeMillis = maxAgeMillis,
+            targetSensor = estimateSensor,
+            allowRoomLookup = stoodDown || (managed == null && callback == null),
+        )?.takeIf { candidate ->
+            val expected = preferredSensorId?.takeIf { it.isNotBlank() } ?: targetSensor
+            expected == null || SensorIdentity.matches(candidate.sensorId, expected)
+        }
+        return preferFresherEstimate(authoritativeForSensor, estimate)
+    }
 
-        if (managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId)) {
-            return managed
+    /**
+     * Authoritative readings always win when equal, newer, or within the
+     * near-duplicate window ([WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS]).
+     * A synchronized estimate only supersedes when strictly fresher beyond that window.
+     */
+    internal fun preferFresherEstimate(
+        authoritative: Snapshot?,
+        estimate: Snapshot?,
+    ): Snapshot? {
+        if (estimate == null) return authoritative
+        if (authoritative == null) return estimate
+        return if (estimate.timeMillis >= authoritative.timeMillis + WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS) {
+            estimate
+        } else {
+            authoritative
         }
-        if (callback != null && SensorIdentity.matches(callback.sensorId, preferredSensorId)) {
-            return enrichWithManagedRaw(callback)
+    }
+
+    private fun getFromSyncedEstimate(
+        now: Long,
+        maxAgeMillis: Long,
+        targetSensor: String?,
+        allowRoomLookup: Boolean,
+    ): Snapshot? {
+        if (Applic.isWearable) {
+            val pair = if (!targetSensor.isNullOrBlank()) {
+                WearEstimateHistoryStore.getLatest(targetSensor)?.let { targetSensor to it }
+            } else {
+                WearEstimateHistoryStore.getLatestAny()
+            } ?: return null
+            val (sensorId, entry) = pair
+            if (entry.timestampMs <= 0L || kotlin.math.abs(now - entry.timestampMs) > maxAgeMillis) {
+                return null
+            }
+            if (!GlucoseValuePlausibility.isPlausibleMgdl(entry.valueMgdl)) {
+                return null
+            }
+            val isMmol = Applic.unit == 1
+            val value = if (isMmol) entry.valueMgdl / MGDL_PER_MMOL else entry.valueMgdl
+            val raw = if (GlucoseValuePlausibility.isPlausibleMgdl(entry.rawValueMgdl)) {
+                if (isMmol) entry.rawValueMgdl / MGDL_PER_MMOL else entry.rawValueMgdl
+            } else {
+                Float.NaN
+            }
+            return Snapshot(
+                timeMillis = entry.timestampMs,
+                valueText = "",
+                numericValue = value,
+                rawNumericValue = raw,
+                calibratedNumericValue = Float.NaN,
+                rate = Float.NaN,
+                sensorId = sensorId,
+                sensorGen = 0,
+                index = 0,
+                source = GlucoseReadingSource.SENSOR_ESTIMATE,
+            )
         }
-        if (native != null && SensorIdentity.matches(native.sensorId, preferredSensorId)) {
-            return enrichWithManagedRaw(native)
+        if (!allowRoomLookup || targetSensor.isNullOrBlank()) {
+            return null
         }
-        return null
+        val windowStart = (now - maxAgeMillis).coerceAtLeast(0L)
+        val history = runCatching {
+            HistoryRepositoryAccess.getHistoryForSensor(targetSensor, windowStart, Applic.unit == 1)
+        }.getOrNull() ?: return null
+        val newest = history.lastOrNull { point ->
+            point.timestamp > 0L &&
+                kotlin.math.abs(now - point.timestamp) <= maxAgeMillis &&
+                point.value.isFinite() &&
+                point.value > 0.1f
+        } ?: return null
+        if (newest.source != GlucoseReadingSource.SENSOR_ESTIMATE) {
+            return null
+        }
+        val nearOrNewerAuthoritative = history.any { point ->
+            point.source != GlucoseReadingSource.SENSOR_ESTIMATE &&
+                point.timestamp >= newest.timestamp - WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS + 1L
+        }
+        if (nearOrNewerAuthoritative) {
+            return null
+        }
+        return Snapshot(
+            timeMillis = newest.timestamp,
+            valueText = "",
+            numericValue = newest.value,
+            rawNumericValue = newest.rawValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN,
+            calibratedNumericValue = Float.NaN,
+            rate = Float.NaN,
+            sensorId = newest.sensorSerial ?: targetSensor,
+            sensorGen = 0,
+            index = 0,
+            source = GlucoseReadingSource.SENSOR_ESTIMATE,
+        )
     }
 
     @JvmStatic
