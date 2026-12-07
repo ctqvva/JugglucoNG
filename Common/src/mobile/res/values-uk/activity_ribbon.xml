@@ -6,4 +6,5 @@
     <string name="activity_ribbon_swimming">Плавання</string>
     <string name="activity_ribbon_strength">Силове тренування</string>
     <string name="activity_ribbon_workout">Тренування</string>
+    <string name="activity_ribbon_steps">Кроки</string>
 </resources>

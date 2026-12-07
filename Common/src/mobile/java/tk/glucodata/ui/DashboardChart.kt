@@ -1530,11 +1530,9 @@ fun InteractiveGlucoseChart(
         }
     }
     val activityTextColor = MaterialTheme.colorScheme.onSurface
+    val activityStepRuns = remember(activityRibbon.steps) { stepRibbonRuns(activityRibbon.steps) }
     val activityColor = androidx.compose.ui.graphics.lerp(
         journalTypeColor(JournalEntryType.ACTIVITY), activityTextColor, 0.30f,
-    )
-    val activityLabelBackground = androidx.compose.ui.graphics.lerp(
-        MaterialTheme.colorScheme.surfaceContainerHigh, activityColor, 0.16f,
     )
     val activityLabelColor = activityTextColor.toArgb()
     val activityLabelSize = with(LocalDensity.current) { 13.sp.toPx() }
@@ -3111,8 +3109,8 @@ fun InteractiveGlucoseChart(
                 }
 
                 drawActivityRibbon(
-                    activityRibbon, viewportStart, viewportEnd, dataWidth, chartHeight,
-                    activityColor, activityLabelBackground, activityLabelPaint, ::timeToDataX,
+                    activityStepRuns, activityRibbon.exercises, viewportStart, viewportEnd,
+                    dataWidth, chartHeight, activityColor, activityLabelPaint, ::timeToDataX,
                 )
 
                 // --- 1. DRAW Y-AXIS GRID ---

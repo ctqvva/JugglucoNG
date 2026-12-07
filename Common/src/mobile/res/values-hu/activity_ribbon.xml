@@ -6,4 +6,5 @@
     <string name="activity_ribbon_swimming">Úszás</string>
     <string name="activity_ribbon_strength">Erősítő edzés</string>
     <string name="activity_ribbon_workout">Edzés</string>
+    <string name="activity_ribbon_steps">Lépések</string>
 </resources>

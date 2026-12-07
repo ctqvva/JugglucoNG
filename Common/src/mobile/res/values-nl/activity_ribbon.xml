@@ -6,4 +6,5 @@
     <string name="activity_ribbon_swimming">Zwemmen</string>
     <string name="activity_ribbon_strength">Krachttraining</string>
     <string name="activity_ribbon_workout">Training</string>
+    <string name="activity_ribbon_steps">Stappen</string>
 </resources>

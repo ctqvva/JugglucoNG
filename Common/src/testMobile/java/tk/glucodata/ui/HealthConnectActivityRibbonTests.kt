@@ -22,6 +22,26 @@ import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 
 class HealthConnectActivityRibbonTests {
+    @Test fun contiguousStepsFormARunWithoutConnectingMissingBuckets() {
+        val first = StepRibbonBucket(0L, 60_000L, 12L)
+        val next = StepRibbonBucket(60_000L, 120_000L, 70L)
+        val later = StepRibbonBucket(180_000L, 240_000L, 130L)
+        assertEquals(listOf(listOf(first, next), listOf(later)), stepRibbonRuns(listOf(later, next, first)))
+        assertTrue(stepRibbonHeight(first.stepsPerMinute) < stepRibbonHeight(next.stepsPerMinute))
+        assertTrue(stepRibbonHeight(next.stepsPerMinute) < stepRibbonHeight(later.stepsPerMinute))
+    }
+
+    @Test fun workoutGlucoseUsesObservedEndpointsInDisplayUnitsAndSkipsMissingOrMixedReadings() {
+        val start = 600_000L
+        val end = 1_200_000L
+        val first = GlucosePoint(5.3f, "", start + 5_000L, sensorSerial = "one")
+        val last = first.copy(value = 4.9f, timestamp = end + 4_000L)
+        assertEquals(5.3f to 4.9f, observedWorkoutGlucose(listOf(first, last), start, end))
+        assertNull(observedWorkoutGlucose(listOf(first, last.copy(timestamp = end - 80_000L)), start, end))
+        assertNull(observedWorkoutGlucose(listOf(first, last.copy(sensorSerial = "two")), start, end))
+        assertNull(observedWorkoutGlucose(listOf(first, last.copy(value = 0f)), start, end))
+    }
+
     @Test fun journalExerciseStartsInTheRibbonAndProviderMetadataKeepsItsPosition() {
         val local = ribbonJournalEntry(120_000L)
         val provider = RibbonExercise(119_999L, 3_260_000L, local.sourceRecordId!!, "Walking", "Park walk", "52 min")

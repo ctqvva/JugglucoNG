@@ -6,4 +6,5 @@
     <string name="activity_ribbon_swimming">Simning</string>
     <string name="activity_ribbon_strength">Styrketräning</string>
     <string name="activity_ribbon_workout">Träningspass</string>
+    <string name="activity_ribbon_steps">Steg</string>
 </resources>

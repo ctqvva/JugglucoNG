@@ -18,12 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerId
@@ -39,6 +38,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import tk.glucodata.R
+import tk.glucodata.chart.nearestInMinuteOf
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
@@ -65,7 +66,7 @@ private const val HOUR_MS = 60 * MINUTE_MS
 private const val DAY_MS = 24 * HOUR_MS
 private const val HISTORY_MS = 14 * DAY_MS
 private val ribbonTop = 44.dp
-private val ribbonHeight = 28.dp
+private val ribbonHeight = 36.dp
 private val ribbonTouchSize = 48.dp
 
 internal fun JournalEntry.isRawHealthConnectStepBatch(): Boolean =
@@ -79,6 +80,40 @@ internal val JournalEntry.healthConnectExerciseId: String?
 
 internal fun JournalEntry.isRibbonExercise(): Boolean =
     healthConnectExerciseId != null && (durationMinutes ?: 0) > 0
+
+internal fun JournalEntry.workoutEnd(): Long? =
+    durationMinutes?.takeIf { it > 0 }?.let { timestamp + it * MINUTE_MS }
+
+internal fun observedWorkoutGlucose(
+    history: List<GlucosePoint>, start: Long, end: Long,
+): Pair<Float, Float>? {
+    val first = nearestInMinuteOf(history, start, GlucosePoint::timestamp) ?: return null
+    val last = nearestInMinuteOf(history, end, GlucosePoint::timestamp) ?: return null
+    if (first.timestamp >= last.timestamp || first.source != last.source ||
+        first.sensorSerial != last.sensorSerial || !first.value.isFinite() || first.value <= 0f ||
+        !last.value.isFinite() || last.value <= 0f
+    ) return null
+    return first.value to last.value
+}
+
+internal suspend fun readWorkoutSteps(context: Context, start: Long, end: Long): Long? =
+    withContext(Dispatchers.IO) {
+        readActivitySafely {
+            if (Build.VERSION.SDK_INT < 28 || end <= start ||
+                HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE
+            ) return@readActivitySafely null
+            val client = HealthConnectClient.getOrCreate(context.applicationContext)
+            if (HealthPermission.getReadPermission(StepsRecord::class) !in client.permissionController.getGrantedPermissions()) {
+                return@readActivitySafely null
+            }
+            client.aggregate(
+                AggregateRequest(
+                    setOf(StepsRecord.COUNT_TOTAL),
+                    TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)),
+                )
+            )[StepsRecord.COUNT_TOTAL]?.takeIf { it > 0L }
+        }
+    }
 
 internal data class ActivityRibbonWindow(val start: Long, val end: Long, val bucketMinutes: Long)
 
@@ -105,6 +140,22 @@ internal data class StepRibbonBucket(val start: Long, val end: Long, val count: 
 
 internal fun stepRibbonBucket(start: Long, end: Long, count: Long?): StepRibbonBucket? =
     count?.takeIf { it > 0 && end > start }?.let { StepRibbonBucket(start, end, it) }
+
+internal fun stepRibbonRuns(buckets: List<StepRibbonBucket>): List<List<StepRibbonBucket>> {
+    val runs = mutableListOf<MutableList<StepRibbonBucket>>()
+    for (bucket in buckets.sortedBy { it.start }) {
+        val run = runs.lastOrNull()
+        if (run != null && run.last().end == bucket.start) {
+            run += bucket
+        } else {
+            runs += mutableListOf(bucket)
+        }
+    }
+    return runs
+}
+
+internal fun stepRibbonHeight(stepsPerMinute: Double): Float =
+    (ln1p(stepsPerMinute / 12.0) * 5).toFloat().coerceIn(2f, 16f)
 
 internal data class RibbonExercise(
     val start: Long,
@@ -266,75 +317,111 @@ internal fun exerciseRibbonLabel(type: Int): Int = when (type) {
 }
 
 internal fun DrawScope.drawActivityRibbon(
-    ribbon: ActivityRibbonData,
+    steps: List<List<StepRibbonBucket>>,
+    exercises: List<RibbonExercise>,
     viewportStart: Long,
     viewportEnd: Long,
     dataWidth: Float,
     chartHeight: Float,
     color: Color,
-    labelBackground: Color,
     label: android.graphics.Paint,
     timeToX: (Long) -> Float,
 ) {
     val top = ribbonTop.toPx()
-    val outlineHeight = ribbonHeight.toPx()
-    if (top + outlineHeight > chartHeight) return
-    val centerY = top + outlineHeight / 2f
-    for (bucket in ribbon.steps) {
-        if (bucket.end <= viewportStart || bucket.start >= viewportEnd) continue
-        val left = timeToX(bucket.start).coerceIn(0f, dataWidth)
-        val right = timeToX(bucket.end).coerceIn(left, dataWidth)
-        val thickness = (ln1p(bucket.stepsPerMinute) * 4.2).toFloat().coerceIn(3f, 20f).dp.toPx()
-        drawRect(
-            color.copy(alpha = 0.72f), Offset(left, centerY - thickness / 2f),
-            Size(right - left, thickness),
-        )
+    if (top + ribbonHeight.toPx() > chartHeight) return
+    val stepY = top + 20.dp.toPx()
+    val workoutY = top + 32.dp.toPx()
+    clipRect(right = dataWidth, bottom = chartHeight) {
+        val path = Path()
+        for (run in steps) {
+            if (run.last().end <= viewportStart || run.first().start >= viewportEnd) continue
+            // Include the adjacent off-screen samples so panning doesn't change the contour.
+            val first = run.indexOfFirst { it.end > viewportStart }.let { (it - 1).coerceAtLeast(0) }
+            val after = run.indexOfFirst { it.start >= viewportEnd }
+            val last = if (after < 0) run.lastIndex else after
+            path.rewind()
+            path.moveTo(timeToX(run[first].start), stepY)
+            path.traceStepEdge(run, first..last, stepY, -1, density, timeToX)
+            path.traceStepEdge(run, last downTo first, stepY, 1, density, timeToX)
+            path.close()
+            drawPath(path, color.copy(alpha = 0.58f))
+        }
     }
 
-    val visible = ribbon.exercises.filter { it.end > viewportStart && it.start < viewportEnd }
+    val visible = exercises.filter { it.end > viewportStart && it.start < viewportEnd }
+    val stroke = 1.5.dp.toPx()
+    val tick = 2.dp.toPx()
     for (exercise in visible) {
         val rawLeft = timeToX(exercise.start)
         val rawRight = timeToX(exercise.end)
-        val drawWidth = maxOf(rawRight - rawLeft, 8.dp.toPx())
-        val drawLeft = (rawLeft + rawRight - drawWidth) / 2f
         clipRect(right = dataWidth, bottom = chartHeight) {
-            val bounds = Offset(drawLeft, top)
-            val size = Size(drawWidth, outlineHeight)
-            val radius = CornerRadius(minOf(drawWidth, outlineHeight) / 2f)
-            drawRoundRect(color.copy(alpha = 0.20f), bounds, size, radius)
-            drawRoundRect(
-                color, bounds, size, radius, style = Stroke(2.dp.toPx()),
-            )
+            if (rawRight - rawLeft < 5.dp.toPx()) {
+                drawCircle(color, tick, Offset((rawLeft + rawRight) / 2f, workoutY))
+            } else {
+                drawLine(color, Offset(rawLeft, workoutY), Offset(rawRight, workoutY), stroke)
+                for (x in listOf(rawLeft, rawRight)) {
+                    drawLine(color, Offset(x, workoutY - tick), Offset(x, workoutY + tick), stroke, StrokeCap.Round)
+                }
+            }
         }
     }
 
-    var lastLabelRight = 0f
-    val pad = 8.dp.toPx()
-    val labelHeight = 24.dp.toPx()
+    // At wide zoom, only the texture and session boundaries remain. At closer zoom,
+    // put the type and duration above the trace so the label never covers the steps.
+    if (viewportEnd - viewportStart > 12 * HOUR_MS) return
+    val gap = 8.dp.toPx()
+    val labelMinX = 28.dp.toPx()
+    val labelMaxX = dataWidth - gap
+    var lastLabelRight = labelMinX
     for (exercise in visible) {
         val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
         val right = timeToX(exercise.end).coerceIn(left, dataWidth)
-        val available = right - left - 2 * pad
-        val typed = "${exercise.typeLabel} · ${exercise.durationLabel}"
-        val text = when {
-            label.measureText(exercise.label) <= available -> exercise.label
-            label.measureText(exercise.title) <= available -> exercise.title
-            label.measureText(typed) <= available -> typed
-            label.measureText(exercise.typeLabel) <= available -> exercise.typeLabel
-            else -> continue
-        }
-        val centerX = (left + right) / 2f
-        val halfWidth = label.measureText(text) / 2f + 4.dp.toPx()
+        val width = right - left
+        if (width < 16.dp.toPx()) continue
+        val available = (width + 36.dp.toPx()).coerceAtMost(labelMaxX - labelMinX)
+        val text = listOf(
+            exercise.label, "${exercise.typeLabel} · ${exercise.durationLabel}",
+            exercise.title, exercise.typeLabel, exercise.durationLabel,
+        ).firstOrNull { label.measureText(it) <= available } ?: continue
+        val halfWidth = label.measureText(text) / 2f
+        val centerX = ((left + right) / 2f).coerceIn(labelMinX + halfWidth, labelMaxX - halfWidth)
         if (centerX - halfWidth < lastLabelRight) continue
-        drawRoundRect(
-            labelBackground, Offset(centerX - halfWidth, centerY - labelHeight / 2f),
-            Size(2 * halfWidth, labelHeight), CornerRadius(labelHeight / 2f),
-        )
         drawContext.canvas.nativeCanvas.drawText(
-            text, centerX, centerY - (label.ascent() + label.descent()) / 2f, label,
+            text, centerX, top + 10.dp.toPx() - label.descent(), label,
         )
-        lastLabelRight = centerX + halfWidth + pad
+        lastLabelRight = centerX + halfWidth + gap
     }
+}
+
+/** Interpolate bucket heights on one edge, with rounded ends inside the measured interval. */
+private fun Path.traceStepEdge(
+    run: List<StepRibbonBucket>,
+    indices: IntProgression,
+    centerY: Float,
+    direction: Int,
+    density: Float,
+    timeToX: (Long) -> Float,
+) {
+    val forward = direction < 0
+    val startBucket = run[indices.first]
+    var x = timeToX(if (forward) startBucket.start else startBucket.end)
+    var y = centerY
+    for (index in indices) {
+        val bucket = run[index]
+        val nextX = timeToX(bucket.start + (bucket.end - bucket.start) / 2)
+        val nextY = centerY + direction * stepRibbonHeight(bucket.stepsPerMinute) * density / 2f
+        val midX = (x + nextX) / 2f
+        if (index == indices.first) {
+            cubicTo(x, nextY * 0.55f + centerY * 0.45f, midX, nextY, nextX, nextY)
+        } else {
+            cubicTo(midX, y, midX, nextY, nextX, nextY)
+        }
+        x = nextX
+        y = nextY
+    }
+    val endBucket = run[indices.last]
+    val endX = timeToX(if (forward) endBucket.end else endBucket.start)
+    cubicTo((x + endX) / 2f, y, endX, (y + centerY) / 2f, endX, centerY)
 }
 
 internal data class RibbonTouchTarget(

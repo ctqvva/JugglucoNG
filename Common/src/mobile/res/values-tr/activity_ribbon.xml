@@ -6,4 +6,5 @@
     <string name="activity_ribbon_swimming">Yüzme</string>
     <string name="activity_ribbon_strength">Kuvvet antrenmanı</string>
     <string name="activity_ribbon_workout">Antrenman</string>
+    <string name="activity_ribbon_steps">Adımlar</string>
 </resources>

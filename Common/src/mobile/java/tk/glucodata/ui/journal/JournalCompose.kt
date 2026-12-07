@@ -86,7 +86,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,6 +125,7 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -148,6 +151,11 @@ import tk.glucodata.data.journal.JournalFoodUse
 import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.ascendingByTimestamp
+import tk.glucodata.ui.isRibbonExercise
+import tk.glucodata.ui.observedWorkoutGlucose
+import tk.glucodata.ui.readWorkoutSteps
+import tk.glucodata.ui.workoutEnd
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -381,6 +389,7 @@ fun JournalEntrySheet(
     doseProfile: JournalDoseProfile? = null,
     initialType: JournalEntryType,
     existingEntry: JournalEntry? = null,
+    activityGlucoseHistory: List<GlucosePoint>? = null,
     onDismiss: () -> Unit,
     onSave: (JournalEntryInput) -> Unit,
     onSaveEntries: ((List<JournalEntryInput>) -> Unit)? = null,
@@ -846,6 +855,11 @@ fun JournalEntrySheet(
                 }
 
                 JournalEntryType.ACTIVITY -> {
+                    if (activityGlucoseHistory != null && existingEntry?.isRibbonExercise() == true) {
+                        journalSheetItem(formFocus, key = "activity_observations") {
+                            ImportedWorkoutObservations(existingEntry, activityGlucoseHistory, unit)
+                        }
+                    }
                     journalSheetItem(formFocus, key = "activity_name") {
                         JournalTextField(
                             value = draft.title,
@@ -1117,6 +1131,35 @@ internal fun FormAboveKeyboardEffect(
 }
 
 private val JournalFormRowGap = 12.dp
+
+@Composable
+private fun ImportedWorkoutObservations(entry: JournalEntry, history: List<GlucosePoint>, unit: String) {
+    val context = LocalContext.current
+    val end = entry.workoutEnd() ?: return
+    val steps by key(entry.timestamp, end) {
+        produceState<Long?>(null, context) {
+            value = readWorkoutSteps(context, entry.timestamp, end)
+        }
+    }
+    val observed = remember(history, entry.timestamp, end) {
+        observedWorkoutGlucose(history.ascendingByTimestamp(), entry.timestamp, end)
+    }
+    if (steps == null && observed == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        steps?.let {
+            val label = stringResource(R.string.activity_ribbon_steps)
+            val count = NumberFormat.getIntegerInstance().format(it)
+            Text("$label · $count", style = MaterialTheme.typography.bodyMedium)
+        }
+        observed?.let { (start, finish) ->
+            val isMmol = GlucoseFormatter.isMmol(unit)
+            val first = GlucoseFormatter.format(start, isMmol)
+            val last = GlucoseFormatter.format(finish, isMmol)
+            val label = stringResource(R.string.glucose_with_unit, unit)
+            Text("$label · $first → $last", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
 
 /**
  * Switching the entry type swaps the middle of the sheet. Rows that stay glide to their new place

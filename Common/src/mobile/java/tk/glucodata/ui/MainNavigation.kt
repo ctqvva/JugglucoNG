@@ -495,6 +495,7 @@ private fun JournalRoute(
             ),
             initialType = request.type,
             existingEntry = request.existingEntry,
+            activityGlucoseHistory = glucoseHistory.takeIf { healthConnectActivityEnabled },
             onDismiss = { journalEditorRequest = null },
             onSave = { input ->
                 journalGuard.save(request.existingEntry, listOf(input.type)) {
