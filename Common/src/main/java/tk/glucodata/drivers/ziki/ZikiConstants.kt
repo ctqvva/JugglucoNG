@@ -70,16 +70,29 @@ object ZikiConstants {
     fun requireSensorCode(raw: String?): String =
         normalizeSensorCode(raw) ?: throw IllegalArgumentException("Invalid Ziki sensor code: $raw")
 
+    /**
+     * BLE names on real patches can carry trailing replacement bytes after the
+     * six hex characters (a real trace showed `BECGMCARE_1214FC` plus two U+FFFD
+     * chars). The vendor's own DeviceCode is stricter, but the scanner must still
+     * recognize the patch by the prefix and the first six valid characters.
+     */
+    fun normalizeBroadcastName(name: String?): String? {
+        val trimmed = name?.trim().orEmpty()
+        if (!trimmed.startsWith(DEVICE_NAME_PREFIX, ignoreCase = true)) return null
+        val payload = trimmed.substring(DEVICE_NAME_PREFIX.length)
+        if (payload.length < SHORT_CODE_LENGTH) return null
+        val code = payload.substring(0, SHORT_CODE_LENGTH).uppercase(Locale.ROOT)
+        return code.takeIf { SHORT_CODE.matches(it) }
+    }
+
     fun broadcastName(shortCode: String): String = DEVICE_NAME_PREFIX + shortCode.uppercase(Locale.ROOT)
 
-    fun isBroadcastName(name: String?): Boolean =
-        name != null && name.startsWith(DEVICE_NAME_PREFIX) &&
-            normalizeSensorCode(name) != null
+    fun isBroadcastName(name: String?): Boolean = normalizeBroadcastName(name) != null
 
     /** A sensor id is the six-character patch code; the BLE name is also accepted. */
     fun codesMatch(left: String?, right: String?): Boolean {
-        val a = normalizeSensorCode(left) ?: return false
-        val b = normalizeSensorCode(right) ?: return false
+        val a = normalizeSensorCode(left) ?: normalizeBroadcastName(left) ?: return false
+        val b = normalizeSensorCode(right) ?: normalizeBroadcastName(right) ?: return false
         return a == b
     }
 }

@@ -58,6 +58,7 @@ class ZikiBleManager(
         private const val WATCHDOG_MS = 10L * 60L * 1000L
         private const val WATCHDOG_CHECK_MS = 60L * 1000L
         private const val ATTEMPT_TIMEOUT_MS = 45_000L
+        private const val SETUP_TIMEOUT_MS = 30_000L
         private const val SYNC_TIMEOUT_MS = 15_000L
         private const val SYNC_RETRIES = 2
         private const val RECONNECT_DELAY_MS = 3_000L
@@ -89,6 +90,7 @@ class ZikiBleManager(
     private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
     private var subscribing = false
     private var bondWaiting = false
+    private var bondRecoveryAttempts = 0
 
     private val txLock = Any()
     private val txQueue = ArrayDeque<ByteArray>()
@@ -175,6 +177,14 @@ class ZikiBleManager(
         scheduleReconnect(nextReconnectDelay())
     }
 
+    private val setupTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        if (phase == Phase.DISCOVERING || phase == Phase.SUBSCRIBING) {
+            Log.w(TAG, "Setup did not finish in ${SETUP_TIMEOUT_MS / 1000}s (phase=$phase)")
+            failLink("setup timeout")
+        }
+    }
+
     private val syncTimeoutRunnable = Runnable {
         if (syncActive) {
             Log.w(TAG, "Flash chunk timeout for position $flashNext")
@@ -244,10 +254,8 @@ class ZikiBleManager(
             return true
         }
         val advertised = deviceName?.trim().orEmpty()
-        if (advertised.startsWith(ZikiConstants.DEVICE_NAME_PREFIX, ignoreCase = true)) {
-            return ZikiConstants.codesMatch(sensorCode, advertised)
-        }
-        return false
+        val code = ZikiConstants.normalizeBroadcastName(advertised) ?: return false
+        return code == sensorCode
     }
 
     override fun matchScanResult(result: ScanResult): Boolean {
@@ -312,9 +320,8 @@ class ZikiBleManager(
         connectTime = System.currentTimeMillis()
         lastFrameAtMs = System.currentTimeMillis()
         Log.i(TAG, "Connected to ${address ?: "?"} — bond=${gatt.device?.bondState}")
-        runCatching { gatt.requestMtu(517) }
-            .onFailure { Log.stack(TAG, "requestMtu", it) }
         clearAttemptDeadline()
+        armSetupTimeout()
         armWatchdog()
         maybeBondThenDiscover(gatt)
         UiRefreshBus.requestStatusRefresh()
@@ -326,6 +333,7 @@ class ZikiBleManager(
             return
         }
         if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            Log.i(TAG, "Already bonded; discovering services")
             discover(gatt)
             return
         }
@@ -337,16 +345,23 @@ class ZikiBleManager(
             bondWaiting = false
             Log.w(TAG, "Bond did not complete in time; trying discovery anyway")
             discover(gatt)
-        }, if (started) 6_000L else 1_500L)
+        }, if (started) 15_000L else 1_500L)
     }
 
     override fun bonded() {
-        if (!bondWaiting || stop) return
         val state = mActiveBluetoothDevice?.bondState ?: BluetoothDevice.BOND_NONE
-        if (state == BluetoothDevice.BOND_BONDED) {
-            bondWaiting = false
-            val gatt = mBluetoothGatt ?: return
-            handler.post { discover(gatt) }
+        Log.i(TAG, "Bond state changed: $state (waiting=$bondWaiting)")
+        if (!bondWaiting || stop) return
+        when (state) {
+            BluetoothDevice.BOND_BONDED -> {
+                bondWaiting = false
+                val gatt = mBluetoothGatt ?: return
+                handler.post { discover(gatt) }
+            }
+            BluetoothDevice.BOND_NONE -> {
+                bondWaiting = false
+                failLink("bond failed")
+            }
         }
     }
 
@@ -358,6 +373,7 @@ class ZikiBleManager(
             val started = runCatching { gatt.discoverServices() }
                 .onFailure { Log.stack(TAG, "discoverServices", it) }
                 .getOrDefault(false)
+            Log.i(TAG, "discoverServices()=$started")
             if (!started) failLink("discoverServices refused")
         }, DISCOVERY_DELAY_MS)
     }
@@ -403,9 +419,11 @@ class ZikiBleManager(
             failLink("Ziki characteristics missing (tx=$tx rx=$rx)")
             return
         }
-        notifyCharacteristic = tx
-        writeCharacteristic = rx
-        writeType = if (rx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
+        val notify = tx
+        val write = rx
+        notifyCharacteristic = notify
+        writeCharacteristic = write
+        writeType = if (write.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
@@ -413,11 +431,17 @@ class ZikiBleManager(
         handler.post { synchronized(txLock) { pumpTxQueueLocked() } }
         phase = Phase.SUBSCRIBING
         subscribing = true
-        Log.i(TAG, "Services discovered — subscribing to TX")
-        if (!enableNotification(gatt, tx)) {
-            subscribing = false
-            failLink("enableNotification failed")
-        }
+        armSetupTimeout()
+        Log.i(TAG, "Services discovered — requesting MTU and subscribing in 600ms")
+        runCatching { gatt.requestMtu(517) }
+            .onFailure { Log.stack(TAG, "requestMtu", it) }
+        handler.postDelayed({
+            if (stop || mBluetoothGatt !== gatt || phase != Phase.SUBSCRIBING) return@postDelayed
+            if (!enableNotification(gatt, notify)) {
+                subscribing = false
+                failLink("enableNotification failed")
+            }
+        }, 600L)
         UiRefreshBus.requestStatusRefresh()
     }
 
@@ -429,12 +453,20 @@ class ZikiBleManager(
         if (stop) return
         if (mBluetoothGatt !== gatt) return
         if (descriptor.uuid != CCCD_UUID) return
-        if (!subscribing || descriptor.characteristic?.uuid != ZikiConstants.NOTIFY_CHARACTERISTIC_UUID) return
+        val notifyUuid = notifyCharacteristic?.uuid ?: ZikiConstants.NOTIFY_CHARACTERISTIC_UUID
+        if (!subscribing || descriptor.characteristic?.uuid != notifyUuid) return
         subscribing = false
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            failLink("CCCD write status=$status")
+            clearSetupTimeout()
+            if (isAuthenticationFailure(status)) {
+                recoverBond(gatt, status)
+            } else {
+                failLink("CCCD write status=$status")
+            }
             return
         }
+        clearSetupTimeout()
+        bondRecoveryAttempts = 0
         phase = Phase.SYNCING
         Log.i(TAG, "Notifications enabled — asking for the flash index")
         handler.postDelayed({
@@ -456,7 +488,7 @@ class ZikiBleManager(
     ) {
         if (stop) return
         if (mBluetoothGatt !== gatt) return
-        if (characteristic.uuid != ZikiConstants.WRITE_CHARACTERISTIC_UUID) return
+        if (characteristic.uuid != writeCharacteristic?.uuid) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "Command write failed status=$status")
         }
@@ -476,7 +508,7 @@ class ZikiBleManager(
     ) {
         if (stop) return
         if (mBluetoothGatt !== gatt) return
-        if (characteristic.uuid != ZikiConstants.NOTIFY_CHARACTERISTIC_UUID) return
+        if (characteristic.uuid != notifyCharacteristic?.uuid) return
         val data = characteristic.value ?: return
         onNotification(data)
     }
@@ -825,8 +857,56 @@ class ZikiBleManager(
 
     // ---- Link failure and reconnect ----
 
+    /** GATT auth/encryption failures reported as 5, 8, 15 or the vendor stack's 129. */
+    private fun isAuthenticationFailure(status: Int): Boolean =
+        status == 5 || status == 8 || status == 15 || status == 129
+
+    /**
+     * A bond inherited from the vendor app can be stale after a patch or firmware
+     * change: the link says BOND_BONDED, but the sensor rejects the protected CCCD
+     * write with 129. Drop the bond once or twice so the next connect pairs again.
+     */
+    private fun recoverBond(gatt: BluetoothGatt, status: Int) {
+        val device = gatt.device
+        if (device == null || bondRecoveryAttempts >= 2) {
+            failLink("CCCD write status=$status after $bondRecoveryAttempts bond recovery attempts")
+            return
+        }
+        bondRecoveryAttempts++
+        clearSetupTimeout()
+        Log.w(
+            TAG,
+            "CCCD write status=$status — removing stale bond and re-pairing " +
+                "(attempt $bondRecoveryAttempts)",
+        )
+        phase = Phase.IDLE
+        val removed = removeBond(device)
+        Log.w(TAG, "Bond removal returned $removed")
+        runCatching { closeGattTransport() }
+        var waited = 0
+        val waitForRemoval = object : Runnable {
+            override fun run() {
+                if (stop) return
+                val stillBonded = device.bondState == BluetoothDevice.BOND_BONDED
+                if (stillBonded && waited < 10) {
+                    waited++
+                    handler.postDelayed(this, 300L)
+                } else {
+                    connectDevice(0)
+                }
+            }
+        }
+        handler.postDelayed(waitForRemoval, 300L)
+    }
+
+    /** BluetoothDevice.removeBond() is hidden from the public SDK stubs. */
+    private fun removeBond(device: BluetoothDevice): Boolean = runCatching {
+        device.javaClass.getMethod("removeBond").invoke(device) as? Boolean ?: false
+    }.onFailure { Log.stack(TAG, "removeBond", it) }.getOrDefault(false)
+
     private fun failLink(reason: String) {
         Log.w(TAG, "Link failure: $reason")
+        clearSetupTimeout()
         phase = Phase.ERROR
         runCatching { closeGattTransport() }
         scheduleReconnect(nextReconnectDelay())
@@ -843,6 +923,7 @@ class ZikiBleManager(
         val wasUp = linkUp
         linkUp = false
         clearAttemptDeadline()
+        clearSetupTimeout()
         clearSyncTimeout()
         syncActive = false
         subscribing = false
@@ -891,6 +972,15 @@ class ZikiBleManager(
         handler.removeCallbacks(attemptDeadlineRunnable)
     }
 
+    private fun armSetupTimeout() {
+        handler.removeCallbacks(setupTimeoutRunnable)
+        handler.postDelayed(setupTimeoutRunnable, SETUP_TIMEOUT_MS)
+    }
+
+    private fun clearSetupTimeout() {
+        handler.removeCallbacks(setupTimeoutRunnable)
+    }
+
     private fun armWatchdog() {
         handler.removeCallbacks(watchdogRunnable)
         handler.postDelayed(watchdogRunnable, WATCHDOG_CHECK_MS)
@@ -898,6 +988,7 @@ class ZikiBleManager(
 
     private fun resetSession() {
         handler.removeCallbacks(writeCompletionFallback)
+        handler.removeCallbacks(setupTimeoutRunnable)
         synchronized(txLock) {
             txQueue.clear()
             txInFlight = false
@@ -913,6 +1004,7 @@ class ZikiBleManager(
     private fun clearHandlerTasks() {
         handler.removeCallbacks(reconnectRunnable)
         handler.removeCallbacks(attemptDeadlineRunnable)
+        handler.removeCallbacks(setupTimeoutRunnable)
         handler.removeCallbacks(watchdogRunnable)
         handler.removeCallbacks(syncTimeoutRunnable)
         handler.removeCallbacks(writeCompletionFallback)
@@ -941,6 +1033,7 @@ class ZikiBleManager(
         clearHandlerTasks()
         reconnectAttempts = 0
         directFailures = 0
+        bondRecoveryAttempts = 0
         linkUp = false
         runCatching { closeGattTransport() }.onFailure { Log.stack(TAG, "softReconnect", it) }
         resetSession()

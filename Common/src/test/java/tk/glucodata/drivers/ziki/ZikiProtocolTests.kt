@@ -24,6 +24,15 @@ class ZikiProtocolTests {
     }
 
     @Test
+    fun realAdvertisedNameMayCarryTrailingReplacementBytes() {
+        val realName = "BECGMCARE_1214FC\uFFFD\uFFFD"
+        assertEquals("1214FC", ZikiConstants.normalizeBroadcastName(realName))
+        assertNull(ZikiConstants.normalizeSensorCode(realName))
+        assertTrue(ZikiConstants.codesMatch("1214FC", realName))
+        assertTrue(ZikiConstants.isBroadcastName(realName))
+    }
+
+    @Test
     fun flashInquiryMatchesTheVendorSdk() {
         assertArrayEquals(
             byteArrayOf(0x8A.toByte(), 0xA8.toByte(), 0x09, 0x00, 0x00, 0x00),
