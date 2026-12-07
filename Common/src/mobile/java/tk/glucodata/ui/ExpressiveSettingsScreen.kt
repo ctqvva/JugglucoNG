@@ -72,6 +72,7 @@ import tk.glucodata.R
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.SensorSourceResolver
 import tk.glucodata.share.DexcomShareSettings
+import tk.glucodata.share.ican.ICanHealthCloudSettings
 import tk.glucodata.share.lumiflex.LumiflexCloudSettings
 import tk.glucodata.alerts.SensorHandoverRuntime
 import tk.glucodata.data.calibration.CalibrationManager
@@ -125,6 +126,11 @@ fun ExpressiveSettingsScreen(
         runCatching { DexcomShareSettings.isSetUp(context) }.getOrDefault(false) ||
             hasActiveDexcomSensor()
     }
+    val showICanHealth = remember(context, sensorStatusRevision) {
+        runCatching { ICanHealthCloudSettings.isSetUp(context) }.getOrDefault(false) ||
+            hasActiveICanSensor()
+    }
+
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
@@ -241,7 +247,7 @@ fun ExpressiveSettingsScreen(
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
-        notificationChartEnabled, doseHints
+        showICanHealth, notificationChartEnabled, doseHints
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -266,6 +272,7 @@ fun ExpressiveSettingsScreen(
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
+                SettingsSearchCondition.ICAN_HEALTH -> showICanHealth
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
                 SettingsSearchCondition.NOTIFICATION_IOB_COB -> notificationRows.iobOrCob
                 SettingsSearchCondition.NOTIFICATION_RISK -> notificationRows.iobOrCob && notificationRows.riskColored
@@ -675,6 +682,16 @@ fun ExpressiveSettingsScreen(
                         iconTint = sharingColor,
                         position = CardPosition.MIDDLE,
                         onClick = { navController.navigate("settings/dexcom-share") }
+                    )
+                }
+                if (showICanHealth) {
+                    SettingsItem(
+                        title = stringResource(R.string.ican_health_title),
+                        subtitle = stringResource(R.string.ican_health_desc),
+                        icon = Symbols.CloudUploadFilled,
+                        iconTint = sharingColor,
+                        position = CardPosition.MIDDLE,
+                        onClick = { navController.navigate("settings/ican-health") }
                     )
                 }
                 if (showLumiflex) {
@@ -1704,6 +1721,13 @@ private fun hasActiveDexcomSensor(): Boolean = runCatching {
     Natives.activeSensors()?.filterNotNull().orEmpty().any { sensorId ->
         SensorSourceResolver.resolveSensorKind(sensorId, SensorSourceResolver.SENSOR_KIND_UNKNOWN) ==
             SensorSourceResolver.SENSOR_KIND_DEXCOM
+    }
+}.getOrDefault(false)
+
+private fun hasActiveICanSensor(): Boolean = runCatching {
+    Natives.activeSensors()?.filterNotNull().orEmpty().any { sensorId ->
+        SensorSourceResolver.resolveSensorKind(sensorId, SensorSourceResolver.SENSOR_KIND_UNKNOWN) ==
+            SensorSourceResolver.SENSOR_KIND_ICAN
     }
 }.getOrDefault(false)
 
