@@ -6,5 +6,4 @@
     <string name="activity_ribbon_swimming">游泳</string>
     <string name="activity_ribbon_strength">力量训练</string>
     <string name="activity_ribbon_workout">锻炼</string>
-    <string name="activity_ribbon_steps">步数</string>
 </resources>

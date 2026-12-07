@@ -1509,17 +1509,16 @@ fun InteractiveGlucoseChart(
     
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
-    val observedRibbon by rememberHealthConnectRibbon(healthConnectActivity, centerTime, visibleDuration)
+    val stepBuckets by rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
+    val observedExercises by rememberHealthConnectExercises(healthConnectActivity)
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
-    val activityRibbon = remember(healthConnectActivity, observedRibbon, healthConnectExerciseEntries, ribbonResources) {
-        if (healthConnectActivity) {
-            observedRibbon.copy(exercises = mergeRibbonExercises(
-                observedRibbon.exercises, healthConnectExerciseEntries,
+    val ribbonExercises = remember(observedExercises, healthConnectExerciseEntries, ribbonResources) {
+        observedExercises?.let { sessions ->
+            mergeRibbonExercises(
+                sessions, healthConnectExerciseEntries,
                 ribbonResources.getString(R.string.activity_ribbon_workout),
-            ) { ribbonResources.getString(R.string.minutes_short_format, it) })
-        } else {
-            ActivityRibbonData()
-        }
+            ) { ribbonResources.getString(R.string.minutes_short_format, it) }
+        }.orEmpty()
     }
     val plotJournalMarkers = remember(journalMarkers, healthConnectActivity, healthConnectExerciseEntries) {
         if (healthConnectActivity && healthConnectExerciseEntries.isNotEmpty()) {
@@ -1529,20 +1528,13 @@ fun InteractiveGlucoseChart(
             journalMarkers
         }
     }
-    val activityTextColor = MaterialTheme.colorScheme.onSurface
-    val activityStepRuns = remember(activityRibbon.steps) { stepRibbonRuns(activityRibbon.steps) }
-    val activityColor = androidx.compose.ui.graphics.lerp(
-        journalTypeColor(JournalEntryType.ACTIVITY), activityTextColor, 0.30f,
-    )
-    val activityLabelColor = activityTextColor.toArgb()
-    val activityLabelSize = with(LocalDensity.current) { 13.sp.toPx() }
-    val activityLabelPaint = remember(xTextPaint, activityLabelColor, activityLabelSize) {
-        android.graphics.Paint(xTextPaint).apply {
-            color = activityLabelColor
-            isAntiAlias = true
-            textSize = activityLabelSize
-        }
+    val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
+        if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
     }
+    val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
+    val activityTraceColor = androidx.compose.ui.graphics.lerp(
+        activityColor, MaterialTheme.colorScheme.onSurface, 0.30f,
+    )
     var previewCenterTime by rememberSaveable {
         mutableLongStateOf(livePreviewCenterTimeFor(latestDataTimestamp.takeIf { it > 0L } ?: now, visibleDuration))
     }
@@ -3109,8 +3101,8 @@ fun InteractiveGlucoseChart(
                 }
 
                 drawActivityRibbon(
-                    activityStepRuns, activityRibbon.exercises, viewportStart, viewportEnd,
-                    dataWidth, chartHeight, activityColor, activityLabelPaint, ::timeToDataX,
+                    activityStepRuns, ribbonExercises, viewportStart, viewportEnd,
+                    dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
                 )
 
                 // --- 1. DRAW Y-AXIS GRID ---
@@ -4135,17 +4127,6 @@ fun InteractiveGlucoseChart(
             val overlayDurationMillis = overlayDuration.toLong()
             val overlayViewportStart = centerTime - overlayDurationMillis / 2
             val overlayViewportEnd = centerTime + overlayDurationMillis / 2
-            if (onJournalMarkerClick != null && activityRibbon.exercises.isNotEmpty()) {
-                ActivityRibbonTargets(
-                    activityRibbon.exercises, overlayViewportStart, overlayViewportEnd,
-                    overlayDataWidthPx, overlayDuration, chartHeightPx, activeJournalMarkerPointers,
-                ) { entryId ->
-                    cancelPendingTimelineTap()
-                    onDismissJournalAction?.invoke()
-                    selectedPoint = null
-                    onJournalMarkerClick(entryId)
-                }
-            }
             val journalChipMinTopPx = with(LocalDensity.current) { 8.dp.toPx() }
             val journalActionChipYOffsetPx = with(LocalDensity.current) { (chartHeightPx - 34.dp.toPx()).coerceAtLeast(12.dp.toPx()) }
             val journalActionDotInsetPx = with(LocalDensity.current) { 12.dp.toPx() }
@@ -4198,6 +4179,18 @@ fun InteractiveGlucoseChart(
             val journalChipGapPx = with(LocalDensity.current) { 4.dp.toPx() }
             val journalChipNudgePx = with(LocalDensity.current) { 12.dp.toPx() }
             val journalChipDotClearPx = with(LocalDensity.current) { 5.dp.toPx() }
+            if (onJournalMarkerClick != null && ribbonExercises.isNotEmpty()) {
+                ActivityRibbonTargets(
+                    ribbonExercises, overlayViewportStart, overlayViewportEnd,
+                    overlayDataWidthPx, overlayDuration, chartHeightPx, activityColor, activeJournalMarkerPointers,
+                    chipWidth = { journalChipChromePx + journalChipTextWidth(it).coerceAtMost(journalChipMaxTextPx) + 1f },
+                ) { entryId ->
+                    cancelPendingTimelineTap()
+                    onDismissJournalAction?.invoke()
+                    selectedPoint = null
+                    onJournalMarkerClick(entryId)
+                }
+            }
             val journalChipLayoutSpec = JournalChipLayout.Spec(
                 chipHeight = journalChipPillHeightPx,
                 sideOffset = journalChipSideOffsetPx,
@@ -6033,6 +6026,7 @@ internal fun JournalMarkerChip(
     stackCount: Int = 0,
     dimmed: Boolean = false,
     hiddenFromAccessibility: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onHoverChange: (Boolean) -> Unit = {},
     onClick: () -> Unit
 ) {
@@ -6083,7 +6077,7 @@ internal fun JournalMarkerChip(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = when (marker.type) {
+                    imageVector = icon ?: when (marker.type) {
                         JournalEntryType.INSULIN -> Symbols.VaccinesFilled
                         JournalEntryType.CARBS -> Symbols.RestaurantFilled
                         JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled

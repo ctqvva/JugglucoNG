@@ -31,27 +31,20 @@ class HealthConnectActivityRibbonTests {
         assertTrue(stepRibbonHeight(next.stepsPerMinute) < stepRibbonHeight(later.stepsPerMinute))
     }
 
-    @Test fun workoutGlucoseUsesObservedEndpointsInDisplayUnitsAndSkipsMissingOrMixedReadings() {
-        val start = 600_000L
-        val end = 1_200_000L
-        val first = GlucosePoint(5.3f, "", start + 5_000L, sensorSerial = "one")
-        val last = first.copy(value = 4.9f, timestamp = end + 4_000L)
-        assertEquals(5.3f to 4.9f, observedWorkoutGlucose(listOf(first, last), start, end))
-        assertNull(observedWorkoutGlucose(listOf(first, last.copy(timestamp = end - 80_000L)), start, end))
-        assertNull(observedWorkoutGlucose(listOf(first, last.copy(sensorSerial = "two")), start, end))
-        assertNull(observedWorkoutGlucose(listOf(first, last.copy(value = 0f)), start, end))
-    }
-
     @Test fun journalExerciseStartsInTheRibbonAndProviderMetadataKeepsItsPosition() {
         val local = ribbonJournalEntry(120_000L)
-        val provider = RibbonExercise(119_999L, 3_260_000L, local.sourceRecordId!!, "Walking", "Park walk", "52 min")
+        val provider = RibbonExercise(
+            119_999L, 3_260_000L, local.sourceRecordId!!, "Walking", "Park walk", "52 min",
+            exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_WALKING,
+        )
 
         val before = mergeRibbonExercises(emptyList(), listOf(local), "Workout") { "$it min" }.single()
         val after = mergeRibbonExercises(listOf(provider), listOf(local), "Workout") { "$it min" }.single()
         assertEquals("Workout · 52 min", before.label)
         assertEquals("Park walk · 52 min", after.label)
-        assertEquals(before, after.copy(typeLabel = before.typeLabel, title = before.title))
+        assertEquals(before, after.copy(typeLabel = before.typeLabel, title = before.title, exerciseType = null))
         assertEquals(local.id, before.entryId)
+        assertEquals("DirectionsWalkFilled", exerciseRibbonIcon(after.exerciseType).name)
     }
 
     @Test fun providerRefreshKeepsLocallyEditedTitleTimeAndDuration() {
@@ -77,7 +70,7 @@ class HealthConnectActivityRibbonTests {
             exercise(4L, 199L, 210L),
             exercise(5L, 200L, 210L),
         )
-        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, 48f) { it.toFloat() }
+        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, { 48f }) { it.toFloat() }
 
         assertEquals(listOf(listOf(1L, 2L), listOf(4L)), groups.map { group -> group.exercises.map { it.entryId } })
         assertEquals(0f, groups.first().left)

@@ -6,5 +6,4 @@
     <string name="activity_ribbon_swimming">Natation</string>
     <string name="activity_ribbon_strength">Musculation</string>
     <string name="activity_ribbon_workout">Entraînement</string>
-    <string name="activity_ribbon_steps">Pas</string>
 </resources>

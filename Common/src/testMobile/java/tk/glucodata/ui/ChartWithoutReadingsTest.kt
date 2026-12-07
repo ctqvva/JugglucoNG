@@ -3,11 +3,16 @@ package tk.glucodata.ui
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -86,11 +91,17 @@ class ChartWithoutReadingsTest {
     }
 
     @Test
-    fun importedWorkoutHasItsRibbonTapTargetBeforeProviderReadCompletes() {
+    fun importedWorkoutUsesTheSameChipAndEditorWhenTheChartRangeChanges() {
         val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Workout · 52 min")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Legacy chip").assertDoesNotExist()
+        compose.onNodeWithText("6H").performClick()
+        compose.onNodeWithText("Legacy chip").assertDoesNotExist()
+        compose.onNodeWithText("Workout · 52 min").assertExists()
         compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
             .performTouchInput { click() }
         compose.runOnIdle { assertEquals(entry.id, tapped) }
@@ -103,17 +114,18 @@ class ChartWithoutReadingsTest {
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(first, second)) { tapped = it } }
 
-        val groupLabel = RuntimeEnvironment.getApplication().resources.getQuantityString(
-            tk.glucodata.R.plurals.journal_chart_marker_count_description, 2, 2,
-        )
-        compose.onNodeWithContentDescription(groupLabel).performTouchInput { click() }
-        compose.onNodeWithText("Park walk · 52 min", substring = true).assertExists()
-        compose.onNodeWithText("Cycling · 52 min", substring = true).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Park walk · 52 min")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Park walk · 52 min").performTouchInput { click() }
+        compose.onNodeWithText(" · Park walk · 52 min", substring = true).assertExists()
+        compose.onNodeWithText(" · Cycling · 52 min", substring = true).performClick()
         compose.runOnIdle { assertEquals(second.id, tapped) }
     }
 
     @Composable
     private fun WorkoutsChart(entries: List<JournalEntry>, onEntryClick: (Long) -> Unit) {
+        var range by remember { mutableStateOf(TimeRange.H3) }
         DashboardChartSection(
             modifier = Modifier.fillMaxWidth().height(480.dp),
             glucoseHistory = emptyList(),
@@ -123,8 +135,8 @@ class ChartWithoutReadingsTest {
             targetHigh = 10f,
             unit = "mmol/L",
             viewMode = 0,
-            onTimeRangeSelected = {},
-            selectedTimeRange = TimeRange.H3,
+            onTimeRangeSelected = { range = it },
+            selectedTimeRange = range,
             journalMarkers = entries.map {
                 JournalChartMarker(it.id, it.timestamp, it.type, it.title, 0, "", "Legacy chip")
             },

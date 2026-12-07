@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -15,7 +14,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,11 +22,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -37,8 +35,8 @@ import androidx.compose.ui.zIndex
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
-import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -50,16 +48,19 @@ import java.time.Instant
 import java.util.Date
 import kotlin.math.ln1p
 import kotlin.math.roundToInt
+import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.R
-import tk.glucodata.chart.nearestInMinuteOf
+import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.ui.symbols.Symbols
 
 private const val MINUTE_MS = 60_000L
 private const val HOUR_MS = 60 * MINUTE_MS
@@ -80,40 +81,6 @@ internal val JournalEntry.healthConnectExerciseId: String?
 
 internal fun JournalEntry.isRibbonExercise(): Boolean =
     healthConnectExerciseId != null && (durationMinutes ?: 0) > 0
-
-internal fun JournalEntry.workoutEnd(): Long? =
-    durationMinutes?.takeIf { it > 0 }?.let { timestamp + it * MINUTE_MS }
-
-internal fun observedWorkoutGlucose(
-    history: List<GlucosePoint>, start: Long, end: Long,
-): Pair<Float, Float>? {
-    val first = nearestInMinuteOf(history, start, GlucosePoint::timestamp) ?: return null
-    val last = nearestInMinuteOf(history, end, GlucosePoint::timestamp) ?: return null
-    if (first.timestamp >= last.timestamp || first.source != last.source ||
-        first.sensorSerial != last.sensorSerial || !first.value.isFinite() || first.value <= 0f ||
-        !last.value.isFinite() || last.value <= 0f
-    ) return null
-    return first.value to last.value
-}
-
-internal suspend fun readWorkoutSteps(context: Context, start: Long, end: Long): Long? =
-    withContext(Dispatchers.IO) {
-        readActivitySafely {
-            if (Build.VERSION.SDK_INT < 28 || end <= start ||
-                HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE
-            ) return@readActivitySafely null
-            val client = HealthConnectClient.getOrCreate(context.applicationContext)
-            if (HealthPermission.getReadPermission(StepsRecord::class) !in client.permissionController.getGrantedPermissions()) {
-                return@readActivitySafely null
-            }
-            client.aggregate(
-                AggregateRequest(
-                    setOf(StepsRecord.COUNT_TOTAL),
-                    TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)),
-                )
-            )[StepsRecord.COUNT_TOTAL]?.takeIf { it > 0L }
-        }
-    }
 
 internal data class ActivityRibbonWindow(val start: Long, val end: Long, val bucketMinutes: Long)
 
@@ -165,6 +132,7 @@ internal data class RibbonExercise(
     val title: String,
     val durationLabel: String,
     val entryId: Long? = null,
+    val exerciseType: Int? = null,
 ) {
     val label: String get() = "$title · $durationLabel"
 }
@@ -190,66 +158,81 @@ internal fun mergeRibbonExercises(
         // label without moving the workout, and local edits stay visible after refresh.
         sessions[id] = RibbonExercise(
             entry.timestamp, entry.timestamp + minutes * MINUTE_MS, id, type, title,
-            formatDuration(minutes), entry.id,
+            formatDuration(minutes), entry.id, session?.exerciseType,
         )
     }
     return sessions.values.sortedBy { it.start }
 }
 
-internal data class ActivityRibbonData(
-    val steps: List<StepRibbonBucket> = emptyList(),
-    val exercises: List<RibbonExercise> = emptyList(),
-)
-
 @Composable
-internal fun rememberHealthConnectRibbon(
+internal fun rememberHealthConnectSteps(
     enabled: Boolean,
     center: Long,
     duration: Long,
-): State<ActivityRibbonData> {
+): State<List<StepRibbonBucket>> {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val window = activityRibbonWindow(center, duration)
-    return produceState(ActivityRibbonData(), context, owner, enabled, window) {
+    return produceState(emptyList(), context, owner, enabled, window) {
         if (!enabled) {
-            value = ActivityRibbonData()
+            value = emptyList()
             return@produceState
         }
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             delay(300L) // A pan or pinch can visit several windows before settling.
             while (isActive) {
-                value = withContext(Dispatchers.IO) { readHealthConnectRibbon(context, window) }
+                val steps = withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val start = maxOf(window.start, now - HISTORY_MS)
+                    val end = minOf(window.end, now)
+                    if (start >= end) return@withContext emptyList()
+                    readActivitySafely {
+                        val client = context.activityReader(StepsRecord::class) ?: return@readActivitySafely emptyList()
+                        readStepBuckets(client, start, end, window.bucketMinutes)
+                    }
+                }
+                if (steps != null) value = steps
                 delay(2 * MINUTE_MS)
             }
         }
     }
 }
 
-private suspend fun readHealthConnectRibbon(context: Context, window: ActivityRibbonWindow): ActivityRibbonData {
-    if (Build.VERSION.SDK_INT < 28) return ActivityRibbonData()
-    val now = System.currentTimeMillis()
-    val start = maxOf(window.start, now - HISTORY_MS)
-    val end = minOf(window.end, now)
-    if (start >= end) return ActivityRibbonData()
-    val (client, granted) = readActivitySafely {
-        if (HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE) {
-            return@readActivitySafely null
+/** A panned or zoomed chart must never replace a workout's title with a placeholder. */
+@Composable
+internal fun rememberHealthConnectExercises(enabled: Boolean): State<List<RibbonExercise>?> {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    return key(enabled) {
+        produceState<List<RibbonExercise>?>(null, context, owner) {
+            if (!enabled) return@produceState
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    val sessions = withTimeoutOrNull(4_000L) {
+                        withContext(Dispatchers.IO) {
+                            readActivitySafely {
+                                val client = context.activityReader(ExerciseSessionRecord::class)
+                                    ?: return@readActivitySafely emptyList()
+                                val now = System.currentTimeMillis()
+                                readExerciseIntervals(client, context, now - HISTORY_MS, now)
+                            }
+                        }
+                    }
+                    if (sessions != null) value = sessions
+                    else if (value == null) value = emptyList()
+                    delay(2 * MINUTE_MS)
+                }
+            }
         }
-        val client = HealthConnectClient.getOrCreate(context.applicationContext)
-        client to client.permissionController.getGrantedPermissions()
-    } ?: return ActivityRibbonData()
+    }
+}
 
-    val steps = if (HealthPermission.getReadPermission(StepsRecord::class) in granted) {
-        readActivitySafely { readStepBuckets(client, start, end, window.bucketMinutes) }.orEmpty()
-    } else {
-        emptyList()
+private suspend fun Context.activityReader(type: KClass<out Record>): HealthConnectClient? {
+    if (Build.VERSION.SDK_INT < 28 || HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
+        return null
     }
-    val exercises = if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted) {
-        readActivitySafely { readExerciseIntervals(client, context, start, end, now - HISTORY_MS) }.orEmpty()
-    } else {
-        emptyList()
-    }
-    return ActivityRibbonData(steps, exercises)
+    val client = HealthConnectClient.getOrCreate(applicationContext)
+    return client.takeIf { HealthPermission.getReadPermission(type) in it.permissionController.getGrantedPermissions() }
 }
 
 internal suspend fun readStepBuckets(
@@ -268,10 +251,10 @@ internal suspend fun readStepBuckets(
 }
 
 private suspend fun readExerciseIntervals(
-    client: HealthConnectClient, context: Context, start: Long, end: Long, historyStart: Long,
+    client: HealthConnectClient, context: Context, start: Long, end: Long,
 ): List<RibbonExercise> {
     val range = TimeRangeFilter.between(
-        Instant.ofEpochMilli(maxOf(historyStart, start - DAY_MS)), Instant.ofEpochMilli(end),
+        Instant.ofEpochMilli(start), Instant.ofEpochMilli(end),
     )
     val sessions = mutableListOf<RibbonExercise>()
     var pageToken: String? = null
@@ -285,7 +268,7 @@ private suspend fun readExerciseIntervals(
             val title = session.title?.trim()?.takeIf(String::isNotEmpty) ?: type
             val id = session.metadata.id.ifBlank { "$from:$until" }
             val duration = context.getString(R.string.minutes_short_format, ((until - from) / MINUTE_MS).coerceAtLeast(1).toInt())
-            sessions += RibbonExercise(from, until, "health_connect:exercise:$id", type, title, duration)
+            sessions += RibbonExercise(from, until, "health_connect:exercise:$id", type, title, duration, exerciseType = session.exerciseType)
         }
         val next = page.pageToken?.takeIf(String::isNotEmpty)
         check(next == null || next != pageToken) { "Health Connect exercise page token did not advance" }
@@ -316,6 +299,14 @@ internal fun exerciseRibbonLabel(type: Int): Int = when (type) {
     else -> R.string.activity_ribbon_workout
 }
 
+internal fun exerciseRibbonIcon(type: Int?): ImageVector = when (type?.let(::exerciseRibbonLabel)) {
+    R.string.activity_ribbon_walking -> Symbols.DirectionsWalkFilled
+    R.string.activity_ribbon_cycling -> Symbols.DirectionsBikeFilled
+    R.string.activity_ribbon_swimming -> Symbols.PoolFilled
+    R.string.activity_ribbon_strength -> Symbols.FitnessCenterFilled
+    else -> Symbols.DirectionsRunFilled
+}
+
 internal fun DrawScope.drawActivityRibbon(
     steps: List<List<StepRibbonBucket>>,
     exercises: List<RibbonExercise>,
@@ -324,14 +315,22 @@ internal fun DrawScope.drawActivityRibbon(
     dataWidth: Float,
     chartHeight: Float,
     color: Color,
-    label: android.graphics.Paint,
     timeToX: (Long) -> Float,
 ) {
     val top = ribbonTop.toPx()
     if (top + ribbonHeight.toPx() > chartHeight) return
-    val stepY = top + 20.dp.toPx()
-    val workoutY = top + 32.dp.toPx()
+    val stepY = top + 32.dp.toPx()
     clipRect(right = dataWidth, bottom = chartHeight) {
+        for (exercise in exercises) {
+            if (exercise.end <= viewportStart || exercise.start >= viewportEnd) continue
+            drawLine(
+                color.copy(alpha = 0.30f),
+                Offset(timeToX(exercise.start), stepY),
+                Offset(timeToX(exercise.end), stepY),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
         val path = Path()
         for (run in steps) {
             if (run.last().end <= viewportStart || run.first().start >= viewportEnd) continue
@@ -344,52 +343,8 @@ internal fun DrawScope.drawActivityRibbon(
             path.traceStepEdge(run, first..last, stepY, -1, density, timeToX)
             path.traceStepEdge(run, last downTo first, stepY, 1, density, timeToX)
             path.close()
-            drawPath(path, color.copy(alpha = 0.58f))
+            drawPath(path, color.copy(alpha = 0.38f))
         }
-    }
-
-    val visible = exercises.filter { it.end > viewportStart && it.start < viewportEnd }
-    val stroke = 1.5.dp.toPx()
-    val tick = 2.dp.toPx()
-    for (exercise in visible) {
-        val rawLeft = timeToX(exercise.start)
-        val rawRight = timeToX(exercise.end)
-        clipRect(right = dataWidth, bottom = chartHeight) {
-            if (rawRight - rawLeft < 5.dp.toPx()) {
-                drawCircle(color, tick, Offset((rawLeft + rawRight) / 2f, workoutY))
-            } else {
-                drawLine(color, Offset(rawLeft, workoutY), Offset(rawRight, workoutY), stroke)
-                for (x in listOf(rawLeft, rawRight)) {
-                    drawLine(color, Offset(x, workoutY - tick), Offset(x, workoutY + tick), stroke, StrokeCap.Round)
-                }
-            }
-        }
-    }
-
-    // At wide zoom, only the texture and session boundaries remain. At closer zoom,
-    // put the type and duration above the trace so the label never covers the steps.
-    if (viewportEnd - viewportStart > 12 * HOUR_MS) return
-    val gap = 8.dp.toPx()
-    val labelMinX = 28.dp.toPx()
-    val labelMaxX = dataWidth - gap
-    var lastLabelRight = labelMinX
-    for (exercise in visible) {
-        val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
-        val right = timeToX(exercise.end).coerceIn(left, dataWidth)
-        val width = right - left
-        if (width < 16.dp.toPx()) continue
-        val available = (width + 36.dp.toPx()).coerceAtMost(labelMaxX - labelMinX)
-        val text = listOf(
-            exercise.label, "${exercise.typeLabel} · ${exercise.durationLabel}",
-            exercise.title, exercise.typeLabel, exercise.durationLabel,
-        ).firstOrNull { label.measureText(it) <= available } ?: continue
-        val halfWidth = label.measureText(text) / 2f
-        val centerX = ((left + right) / 2f).coerceIn(labelMinX + halfWidth, labelMaxX - halfWidth)
-        if (centerX - halfWidth < lastLabelRight) continue
-        drawContext.canvas.nativeCanvas.drawText(
-            text, centerX, top + 10.dp.toPx() - label.descent(), label,
-        )
-        lastLabelRight = centerX + halfWidth + gap
     }
 }
 
@@ -435,14 +390,14 @@ internal fun ribbonTouchTargets(
     viewportStart: Long,
     viewportEnd: Long,
     dataWidth: Float,
-    minWidth: Float,
+    minWidth: (RibbonExercise) -> Float,
     timeToX: (Long) -> Float,
 ): List<RibbonTouchTarget> {
-    val minimum = minOf(minWidth, dataWidth)
     val targets = exercises.mapNotNull { exercise ->
         if (exercise.entryId == null || exercise.end <= viewportStart || exercise.start >= viewportEnd) {
             return@mapNotNull null
         }
+        val minimum = minOf(minWidth(exercise), dataWidth)
         val left = timeToX(exercise.start).coerceIn(0f, dataWidth)
         val right = timeToX(exercise.end).coerceIn(left, dataWidth)
         val width = (right - left).coerceAtLeast(minimum)
@@ -473,34 +428,45 @@ internal fun ActivityRibbonTargets(
     dataWidth: Float,
     viewportDuration: Float,
     chartHeight: Float,
+    color: Color,
     activePointerIds: MutableSet<PointerId>,
+    chipWidth: (String) -> Float,
     onExerciseClick: (Long) -> Unit,
 ) {
     val density = LocalDensity.current
-    val touchTop = ribbonTop + (ribbonHeight - ribbonTouchSize) / 2
+    val touchTop = ribbonTop - 8.dp
     val touchWidth = with(density) { ribbonTouchSize.toPx() }
     if (with(density) { (ribbonTop + ribbonHeight).toPx() } > chartHeight) return
 
     val timeToX = { time: Long -> ((time - viewportStart).toFloat() / viewportDuration) * dataWidth }
-    for (target in ribbonTouchTargets(exercises, viewportStart, viewportEnd, dataWidth, touchWidth, timeToX)) {
+    val minimumWidth = { exercise: RibbonExercise -> maxOf(touchWidth, chipWidth(exercise.label)) }
+    for (target in ribbonTouchTargets(exercises, viewportStart, viewportEnd, dataWidth, minimumWidth, timeToX)) {
         key(target.exercises.map { it.recordKey }) {
             var menuOpen by remember { mutableStateOf(false) }
-            val single = target.exercises.singleOrNull()
-            val description = single?.label ?: pluralStringResource(
-                R.plurals.journal_chart_marker_count_description, target.exercises.size, target.exercises.size,
-            )
-            val onActivate by rememberUpdatedState {
-                if (single?.entryId != null) onExerciseClick(single.entryId) else menuOpen = true
-            }
-            val activate = remember { { onActivate() } }
+            val exercise = target.exercises.first()
+            val entryId = requireNotNull(exercise.entryId)
+            val width = chipWidth(exercise.label).coerceAtMost(dataWidth)
+            val left = ((target.left + target.right - maxOf(width, touchWidth)) / 2f).coerceAtLeast(0f)
             Box(
                 Modifier
                     .zIndex(1f)
-                    .absoluteOffset { IntOffset(target.left.roundToInt(), touchTop.roundToPx()) }
-                    .size(with(density) { (target.right - target.left).toDp() }, ribbonTouchSize)
-                    .journalMarkerInput(activePointerIds, activate)
-                    .semantics { contentDescription = description },
+                    .absoluteOffset { IntOffset(left.roundToInt(), touchTop.roundToPx()) },
             ) {
+                JournalMarkerChip(
+                    marker = JournalChartMarker(
+                        entryId, exercise.start, JournalEntryType.ACTIVITY, exercise.title,
+                        color.toArgb(), badgeText = "", detailText = exercise.label,
+                    ),
+                    widthPx = width,
+                    label = exercise.label,
+                    icon = exerciseRibbonIcon(exercise.exerciseType),
+                    stackCount = target.exercises.size,
+                    activePointerIds = activePointerIds,
+                    modifier = Modifier.semantics { contentDescription = exercise.label },
+                    onClick = {
+                        if (target.exercises.size == 1) onExerciseClick(entryId) else menuOpen = true
+                    },
+                )
                 if (menuOpen) {
                     val context = LocalContext.current
                     val timeFormat = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
