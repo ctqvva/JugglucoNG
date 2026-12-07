@@ -585,7 +585,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             try {
                 return managed.canConnectWithoutDataptr();
             } catch (Throwable th) {
-                Log.stack(LOG_ID, SerialNumber + " allowConnectWithoutDataptr", th);
+                Log.stack(LOG_ID, logSerial() + " allowConnectWithoutDataptr", th);
             }
         }
         return false;
@@ -739,7 +739,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     return;
                 }
                 Log.w(LOG_ID, "processExternalCurrentReading: display resolution failed for "
-                        + resolvedSensorSerial + "; publishing the stock value");
+                        + FutanLogRedaction.redactIfFutan(resolvedSensorSerial) + "; publishing the stock value");
             }
         }
         if (glucosealarms == null) {
@@ -1353,7 +1353,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
         if (glumgL != 0) {
             if (doLog) {
-                Log.i(LOG_ID, SerialNumber + " alarm=" + alarm);
+                Log.i(LOG_ID, logSerial() + " alarm=" + alarm);
             }
             ;
 
@@ -1417,7 +1417,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         } else {
             {
                 if (doLog) {
-                    Log.i(LOG_ID, SerialNumber + " onCharacteristicChanged: Glucose failed");
+                    Log.i(LOG_ID, logSerial() + " onCharacteristicChanged: Glucose failed");
                 }
                 ;
             }
@@ -1429,7 +1429,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     public void searchforDeviceAddress() {
         {
             if (doLog) {
-                Log.i(LOG_ID, SerialNumber + " searchforDeviceAddress()");
+                Log.i(LOG_ID, logSerial() + " searchforDeviceAddress()");
             }
             ;
         }

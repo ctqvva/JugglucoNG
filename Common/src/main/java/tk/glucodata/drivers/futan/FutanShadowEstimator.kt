@@ -104,6 +104,11 @@ internal class FutanShadowEstimator {
         }
 
         val slot = ((elapsedMs - 1L) / SLOT_DURATION_MS).toInt().coerceIn(0, ADC_WINDOW_SIZE - 1)
+        val previousSlotValue = observedBySlot[slot]
+        fun reject(reason: String): EstimateResult.Rejected {
+            if (previousSlotValue == null) observedBySlot.remove(slot) else observedBySlot[slot] = previousSlotValue
+            return EstimateResult.Rejected(reason)
+        }
         observedBySlot[slot] = adc
 
         val rollingWindow = buildRollingWindow(current.adc20, observedBySlot, slot)
@@ -118,13 +123,43 @@ internal class FutanShadowEstimator {
             p = current.p,
         )
         if (!shadowMmol.isFinite() || shadowMmol <= 0f || shadowMmol > MAX_VALID_MMOL) {
-            return EstimateResult.Rejected("invalid_shadow_output")
+            return reject("invalid_shadow_output")
+        }
+
+        val shadowSnapshot = shadowAlgorithm.snapshot()
+        // Reject shadow steps that introduce a new current abnormality (anchor clean -> shadow
+        // abnormal), any temperature abnormality (maBuf4[9]), or a clean -> abnormal aggregate
+        // flag transition. When an early-life low-current sensor is already operating in the
+        // clamped regime (anchor maBuf3[9] == 1), steady shadow tracking remains accepted.
+        // Deliberately do NOT reject on moduleB's rapid-drop flag (lastSensorInvalidFlag), which
+        // fires during genuine rapid declines and does not indicate an invalid sensor.
+        val newCurrentAbnormality = current.snapshot.maBuf3[9] == 0 && shadowSnapshot.maBuf3[9] != 0
+        val tempAbnormality = shadowSnapshot.maBuf4[9] != 0
+        val aggregateAbnormalTransition =
+            current.snapshot.lastAbnormalFlag == 0 && shadowAlgorithm.lastAbnormalFlag != 0
+        if (newCurrentAbnormality || tempAbnormality || aggregateAbnormalTransition) {
+            return reject("shadow_abnormal")
+        }
+
+        // Guard early-life moduleG discrete step boosts/clamps (orders 12..587: gV4 jumps of
+        // +0.3/+0.5/+0.7/+1.0 or sharp clamps, or large gV2 jump <= -0.15) so a tiny boundary
+        // fluctuation in shadow ADC cannot emit a false +0.5..+1.0 mmol/L jump before the
+        // authoritative 5-minute record confirms the transition. Gentle -0.05/-0.10 gain nudges
+        // and smooth decay (gV6/gV8 or orders 588..600) remain accepted.
+        if (nextNativeOrder in FutanPublish.FIRST_PUBLISHED_ORDER until MODULE_G_DECAY_START_ORDER) {
+            val gV4Delta = shadowSnapshot.gV4 - current.snapshot.gV4
+            val gV2Delta = shadowSnapshot.gV2 - current.snapshot.gV2
+            if (kotlin.math.abs(gV4Delta) >= MODULE_G_OFFSET_STEP_THRESHOLD ||
+                gV2Delta <= -MODULE_G_GAIN_STEP_THRESHOLD
+            ) {
+                return reject("module_g_discontinuity")
+            }
         }
 
         val frac = (elapsedMs.toDouble() / AUTHORITATIVE_INTERVAL_MS.toDouble()).coerceIn(0.0, 1.0).toFloat()
         val blendedMmol = (1f - frac) * current.authoritativeMmol + frac * shadowMmol
         if (!blendedMmol.isFinite() || blendedMmol <= 0f || blendedMmol > MAX_VALID_MMOL) {
-            return EstimateResult.Rejected("invalid_blended_output")
+            return reject("invalid_blended_output")
         }
 
         // Keep estimate timestamps strictly monotonic, never in the future, and strictly below
@@ -132,7 +167,7 @@ internal class FutanShadowEstimator {
         // rejected as out-of-order even when sensor RTC lags behind phone wall clock.
         val maxAllowedTs = minOf(nowMs, current.recordTimestampMs + AUTHORITATIVE_INTERVAL_MS - NEXT_RECORD_MARGIN_MS)
         val minAllowedTs = maxOf(current.recordTimestampMs, lastEstimateTimestampMs) + 1L
-        if (minAllowedTs > maxAllowedTs) return EstimateResult.Rejected("timestamp_out_of_window")
+        if (minAllowedTs > maxAllowedTs) return reject("timestamp_out_of_window")
         val desiredTs = current.recordTimestampMs + elapsedMs
         val estimateTs = desiredTs.coerceIn(minAllowedTs, maxAllowedTs)
         lastEstimateTimestampMs = estimateTs
@@ -163,6 +198,9 @@ internal class FutanShadowEstimator {
         const val MIN_VALID_TEMP_C = 10f
         const val MAX_VALID_TEMP_C = 45f
         const val MAX_VALID_MMOL = 40f
+        const val MODULE_G_DECAY_START_ORDER = 588
+        const val MODULE_G_OFFSET_STEP_THRESHOLD = 0.25f
+        const val MODULE_G_GAIN_STEP_THRESHOLD = 0.15f
 
         /**
          * Builds a strictly causal 20-sample rolling ADC window from [anchorAdc20] (previous

@@ -42,6 +42,22 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         source,
     )
 
+    override fun storeSubMinuteReadingAsync(
+        timestamp: Long,
+        valueMgdl: Float,
+        rawValueMgdl: Float,
+        rate: Float,
+        sensorSerial: String,
+        source: String,
+    ) = HistoryRepository.storeSubMinuteReadingAsync(
+        timestamp,
+        valueMgdl,
+        rawValueMgdl,
+        rate,
+        sensorSerial,
+        source,
+    )
+
     override fun storeHistoryBatchAsync(
         sensorSerial: String,
         timestamps: LongArray,

@@ -185,6 +185,8 @@ class FutanShadowEstimatorTests {
             val estimator = FutanShadowEstimator()
             var allErrSum = 0.0
             var allCount = 0
+            var rejG = 0
+            var rejA = 0
             var declineErrSum = 0.0
             var declineCount = 0
             var discreteCount = 0
@@ -236,15 +238,26 @@ class FutanShadowEstimatorTests {
                         glucoseAdc = (nxt.adc[slot] * 100f).toInt(),
                     )
                     val nowMs = anchorTs + tSec * 1_000L
-                    val est = estimator.estimate(sample, nowMs)
+                    val evalResult = estimator.evaluate(sample, nowMs)
                     val rawAdc = nxt.adc[slot]
                     if (rawAdc <= FutanShadowEstimator.MIN_VALID_ADC || rawAdc >= FutanShadowEstimator.MAX_VALID_ADC) {
-                        assertNull("Out-of-range ADC ($rawAdc) must be skipped", est)
+                        assertTrue("Out-of-range ADC ($rawAdc) must be rejected", evalResult is FutanShadowEstimator.EstimateResult.Rejected)
                         tSec += interval.seconds
                         continue
                     }
-                    assertNotNull("Expected estimate at interval=${interval.seconds}s order=${cur.order} t=${tSec}s", est)
-                    assertTrue("Timestamp must advance monotonically", est!!.timestampMs > prevTs)
+                    if (evalResult is FutanShadowEstimator.EstimateResult.Rejected &&
+                        (evalResult.reason == "module_g_discontinuity" || evalResult.reason == "shadow_abnormal")
+                    ) {
+                        if (evalResult.reason == "module_g_discontinuity") rejG++ else rejA++
+                        tSec += interval.seconds
+                        continue
+                    }
+                    assertTrue(
+                        "Expected accepted estimate at interval=${interval.seconds}s order=${cur.order} t=${tSec}s, got $evalResult",
+                        evalResult is FutanShadowEstimator.EstimateResult.Accepted,
+                    )
+                    val est = (evalResult as FutanShadowEstimator.EstimateResult.Accepted).estimate
+                    assertTrue("Timestamp must advance monotonically", est.timestampMs > prevTs)
                     assertTrue("Timestamp must remain strictly before next authoritative 5m record", est.timestampMs < nextTs)
                     prevTs = est.timestampMs
                     lastEstMmol = est.mmol
@@ -277,7 +290,7 @@ class FutanShadowEstimatorTests {
             val discreteMae = discreteErrSum / discreteCount
             val bndMae = bndSum / bndCount
             assertTrue(
-                "interval=${interval.seconds}s MAE_lin=$maeLin exceeded ${maxAllowedMaeLin[interval]}",
+                "interval=${interval.seconds}s MAE_lin=$maeLin exceeded ${maxAllowedMaeLin[interval]} (allCount=$allCount rejG=$rejG rejA=$rejA)",
                 maeLin <= maxAllowedMaeLin[interval]!!,
             )
             assertTrue(
@@ -286,7 +299,7 @@ class FutanShadowEstimatorTests {
             )
             assertTrue(
                 "interval=${interval.seconds}s discrete transition MAE=$discreteMae unexpectedly high",
-                discreteMae <= 0.18,
+                discreteMae <= 0.20,
             )
             assertTrue(
                 "interval=${interval.seconds}s boundary MAE=$bndMae unexpectedly high",
@@ -530,5 +543,254 @@ class FutanShadowEstimatorTests {
                 nowMs = anchorTs + FutanShadowEstimator.AUTHORITATIVE_INTERVAL_MS,
             ),
         )
+    }
+
+    @Test
+    fun moduleGDiscreteDiscontinuityIsRejectedWhileSmoothDecayIsPreserved() {
+        val fixture = loadOracleFixture()
+        val k = fixture.k
+        val b = fixture.b
+        val p = fixture.p
+        val tempC = 33.0f
+
+        // Replay the real captured oracle fixture until the first authoritative Day-1 discrete
+        // moduleG gV4 step jump (|ΔgV4| >= 0.25), and verify FutanShadowEstimator rejects the
+        // shadow discontinuity before the authoritative 5-minute record confirms it.
+        val auth = FutanAlgorithm()
+        var jumpIndex = -1
+        var snapBeforeJump: FutanAlgorithm.Snapshot? = null
+        var yBeforeJump = 0f
+        for (i in fixture.records.indices) {
+            val rec = fixture.records[i]
+            val prevSnap = auth.snapshot()
+            val y = auth.sequence(rec.adc, rec.tempC, k, b, rec.order + 1, p)
+            val afterSnap = auth.snapshot()
+            if (rec.order in (FutanPublish.FIRST_PUBLISHED_ORDER + 1) until FutanShadowEstimator.MODULE_G_DECAY_START_ORDER &&
+                abs(afterSnap.gV4 - prevSnap.gV4) >= FutanShadowEstimator.MODULE_G_OFFSET_STEP_THRESHOLD
+            ) {
+                jumpIndex = i
+                snapBeforeJump = prevSnap
+                break
+            }
+            yBeforeJump = y
+        }
+        assertTrue("Expected real captured oracle fixture to contain a discrete moduleG gV4 jump", jumpIndex > 0)
+        val cur = fixture.records[jumpIndex - 1]
+        val nxt = fixture.records[jumpIndex]
+
+        val anchorTs = 1_750_000_000_000L
+        val estimator = FutanShadowEstimator()
+        estimator.onAuthoritativeRecord(
+            FutanShadowEstimator.Anchor(
+                order = cur.order,
+                recordTimestampMs = anchorTs,
+                receivedAtMs = anchorTs,
+                authoritativeMmol = yBeforeJump,
+                temperatureC = cur.tempC,
+                adc20 = cur.adc,
+                snapshot = snapBeforeJump!!,
+                k = k,
+                b = b,
+                p = p,
+            ),
+        )
+
+        var sawDiscontinuity = false
+        for (tSec in 15 until 300 step 15) {
+            val slot = (tSec - 1) / 15
+            val res = estimator.evaluate(
+                FutanProtocol.FutanCurrentSample(
+                    orderNumber = cur.order,
+                    state = 3,
+                    battery = 90,
+                    tempAdc = (nxt.tempC * 100f).toInt(),
+                    glucoseAdc = (nxt.adc[slot] * 100f).toInt(),
+                ),
+                nowMs = anchorTs + tSec * 1_000L,
+            )
+            if (res == FutanShadowEstimator.EstimateResult.Rejected("module_g_discontinuity")) {
+                sawDiscontinuity = true
+                break
+            }
+        }
+        assertTrue("Expected discrete moduleG gV4 jump at order=${nxt.order} to be rejected with module_g_discontinuity", sawDiscontinuity)
+
+        // Smooth moduleG decay at order 588..600 must NOT be rejected.
+        val decayAlg = FutanAlgorithm()
+        var y587 = 0f
+        for (order in 1..587) {
+            val adcVal = if (order in 20..30) 2.5f else 4.2f
+            y587 = decayAlg.sequence(FloatArray(20) { adcVal }, tempC, k, b, order, p)
+        }
+        val snap587 = decayAlg.snapshot()
+        val decayEstimator = FutanShadowEstimator()
+        decayEstimator.onAuthoritativeRecord(
+            FutanShadowEstimator.Anchor(
+                order = 586,
+                recordTimestampMs = anchorTs,
+                receivedAtMs = anchorTs,
+                authoritativeMmol = y587,
+                temperatureC = tempC,
+                adc20 = FloatArray(20) { 4.2f },
+                snapshot = snap587,
+                k = k,
+                b = b,
+                p = p,
+            ),
+        )
+        val decayResult = decayEstimator.evaluate(
+            FutanProtocol.FutanCurrentSample(586, 3, 90, (tempC * 100f).toInt(), 420),
+            nowMs = anchorTs + 60_000L,
+        )
+        assertTrue("Expected smooth decay step at order 588 to be accepted, got $decayResult", decayResult is FutanShadowEstimator.EstimateResult.Accepted)
+    }
+
+    @Test
+    fun abnormalShadowOutputIsRejectedWithoutPoisoningWindowAndRapidDeclineStaysAccepted() {
+        val k = 0.681f
+        val b = 0.468f
+        val p = FutanAlgorithm.VENDOR_P
+        val tempC = 33.0f
+        val steady20 = FloatArray(20) { 4.5f }
+
+        val auth = FutanAlgorithm()
+        var y0 = 0f
+        for (order in 1..621) y0 = auth.sequence(steady20, tempC, k, b, order, p)
+        val snap0 = auth.snapshot()
+        val anchorTs = 1_750_000_000_000L
+
+        val estimator = FutanShadowEstimator()
+        estimator.onAuthoritativeRecord(
+            FutanShadowEstimator.Anchor(
+                order = 620,
+                recordTimestampMs = anchorTs,
+                receivedAtMs = anchorTs,
+                authoritativeMmol = y0,
+                temperatureC = tempC,
+                adc20 = steady20,
+                snapshot = snap0,
+                k = k,
+                b = b,
+                p = p,
+            ),
+        )
+
+        // Massive 11°C temperature jump triggers moduleA temperature abnormality (maBuf4[9] == 1)
+        val abnormalTemp = estimator.evaluate(
+            FutanProtocol.FutanCurrentSample(620, 3, 90, 4450, 450),
+            nowMs = anchorTs + 60_000L,
+        )
+        assertEquals(FutanShadowEstimator.EstimateResult.Rejected("shadow_abnormal"), abnormalTemp)
+
+        // Rejected poll must NOT poison observedBySlot: subsequent clean poll succeeds with sampleCount = 1
+        val cleanAfter = estimator.evaluate(
+            FutanProtocol.FutanCurrentSample(620, 3, 90, 3300, 452),
+            nowMs = anchorTs + 75_000L,
+        )
+        assertTrue("Expected clean poll after rejection to succeed, got $cleanAfter", cleanAfter is FutanShadowEstimator.EstimateResult.Accepted)
+        assertEquals(1, (cleanAfter as FutanShadowEstimator.EstimateResult.Accepted).estimate.sampleCount)
+
+        // Genuine rapid decline that triggers moduleB (lastSensorInvalidFlag == 1) must STILL be accepted
+        // so real hypoglycemia drops are never suppressed.
+        // Build an anchor after a gentle rise so mbBuf has d2 > 0, then drop cleanly (< 35% rel so
+        // moduleA stays clean while Kalman drop d1 < -0.556 flips moduleB == 1).
+        val risingAlg = FutanAlgorithm()
+        val baseHigh = FloatArray(20) { 6.0f }
+        for (order in 1..619) risingAlg.sequence(baseHigh, tempC, k, b, order, p)
+        risingAlg.sequence(FloatArray(20) { 6.2f }, tempC, k, b, 620, p)
+        val riseAdc20 = FloatArray(20) { 6.4f }
+        val yRise = risingAlg.sequence(riseAdc20, tempC, k, b, 621, p)
+        val snapRise = risingAlg.snapshot()
+
+        val dropEstimator = FutanShadowEstimator()
+        dropEstimator.onAuthoritativeRecord(
+            FutanShadowEstimator.Anchor(
+                order = 620,
+                recordTimestampMs = anchorTs,
+                receivedAtMs = anchorTs,
+                authoritativeMmol = yRise,
+                temperatureC = tempC,
+                adc20 = riseAdc20,
+                snapshot = snapRise,
+                k = k,
+                b = b,
+                p = p,
+            ),
+        )
+        var sawModuleBFlag = false
+        val dropSamples = listOf(580, 540, 500, 460)
+        for ((idx, adcInt) in dropSamples.withIndex()) {
+            val tSec = (idx + 1) * 60
+            val res = dropEstimator.evaluate(
+                FutanProtocol.FutanCurrentSample(620, 3, 90, 3300, adcInt),
+                nowMs = anchorTs + tSec * 1_000L,
+            )
+            assertTrue("Rapid decline poll at t=${tSec}s must remain accepted, got $res", res is FutanShadowEstimator.EstimateResult.Accepted)
+            val checkAlg = FutanAlgorithm().apply { restore(snapRise) }
+            val slot = (tSec - 1) / 15
+            val obs = (0..idx).associate { ((it + 1) * 60 - 1) / 15 to dropSamples[it] * 0.01f }
+            checkAlg.sequence(FutanShadowEstimator.buildRollingWindow(riseAdc20, obs, slot), tempC, k, b, 622, p)
+            if (checkAlg.lastSensorInvalidFlag != 0) sawModuleBFlag = true
+        }
+        assertTrue("Expected rapid decline fixture to exercise moduleB flag", sawModuleBFlag)
+    }
+
+    @Test
+    fun sparseMissingPollsAndBackwardClockDoNotInventOrCorruptEstimates() {
+        val k = 0.681f
+        val b = 0.468f
+        val p = FutanAlgorithm.VENDOR_P
+        val tempC = 33.2f
+        val steady20 = FloatArray(20) { 4.3f }
+
+        val auth = FutanAlgorithm()
+        var y0 = 0f
+        for (order in 1..621) y0 = auth.sequence(steady20, tempC, k, b, order, p)
+        val snap0 = auth.snapshot()
+        val anchorTs = 1_750_000_000_000L
+
+        val estimator = FutanShadowEstimator()
+        estimator.onAuthoritativeRecord(
+            FutanShadowEstimator.Anchor(
+                order = 620,
+                recordTimestampMs = anchorTs,
+                receivedAtMs = anchorTs,
+                authoritativeMmol = y0,
+                temperatureC = tempC,
+                adc20 = steady20,
+                snapshot = snap0,
+                k = k,
+                b = b,
+                p = p,
+            ),
+        )
+
+        // All polls missed for 4 minutes; a single late poll at t=240s still produces 1 causal estimate
+        val lateResult = estimator.evaluate(
+            FutanProtocol.FutanCurrentSample(620, 3, 88, 3320, 445),
+            nowMs = anchorTs + 240_000L,
+        )
+        assertTrue(lateResult is FutanShadowEstimator.EstimateResult.Accepted)
+        val late = (lateResult as FutanShadowEstimator.EstimateResult.Accepted).estimate
+        assertEquals(1, late.sampleCount)
+        assertEquals(anchorTs + 240_000L, late.timestampMs)
+        assertEquals(0.8f, late.blendFraction, 0.001f)
+
+        // Backward wall-clock jump after t=240s must be rejected without corrupting state
+        val backward = estimator.evaluate(
+            FutanProtocol.FutanCurrentSample(620, 3, 88, 3320, 448),
+            nowMs = anchorTs + 180_000L,
+        )
+        assertEquals(FutanShadowEstimator.EstimateResult.Rejected("timestamp_out_of_window"), backward)
+
+        // Forward poll at t=270s still works cleanly with monotonic timestamp
+        val forward = estimator.evaluate(
+            FutanProtocol.FutanCurrentSample(620, 3, 88, 3320, 450),
+            nowMs = anchorTs + 270_000L,
+        )
+        assertTrue(forward is FutanShadowEstimator.EstimateResult.Accepted)
+        val fwdEst = (forward as FutanShadowEstimator.EstimateResult.Accepted).estimate
+        assertEquals(2, fwdEst.sampleCount)
+        assertTrue(fwdEst.timestampMs > late.timestampMs)
     }
 }

@@ -56,6 +56,7 @@ object StatsAnalytics {
     private const val MAX_EPISODE_GAP_MINUTES = 30L
 
     private const val MINUTE_MS = 60_000L
+    private const val MIN_CADENCE_MS = 10_000L
     private const val DEFAULT_CADENCE_MS = 5L * MINUTE_MS
 
     // ---------------------------------------------------------------- cadence
@@ -70,7 +71,7 @@ object StatsAnalytics {
         val deltas = ArrayList<Long>(history.size - 1)
         for (index in 1..history.lastIndex) {
             val delta = history[index].timestamp - history[index - 1].timestamp
-            if (delta in MINUTE_MS..(15L * MINUTE_MS)) deltas.add(delta)
+            if (delta in MIN_CADENCE_MS..(15L * MINUTE_MS)) deltas.add(delta)
         }
         if (deltas.isEmpty()) return DEFAULT_CADENCE_MS
         deltas.sort()

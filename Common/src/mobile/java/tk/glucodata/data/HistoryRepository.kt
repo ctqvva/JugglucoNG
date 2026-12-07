@@ -106,6 +106,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             return targets.toList()
         }
         private const val SENSOR_MINUTE_BUCKET_MS = 60_000L
+        /** Near-duplicate window for sub-minute intermediate readings (strictly < 5s). */
+        internal const val SUB_MINUTE_DEDUP_WINDOW_MS = 5_000L
         private const val NATIVE_BACKFILL_OVERLAP_MS = 6L * 60L * 60L * 1000L
         private const val HISTORY_COVERAGE_TOLERANCE_MS = 5L * 60L * 1000L
         private const val BACKFILL_RETRY_COOLDOWN_MS = 2L * 60L * 1000L
@@ -166,10 +168,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
             flush()
             val newest = tail.last()
+            val loggedNewestSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(newest.sensorSerial)
+                ?: newest.sensorSerial
             Log.i(
                 TAG,
                 "dashboard tail: total=${points.size} newest=${formatMinute(newest.timestamp)} " +
-                    "(${newest.timestamp}, serial=${newest.sensorSerial}) clock=${formatMinute(nowMs)} " +
+                    "(${newest.timestamp}, serial=$loggedNewestSerial) clock=${formatMinute(nowMs)} " +
                     "runs=[${runs.toString().trim()}]"
             )
         }
@@ -188,9 +192,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 if ((nowMs - last) < 60_000L) return
                 futureTimestampLastReportMs[sensorSerial] = nowMs
             }
+            val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial)
+                ?: sensorSerial
             Log.w(
                 TAG,
-                "future reading: sensor=$sensorSerial writer=$writer " +
+                "future reading: sensor=$loggedSerial writer=$writer " +
                     "stamped=$timestamp now=$nowMs ahead=${aheadMs}ms " +
                     "(row will show as ${formatMinute(timestamp)} while the clock reads ${formatMinute(nowMs)})"
             )
@@ -498,6 +504,27 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         }
 
         @JvmStatic
+        fun storeSubMinuteReadingAsync(
+            timestamp: Long,
+            value: Float,
+            rawValue: Float,
+            rate: Float,
+            sensorSerial: String,
+            source: String = GlucoseReadingSource.SENSOR_ESTIMATE,
+        ) {
+            historyBatchScope.launch {
+                HistoryRepository().storeSubMinuteReading(
+                    timestamp = timestamp,
+                    value = value,
+                    rawValue = rawValue,
+                    rate = rate,
+                    sensorSerial = sensorSerial,
+                    source = source,
+                )
+            }
+        }
+
+        @JvmStatic
         @JvmOverloads
         fun storeHistoryBatchAsync(
             sensorSerial: String,
@@ -734,21 +761,34 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 batchWriter.exclusive {
                     database.withTransaction {
                         val bucketStart = (timestamp / SENSOR_MINUTE_BUCKET_MS) * SENSOR_MINUTE_BUCKET_MS
-                        val existing = dao.getSensorReadingsInTimeRange(
+                        val inBucket = dao.getSensorReadingsInTimeRange(
                             sensorSerial = serial,
                             startTimeInclusive = bucketStart,
                             endTimeExclusive = bucketStart + SENSOR_MINUTE_BUCKET_MS,
-                        ).firstOrNull { it.timestamp == timestamp }
-                        deleteSensorRowsInBucketRanges(
-                            sensorSerial = serial,
-                            bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
-                            bucketRanges = listOf(
-                                HistoryBucketReplacement.BucketRange(
-                                    firstBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS,
-                                    lastBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS
+                        )
+                        val existing = inBucket.firstOrNull { it.timestamp == timestamp }
+                        val hasSubMinuteEstimates = inBucket.any { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }
+                        if (hasSubMinuteEstimates) {
+                            val serialList = listOf(serial)
+                            inBucket.forEach { row ->
+                                val keepEstimate = row.source == GlucoseReadingSource.SENSOR_ESTIMATE &&
+                                    kotlin.math.abs(row.timestamp - timestamp) >= SUB_MINUTE_DEDUP_WINDOW_MS
+                                if (!keepEstimate) {
+                                    dao.deleteReadingsAtTimestamp(serialList, row.timestamp)
+                                }
+                            }
+                        } else {
+                            deleteSensorRowsInBucketRanges(
+                                sensorSerial = serial,
+                                bucketDurationMs = SENSOR_MINUTE_BUCKET_MS,
+                                bucketRanges = listOf(
+                                    HistoryBucketReplacement.BucketRange(
+                                        firstBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS,
+                                        lastBucketId = timestamp / SENSOR_MINUTE_BUCKET_MS
+                                    )
                                 )
                             )
-                        )
+                        }
                         dao.insert(
                             reading.copy(
                                 source = HistorySourceProvenance.stableSource(existing?.source, reading.source),
@@ -765,6 +805,76 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 Log.e(TAG, "Error storing reading", e)
             }
         }
+    }
+
+    /**
+     * Stores an intermediate sub-minute reading (e.g. 15s/30s/1m Futan shadow estimate) without
+     * wiping sibling readings in the same clock minute. Never overwrites an authoritative reading
+     * within [SUB_MINUTE_DEDUP_WINDOW_MS] and never supersedes queued authoritative batch writes.
+     */
+    suspend fun storeSubMinuteReading(
+        timestamp: Long,
+        value: Float,
+        rawValue: Float,
+        rate: Float,
+        sensorSerial: String,
+        source: String = GlucoseReadingSource.SENSOR_ESTIMATE,
+    ): Boolean {
+        if (timestamp <= 0L || sensorSerial.isBlank()) return false
+        if ((!value.isFinite() || value <= 0f) && (!rawValue.isFinite() || rawValue <= 0f)) return false
+
+        val serial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
+        val reading = HistoryReading(
+            timestamp = timestamp,
+            sensorSerial = serial,
+            value = if (value.isFinite() && value > 0f) value else 0f,
+            rawValue = if (rawValue.isFinite() && rawValue > 0f) rawValue else 0f,
+            rate = rate.takeIf { it.isFinite() },
+            source = source,
+        )
+        reportIfFutureTimestamp(serial, timestamp, writer = "storeSubMinuteReading")
+        val stored = withContext(Dispatchers.IO) {
+            try {
+                if (dao.isReadingDeleted(serial, timestamp) > 0) {
+                    return@withContext false
+                }
+                batchWriter.exclusive {
+                    database.withTransaction {
+                        val windowStart = (timestamp - (SUB_MINUTE_DEDUP_WINDOW_MS - 1L)).coerceAtLeast(1L)
+                        val windowEnd = timestamp + SUB_MINUTE_DEDUP_WINDOW_MS
+                        val nearby = dao.getSensorReadingsInTimeRange(
+                            sensorSerial = serial,
+                            startTimeInclusive = windowStart,
+                            endTimeExclusive = windowEnd,
+                        )
+                        if (nearby.any { it.source != GlucoseReadingSource.SENSOR_ESTIMATE }) {
+                            return@withTransaction false
+                        }
+                        val exact = nearby.firstOrNull { it.timestamp == timestamp }
+                        val serialList = listOf(serial)
+                        nearby.forEach { existing ->
+                            dao.deleteReadingsAtTimestamp(serialList, existing.timestamp)
+                        }
+                        dao.insert(
+                            reading.copy(
+                                source = source,
+                                firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
+                                    exact?.firstStoredAt,
+                                    reading.firstStoredAt,
+                                ),
+                            )
+                        )
+                        true
+                    }
+                }
+            } catch (e: Exception) {
+                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(serial) ?: serial
+                Log.e(TAG, "Error storing sub-minute reading for $loggedSerial", e)
+                false
+            }
+        }
+        if (stored) UiRefreshBus.requestDataRefresh()
+        return stored
     }
 
     private fun resolveSensorViewMode(sensorSerial: String): Int {
@@ -1080,11 +1190,26 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                             )
                         }
                     }
-                    deleteSensorRowsInBucketRanges(
-                        sensorSerial = sensorSerial,
-                        bucketDurationMs = bucketDurationMs,
-                        bucketRanges = plan.bucketRanges
-                    )
+                    val hasSubMinuteEstimates = replacedIntervalsMs.isEmpty() &&
+                        existingProvenance.values.any { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }
+                    if (hasSubMinuteEstimates) {
+                        val serialList = listOf(sensorSerial)
+                        existingProvenance.values.forEach { existing ->
+                            val keepEstimate = existing.source == GlucoseReadingSource.SENSOR_ESTIMATE &&
+                                readingsWithStableSources.none { incoming ->
+                                    kotlin.math.abs(incoming.timestamp - existing.timestamp) < SUB_MINUTE_DEDUP_WINDOW_MS
+                                }
+                            if (!keepEstimate) {
+                                dao.deleteReadingsAtTimestamp(serialList, existing.timestamp)
+                            }
+                        }
+                    } else {
+                        deleteSensorRowsInBucketRanges(
+                            sensorSerial = sensorSerial,
+                            bucketDurationMs = bucketDurationMs,
+                            bucketRanges = plan.bucketRanges
+                        )
+                    }
                     if (replacedIntervalsMs.isNotEmpty()) {
                         val serials = replacedSerials(sensorSerial)
                         var dropped = 0

@@ -931,10 +931,12 @@ class SensorViewModel : ViewModel() {
     }
 
     private val aiDexAlgorithmChoices by lazy { OrderedSensorActions(viewModelScope) }
+    private val futanIntervalChoices by lazy { OrderedSensorActions(viewModelScope) }
 
     fun setFutanUpdateInterval(serial: String, intervalSeconds: Int) {
         val interval = tk.glucodata.drivers.futan.FutanUpdateInterval.fromSeconds(intervalSeconds)
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val key = serial.trim().ifEmpty { "futan" }
+        futanIntervalChoices.submit(key) {
             val saved = tk.glucodata.drivers.futan.FutanRegistry.setUpdateInterval(
                 Applic.app,
                 serial,

@@ -5,6 +5,7 @@ import tk.glucodata.Applic
 import tk.glucodata.CalibrationAccess
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.DisplayTrendSource
+import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
@@ -236,6 +237,16 @@ class FutanAppSink(
     },
     private val storeHistoryBatch: (String, LongArray, FloatArray, FloatArray) -> Boolean = { sensorId, timestamps, values, raws ->
         HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, raws)
+    },
+    private val storeIntermediateReading: (Long, Float, String) -> Unit = { timestampMs, mgdl, sensorId ->
+        HistorySyncAccess.storeSubMinuteReadingAsync(
+            timestamp = timestampMs,
+            valueMgdl = mgdl,
+            rawValueMgdl = 0f,
+            rate = 0f,
+            sensorSerial = sensorId,
+            source = GlucoseReadingSource.SENSOR_ESTIMATE,
+        )
     },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val isStopped: () -> Boolean = { false },
@@ -533,6 +544,7 @@ class FutanAppSink(
                 if (unit == 1) estimate.mgdl / FutanPublish.MGDL_PER_MMOL else estimate.mgdl,
                 Float.NaN,
             )
+            storeIntermediateReading(estimate.timestampMs, estimate.mgdl, serial)
             publishLive(stock, estimate.timestampMs, FutanPersistence.getSensorStartMs(context, serial))
             Log.i(
                 TAG,

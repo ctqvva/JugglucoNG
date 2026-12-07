@@ -9,6 +9,7 @@ import android.bluetooth.le.ScanResult
 import android.os.Handler
 import android.os.HandlerThread
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.UUID
 import tk.glucodata.Applic
 import tk.glucodata.Log
@@ -32,6 +33,7 @@ class FutanBleManager(
         private const val MAX_TX_QUEUE_SIZE = 64
         private const val MAX_WRITE_RETRIES = 3
         private const val WRITE_RETRY_DELAY_MS = 100L
+        internal const val WRITE_COMPLETION_TIMEOUT_MS = 10_000L
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
         private const val SUB_CURRENT_TIMEOUT_MS = 10_000L
         // Bluetooth's 20-byte default payload cannot carry one live frame or one
@@ -47,6 +49,15 @@ class FutanBleManager(
             FutanProtocol.REALTIME_NOTIFY_UUID,
             FutanProtocol.HISTORY_NOTIFY_UUID,
         )
+
+        internal fun summarizePacket(packet: FutanProtocol.Packet): String = when (packet) {
+            FutanProtocol.Packet.AuthOk -> "AuthOk"
+            is FutanProtocol.Packet.AuthFailed -> "AuthFailed(code=${packet.code})"
+            is FutanProtocol.Packet.Settings ->
+                String.format(Locale.US, "Settings(sub=0x%02X, len=%d)", packet.subcode, packet.params.size)
+            is FutanProtocol.Packet.Realtime -> "Realtime(len=${packet.ciphertext.size})"
+            is FutanProtocol.Packet.History -> "History(records=${packet.records.size}, last=${packet.last})"
+        }
     }
 
     override var viewMode: Int = 0
@@ -57,6 +68,8 @@ class FutanBleManager(
     private val txLock = Any()
     private val txQueue = ArrayDeque<Pair<ByteArray, FutanSession.Target>>()
     private var txInFlight = false
+    private var txGeneration = 0L
+    private var writeTimeoutRunnable: Runnable? = null
     private var settingsWrite: BluetoothGattCharacteristic? = null
     private var historyWrite: BluetoothGattCharacteristic? = null
     private var authWrite: BluetoothGattCharacteristic? = null
@@ -375,6 +388,8 @@ class FutanBleManager(
                 // The link can be replaced while this completion is queued; a write
                 // acknowledged by the old GATT must not release the new one's queue.
                 if (stopped || mBluetoothGatt !== gatt) return@synchronized
+                cancelWriteTimeoutLocked()
+                txGeneration++
                 txInFlight = false
                 txQueue.pollFirst()?.let { writeNow(it) }
             }
@@ -387,8 +402,7 @@ class FutanBleManager(
         characteristic: BluetoothGattCharacteristic,
     ) {
         val data = characteristic.value
-        val hex = data?.joinToString(" ") { "%02X".format(it) } ?: "-"
-        Log.i(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} size=${data?.size ?: -1} hex=$hex")
+        Log.i(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} size=${data?.size ?: -1}")
         if (stopped || mBluetoothGatt !== gatt) return
         if (data == null) return
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
@@ -396,7 +410,7 @@ class FutanBleManager(
             Log.w(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} not parsed")
             return
         }
-        Log.i(TAG, "t=${System.currentTimeMillis()} packet=$packet")
+        Log.i(TAG, "t=${System.currentTimeMillis()} packet=${summarizePacket(packet)}")
         val current = session ?: return
         handler.post {
             // A late notification must not touch the link that replaced it: its AuthFailed
@@ -560,29 +574,75 @@ class FutanBleManager(
             FutanSession.Target.SETTINGS -> settingsWrite
         }
         if (gatt == null || characteristic == null || stopped) return
-        synchronized(txLock) { txInFlight = true }
+        val generation = synchronized(txLock) {
+            txInFlight = true
+            cancelWriteTimeoutLocked()
+            ++txGeneration
+        }
         characteristic.value = bytes
-        if (!gatt.writeCharacteristic(characteristic)) {
-            if (attempt < MAX_WRITE_RETRIES) {
-                Log.w(TAG, "writeCharacteristic busy; retrying ${attempt + 1}/$MAX_WRITE_RETRIES")
-                handler.postDelayed(
-                    {
-                        synchronized(txLock) {
-                            if (stopped || mBluetoothGatt !== gatt || !txInFlight) return@synchronized
-                            writeNow(bytes, target, attempt + 1)
-                        }
-                    },
-                    WRITE_RETRY_DELAY_MS,
-                )
-                return
-            }
-            Log.w(TAG, "writeCharacteristic failed after $MAX_WRITE_RETRIES retries; disconnecting")
+        if (gatt.writeCharacteristic(characteristic)) {
             synchronized(txLock) {
+                if (!stopped && mBluetoothGatt === gatt && txInFlight && txGeneration == generation) {
+                    armWriteTimeoutLocked(gatt, generation)
+                }
+            }
+            return
+        }
+        if (attempt < MAX_WRITE_RETRIES) {
+            Log.w(TAG, "writeCharacteristic busy; retrying ${attempt + 1}/$MAX_WRITE_RETRIES")
+            handler.postDelayed(
+                {
+                    synchronized(txLock) {
+                        if (stopped || mBluetoothGatt !== gatt || !txInFlight || txGeneration != generation) {
+                            return@synchronized
+                        }
+                        writeNow(bytes, target, attempt + 1)
+                    }
+                },
+                WRITE_RETRY_DELAY_MS,
+            )
+            return
+        }
+        Log.w(TAG, "writeCharacteristic failed after $MAX_WRITE_RETRIES retries; disconnecting")
+        synchronized(txLock) {
+            cancelWriteTimeoutLocked()
+            txGeneration++
+            txQueue.clear()
+            txInFlight = false
+        }
+        runCatching { gatt.disconnect() }
+    }
+
+    private fun armWriteTimeoutLocked(gatt: BluetoothGatt, generation: Long) {
+        cancelWriteTimeoutLocked()
+        val timeout = Runnable { onWriteCompletionTimeout(gatt, generation) }
+        writeTimeoutRunnable = timeout
+        handler.postDelayed(timeout, WRITE_COMPLETION_TIMEOUT_MS)
+    }
+
+    private fun cancelWriteTimeoutLocked() {
+        writeTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        writeTimeoutRunnable = null
+    }
+
+    private fun onWriteCompletionTimeout(gatt: BluetoothGatt, generation: Long) {
+        val timedOut = synchronized(txLock) {
+            if (stopped || mBluetoothGatt !== gatt || !txInFlight || txGeneration != generation) {
+                false
+            } else {
+                writeTimeoutRunnable = null
+                txGeneration++
                 txQueue.clear()
                 txInFlight = false
+                true
             }
-            runCatching { gatt.disconnect() }
         }
+        if (!timedOut) return
+        handler.removeCallbacks(subCurrentTimeoutRunnable)
+        subCurrentInFlight = false
+        subCurrentSentAtMs = 0L
+        Log.w(TAG, "write completion timeout after ${WRITE_COMPLETION_TIMEOUT_MS}ms; disconnecting")
+        runCatching { gatt.disconnect() }
     }
 
     private fun writeNow(entry: Pair<ByteArray, FutanSession.Target>) = writeNow(entry.first, entry.second)
@@ -629,6 +689,8 @@ class FutanBleManager(
         notificationsStarted = false
         handler.removeCallbacksAndMessages(null)
         synchronized(txLock) {
+            cancelWriteTimeoutLocked()
+            txGeneration++
             txQueue.clear()
             txInFlight = false
         }

@@ -6,6 +6,7 @@ import kotlin.math.abs
 
 internal object HistoryDisplayMerge {
     private const val SENSOR_MINUTE_BUCKET_MS = 60_000L
+    private const val SUB_MINUTE_DEDUP_WINDOW_MS = 5_000L
     /**
      * How far past its own rows a sensor keeps ownership of a stretch.
      *
@@ -246,6 +247,9 @@ internal object HistoryDisplayMerge {
         resolver: PreferredMatchResolver
     ): List<HistoryReading> {
         if (readings.size < 2) return readings
+        if (readings.any { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }) {
+            return collapseSensorReadingsPreservingEstimates(readings, resolver)
+        }
         if (!hasAdjacentMinuteBucketDuplicates(readings)) return readings
 
         val collapsed = ArrayList<HistoryReading>(readings.size)
@@ -284,18 +288,99 @@ internal object HistoryDisplayMerge {
         resolver: PreferredMatchResolver,
         logicalResolver: LogicalSensorResolver
     ): List<HistoryReading> {
-        val byBucket = LinkedHashMap<LogicalSensorBucket, HistoryReading>(readings.size)
+        val hasEstimates = readings.any { it.source == GlucoseReadingSource.SENSOR_ESTIMATE }
+        if (!hasEstimates) {
+            val byBucket = LinkedHashMap<LogicalSensorBucket, HistoryReading>(readings.size)
+            for (reading in readings) {
+                val sensorSerial = reading.sensorSerial?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val resolvedSensorId = logicalResolver.resolve(sensorSerial) ?: continue
+                val key = LogicalSensorBucket(
+                    sensorId = resolvedSensorId,
+                    bucket = reading.timestamp / SENSOR_MINUTE_BUCKET_MS
+                )
+                val existing = byBucket[key]
+                byBucket[key] = if (existing == null) reading else choosePreferred(existing, reading, resolver)
+            }
+            return byBucket.values.sortedBy { it.timestamp }
+        }
+
+        val byLogicalSensor = LinkedHashMap<String, MutableList<HistoryReading>>()
         for (reading in readings) {
             val sensorSerial = reading.sensorSerial?.trim()?.takeIf { it.isNotEmpty() } ?: continue
             val resolvedSensorId = logicalResolver.resolve(sensorSerial) ?: continue
-            val key = LogicalSensorBucket(
-                sensorId = resolvedSensorId,
-                bucket = reading.timestamp / SENSOR_MINUTE_BUCKET_MS
-            )
-            val existing = byBucket[key]
-            byBucket[key] = if (existing == null) reading else choosePreferred(existing, reading, resolver)
+            byLogicalSensor.getOrPut(resolvedSensorId) { ArrayList() }.add(reading)
         }
-        return byBucket.values.sortedBy { it.timestamp }
+        val combined = ArrayList<HistoryReading>(readings.size)
+        for (sensorRows in byLogicalSensor.values) {
+            val sortedRows = if (isSortedByTimestamp(sensorRows)) sensorRows else sensorRows.sortedBy { it.timestamp }
+            combined.addAll(collapseSensorReadingsPreservingEstimates(sortedRows, resolver))
+        }
+        return combined.sortedBy { it.timestamp }
+    }
+
+    private fun isSortedByTimestamp(readings: List<HistoryReading>): Boolean {
+        for (index in 1 until readings.size) {
+            if (readings[index].timestamp < readings[index - 1].timestamp) return false
+        }
+        return true
+    }
+
+    /**
+     * Preserves distinct sub-minute [GlucoseReadingSource.SENSOR_ESTIMATE] samples for one logical
+     * sensor while keeping standard per-minute deduplication for authoritative rows and dropping
+     * any estimate within [SUB_MINUTE_DEDUP_WINDOW_MS] of an authoritative row or duplicate estimate.
+     */
+    private fun collapseSensorReadingsPreservingEstimates(
+        readings: List<HistoryReading>,
+        resolver: PreferredMatchResolver,
+    ): List<HistoryReading> {
+        val authoritativeByBucket = LinkedHashMap<Long, HistoryReading>()
+        val estimates = ArrayList<HistoryReading>()
+        for (reading in readings) {
+            if (reading.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+                estimates.add(reading)
+            } else {
+                val bucket = reading.timestamp / SENSOR_MINUTE_BUCKET_MS
+                val existing = authoritativeByBucket[bucket]
+                authoritativeByBucket[bucket] =
+                    if (existing == null) reading else choosePreferred(existing, reading, resolver)
+            }
+        }
+        val keptAuthoritative = authoritativeByBucket.values.sortedBy { it.timestamp }
+        val sortedEstimates = if (isSortedByTimestamp(estimates)) estimates else estimates.sortedBy { it.timestamp }
+        val keptEstimates = ArrayList<HistoryReading>(sortedEstimates.size)
+        var authIndex = 0
+        for (estimate in sortedEstimates) {
+            while (authIndex < keptAuthoritative.size &&
+                keptAuthoritative[authIndex].timestamp <= estimate.timestamp - SUB_MINUTE_DEDUP_WINDOW_MS
+            ) {
+                authIndex++
+            }
+            val nearAuthoritative = authIndex < keptAuthoritative.size &&
+                abs(keptAuthoritative[authIndex].timestamp - estimate.timestamp) < SUB_MINUTE_DEDUP_WINDOW_MS
+            if (nearAuthoritative) continue
+            val previous = keptEstimates.lastOrNull()
+            if (previous != null && abs(estimate.timestamp - previous.timestamp) < SUB_MINUTE_DEDUP_WINDOW_MS) {
+                keptEstimates[keptEstimates.lastIndex] = choosePreferred(previous, estimate, resolver)
+            } else {
+                keptEstimates.add(estimate)
+            }
+        }
+        if (keptEstimates.isEmpty()) return keptAuthoritative
+        if (keptAuthoritative.isEmpty()) return keptEstimates
+        val merged = ArrayList<HistoryReading>(keptAuthoritative.size + keptEstimates.size)
+        var a = 0
+        var e = 0
+        while (a < keptAuthoritative.size && e < keptEstimates.size) {
+            if (keptAuthoritative[a].timestamp <= keptEstimates[e].timestamp) {
+                merged.add(keptAuthoritative[a++])
+            } else {
+                merged.add(keptEstimates[e++])
+            }
+        }
+        while (a < keptAuthoritative.size) merged.add(keptAuthoritative[a++])
+        while (e < keptEstimates.size) merged.add(keptEstimates[e++])
+        return merged
     }
 
     private fun collapseEquivalentDeliveries(

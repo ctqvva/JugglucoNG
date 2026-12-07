@@ -73,6 +73,27 @@ object HistoryRepositoryAccess {
     }
 
     @JvmStatic
+    fun storeSubMinuteReadingAsync(
+        timestamp: Long,
+        valueMgdl: Float,
+        rawValueMgdl: Float,
+        rate: Float,
+        sensorSerial: String,
+        source: String,
+    ) {
+        runCatching {
+            bridge?.storeSubMinuteReadingAsync(
+                timestamp,
+                valueMgdl,
+                rawValueMgdl,
+                rate,
+                sensorSerial,
+                source,
+            )
+        }.onFailure { Log.stack(TAG, "storeSubMinuteReadingAsync failed", it) }
+    }
+
+    @JvmStatic
     fun storeHistoryBatchAsync(
         sensorSerial: String,
         timestamps: LongArray,

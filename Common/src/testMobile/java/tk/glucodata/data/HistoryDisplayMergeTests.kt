@@ -136,6 +136,28 @@ class HistoryDisplayMergeTests {
     }
 
     @Test
+    fun mergeReadings_preservesSubMinuteEstimatesWhileSupersedingNearAuthoritativeDuplicates() {
+        val base = 8 * HOUR_MS + 39 * MINUTE_MS
+        val merged = HistoryDisplayMerge.mergeReadings(
+            readings = listOf(
+                reading(id = 1, timestamp = base + 2_000L, sensorSerial = "CB123412750817", value = 100f, rawValue = 0f, source = GlucoseReadingSource.SENSOR),
+                reading(id = 2, timestamp = base + 4_000L, sensorSerial = "CB123412750817", value = 101f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 3, timestamp = base + 12_000L, sensorSerial = "CB123412750817", value = 102f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 4, timestamp = base + 27_000L, sensorSerial = "CB123412750817", value = 103f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 5, timestamp = base + 29_000L, sensorSerial = "CB123412750817", value = 104f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 6, timestamp = base + 42_000L, sensorSerial = "CB123412750817", value = 105f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+            ),
+            preferredSerial = "CB123412750817",
+        )
+
+        assertEquals(
+            listOf(base + 2_000L, base + 12_000L, base + 29_000L, base + 42_000L),
+            merged.map { it.timestamp },
+        )
+        assertEquals(listOf(100f, 102f, 104f, 105f), merged.map { it.value })
+    }
+
+    @Test
     fun mergeReadings_reusesSingleSensorRowsWhenMinuteBucketsAreUnique() {
         val readings = listOf(
             reading(id = 1, timestamp = 8 * HOUR_MS + 35 * MINUTE_MS, sensorSerial = "F0FD4509C7C2", value = 63f, rawValue = 13f),

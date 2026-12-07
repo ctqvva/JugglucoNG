@@ -103,7 +103,8 @@ class FutanSession(
         return settingsWrite(FutanProtocol.SUB_CURRENT)
     }
 
-    fun onPacket(packet: FutanProtocol.Packet): List<Action> = when (packet) {
+    fun onPacket(packet: FutanProtocol.Packet): List<Action> {
+        return when (packet) {
         FutanProtocol.Packet.AuthOk -> {
             if (isAuthorized) {
                 emptyList()
@@ -181,6 +182,7 @@ class FutanSession(
             }
             actions
         }
+        }
     }
 
     private fun onSettings(packet: FutanProtocol.Packet.Settings): List<Action> {
@@ -201,7 +203,8 @@ class FutanSession(
         return onSettingsValid(packet)
     }
 
-    private fun onSettingsValid(packet: FutanProtocol.Packet.Settings): List<Action> = when (packet.subcode) {
+    private fun onSettingsValid(packet: FutanProtocol.Packet.Settings): List<Action> {
+        return when (packet.subcode) {
         FutanProtocol.SUB_MAX_INDEX -> {
             maxIndex = u16le(packet.params, 0)
             if (shouldAdvanceHandshake(FutanProtocol.SUB_MAX_INDEX, allowOutOfOrder = true)) {
@@ -311,6 +314,7 @@ class FutanSession(
         }
 
         else -> emptyList()
+        }
     }
 
     private fun shouldAdvanceHandshake(stepSubcode: Int, allowOutOfOrder: Boolean = false): Boolean {

@@ -259,4 +259,51 @@ class FutanTransportTests {
         assertFalse(redactedMac.contains("26"))
     }
 
+    @Test
+    fun gattWriteCompletionDeadlineIsBoundedAndConnectionScoped() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue("FutanBleManager must define WRITE_COMPLETION_TIMEOUT_MS", FutanBleManager.WRITE_COMPLETION_TIMEOUT_MS in 1_000L..30_000L)
+        assertTrue("writeNow must arm a connection-scoped write timeout", source.contains("armWriteTimeoutLocked(gatt, generation)"))
+        assertTrue("onCharacteristicWrite must cancel write timeout", source.contains("cancelWriteTimeoutLocked()"))
+        assertTrue(
+            "onWriteCompletionTimeout must guard against stale GATT/generation and recover",
+            source.contains("if (stopped || mBluetoothGatt !== gatt || !txInFlight || txGeneration != generation)") &&
+                source.contains("runCatching { gatt.disconnect() }"),
+        )
+    }
+
+    @Test
+    fun rawPacketsAndSharedBluetoothLogsNeverLeakFutanCredentials() {
+        val bleSource = sourceOf("FutanBleManager")
+        assertFalse("FutanBleManager must not log raw hex payloads", bleSource.contains("hex=\$hex"))
+        assertFalse("FutanBleManager must not log raw packet objects", bleSource.contains("packet=\$packet"))
+
+        val psn = "CB123412750817"
+        val settingsSummary = FutanBleManager.summarizePacket(
+            FutanProtocol.Packet.Settings(FutanProtocol.SUB_SN, psn.toByteArray(Charsets.US_ASCII)),
+        )
+        assertFalse("Settings summary must not include PSN bytes", settingsSummary.contains(psn))
+        val expectedSubHex = String.format("0x%02X", FutanProtocol.SUB_SN)
+        assertTrue(
+            "Settings summary should keep subcode and length: $settingsSummary",
+            settingsSummary.contains(expectedSubHex) && settingsSummary.contains("len=${psn.length}"),
+        )
+
+        val superGatt = File("src/main/java/tk/glucodata/SuperGattCallback.java")
+            .takeIf { it.isFile } ?: File("Common/src/main/java/tk/glucodata/SuperGattCallback.java")
+        val superSource = superGatt.readText()
+        assertFalse(
+            "processExternalCurrentReading fallback log must redact Futan serials",
+            superSource.contains("\"processExternalCurrentReading: display resolution failed for \"\n                        + resolvedSensorSerial"),
+        )
+        assertFalse("SuperGattCallback must not log raw SerialNumber in allowConnectWithoutDataptr", superSource.contains("SerialNumber + \" allowConnectWithoutDataptr\""))
+
+        val sensorBt = File("src/main/java/tk/glucodata/SensorBluetooth.java")
+            .takeIf { it.isFile } ?: File("Common/src/main/java/tk/glucodata/SensorBluetooth.java")
+        val btSource = sensorBt.readText()
+        assertFalse("SensorBluetooth must use cb.logSerial() in connectToActiveDevice", btSource.contains("\"connectToActiveDevice(\" + cb.SerialNumber"))
+        assertFalse("SensorBluetooth must use cb.logSerial() in checkandconnect", btSource.contains("\"checkandconnect(\" + cb.SerialNumber"))
+        assertFalse("SensorBluetooth must redact mActiveDeviceAddress in checkBluetoothAddress", btSource.contains("\"checkBluetoothAddress(\" + cb.mActiveDeviceAddress"))
+    }
+
 }
