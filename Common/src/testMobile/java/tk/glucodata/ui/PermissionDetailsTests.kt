@@ -17,6 +17,24 @@ import tk.glucodata.R
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class PermissionDetailsTests {
+    @Test fun usesTheExistingPhoneThemePreference() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences(app.packageName + "_preferences", android.content.Context.MODE_PRIVATE)
+        val key = "theme_mode"
+
+        prefs.edit().remove(key).commit()
+        assertEquals(ThemeMode.SYSTEM, MobileThemePreferences.read(app))
+        for (mode in ThemeMode.entries) {
+            prefs.edit().putString(key, mode.name).commit()
+            assertEquals(mode, MobileThemePreferences.read(app))
+            prefs.edit().remove(key).commit()
+            MobileThemePreferences.write(app, mode)
+            assertEquals(mode.name, prefs.getString(key, null))
+        }
+        prefs.edit().putString(key, "unknown").commit()
+        assertEquals(ThemeMode.SYSTEM, MobileThemePreferences.read(app))
+    }
+
     @Test fun resolvesHealthRationaleAndProtectedSettingsEntryToDedicatedScreen() {
         val app = RuntimeEnvironment.getApplication()
         val manager = app.packageManager

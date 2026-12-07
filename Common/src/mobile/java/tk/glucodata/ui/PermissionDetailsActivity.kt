@@ -42,10 +42,7 @@ class PermissionDetailsActivity : AppCompatActivity() {
             return
         }
 
-        val savedTheme = getSharedPreferences(packageName + "_preferences", MODE_PRIVATE)
-            .getString("theme_mode", null)
-        val theme = ThemeMode.entries.firstOrNull { it.name == savedTheme }
-            ?: ThemeMode.SYSTEM
+        val theme = MobileThemePreferences.read(this)
 
         setFinishOnTouchOutside(true)
         window.decorView.optOutOfForceDark()
