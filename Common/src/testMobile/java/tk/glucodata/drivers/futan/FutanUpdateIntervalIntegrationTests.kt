@@ -74,6 +74,7 @@ class FutanUpdateIntervalIntegrationTests {
     class NoRefresh {
         companion object {
             @JvmStatic @Implementation fun requestDataRefresh() = Unit
+            @JvmStatic @Implementation fun requestSyncedDataRefresh() = Unit
             @JvmStatic @Implementation fun requestStatusRefresh() = Unit
         }
     }
@@ -93,6 +94,17 @@ class FutanUpdateIntervalIntegrationTests {
                 temperatures: FloatArray?,
                 sensorId: String?,
             ): Int = times?.size ?: 0
+            @JvmStatic @Implementation fun importWearGlucoseStreamBatchWithRawTemp(
+                times: LongArray?,
+                glucoses: FloatArray?,
+                raws: FloatArray?,
+                temperatures: FloatArray?,
+                sensorId: String?,
+                localOwner: Boolean,
+                sourceOrigin: Long,
+                repair: Boolean,
+            ): Int = times?.size ?: 0
+            @JvmStatic @Implementation fun getWearStreamOrigin(sensorId: String?): Long = 0L
             @JvmStatic @Implementation fun getdataptr(serial: String?): Long = 0L
             @JvmStatic @Implementation fun getSensorStartmsec(ptr: Long): Long = 0L
         }

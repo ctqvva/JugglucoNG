@@ -277,6 +277,45 @@ class WearEstimateSyncTests {
         assertTrue(decoded.hasEstimateTrailer)
         assertEquals(estimates, decoded.estimateEntries)
 
+        // Full 5-trailer ordering check: L3GZ -> SDV1 -> ORG1 -> HRT1 -> EST1 so peers on
+        // main without EST1 still decode L3GZ, SDV1, ORG1, and HRT1 before stopping at EST1.
+        val sourceOriginSec = baseSec - 3600L
+        val repairTicket = 0x1122334455667788L
+        val fiveTrailerChunk = WearSync2.encodeChunk(
+            serial = serial,
+            triples = authTriples,
+            offset = 0,
+            count = 2,
+            final = true,
+            libre3Grid = 1_794_900_000L,
+            includeSealedTrailer = true,
+            freezeEnabled = true,
+            sealedMgdl10 = intArrayOf(1120, 0),
+            sealedViewModes = byteArrayOf(0, -1),
+            sourceOrigin = sourceOriginSec,
+            repairTicket = repairTicket,
+            advertiseRepair = true,
+            estimates = estimates,
+        )
+        val fullBuf = ByteBuffer.wrap(fiveTrailerChunk)
+        fullBuf.get(); fullBuf.get()
+        val fullCount = fullBuf.short.toInt() and 0xFFFF
+        val fullSerialLen = fullBuf.get().toInt() and 0xFF
+        val fullTrailerAt = fullBuf.position() + fullSerialLen + fullCount * 16
+        // Verify exact trailer magic sequence: L3GZ (12B), SDV1 (7 + 1*7 = 14B), ORG1 (12B), HRT1 (12B), EST1
+        assertEquals(0x4C33475A, fullBuf.getInt(fullTrailerAt)) // L3GZ
+        assertEquals(0x53445631, fullBuf.getInt(fullTrailerAt + 12)) // SDV1
+        assertEquals(0x4F524731, fullBuf.getInt(fullTrailerAt + 26)) // ORG1
+        assertEquals(0x48525431, fullBuf.getInt(fullTrailerAt + 38)) // HRT1
+        assertEquals(0x45535431, fullBuf.getInt(fullTrailerAt + 50)) // EST1
+        val decodedFive = WearSync2.decodeTrailers(fullBuf, fullTrailerAt, fullCount)
+        assertEquals(1_794_900_000L, decodedFive.libre3Grid)
+        assertTrue(decodedFive.hasSealedTrailer)
+        assertEquals(sourceOriginSec, decodedFive.sourceOrigin)
+        assertEquals(repairTicket, decodedFive.repairTicket)
+        assertTrue(decodedFive.hasEstimateTrailer)
+        assertEquals(estimates, decodedFive.estimateEntries)
+
         // Estimate-only chunk carries count=0 so older peers ignore it cleanly while new peers decode EST1.
         val estOnly = WearSync2.encodeChunk(
             serial = serial,

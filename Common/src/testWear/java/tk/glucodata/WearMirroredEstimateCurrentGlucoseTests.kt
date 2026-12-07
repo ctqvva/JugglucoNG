@@ -45,6 +45,7 @@ class WearMirroredEstimateCurrentGlucoseTests {
     class ShadowNoRefresh {
         companion object {
             @JvmStatic @Implementation fun requestDataRefresh() = Unit
+            @JvmStatic @Implementation fun requestSyncedDataRefresh() = Unit
             @JvmStatic @Implementation fun requestStatusRefresh() = Unit
         }
     }
@@ -94,10 +95,13 @@ class WearMirroredEstimateCurrentGlucoseTests {
                 temperatures: FloatArray?,
                 sensorId: String?,
                 localOwner: Boolean,
+                sourceOrigin: Long,
+                repair: Boolean,
             ): Int {
                 onNativeBatchWrite?.invoke()
                 return times?.size ?: 0
             }
+            @JvmStatic @Implementation fun getWearStreamOrigin(sensorId: String?): Long = 0L
         }
     }
 
