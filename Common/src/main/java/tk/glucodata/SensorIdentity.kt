@@ -17,6 +17,8 @@ object SensorIdentity {
     private val appSensorIdCache = ConcurrentHashMap<String, String>()
     // Same reason: asked per calibration row per chart point.
     private val calibrationOwnerCache = ConcurrentHashMap<String, String>()
+    // Export-safe logical id memoization for bulk history/backup export loops.
+    private val exportSafeIdCache = ConcurrentHashMap<String, String>()
     // normalized "candidate\u0000expected" -> matches() result. The same reasoning as
     // appSensorIdCache above, for the one path it did not cover: managedMatches asks
     // every driver adapter to match live, and those adapters run regexes and registry
@@ -89,6 +91,7 @@ object SensorIdentity {
         nativeCanonicalCache.clear()
         appSensorIdCache.clear()
         calibrationOwnerCache.clear()
+        exportSafeIdCache.clear()
         matchCache.clear()
         ManagedSensorRuntime.clearCaches()
     }
@@ -126,6 +129,41 @@ object SensorIdentity {
         val rightOwner = calibrationOwnerId(right)
         if (leftOwner == left && rightOwner == right) return false
         return matches(leftOwner, rightOwner)
+    }
+
+    /**
+     * Identifier safe for shared diagnostic logs. Delegates to managed identity adapters so
+     * drivers whose physical serials carry credentials redact them without leaking vendor-specific
+     * dependencies into shared runtime, sync, or storage layers.
+     */
+    @JvmStatic
+    fun logSafeSensorId(sensorId: String?): String? {
+        if (sensorId.isNullOrBlank()) return sensorId
+        val raw = sensorId.trim()
+        return ManagedSensorIdentityRegistry.all
+            .asSequence()
+            .mapNotNull { it.resolveLogSafeSensorId(raw) }
+            .firstOrNull { it.isNotBlank() }
+            ?: sensorId
+    }
+
+    /**
+     * Stable, non-reversible identifier safe for external history/backup exports and cross-device
+     * setting keys. Ordinary sensors return their existing identifier unchanged; credential-bearing
+     * drivers map physical serials to a deterministic logical alias that still matches via
+     * [sharesCalibrations] after backup restore.
+     */
+    @JvmStatic
+    fun exportSafeSensorId(sensorId: String?): String? {
+        if (sensorId.isNullOrBlank()) return sensorId
+        val raw = sensorId.trim()
+        return exportSafeIdCache.getOrPut(raw) {
+            ManagedSensorIdentityRegistry.all
+                .asSequence()
+                .mapNotNull { it.resolveExportSafeSensorId(raw) }
+                .firstOrNull { it.isNotBlank() }
+                ?: raw
+        }
     }
 
     /**

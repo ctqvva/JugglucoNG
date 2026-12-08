@@ -40,7 +40,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver;
-import tk.glucodata.drivers.futan.FutanLogRedaction;
 import tk.glucodata.share.DexcomShareSettings;
 import tk.glucodata.share.DexcomShareUploader;
 
@@ -739,7 +738,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     return;
                 }
                 Log.w(LOG_ID, "processExternalCurrentReading: display resolution failed for "
-                        + FutanLogRedaction.redactIfFutan(resolvedSensorSerial) + "; publishing the stock value");
+                        + SensorIdentity.logSafeSensorId(resolvedSensorSerial) + "; publishing the stock value");
             }
         }
         if (glucosealarms == null) {
@@ -962,7 +961,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         // reading is accepted: a delayed or replayed callback must not pick the selection.
         try {
             if (CurrentSensorSelection.followMainReading(SerialNumber, resolvedAsMain) && doLog) {
-                Log.i(LOG_ID, "No sensor selected; main reading adopted " + FutanLogRedaction.redactIfFutan(SerialNumber));
+                Log.i(LOG_ID, "No sensor selected; main reading adopted " + SensorIdentity.logSafeSensorId(SerialNumber));
             }
         } catch (Throwable t) {
             Log.stack(LOG_ID, "followMainReading", t);
@@ -1018,14 +1017,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             }
             ;
         } catch (Throwable e) {
-            Log.stack(LOG_ID, FutanLogRedaction.redactIfFutan(SerialNumber), e);
+            Log.stack(LOG_ID, SensorIdentity.logSafeSensorId(SerialNumber), e);
         }
         CustomAlertAccess.checkAndTrigger(Applic.app, reading, rate, timmsec, SerialNumber, sensorgen);
         // Opt-in forecast recording; returns at once and records off this thread.
         PredictionAnalysisAccess.onRealtimeReading(SerialNumber, timmsec);
         {
             if (doLog) {
-                Log.v(LOG_ID, FutanLogRedaction.redactIfFutan(SerialNumber) + " " + tim + " glucose=" + gl + " " + rate);
+                Log.v(LOG_ID, SensorIdentity.logSafeSensorId(SerialNumber) + " " + tim + " glucose=" + gl + " " + rate);
             }
             ;
         }

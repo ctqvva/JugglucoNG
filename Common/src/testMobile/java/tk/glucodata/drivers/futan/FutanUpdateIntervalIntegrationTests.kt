@@ -59,7 +59,7 @@ import tk.glucodata.data.calibration.CalibrationEntity
 import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.data.journal.JournalEntryEntity
 import tk.glucodata.drivers.ManagedSensorUiFamily
-import tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
+import tk.glucodata.settings.KEY_SENSOR_UPDATE_INTERVAL
 import tk.glucodata.settings.SettingsRegistry
 import tk.glucodata.ui.buildSmoothedConsumerHistory
 import tk.glucodata.ui.stats.StatsAnalytics
@@ -1133,7 +1133,6 @@ class FutanUpdateIntervalIntegrationTests {
         )
         assertTrue("Export package should succeed: $pkgResult", pkgResult.isSuccess)
         val pkgText = pkgFile.readText()
-        pkgFile.delete()
         assertFalse("Active Futan serial must not leak into JSON backup", pkgText.contains(activeFutan, ignoreCase = true))
         assertFalse("Active Futan key prefix must not leak into JSON backup", pkgText.contains(activeFutan.take(10), ignoreCase = true))
         assertFalse("Retired Futan serial must not leak into JSON backup", pkgText.contains(retiredFutan, ignoreCase = true))
@@ -1191,6 +1190,40 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(
             setOf(retiredFutan, activeFutan, ordinaryLibre),
             database.historyDao().getReadingsSince(0L).map { it.sensorSerial }.toSet(),
+        )
+
+        // 5. Restoring the credential-free backup onto a fresh device preserves calibration
+        //    matching and sensor enablement when the physical Futan sensor is re-onboarded.
+        CalibrationDatabase.getInstance(app).calibrationDao().deleteAll()
+        CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = retiredFutan)
+        CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = activeFutan)
+        CalibrationManager.loadCalibrations()
+        val importResult = ExportPackageExporter.importFromJson(app, Uri.fromFile(pkgFile))
+        pkgFile.delete()
+        assertTrue("Backup restore must succeed: $importResult", importResult.isSuccess)
+
+        assertTrue(SensorIdentity.sharesCalibrations(activeAlias, activeFutan))
+        assertTrue(SensorIdentity.sharesCalibrations(retiredAlias, retiredFutan))
+        assertFalse(SensorIdentity.sharesCalibrations(activeAlias, retiredFutan))
+
+        val restoredActiveCals = CalibrationManager.getVisibleCalibrations(
+            isRawMode = false,
+            sensorIdOverride = activeFutan,
+        )
+        assertEquals(1, restoredActiveCals.size)
+        assertEquals(124f, restoredActiveCals.single().userValue, 0.01f)
+        assertFalse(
+            "Restored disabled state for retired Futan must still apply to the physical serial",
+            CalibrationManager.isEnabledForMode(isRawMode = false, sensorIdOverride = retiredFutan),
+        )
+        assertTrue(
+            "Restored enabled state for active Futan must still apply to the physical serial",
+            CalibrationManager.isEnabledForMode(isRawMode = false, sensorIdOverride = activeFutan),
+        )
+        CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = retiredFutan)
+        assertTrue(
+            "Re-enabling via physical serial must clear the restored aliased disabled entry",
+            CalibrationManager.isEnabledForMode(isRawMode = false, sensorIdOverride = retiredFutan),
         )
     }
 
@@ -1305,17 +1338,17 @@ class FutanUpdateIntervalIntegrationTests {
         val wire15s = WearPrefsSync.encode(app).toString(Charsets.UTF_8)
         assertFalse("Raw Futan serial must never appear in WearPrefsSync wire payload", wire15s.contains(sensorId, ignoreCase = true))
         assertFalse("Futan auth-key prefix must never appear in WearPrefsSync wire payload", wire15s.contains(sensorId.take(10), ignoreCase = true))
-        assertTrue(wire15s.contains("s:$KEY_FUTAN_UPDATE_INTERVAL=$alias|15|"))
+        assertTrue(wire15s.contains("s:$KEY_SENSOR_UPDATE_INTERVAL=$alias|15|"))
 
         assertTrue(FutanRegistry.setUpdateInterval(app, sensorId, FutanUpdateInterval.MIN_5))
         val wire5m = WearPrefsSync.encode(app).toString(Charsets.UTF_8)
-        assertTrue(wire5m.contains("s:$KEY_FUTAN_UPDATE_INTERVAL=$alias|300|"))
+        assertTrue(wire5m.contains("s:$KEY_SENSOR_UPDATE_INTERVAL=$alias|300|"))
 
-        val parsed15 = FutanUpdateInterval.parseMirroredSelection(
-            wire15s.lines().first { it.startsWith("s:$KEY_FUTAN_UPDATE_INTERVAL=") }.substringAfter('='),
+        val parsed15 = WearPrefsSync.parseMirroredSensorInterval(
+            wire15s.lines().first { it.startsWith("s:$KEY_SENSOR_UPDATE_INTERVAL=") }.substringAfter('='),
         )!!
-        val parsed5 = FutanUpdateInterval.parseMirroredSelection(
-            wire5m.lines().first { it.startsWith("s:$KEY_FUTAN_UPDATE_INTERVAL=") }.substringAfter('='),
+        val parsed5 = WearPrefsSync.parseMirroredSensorInterval(
+            wire5m.lines().first { it.startsWith("s:$KEY_SENSOR_UPDATE_INTERVAL=") }.substringAfter('='),
         )!!
         assertTrue("Later phone selection must carry strictly higher revision", parsed5.revision > parsed15.revision)
 
@@ -1323,23 +1356,23 @@ class FutanUpdateIntervalIntegrationTests {
         val watchPrefs = app.getSharedPreferences(SettingsRegistry.FILE, Context.MODE_PRIVATE)
         watchPrefs.edit().clear().commit()
         var intervalNotifications = 0
-        WearPrefsSync.applyToPrefsWithCallbacks(app, wire5m.toByteArray(Charsets.UTF_8)) { _, _, _, futanChanged ->
-            if (futanChanged) intervalNotifications++
+        WearPrefsSync.applyToPrefsWithCallbacks(app, wire5m.toByteArray(Charsets.UTF_8)) { _, _, _, intervalChanged ->
+            if (intervalChanged) intervalNotifications++
         }
         assertEquals(1, intervalNotifications)
         assertEquals(
-            FutanUpdateInterval.MIN_5,
-            FutanUpdateInterval.parseMirroredSelection(watchPrefs.getString(KEY_FUTAN_UPDATE_INTERVAL, ""))?.interval,
+            300,
+            WearPrefsSync.parseMirroredSensorInterval(watchPrefs.getString(KEY_SENSOR_UPDATE_INTERVAL, ""))?.intervalSeconds,
         )
 
         // Late out-of-order 15s message must be ignored.
-        WearPrefsSync.applyToPrefsWithCallbacks(app, wire15s.toByteArray(Charsets.UTF_8)) { _, _, _, futanChanged ->
-            if (futanChanged) intervalNotifications++
+        WearPrefsSync.applyToPrefsWithCallbacks(app, wire15s.toByteArray(Charsets.UTF_8)) { _, _, _, intervalChanged ->
+            if (intervalChanged) intervalNotifications++
         }
         assertEquals(1, intervalNotifications)
         assertEquals(
-            FutanUpdateInterval.MIN_5,
-            FutanUpdateInterval.parseMirroredSelection(watchPrefs.getString(KEY_FUTAN_UPDATE_INTERVAL, ""))?.interval,
+            300,
+            WearPrefsSync.parseMirroredSensorInterval(watchPrefs.getString(KEY_SENSOR_UPDATE_INTERVAL, ""))?.intervalSeconds,
         )
     }
 }

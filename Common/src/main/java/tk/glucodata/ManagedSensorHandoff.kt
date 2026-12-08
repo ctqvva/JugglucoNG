@@ -8,7 +8,6 @@ import java.util.LinkedHashSet
 import org.json.JSONArray
 import org.json.JSONObject
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
-import tk.glucodata.drivers.futan.FutanLogRedaction
 import tk.glucodata.drivers.futan.FutanPersistence
 import tk.glucodata.drivers.futan.FutanRegistry
 import tk.glucodata.drivers.medtrum.MedtrumPersistence
@@ -116,7 +115,7 @@ object ManagedSensorHandoff {
                 val name = entries.optJSONObject(i)?.optString("prefs").orEmpty()
                 if (name.isNotEmpty()) perPrefs[name] = (perPrefs[name] ?: 0) + 1
             }
-            val loggedCandidates = candidates.map { FutanLogRedaction.redactIfFutan(it) ?: it }
+            val loggedCandidates = candidates.map { SensorIdentity.logSafeSensorId(it) ?: it }
             Log.i(LOG_ID, "handoff payload: ${entries.length()} entries $perPrefs candidates=$loggedCandidates")
         }
         return root.toString().toByteArray(StandardCharsets.UTF_8)
@@ -142,7 +141,7 @@ object ManagedSensorHandoff {
             val dexcomSerial = DexcomWatchSetup.incomingSerial(root)
             val parts = handoffToApply(managedSensor, dexcomSerial) { SensorOwnershipRuntime.readsLocally(it) }
             if (parts == null) {
-                val loggedSensor = FutanLogRedaction.redactIfFutan(managedSensor ?: dexcomSerial)
+                val loggedSensor = SensorIdentity.logSafeSensorId(managedSensor ?: dexcomSerial)
                 Log.i(LOG_ID, "handoff ignored: already reading $loggedSensor here")
                 return@runCatching false
             }
@@ -155,7 +154,7 @@ object ManagedSensorHandoff {
                 readsHere = { SensorOwnershipRuntime.readsLocally(it) },
             )
             if (hasFutanEntries && !applyFutan) {
-                Log.i(LOG_ID, "handoff skipped Futan entries: already reading ${FutanLogRedaction.redactSerial(incomingFutanId ?: localFutanId)} here")
+                Log.i(LOG_ID, "handoff skipped Futan entries: already reading ${SensorIdentity.logSafeSensorId(incomingFutanId ?: localFutanId)} here")
             }
             if (applyFutan) {
                 // Futan uses a single-slot SharedPreferences file. Always retire any running

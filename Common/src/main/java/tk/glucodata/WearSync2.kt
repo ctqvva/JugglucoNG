@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
-import tk.glucodata.drivers.futan.FutanLogRedaction
 import tk.glucodata.drivers.libre3.Libre3Persistence
 import tk.glucodata.Log.doLog
 import tk.glucodata.wear.WearHistoryRepair
@@ -561,7 +560,7 @@ object WearSync2 {
             ) {
                 Log.w(
                     LOG_ID,
-                    "history send stopped for ${FutanLogRedaction.redactIfFutan(serial)} " +
+                    "history send stopped for ${SensorIdentity.logSafeSensorId(serial)} " +
                         "at auth=${plan.authOffset}/$authTotal est=${plan.estOffset}/$estTotal",
                 )
                 completed = false
@@ -582,7 +581,7 @@ object WearSync2 {
         if (doLog) {
             Log.i(
                 LOG_ID,
-                "served $authTotal triples + $estTotal estimates for ${FutanLogRedaction.redactIfFutan(serial)} " +
+                "served $authTotal triples + $estTotal estimates for ${SensorIdentity.logSafeSensorId(serial)} " +
                     "since $fromSec completed=$completed",
             )
         }
@@ -1427,7 +1426,7 @@ object WearSync2 {
                 Log.i(
                     LOG_ID,
                     "ingested $written/$count triples + ${trailers.estimateEntries.size} estimates " +
-                        "for ${FutanLogRedaction.redactIfFutan(serial)} final=$final",
+                        "for ${SensorIdentity.logSafeSensorId(serial)} final=$final",
                 )
             }
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }

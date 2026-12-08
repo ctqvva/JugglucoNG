@@ -609,7 +609,7 @@ class FutanBleManager(
                 }
                 FutanSession.Action.HistoryTimeout -> {
                     cancelHistoryResponseTimeout()
-                    Log.w(TAG, "history response timed out after retry; disconnecting to recover")
+                    Log.w(TAG, "history response timed out; disconnecting to recover on a fresh connection")
                     mBluetoothGatt?.let { runCatching { it.disconnect() } }
                 }
                 is FutanSession.Action.Interval -> {

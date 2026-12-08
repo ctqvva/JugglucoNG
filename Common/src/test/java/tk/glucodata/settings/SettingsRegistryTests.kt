@@ -65,7 +65,7 @@ class SettingsRegistryTests {
                 KEY_SENSOR_SELECTION,
                 KEY_SENSOR_COLORS,
                 KEY_SENSOR_DISPLAY_NAMES,
-                KEY_FUTAN_UPDATE_INTERVAL,
+                KEY_SENSOR_UPDATE_INTERVAL,
             ),
             SettingsRegistry.mirrored.map { it.key }.toSet(),
         )

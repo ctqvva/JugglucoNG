@@ -355,6 +355,30 @@ class FutanTransportTests {
 
         listOf("3MH0000ABC", "DXCM123456", "SIBI:0123456789ABCDEF", "imported", "unknown").forEach { ordinary ->
             assertEquals(ordinary, FutanLogRedaction.exportAliasIfFutan(ordinary))
+            assertEquals(ordinary, tk.glucodata.SensorIdentity.exportSafeSensorId(ordinary))
+        }
+
+        // SensorIdentity delegates export/log safety and calibration ownership without vendor coupling.
+        assertEquals(aliasUpper, tk.glucodata.SensorIdentity.exportSafeSensorId(qrSerial))
+        assertEquals(FutanLogRedaction.REDACTED_SERIAL, tk.glucodata.SensorIdentity.logSafeSensorId(qrSerial))
+        assertTrue(tk.glucodata.SensorIdentity.sharesCalibrations(aliasUpper, qrSerial))
+        assertTrue(tk.glucodata.SensorIdentity.sharesCalibrations(qrSerial, aliasUpper))
+        assertFalse(tk.glucodata.SensorIdentity.sharesCalibrations(aliasUpper, cbSerial))
+
+        val sharedFiles = listOf(
+            "src/mobile/java/tk/glucodata/data/HistoryExporter.kt",
+            "src/mobile/java/tk/glucodata/data/ExportPackageExporter.kt",
+            "src/mobile/java/tk/glucodata/data/SettingsExporter.kt",
+            "src/mobile/java/tk/glucodata/data/HistoryRepository.kt",
+            "src/main/java/tk/glucodata/WearSync2.kt",
+            "src/main/java/tk/glucodata/WearPrefsSync.kt",
+            "src/main/java/tk/glucodata/SuperGattCallback.java",
+            "src/main/java/tk/glucodata/drivers/VirtualGlucoseSensorBridge.kt",
+            "src/main/java/tk/glucodata/drivers/VirtualSensorNativeMirror.kt",
+        )
+        sharedFiles.forEach { rel ->
+            val file = File("Common", rel).takeIf { it.isFile } ?: File(rel)
+            assertFalse("$rel must not directly reference FutanLogRedaction", file.readText().contains("FutanLogRedaction"))
         }
     }
 

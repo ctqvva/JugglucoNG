@@ -19,7 +19,7 @@ import tk.glucodata.Natives
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.WearPrefsSync
-import tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
+import tk.glucodata.settings.KEY_SENSOR_UPDATE_INTERVAL
 import tk.glucodata.settings.SettingsRegistry
 
 /**
@@ -99,8 +99,8 @@ class WearFutanIntervalSyncTests {
         assertEquals(FutanUpdateInterval.MIN_1, manager.getUpdateInterval())
 
         val alias = FutanLogRedaction.exportAlias(sensorId)
-        val payload15s = "v1\ns:$KEY_FUTAN_UPDATE_INTERVAL=$alias|15|1001\n".toByteArray(Charsets.UTF_8)
-        val payload5m = "v1\ns:$KEY_FUTAN_UPDATE_INTERVAL=$alias|300|1002\n".toByteArray(Charsets.UTF_8)
+        val payload15s = "v1\ns:$KEY_SENSOR_UPDATE_INTERVAL=$alias|15|1001\n".toByteArray(Charsets.UTF_8)
+        val payload5m = "v1\ns:$KEY_SENSOR_UPDATE_INTERVAL=$alias|300|1002\n".toByteArray(Charsets.UTF_8)
 
         // Apply newer 5m selection first, then deliver out-of-order older 15s packet.
         assertTrue(WearPrefsSync.apply(app, payload5m) > 0)
@@ -114,7 +114,7 @@ class WearFutanIntervalSyncTests {
         assertEquals(FutanUpdateInterval.MIN_5, manager.getUpdateInterval())
 
         // Newer 30s selection (1003 > 1002) updates both persistence and active watch driver.
-        val payload30s = "v1\ns:$KEY_FUTAN_UPDATE_INTERVAL=$alias|30|1003\n".toByteArray(Charsets.UTF_8)
+        val payload30s = "v1\ns:$KEY_SENSOR_UPDATE_INTERVAL=$alias|30|1003\n".toByteArray(Charsets.UTF_8)
         assertTrue(WearPrefsSync.apply(app, payload30s) > 0)
         assertEquals(FutanUpdateInterval.SEC_30, FutanPersistence.getUpdateInterval(app))
         assertEquals(FutanUpdateInterval.SEC_30, manager.getUpdateInterval())
@@ -122,7 +122,7 @@ class WearFutanIntervalSyncTests {
 
         // Selection for a different Futan sensor alias must not affect the active watch sensor.
         val otherAlias = FutanLogRedaction.exportAlias("CB123412750817")
-        val payloadOther = "v1\ns:$KEY_FUTAN_UPDATE_INTERVAL=$otherAlias|15|1004\n".toByteArray(Charsets.UTF_8)
+        val payloadOther = "v1\ns:$KEY_SENSOR_UPDATE_INTERVAL=$otherAlias|15|1004\n".toByteArray(Charsets.UTF_8)
         WearPrefsSync.apply(app, payloadOther)
         assertEquals(FutanUpdateInterval.SEC_30, FutanPersistence.getUpdateInterval(app))
         assertEquals(FutanUpdateInterval.SEC_30, manager.getUpdateInterval())

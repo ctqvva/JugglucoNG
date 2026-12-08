@@ -2,6 +2,7 @@ package tk.glucodata
 
 import android.content.Context
 import android.content.SharedPreferences
+import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 import tk.glucodata.settings.SettingDefinition
 import tk.glucodata.settings.SettingType
 import tk.glucodata.settings.SettingsRegistry
@@ -32,7 +33,56 @@ object WearPrefsSync {
 
     private val KEY_SENSOR_COLORS = tk.glucodata.settings.KEY_SENSOR_COLORS
     private val KEY_SENSOR_DISPLAY_NAMES = tk.glucodata.settings.KEY_SENSOR_DISPLAY_NAMES
-    private val KEY_FUTAN_UPDATE_INTERVAL = tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
+    private val KEY_SENSOR_UPDATE_INTERVAL = tk.glucodata.settings.KEY_SENSOR_UPDATE_INTERVAL
+
+    /**
+     * Versioned, export-safe wire selection for per-sensor update intervals mirrored phone→watch:
+     * `<exportSafeSensorId>|<intervalSeconds>|<monotonicRevision>`.
+     */
+    data class MirroredSensorInterval(
+        val sensorId: String,
+        val intervalSeconds: Int,
+        val revision: Long,
+    ) {
+        fun encode(): String = "$sensorId|$intervalSeconds|$revision"
+    }
+
+    internal fun parseMirroredSensorInterval(raw: String?): MirroredSensorInterval? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split('|')
+        if (parts.size != 3) return null
+        val sensorId = parts[0].trim()
+        val seconds = parts[1].toIntOrNull() ?: return null
+        val revision = parts[2].toLongOrNull() ?: return null
+        if (sensorId.isEmpty() || seconds <= 0 || revision <= 0L) return null
+        return MirroredSensorInterval(sensorId, seconds, revision)
+    }
+
+    /**
+     * Records a credential-free, monotonically revisioned sensor update interval selection in
+     * [SettingsRegistry.FILE] so [push] delivers the latest selection to the watch (and subsequent
+     * reconnect snapshots remain consistent).
+     */
+    @JvmStatic
+    fun recordMirroredSensorInterval(
+        context: Context,
+        sensorId: String,
+        intervalSeconds: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String? {
+        if (intervalSeconds <= 0) return null
+        val safeSensorId = SensorIdentity.exportSafeSensorId(sensorId)?.trim().orEmpty()
+        if (safeSensorId.isEmpty()) return null
+        val sharedPrefs = prefs(context)
+        val currentRev = parseMirroredSensorInterval(
+            sharedPrefs.getString(KEY_SENSOR_UPDATE_INTERVAL, ""),
+        )?.revision ?: 0L
+        val nextRev = maxOf(currentRev + 1L, nowMs.coerceAtLeast(1L))
+        val encoded = MirroredSensorInterval(safeSensorId, intervalSeconds, nextRev).encode()
+        sharedPrefs.edit().putString(KEY_SENSOR_UPDATE_INTERVAL, encoded).commit()
+        return encoded
+    }
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -77,7 +127,7 @@ object WearPrefsSync {
                 sensorSelectionChanged,
                 sensorColorsChanged,
                 sensorDisplayNamesChanged,
-                futanUpdateIntervalChanged,
+                sensorUpdateIntervalChanged,
             ->
             if (sensorColorsChanged) SensorVisuals.invalidateOverrides()
             if (sensorDisplayNamesChanged) SensorDisplayName.invalidateCache()
@@ -87,11 +137,14 @@ object WearPrefsSync {
                 // the watch face resolve through; keep it on the phone's primary.
                 if (Applic.isWearable) WearSensorSelectionSync.alignCurrentSensor()
             }
-            if (futanUpdateIntervalChanged && Applic.isWearable && context != null) {
-                tk.glucodata.drivers.futan.FutanRegistry.applyMirroredUpdateInterval(
-                    context,
-                    prefs(context).getString(KEY_FUTAN_UPDATE_INTERVAL, ""),
-                )
+            if (sensorUpdateIntervalChanged && Applic.isWearable && context != null) {
+                parseMirroredSensorInterval(prefs(context).getString(KEY_SENSOR_UPDATE_INTERVAL, ""))?.let { selection ->
+                    ManagedSensorIdentityRegistry.all.forEach { adapter ->
+                        runCatching {
+                            adapter.applyMirroredUpdateInterval(context, selection.sensorId, selection.intervalSeconds)
+                        }.onFailure { Log.stack(LOG_ID, "applyMirroredUpdateInterval", it) }
+                    }
+                }
             }
             UiRefreshBus.requestSyncedDataRefresh()
         }
@@ -111,7 +164,7 @@ object WearPrefsSync {
             sensorSelectionChanged: Boolean,
             sensorColorsChanged: Boolean,
             sensorDisplayNamesChanged: Boolean,
-            futanUpdateIntervalChanged: Boolean,
+            sensorUpdateIntervalChanged: Boolean,
         ) -> Unit,
     ): Int {
         if (context == null || data == null || data.isEmpty()) return 0
@@ -138,7 +191,7 @@ object WearPrefsSync {
         var sensorSelectionChanged = false
         var sensorColorsChanged = false
         var sensorDisplayNamesChanged = false
-        var futanUpdateIntervalChanged = false
+        var sensorUpdateIntervalChanged = false
         lines.forEach { line ->
             val typeSplit = line.indexOf(':')
             val valueSplit = line.indexOf('=')
@@ -163,17 +216,16 @@ object WearPrefsSync {
                             .joinToString(MultiSensorSelection.SEPARATOR)
                         else -> unescapeLine(raw)
                     }
-                    if (key == KEY_FUTAN_UPDATE_INTERVAL) {
-                        val incoming = tk.glucodata.drivers.futan.FutanUpdateInterval.parseMirroredSelection(value)
-                            ?: return@forEach
+                    if (key == KEY_SENSOR_UPDATE_INTERVAL) {
+                        val incoming = parseMirroredSensorInterval(value) ?: return@forEach
                         val existingRaw = prefs(context).getString(key, "")
-                        val existing = tk.glucodata.drivers.futan.FutanUpdateInterval.parseMirroredSelection(existingRaw)
+                        val existing = parseMirroredSensorInterval(existingRaw)
                         if (existing != null && incoming.revision < existing.revision) {
                             // Out-of-order older selection: never revert a newer update interval.
                             return@forEach
                         }
                         if (value != existingRaw || Applic.isWearable) {
-                            futanUpdateIntervalChanged = true
+                            sensorUpdateIntervalChanged = true
                         }
                     }
                     if (key == KEY_SENSOR_SELECTION && value != prefs(context).getString(key, "")) {
@@ -196,7 +248,7 @@ object WearPrefsSync {
             sensorSelectionChanged,
             sensorColorsChanged,
             sensorDisplayNamesChanged,
-            futanUpdateIntervalChanged,
+            sensorUpdateIntervalChanged,
         )
         return written
     }

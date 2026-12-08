@@ -41,6 +41,14 @@ object FutanLogRedaction {
     }
 
     @JvmStatic
+    fun isExportAlias(id: String?): Boolean {
+        val candidate = id?.trim() ?: return false
+        if (!candidate.startsWith(EXPORT_ALIAS_PREFIX, ignoreCase = true)) return false
+        val suffix = candidate.substring(EXPORT_ALIAS_PREFIX.length)
+        return suffix.length == 12 && suffix.all { Character.digit(it, 16) >= 0 }
+    }
+
+    @JvmStatic
     fun isFutanIdentifier(id: String?): Boolean {
         val candidate = id?.trim().takeIf { !it.isNullOrEmpty() } ?: return false
         if (Applic.app?.let { FutanPersistence.isActiveSensor(it, candidate) } == true) return true

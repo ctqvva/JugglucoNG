@@ -6,7 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tk.glucodata.GlucoseReadingSource
-import tk.glucodata.drivers.futan.FutanLogRedaction
+import tk.glucodata.SensorIdentity
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.util.GlucoseFormatter
 import java.io.BufferedReader
@@ -47,7 +47,7 @@ object HistoryExporter {
             ?.takeIf { it.isNotEmpty() }
             ?: serialByTimestamp[point.timestamp]
             ?: fallback
-        return FutanLogRedaction.exportAliasIfFutan(raw) ?: raw
+        return SensorIdentity.exportSafeSensorId(raw) ?: raw
     }
 
     private suspend fun loadExportJournalEntries(
@@ -144,7 +144,7 @@ object HistoryExporter {
                                     "",
                                     "",
                                     "",
-                                    FutanLogRedaction.exportAliasIfFutan(entry.sensorSerial).orEmpty(),
+                                    SensorIdentity.exportSafeSensorId(entry.sensorSerial).orEmpty(),
                                     RECORD_TYPE_JOURNAL_ENTRY,
                                     entry.id,
                                     entry.entryType,

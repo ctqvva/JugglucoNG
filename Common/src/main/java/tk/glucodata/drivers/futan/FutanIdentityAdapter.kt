@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.futan
 
 import android.content.Context
+import java.util.Locale
 import tk.glucodata.Applic
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.drivers.ManagedSensorIdentityAdapter
@@ -21,6 +22,25 @@ object FutanIdentityAdapter : ManagedSensorIdentityAdapter {
 
     override fun resolveCanonicalSensorId(sensorId: String?): String? =
         sensorId?.trim()?.takeIf { FutanPersistence.isValidSn(it) }
+
+    override fun resolveCalibrationOwnerId(sensorId: String?): String? {
+        val candidate = sensorId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (FutanLogRedaction.isExportAlias(candidate)) return candidate.uppercase(Locale.ROOT)
+        if (FutanLogRedaction.isFutanIdentifier(candidate)) return FutanLogRedaction.exportAlias(candidate)
+        return null
+    }
+
+    override fun resolveLogSafeSensorId(sensorId: String?): String? =
+        if (FutanLogRedaction.isFutanIdentifier(sensorId)) FutanLogRedaction.REDACTED_SERIAL else null
+
+    override fun resolveExportSafeSensorId(sensorId: String?): String? =
+        if (FutanLogRedaction.isFutanIdentifier(sensorId)) FutanLogRedaction.exportAlias(sensorId) else null
+
+    override fun applyMirroredUpdateInterval(
+        context: Context,
+        exportSafeSensorId: String,
+        intervalSeconds: Int,
+    ): Boolean = FutanRegistry.applyMirroredUpdateInterval(context, exportSafeSensorId, intervalSeconds)
 
     override fun hasPersistedManagedRecord(sensorId: String?): Boolean = owned(sensorId)
 

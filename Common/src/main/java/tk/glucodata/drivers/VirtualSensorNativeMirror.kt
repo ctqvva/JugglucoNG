@@ -186,11 +186,7 @@ internal class VirtualSensorNativeMirror(
         windowMinutes: Int,
         allowRebase: Boolean,
     ): Long {
-        val loggedSerial = if (logLabel.equals("Futan", ignoreCase = true)) {
-            tk.glucodata.drivers.futan.FutanLogRedaction.redactSerial(sensorSerial)
-        } else {
-            tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
-        }
+        val loggedSerial = tk.glucodata.SensorIdentity.logSafeSensorId(sensorSerial) ?: sensorSerial
         val existing = readShellStartSeconds(sensorSerial)
         if (existing <= 0L) {
             val start = maxOf(oldestSeconds - 60L, newestSeconds - windowMinutes * 60L + 60L).coerceAtLeast(1L)

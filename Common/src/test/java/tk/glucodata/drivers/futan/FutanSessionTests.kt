@@ -340,7 +340,7 @@ class FutanSessionTests {
     }
 
     @Test
-    fun historyResponseTimeoutRetriesMissingReplyWithoutGapOrCursorAdvance() {
+    fun historyResponseTimeoutClearsInFlightWithoutGapOrCursorAdvance() {
         val s = session(lastIndex = 10)
         s.onPacket(FutanProtocol.Packet.AuthOk)
         val init = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 20, 0))
@@ -349,16 +349,8 @@ class FutanSessionTests {
         assertTrue(s.historyInFlight)
         assertTrue("SUB_CURRENT must wait while history is in flight", s.requestCurrentSample().isEmpty())
 
-        // First timeout with zero packets received: retry from 11, no GapUnrecoverable, no cursor advance.
-        val retryActions = s.onHistoryResponseTimeout()
-        val retryReq = retryActions.filterIsInstance<FutanSession.Action.RequestHistory>().single()
-        assertEquals(11, retryReq.start)
-        assertFalse(retryActions.any { it is FutanSession.Action.GapUnrecoverable })
-        assertFalse(retryActions.any { it is FutanSession.Action.HistoryComplete })
-        assertEquals(10, s.lastIndex)
-        assertTrue(s.historyInFlight)
-
-        // Second consecutive timeout with zero progress: clear historyInFlight and emit HistoryTimeout.
+        // Timeout with zero packets received: clear historyInFlight, emit HistoryTimeout so
+        // the transport recovers on a fresh connection, never emit GapUnrecoverable or advance cursor.
         val timeoutActions = s.onHistoryResponseTimeout()
         assertEquals(listOf(FutanSession.Action.HistoryTimeout), timeoutActions)
         assertFalse(s.historyInFlight)
@@ -367,51 +359,34 @@ class FutanSessionTests {
     }
 
     @Test
-    fun historyResponseTimeoutHandlesIncompleteMultiPacketBatchWithoutSkippingRecords() {
-        val s = session(lastIndex = 10)
+    fun delayedHistoryPacketAfterTimeoutNeverEmitsGapOrSkipsValidRecords() {
+        val s = session(lastIndex = 99)
         s.onPacket(FutanProtocol.Packet.AuthOk)
-        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 15, 0))
+        val init = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 149, 0))
+        assertEquals(100, init.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
 
-        // Sensor delivers records 11 and 12 with last=false, then goes silent.
+        // Sensor delivers 100..109 with last=false, then stalls past the deadline.
         val partial = s.onPacket(
-            FutanProtocol.Packet.History(listOf(encryptedRecord(11), encryptedRecord(12)), last = false),
+            FutanProtocol.Packet.History((100..109).map { encryptedRecord(it) }, last = false),
         )
-        assertEquals(listOf(11, 12), partial.filterIsInstance<FutanSession.Action.Record>().map { it.value.order })
-        assertEquals(12, s.lastIndex)
+        assertEquals((100..109).toList(), partial.filterIsInstance<FutanSession.Action.Record>().map { it.value.order })
+        assertEquals(109, s.lastIndex)
         assertTrue(s.historyInFlight)
 
-        // Timeout retries from 13 (next unreceived order), never advancing past 12 or creating a permanent gap.
-        val retry = s.onHistoryResponseTimeout()
-        val retryReq = retry.filterIsInstance<FutanSession.Action.RequestHistory>().single()
-        assertEquals(13, retryReq.start)
-        assertFalse(retry.any { it is FutanSession.Action.GapUnrecoverable })
-        assertEquals(12, s.lastIndex)
-
-        // Completing the retried batch finishes history cleanly and unblocks SUB_CURRENT.
-        val finish = s.onPacket(
-            FutanProtocol.Packet.History((13..15).map { encryptedRecord(it) }, last = true),
-        )
-        assertTrue(finish.any { it is FutanSession.Action.HistoryComplete })
+        // Timeout signals fresh-connection recovery instead of issuing an overlapping request on the same link.
+        val timeoutActions = s.onHistoryResponseTimeout()
+        assertEquals(listOf(FutanSession.Action.HistoryTimeout), timeoutActions)
         assertFalse(s.historyInFlight)
-        assertEquals(15, s.lastIndex)
-        assertTrue(subWrite(s.requestCurrentSample(), FutanProtocol.SUB_CURRENT))
-    }
+        assertEquals(109, s.lastIndex)
 
-    @Test
-    fun historyResponseTimeoutCompletesWhenOnlyTrailingLastMarkerWasDropped() {
-        val s = session(lastIndex = 10)
-        s.onPacket(FutanProtocol.Packet.AuthOk)
-        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 12, 0))
-        s.onPacket(
-            FutanProtocol.Packet.History(listOf(encryptedRecord(11), encryptedRecord(12)), last = false),
+        // Delayed final packet (140..149, last=true) from the timed-out batch must be dropped
+        // completely rather than emitting GapUnrecoverable(110, 139) or skipping valid records.
+        val delayed = s.onPacket(
+            FutanProtocol.Packet.History((140..149).map { encryptedRecord(it) }, last = true),
         )
-        assertTrue(s.historyInFlight)
-
-        // All advertised records (11..12) arrived; only the trailing last=true marker was lost.
-        val actions = s.onHistoryResponseTimeout()
-        assertEquals(listOf(FutanSession.Action.HistoryComplete), actions)
+        assertTrue("Delayed reply after timeout must produce no actions: $delayed", delayed.isEmpty())
+        assertEquals(109, s.lastIndex)
         assertFalse(s.historyInFlight)
-        assertEquals(12, s.lastIndex)
     }
 
     @Test
@@ -419,13 +394,11 @@ class FutanSessionTests {
         val s = session(lastIndex = 10)
         s.onPacket(FutanProtocol.Packet.AuthOk)
         assertEquals(1, s.requestMissingHistory(11, 12).filterIsInstance<FutanSession.Action.RequestHistory>().size)
-        val retry = s.onHistoryResponseTimeout()
-        assertFalse(retry.any { it is FutanSession.Action.GapUnrecoverable })
-        assertEquals(11, retry.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
-        val exhausted = s.onHistoryResponseTimeout()
-        assertEquals(listOf(FutanSession.Action.HistoryTimeout), exhausted)
+        val timeoutActions = s.onHistoryResponseTimeout()
+        assertEquals(listOf(FutanSession.Action.HistoryTimeout), timeoutActions)
+        assertFalse(timeoutActions.any { it is FutanSession.Action.GapUnrecoverable })
         assertFalse(s.historyInFlight)
-        // Gap request budget was refunded on unanswered timeouts so subsequent recovery still works.
+        // Gap request budget was refunded on an unanswered timeout so recovery can still run cleanly.
         assertEquals(1, s.requestMissingHistory(11, 12).filterIsInstance<FutanSession.Action.RequestHistory>().size)
     }
 

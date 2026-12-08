@@ -168,7 +168,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
             flush()
             val newest = tail.last()
-            val loggedNewestSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(newest.sensorSerial)
+            val loggedNewestSerial = SensorIdentity.logSafeSensorId(newest.sensorSerial)
                 ?: newest.sensorSerial
             Log.i(
                 TAG,
@@ -192,7 +192,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 if ((nowMs - last) < 60_000L) return
                 futureTimestampLastReportMs[sensorSerial] = nowMs
             }
-            val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial)
+            val loggedSerial = SensorIdentity.logSafeSensorId(sensorSerial)
                 ?: sensorSerial
             Log.w(
                 TAG,
@@ -868,7 +868,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     }
                 }
             } catch (e: Exception) {
-                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(serial) ?: serial
+                val loggedSerial = SensorIdentity.logSafeSensorId(serial) ?: serial
                 Log.e(TAG, "Error storing sub-minute reading for $loggedSerial", e)
                 false
             }
@@ -1244,7 +1244,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 if (storedReadings.isEmpty()) {
                     return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 }
-                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
+                val loggedSerial = SensorIdentity.logSafeSensorId(sensorSerial) ?: sensorSerial
                 BatteryTrace.bump(
                     "room.history.replace_bucket_batch",
                     logEvery = 20L,
@@ -1254,7 +1254,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val loggedSerial = tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
+                val loggedSerial = SensorIdentity.logSafeSensorId(sensorSerial) ?: sensorSerial
                 Log.e(TAG, "Error replacing bucket history batch for $loggedSerial", e)
                 HistoryBatchWriter.Stored(BucketReplaceOutcome.FAILED)
             }
