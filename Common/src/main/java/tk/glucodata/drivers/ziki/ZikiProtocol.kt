@@ -106,7 +106,7 @@ object ZikiProtocol {
             ZikiConstants.CMD_GET_FLASH_DATA -> {
                 val remaining = data.size - offset
                 if (remaining < 8) return null
-                8 + 2 * be16(data[offset + 6], data[offset + 7])
+                8 + 2 * le16(data[offset + 6], data[offset + 7])
             }
             ZikiConstants.CMD_GET_CGM_PARA -> 9
             else -> null
@@ -148,22 +148,22 @@ object ZikiProtocol {
         return LocalChunk(packageIndex, samples)
     }
 
-    /** 0x09: data[4..5] query position (little-endian), data[6..7] total points (big-endian). */
+    /** 0x09: data[4..5] query position, data[6..7] total points, both little-endian (vendor SDK). */
     fun parseFlashInfo(data: ByteArray): FlashInfo? {
         if (data.size < 8 || !hasHeader(data)) return null
         if (u8(data[2]) != ZikiConstants.CMD_INQ_FLASH_DATA) return null
         return FlashInfo(
             queryPosition = le16(data[4], data[5]),
-            totalPoints = be16(data[6], data[7]),
+            totalPoints = le16(data[6], data[7]),
         )
     }
 
-    /** 0x0A: data[4..5] position (little-endian), data[6..7] count (big-endian), ADC pairs. */
+    /** 0x0A: data[4..5] position, data[6..7] count, both little-endian; ADC words big-endian. */
     fun parseFlashChunk(data: ByteArray): FlashChunk? {
         if (data.size < 8 || !hasHeader(data)) return null
         if (u8(data[2]) != ZikiConstants.CMD_GET_FLASH_DATA) return null
         val position = le16(data[4], data[5])
-        val count = be16(data[6], data[7])
+        val count = le16(data[6], data[7])
         if (count <= 0 || data.size < 8 + 2 * count) return null
         val samples = IntArray(count) { i ->
             be16(data[8 + 2 * i], data[9 + 2 * i])

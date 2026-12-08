@@ -82,11 +82,11 @@ class ZikiProtocolTests {
     }
 
     @Test
-    fun flashInquiryParsesMixedEndianFields() {
+    fun flashInquiryParsesLittleEndianFields() {
         val frame = byteArrayOf(
             0x8A.toByte(), 0xA8.toByte(), 0x09, 0x00,
             0x34, 0x12,
-            0x01, 0x2C,
+            0x2C, 0x01,
         )
         val parsed = ZikiProtocol.parseFlashInfo(frame)
         assertEquals(0x1234, parsed?.queryPosition)
@@ -94,11 +94,11 @@ class ZikiProtocolTests {
     }
 
     @Test
-    fun flashChunkParsesPositionAndBigEndianAdc() {
+    fun flashChunkParsesLittleEndianHeaderAndBigEndianAdc() {
         val frame = byteArrayOf(
             0x8A.toByte(), 0xA8.toByte(), 0x0A, 0x00,
             0x02, 0x00,
-            0x00, 0x03,
+            0x03, 0x00,
             0x01, 0x2C,
             0x03, 0xE8.toByte(),
             0x00, 0x00,
@@ -154,7 +154,7 @@ class ZikiProtocolTests {
         assertEquals(
             8 + 2 * 0x0102,
             ZikiProtocol.expectedFrameLength(
-                byteArrayOf(0x8A.toByte(), 0xA8.toByte(), 0x0A, 0, 0, 0, 0x01, 0x02)
+                byteArrayOf(0x8A.toByte(), 0xA8.toByte(), 0x0A, 0, 0, 0, 0x02, 0x01)
             ),
         )
     }
