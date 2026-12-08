@@ -150,7 +150,8 @@ void ICEConnect::reloadNetworkConfig(const passhost_t &host) {
 const char *juiceErrorString(int error);
 static bool restartRejectedNegotiation(ICEConnect *con,juice_agent_t *agent,
                                        uint64_t generation,int allindex,
-                                       const char *reason,bool protectRecovery=false);
+                                       const char *reason,bool protectRecovery=false,
+                                       IceRestartScope scope=IceRestartScope::AnyState);
 
 // After a delete, a slot can hold another host's connection, of either kind.
 static ICEConnect *iceConnectionAt(int allindex) {
@@ -324,8 +325,8 @@ static void wakeCloneSender(const passhost_t &host,uintptr_t reason);
 
 static bool restartRejectedNegotiation(ICEConnect *con,juice_agent_t *agent,
                                        uint64_t generation,int allindex,
-                                       const char *reason,bool protectRecovery) {
-    if(!con->requestReconnectIfCurrent(agent,generation,protectRecovery))
+                                       const char *reason,bool protectRecovery,IceRestartScope scope) {
+    if(!con->requestReconnectIfCurrent(agent,generation,protectRecovery,scope))
         return false;
     traceIceRecovery(allindex,generation,"restart-requested");
     const passhost_t &host=getBackupHosts()[allindex];
@@ -667,9 +668,12 @@ static void on_candidate1(juice_agent_t *agent, const char *sdp, void *user_ptr)
             break;
             }
        if(code==400) {
-            LOGGERICE("putaddress host=%d side=%d candidate rejected HTTP=%d\n",allindex,side,code);
-            restartRejectedNegotiation(con,agent,generation,allindex,
-                                       "local candidate rejected");
+            // The rendezvous entry can close after a pair was nominated.
+            // A late trickle rejection says nothing about that live link.
+            const bool restarted=restartRejectedNegotiation(con,agent,generation,allindex,
+                    "local candidate rejected",false,IceRestartScope::BeforeTransportConnected);
+            if(!restarted&&con->isCurrentAgent(agent,generation)&&con->hasEstablishedTransport())
+                LOGGERICE("putaddress host=%d: late candidate rejected HTTP=400; keeping connected transport\n",allindex);
             return;
             }
       LOGGERICE("putaddress host=%d side=%d candidate delivery failed code=%d\n",allindex,side,code);
