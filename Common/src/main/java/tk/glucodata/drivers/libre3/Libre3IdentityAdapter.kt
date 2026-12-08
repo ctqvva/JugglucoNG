@@ -40,13 +40,17 @@ object Libre3IdentityAdapter : ManagedSensorIdentityAdapter {
 
     private val LEGACY_NAME = Regex("(?:E07A-)?XX([0-9A-Z]{9})", RegexOption.IGNORE_CASE)
 
+    /** The printed serial from a full or short legacy native name. */
+    internal fun serialFromLegacyName(sensorId: String?): String? =
+        sensorId?.trim()?.let { LEGACY_NAME.matchEntire(it) }?.groupValues?.get(1)?.uppercase()
+
     /**
      * Calibrations entered under the legacy record apply to the same serial here, in both spellings
      * the legacy driver handed out. By name alone, so they also hold for a forgotten sensor's
      * history, on a Clone receiver, and on a watch whose phone still names the old record.
      */
     override fun resolveCalibrationOwnerId(sensorId: String?): String? =
-        sensorId?.trim()?.let { LEGACY_NAME.matchEntire(it) }?.groupValues?.get(1)?.uppercase()
+        serialFromLegacyName(sensorId)
 
     override fun hasPersistedManagedRecord(sensorId: String?): Boolean = stored(sensorId) != null
 
