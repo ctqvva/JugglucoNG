@@ -1192,8 +1192,10 @@ class FutanUpdateIntervalIntegrationTests {
             database.historyDao().getReadingsSince(0L).map { it.sensorSerial }.toSet(),
         )
 
-        // 5. Restoring the credential-free backup onto a fresh device preserves calibration
-        //    matching and sensor enablement when the physical Futan sensor is re-onboarded.
+        // 5. Restoring the credential-free backup onto a fresh device preserves history queries,
+        //    deletion tombstones, calibration matching, and sensor enablement for the physical serial.
+        database.historyDao().deleteAllReadings()
+        database.historyDao().deleteAllDeletedReadings()
         CalibrationDatabase.getInstance(app).calibrationDao().deleteAll()
         CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = retiredFutan)
         CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = activeFutan)
@@ -1201,6 +1203,32 @@ class FutanUpdateIntervalIntegrationTests {
         val importResult = ExportPackageExporter.importFromJson(app, Uri.fromFile(pkgFile))
         pkgFile.delete()
         assertTrue("Backup restore must succeed: $importResult", importResult.isSuccess)
+
+        // Restored history readings stored under the export alias remain visible under the physical serial.
+        val repo = HistoryRepository(database)
+        val restoredHistory = repo.loadMergedWindow(activeFutan, tActive - 600_000L, tActive + 600_000L)
+        assertEquals(listOf(tActive), restoredHistory.map { it.timestamp })
+        assertEquals(126f, restoredHistory.single().value, 0.01f)
+
+        // Restored deletion tombstones stored under the export alias block replay resurrection under the physical serial.
+        val deletedActiveTs = tActive - 300_000L
+        repo.storeReading(deletedActiveTs, 118f, 118f, 0f, activeFutan)
+        repo.storeReadings(
+            listOf(HistoryReading(timestamp = deletedActiveTs, sensorSerial = activeFutan, value = 118f, rawValue = 118f, rate = 0f)),
+        )
+        assertFalse(
+            "storeReadingsReplacingSensorBuckets must skip tombstoned bucket under restored alias",
+            repo.storeReadingsReplacingSensorBuckets(
+                activeFutan,
+                listOf(HistoryReading(timestamp = deletedActiveTs, sensorSerial = activeFutan, value = 118f, rawValue = 118f, rate = 0f)),
+                60_000L,
+            ),
+        )
+        val afterReplay = repo.loadMergedWindow(activeFutan, deletedActiveTs - 60_000L, tActive + 60_000L)
+        assertFalse(
+            "Deleted timestamp must never be resurrected by replay",
+            afterReplay.any { it.timestamp == deletedActiveTs },
+        )
 
         assertTrue(SensorIdentity.sharesCalibrations(activeAlias, activeFutan))
         assertTrue(SensorIdentity.sharesCalibrations(retiredAlias, retiredFutan))
@@ -1374,5 +1402,53 @@ class FutanUpdateIntervalIntegrationTests {
             300,
             WearPrefsSync.parseMirroredSensorInterval(watchPrefs.getString(KEY_SENSOR_UPDATE_INTERVAL, ""))?.intervalSeconds,
         )
+    }
+
+    @Test
+    fun retryableStorageFailuresNeverSkipValidFutanReadingsAcrossRepeatedRetries() {
+        FutanPersistence.clear(app)
+        FutanPersistence.setSerialNumber(app, sn)
+        FutanPersistence.setCalibration(app, 0.681f, 0.468f)
+
+        var allowStorage = true
+        val storedOrders = mutableListOf<Long>()
+        val baseTs = 1_750_000_000_000L
+        var nowMs = baseTs
+
+        val sink = FutanAppSink(
+            context = app,
+            serial = sn,
+            family = ManagedSensorUiFamily.FUTAN,
+            publishLive = { _, _, _ -> },
+            storeHistoryBatch = { _, timestamps, _, _ ->
+                if (!allowStorage) return@FutanAppSink false
+                timestamps.forEach { storedOrders += it }
+                true
+            },
+            clockMs = { nowMs },
+        )
+
+        // Feed warm-up orders 0..11 cleanly.
+        for (order in 0..11) {
+            nowMs = baseTs + order * 300_000L
+            sink.onRecord(record(order, nowMs, adcBase = 4.2f))
+        }
+        assertEquals(11, sink.processedOrder())
+
+        // Simulate temporarily full storage across 5 consecutive valid frames (> MAX_FAILURES = 3).
+        allowStorage = false
+        for (order in 12..16) {
+            nowMs = baseTs + order * 300_000L
+            assertFalse("Storage failure must not report order $order accepted", sink.onRecord(record(order, nowMs, adcBase = 4.3f)))
+            assertEquals("Cursor must never advance past unsaved valid order 12", 11, sink.processedOrder())
+        }
+        assertTrue("No readings stored while disk is full", storedOrders.isEmpty())
+
+        // Once storage recovers, order 12..17 all drain in exact chronological order without skipping 12.
+        allowStorage = true
+        nowMs = baseTs + 17 * 300_000L
+        assertTrue(sink.onRecord(record(17, nowMs, adcBase = 4.4f)))
+        assertEquals(17, sink.processedOrder())
+        assertEquals((12..17).map { baseTs + it * 300_000L }, storedOrders)
     }
 }

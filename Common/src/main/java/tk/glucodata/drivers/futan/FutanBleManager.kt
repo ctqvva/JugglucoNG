@@ -38,6 +38,7 @@ class FutanBleManager(
         private const val MAX_WRITE_RETRIES = 3
         private const val WRITE_RETRY_DELAY_MS = 100L
         internal const val WRITE_COMPLETION_TIMEOUT_MS = 10_000L
+        internal const val HANDSHAKE_RESPONSE_TIMEOUT_MS = 15_000L
         internal const val HISTORY_RESPONSE_TIMEOUT_MS = 15_000L
         // Physical traces showed normal autoConnect=true callbacks taking up to 13.9s;
         // 30s gives passive BLE advertising real headroom while still catching stuck attempts.
@@ -83,6 +84,8 @@ class FutanBleManager(
     private var txInFlight = false
     private var txGeneration = 0L
     private var writeTimeoutRunnable: Runnable? = null
+    private var handshakeTimeoutGeneration = 0L
+    private var handshakeTimeoutRunnable: Runnable? = null
     private var historyTimeoutGeneration = 0L
     private var historyTimeoutRunnable: Runnable? = null
     private var settingsWrite: BluetoothGattCharacteristic? = null
@@ -528,9 +531,18 @@ class FutanBleManager(
             when (action) {
                 is FutanSession.Action.Write -> {
                     if (action.target == FutanSession.Target.AUTH) Log.i(TAG, "t=${System.currentTimeMillis()} writing auth command")
+                    val gatt = mBluetoothGatt
+                    val current = session
+                    if (gatt != null && current != null &&
+                        (action.target == FutanSession.Target.AUTH ||
+                            (action.target == FutanSession.Target.SETTINGS && !historyCompleted))
+                    ) {
+                        armHandshakeResponseTimeout(gatt, current)
+                    }
                     enqueue(action.bytes, action.target)
                 }
                 is FutanSession.Action.RequestHistory -> {
+                    cancelHandshakeResponseTimeout()
                     val gatt = mBluetoothGatt
                     val current = session
                     if (gatt != null && current != null) {
@@ -602,12 +614,14 @@ class FutanBleManager(
                     UiRefreshBus.requestStatusRefresh()
                 }
                 FutanSession.Action.AuthRejected -> {
+                    cancelHandshakeResponseTimeout()
                     cancelHistoryResponseTimeout()
                     authRejected = true
                     mBluetoothGatt?.let { runCatching { it.disconnect() } }
                     UiRefreshBus.requestStatusRefresh()
                 }
                 FutanSession.Action.HistoryTimeout -> {
+                    cancelHandshakeResponseTimeout()
                     cancelHistoryResponseTimeout()
                     Log.w(TAG, "history response timed out; disconnecting to recover on a fresh connection")
                     mBluetoothGatt?.let { runCatching { it.disconnect() } }
@@ -648,6 +662,7 @@ class FutanBleManager(
                     }
                 }
                 FutanSession.Action.HistoryComplete -> {
+                    cancelHandshakeResponseTimeout()
                     cancelHistoryResponseTimeout()
                     sink.flushPending().filterNot { it.isHistory }
                         .forEach { markLocalReadingAccepted(it.record.timestampMs) }
@@ -758,11 +773,38 @@ class FutanBleManager(
             }
         }
         if (!timedOut) return
+        cancelHandshakeResponseTimeout()
         cancelHistoryResponseTimeout()
         handler.removeCallbacks(subCurrentTimeoutRunnable)
         subCurrentInFlight = false
         subCurrentSentAtMs = 0L
         Log.w(TAG, "write completion timeout after ${WRITE_COMPLETION_TIMEOUT_MS}ms; disconnecting")
+        runCatching { gatt.disconnect() }
+    }
+
+    private fun armHandshakeResponseTimeout(gatt: BluetoothGatt, current: FutanSession) {
+        cancelHandshakeResponseTimeout()
+        val generation = ++handshakeTimeoutGeneration
+        val timeout = Runnable { onHandshakeResponseTimeout(gatt, current, generation) }
+        handshakeTimeoutRunnable = timeout
+        handler.postDelayed(timeout, HANDSHAKE_RESPONSE_TIMEOUT_MS)
+    }
+
+    private fun cancelHandshakeResponseTimeout() {
+        handshakeTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        handshakeTimeoutRunnable = null
+        handshakeTimeoutGeneration++
+    }
+
+    private fun onHandshakeResponseTimeout(gatt: BluetoothGatt, current: FutanSession, generation: Long) {
+        if (stopped || mBluetoothGatt !== gatt || session !== current ||
+            handshakeTimeoutGeneration != generation || historyCompleted
+        ) {
+            return
+        }
+        handshakeTimeoutRunnable = null
+        handshakeTimeoutGeneration++
+        Log.w(TAG, "handshake/settings response timeout after ${HANDSHAKE_RESPONSE_TIMEOUT_MS}ms; disconnecting to recover")
         runCatching { gatt.disconnect() }
     }
 
@@ -834,6 +876,7 @@ class FutanBleManager(
         authWrite = null
         notifyIndex = 0
         notificationsStarted = false
+        cancelHandshakeResponseTimeout()
         cancelHistoryResponseTimeout()
         handler.removeCallbacksAndMessages(null)
         synchronized(txLock) {

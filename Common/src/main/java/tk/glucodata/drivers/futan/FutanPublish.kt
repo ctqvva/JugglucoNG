@@ -165,6 +165,14 @@ internal class FutanOrderedRecords(
         return true
     }
 
+    fun requeue(record: FutanRawRecord) {
+        val order = record.record.order
+        val existing = pending[order]
+        if (existing == null || (existing.isHistory && !record.isHistory)) {
+            pending[order] = record
+        }
+    }
+
     fun fail(record: FutanRawRecord) {
         val order = record.record.order
         val count = (failures[order] ?: 0) + 1
@@ -259,6 +267,7 @@ class FutanAppSink(
     private data class ProcessOutcome(
         val processed: Boolean,
         val published: Boolean,
+        val retryable: Boolean = false,
     )
 
     private val algorithm = FutanAlgorithm()
@@ -584,7 +593,11 @@ class FutanAppSink(
             val next = ordered.takeNextContiguous() ?: break
             val outcome = processRecord(next)
             if (!outcome.processed) {
-                ordered.fail(next)
+                if (outcome.retryable) {
+                    ordered.requeue(next)
+                } else {
+                    ordered.fail(next)
+                }
                 break
             }
             ordered.clearFailures(next.record.order)
@@ -596,11 +609,11 @@ class FutanAppSink(
         val order = record.record.order
         if (order <= ordered.lastOrder()) return ProcessOutcome(processed = false, published = false)
         val calibration = FutanPersistence.effectiveCalibration(context, serial)
-            ?: return ProcessOutcome(processed = false, published = false)
+            ?: return ProcessOutcome(processed = false, published = false, retryable = true)
         val before = algorithm.snapshot()
         val previousOrder = ordered.lastOrder()
         val reading = FutanPublish.map(record, calibration.first, calibration.second, VENDOR_P, algorithm)
-            ?: return ProcessOutcome(processed = false, published = false)
+            ?: return ProcessOutcome(processed = false, published = false, retryable = false)
         val mode = if (record.isHistory) "history" else "live"
         if (reading.isWarmup) {
             if (!FutanPersistence.commitProcessedStep(
@@ -611,7 +624,7 @@ class FutanAppSink(
             ) {
                 algorithm.restore(before)
                 ordered.rewind(previousOrder)
-                return ProcessOutcome(processed = false, published = false)
+                return ProcessOutcome(processed = false, published = false, retryable = true)
             }
             ordered.commit(order)
             logDiagnostic(
@@ -631,7 +644,7 @@ class FutanAppSink(
         val pending = FutanPersistence.PendingReading(serial, order, reading.timestampMs, reading.mgdl)
         if (!FutanPersistence.savePendingReading(context, pending)) {
             algorithm.restore(before)
-            return ProcessOutcome(processed = false, published = false)
+            return ProcessOutcome(processed = false, published = false, retryable = true)
         }
         // Always route through the journaled batch writer so Mobile guarantees durable disk
         // acceptance before cursors advance or KEY_PENDING_READING is cleared; Wear registers no
@@ -645,7 +658,7 @@ class FutanAppSink(
         if (!historyAccepted) {
             algorithm.restore(before)
             ordered.rewind(previousOrder)
-            return ProcessOutcome(processed = false, published = false)
+            return ProcessOutcome(processed = false, published = false, retryable = true)
         }
         VirtualGlucoseSensorBridge.mirrorToNative(
             serial,
@@ -668,7 +681,7 @@ class FutanAppSink(
         ) {
             algorithm.restore(before)
             ordered.rewind(previousOrder)
-            return ProcessOutcome(processed = false, published = false)
+            return ProcessOutcome(processed = false, published = false, retryable = true)
         }
         ordered.commit(order)
         persistedCursor = nextPersistedCursor

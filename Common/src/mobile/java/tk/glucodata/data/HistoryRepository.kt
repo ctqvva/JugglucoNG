@@ -754,7 +754,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         reportIfFutureTimestamp(serial, timestamp, writer = "storeReading")
         withContext(Dispatchers.IO) {
             try {
-                if (dao.isReadingDeleted(serial, timestamp) > 0) {
+                val deletionSerials = resolveQuerySensorSerials(serial).ifEmpty { listOf(serial) }
+                if (dao.isReadingDeletedForSensors(deletionSerials, timestamp) > 0) {
                     Log.d(TAG, "Skipped tombstoned reading for $serial at $timestamp")
                     return@withContext
                 }
@@ -835,7 +836,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         reportIfFutureTimestamp(serial, timestamp, writer = "storeSubMinuteReading")
         val stored = withContext(Dispatchers.IO) {
             try {
-                if (dao.isReadingDeleted(serial, timestamp) > 0) {
+                val deletionSerials = resolveQuerySensorSerials(serial).ifEmpty { listOf(serial) }
+                if (dao.isReadingDeletedForSensors(deletionSerials, timestamp) > 0) {
                     return@withContext false
                 }
                 batchWriter.exclusive {
@@ -1426,9 +1428,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         readings.groupBy(HistoryReading::sensorSerial).forEach { (sensorSerial, sensorReadings) ->
             val timestamps = sensorReadings.map(HistoryReading::timestamp).distinct()
             if (timestamps.isEmpty()) return@forEach
+            val querySerials = resolveQuerySensorSerials(sensorSerial).ifEmpty { listOf(sensorSerial) }
             val deletedTimestamps = LinkedHashSet<Long>()
             timestamps.chunked(DELETED_TIMESTAMP_QUERY_CHUNK).forEach { chunk ->
-                deletedTimestamps.addAll(dao.getDeletedTimestampsForSensor(sensorSerial, chunk))
+                deletedTimestamps.addAll(dao.getDeletedTimestampsForSensors(querySerials, chunk))
             }
             if (deletedTimestamps.isNotEmpty()) {
                 deletedBySensor[sensorSerial] = deletedTimestamps

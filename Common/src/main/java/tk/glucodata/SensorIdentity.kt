@@ -236,7 +236,19 @@ object SensorIdentity {
         addCandidate(resolveAppSensorId(raw))
         addCandidate(resolveNativeSensorName(raw))
         addCandidate(resolveRoomStorageSensorId(raw))
+        addCandidate(exportSafeSensorId(raw))
         resolveNativeHistorySensorNames(raw).forEach(::addCandidate)
+        // If queried by an export-safe logical id after backup restore, include any active
+        // persisted physical sensor on this device whose export-safe id matches it.
+        Applic.app?.let { context ->
+            ManagedSensorIdentityRegistry.all.forEach { adapter ->
+                adapter.persistedSensorIds(context).forEach { persisted ->
+                    if (exportSafeSensorId(persisted).equals(raw, ignoreCase = true)) {
+                        addCandidate(persisted)
+                    }
+                }
+            }
+        }
         return resolved.toList()
     }
 

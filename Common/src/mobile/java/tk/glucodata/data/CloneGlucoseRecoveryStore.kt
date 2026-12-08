@@ -9,6 +9,7 @@ import tk.glucodata.CloneRecoveryMode
 import tk.glucodata.CloneRecoveryPackageIO
 import tk.glucodata.CloneRecoveryRecord
 import tk.glucodata.GlucoseReadingSource
+import tk.glucodata.SensorIdentity
 
 internal class CloneGlucoseRecoveryStore(
     private val database: HistoryDatabase,
@@ -291,7 +292,8 @@ internal class CloneGlucoseRecoveryStore(
             rows.groupBy(HistoryReading::sensorSerial).forEach { (serial, serialRows) ->
                 serialRows.map(HistoryReading::timestamp).distinct().chunked(SQL_IN_LIMIT)
                     .forEach { timestamps ->
-                        historyDao.getDeletedTimestampsForSensor(serial, timestamps)
+                        val querySerials = SensorIdentity.resolveRoomQuerySensorIds(serial).ifEmpty { listOf(serial) }
+                        historyDao.getDeletedTimestampsForSensors(querySerials, timestamps)
                             .forEach { timestamp -> deleted += serial to timestamp }
                     }
             }

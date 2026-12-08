@@ -317,6 +317,18 @@ class FutanTransportTests {
             FutanBleManager.HISTORY_RESPONSE_TIMEOUT_MS in 5_000L..30_000L,
         )
         assertTrue(
+            "HANDSHAKE_RESPONSE_TIMEOUT_MS must be bounded",
+            FutanBleManager.HANDSHAKE_RESPONSE_TIMEOUT_MS in 5_000L..30_000L,
+        )
+        assertTrue(source.contains("armHandshakeResponseTimeout(gatt, current)"))
+        assertTrue(source.contains("cancelHandshakeResponseTimeout()"))
+        assertTrue(
+            source.contains(
+                "if (stopped || mBluetoothGatt !== gatt || session !== current ||\n" +
+                    "            handshakeTimeoutGeneration != generation || historyCompleted",
+            ),
+        )
+        assertTrue(
             "CONNECT_ATTEMPT_TIMEOUT_MS must give autoConnect headroom above 15s",
             FutanBleManager.CONNECT_ATTEMPT_TIMEOUT_MS >= 30_000L,
         )
