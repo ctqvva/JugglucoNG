@@ -46,6 +46,7 @@ internal class ActivityStepCache {
     suspend fun refresh(
         days: List<ActivityStepDay>,
         now: Long,
+        isCurrent: () -> Boolean = { true },
         read: suspend (start: Long, end: Long, bucketMinutes: Long) -> List<StepRibbonBucket>?,
     ) {
         val oldest = now - ACTIVITY_HISTORY_MS
@@ -53,6 +54,7 @@ internal class ActivityStepCache {
             pages.value = pages.value.filterKeys { it.end > oldest }
         }
         for (day in days) {
+            if (!isCurrent()) return
             val start = maxOf(day.start, oldest)
             val end = minOf(day.end, now)
             if (start >= end) continue

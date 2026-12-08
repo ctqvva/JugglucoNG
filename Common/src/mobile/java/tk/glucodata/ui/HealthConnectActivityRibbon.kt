@@ -4,13 +4,9 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -38,8 +34,9 @@ import kotlin.math.ln1p
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.R
@@ -56,7 +53,7 @@ private const val MINUTE_MS = 60_000L
 internal val activityRibbonChipTop = 36.dp
 internal val activityRibbonCenter = 96.dp
 internal val activityRibbonBottom = activityRibbonCenter + 8.dp
-private val activityStepCache = ActivityStepCache()
+internal val LocalActivityChartHistory = staticCompositionLocalOf<ActivityChartHistory?> { null }
 
 internal fun JournalEntry.isRawHealthConnectStepBatch(): Boolean =
     type == JournalEntryType.ACTIVITY && source == JournalEntrySource.HEALTH_CONNECT &&
@@ -138,74 +135,105 @@ internal fun mergeRibbonExercises(
 }
 
 @Composable
-internal fun rememberHealthConnectSteps(
-    enabled: Boolean,
-    center: Long,
-    duration: Long,
-): List<StepRibbonBucket> {
-    if (!enabled) return emptyList()
+internal fun rememberActivityChartHistory(enabled: Boolean): ActivityChartHistory? {
+    if (!enabled) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val days = activityStepDays(center, duration)
-    if (days.isEmpty()) return emptyList()
-    val cached by activityStepCache.changes.collectAsStateWithLifecycle()
-    var readable by remember(context, owner) { mutableStateOf(false) }
-    LaunchedEffect(context, owner, days) {
+    val history = remember { ActivityChartHistory() }
+    LaunchedEffect(context, owner, history) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (isActive) {
-                // A denied permission clears cached data. A failed check can be retried.
-                val access = withContext(Dispatchers.IO) {
-                    readActivitySafely { Result.success(context.activityReader(StepsRecord::class)) }
+            try {
+                coroutineScope {
+                    launch { refreshChartSteps(context, history) }
+                    launch { refreshChartExercises(context, history) }
                 }
-                if (access != null) {
-                    val client = access.getOrNull()
-                    readable = client != null
-                    if (client == null) {
-                        activityStepCache.clear()
-                    } else {
-                        activityStepCache.refresh(days, System.currentTimeMillis()) { start, end, size ->
-                            withTimeoutOrNull(4_000L) {
-                                withContext(Dispatchers.IO) {
-                                    readActivitySafely { readStepBuckets(client, start, end, size) }
-                                }
-                            }
-                        }
-                    }
-                }
-                delay(ACTIVITY_REFRESH_MS)
+            } finally {
+                history.stepsReadable.value = false
+                history.exercisesReadable.value = false
             }
         }
     }
-    return remember(readable, days, cached) {
-        if (readable) activityStepCache.buckets(days, cached) else emptyList()
+    return history
+}
+
+@Composable
+internal fun rememberHealthConnectSteps(enabled: Boolean, center: Long, duration: Long): List<StepRibbonBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val days = activityStepDays(center, duration)
+    // Both destinations can draw the cached data during a transition. Only
+    // the resumed destination chooses which uncached pages to read next.
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestSteps(days)
+        }
+    }
+    val cached by history.steps.changes.collectAsStateWithLifecycle()
+    val readable by history.stepsReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.steps.buckets(days, cached) else emptyList()
     }
 }
 
-/** A panned or zoomed chart must never replace a workout's title with a placeholder. */
 @Composable
-internal fun rememberHealthConnectExercises(enabled: Boolean): State<List<RibbonExercise>> {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    return key(enabled) {
-        produceState<List<RibbonExercise>>(emptyList(), context, owner) {
-            if (!enabled) return@produceState
-            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (isActive) {
-                    val sessions = withTimeoutOrNull(4_000L) {
-                        withContext(Dispatchers.IO) {
-                            readActivitySafely {
-                                val client = context.activityReader(ExerciseSessionRecord::class)
-                                    ?: return@readActivitySafely emptyList()
-                                val now = System.currentTimeMillis()
-                                readExerciseIntervals(client, context, now - ACTIVITY_HISTORY_MS, now)
-                            }
-                        }
+internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExercise> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val readable by history.exercisesReadable.collectAsStateWithLifecycle()
+    val exercises by history.exercises.collectAsStateWithLifecycle()
+    return if (readable) exercises else emptyList()
+}
+
+private suspend fun refreshChartSteps(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        // A denied permission clears cached data. A failed check can be retried.
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(StepsRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.stepsReadable.value = client != null
+            if (client == null) {
+                history.steps.clear()
+                delay(ACTIVITY_REFRESH_MS)
+                continue
+            }
+            history.refreshRequestedSteps(System.currentTimeMillis()) { start, end, size ->
+                withTimeoutOrNull(4_000L) {
+                    withContext(Dispatchers.IO) {
+                        readActivitySafely { readStepBuckets(client, start, end, size) }
                     }
-                    if (sessions != null) value = sessions
-                    delay(ACTIVITY_REFRESH_MS)
                 }
             }
         }
+        history.awaitNextStepRefresh()
+    }
+}
+
+private suspend fun refreshChartExercises(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(ExerciseSessionRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.exercisesReadable.value = client != null
+            if (client == null) {
+                history.exercises.value = emptyList()
+            } else {
+                val sessions = withTimeoutOrNull(4_000L) {
+                    withContext(Dispatchers.IO) {
+                        readActivitySafely {
+                            val now = System.currentTimeMillis()
+                            readExerciseIntervals(client, context, now - ACTIVITY_HISTORY_MS, now)
+                        }
+                    }
+                }
+                if (sessions != null) history.exercises.value = sessions
+            }
+        }
+        delay(ACTIVITY_REFRESH_MS)
     }
 }
 

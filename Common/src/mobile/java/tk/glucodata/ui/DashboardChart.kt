@@ -1510,7 +1510,7 @@ fun InteractiveGlucoseChart(
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
-    val observedExercises by rememberHealthConnectExercises(healthConnectActivity)
+    val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
     val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
         if (healthConnectActivity) {

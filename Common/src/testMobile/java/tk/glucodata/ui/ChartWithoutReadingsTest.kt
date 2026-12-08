@@ -3,7 +3,9 @@ package tk.glucodata.ui
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,6 +126,33 @@ class ChartWithoutReadingsTest {
         compose.onNodeWithContentDescription("Park walk · 52 min").assertHasClickAction()
         compose.onNodeWithContentDescription("Cycling · 20 min").performClick()
         compose.runOnIdle { assertEquals(second.id, tapped) }
+    }
+
+    @Test
+    fun aRecreatedChartUsesCachedWorkoutMetadataImmediately() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val history = ActivityChartHistory().apply {
+            exercises.value = listOf(
+                RibbonExercise(
+                    entry.timestamp, entry.timestamp + 52 * 60_000L, requireNotNull(entry.sourceRecordId),
+                    "Walking", "Park walk from Health Connect", "52 min",
+                )
+            )
+            exercisesReadable.value = true
+        }
+        var destination by mutableStateOf("dashboard")
+        var tapped: Long? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityChartHistory provides history) {
+                key(destination) { WorkoutsChart(listOf(entry)) { tapped = it } }
+            }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk from Health Connect · 52 min")
+        chip.assertHasClickAction()
+        compose.runOnIdle { destination = "journal" }
+        chip.performTouchInput { click() }
+        compose.onNodeWithContentDescription("Workout · 52 min").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
     @Composable
