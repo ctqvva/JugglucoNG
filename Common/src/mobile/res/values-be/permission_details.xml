@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Навошта патрэбны гэты дазвол</string>
+    <string name="permission_details_without">Што будзе без дазволу</string>
+    <string name="permission_details_health_title">Сінхранізацыя з Health Connect</string>
+    <string name="permission_details_health_why">Абагульвайце паказанні глюкозы, імпартуйце трэніроўкі і крокі або дазваляйце абнаўленне актыўнасці ў фоне. Кожная функцыя мае асобны дазвол.</string>
+    <string name="permission_details_health_without">Функцыі Health Connect, для якіх вы не далі дазвол, застануцца выключанымі. Вы ўсё яшчэ можаце атрымліваць і праглядаць паказанні глюкозы ў праграме.</string>
+    <string name="permission_details_notifications_title">Паказанні і абвесткі</string>
+    <string name="permission_details_notifications_why">Апавяшчэнні могуць паказваць бягучы ўзровень глюкозы, сігналы трывогі і стан злучэння, пакуль вы карыстаецеся іншымі праграмамі.</string>
+    <string name="permission_details_notifications_without">Android схавае гэтыя апавяшчэнні. Паказанні ўсё яшчэ можна праглядаць у праграме.</string>
+    <string name="permission_details_nearby_title">Падключэнне датчыкаў</string>
+    <string name="permission_details_nearby_why">Праз Bluetooth праграма знаходзіць сумяшчальныя датчыкі глюкозы паблізу, падключаецца да іх і аўтаматычна атрымлівае паказанні.</string>
+    <string name="permission_details_nearby_without">Прамое падключэнне да датчыкаў праз Bluetooth не будзе працаваць. Паказанні можна па-ранейшаму атрымліваць з іншай прылады праз сетку.</string>
+    <string name="permission_details_camera_title">Сканаванне кодаў наладкі</string>
+    <string name="permission_details_camera_why">Калі вы выбіраеце сканаванне, праграма выкарыстоўвае камеру для чытання QR-кодаў і іншых кодаў наладкі.</string>
+    <string name="permission_details_camera_without">Сканаванне камерай будзе недаступным. Код можна ўвесці, калі ў наладах прапануецца ручны ўвод.</string>
+</resources>

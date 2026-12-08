@@ -17,11 +17,24 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: signed-dev-${{ github.actor }}
+  # Ordinary comments must not displace a pending build in the requester's group.
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.comment.body, '/build-dist ')) &&
+        format('signed-dev-{0}', github.actor) || format('signed-dev-ignored:{0}', github.run_id) }}
   cancel-in-progress: false
 jobs:
   request:
-    if: github.repository == 'ctqvva/JugglucoNG' && github.ref == 'refs/heads/main'
+    # Keep this a coarse filter. request.py checks exact syntax and strips
+    # surrounding whitespace, which GitHub expressions cannot trim.
+    if: >-
+      github.repository == 'ctqvva/JugglucoNG' &&
+      github.ref == 'refs/heads/main' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'issue_comment' &&
+          (github.event.comment.user.id == 3178592 || github.event.comment.user.id == 65550090) &&
+          contains(github.event.comment.body, '/build-dist '))
+      )
     runs-on: ubuntu-24.04
     permissions:
       contents: read

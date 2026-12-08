@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Por que esta permissão é necessária</string>
+    <string name="permission_details_without">O que acontece sem a permissão</string>
+    <string name="permission_details_health_title">Sincronize com o Health Connect</string>
+    <string name="permission_details_health_why">Compartilhe leituras de glicose, importe treinos e passos ou permita a atualização de atividades em segundo plano. Cada opção tem sua própria permissão.</string>
+    <string name="permission_details_health_without">Os recursos do Health Connect que você recusar ficam desativados. Você ainda pode receber e consultar suas leituras de glicose no app.</string>
+    <string name="permission_details_notifications_title">Veja leituras e alertas</string>
+    <string name="permission_details_notifications_why">As notificações podem mostrar a glicose atual, os alarmes e o status da conexão enquanto você usa outros apps.</string>
+    <string name="permission_details_notifications_without">O Android ocultará essas notificações. Você ainda pode consultar as leituras no app.</string>
+    <string name="permission_details_nearby_title">Conecte seus sensores</string>
+    <string name="permission_details_nearby_why">O Bluetooth permite que o app encontre sensores de glicose compatíveis por perto, conecte-se a eles e receba leituras automaticamente.</string>
+    <string name="permission_details_nearby_without">As conexões diretas por Bluetooth com sensores não funcionarão. Você ainda pode receber leituras de outro dispositivo pela rede.</string>
+    <string name="permission_details_camera_title">Escaneie códigos de configuração</string>
+    <string name="permission_details_camera_why">O app usa a câmera para escanear códigos QR e outros códigos de configuração quando você escolhe escanear.</string>
+    <string name="permission_details_camera_without">Não será possível escanear com a câmera. Você pode digitar o código quando houver opção de entrada manual.</string>
+</resources>

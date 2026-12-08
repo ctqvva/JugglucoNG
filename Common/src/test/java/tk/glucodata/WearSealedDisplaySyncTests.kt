@@ -2,6 +2,9 @@ package tk.glucodata
 
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +17,8 @@ import org.junit.Test
 class WearSealedDisplaySyncTests {
 
     private val serial = "493008040"
+    private val persistenceMinute = 29_900_000L
+    private val minuteMs = 60_000L
 
     @Before
     fun setup() {
@@ -263,7 +268,7 @@ class WearSealedDisplaySyncTests {
         val tmpFile = File.createTempFile("wear_sealed_coalesce", ".bin")
         try {
             WearSealedDisplayStore.fileOverrideForTests = tmpFile
-            WearSealedDisplayStore.writeCountForTests = 0
+            WearSealedDisplayStore.debounceMsForTests = TimeUnit.MINUTES.toMillis(1)
 
             // 10 intermediate backfill chunks mutate memory without rewriting the file per chunk.
             for (i in 0 until 10) {
@@ -291,18 +296,122 @@ class WearSealedDisplaySyncTests {
                 nowMs = nowMs,
                 persistNow = true,
             )
+            WearSealedDisplayStore.awaitReadyWritesForTests()
             assertEquals(1, WearSealedDisplayStore.writeCountForTests)
 
             // Re-read from disk to confirm all 11 chunks' entries were persisted together.
-            WearSealedDisplayStore.fileOverrideForTests = null
-            WearSealedDisplayStore.clearForTests()
-            WearSealedDisplayStore.readFile(tmpFile)
-            assertEquals(110f, WearSealedDisplayStore.lookup(serial, baseMinute * minuteMs)!!.displayMgdl, 0.01f)
-            assertEquals(120f, WearSealedDisplayStore.lookup(serial, finalMinute * minuteMs)!!.displayMgdl, 0.01f)
+            restoreFromDisk(tmpFile)
+            for (i in 0..10) {
+                assertEquals(110f + i, WearSealedDisplayStore.lookup(serial, (baseMinute + i) * minuteMs)!!.displayMgdl, 0.01f)
+            }
         } finally {
             WearSealedDisplayStore.clearForTests()
             tmpFile.delete()
         }
+    }
+
+    @Test
+    fun finalChunkWinsOverAnInFlightDebouncedSave() = withPausedDebouncedSave(
+        whilePaused = {
+            putSeal(serial, WearSealedDisplayStore.Entry(128.5f, 1), persistNow = true)
+            assertEquals(WearSealedDisplayStore.Entry(128.5f, 1), lookupSeal(serial))
+        },
+        afterRestore = { assertEquals(WearSealedDisplayStore.Entry(128.5f, 1), lookupSeal(serial)) },
+    )
+
+    @Test
+    fun sensorRemovalSurvivesAnInFlightSaveAndPreservesOtherSensors() {
+        val otherSerial = "493008041"
+        val otherEntry = WearSealedDisplayStore.Entry(132f, 1)
+        withPausedDebouncedSave(
+            whilePaused = {
+                putSeal(otherSerial, otherEntry, persistNow = false)
+                WearSealedDisplayStore.clearSensor(serial)
+                assertNull(lookupSeal(serial))
+                assertEquals(otherEntry, lookupSeal(otherSerial))
+            },
+            afterRestore = {
+                assertNull(lookupSeal(serial))
+                assertEquals(otherEntry, lookupSeal(otherSerial))
+            },
+        )
+    }
+
+    @Test
+    fun freezeOffSurvivesAnInFlightSave() = withPausedDebouncedSave(
+        whilePaused = {
+            assertTrue(
+                WearSealedDisplayStore.applyChunk(
+                    serial = serial,
+                    fromMinute = persistenceMinute,
+                    toMinute = persistenceMinute,
+                    freezeEnabled = false,
+                    sealedByMinute = emptyMap(),
+                    nowMs = persistenceMinute * minuteMs,
+                    persistNow = true,
+                )
+            )
+            assertNull(lookupSeal(serial))
+        },
+        afterRestore = { assertNull(lookupSeal(serial)) },
+    )
+
+    private fun withPausedDebouncedSave(whilePaused: () -> Unit, afterRestore: () -> Unit) {
+        val file = File.createTempFile("wear_sealed_ordering", ".bin")
+        val debounceStarted = CountDownLatch(1)
+        val releaseDebounce = CountDownLatch(1)
+        val writesStarted = AtomicInteger()
+        try {
+            WearSealedDisplayStore.fileOverrideForTests = file
+            WearSealedDisplayStore.debounceMsForTests = 0L
+            WearSealedDisplayStore.beforeWriteForTests = {
+                if (writesStarted.incrementAndGet() == 1) {
+                    debounceStarted.countDown()
+                    check(releaseDebounce.await(10, TimeUnit.SECONDS)) { "Debounced write was not released" }
+                }
+            }
+
+            putSeal(serial, WearSealedDisplayStore.Entry(110f, 0), persistNow = false)
+            assertTrue("Debounced write did not start", debounceStarted.await(10, TimeUnit.SECONDS))
+            // Hold the old snapshot before disk I/O. Mutations and lookups must complete
+            // while it is blocked, and the next write must wait for the same worker.
+            whilePaused()
+            assertEquals(1, writesStarted.get())
+            assertEquals(0, WearSealedDisplayStore.writeCountForTests)
+
+            releaseDebounce.countDown()
+            WearSealedDisplayStore.awaitReadyWritesForTests()
+            assertEquals(2, WearSealedDisplayStore.writeCountForTests)
+            assertTrue("Written store is missing or empty", file.length() > 0L)
+            restoreFromDisk(file)
+            afterRestore()
+        } finally {
+            releaseDebounce.countDown()
+            WearSealedDisplayStore.clearForTests()
+            file.delete()
+        }
+    }
+
+    private fun putSeal(sensor: String, entry: WearSealedDisplayStore.Entry, persistNow: Boolean) {
+        assertTrue(
+            WearSealedDisplayStore.applyChunk(
+                serial = sensor,
+                fromMinute = persistenceMinute,
+                toMinute = persistenceMinute,
+                freezeEnabled = true,
+                sealedByMinute = mapOf(persistenceMinute to entry),
+                nowMs = persistenceMinute * minuteMs,
+                persistNow = persistNow,
+            )
+        )
+    }
+
+    private fun lookupSeal(sensor: String): WearSealedDisplayStore.Entry? =
+        WearSealedDisplayStore.lookup(sensor, persistenceMinute * minuteMs)
+
+    private fun restoreFromDisk(file: File) {
+        WearSealedDisplayStore.clearForTests(deleteFile = false)
+        WearSealedDisplayStore.fileOverrideForTests = file
     }
 
     @Test
@@ -318,5 +427,37 @@ class WearSealedDisplaySyncTests {
         // Later invalidation does not shrink the pending span.
         assertEquals(sixHoursAgo, WearSync2.recordPendingSealSync(oneHourAgo))
         assertEquals(sixHoursAgo, WearSync2.pendingSealSyncFromSecForTests())
+    }
+
+    @Test
+    fun sparseRepairPreservesSealsAtReadingsThePhoneDidNotSend() {
+        val firstMinute = System.currentTimeMillis() / 60_000L - 60L
+        val middleMinute = firstMinute + 1
+        val lastMinute = firstMinute + 2
+        val middleSeal = WearSealedDisplayStore.Entry(128.5f, 1)
+        WearSealedDisplayStore.applyChunk(
+            serial, firstMinute, lastMinute, true,
+            mapOf(firstMinute to middleSeal, middleMinute to middleSeal),
+        )
+        val origin = firstMinute * 60L - 3600L
+        val encoded = WearSync2.encodeChunk(
+            serial, longArrayOf(firstMinute * 60 + 19, 1100, 900, lastMinute * 60 + 19, 1120, 920),
+            0, 2, true, 0L, true, true, intArrayOf(0, 1320), byteArrayOf(-1, 0),
+            sourceOrigin = origin, repairTicket = 72L,
+        )
+        val buf = ByteBuffer.wrap(encoded)
+        val triplesStart = 5 + (buf.get(4).toInt() and 0xff)
+        val trailers = WearSync2.decodeTrailers(buf, triplesStart + 32, 2)
+        assertEquals(72L, trailers.repairTicket)
+        assertEquals(origin, trailers.sourceOrigin)
+        WearSync2.applySealedTrailerFromChunk(serial, buf, triplesStart, 2, trailers, sparse = true)
+
+        assertNull(WearSealedDisplayStore.lookup(serial, firstMinute * 60_000L))
+        assertEquals(middleSeal, WearSealedDisplayStore.lookup(serial, middleMinute * 60_000L))
+        assertEquals(WearSealedDisplayStore.Entry(132f, 0), WearSealedDisplayStore.lookup(serial, lastMinute * 60_000L))
+
+        WearSync2.applySealedTrailerFromChunk(serial, buf, triplesStart, 2, trailers)
+        assertNull(WearSealedDisplayStore.lookup(serial, middleMinute * 60_000L))
+        assertEquals(WearSealedDisplayStore.Entry(132f, 0), WearSealedDisplayStore.lookup(serial, lastMinute * 60_000L))
     }
 }

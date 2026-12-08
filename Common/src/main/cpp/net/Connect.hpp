@@ -28,12 +28,17 @@
 #include "passhost.hpp"
 #include "crypt.h"
 #include "backup.hpp"
+#include "CloneCheckpointDelivery.hpp"
 template<int nr> using unique_al= std::unique_ptr<uint8_t[],ardeleter<nr,uint8_t>> ;
 inline constexpr int clone_transport_unknown = 0;
 inline constexpr int clone_transport_local_ice = 1;
 inline constexpr int clone_transport_turn = 2;
 
 class Connect {
+    CloneCheckpointDelivery cloneCheckpoints;
+    // The file acknowledgement is not proof of durable application by the
+    // peer. Re-offer a stable profile periodically while this session stays up.
+    CloneAcknowledgedDelivery<64, 16 * 1024, 15 * 60> cloneCalibrationProfiles;
 protected:
 public:
     std::atomic_flag senduprunning{};
@@ -45,6 +50,8 @@ public:
     Connect(int index):allindex(index) {}
     void setReceiverCommandsEnabled(bool enabled) {
         receiverCommandsEnabled.store(enabled, std::memory_order_release);
+        if (!enabled)
+            resetCloneDeliveryCaches();
     }
     void waitForReceiverCommandsIdle() {
         std::lock_guard<std::mutex> lock(receiverCommandsMutex);
@@ -75,6 +82,12 @@ virtual int setindex(int index) {
     bool getack();
     bool sendcommand(const unsigned char *buf,int buflen);
     bool sendfile(crypt_t *pass,const char *filename,uint32_t off,uint32_t len);
+    bool sendScanCheckpoint(crypt_t *pass, std::string_view statePath, std::string_view bytes,
+                            std::string_view pointerPath, std::string_view stateName);
+    void resetCloneDeliveryCaches() {
+        cloneCheckpoints.reset();
+        cloneCalibrationProfiles.reset();
+    }
     bool sendcommandpass(ascon_aead_ctx_t *ctx,const unsigned char *buf,int buflen,bool askack);
     bool sendcommand(crypt_t *pass,const unsigned char *buf,int buflen);
 //    bool noacksendcommand(crypt_t *pass,const unsigned char *buf,int buflen);
@@ -87,6 +100,8 @@ virtual int setindex(int index) {
     bool sendrender(crypt_t *pass);
     bool    senduint16(crypt_t*pass,uint16_t com,uint16_t arg);
     bool sendStartSendCalibrate(crypt_t *pass,const uint16_t sensorindex);
+    int pushMirrorCalibrationProfile(crypt_t *pass, std::string_view path,
+                                     std::string_view json);
     int pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial);
     bool sendBlueWatch(crypt_t *pass,int8_t stream,int8_t nums);
     bool sendshowglucose(crypt_t *pass,const uint16_t sensorindex);

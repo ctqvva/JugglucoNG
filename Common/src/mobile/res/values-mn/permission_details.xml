@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Энэ зөвшөөрөл яагаад хэрэгтэй вэ?</string>
+    <string name="permission_details_without">Зөвшөөрөлгүй бол яах вэ?</string>
+    <string name="permission_details_health_title">Health Connect-тэй синк хийх</string>
+    <string name="permission_details_health_why">Глюкозын хэмжилтээ хуваалцах, дасгал ба алхмаа импортлох, эсвэл далд горимд хөдөлгөөний мэдээллийг шинэчлэхийг зөвшөөрнө. Сонголт бүр тусдаа зөвшөөрөлтэй.</string>
+    <string name="permission_details_health_without">Зөвшөөрөөгүй Health Connect-ийн функцүүд идэвхгүй байна. Та апп дотор глюкозын хэмжилт хүлээн авч, харах боломжтой хэвээр байна.</string>
+    <string name="permission_details_notifications_title">Хэмжилт ба сэрэмжлүүлэг харах</string>
+    <string name="permission_details_notifications_why">Бусад апп ашиглаж байх үед мэдэгдлүүд глюкозын одоогийн хэмжээ, дохиолол болон холболтын төлөвийг харуулж болно.</string>
+    <string name="permission_details_notifications_without">Android эдгээр мэдэгдлийг нуух болно. Та апп дотор хэмжилтээ харах боломжтой хэвээр байна.</string>
+    <string name="permission_details_nearby_title">Мэдрэгчээ холбох</string>
+    <string name="permission_details_nearby_why">Bluetooth-ээр апп ойролцоох нийцтэй глюкозын мэдрэгчийг олж, холбогдон хэмжилтийг автоматаар авна.</string>
+    <string name="permission_details_nearby_without">Мэдрэгчтэй Bluetooth-ээр шууд холбогдох боломжгүй болно. Та сүлжээгээр өөр төхөөрөмжөөс хэмжилт хүлээн авах боломжтой хэвээр байна.</string>
+    <string name="permission_details_camera_title">Тохиргооны код уншуулах</string>
+    <string name="permission_details_camera_why">Уншуулахыг сонгоход апп камер ашиглан QR болон бусад тохиргооны кодыг уншина.</string>
+    <string name="permission_details_camera_without">Камераар код уншуулах боломжгүй болно. Тохиргоо гараар оруулах сонголттой бол кодыг бичиж болно.</string>
+</resources>

@@ -1240,7 +1240,10 @@ object CalibrationManager {
             .distinct().sorted().toTypedArray()
     }
 
-    fun exportProfileForSensorAsJson(sensorId: String): String? = synchronized(mirrorProfileLock) {
+    fun exportProfileForSensorAsJson(
+        sensorId: String,
+        forMirror: Boolean = false,
+    ): String? = synchronized(mirrorProfileLock) {
         val normalizedSensorId = normalizeSensorId(sensorId)
         if (normalizedSensorId.isBlank()) return null
         ensureCalibrationStateLoaded()
@@ -1257,8 +1260,11 @@ object CalibrationManager {
         root.put("version", 2)
         root.put("units", if (exportUnit == 1) "mmol/L" else "mg/dL")
         root.put("sensorId", normalizedSensorId)
-        root.put("createdAt", System.currentTimeMillis())
-        root.put("revision", localProfileRevision(normalizedSensorId))
+        val revision = localProfileRevision(normalizedSensorId)
+        // The wire profile's creation stamp follows the revision, not the
+        // serialization time. Explicit user exports retain the current time.
+        root.put("createdAt", if (forMirror) revision else System.currentTimeMillis())
+        root.put("revision", revision)
         root.put("rawEnabled", isEnabledForMode(isRawMode = true, sensorIdOverride = normalizedSensorId))
         root.put("autoEnabled", isEnabledForMode(isRawMode = false, sensorIdOverride = normalizedSensorId))
         root.put("hideInitialWhenCalibrated", _hideInitialWhenCalibrated.value)

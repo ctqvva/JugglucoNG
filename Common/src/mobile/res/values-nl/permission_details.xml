@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Waarom deze toestemming nodig is</string>
+    <string name="permission_details_without">Wat er gebeurt zonder toestemming</string>
+    <string name="permission_details_health_title">Synchroniseer met Health Connect</string>
+    <string name="permission_details_health_why">Deel glucosemetingen, importeer trainingen en stappen of sta updates van activiteiten op de achtergrond toe. Elke optie heeft een eigen toestemming.</string>
+    <string name="permission_details_health_without">Health Connect-functies waarvoor je geen toestemming geeft, blijven uit. Je kunt nog steeds glucosemetingen ontvangen en bekijken in de app.</string>
+    <string name="permission_details_notifications_title">Bekijk metingen en waarschuwingen</string>
+    <string name="permission_details_notifications_why">Meldingen kunnen je huidige glucose, alarmen en verbindingsstatus tonen terwijl je andere apps gebruikt.</string>
+    <string name="permission_details_notifications_without">Android verbergt deze meldingen. Je kunt de metingen nog steeds in de app bekijken.</string>
+    <string name="permission_details_nearby_title">Verbind je sensoren</string>
+    <string name="permission_details_nearby_why">Via Bluetooth kan de app compatibele glucosesensoren in de buurt vinden, verbinden en automatisch hun metingen ontvangen.</string>
+    <string name="permission_details_nearby_without">Rechtstreekse Bluetooth-verbindingen met sensoren werken niet. Je kunt nog steeds metingen ontvangen van een ander apparaat via het netwerk.</string>
+    <string name="permission_details_camera_title">Scan installatiecodes</string>
+    <string name="permission_details_camera_why">De app gebruikt de camera om QR-codes en andere installatiecodes te scannen als je daarvoor kiest.</string>
+    <string name="permission_details_camera_without">Scannen met de camera is niet beschikbaar. Je kunt een code invoeren als handmatige invoer wordt aangeboden.</string>
+</resources>

@@ -14,6 +14,15 @@ object MobileHealthConnect : HealthConnect {
         HealthConnection.stop()
     }
 
+    override fun onActivityResumed(activity: MainActivity) {
+        HealthConnection.resumeGlucosePermissionSetup(activity)
+        HealthConnectActivitySync.refresh(activity, HealthConnectActivitySync.Trigger.FOREGROUND)
+    }
+
+    override fun onActivityPaused(activity: MainActivity) {
+        HealthConnectActivitySync.pause(activity)
+    }
+
     override fun writeAll(sensorPtr: Long, sensorName: String) {
         HealthConnection.writeAll(sensorPtr, sensorName)
     }

@@ -1,6 +1,5 @@
 package tk.glucodata.ui
 
-import android.content.Context
 import android.view.View
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
@@ -24,16 +23,14 @@ object MobileComposeHost : ComposeHost {
         // Starts reading the saved sensor drawings off the main thread before the first frame.
         tk.glucodata.ui.components.SensorImages.attach(activity.applicationContext)
         activity.setContent {
-            val prefs = activity.getSharedPreferences(activity.packageName + "_preferences", Context.MODE_PRIVATE)
-            val savedTheme = prefs.getString("theme_mode", "SYSTEM") ?: "SYSTEM"
-            var themeMode by remember { mutableStateOf(ThemeMode.valueOf(savedTheme)) }
+            var themeMode by remember { mutableStateOf(MobileThemePreferences.read(activity)) }
 
             JugglucoTheme(themeMode = themeMode) {
                 MainApp(
                     themeMode = themeMode,
                     onThemeChanged = { newMode ->
                         themeMode = newMode
-                        prefs.edit().putString("theme_mode", newMode.name).apply()
+                        MobileThemePreferences.write(activity, newMode)
                     }
                 )
             }
