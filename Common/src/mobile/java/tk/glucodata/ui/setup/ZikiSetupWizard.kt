@@ -306,19 +306,27 @@ fun ZikiSetupWizard(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (calibrationValid) {
-                        calibrationError = false
-                        showCalibration = false
-                    } else {
-                        calibrationError = true
-                    }
-                }) {
+                TextButton(
+                    onClick = {
+                        if (calibrationValid) {
+                            calibrationError = false
+                            showCalibration = false
+                        } else {
+                            calibrationError = true
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                ) {
                     Text(stringResource(R.string.ok))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCalibration = false }) {
+                TextButton(
+                    onClick = { showCalibration = false },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             },
