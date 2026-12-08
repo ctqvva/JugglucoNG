@@ -88,6 +88,7 @@ import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.ui.components.SliderHeader
 import tk.glucodata.ui.components.SliderHeaderGap
+import tk.glucodata.SensorDisplayName
 import tk.glucodata.SensorHandoffUiState
 import tk.glucodata.SensorVendor
 import tk.glucodata.SensorVisuals
@@ -2236,7 +2237,8 @@ fun SensorCard(
                     // Says what the play button undid, in the same word the drivers use.
                     val pausedText = stringResource(R.string.sensor_status_paused)
 
-                    val displayName = sensor.displayName.ifBlank { sensor.serial }
+                    val title = SensorDisplayName.serialLabel(sensor.sensorType, sensor.serial)
+                        ?: sensor.displayName.ifBlank { sensor.serial }
                     val badge = remember(sensor.vendor, sensor.sensorType, sensor.vendorModel, sensor.vendorBrand) {
                         sensorBadge(sensor.vendor, sensor.sensorType, sensor.vendorModel, sensor.vendorBrand)
                     }
@@ -2262,7 +2264,7 @@ fun SensorCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         SensorIdentityControl(
-                            name = displayName,
+                            name = title,
                             selected = sensor.isSelectedForDisplay,
                             selectable = canToggleEnabled && !restricted,
                             color = sensorTint,
