@@ -654,9 +654,49 @@ class ScgmBleManager(
         return true
     }
 
-    override fun softDisconnect() {}
+    override fun softDisconnect() {
+        setPause(true)
+        phase = Phase.IDLE
+        connectScheduled = false
+        nextConnectAllowedAtMs = 0L
+        silentConnectAttempts = 0
+        deviceVerified = false
+        isReadingHistory = false
+        pendingHistorySamples = 0
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(stateLock) {
+            txQueue.clear()
+            pendingRetryFrame = null
+            inFlightFrame = null
+            txInFlight = false
+            writeRetries = 0
+        }
+        runCatching { closeGattTransport() }
+        UiRefreshBus.requestStatusRefresh()
+    }
 
-    override fun softReconnect() {}
+    override fun softReconnect() {
+        setPause(false)
+        phase = Phase.IDLE
+        connectScheduled = false
+        nextConnectAllowedAtMs = 0L
+        silentConnectAttempts = 0
+        deviceVerified = false
+        isReadingHistory = false
+        pendingHistorySamples = 0
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(stateLock) {
+            txQueue.clear()
+            pendingRetryFrame = null
+            inFlightFrame = null
+            txInFlight = false
+            writeRetries = 0
+            rejectedAddresses.clear()
+        }
+        runCatching { closeGattTransport() }
+        mainHandler.postDelayed({ if (!stop) connectDevice(0L) }, 250L)
+        UiRefreshBus.requestStatusRefresh()
+    }
 
     override fun terminateManagedSensor(wipeData: Boolean) {
         stop = true

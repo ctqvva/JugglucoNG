@@ -508,7 +508,7 @@ class BioeBleManager(
         }
         flashBackfillEndIndex = maxOf(flashBackfillEndIndex, inquiry.latestIndex, count - 1)
         val start = if (latestFlashIndex <= 0) {
-            (count - BioeConstants.MAX_FLASH_REQUEST).coerceAtLeast(0)
+            0
         } else {
             minOf(latestFlashIndex, count - 1)
         }
@@ -623,9 +623,41 @@ class BioeBleManager(
         return true
     }
 
-    override fun softDisconnect() {}
+    override fun softDisconnect() {
+        setPause(true)
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(stateLock) {
+            txQueue.clear()
+            txInFlight = false
+            inFlightFrame = null
+            writeRetries = 0
+        }
+        connectScheduled = false
+        deviceVerified = false
+        nextConnectAtMs = 0L
+        phase = Phase.IDLE
+        runCatching { closeGattTransport() }
+        UiRefreshBus.requestStatusRefresh()
+    }
 
-    override fun softReconnect() {}
+    override fun softReconnect() {
+        setPause(false)
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(stateLock) {
+            txQueue.clear()
+            txInFlight = false
+            inFlightFrame = null
+            writeRetries = 0
+            rejectedAddresses.clear()
+        }
+        connectScheduled = false
+        deviceVerified = false
+        nextConnectAtMs = 0L
+        phase = Phase.IDLE
+        runCatching { closeGattTransport() }
+        mainHandler.postDelayed({ if (!stop) connectDevice(0L) }, 250L)
+        UiRefreshBus.requestStatusRefresh()
+    }
 
     override fun terminateManagedSensor(wipeData: Boolean) {
         stop = true

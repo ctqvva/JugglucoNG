@@ -132,6 +132,7 @@ class ZikiBleManager(
 
     private var reconnectAttempts = 0
     private var directFailures = 0
+    private var deviceRejected = false
 
     private var flashTotal = 0
     private var flashNext = 0
@@ -149,12 +150,11 @@ class ZikiBleManager(
     }
 
     private val writeCompletionFallback = Runnable {
-        synchronized(txLock) {
-            if (txInFlight) {
-                Log.d(TAG, "No write callback; releasing the command queue")
-                txInFlight = false
-                pumpTxQueueLocked()
-            }
+        if (txInFlight) {
+            // Never start the next command on top of an unconfirmed write: a late
+            // callback for this one would clear the replacement's in-flight flag.
+            Log.w(TAG, "No write callback; resetting the link")
+            failLink("write callback timeout")
         }
     }
 
@@ -177,9 +177,9 @@ class ZikiBleManager(
      */
     private val livePollRunnable = object : Runnable {
         override fun run() {
-            if (stop || phase != Phase.STREAMING) return
+            if (stop || !linkUp) return
             val now = System.currentTimeMillis()
-            if (now - lastLiveAtMs > 90_000L) {
+            if (phase == Phase.STREAMING && now - lastLiveAtMs > 90_000L) {
                 Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLiveAtMs) / 1000}s)")
                 sendCommand(ZikiProtocol.getRealtime())
             }
@@ -298,6 +298,10 @@ class ZikiBleManager(
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
         if (stop) return false
+        if (deviceRejected) {
+            Log.i(TAG, "Not connecting: device rejected, waiting for a user reconnect")
+            return false
+        }
         if (SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return false
         if (phase != Phase.IDLE && phase != Phase.ERROR) {
             if (mBluetoothGatt != null || mActiveBluetoothDevice != null) {
@@ -443,7 +447,7 @@ class ZikiBleManager(
             }
         }
         if (tx == null || rx == null) {
-            failLink("Ziki characteristics missing (tx=$tx rx=$rx)")
+            rejectDevice(gatt, "Ziki characteristics missing (tx=$tx rx=$rx)")
             return
         }
         val notify = tx
@@ -639,9 +643,7 @@ class ZikiBleManager(
             noteLiveFrameWithoutReading(now)
             return
         }
-        val duplicate = lastLiveIndex >= 0 &&
-            reading.index == lastLiveIndex &&
-            now - lastLiveAtMs < 90_000L
+        val duplicate = lastLiveIndex >= 0 && reading.index == lastLiveIndex
         val stale = lastLiveIndex >= 0 &&
             reading.index < lastLiveIndex &&
             lastLiveIndex - reading.index < 100
@@ -793,21 +795,28 @@ class ZikiBleManager(
                     VirtualGlucoseSensorBridge.Reading(
                         timestampMs = timestamp,
                         glucoseMgdl = mmol * MGDL_PER_MMOL,
-                        rawMgdl = adc.toFloat(),
                     ),
                 )
             }
         }
         if (readings.isNotEmpty()) {
-            VirtualGlucoseSensorBridge.importHistory(
-                sensorSerial = sensorCode,
-                readings = readings,
-                logLabel = "Ziki",
-                backfill = true,
-                mirrorToNative = true,
-                source = tk.glucodata.GlucoseReadingSource.SENSOR,
-                nativeFamily = ManagedSensorUiFamily.ZIKI,
-            )
+            try {
+                VirtualGlucoseSensorBridge.importHistory(
+                    sensorSerial = sensorCode,
+                    readings = readings,
+                    logLabel = "Ziki",
+                    backfill = true,
+                    mirrorToNative = true,
+                    source = tk.glucodata.GlucoseReadingSource.SENSOR,
+                    nativeFamily = ManagedSensorUiFamily.ZIKI,
+                    failOnStorageError = true,
+                )
+            } catch (t: Throwable) {
+                // Do not advance the cursor over a page Room refused to store.
+                Log.e(TAG, "Flash page ${chunk.position} storage failed: ${t.message}")
+                abortHistorySync("storage failure")
+                return
+            }
         }
         flashNext = chunk.position + chunk.samples.size
         Applic.app?.let { ZikiPersistence.setHistoryCursor(it, flashNext) }
@@ -904,6 +913,19 @@ class ZikiBleManager(
     }
 
     // ---- Link failure and reconnect ----
+
+    /**
+     * A device without the expected channels is the wrong device, not a transient
+     * failure: stop retrying its address and wait for the user to pick a patch.
+     */
+    private fun rejectDevice(gatt: BluetoothGatt, reason: String) {
+        Log.w(TAG, "Rejecting device ${gatt.device?.address}: $reason")
+        deviceRejected = true
+        mActiveBluetoothDevice = null
+        mActiveDeviceAddress = null
+        Applic.app?.let { ZikiPersistence.setLastAddress(it, "") }
+        failLink(reason)
+    }
 
     /** GATT auth/encryption failures reported as 5, 8, 15 or the vendor stack's 129. */
     private fun isAuthenticationFailure(status: Int): Boolean =
@@ -1084,6 +1106,7 @@ class ZikiBleManager(
         reconnectAttempts = 0
         directFailures = 0
         bondRecoveryAttempts = 0
+        deviceRejected = false
         linkUp = false
         runCatching { closeGattTransport() }.onFailure { Log.stack(TAG, "softReconnect", it) }
         resetSession()
