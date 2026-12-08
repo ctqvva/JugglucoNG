@@ -3,10 +3,12 @@ package tk.glucodata.ui
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalMealMacros
 
 class JournalChipDensityTests {
     private val hour = 3_600_000L
@@ -115,6 +117,26 @@ class JournalChipDensityTests {
         val folds = arrayOfNulls<Int>(3)
         JournalChipDensity.foldInViewport(listOf(10L, 10L, 10L), listOf(2f, 20f, 25f), folds)
         assertEquals(listOf(null, 0, 0), folds.toList())
+    }
+
+    @Test fun collapsedMealKeepsCarbAndMacroTotalsWithoutClaimingAMixedPreset() {
+        val fast = JournalChartMarker(
+            1L, 0L, JournalEntryType.CARBS, "Meal", 1, "", "15 g",
+            amount = 15f, durationMinutes = 45,
+            mealMacros = JournalMealMacros.from(protein = 8f, fat = null)
+        )
+        val extended = fast.copy(
+            entryId = 2L, amount = 25f, durationMinutes = 240,
+            mealMacros = JournalMealMacros.from(protein = 7f, fat = 15f)
+        )
+        val plain = fast.copy(entryId = 3L, amount = 5f, mealMacros = null)
+        assertEquals(
+            JournalChipTotal(45f, JournalMealMacros(15f, 15f), null),
+            journalChipTotal(listOf(fast, extended, plain))
+        )
+        assertEquals(45, journalChipTotal(listOf(fast, plain))?.mealDuration)
+        assertNull(JournalMealMacros.from(Float.NaN, 0f))
+        assertNull(journalChipTotal(listOf(fast, fast.copy(type = JournalEntryType.INSULIN))))
     }
 
     @Test fun equalDoseAmountsDoNotEraseInsulinIdentity() {

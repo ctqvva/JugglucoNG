@@ -132,6 +132,7 @@ import tk.glucodata.Applic
 import tk.glucodata.R
 import tk.glucodata.data.journal.JournalAmountAssist
 import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.data.journal.JournalMealMacros
 import tk.glucodata.data.journal.JournalCurvePoint
 import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
@@ -203,7 +204,7 @@ data class JournalDoseProfile(
     }
 }
 
-private enum class JournalMealShape(val durationMinutes: Int, val labelRes: Int) {
+internal enum class JournalMealShape(val durationMinutes: Int, val labelRes: Int) {
     FAST(45, R.string.journal_meal_shape_fast),
     MIXED(90, R.string.journal_meal_shape_mixed),
     SLOW(180, R.string.journal_meal_shape_slow),
@@ -260,6 +261,9 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
+            mealMacros = if (entry.type == JournalEntryType.CARBS) {
+                JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
+            } else null,
             curvePoints = if (entry.type == JournalEntryType.INSULIN && preset != null) {
                 val snapshot = tk.glucodata.data.journal.parseJournalCurve(entry.insulinCurveJsonSnapshot)
                 if (snapshot.size >= 2) snapshot else preset.curvePoints
@@ -2294,14 +2298,7 @@ private fun journalInlineChipContent(
                 ?: entry.title.cleanJournalChipText()
                     ?.takeUnless(::isGenericCarbsChipTitle)
                 ?: Applic.app.getString(R.string.journal_type_food)
-            val macros = listOfNotNull(
-                entry.proteinGrams?.takeIf { it > 0f }?.let {
-                    Applic.app.getString(R.string.journal_food_protein_short, formatFloatForEditor(it))
-                },
-                entry.fatGrams?.takeIf { it > 0f }?.let {
-                    Applic.app.getString(R.string.journal_food_fat_short, formatFloatForEditor(it))
-                }
-            ).joinToString(" · ").takeIf { it.isNotBlank() }
+            val macros = journalMealMacroText(JournalMealMacros.from(entry.proteinGrams, entry.fatGrams))
             JournalInlineChipContent(
                 label = label,
                 value = amount?.takeUnless { it == label },
@@ -3226,6 +3223,17 @@ internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): Str
     JournalEntryType.INSULIN -> Applic.app.getString(R.string.unit_insulin_value, formatFloatForEditor(amount))
     JournalEntryType.CARBS -> Applic.app.getString(R.string.unit_carbs_value, formatFloatForEditor(amount))
     else -> null
+}
+
+internal fun journalMealMacroText(macros: JournalMealMacros?): String? = macros?.let {
+    listOfNotNull(
+        it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
+            Applic.app.getString(R.string.journal_food_protein_short, formatFloatForEditor(value))
+        },
+        it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
+            Applic.app.getString(R.string.journal_food_fat_short, formatFloatForEditor(value))
+        }
+    ).joinToString(" · ").ifBlank { null }
 }
 
 private fun formatGlucoseForEditor(glucoseMgDl: Float, unit: String): String {

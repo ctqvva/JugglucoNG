@@ -2,10 +2,39 @@ package tk.glucodata.ui
 
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalMealMacros
 
 /** Doses of different insulins must never share a pile, even when their amounts match. */
 internal fun journalChipKind(marker: JournalChartMarker): Any =
     if (marker.type == JournalEntryType.INSULIN) marker.title to marker.accentColor else marker.type
+
+internal data class JournalChipTotal(
+    val amount: Float,
+    val mealMacros: JournalMealMacros?,
+    val mealDuration: Int?
+)
+
+/** Only like entries share a total; a mixed-duration meal pile has no single preset. */
+internal fun journalChipTotal(markers: List<JournalChartMarker>): JournalChipTotal? {
+    val lead = markers.firstOrNull() ?: return null
+    if (lead.type != JournalEntryType.INSULIN && lead.type != JournalEntryType.CARBS) return null
+    var amount = 0.0
+    var macros = JournalMealMacros()
+    var duration = lead.durationMinutes
+    for (marker in markers) {
+        if (journalChipKind(marker) != journalChipKind(lead)) return null
+        amount += marker.amount?.takeIf { it.isFinite() } ?: return null
+        if (lead.type == JournalEntryType.CARBS) {
+            marker.mealMacros?.let { macros += it }
+            if (duration != marker.durationMinutes) duration = null
+        }
+    }
+    return JournalChipTotal(
+        amount.toFloat().takeIf { it.isFinite() } ?: return null,
+        JournalMealMacros.from(macros.proteinGrams, macros.fatGrams),
+        duration.takeIf { lead.type == JournalEntryType.CARBS }
+    )
+}
 
 /**
  * Folds additive labels whose preferred rectangles overlap.
@@ -57,6 +86,3 @@ internal object JournalChipDensity {
         }
     }
 }
-
-/** How far a carb entry may be from a reading and still be pinned to the curve there. */
-internal const val JOURNAL_TRACE_MAX_GAP_MILLIS = 15L * 60_000L

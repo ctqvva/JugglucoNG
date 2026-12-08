@@ -185,7 +185,9 @@ import tk.glucodata.data.prediction.GlucosePredictionSeriesKind
 import tk.glucodata.data.prediction.StateDoseHint
 import tk.glucodata.data.prediction.StateDoseHintKind
 import tk.glucodata.ui.getDisplayValues
+import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.journalMarkerAmountText
+import tk.glucodata.ui.journal.journalMealMacroText
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.viewmodel.SensorColors
@@ -2719,14 +2721,6 @@ fun InteractiveGlucoseChart(
                 kotlinx.coroutines.delay(350L)
                 journalChipLayoutZoom = visibleDuration
             }
-            // Carbs sit on the curve at the time they were eaten, so their label hangs a fixed
-            // height above the glucose rather than at a height that stands for the amount.
-            fun journalTraceValue(marker: JournalChartMarker): Float? {
-                if (marker.type != JournalEntryType.CARBS) return null
-                return chartModel.primary
-                    ?.lineValueNear(marker.timestamp, JOURNAL_TRACE_MAX_GAP_MILLIS)
-                    ?.takeIf { it.isFinite() && it > 0.1f }
-            }
             val journalActionIndicatorProgress by animateFloatAsState(
                 targetValue = if (journalActionTimestamp != null && selectedPoint == null) 1f else 0f,
                 animationSpec = spring(
@@ -4020,7 +4014,7 @@ fun InteractiveGlucoseChart(
                             val markerX = timeToDataX(marker.timestamp)
                             if (markerX !in 0f..dataWidth) return@forEach
                             val tint = Color(marker.accentColor)
-                            val markerY = (marker.chartGlucoseValue ?: journalTraceValue(marker))
+                            val markerY = marker.chartGlucoseValue
                                 ?.let(::valToY)
                                 ?.takeIf { it.isFinite() }
                                 ?.let { coerceChartYToDrawableRange(it, chartHeight, markerEdgeInset) }
@@ -4117,7 +4111,7 @@ fun InteractiveGlucoseChart(
                 (chartHeightPx - ((value - renderedYMin) / range) * chartHeightPx).coerceIn(0f, chartHeightPx)
             }
             fun markerOverlayY(marker: JournalChartMarker): Float? {
-                return (marker.chartGlucoseValue ?: journalTraceValue(marker))
+                return marker.chartGlucoseValue
                     ?.let(overlayValueToY)
                     ?.takeIf { it.isFinite() }
                     ?: marker.chartYFraction
@@ -4135,7 +4129,6 @@ fun InteractiveGlucoseChart(
             val journalCurveDensity = LocalDensity.current
             fun insulinCurveHeightFor(amount: Float?): Float =
                 with(journalCurveDensity) { insulinSeparateCurveHeight(amount, chartHeightPx) }
-            val journalChipMaxTopPx = (chartHeightPx - with(LocalDensity.current) { 34.dp.toPx() }).coerceAtLeast(journalChipMinTopPx)
             val connectorStrokePx = with(LocalDensity.current) { INSULIN_SECONDARY_LINE_WIDTH_DP.dp.toPx() }
             val connectorUnderlapPx = with(LocalDensity.current) { 8.dp.toPx() }
             val insulinConnectorY = chartHeightPx - with(LocalDensity.current) { 1.dp.toPx() }
@@ -4143,21 +4136,42 @@ fun InteractiveGlucoseChart(
             // Chip geometry, measured rather than assumed: the label pill, and the touch-sized
             // box it is centred in.
             val journalChipTextStyle = MaterialTheme.typography.labelMedium
+            val journalChipMacroStyle = MaterialTheme.typography.labelSmall
+            val hasMealMacros = remember(journalMarkers) { journalMarkers.any { it.mealMacros != null } }
             val journalChipTextMeasurer = rememberTextMeasurer()
             val journalChipDensity = LocalDensity.current
-            val journalChipWidthCache = remember(journalChipTextStyle, journalChipDensity) { HashMap<String, Float>() }
-            fun journalChipTextWidth(text: String): Float = journalChipWidthCache.getOrPut(text) {
-                if (journalChipWidthCache.size > 256) journalChipWidthCache.clear()
-                journalChipTextMeasurer.measure(text, style = journalChipTextStyle, maxLines = 1).size.width.toFloat()
+            val journalChipWidthCache = remember(journalChipTextStyle, journalChipMacroStyle, journalChipDensity) {
+                HashMap<Pair<String, Boolean>, Float>()
             }
-            val journalChipPillHeightPx = remember(journalChipTextStyle, journalChipDensity) {
-                journalChipTextMeasurer.measure("0", style = journalChipTextStyle, maxLines = 1).size.height +
-                    with(journalChipDensity) { 10.dp.toPx() }
+            fun journalChipTextWidth(text: String, macro: Boolean = false): Float = journalChipWidthCache.getOrPut(text to macro) {
+                if (journalChipWidthCache.size > 256) journalChipWidthCache.clear()
+                val style = if (macro) journalChipMacroStyle else journalChipTextStyle
+                journalChipTextMeasurer.measure(text, style = style, maxLines = 1).size.width.toFloat()
+            }
+            // The existing solver uses one row height; reserve the macro line for all slots
+            // only when the chart has meals that need it.
+            val journalChipPaddingPx = with(journalChipDensity) { 10.dp.toPx() }
+            val journalChipPillHeightPx = remember(journalChipTextStyle, journalChipMacroStyle, journalChipDensity, hasMealMacros) {
+                val labelHeight = journalChipTextMeasurer.measure("0", style = journalChipTextStyle, maxLines = 1).size.height
+                val macroHeight = if (hasMealMacros) {
+                    journalChipTextMeasurer.measure("0", style = journalChipMacroStyle, maxLines = 1).size.height
+                } else 0
+                labelHeight + macroHeight + journalChipPaddingPx + 1f
             }
             val journalChipTouchPx = with(LocalDensity.current) { 48.dp.toPx() }
             val journalChipPillInsetYPx = ((journalChipTouchPx - journalChipPillHeightPx) / 2f).coerceAtLeast(0f)
             val journalChipChromePx = with(LocalDensity.current) { (8.dp + 14.dp + 6.dp + 8.dp).toPx() }
             val journalChipMaxTextPx = with(LocalDensity.current) { 88.dp.toPx() }
+            val journalChipMaxMacroPx = with(LocalDensity.current) { 144.dp.toPx() }
+            val widestJournalChipTextPx = if (hasMealMacros) journalChipMaxMacroPx else journalChipMaxTextPx
+            val journalChipMaxTopPx = (chartHeightPx - maxOf(
+                with(journalChipDensity) { 34.dp.toPx() }, journalChipPillHeightPx + journalChipPillInsetYPx
+            )).coerceAtLeast(journalChipMinTopPx)
+            fun journalChipWidth(label: String, macros: String?): Float {
+                val labelWidth = journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx)
+                val macroWidth = macros?.let { journalChipTextWidth(it, macro = true).coerceAtMost(journalChipMaxMacroPx) } ?: 0f
+                return journalChipChromePx + maxOf(labelWidth, macroWidth) + 1f
+            }
             val journalChipGapPx = with(LocalDensity.current) { 4.dp.toPx() }
             val journalChipNudgePx = with(LocalDensity.current) { 12.dp.toPx() }
             val journalChipDotClearPx = with(LocalDensity.current) { 5.dp.toPx() }
@@ -4172,12 +4186,12 @@ fun InteractiveGlucoseChart(
                 minTop = journalChipMinTopPx + journalChipPillInsetYPx,
                 maxTop = journalChipMaxTopPx + journalChipPillInsetYPx,
                 peek = with(LocalDensity.current) { 12.dp.toPx() },
-                repeatReach = journalChipChromePx + journalChipMaxTextPx
+                repeatReach = journalChipChromePx + widestJournalChipTextPx
             )
 
             // Entries just past either edge keep their chips, so a chip glides off the screen
             // with the chart instead of vanishing the moment its entry's time leaves the view.
-            val journalChipReachPx = journalChipSideOffsetPx + journalChipChromePx + journalChipMaxTextPx +
+            val journalChipReachPx = journalChipSideOffsetPx + journalChipChromePx + widestJournalChipTextPx +
                 journalChipLayoutSpec.maxNudge * journalChipNudgePx
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
@@ -4217,16 +4231,14 @@ fun InteractiveGlucoseChart(
             // How wide each pile front's total was last frame, so it is laid out with room for it.
             val journalChipLastTotalWidths = remember(journalChipLayoutZoom) { HashMap<Long, Float>() }
             val chipLabels = chipMarkers.map { marker -> marker.detailText.ifBlank { marker.title.take(10) } }
-            val chipWidths = chipLabels.map { label ->
-                // A pixel of slack so a chip laid out at its measured width never ellipsizes.
-                journalChipChromePx + journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx) + 1f
-            }
+            val chipMacros = chipMarkers.map { journalMealMacroText(it.mealMacros) }
+            val chipWidths = chipLabels.mapIndexed { index, label -> journalChipWidth(label, chipMacros[index]) }
             // Compact overlapping preferred label rectangles before the solver spreads them
             // across the curve. Keep the ordinary icon chips and their existing totals,
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
                 journalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
-                journalChipTextStyle, journalChipDensity, renderedYMin, renderedYMax, chartModel, insulinStyle
+                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle
             ) {
                 val entries = journalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
@@ -4241,7 +4253,7 @@ fun InteractiveGlucoseChart(
                         }
                         JournalChipDensity.Entry(
                             marker.timestamp,
-                            journalChipChromePx + journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx) + 1f,
+                            journalChipWidth(label, journalMealMacroText(marker.mealMacros)),
                             mergeKey,
                             journalChipBaseTop(marker) + journalChipPillInsetYPx
                         )
@@ -4434,26 +4446,18 @@ fun InteractiveGlucoseChart(
             // beside the count, so 2 U and 2 U read "4 U ×2". The front is laid out at last
             // frame's total width; a total wider than that, new this frame, grows away from the
             // entry, staying on the chart, until the next frame makes room for it.
-            fun pileTotal(group: IntArray): String? {
-                val lead = chipMarkers[group[0]]
-                if (lead.type != JournalEntryType.INSULIN && lead.type != JournalEntryType.CARBS) return null
-                var total = 0.0
-                for (index in group) {
-                    val marker = chipMarkers[index]
-                    if (marker.type != lead.type) return null
-                    if (lead.type == JournalEntryType.INSULIN && (marker.title != lead.title || marker.accentColor != lead.accentColor)) return null
-                    total += marker.amount ?: return null
-                }
-                return journalMarkerAmountText(lead.type, total.toFloat())
-            }
             val chipShownLabels = chipLabels.toTypedArray()
+            val chipShownMacros = chipMacros.toTypedArray()
+            val chipShownDurations = Array(chipMarkers.size) { chipMarkers[it].durationMinutes }
             val chipShownWidths = FloatArray(chipMarkers.size) { chipBoxes[it].right - chipBoxes[it].left }
             val chipShownLefts = FloatArray(chipMarkers.size) { chipBoxes[it].left }
             val chipTotalWidths = HashMap<Long, Float>()
             chipGroups.forEach { group ->
                 val front = group[0]
-                val total = pileTotal(group) ?: return@forEach
-                val width = journalChipChromePx + journalChipTextWidth(total).coerceAtMost(journalChipMaxTextPx) + 1f
+                val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
+                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount) ?: return@forEach
+                val macros = journalMealMacroText(summary.mealMacros)
+                val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
                 // Open, the front shows its own value again, in the room kept for the total.
                 if (openChipGroup?.contains(front) == true) return@forEach
@@ -4463,6 +4467,8 @@ fun InteractiveGlucoseChart(
                 val shown = maxOf(width, laidOut)
                 if (chipAnchorXs[front] in 0f..overlayDataWidthPx) left = left.coerceIn(0f, (overlayDataWidthPx - shown).coerceAtLeast(0f))
                 chipShownLabels[front] = total
+                chipShownMacros[front] = macros
+                chipShownDurations[front] = summary.mealDuration
                 chipShownWidths[front] = shown
                 chipShownLefts[front] = left
             }
@@ -4607,6 +4613,9 @@ fun InteractiveGlucoseChart(
                     JournalMarkerChip(
                         marker = marker,
                         label = chipShownLabels[index],
+                        macros = chipShownMacros[index],
+                        mealDuration = chipShownDurations[index],
+                        heightPx = journalChipPillHeightPx,
                         activePointerIds = activeJournalMarkerPointers,
                         widthPx = widthPx,
                         stackCount = stackCount,
@@ -5997,6 +6006,9 @@ internal fun JournalMarkerChip(
     dimmed: Boolean = false,
     hiddenFromAccessibility: Boolean = false,
     onHoverChange: (Boolean) -> Unit = {},
+    macros: String? = null,
+    mealDuration: Int? = marker.durationMinutes,
+    heightPx: Float? = null,
     onClick: () -> Unit
 ) {
     val tint = Color(marker.accentColor)
@@ -6011,6 +6023,10 @@ internal fun JournalMarkerChip(
     DisposableEffect(Unit) { onDispose { currentOnHoverChange(false) } }
     // The chart lays chips out at their measured width, so the chip takes exactly that width.
     val widthDp = with(LocalDensity.current) { widthPx.toDp() }
+    val heightDp = with(LocalDensity.current) { heightPx?.toDp() }
+    val mealShape = if (marker.type == JournalEntryType.CARBS) {
+        JournalMealShape.entries.firstOrNull { it.durationMinutes == mealDuration }
+    } else null
     val countDescription = if (stackCount > 1) {
         pluralStringResource(R.plurals.journal_chart_marker_count_description, stackCount, stackCount)
     } else {
@@ -6026,7 +6042,7 @@ internal fun JournalMarkerChip(
     ) {
         // ui-guardrails: allow-begin offgrid_spacing, offscale_radius - journal chip metrics as tuned in #572; the chart's chip layout measures them
         Surface(
-            modifier = Modifier.width(widthDp),
+            modifier = Modifier.width(widthDp).then(if (heightDp != null) Modifier.height(heightDp) else Modifier),
             shape = RoundedCornerShape(14.dp),
             // Opaque, so where chips overlap the one behind shows as a clean edge rather than
             // bleeding its label through.
@@ -6048,25 +6064,42 @@ internal fun JournalMarkerChip(
                 Icon(
                     imageVector = when (marker.type) {
                         JournalEntryType.INSULIN -> Symbols.VaccinesFilled
-                        JournalEntryType.CARBS -> Symbols.RestaurantFilled
+                        JournalEntryType.CARBS -> when (mealShape) {
+                            JournalMealShape.FAST -> Symbols.FlashOnFilled
+                            JournalMealShape.MIXED -> Symbols.LayersFilled
+                            JournalMealShape.SLOW -> Symbols.HourglassEmptyFilled
+                            JournalMealShape.EXTENDED -> Symbols.TimerFilled
+                            null -> Symbols.RestaurantFilled
+                        }
                         JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
                         JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
                         JournalEntryType.NOTE -> Symbols.LabelFilled
                         JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
                     },
-                    contentDescription = null,
+                    contentDescription = mealShape?.let { stringResource(it.labelRes) },
                     tint = tint,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 // ui-guardrails: allow-end
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 88.dp)
-                )
+                Column {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 88.dp)
+                    )
+                    if (macros != null) {
+                        Text(
+                            text = macros,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
         // Sits on the pill's corner rather than inside it, so a count coming and going never
