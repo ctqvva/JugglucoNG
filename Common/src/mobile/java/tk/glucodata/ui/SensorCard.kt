@@ -88,8 +88,8 @@ import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.ui.components.SliderHeader
 import tk.glucodata.ui.components.SliderHeaderGap
+import tk.glucodata.SensorDisplayName
 import tk.glucodata.SensorHandoffUiState
-import tk.glucodata.SensorTypeName
 import tk.glucodata.SensorVendor
 import tk.glucodata.SensorVisuals
 import tk.glucodata.SensorBadge
@@ -98,7 +98,6 @@ import tk.glucodata.UiRefreshBus
 import tk.glucodata.data.HistoryRepository
 import tk.glucodata.drivers.ManagedSensorCalibrationSource
 import tk.glucodata.drivers.anytime.AnytimeCalibrationPolicy
-import tk.glucodata.drivers.libre3.Libre3IdentityAdapter
 import tk.glucodata.drivers.sibionics.SibionicsSensitivity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Icon
@@ -337,13 +336,6 @@ internal fun SensorIdentityControl(
         }
     }
 }
-
-internal fun sensorCardTitle(sensorType: SensorTypeName, serial: String, displayName: String): String =
-    when (sensorType) {
-        SensorTypeName.LIBRE_2 -> serial
-        SensorTypeName.LIBRE_3 -> Libre3IdentityAdapter.serialFromLegacyName(serial) ?: serial
-        else -> displayName.ifBlank { serial }
-    }
 
 /**
  * The serial is the card's identity, so it steps down a couple of sizes to stay whole rather
@@ -2245,7 +2237,8 @@ fun SensorCard(
                     // Says what the play button undid, in the same word the drivers use.
                     val pausedText = stringResource(R.string.sensor_status_paused)
 
-                    val title = sensorCardTitle(sensor.sensorType, sensor.serial, sensor.displayName)
+                    val title = SensorDisplayName.serialLabel(sensor.sensorType, sensor.serial)
+                        ?: sensor.displayName.ifBlank { sensor.serial }
                     val badge = remember(sensor.vendor, sensor.sensorType, sensor.vendorModel, sensor.vendorBrand) {
                         sensorBadge(sensor.vendor, sensor.sensorType, sensor.vendorModel, sensor.vendorBrand)
                     }
