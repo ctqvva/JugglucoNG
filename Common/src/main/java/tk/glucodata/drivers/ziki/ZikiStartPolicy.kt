@@ -20,11 +20,19 @@ object ZikiStartPolicy {
         storedStartMs: Long,
         candidateMs: Long,
         nowMs: Long = System.currentTimeMillis(),
+        fromLiveIndex: Boolean = false,
     ): Long? {
         if (candidateMs <= 0L) return null
         val earliest = if (nowMs > 0L) nowMs - LIFETIME_MS else 0L
         if (candidateMs < earliest) return null
-        if (storedStartMs > 0L && candidateMs <= storedStartMs + HOUR_MS) return null
+        // The live index counts the active session, so it is authoritative even
+        // when an earlier flash estimate is already stored.
+        if (!fromLiveIndex &&
+            storedStartMs > 0L &&
+            candidateMs <= storedStartMs + HOUR_MS
+        ) {
+            return null
+        }
         return candidateMs
     }
 

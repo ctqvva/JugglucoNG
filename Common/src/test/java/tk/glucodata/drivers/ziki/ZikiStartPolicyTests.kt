@@ -31,15 +31,29 @@ class ZikiStartPolicyTests {
     }
 
     @Test
+    fun aLiveEstimateOverridesAnInflatedStoredStart() {
+        // The live index counts the active session: it is authoritative even when
+        // an earlier (e.g. big-endian-era) estimate is already stored.
+        val inflated = now - 4 * day
+        val liveStart = now - 30 * hour
+        assertEquals(liveStart, ZikiStartPolicy.selectStartMs(inflated, liveStart, now, fromLiveIndex = true))
+    }
+
+    @Test
     fun anOlderEstimateDoesNotMoveTheStartBackwards() {
         val stored = now - 5 * day
         assertNull(ZikiStartPolicy.selectStartMs(stored, now - 10 * day, now))
     }
 
     @Test
-    fun anEarlierLiveEstimateDoesNotReplaceAFreshFlashStart() {
+    fun anEarlierFlashEstimateDoesNotReplaceAFreshLiveStart() {
         val stored = now - 2 * day
         assertNull(ZikiStartPolicy.selectStartMs(stored, now - 3 * day, now))
+    }
+
+    @Test
+    fun anImplausibleLiveEstimateIsStillRejected() {
+        assertNull(ZikiStartPolicy.selectStartMs(now - 2 * day, now - 16 * day, now, fromLiveIndex = true))
     }
 
     @Test
