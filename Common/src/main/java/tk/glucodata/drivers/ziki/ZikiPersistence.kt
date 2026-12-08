@@ -114,7 +114,23 @@ object ZikiPersistence {
     fun noteLiveWindow(context: Context, index: Int, atMs: Long): Boolean {
         if (index < 0 || atMs <= 0L) return false
         val candidate = atMs - index.toLong() * ZikiConstants.READING_INTERVAL_MINUTES * 60_000L
-        return recordStart(context, candidate, "live index=$index at=$atMs")
+        val stored = prefs(context).getLong(KEY_START_MS, 0L)
+        val selected = ZikiStartPolicy.selectStartMs(
+            storedStartMs = stored,
+            candidateMs = candidate,
+            nowMs = atMs,
+            fromLiveIndex = true,
+        )
+        if (selected == null) {
+            Log.i(
+                "ZikiPersistence",
+                "Ignoring live index=$index at=$atMs start=$candidate (stored=$stored): implausible",
+            )
+            return false
+        }
+        prefs(context).edit().putLong(KEY_START_MS, selected).apply()
+        Log.i("ZikiPersistence", "Start updated from live index=$index: $selected (previous=$stored)")
+        return true
     }
 
     private fun recordStart(context: Context, candidate: Long, source: String): Boolean {
