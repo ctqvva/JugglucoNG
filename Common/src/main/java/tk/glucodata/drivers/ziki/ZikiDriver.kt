@@ -81,6 +81,11 @@ interface ZikiDriver : ManagedBluetoothSensorDriver {
             detailedStatus = status,
             showConnectionStatusInDetails = true,
             startTimeMs = startMs,
+            expectedEndMs = if (startMs > 0L) {
+                startMs + ZikiConstants.SENSOR_LIFETIME_DAYS * 24L * 60L * 60L * 1000L
+            } else {
+                0L
+            },
             isUiEnabled = true,
             isActive = active != null && SensorIdentity.matches(code, active),
             rssi = runCatching { getRssi() }.getOrDefault(9999),

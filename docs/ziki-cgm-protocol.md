@@ -208,3 +208,19 @@ none of the raw logs (sensor code, BLE address) is stored in the repository.
 
 These changes have not yet been retested against the physical patch. Until they
 are, the driver remains experimental and the K/B caveat above still applies.
+
+A later report showed the patch connecting but the start/end date landing a month
+early. Flash memory can contain factory/pre-activation samples, so a start taken
+from the raw flash count is not trusted beyond the patch's rated 15 days. The
+start policy now:
+
+* discards any estimate older than `now - 15 days`;
+* keeps the later of the flash and live-index estimates, so a small live index
+  corrects an inflated flash count;
+* falls back to registration (or today) instead of displaying a stale month-old
+  date;
+* sets the expected end to start + 15 days, matching the vendor's patch lifetime.
+
+The logs now print `Flash window start=... total=...` and `Live index corrected
+the sensor start to ...`; a fresh hardware log will show whether the controller's
+count or the live index is the reliable anchor.

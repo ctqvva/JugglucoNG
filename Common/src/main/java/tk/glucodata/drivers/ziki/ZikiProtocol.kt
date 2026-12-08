@@ -57,14 +57,23 @@ object ZikiProtocol {
         0,
     )
 
-    fun getFlashData(position: Int, count: Int): ByteArray {
+    /** GET_DATA: the vendor command table calls this "get realtime data". */
+    fun getRealtime(): ByteArray = byteArrayOf(
+        ZikiConstants.HEADER_0.toByte(),
+        ZikiConstants.HEADER_1.toByte(),
+        ZikiConstants.CMD_GET_DATA.toByte(),
+        0,
+        0,
+    )
+
+    fun getFlashData(position: Int, count: Int, payloadLengthByte: Int = 0): ByteArray {
         val start = position.coerceAtLeast(0)
         val length = count.coerceIn(1, ZikiConstants.FLASH_CHUNK_SIZE)
         return byteArrayOf(
             ZikiConstants.HEADER_0.toByte(),
             ZikiConstants.HEADER_1.toByte(),
             ZikiConstants.CMD_GET_FLASH_DATA.toByte(),
-            0,
+            (payloadLengthByte and 0xFF).toByte(),
             (start and 0xFF).toByte(),
             ((start ushr 8) and 0xFF).toByte(),
             (length and 0xFF).toByte(),

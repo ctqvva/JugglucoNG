@@ -138,6 +138,7 @@ class ZikiBleManager(
     private var flashNewestAtMs = 0L
     private var syncActive = false
     private var syncRetries = 0
+    private var flashPayloadLengthByte = 0
 
     private var cachedStartMs = 0L
 
@@ -169,6 +170,23 @@ class ZikiBleManager(
         }
     }
 
+    /**
+     * The vendor app only waits for 0x02 pushes, but this patch stayed silent for
+     * minutes after subscribing. The command table documents GET_DATA, so ask
+     * once a minute while no live frame has arrived.
+     */
+    private val livePollRunnable = object : Runnable {
+        override fun run() {
+            if (stop || phase != Phase.STREAMING) return
+            val now = System.currentTimeMillis()
+            if (now - lastLiveAtMs > 90_000L) {
+                Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLiveAtMs) / 1000}s)")
+                sendCommand(ZikiProtocol.getRealtime())
+            }
+            handler.postDelayed(this, 60_000L)
+        }
+    }
+
     private val attemptDeadlineRunnable = Runnable {
         if (stop || phase != Phase.CONNECTING) return@Runnable
         Log.w(TAG, "Connect attempt did not finish in ${ATTEMPT_TIMEOUT_MS / 1000}s")
@@ -187,13 +205,22 @@ class ZikiBleManager(
 
     private val syncTimeoutRunnable = Runnable {
         if (syncActive) {
-            Log.w(TAG, "Flash chunk timeout for position $flashNext")
-            syncRetries++
-            if (syncRetries <= SYNC_RETRIES && !stop) {
-                Log.i(TAG, "Retrying flash position $flashNext (${syncRetries + 1})")
+            Log.w(TAG, "Flash chunk timeout for position $flashNext, lengthByte=$flashPayloadLengthByte")
+            if (flashPayloadLengthByte == 0 && syncRetries == 0) {
+                // The vendor SDK builds byte 3 = 0; the sibling BioeCare driver uses
+                // 4. Try the other form once before giving up on the flash path.
+                flashPayloadLengthByte = 4
+                syncRetries = 1
+                Log.i(TAG, "Retrying flash position $flashNext with length byte 4")
                 requestNextFlashChunk()
             } else {
-                abortHistorySync("timeout")
+                syncRetries++
+                if (syncRetries <= SYNC_RETRIES && !stop) {
+                    Log.i(TAG, "Retrying flash position $flashNext (${syncRetries + 1})")
+                    requestNextFlashChunk()
+                } else {
+                    abortHistorySync("timeout")
+                }
             }
         }
     }
@@ -474,6 +501,8 @@ class ZikiBleManager(
                 sendCommand(ZikiProtocol.inqFlashData())
             }
         }, 150L)
+        handler.removeCallbacks(livePollRunnable)
+        handler.postDelayed(livePollRunnable, 60_000L)
         UiRefreshBus.requestStatusRefresh()
     }
 
@@ -491,6 +520,8 @@ class ZikiBleManager(
         if (characteristic.uuid != writeCharacteristic?.uuid) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "Command write failed status=$status")
+        } else {
+            Log.d(TAG, "TX done status=$status")
         }
         handler.removeCallbacks(writeCompletionFallback)
         handler.post {
@@ -560,6 +591,7 @@ class ZikiBleManager(
     private fun dispatchFrame(frame: ByteArray) {
         if (stop) return
         lastFrameAtMs = System.currentTimeMillis()
+        Log.i(TAG, "RX ${frame.size} bytes cmd=0x%02X".format(u8(frame[2])))
         when (u8(frame[2])) {
             ZikiConstants.CMD_GET_DATA -> {
                 val parsed = ZikiProtocol.parseRealtime(frame)
@@ -620,6 +652,14 @@ class ZikiBleManager(
         lastLiveAdc = adc
         lastLiveIndex = reading.index
         lastLiveAtMs = now
+        val persistenceContext = Applic.app
+        if (persistenceContext != null &&
+            ZikiPersistence.noteLiveWindow(persistenceContext, reading.index, now)
+        ) {
+            cachedStartMs = ZikiPersistence.startTimeMs(persistenceContext)
+            Log.i(TAG, "Live index corrected the sensor start to $cachedStartMs")
+            UiRefreshBus.requestStatusRefresh()
+        }
         lastReading = ZikiCurrentSnapshot(now, mmol, adc, reading.index)
         directFailures = 0
         reconnectAttempts = 0
@@ -680,10 +720,15 @@ class ZikiBleManager(
         }
         flashTotal = info.totalPoints
         flashNewestAtMs = System.currentTimeMillis()
+        flashPayloadLengthByte = 0
         val context = Applic.app
         if (context != null) {
             ZikiPersistence.noteHistoryWindow(context, flashTotal, flashNewestAtMs)
             cachedStartMs = ZikiPersistence.startTimeMs(context)
+            Log.i(
+                TAG,
+                "Flash window start=$cachedStartMs total=$flashTotal newest=$flashNewestAtMs",
+            )
         }
         val storedCursor = context?.let { ZikiPersistence.historyCursor(it) } ?: 0
         val start = when {
@@ -715,8 +760,8 @@ class ZikiBleManager(
         }
         val count = minOf(ZikiConstants.FLASH_CHUNK_SIZE, flashTotal - flashNext)
         armSyncTimeout()
-        Log.d(TAG, "Request flash position=$flashNext count=$count")
-        sendCommand(ZikiProtocol.getFlashData(flashNext, count))
+        Log.d(TAG, "Request flash position=$flashNext count=$count lengthByte=$flashPayloadLengthByte")
+        sendCommand(ZikiProtocol.getFlashData(flashNext, count, flashPayloadLengthByte))
     }
 
     private fun onFlashChunk(chunk: ZikiProtocol.FlashChunk) {
@@ -829,6 +874,7 @@ class ZikiBleManager(
         val characteristic = writeCharacteristic ?: return
         val command = txQueue.removeFirstOrNull() ?: return
         txInFlight = true
+        Log.i(TAG, "TX ${hex(command)}")
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeCharacteristic(
@@ -850,8 +896,10 @@ class ZikiBleManager(
             txQueue.addFirst(command)
             Log.w(TAG, "writeCharacteristic did not start — will retry")
             handler.postDelayed({ synchronized(txLock) { pumpTxQueueLocked() } }, 500L)
-        } else if (writeType == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) {
-            handler.postDelayed(writeCompletionFallback, 500L)
+        } else {
+            // Some stacks omit onCharacteristicWrite for this peripheral; release the
+            // queue so the follow-up request is not stuck behind a lost callback.
+            handler.postDelayed(writeCompletionFallback, 2_000L)
         }
     }
 
@@ -989,6 +1037,7 @@ class ZikiBleManager(
     private fun resetSession() {
         handler.removeCallbacks(writeCompletionFallback)
         handler.removeCallbacks(setupTimeoutRunnable)
+        handler.removeCallbacks(livePollRunnable)
         synchronized(txLock) {
             txQueue.clear()
             txInFlight = false
@@ -1008,6 +1057,7 @@ class ZikiBleManager(
         handler.removeCallbacks(watchdogRunnable)
         handler.removeCallbacks(syncTimeoutRunnable)
         handler.removeCallbacks(writeCompletionFallback)
+        handler.removeCallbacks(livePollRunnable)
     }
 
     private fun quitHandlerThread() {
@@ -1075,6 +1125,9 @@ class ZikiBleManager(
     }
 
     private fun u8(value: Byte): Int = value.toInt() and 0xFF
+
+    private fun hex(data: ByteArray): String =
+        data.joinToString(" ") { "%02X".format(it) }
 
     /** Vendor history path replaces an out-of-range word with the previous sample (776 for the first). */
     private fun sanitizeAdc(raw: Int, previous: Int?): Int =
