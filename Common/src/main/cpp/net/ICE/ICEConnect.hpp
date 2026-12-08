@@ -164,15 +164,17 @@ void endConnectionHere() {
         startDone.clear();
         startDone.notify_all();
        }
+bool hasEstablishedTransport() const {
+       const auto current=state.load();
+       return current==JUICE_STATE_CONNECTED||current==JUICE_STATE_COMPLETED;
+       }
 bool requestReconnectIfCurrent(juice_agent_t *candidate,uint64_t generation,
-                               bool protectRecovery=false) {
+                               bool protectRecovery=false,
+                               IceRestartScope scope=IceRestartScope::AnyState) {
        if(!recoveryWake.restart(generation,protectRecovery&&side,[&] {
-           if(!isCurrentAgent(candidate,generation))
-               return false;
-           bool expected=false;
-           if(!endConnect.compare_exchange_strong(expected,true))
-               return false;
-           return true;
+           return claimIceRestart(endConnect,scope,
+                   [&] { return isCurrentAgent(candidate,generation); },
+                   [&] { return hasEstablishedTransport(); });
        })) return false;
        isConnected=false;
        selectedCloneTransport.store(clone_transport_unknown);
