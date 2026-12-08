@@ -1132,6 +1132,33 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="medtrum_setup_device_rejected">This device is not a Medtrum transmitter. Make sure the transmitter is in range and try again.</string>
     <string name="medtrum_serial_hint" translatable="false">1B2C3D4E</string>
     <string name="medtrum_serial_echo" translatable="false">SN %1$s = %2$d</string>
+    <string name="bioe_sensor" translatable="false">Bioecare CGM</string>
+    <string name="bioe_sensor_desc">Device code and the k/b coefficients from your sensor</string>
+    <string name="bioe_device_code_label">Device code</string>
+    <string name="bioe_k_label">Coefficient k</string>
+    <string name="bioe_b_label">Coefficient b</string>
+    <string name="bioe_token_label">Bioecare account token</string>
+    <string name="bioe_load_from_server">Load parameters from server</string>
+    <string name="bioe_server_loading">Loading…</string>
+    <string name="bioe_server_loaded">Parameters loaded from server</string>
+    <string name="bioe_server_load_failed">Could not load parameters from server</string>
+    <string name="bioe_server_load_failed_http">%1$s (HTTP %2$d)</string>
+    <string name="bioe_server_no_device">No sensor with valid parameters found on the server</string>
+    <string name="bioe_threshold_label">Low-current threshold (nA, optional)</string>
+    <string name="bioe_setup_saved_title">Sensor saved</string>
+    <string name="bioe_setup_saved_message">The sensor is saved. Keep it nearby so the app can connect and read it.</string>
+    <string name="bioe_setup_invalid">Enter a device code and finite k/b values (k must be positive)</string>
+    <string name="scgm_sensor" translatable="false">Bioecare SCGM</string>
+    <string name="scgm_sensor_desc">Device code in hex and the k/b coefficients from your sensor</string>
+    <string name="scgm_device_code_label">Device code (hex, lower case)</string>
+    <string name="scgm_setup_invalid">Enter a hex device code and finite k/b values (k must be positive)</string>
+    <string name="novo_sensor" translatable="false">Bioecare NOVO</string>
+    <string name="novo_sensor_desc">Experimental DN- driver: device code and the k/b coefficients from your sensor</string>
+    <string name="novo_device_code_label">Device code (DN-…)</string>
+    <string name="novo_password_low_label">Password low byte (optional)</string>
+    <string name="novo_password_high_label">Password high byte (optional)</string>
+    <string name="novo_setup_invalid">Enter a device code and finite k/b values (k must be positive)</string>
+    <string name="sensor_vendor_bioecare" translatable="false">Bioecare</string>
     <string name="icanhealth_sensor" translatable="false">Sinocare iCan</string>
     <string name="icanhealth_sensor_desc" translatable="false">i3, i6</string>
     <string name="anytime_sensor" translatable="false">Yuwell Anytime</string>
@@ -3944,4 +3971,24 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Cannot save Clarity settings</string>
     <string name="clarity_unavailable">Clarity upload is not available in this build</string>
     <string name="clarity_warning">Unofficial: JugglucoNG signs in and uploads the way Dexcom\'s own app does. Dexcom may change or block this at any time.</string>
+    <string name="ziki_sensor" translatable="false">Ziki CGM</string>
+    <string name="ziki_sensor_desc">Scan the box QR code or enter the 6-character code from the patch.</string>
+    <string name="ziki_code_label">Patch code</string>
+    <string name="ziki_code_hint">6 characters (0-9, A-F)</string>
+    <string name="ziki_code_invalid">The patch code is 6 characters from 0-9 and A-F.</string>
+    <string name="ziki_scan_qr">Scan box QR code</string>
+    <string name="ziki_scan_action">Search nearby patches</string>
+    <string name="ziki_scan_stop">Stop search</string>
+    <string name="ziki_scan_searching">Searching for nearby patches…</string>
+    <string name="ziki_scan_none">No patches found. Move the patch closer and keep Bluetooth on.</string>
+    <string name="ziki_scan_failed">Bluetooth search failed. Check permissions and Bluetooth.</string>
+    <string name="ziki_scan_found">Found %1$d patch(es)</string>
+    <string name="ziki_calibration_action">Calibration (optional)</string>
+    <string name="ziki_calibration_title">Sensor calibration</string>
+    <string name="ziki_k_label">K (slope)</string>
+    <string name="ziki_b_label">B (offset)</string>
+    <string name="ziki_calibration_hint">Only if you have the vendor\'s K and B values. Leave both blank to use the built-in defaults.</string>
+    <string name="ziki_calibration_invalid">Enter both K and B as numbers, or leave both blank.</string>
+    <string name="ziki_setup_saved_title">Patch saved</string>
+    <string name="ziki_setup_searching">Not connected yet. The app keeps trying in the background; the patch connects when it is in range.</string>
 </resources>
