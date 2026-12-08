@@ -16,11 +16,29 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import tk.glucodata.data.journal.JournalIntensity
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ActivityRibbonRenderingTests {
+    @Test
+    fun unsetActivityHasOnlyAStartDotAndSelectedIntensityHasDistinctTracks() {
+        val levels = listOf(null, JournalIntensity.LIGHT, JournalIntensity.MODERATE, JournalIntensity.INTENSE)
+        val bitmap = Bitmap.createBitmap(240, 32, Bitmap.Config.ARGB_8888)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(240f, 32f)) {
+            levels.forEachIndexed { index, level ->
+                drawLoggedActivity(2f + index * 60, 54f + index * 60, 16f, 240f, Color.White, level)
+            }
+        }
+        fun alpha(x: Int, y: Int) = android.graphics.Color.alpha(bitmap.getPixel(x, y))
+        assertTrue(alpha(2, 16) > 0)
+        assertEquals(0, alpha(30, 16))
+        assertEquals(listOf(15, 16), (0 until 32).filter { alpha(90, it) > 0 })
+        assertEquals(listOf(13, 14, 17, 18), (0 until 32).filter { alpha(150, it) > 0 })
+        assertEquals(listOf(11, 12, 15, 16, 19, 20), (0 until 32).filter { alpha(210, it) > 0 })
+    }
+
     @Test
     fun movementHasContinuousRoundEdgesAndUnmeasuredWorkoutsKeepATranslucentInterval() {
         val bitmap = Bitmap.createBitmap(360, 140, Bitmap.Config.ARGB_8888)

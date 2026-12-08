@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
@@ -47,12 +48,15 @@ import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.ui.symbols.Symbols
 
 private const val MINUTE_MS = 60_000L
 internal val activityRibbonChipTop = 36.dp
 internal val activityRibbonCenter = 96.dp
 internal val activityRibbonBottom = activityRibbonCenter + 8.dp
+internal val loggedActivityCenter = activityRibbonBottom + 8.dp
+internal val loggedActivityBottom = loggedActivityCenter + 6.dp
 internal val LocalActivityChartHistory = staticCompositionLocalOf<ActivityChartHistory?> { null }
 
 internal fun JournalEntry.isRawHealthConnectStepBatch(): Boolean =
@@ -70,6 +74,13 @@ internal fun JournalEntry.isRibbonExercise(): Boolean =
 internal val JournalChartMarker.activityEnd: Long?
     get() = durationMinutes?.takeIf { type == JournalEntryType.ACTIVITY && it > 0 }
         ?.let { timestamp + it * MINUTE_MS }
+
+internal fun Density.activityMarkerRibbonY(marker: JournalChartMarker, chartHeight: Float): Float? {
+    if (marker.activityEnd == null) return null
+    val bottom = if (marker.activityFromHealthConnect) activityRibbonBottom else loggedActivityBottom
+    if (bottom.toPx() > chartHeight) return null
+    return (if (marker.activityFromHealthConnect) activityRibbonCenter else loggedActivityCenter).toPx()
+}
 
 internal data class StepRibbonBucket(val start: Long, val end: Long, val count: Long) {
     val stepsPerMinute: Double get() = count.toDouble() * MINUTE_MS / (end - start)
@@ -340,6 +351,39 @@ internal fun DrawScope.drawActivityRibbon(
             path.traceStepEdge(run, last downTo first, stepY, 1, density, timeToX)
             path.close()
             drawPath(path, color.copy(alpha = 0.38f))
+        }
+    }
+}
+
+internal fun JournalIntensity?.activityStrokeCount(): Int = when (this) {
+    null -> 0
+    JournalIntensity.LIGHT -> 1
+    JournalIntensity.MODERATE -> 2
+    JournalIntensity.INTENSE -> 3
+}
+
+internal fun DrawScope.drawLoggedActivity(
+    startX: Float,
+    endX: Float,
+    y: Float,
+    dataWidth: Float,
+    color: Color,
+    intensity: JournalIntensity?,
+) {
+    clipRect(right = dataWidth) {
+        val strokes = intensity.activityStrokeCount()
+        if (strokes == 0) {
+            if (startX in 0f..dataWidth) drawCircle(color, 3.dp.toPx(), Offset(startX, y))
+        } else {
+            // Separate tracks encode a logged category. The measured step trace
+            // keeps its own shape and step-rate scale above these tracks.
+            repeat(strokes) { index ->
+                val trackY = y + (index - (strokes - 1) / 2f) * 4.dp.toPx()
+                drawLine(
+                    color.copy(alpha = 0.60f), Offset(startX, trackY), Offset(endX, trackY),
+                    strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
+                )
+            }
         }
     }
 }

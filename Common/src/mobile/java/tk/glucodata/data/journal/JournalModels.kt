@@ -306,7 +306,9 @@ data class JournalChartMarker(
     /** What [curvePoints] were measured as; a steady-state curve isn't one injection's action. */
     val curveEvidence: JournalCurveEvidence? = null,
     val activeStartMillis: Long? = null,
-    val activeEndMillis: Long? = null
+    val activeEndMillis: Long? = null,
+    val activityFromHealthConnect: Boolean = false,
+    val loggedActivityIntensity: JournalIntensity? = null,
 )
 
 data class JournalActiveInsulinSummary(

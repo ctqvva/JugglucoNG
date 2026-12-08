@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,9 +36,11 @@ import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 import tk.glucodata.Applic
 import tk.glucodata.Natives
-import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
+import tk.glucodata.data.journal.JournalIntensity
+import tk.glucodata.ui.journal.buildJournalChartMarkers
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -108,7 +112,6 @@ class ChartWithoutReadingsTest {
         val importedBounds = workout.fetchSemanticsNode().boundsInRoot
         val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
             .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
-        assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
         assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
         compose.onNodeWithText("6H").performClick()
         compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
@@ -155,8 +158,38 @@ class ChartWithoutReadingsTest {
         compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
+    @Test
+    fun activityChipMovesClearOfTheInsulinHeaderAndStaysTappable() {
+        val now = System.currentTimeMillis()
+        val entry = ribbonJournalEntry(now - 162 * 60_000L).copy(
+            title = "Park walk",
+            sourceRecordId = null,
+            source = JournalEntrySource.MANUAL,
+            intensity = JournalIntensity.INTENSE,
+        )
+        val summary = JournalActiveInsulinSummary(2, 4f, 40, now + 4 * 3_600_000L, iobUnits = 1.2f, eiobUnits = 0.9f)
+        var showHeader by mutableStateOf(false)
+        var tapped: Long? = null
+        compose.setContent {
+            WorkoutsChart(listOf(entry), activeInsulin = summary.takeIf { showHeader }) { tapped = it }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk · Intense").assertHasClickAction()
+        val original = chip.fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { showHeader = true }
+        val header = compose.onNodeWithText("IoB 1.2 U", substring = true).fetchSemanticsNode().boundsInRoot
+        val moved = chip.fetchSemanticsNode().boundsInRoot
+        assertTrue("The chip must yield its original slot to the expanded badge area", original != moved)
+        assertFalse("The chip must stay clear of the insulin header", moved.overlaps(header))
+        chip.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
     @Composable
-    private fun WorkoutsChart(entries: List<JournalEntry>, onEntryClick: (Long) -> Unit) {
+    private fun WorkoutsChart(
+        entries: List<JournalEntry>,
+        activeInsulin: JournalActiveInsulinSummary? = null,
+        onEntryClick: (Long) -> Unit,
+    ) {
         var range by remember { mutableStateOf(TimeRange.H3) }
         DashboardChartSection(
             modifier = Modifier.fillMaxWidth().height(480.dp),
@@ -169,12 +202,8 @@ class ChartWithoutReadingsTest {
             viewMode = 0,
             onTimeRangeSelected = { range = it },
             selectedTimeRange = range,
-            journalMarkers = entries.map {
-                JournalChartMarker(
-                    it.id, it.timestamp, it.type, it.title, 0, "", "${it.durationMinutes}m",
-                    durationMinutes = it.durationMinutes,
-                )
-            },
+            journalMarkers = buildJournalChartMarkers(entries, emptyMap(), "mmol/L"),
+            activeInsulinSummary = activeInsulin,
             healthConnectActivity = true,
             healthConnectExerciseEntries = entries,
             onJournalMarkerClick = onEntryClick,
