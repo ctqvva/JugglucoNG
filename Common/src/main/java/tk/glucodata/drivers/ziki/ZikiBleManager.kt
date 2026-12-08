@@ -66,6 +66,9 @@ class ZikiBleManager(
         private const val MAX_DIRECT_FAILURES = 3
         private const val MGDL_PER_MMOL = ZikiFormula.MGDL_PER_MMOL
 
+        /** How long a known command may wait for its count field before bytes are dropped. */
+        private const val MAX_FRAME_HEADER_WAIT = 64
+
         private val RECONNECT_DELAYS_MS = longArrayOf(
             3_000L,
             10_000L,
@@ -179,8 +182,9 @@ class ZikiBleManager(
         override fun run() {
             if (stop || !linkUp) return
             val now = System.currentTimeMillis()
-            if (phase == Phase.STREAMING && now - lastLiveAtMs > 90_000L) {
-                Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLiveAtMs) / 1000}s)")
+            val lastLive = lastLiveAtMs.takeIf { it > 0L } ?: connectTime
+            if (phase == Phase.STREAMING && now - lastLive > 90_000L) {
+                Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLive) / 1000}s)")
                 sendCommand(ZikiProtocol.getRealtime())
             }
             handler.postDelayed(this, 60_000L)
@@ -249,8 +253,9 @@ class ZikiBleManager(
     override fun getRssi(): Int = readrssi
 
     override fun getStartTimeMs(): Long {
-        if (cachedStartMs > 0L) return cachedStartMs
-        val ctx = Applic.app ?: return 0L
+        val ctx = Applic.app ?: return cachedStartMs
+        // The flash count can inflate this date until a live index corrects it;
+        // re-read rather than caching a stale estimate for the driver's life.
         cachedStartMs = ZikiPersistence.startTimeMs(ctx)
         return cachedStartMs
     }
@@ -569,7 +574,7 @@ class ZikiBleManager(
                 val command = u8(buffer[2])
                 val expected = ZikiProtocol.expectedFrameLength(buffer)
                 if (expected == null) {
-                    if (command in KNOWN_COMMANDS && buffer.size < 16) break
+                    if (command in KNOWN_COMMANDS && buffer.size < MAX_FRAME_HEADER_WAIT) break
                     dropOneByteLocked(buffer)
                     continue
                 }
