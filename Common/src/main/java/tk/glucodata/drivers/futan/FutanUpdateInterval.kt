@@ -28,5 +28,45 @@ enum class FutanUpdateInterval(val seconds: Int) {
 
         fun fromSeconds(seconds: Int): FutanUpdateInterval =
             entries.firstOrNull { it.seconds == seconds } ?: DEFAULT
+
+        /**
+         * Versioned, credential-free wire payload mirrored from phone to watch through
+         * [tk.glucodata.WearPrefsSync]: `<FUTAN-alias>|<seconds>|<monotonicRevision>`.
+         */
+        data class MirroredSelection(
+            val sensorAlias: String,
+            val interval: FutanUpdateInterval,
+            val revision: Long,
+        ) {
+            fun encode(): String = "$sensorAlias|${interval.seconds}|$revision"
+        }
+
+        fun encodeMirroredSelection(
+            sensorId: String,
+            interval: FutanUpdateInterval,
+            revision: Long,
+        ): String? {
+            val alias = FutanLogRedaction.exportAlias(sensorId)
+            if (alias.isEmpty() || revision <= 0L) return null
+            return MirroredSelection(alias, interval, revision).encode()
+        }
+
+        fun parseMirroredSelection(raw: String?): MirroredSelection? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split('|')
+            if (parts.size != 3) return null
+            val alias = parts[0].trim()
+            val seconds = parts[1].toIntOrNull() ?: return null
+            val revision = parts[2].toLongOrNull() ?: return null
+            if (!alias.startsWith(FutanLogRedaction.EXPORT_ALIAS_PREFIX) ||
+                alias.length <= FutanLogRedaction.EXPORT_ALIAS_PREFIX.length
+            ) {
+                return null
+            }
+            val interval = entries.firstOrNull { it.seconds == seconds } ?: return null
+            if (revision <= 0L) return null
+            return MirroredSelection(alias, interval, revision)
+        }
     }
 }

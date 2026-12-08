@@ -2,10 +2,14 @@ package tk.glucodata.drivers.futan
 
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
+import tk.glucodata.Applic
 import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearPrefsSync
+import tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
+import tk.glucodata.settings.SettingsRegistry
 
 object FutanRegistry {
 
@@ -100,6 +104,55 @@ object FutanRegistry {
             return false
         }
         findDriver(sensorId)?.setUpdateInterval(interval)
+        if (!Applic.isWearable) {
+            recordMirroredUpdateInterval(context, sensorId, interval)
+            runCatching { WearPrefsSync.push() }
+                .onFailure { Log.stack(TAG, "setUpdateInterval(WearPrefsSync.push)", it) }
+        }
+        UiRefreshBus.requestStatusRefresh()
+        return true
+    }
+
+    /**
+     * Persists a credential-free, monotonically revisioned interval selection into
+     * [SettingsRegistry.FILE] so [WearPrefsSync] delivers it to the watch (both immediately
+     * and on subsequent reconnect/display-prefs requests) without leaking the raw serial.
+     */
+    internal fun recordMirroredUpdateInterval(
+        context: Context,
+        sensorId: String,
+        interval: FutanUpdateInterval,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String? {
+        val prefs = context.getSharedPreferences(SettingsRegistry.FILE, Context.MODE_PRIVATE)
+        val currentRev = FutanUpdateInterval.parseMirroredSelection(
+            prefs.getString(KEY_FUTAN_UPDATE_INTERVAL, ""),
+        )?.revision ?: 0L
+        val nextRev = maxOf(currentRev + 1L, nowMs.coerceAtLeast(1L))
+        val encoded = FutanUpdateInterval.encodeMirroredSelection(sensorId, interval, nextRev) ?: return null
+        prefs.edit().putString(KEY_FUTAN_UPDATE_INTERVAL, encoded).commit()
+        return encoded
+    }
+
+    /**
+     * Applies a phone-mirrored update interval on the sensor-owning device when the aliased
+     * sensor identity matches this device's active Futan sensor.
+     */
+    @JvmStatic
+    fun applyMirroredUpdateInterval(context: Context, encoded: String?): Boolean {
+        val selection = FutanUpdateInterval.parseMirroredSelection(encoded) ?: return false
+        val activeSn = FutanPersistence.getSerialNumber(context).trim()
+        if (activeSn.isEmpty()) return false
+        if (FutanLogRedaction.exportAlias(activeSn) != selection.sensorAlias) return false
+        val driver = findDriver(activeSn)
+        val current = FutanPersistence.getUpdateInterval(context)
+        if (current == selection.interval && (driver == null || driver.getUpdateInterval() == selection.interval)) {
+            return false
+        }
+        if (!FutanPersistence.setUpdateIntervalForSensor(context, activeSn, selection.interval)) {
+            return false
+        }
+        driver?.setUpdateInterval(selection.interval)
         UiRefreshBus.requestStatusRefresh()
         return true
     }

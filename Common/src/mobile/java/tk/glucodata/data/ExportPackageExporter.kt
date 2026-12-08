@@ -29,6 +29,7 @@ import tk.glucodata.drivers.sibionics.SibionicsSourceJournalBackup
 import tk.glucodata.drivers.aidex.AiDexSourceJournalBackup
 import tk.glucodata.drivers.aidex.AiDexSampleJournal
 import tk.glucodata.drivers.aidex.native.ble.AiDexBleManager
+import tk.glucodata.drivers.futan.FutanLogRedaction
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -582,7 +583,7 @@ object ExportPackageExporter {
                 page.filter { it.isUsable && it.isSealedAt(nowMs, graceMs) }.forEach { display ->
                     sealedMinutes++
                     sealedViewModes += display.viewMode
-                    sealedSerials += display.sensorSerial
+                    sealedSerials += FutanLogRedaction.exportAliasIfFutan(display.sensorSerial) ?: display.sensorSerial
                 }
                 afterMs = page.last().timestamp
             }
@@ -751,7 +752,7 @@ object ExportPackageExporter {
                     CalibrationManager.getSensorEnablementSnapshot().forEach { state ->
                         array.put(
                             JSONObject()
-                                .put("sensorId", state.sensorId)
+                                .put("sensorId", FutanLogRedaction.exportAliasIfFutan(state.sensorId) ?: state.sensorId)
                                 .put("rawEnabled", state.rawEnabled)
                                 .put("autoEnabled", state.autoEnabled)
                         )
@@ -1056,13 +1057,13 @@ object ExportPackageExporter {
         )
         return JSONObject()
             .put("timestamp", timestamp)
-            .put("sensorSerial", sensorSerial)
+            .put("sensorSerial", FutanLogRedaction.exportAliasIfFutan(sensorSerial) ?: sensorSerial)
             .put("valueMgDl", value.toDouble())
             .put("rawValueMgDl", rawValue.toDouble())
             .put("calibratedValueMgDl", calibratedMgDl?.toDouble() ?: JSONObject.NULL)
             .put("sealedMgDl", sealed?.displayMgdl?.toDouble() ?: JSONObject.NULL)
             .put("sealedViewMode", sealed?.viewMode ?: JSONObject.NULL)
-            .put("sealedSensorSerial", sealed?.sensorSerial ?: JSONObject.NULL)
+            .put("sealedSensorSerial", sealed?.sensorSerial?.let { FutanLogRedaction.exportAliasIfFutan(it) ?: it } ?: JSONObject.NULL)
             .put("rate", rate?.toDouble() ?: JSONObject.NULL)
             .put("source", source)
             .put("firstStoredAt", firstStoredAt)
@@ -1072,7 +1073,7 @@ object ExportPackageExporter {
         return JSONObject()
             .put("id", id)
             .put("timestamp", timestamp)
-            .put("sensorSerial", sensorSerial ?: JSONObject.NULL)
+            .put("sensorSerial", sensorSerial?.let { FutanLogRedaction.exportAliasIfFutan(it) ?: it } ?: JSONObject.NULL)
             .put("entryType", entryType)
             .put("title", title)
             .put("note", note ?: JSONObject.NULL)
@@ -1137,7 +1138,7 @@ object ExportPackageExporter {
     private fun CalibrationEntity.toJson(): JSONObject {
         return JSONObject()
             .put("timestamp", timestamp)
-            .put("sensorId", sensorId)
+            .put("sensorId", FutanLogRedaction.exportAliasIfFutan(sensorId) ?: sensorId)
             .put("sensorValue", sensorValue.toDouble())
             .put("sensorValueRaw", sensorValueRaw.toDouble())
             .put("sensorValueStock", sensorValueStock.toDouble())
@@ -1151,7 +1152,7 @@ object ExportPackageExporter {
     private fun DeletedHistoryReading.toJson(): JSONObject {
         return JSONObject()
             .put("timestamp", timestamp)
-            .put("sensorSerial", sensorSerial)
+            .put("sensorSerial", FutanLogRedaction.exportAliasIfFutan(sensorSerial) ?: sensorSerial)
             .put("deletedAt", deletedAt)
     }
 

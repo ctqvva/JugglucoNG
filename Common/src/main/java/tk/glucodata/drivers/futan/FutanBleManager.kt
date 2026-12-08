@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanResult
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import java.util.ArrayDeque
 import java.util.Locale
 import java.util.UUID
@@ -29,12 +30,18 @@ class FutanBleManager(
     companion object {
         private const val TAG = "FutanBLE"
         private const val DISCOVERY_DELAY_MS = 250L
-        private const val MAX_FAILED_ATTEMPTS = 5
+        internal const val MAX_FAILED_ATTEMPTS = 5
+        internal const val FAST_RETRY_DELAY_MS = 3_000L
+        internal const val INITIAL_COOLDOWN_MS = 30_000L
+        internal const val MAX_COOLDOWN_MS = 300_000L
         private const val MAX_TX_QUEUE_SIZE = 64
         private const val MAX_WRITE_RETRIES = 3
         private const val WRITE_RETRY_DELAY_MS = 100L
         internal const val WRITE_COMPLETION_TIMEOUT_MS = 10_000L
-        private const val CONNECT_ATTEMPT_TIMEOUT_MS = 15_000L
+        internal const val HISTORY_RESPONSE_TIMEOUT_MS = 15_000L
+        // Physical traces showed normal autoConnect=true callbacks taking up to 13.9s;
+        // 30s gives passive BLE advertising real headroom while still catching stuck attempts.
+        internal const val CONNECT_ATTEMPT_TIMEOUT_MS = 30_000L
         private const val SUB_CURRENT_TIMEOUT_MS = 10_000L
         // Bluetooth's 20-byte default payload cannot carry one live frame or one
         // history record, so the link asks for a bigger packet before it is used.
@@ -58,6 +65,12 @@ class FutanBleManager(
             is FutanProtocol.Packet.Realtime -> "Realtime(len=${packet.ciphertext.size})"
             is FutanProtocol.Packet.History -> "History(records=${packet.records.size}, last=${packet.last})"
         }
+
+        internal fun cooldownDelayMs(exhaustedBurstCount: Int): Long {
+            if (exhaustedBurstCount <= 1) return INITIAL_COOLDOWN_MS
+            val shift = (exhaustedBurstCount - 1).coerceAtMost(4)
+            return (INITIAL_COOLDOWN_MS shl shift).coerceAtMost(MAX_COOLDOWN_MS)
+        }
     }
 
     override var viewMode: Int = 0
@@ -70,6 +83,8 @@ class FutanBleManager(
     private var txInFlight = false
     private var txGeneration = 0L
     private var writeTimeoutRunnable: Runnable? = null
+    private var historyTimeoutGeneration = 0L
+    private var historyTimeoutRunnable: Runnable? = null
     private var settingsWrite: BluetoothGattCharacteristic? = null
     private var historyWrite: BluetoothGattCharacteristic? = null
     private var authWrite: BluetoothGattCharacteristic? = null
@@ -95,7 +110,7 @@ class FutanBleManager(
     }
     private val subCurrentPollRunnable = object : Runnable {
         override fun run() {
-            if (stopped || !linkUp || mBluetoothGatt == null || !historyCompleted) return
+            if (stopped || paused || stop || !linkUp || mBluetoothGatt == null || !historyCompleted) return
             val interval = updateInterval
             if (!interval.requiresSubCurrentPolling) return
             val current = session ?: return
@@ -127,14 +142,15 @@ class FutanBleManager(
     private var deviceRejected = false
     private var stopped = false
     private var failedAttempts = 0
+    private var exhaustedBursts = 0
+    private var reconnectCooldownUntilMs = 0L
+    internal var clockMs: () -> Long = { SystemClock.elapsedRealtime() }
     private val sink: FutanPublishSink = Applic.app?.let { app ->
         FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN, readingLock) { stop || stopped }
     } ?: FutanNoopSink()
 
     private val reconnectRunnable = Runnable {
-        if (!stopped && !paused && !deviceRejected && !authRejected &&
-            failedAttempts < MAX_FAILED_ATTEMPTS && mBluetoothGatt == null
-        ) {
+        if (!stopped && !paused && !stop && !deviceRejected && !authRejected && mBluetoothGatt == null) {
             connectDevice(0L)
         }
     }
@@ -174,8 +190,40 @@ class FutanBleManager(
     protected override fun connectionAttemptTimeoutMillis(): Long = CONNECT_ATTEMPT_TIMEOUT_MS
 
     protected override fun onConnectionAttemptTimeout() {
+        recordFailedConnectAttempt(scheduleFastRetry = false, reason = "silent connect timeout")
+    }
+
+    @Synchronized
+    private fun recordFailedConnectAttempt(scheduleFastRetry: Boolean, reason: String) {
+        if (stopped || paused || stop || deviceRejected || authRejected) return
         failedAttempts++
-        Log.w(TAG, "silent connect timeout ($failedAttempts/$MAX_FAILED_ATTEMPTS)")
+        if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+            exhaustedBursts++
+            val cooldownMs = cooldownDelayMs(exhaustedBursts)
+            reconnectCooldownUntilMs = clockMs() + cooldownMs
+            Log.w(
+                TAG,
+                "$reason ($failedAttempts/$MAX_FAILED_ATTEMPTS); cooling down ${cooldownMs}ms (burst #$exhaustedBursts)",
+            )
+            handler.removeCallbacks(reconnectRunnable)
+            handler.postDelayed(reconnectRunnable, cooldownMs)
+        } else {
+            Log.w(TAG, "$reason ($failedAttempts/$MAX_FAILED_ATTEMPTS)")
+            if (scheduleFastRetry) {
+                handler.removeCallbacks(reconnectRunnable)
+                handler.postDelayed(reconnectRunnable, FAST_RETRY_DELAY_MS)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun resetRetryBurstForRecovery() {
+        if (stopped || paused || stop || deviceRejected || authRejected) return
+        if (failedAttempts >= MAX_FAILED_ATTEMPTS || reconnectCooldownUntilMs > 0L) {
+            Log.i(TAG, "restarting retry burst after cooldown (prior exhaustedBursts=$exhaustedBursts)")
+        }
+        failedAttempts = 0
+        reconnectCooldownUntilMs = 0L
     }
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean =
@@ -187,13 +235,53 @@ class FutanBleManager(
         val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
             ?: Applic.app?.let { FutanPersistence.getLastBtAddress(it, SerialNumber) }
         if (!known.equals(device.address, ignoreCase = true)) return false
-        return matchDeviceName(device.name, device.address)
+        val matched = matchDeviceName(device.name, device.address)
+        if (matched) resetRetryBurstForRecovery()
+        return matched
+    }
+
+    override fun onScanResult(result: ScanResult) {
+        val device = result.device
+        val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
+            ?: Applic.app?.let { FutanPersistence.getLastBtAddress(it, SerialNumber) }
+        if (device != null && result.rssi > -90 &&
+            !known.isNullOrBlank() && known.equals(device.address, ignoreCase = true)
+        ) {
+            resetRetryBurstForRecovery()
+        }
+        super.onScanResult(result)
+    }
+
+    @Synchronized
+    override fun setPause(pause: Boolean) {
+        super.setPause(pause)
+        if (pause) {
+            handler.removeCallbacks(reconnectRunnable)
+        } else if (!paused && !stopped && !deviceRejected && !authRejected) {
+            resetRetryBurstForRecovery()
+        }
+    }
+
+    @Synchronized
+    override fun reconnect(now: Long): Boolean {
+        if (!stopped && !paused && !stop && !deviceRejected && !authRejected) {
+            resetRetryBurstForRecovery()
+        }
+        return super.reconnect(now)
     }
 
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
-        if (stopped || deviceRejected || authRejected || failedAttempts >= MAX_FAILED_ATTEMPTS) return false
+        if (stopped || paused || stop || deviceRejected || authRejected) return false
         if (mBluetoothGatt != null) return true
+        if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+            val now = clockMs()
+            if (now < reconnectCooldownUntilMs) {
+                return false
+            }
+            failedAttempts = 0
+            reconnectCooldownUntilMs = 0L
+        }
         handler.removeCallbacks(reconnectRunnable)
         return super.connectDevice(delayMillis)
     }
@@ -216,7 +304,11 @@ class FutanBleManager(
             BluetoothProfile.STATE_CONNECTED -> {
                 linkUp = true
                 authRejected = false
-                failedAttempts = 0
+                synchronized(this) {
+                    failedAttempts = 0
+                    exhaustedBursts = 0
+                    reconnectCooldownUntilMs = 0L
+                }
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { address ->
@@ -243,9 +335,11 @@ class FutanBleManager(
                 }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
-                if (!wasUp) failedAttempts++
-                if (failedAttempts < MAX_FAILED_ATTEMPTS) {
-                    handler.postDelayed(reconnectRunnable, 3_000L)
+                if (!wasUp) {
+                    recordFailedConnectAttempt(scheduleFastRetry = true, reason = "connect failed status=$status")
+                } else if (!stopped && !paused && !stop && !deviceRejected && !authRejected) {
+                    handler.removeCallbacks(reconnectRunnable)
+                    handler.postDelayed(reconnectRunnable, FAST_RETRY_DELAY_MS)
                 }
             }
         }
@@ -416,7 +510,15 @@ class FutanBleManager(
             // A late notification must not touch the link that replaced it: its AuthFailed
             // would stop the retry the replacement was started for.
             if (stopped || mBluetoothGatt !== gatt || session !== current) return@post
+            if (packet is FutanProtocol.Packet.History && packet.last) {
+                cancelHistoryResponseTimeout()
+            }
             execute(current.onPacket(packet))
+            if (packet is FutanProtocol.Packet.History && !packet.last &&
+                !stopped && mBluetoothGatt === gatt && session === current && current.historyInFlight
+            ) {
+                armHistoryResponseTimeout(gatt, current)
+            }
         }
     }
 
@@ -428,10 +530,17 @@ class FutanBleManager(
                     if (action.target == FutanSession.Target.AUTH) Log.i(TAG, "t=${System.currentTimeMillis()} writing auth command")
                     enqueue(action.bytes, action.target)
                 }
-                is FutanSession.Action.RequestHistory -> enqueue(
-                    FutanProtocol.historyRequest(action.start, action.count),
-                    FutanSession.Target.HISTORY,
-                )
+                is FutanSession.Action.RequestHistory -> {
+                    val gatt = mBluetoothGatt
+                    val current = session
+                    if (gatt != null && current != null) {
+                        armHistoryResponseTimeout(gatt, current)
+                    }
+                    enqueue(
+                        FutanProtocol.historyRequest(action.start, action.count),
+                        FutanSession.Target.HISTORY,
+                    )
+                }
                 is FutanSession.Action.Record -> {
                     val nowMs = System.currentTimeMillis()
                     if (!action.isHistory) {
@@ -488,10 +597,20 @@ class FutanBleManager(
                     connectionStatus = action.text
                     UiRefreshBus.requestStatusRefresh()
                 }
+                FutanSession.Action.Authorized -> {
+                    connectionStatus = ManagedSensorStatusText.get(R.string.status_connected, "Connected")
+                    UiRefreshBus.requestStatusRefresh()
+                }
                 FutanSession.Action.AuthRejected -> {
+                    cancelHistoryResponseTimeout()
                     authRejected = true
                     mBluetoothGatt?.let { runCatching { it.disconnect() } }
                     UiRefreshBus.requestStatusRefresh()
+                }
+                FutanSession.Action.HistoryTimeout -> {
+                    cancelHistoryResponseTimeout()
+                    Log.w(TAG, "history response timed out after retry; disconnecting to recover")
+                    mBluetoothGatt?.let { runCatching { it.disconnect() } }
                 }
                 is FutanSession.Action.Interval -> {
                     Applic.app?.let { FutanPersistence.setIntervalSecondsForSensor(it, SerialNumber, action.seconds) }
@@ -529,6 +648,7 @@ class FutanBleManager(
                     }
                 }
                 FutanSession.Action.HistoryComplete -> {
+                    cancelHistoryResponseTimeout()
                     sink.flushPending().filterNot { it.isHistory }
                         .forEach { markLocalReadingAccepted(it.record.timestampMs) }
                     sink.drainPublishedLiveTimestamps().forEach { markLocalReadingAccepted(it) }
@@ -638,11 +758,38 @@ class FutanBleManager(
             }
         }
         if (!timedOut) return
+        cancelHistoryResponseTimeout()
         handler.removeCallbacks(subCurrentTimeoutRunnable)
         subCurrentInFlight = false
         subCurrentSentAtMs = 0L
         Log.w(TAG, "write completion timeout after ${WRITE_COMPLETION_TIMEOUT_MS}ms; disconnecting")
         runCatching { gatt.disconnect() }
+    }
+
+    private fun armHistoryResponseTimeout(gatt: BluetoothGatt, current: FutanSession) {
+        cancelHistoryResponseTimeout()
+        val generation = ++historyTimeoutGeneration
+        val timeout = Runnable { onHistoryResponseTimeout(gatt, current, generation) }
+        historyTimeoutRunnable = timeout
+        handler.postDelayed(timeout, HISTORY_RESPONSE_TIMEOUT_MS)
+    }
+
+    private fun cancelHistoryResponseTimeout() {
+        historyTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        historyTimeoutRunnable = null
+        historyTimeoutGeneration++
+    }
+
+    private fun onHistoryResponseTimeout(gatt: BluetoothGatt, current: FutanSession, generation: Long) {
+        if (stopped || mBluetoothGatt !== gatt || session !== current ||
+            historyTimeoutGeneration != generation || !current.historyInFlight
+        ) {
+            return
+        }
+        historyTimeoutRunnable = null
+        historyTimeoutGeneration++
+        Log.w(TAG, "history response timeout after ${HISTORY_RESPONSE_TIMEOUT_MS}ms")
+        execute(current.onHistoryResponseTimeout())
     }
 
     private fun writeNow(entry: Pair<ByteArray, FutanSession.Target>) = writeNow(entry.first, entry.second)
@@ -658,7 +805,7 @@ class FutanBleManager(
             if (logSchedule) Log.i(TAG, "subCurrent polling disabled (interval=5m)")
             return
         }
-        if (stopped || !linkUp || mBluetoothGatt == null || !historyCompleted) return
+        if (stopped || paused || stop || !linkUp || mBluetoothGatt == null || !historyCompleted) return
         val delayMs = subCurrentScheduler.nextPollDelayMs(
             nowMs = nowMs,
             interval = interval,
@@ -687,6 +834,7 @@ class FutanBleManager(
         authWrite = null
         notifyIndex = 0
         notificationsStarted = false
+        cancelHistoryResponseTimeout()
         handler.removeCallbacksAndMessages(null)
         synchronized(txLock) {
             cancelWriteTimeoutLocked()
@@ -709,7 +857,11 @@ class FutanBleManager(
         paused = false
         authRejected = false
         deviceRejected = false
-        failedAttempts = 0
+        synchronized(this) {
+            failedAttempts = 0
+            exhaustedBursts = 0
+            reconnectCooldownUntilMs = 0L
+        }
         resetTransport()
         mBluetoothGatt?.let { runCatching { it.disconnect() } } ?: connectDevice(0L)
         UiRefreshBus.requestStatusRefresh()

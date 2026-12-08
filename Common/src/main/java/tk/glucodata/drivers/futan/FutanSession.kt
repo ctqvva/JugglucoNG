@@ -22,8 +22,10 @@ class FutanSession(
         data class Calibration(val calibration: FutanCalibration) : Action()
         data class CurrentSample(val sample: FutanProtocol.FutanCurrentSample) : Action()
         data class GapUnrecoverable(val fromOrder: Int, val toOrder: Int) : Action()
+        object Authorized : Action()
         object AuthRejected : Action()
         object HistoryComplete : Action()
+        object HistoryTimeout : Action()
     }
 
     var isAuthorized: Boolean = false
@@ -51,6 +53,7 @@ class FutanSession(
     private var historyBatchMaxOrder: Int = -1
     private var historyBatchReceivedCount: Int = 0
     private var historyGapEndOrder: Int = -1
+    private var consecutiveHistoryTimeouts: Int = 0
     private val gapRequestAttempts = HashMap<Int, Int>()
     private var expectedSettingsSubcode: Int? = null
     private val handshakeAdvanced = HashSet<Int>()
@@ -69,6 +72,7 @@ class FutanSession(
         historyBatchMaxOrder = -1
         historyBatchReceivedCount = 0
         historyGapEndOrder = -1
+        consecutiveHistoryTimeouts = 0
         gapRequestAttempts.clear()
         expectedSettingsSubcode = null
         handshakeAdvanced.clear()
@@ -103,6 +107,52 @@ class FutanSession(
         return settingsWrite(FutanProtocol.SUB_CURRENT)
     }
 
+    /**
+     * Handles a bounded history-response deadline firing while [historyInFlight] is true
+     * (either no history packet arrived at all, or the sensor stopped before sending `last = true`).
+     *
+     * Never advances [lastIndex] / [receivedOrder] beyond records already decoded and never
+     * emits [Action.GapUnrecoverable]: a transport timeout does not prove sensor memory eviction.
+     * Retries once in place from the next unreceived order, then emits [Action.HistoryTimeout]
+     * so the transport can recover via disconnect/reconnect.
+     */
+    fun onHistoryResponseTimeout(): List<Action> {
+        if (!isAuthorized || authFailed || !historyInFlight) return emptyList()
+        val batchStart = historyBatchStart
+        val batchMax = historyBatchMaxOrder
+        val batchCount = historyBatchReceivedCount
+        val gapEnd = historyGapEndOrder
+        historyInFlight = false
+        historyGapEndOrder = -1
+
+        if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0) {
+            val attempts = gapRequestAttempts[batchStart] ?: 0
+            if (attempts <= 1) gapRequestAttempts.remove(batchStart)
+            else gapRequestAttempts[batchStart] = attempts - 1
+        }
+
+        if (consecutiveHistoryTimeouts < MAX_HISTORY_TIMEOUT_RETRIES) {
+            consecutiveHistoryTimeouts++
+            val retryStart = if (batchCount > 0 && batchMax >= batchStart) {
+                batchMax + 1
+            } else {
+                batchStart
+            }
+            val targetEnd = maxOf(historyTargetIndex, gapEnd)
+            return if (retryStart >= 0 && retryStart <= FutanProtocol.MAX_ORDER &&
+                (targetEnd < 0 || retryStart <= targetEnd)
+            ) {
+                startHistoryBatch(retryStart, gapEndOrder = if (gapEnd >= retryStart) gapEnd else -1)
+            } else {
+                consecutiveHistoryTimeouts = 0
+                listOf(Action.HistoryComplete)
+            }
+        }
+
+        consecutiveHistoryTimeouts = 0
+        return listOf(Action.HistoryTimeout)
+    }
+
     fun onPacket(packet: FutanProtocol.Packet): List<Action> {
         return when (packet) {
         FutanProtocol.Packet.AuthOk -> {
@@ -110,8 +160,9 @@ class FutanSession(
                 emptyList()
             } else {
                 isAuthorized = true
-                if (requestPortableSerial) settingsWrite(FutanProtocol.SUB_SN)
+                val next = if (requestPortableSerial) settingsWrite(FutanProtocol.SUB_SN)
                 else settingsWrite(FutanProtocol.SUB_MAX_INDEX)
+                listOf(Action.Authorized) + next
             }
         }
 
@@ -119,6 +170,7 @@ class FutanSession(
             isAuthorized = false
             authFailed = true
             historyInFlight = false
+            consecutiveHistoryTimeouts = 0
             listOf(Action.Status("auth rejected"), Action.AuthRejected)
         }
 
@@ -142,6 +194,7 @@ class FutanSession(
             packet.records.forEach { ciphertext ->
                 val record = decode(ciphertext, isHistory = true)
                 if (record != null) {
+                    consecutiveHistoryTimeouts = 0
                     advance(record.order)
                     if (record.order < historyBatchMinOrder) historyBatchMinOrder = record.order
                     if (record.order > historyBatchMaxOrder) historyBatchMaxOrder = record.order
@@ -157,6 +210,7 @@ class FutanSession(
                 val gapEnd = historyGapEndOrder
                 historyInFlight = false
                 historyGapEndOrder = -1
+                consecutiveHistoryTimeouts = 0
 
                 if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
                     // Sensor returned history starting strictly after the requested index,
@@ -355,6 +409,7 @@ class FutanSession(
     companion object {
         const val HISTORY_COUNT = 50
         const val MAX_GAP_REQUEST_ATTEMPTS = 3
+        const val MAX_HISTORY_TIMEOUT_RETRIES = 1
         private const val SUB_ACTIVATION_LEGACY_TIME = 0x05
 
         fun nextStart(lastIndex: Int): Int = maxOf(0, lastIndex + 1)

@@ -32,6 +32,7 @@ object WearPrefsSync {
 
     private val KEY_SENSOR_COLORS = tk.glucodata.settings.KEY_SENSOR_COLORS
     private val KEY_SENSOR_DISPLAY_NAMES = tk.glucodata.settings.KEY_SENSOR_DISPLAY_NAMES
+    private val KEY_FUTAN_UPDATE_INTERVAL = tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -72,7 +73,12 @@ object WearPrefsSync {
      */
     @JvmStatic
     fun apply(context: Context?, data: ByteArray?): Int =
-        applyToPrefs(context, data) { sensorSelectionChanged, sensorColorsChanged, sensorDisplayNamesChanged ->
+        applyToPrefsWithCallbacks(context, data) {
+                sensorSelectionChanged,
+                sensorColorsChanged,
+                sensorDisplayNamesChanged,
+                futanUpdateIntervalChanged,
+            ->
             if (sensorColorsChanged) SensorVisuals.invalidateOverrides()
             if (sensorDisplayNamesChanged) SensorDisplayName.invalidateCache()
             if (sensorSelectionChanged) {
@@ -81,6 +87,12 @@ object WearPrefsSync {
                 // the watch face resolve through; keep it on the phone's primary.
                 if (Applic.isWearable) WearSensorSelectionSync.alignCurrentSensor()
             }
+            if (futanUpdateIntervalChanged && Applic.isWearable && context != null) {
+                tk.glucodata.drivers.futan.FutanRegistry.applyMirroredUpdateInterval(
+                    context,
+                    prefs(context).getString(KEY_FUTAN_UPDATE_INTERVAL, ""),
+                )
+            }
             UiRefreshBus.requestSyncedDataRefresh()
         }
 
@@ -88,6 +100,19 @@ object WearPrefsSync {
         context: Context?,
         data: ByteArray?,
         onApplied: (sensorSelectionChanged: Boolean, sensorColorsChanged: Boolean, sensorDisplayNamesChanged: Boolean) -> Unit,
+    ): Int = applyToPrefsWithCallbacks(context, data) { selection, colors, displayNames, _ ->
+        onApplied(selection, colors, displayNames)
+    }
+
+    internal fun applyToPrefsWithCallbacks(
+        context: Context?,
+        data: ByteArray?,
+        onApplied: (
+            sensorSelectionChanged: Boolean,
+            sensorColorsChanged: Boolean,
+            sensorDisplayNamesChanged: Boolean,
+            futanUpdateIntervalChanged: Boolean,
+        ) -> Unit,
     ): Int {
         if (context == null || data == null || data.isEmpty()) return 0
         val text = try {
@@ -113,6 +138,7 @@ object WearPrefsSync {
         var sensorSelectionChanged = false
         var sensorColorsChanged = false
         var sensorDisplayNamesChanged = false
+        var futanUpdateIntervalChanged = false
         lines.forEach { line ->
             val typeSplit = line.indexOf(':')
             val valueSplit = line.indexOf('=')
@@ -137,6 +163,19 @@ object WearPrefsSync {
                             .joinToString(MultiSensorSelection.SEPARATOR)
                         else -> unescapeLine(raw)
                     }
+                    if (key == KEY_FUTAN_UPDATE_INTERVAL) {
+                        val incoming = tk.glucodata.drivers.futan.FutanUpdateInterval.parseMirroredSelection(value)
+                            ?: return@forEach
+                        val existingRaw = prefs(context).getString(key, "")
+                        val existing = tk.glucodata.drivers.futan.FutanUpdateInterval.parseMirroredSelection(existingRaw)
+                        if (existing != null && incoming.revision < existing.revision) {
+                            // Out-of-order older selection: never revert a newer update interval.
+                            return@forEach
+                        }
+                        if (value != existingRaw || Applic.isWearable) {
+                            futanUpdateIntervalChanged = true
+                        }
+                    }
                     if (key == KEY_SENSOR_SELECTION && value != prefs(context).getString(key, "")) {
                         sensorSelectionChanged = true
                     }
@@ -153,7 +192,12 @@ object WearPrefsSync {
         }
         if (written == 0) return 0
         editor.apply()
-        onApplied(sensorSelectionChanged, sensorColorsChanged, sensorDisplayNamesChanged)
+        onApplied(
+            sensorSelectionChanged,
+            sensorColorsChanged,
+            sensorDisplayNamesChanged,
+            futanUpdateIntervalChanged,
+        )
         return written
     }
 

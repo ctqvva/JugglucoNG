@@ -1,11 +1,14 @@
 package tk.glucodata.drivers.futan
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,19 +38,29 @@ import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.WearEstimateHistoryStore
+import tk.glucodata.WearPrefsSync
 import tk.glucodata.WearSync2
 import tk.glucodata.chart.HistoryChartModelBuilder
 import tk.glucodata.chart.MainSensorOwnership
 import tk.glucodata.data.CloneGlucoseRecoveryRecords
 import tk.glucodata.data.CloneGlucoseRecoveryStore
+import tk.glucodata.data.DeletedHistoryReading
+import tk.glucodata.data.ExportCompression
+import tk.glucodata.data.ExportPackageExporter
 import tk.glucodata.data.HistoryDatabase
 import tk.glucodata.data.HistoryExporter
 import tk.glucodata.data.HistoryReading
 import tk.glucodata.data.HistoryRepository
 import tk.glucodata.data.MobileHistoryRepositoryBridge
 import tk.glucodata.data.ReadingDisplay
+import tk.glucodata.data.SettingsExporter
+import tk.glucodata.data.calibration.CalibrationDatabase
+import tk.glucodata.data.calibration.CalibrationEntity
 import tk.glucodata.data.calibration.CalibrationManager
+import tk.glucodata.data.journal.JournalEntryEntity
 import tk.glucodata.drivers.ManagedSensorUiFamily
+import tk.glucodata.settings.KEY_FUTAN_UPDATE_INTERVAL
+import tk.glucodata.settings.SettingsRegistry
 import tk.glucodata.ui.buildSmoothedConsumerHistory
 import tk.glucodata.ui.stats.StatsAnalytics
 import tk.glucodata.ui.stats.StatsDateRange
@@ -107,6 +120,8 @@ class FutanUpdateIntervalIntegrationTests {
             @JvmStatic @Implementation fun getWearStreamOrigin(sensorId: String?): Long = 0L
             @JvmStatic @Implementation fun getdataptr(serial: String?): Long = 0L
             @JvmStatic @Implementation fun getSensorStartmsec(ptr: Long): Long = 0L
+            @JvmStatic @Implementation fun getDeviceAddress(ptr: Long, local: Boolean): String? = null
+            @JvmStatic @Implementation fun finishSensorById(id: String?): Boolean = true
         }
     }
 
@@ -934,5 +949,397 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(newerAuthMs, afterNewerAuth!!.timeMillis)
         assertEquals(145.0f, afterNewerAuth.primaryValue, 0.01f)
         assertFalse(afterNewerAuth.source == GlucoseReadingSource.SENSOR_ESTIMATE)
+    }
+
+    @Test
+    fun futanCredentialBearingSerialsAreConsistentlyAliasedAcrossExportsIncludingRetiredSensors(): Unit = runBlocking {
+        val activeFutan = "26100AD6517F07"
+        val retiredFutan = "CB123412750817"
+        val ordinaryLibre = "3MH0000ABC"
+        val activeAlias = FutanLogRedaction.exportAlias(activeFutan)
+        val retiredAlias = FutanLogRedaction.exportAlias(retiredFutan)
+        assertFalse(activeAlias == retiredAlias)
+
+        // Only activeFutan is persisted in FutanPersistence; retiredFutan is already retired/absent.
+        FutanPersistence.clear(app)
+        FutanPersistence.setSerialNumber(app, activeFutan)
+        CalibrationDatabase.getInstance(app).calibrationDao().deleteAll()
+        database.journalDao().deleteAllEntries()
+
+        val nowMs = System.currentTimeMillis()
+        val graceMs = maxOf(ReadingDisplay.sealGraceMs(), 24L * 3_600_000L)
+        val tRetired = (nowMs - graceMs - 3 * 3_600_000L) / 60_000L * 60_000L
+        val tActive = (nowMs - graceMs - 2 * 3_600_000L) / 60_000L * 60_000L
+        val tLibre = (nowMs - graceMs - 3_600_000L) / 60_000L * 60_000L
+
+        database.historyDao().insertAll(
+            listOf(
+                HistoryReading(timestamp = tRetired, sensorSerial = retiredFutan, value = 112f, rawValue = 112f, rate = 0f),
+                HistoryReading(timestamp = tActive, sensorSerial = activeFutan, value = 126f, rawValue = 126f, rate = 0f),
+                HistoryReading(timestamp = tLibre, sensorSerial = ordinaryLibre, value = 134f, rawValue = 134f, rate = 0f),
+            ),
+        )
+        database.readingDisplayDao().sealAll(
+            listOf(
+                ReadingDisplay(timestamp = tRetired, sensorSerial = retiredFutan, displayMgdl = 112f, viewMode = 0, calibrationFingerprint = 0L, recordedAt = tRetired),
+                ReadingDisplay(timestamp = tActive, sensorSerial = activeFutan, displayMgdl = 126f, viewMode = 0, calibrationFingerprint = 0L, recordedAt = tActive),
+                ReadingDisplay(timestamp = tLibre, sensorSerial = ordinaryLibre, displayMgdl = 134f, viewMode = 0, calibrationFingerprint = 0L, recordedAt = tLibre),
+            ),
+        )
+        database.historyDao().insertDeletedReadings(
+            listOf(
+                DeletedHistoryReading(timestamp = tRetired - 300_000L, sensorSerial = retiredFutan, deletedAt = tRetired),
+                DeletedHistoryReading(timestamp = tActive - 300_000L, sensorSerial = activeFutan, deletedAt = tActive),
+            ),
+        )
+        database.journalDao().upsertEntries(
+            listOf(
+                JournalEntryEntity(
+                    id = 1L,
+                    timestamp = tRetired,
+                    sensorSerial = retiredFutan,
+                    entryType = "note",
+                    title = "Retired Futan check",
+                    note = null,
+                    amount = null,
+                    glucoseValueMgDl = null,
+                    durationMinutes = null,
+                    intensity = null,
+                    insulinPresetId = null,
+                    source = "manual",
+                    sourceRecordId = null,
+                    createdAt = tRetired,
+                    updatedAt = tRetired,
+                ),
+                JournalEntryEntity(
+                    id = 2L,
+                    timestamp = tActive,
+                    sensorSerial = activeFutan,
+                    entryType = "note",
+                    title = "Active Futan check",
+                    note = null,
+                    amount = null,
+                    glucoseValueMgDl = null,
+                    durationMinutes = null,
+                    intensity = null,
+                    insulinPresetId = null,
+                    source = "manual",
+                    sourceRecordId = null,
+                    createdAt = tActive,
+                    updatedAt = tActive,
+                ),
+                JournalEntryEntity(
+                    id = 3L,
+                    timestamp = tLibre,
+                    sensorSerial = ordinaryLibre,
+                    entryType = "note",
+                    title = "Libre check",
+                    note = null,
+                    amount = null,
+                    glucoseValueMgDl = null,
+                    durationMinutes = null,
+                    intensity = null,
+                    insulinPresetId = null,
+                    source = "manual",
+                    sourceRecordId = null,
+                    createdAt = tLibre,
+                    updatedAt = tLibre,
+                ),
+            ),
+        )
+        CalibrationManager.init(app)
+        CalibrationManager.setEnabledForMode(isRawMode = false, enabled = false, sensorIdOverride = retiredFutan)
+        CalibrationManager.setEnabledForMode(isRawMode = false, enabled = true, sensorIdOverride = activeFutan)
+        CalibrationDatabase.getInstance(app).calibrationDao().insertAll(
+            listOf(
+                CalibrationEntity(
+                    timestamp = tRetired,
+                    sensorId = retiredFutan,
+                    sensorValue = 112f,
+                    sensorValueRaw = 112f,
+                    sensorValueStock = 112f,
+                    valueUnit = 0,
+                    userValue = 115f,
+                    isEnabled = true,
+                    isRawMode = false,
+                ),
+                CalibrationEntity(
+                    timestamp = tActive,
+                    sensorId = activeFutan,
+                    sensorValue = 126f,
+                    sensorValueRaw = 126f,
+                    sensorValueStock = 126f,
+                    valueUnit = 0,
+                    userValue = 124f,
+                    isEnabled = true,
+                    isRawMode = false,
+                ),
+                CalibrationEntity(
+                    timestamp = tLibre,
+                    sensorId = ordinaryLibre,
+                    sensorValue = 134f,
+                    sensorValueRaw = 134f,
+                    sensorValueStock = 134f,
+                    valueUnit = 0,
+                    userValue = 136f,
+                    isEnabled = true,
+                    isRawMode = false,
+                ),
+            ),
+        )
+
+        val points = listOf(
+            tk.glucodata.ui.GlucosePoint(value = 112f, time = "10:00", timestamp = tRetired, rawValue = 112f, sensorSerial = retiredFutan),
+            tk.glucodata.ui.GlucosePoint(value = 126f, time = "10:30", timestamp = tActive, rawValue = 126f, sensorSerial = activeFutan),
+            tk.glucodata.ui.GlucosePoint(value = 134f, time = "10:45", timestamp = tLibre, rawValue = 134f, sensorSerial = ordinaryLibre),
+        )
+
+        // 1. CSV export
+        val csvFile = File(app.cacheDir, "futan-export-alias.csv").apply { delete() }
+        assertTrue(HistoryExporter.exportToCsv(app, Uri.fromFile(csvFile), points, "mg/dL"))
+        val csvText = csvFile.readText()
+        csvFile.delete()
+        assertFalse("Active Futan serial must not leak into CSV", csvText.contains(activeFutan, ignoreCase = true))
+        assertFalse("Active Futan key prefix must not leak into CSV", csvText.contains(activeFutan.take(10), ignoreCase = true))
+        assertFalse("Retired Futan serial must not leak into CSV", csvText.contains(retiredFutan, ignoreCase = true))
+        assertFalse("Retired Futan key prefix must not leak into CSV", csvText.contains(retiredFutan.take(10), ignoreCase = true))
+        assertTrue("Active Futan alias must appear in CSV", csvText.contains(activeAlias))
+        assertTrue("Retired Futan alias must appear in CSV", csvText.contains(retiredAlias))
+        assertTrue("Non-Futan Libre serial must remain untouched in CSV", csvText.contains(ordinaryLibre))
+
+        // 2. Readable text export
+        val txtFile = File(app.cacheDir, "futan-export-alias.txt").apply { delete() }
+        assertTrue(HistoryExporter.exportReadableToFile(app, txtFile, points, "mg/dL"))
+        val txtText = txtFile.readText()
+        txtFile.delete()
+        assertFalse(txtText.contains(activeFutan, ignoreCase = true))
+        assertFalse(txtText.contains(retiredFutan, ignoreCase = true))
+        assertTrue(txtText.contains("[$activeAlias]"))
+        assertTrue(txtText.contains("[$retiredAlias]"))
+        assertTrue(txtText.contains("[$ordinaryLibre]"))
+
+        // 3. JSON ExportPackage backup (history + display + deleted + journal + calibrations + enablement)
+        val pkgFile = File(app.cacheDir, "futan-export-package.json").apply { delete() }
+        val pkgResult = ExportPackageExporter.exportToUri(
+            app,
+            Uri.fromFile(pkgFile),
+            ExportPackageExporter.ExportRequest(
+                includeSettings = false,
+                includeHistory = true,
+                includeCalibrations = true,
+                historyDays = null,
+                compression = ExportCompression.NONE,
+            ),
+        )
+        assertTrue("Export package should succeed: $pkgResult", pkgResult.isSuccess)
+        val pkgText = pkgFile.readText()
+        pkgFile.delete()
+        assertFalse("Active Futan serial must not leak into JSON backup", pkgText.contains(activeFutan, ignoreCase = true))
+        assertFalse("Active Futan key prefix must not leak into JSON backup", pkgText.contains(activeFutan.take(10), ignoreCase = true))
+        assertFalse("Retired Futan serial must not leak into JSON backup", pkgText.contains(retiredFutan, ignoreCase = true))
+        assertFalse("Retired Futan key prefix must not leak into JSON backup", pkgText.contains(retiredFutan.take(10), ignoreCase = true))
+
+        val pkgJson = JSONObject(pkgText)
+        val historyObj = pkgJson.getJSONObject("history")
+        val readingSerials = (0 until historyObj.getJSONArray("readings").length()).map {
+            historyObj.getJSONArray("readings").getJSONObject(it).getString("sensorSerial")
+        }.toSet()
+        assertEquals(setOf(retiredAlias, activeAlias, ordinaryLibre), readingSerials)
+
+        val sealedReadingSerials = (0 until historyObj.getJSONArray("readings").length()).map {
+            historyObj.getJSONArray("readings").getJSONObject(it).getString("sealedSensorSerial")
+        }.toSet()
+        assertEquals(setOf(retiredAlias, activeAlias, ordinaryLibre), sealedReadingSerials)
+
+        val displaySerials = historyObj.getJSONObject("readingDisplay").getJSONArray("sensorSerials").let { arr ->
+            (0 until arr.length()).map { arr.getString(it) }.toSet()
+        }
+        assertEquals(setOf(retiredAlias, activeAlias, ordinaryLibre), displaySerials)
+
+        val deletedSerials = historyObj.getJSONArray("deletedReadings").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("sensorSerial") }.toSet()
+        }
+        assertEquals(setOf(retiredAlias, activeAlias), deletedSerials)
+
+        val journalSerials = historyObj.getJSONArray("journalEntries").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("sensorSerial") }.toSet()
+        }
+        assertEquals(setOf(retiredAlias, activeAlias, ordinaryLibre), journalSerials)
+
+        val calObj = pkgJson.getJSONObject("calibrations")
+        val calSensorIds = calObj.getJSONArray("calibrations").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("sensorId") }.toSet()
+        }
+        assertEquals(setOf(retiredAlias, activeAlias, ordinaryLibre), calSensorIds)
+        val enablementIds = calObj.getJSONArray("sensorEnablement").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).getString("sensorId") }.toSet()
+        }
+        assertTrue(retiredAlias in enablementIds)
+        assertFalse(retiredFutan in enablementIds)
+        assertFalse(activeFutan in enablementIds)
+
+        // 4. Settings journal backup also aliases Futan serials
+        val settingsPayload = SettingsExporter.buildExportPayload(app, includeJournalData = true)
+        val settingsJournalStr = settingsPayload.getJSONObject("journalData").toString()
+        assertFalse(settingsJournalStr.contains(activeFutan, ignoreCase = true))
+        assertFalse(settingsJournalStr.contains(retiredFutan, ignoreCase = true))
+        assertTrue(settingsJournalStr.contains(activeAlias))
+        assertTrue(settingsJournalStr.contains(retiredAlias))
+        assertTrue(settingsJournalStr.contains(ordinaryLibre))
+
+        // Internal Room sensor identities must remain untouched.
+        assertEquals(
+            setOf(retiredFutan, activeFutan, ordinaryLibre),
+            database.historyDao().getReadingsSince(0L).map { it.sensorSerial }.toSet(),
+        )
+    }
+
+    @Test
+    fun futanBleManagerRecoversAfterFiveSilentTimeoutsPreservesTerminalRejectionAndClearsAuthenticatingStatus() {
+        val sensorId = "26100AD6517F07"
+        val mac = "C0:51:D6:0A:10:26"
+        FutanPersistence.clear(app)
+        FutanPersistence.setSerialNumber(app, sensorId)
+        FutanPersistence.setLastBtAddress(app, mac)
+
+        var virtualNowMs = 1_000_000L
+        val manager = FutanBleManager(sensorId, 0L)
+        try {
+            manager.clockMs = { virtualNowMs }
+            manager.mActiveDeviceAddress = mac
+            manager.mActiveBluetoothDevice = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(mac)
+
+            val onTimeoutMethod = FutanBleManager::class.java.getDeclaredMethod("onConnectionAttemptTimeout").apply {
+                isAccessible = true
+            }
+            val executeMethod = FutanBleManager::class.java.getDeclaredMethod("execute", List::class.java).apply {
+                isAccessible = true
+            }
+            val statusField = FutanBleManager::class.java.getDeclaredField("connectionStatus").apply {
+                isAccessible = true
+            }
+
+            // 1. Reproduce 5 consecutive silent connect timeouts (matching physical trace 358e727d).
+            repeat(4) { attempt ->
+                onTimeoutMethod.invoke(manager)
+                assertTrue("Attempt ${attempt + 1} within burst must allow retry", manager.connectDevice(60_000L))
+                manager.disconnect()
+            }
+            // 5th silent timeout exhausts burst #1 -> enters 30s cooldown (blocks tight-loop immediate retry).
+            onTimeoutMethod.invoke(manager)
+            assertFalse("Immediate retry inside cooldown must be held back", manager.connectDevice(60_000L))
+
+            virtualNowMs += FutanBleManager.INITIAL_COOLDOWN_MS - 1L
+            assertFalse("Still inside 30s cooldown", manager.connectDevice(60_000L))
+
+            // Once cooldown expires, sensor availability recovers AUTOMATICALLY without manual softReconnect().
+            virtualNowMs += 1L
+            assertTrue("Must automatically start a fresh retry burst after cooldown", manager.connectDevice(60_000L))
+            manager.disconnect()
+
+            // 2. Second exhausted burst escalates cooldown to 60s; loss-of-signal reconnect() restarts burst cleanly.
+            repeat(FutanBleManager.MAX_FAILED_ATTEMPTS) { onTimeoutMethod.invoke(manager) }
+            virtualNowMs += FutanBleManager.INITIAL_COOLDOWN_MS + 1_000L
+            assertFalse("Burst #2 cooldown is 60s, so 31s is still cooling down", manager.connectDevice(60_000L))
+
+            // Loss-of-signal alarm recovery restarts burst immediately even while in 60s cooldown.
+            val lossRecoveryNow = System.currentTimeMillis() + 300_000L
+            assertTrue("Loss-of-signal reconnect must restart burst", manager.reconnect(lossRecoveryNow))
+            manager.disconnect()
+
+            // 3. BLE scan rediscovery also restarts a cooled-down burst immediately.
+            repeat(FutanBleManager.MAX_FAILED_ATTEMPTS) { onTimeoutMethod.invoke(manager) }
+            assertFalse(manager.connectDevice(60_000L))
+            val scanResult = ScanResult(
+                BluetoothAdapter.getDefaultAdapter().getRemoteDevice(mac),
+                null,
+                -68,
+                0L,
+            )
+            manager.onScanResult(scanResult)
+            assertTrue("BLE scan rediscovery must allow immediate reconnect", manager.connectDevice(60_000L))
+            manager.disconnect()
+
+            // 4. Pause/stop and terminal rejections MUST still block automatic reconnects and rediscovery.
+            manager.setPause(true)
+            assertFalse(manager.connectDevice(60_000L))
+            manager.onScanResult(scanResult)
+            assertFalse(manager.connectDevice(60_000L))
+            manager.setPause(false)
+
+            manager.softDisconnect()
+            assertFalse(manager.connectDevice(60_000L))
+            manager.onScanResult(scanResult)
+            assertFalse(manager.connectDevice(60_000L))
+            manager.softReconnect()
+            manager.disconnect()
+
+            executeMethod.invoke(manager, listOf(FutanSession.Action.AuthRejected))
+            assertTrue(manager.isAuthRejected())
+            assertFalse("authRejected must permanently block automatic reconnect", manager.connectDevice(60_000L))
+            manager.onScanResult(scanResult)
+            assertFalse("authRejected must stay blocked after scan rediscovery", manager.connectDevice(60_000L))
+
+            // 5. Stale "Authenticating" status transitions back to "Connected" on Action.Authorized.
+            statusField.set(manager, "Authenticating")
+            assertEquals("Authenticating", manager.getConnectionStatus())
+            executeMethod.invoke(manager, listOf(FutanSession.Action.Authorized))
+            assertEquals(
+                tk.glucodata.drivers.ManagedSensorStatusText.get(tk.glucodata.R.string.status_connected, "Connected"),
+                manager.getConnectionStatus(),
+            )
+        } finally {
+            manager.terminateManagedSensor(wipeData = false)
+        }
+    }
+
+    @Test
+    fun phoneFutanIntervalSelectionMirrorsCredentialFreeVersionedPayloadToWatch(): Unit {
+        val sensorId = "26100AD6517F07"
+        val alias = FutanLogRedaction.exportAlias(sensorId)
+        FutanPersistence.clear(app)
+        FutanPersistence.setSerialNumber(app, sensorId)
+        app.getSharedPreferences(SettingsRegistry.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+
+        assertTrue(FutanRegistry.setUpdateInterval(app, sensorId, FutanUpdateInterval.SEC_15))
+        val wire15s = WearPrefsSync.encode(app).toString(Charsets.UTF_8)
+        assertFalse("Raw Futan serial must never appear in WearPrefsSync wire payload", wire15s.contains(sensorId, ignoreCase = true))
+        assertFalse("Futan auth-key prefix must never appear in WearPrefsSync wire payload", wire15s.contains(sensorId.take(10), ignoreCase = true))
+        assertTrue(wire15s.contains("s:$KEY_FUTAN_UPDATE_INTERVAL=$alias|15|"))
+
+        assertTrue(FutanRegistry.setUpdateInterval(app, sensorId, FutanUpdateInterval.MIN_5))
+        val wire5m = WearPrefsSync.encode(app).toString(Charsets.UTF_8)
+        assertTrue(wire5m.contains("s:$KEY_FUTAN_UPDATE_INTERVAL=$alias|300|"))
+
+        val parsed15 = FutanUpdateInterval.parseMirroredSelection(
+            wire15s.lines().first { it.startsWith("s:$KEY_FUTAN_UPDATE_INTERVAL=") }.substringAfter('='),
+        )!!
+        val parsed5 = FutanUpdateInterval.parseMirroredSelection(
+            wire5m.lines().first { it.startsWith("s:$KEY_FUTAN_UPDATE_INTERVAL=") }.substringAfter('='),
+        )!!
+        assertTrue("Later phone selection must carry strictly higher revision", parsed5.revision > parsed15.revision)
+
+        // Applying 5m then out-of-order 15s on a simulated watch context keeps 5m intact.
+        val watchPrefs = app.getSharedPreferences(SettingsRegistry.FILE, Context.MODE_PRIVATE)
+        watchPrefs.edit().clear().commit()
+        var intervalNotifications = 0
+        WearPrefsSync.applyToPrefsWithCallbacks(app, wire5m.toByteArray(Charsets.UTF_8)) { _, _, _, futanChanged ->
+            if (futanChanged) intervalNotifications++
+        }
+        assertEquals(1, intervalNotifications)
+        assertEquals(
+            FutanUpdateInterval.MIN_5,
+            FutanUpdateInterval.parseMirroredSelection(watchPrefs.getString(KEY_FUTAN_UPDATE_INTERVAL, ""))?.interval,
+        )
+
+        // Late out-of-order 15s message must be ignored.
+        WearPrefsSync.applyToPrefsWithCallbacks(app, wire15s.toByteArray(Charsets.UTF_8)) { _, _, _, futanChanged ->
+            if (futanChanged) intervalNotifications++
+        }
+        assertEquals(1, intervalNotifications)
+        assertEquals(
+            FutanUpdateInterval.MIN_5,
+            FutanUpdateInterval.parseMirroredSelection(watchPrefs.getString(KEY_FUTAN_UPDATE_INTERVAL, ""))?.interval,
+        )
     }
 }

@@ -64,7 +64,10 @@ class FutanTransportTests {
     fun managerGuardsTheSharedConnectEntryPoint() {
         val source = sourceOf("FutanBleManager")
         assertTrue(
-            source.contains("stopped || deviceRejected || authRejected || failedAttempts >= MAX_FAILED_ATTEMPTS"),
+            source.contains("stopped || paused || stop || deviceRejected || authRejected"),
+        )
+        assertTrue(
+            source.contains("now < reconnectCooldownUntilMs"),
         )
     }
 
@@ -304,6 +307,55 @@ class FutanTransportTests {
         assertFalse("SensorBluetooth must use cb.logSerial() in connectToActiveDevice", btSource.contains("\"connectToActiveDevice(\" + cb.SerialNumber"))
         assertFalse("SensorBluetooth must use cb.logSerial() in checkandconnect", btSource.contains("\"checkandconnect(\" + cb.SerialNumber"))
         assertFalse("SensorBluetooth must redact mActiveDeviceAddress in checkBluetoothAddress", btSource.contains("\"checkBluetoothAddress(\" + cb.mActiveDeviceAddress"))
+    }
+
+    @Test
+    fun historyResponseDeadlineIsBoundedConnectionScopedAndUpdatesAuthStatus() {
+        val source = sourceOf("FutanBleManager")
+        assertTrue(
+            "HISTORY_RESPONSE_TIMEOUT_MS must be bounded",
+            FutanBleManager.HISTORY_RESPONSE_TIMEOUT_MS in 5_000L..30_000L,
+        )
+        assertTrue(
+            "CONNECT_ATTEMPT_TIMEOUT_MS must give autoConnect headroom above 15s",
+            FutanBleManager.CONNECT_ATTEMPT_TIMEOUT_MS >= 30_000L,
+        )
+        assertEquals(30_000L, FutanBleManager.cooldownDelayMs(1))
+        assertEquals(60_000L, FutanBleManager.cooldownDelayMs(2))
+        assertEquals(120_000L, FutanBleManager.cooldownDelayMs(3))
+        assertEquals(240_000L, FutanBleManager.cooldownDelayMs(4))
+        assertEquals(300_000L, FutanBleManager.cooldownDelayMs(5))
+        assertEquals(300_000L, FutanBleManager.cooldownDelayMs(20))
+        assertTrue(source.contains("armHistoryResponseTimeout(gatt, current)"))
+        assertTrue(source.contains("cancelHistoryResponseTimeout()"))
+        assertTrue(
+            source.contains(
+                "if (stopped || mBluetoothGatt !== gatt || session !== current ||\n" +
+                    "            historyTimeoutGeneration != generation || !current.historyInFlight",
+            ),
+        )
+        assertTrue(source.contains("FutanSession.Action.Authorized ->"))
+    }
+
+    @Test
+    fun exportAliasIsDeterministicNonReversibleIdempotentAndPreservesNonFutanIds() {
+        val qrSerial = "26100AD6517F07"
+        val cbSerial = "CB123412750817"
+        val aliasUpper = FutanLogRedaction.exportAliasIfFutan(qrSerial)!!
+        val aliasLower = FutanLogRedaction.exportAliasIfFutan(qrSerial.lowercase())!!
+        assertEquals(aliasUpper, aliasLower)
+        assertTrue(aliasUpper.startsWith(FutanLogRedaction.EXPORT_ALIAS_PREFIX))
+        assertFalse(aliasUpper.contains("26100AD651", ignoreCase = true))
+        assertFalse(aliasUpper.contains("7F07", ignoreCase = true))
+        assertEquals(aliasUpper, FutanLogRedaction.exportAliasIfFutan(aliasUpper))
+
+        val cbAlias = FutanLogRedaction.exportAliasIfFutan(cbSerial)!!
+        assertTrue(cbAlias.startsWith(FutanLogRedaction.EXPORT_ALIAS_PREFIX))
+        assertFalse(aliasUpper == cbAlias)
+
+        listOf("3MH0000ABC", "DXCM123456", "SIBI:0123456789ABCDEF", "imported", "unknown").forEach { ordinary ->
+            assertEquals(ordinary, FutanLogRedaction.exportAliasIfFutan(ordinary))
+        }
     }
 
 }

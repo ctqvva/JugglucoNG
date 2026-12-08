@@ -26,6 +26,7 @@ import tk.glucodata.data.food.FoodLibraryDatabase
 import tk.glucodata.data.food.recordFoodRestoreCommit
 import tk.glucodata.data.journal.JournalFoodEntity
 import tk.glucodata.data.journal.JournalInsulinPresetEntity
+import tk.glucodata.drivers.futan.FutanLogRedaction
 import java.io.File
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
@@ -568,7 +569,7 @@ object SettingsExporter {
         return JSONObject()
             .put("id", id)
             .put("timestamp", timestamp)
-            .putNullable("sensorSerial", sensorSerial)
+            .putNullable("sensorSerial", sensorSerial?.let { FutanLogRedaction.exportAliasIfFutan(it) ?: it })
             .put("entryType", entryType)
             .put("title", title)
             .putNullable("note", note)
