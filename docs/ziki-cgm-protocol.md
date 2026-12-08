@@ -38,9 +38,8 @@ Merge coordination: this driver lives on the same branch as BIOE/SCGM/NOVO. The
 BIOE driver's `matchesBioeName()` used `startsWith("BECGM")`, which also matches
 `BECGMCARE_`; the branch now excludes `BECGMCARE_` in `BioeBleManager` so a Ziki
 advert cannot be claimed by the BIOE callback. Native family codes on this branch
-are BIOE 9, SCGM 10, NOVO 11 and ZIKI 12. Current main already uses 9 for managed
-Libre 3, so merging this branch must renumber the unreleased BIOE/SCGM/NOVO codes
-(or move Libre 3); ZIKI 12 stays free either way.
+are BIOE 13, SCGM 14, NOVO 15 and ZIKI 12, leaving current main's managed Libre 3
+code 9 untouched.
 
 ## 1. Onboarding parity
 

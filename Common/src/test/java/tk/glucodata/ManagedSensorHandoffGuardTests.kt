@@ -65,7 +65,6 @@ class ManagedSensorHandoffGuardTests {
     }
 
     @Test
-    @Test
     fun medtrumHandoffDoesNotOverwriteAnActiveLocalMedtrumSession() {
         assertFalse(shouldApplyMedtrumHandoff("493008040", "493008040", reads("493008040")))
         assertFalse(shouldApplyMedtrumHandoff("177195435", "493008040", reads("177195435")))
