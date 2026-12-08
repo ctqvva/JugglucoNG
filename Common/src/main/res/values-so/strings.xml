@@ -3806,4 +3806,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="clarity_save_settings_error">Lama kaydin karo dejinta Clarity</string>
     <string name="clarity_unavailable">Soo raridda Clarity lagama heli karo noocan</string>
     <string name="clarity_warning">Aan rasmi ahayn: JugglucoNG wuxuu u galaa oo u soo raraa sida app-ka Dexcom laftiisa. Dexcom wuu beddeli karaa ama xannibi karaa wakhti kasta.</string>
+    <string name="dashboard_glucose_chart_dots">U muuji cabbirrada gulukoosta sida dhibco</string>
+    <string name="dashboard_glucose_chart_dot_size">Cabbirka dhibcaha garaafka gulukoosta</string>
 </resources>

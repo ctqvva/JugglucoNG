@@ -3665,4 +3665,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_save_settings_error">Kan de Clarity-instellingen niet opslaan</string>
     <string name="clarity_unavailable">Clarity-upload is niet beschikbaar in deze versie</string>
     <string name="clarity_warning">Onofficieel: JugglucoNG meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
+    <string name="dashboard_glucose_chart_dots">Glucosemetingen als stippen weergeven</string>
+    <string name="dashboard_glucose_chart_dot_size">Grootte van de stippen in de glucosegrafiek</string>
 </resources>

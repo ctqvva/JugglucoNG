@@ -3684,4 +3684,6 @@
     <string name="clarity_save_settings_error">Nie można zapisać ustawień Clarity</string>
     <string name="clarity_unavailable">Przesyłanie do Clarity jest niedostępne w tej wersji</string>
     <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
+    <string name="dashboard_glucose_chart_dots">Wyświetlaj odczyty glukozy jako punkty</string>
+    <string name="dashboard_glucose_chart_dot_size">Rozmiar punktów na wykresie glukozy</string>
 </resources>

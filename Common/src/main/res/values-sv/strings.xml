@@ -3623,4 +3623,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Det går inte att spara Clarity-inställningarna</string>
     <string name="clarity_unavailable">Clarity-uppladdning är inte tillgänglig i den här versionen</string>
     <string name="clarity_warning">Inofficiellt: JugglucoNG loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
+    <string name="dashboard_glucose_chart_dots">Visa glukosvärden som punkter</string>
+    <string name="dashboard_glucose_chart_dot_size">Punktstorlek i glukosdiagrammet</string>
 </resources>

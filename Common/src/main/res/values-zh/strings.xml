@@ -3785,4 +3785,6 @@
     <string name="clarity_save_settings_error">无法保存 Clarity 设置</string>
     <string name="clarity_unavailable">此版本不提供 Clarity 上传</string>
     <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
+    <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
+    <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
 </resources>

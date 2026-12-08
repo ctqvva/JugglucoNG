@@ -3718,4 +3718,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Не вдається зберегти налаштування Clarity</string>
     <string name="clarity_unavailable">Завантаження в Clarity недоступне в цій збірці</string>
     <string name="clarity_warning">Неофіційно: JugglucoNG входить і завантажує дані так само, як застосунок Dexcom. Dexcom може змінити або заблокувати це будь-коли.</string>
+    <string name="dashboard_glucose_chart_dots">Показувати показники глюкози крапками</string>
+    <string name="dashboard_glucose_chart_dot_size">Розмір крапок на графіку глюкози</string>
 </resources>

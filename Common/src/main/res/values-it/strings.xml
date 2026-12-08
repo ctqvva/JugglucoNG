@@ -3614,4 +3614,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Impossibile salvare le impostazioni di Clarity</string>
     <string name="clarity_unavailable">Il caricamento su Clarity non è disponibile in questa versione</string>
     <string name="clarity_warning">Non ufficiale: JugglucoNG accede e carica i dati come l\'app di Dexcom stessa. Dexcom può modificarlo o bloccarlo in qualsiasi momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostra le letture del glucosio come punti</string>
+    <string name="dashboard_glucose_chart_dot_size">Dimensione dei punti nel grafico del glucosio</string>
 </resources>

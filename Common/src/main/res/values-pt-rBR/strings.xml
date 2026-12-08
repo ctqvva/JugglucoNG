@@ -3678,4 +3678,6 @@
     <string name="clarity_save_settings_error">Não é possível salvar as configurações do Clarity</string>
     <string name="clarity_unavailable">O envio para o Clarity não está disponível nesta versão</string>
     <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
 </resources>

@@ -3690,4 +3690,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_save_settings_error">A Clarity-beállítások nem menthetők</string>
     <string name="clarity_unavailable">A Clarity-feltöltés ebben a verzióban nem érhető el</string>
     <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
+    <string name="dashboard_glucose_chart_dots">Glükózértékek megjelenítése pontokként</string>
+    <string name="dashboard_glucose_chart_dot_size">Pontméret a glükózgrafikonon</string>
 </resources>

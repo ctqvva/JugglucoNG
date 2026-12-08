@@ -3889,4 +3889,6 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_save_settings_error">No se pueden guardar los ajustes de Clarity</string>
     <string name="clarity_unavailable">La subida a Clarity no está disponible en esta versión</string>
     <string name="clarity_warning">No oficial: JugglucoNG inicia sesión y sube datos igual que la propia app de Dexcom. Dexcom puede cambiarlo o bloquearlo en cualquier momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar las lecturas de glucosa como puntos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamaño de los puntos del gráfico de glucosa</string>
 </resources>

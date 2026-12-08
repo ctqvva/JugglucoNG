@@ -3722,4 +3722,6 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_save_settings_error">Clarity-ийн тохиргоог хадгалж чадахгүй байна</string>
     <string name="clarity_unavailable">Энэ хувилбарт Clarity руу байршуулах боломжгүй</string>
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
+    <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
+    <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
 </resources>

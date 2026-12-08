@@ -3650,4 +3650,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_save_settings_error">Clarity ayarları kaydedilemiyor</string>
     <string name="clarity_unavailable">Clarity yüklemesi bu sürümde kullanılamıyor</string>
     <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
+    <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
+    <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
 </resources>
