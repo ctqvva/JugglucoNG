@@ -30,7 +30,7 @@ class ActivityRibbonRenderingTests {
             StepRibbonBucket(180_000L, 240_000L, 35L),
             StepRibbonBucket(300_000L, 360_000L, 12L),
         ))
-        val cycling = RibbonExercise(420_000L, 660_000L, "cycling", "Cycling", "Cycling", "4 min")
+        val cycling = 420_000L to 660_000L
         val toX: (Long) -> Float = { it / 2_000f }
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(360f, 140f)) {
             drawActivityRibbon(steps, listOf(cycling), 0L, 720_000L, 360f, 140f, Color.White, toX)

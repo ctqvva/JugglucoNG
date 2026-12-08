@@ -34,6 +34,7 @@ import tk.glucodata.Applic
 import tk.glucodata.Natives
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntry
+import tk.glucodata.data.journal.JournalEntrySource
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -90,14 +91,24 @@ class ChartWithoutReadingsTest {
     }
 
     @Test
-    fun importedWorkoutUsesTheSameChipAndEditorWhenTheChartRangeChanges() {
+    fun importedAndManualActivityUseTheSameDurationChipAndPlacement() {
         val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val manual = entry.copy(
+            id = 43L,
+            timestamp = entry.timestamp - 60 * 60_000L,
+            title = "Manual exercise",
+            sourceRecordId = null,
+            source = JournalEntrySource.MANUAL,
+        )
         var tapped: Long? = null
-        compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
+        compose.setContent { WorkoutsChart(listOf(entry, manual)) { tapped = it } }
         val workout = compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
-        compose.onNodeWithText("Legacy chip").assertDoesNotExist()
+        val importedBounds = workout.fetchSemanticsNode().boundsInRoot
+        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
+            .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
+        assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
+        assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
         compose.onNodeWithText("6H").performClick()
-        compose.onNodeWithText("Legacy chip").assertDoesNotExist()
         compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
         workout.performTouchInput { click() }
         compose.runOnIdle { assertEquals(entry.id, tapped) }
@@ -106,13 +117,12 @@ class ChartWithoutReadingsTest {
     @Test
     fun overlappingWorkoutsOfferBothExistingJournalEntries() {
         val first = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L).copy(title = "Park walk")
-        val second = first.copy(id = 43L, title = "Cycling", sourceRecordId = "health_connect:exercise:bike")
+        val second = first.copy(id = 43L, title = "Cycling", sourceRecordId = "health_connect:exercise:bike", durationMinutes = 20)
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(first, second)) { tapped = it } }
 
-        compose.onNodeWithContentDescription("Park walk · 52 min").performTouchInput { click() }
-        compose.onNodeWithText(" · Park walk · 52 min", substring = true).assertExists()
-        compose.onNodeWithText(" · Cycling · 52 min", substring = true).performClick()
+        compose.onNodeWithContentDescription("Park walk · 52 min").assertHasClickAction()
+        compose.onNodeWithContentDescription("Cycling · 20 min").performClick()
         compose.runOnIdle { assertEquals(second.id, tapped) }
     }
 
@@ -131,7 +141,10 @@ class ChartWithoutReadingsTest {
             onTimeRangeSelected = { range = it },
             selectedTimeRange = range,
             journalMarkers = entries.map {
-                JournalChartMarker(it.id, it.timestamp, it.type, it.title, 0, "", "Legacy chip")
+                JournalChartMarker(
+                    it.id, it.timestamp, it.type, it.title, 0, "", "${it.durationMinutes}m",
+                    durationMinutes = it.durationMinutes,
+                )
             },
             healthConnectActivity = true,
             healthConnectExerciseEntries = entries,

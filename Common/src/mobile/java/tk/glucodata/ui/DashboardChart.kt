@@ -1522,13 +1522,12 @@ fun InteractiveGlucoseChart(
             emptyList()
         }
     }
-    val plotJournalMarkers = remember(journalMarkers, healthConnectActivity, healthConnectExerciseEntries) {
-        if (healthConnectActivity && healthConnectExerciseEntries.isNotEmpty()) {
-            val ribbonIds = healthConnectExerciseEntries.mapTo(mutableSetOf()) { it.id }
-            journalMarkers.filterNot { it.entryId in ribbonIds }
-        } else {
-            journalMarkers
-        }
+    val exerciseByEntryId = remember(ribbonExercises) {
+        ribbonExercises.mapNotNull { exercise -> exercise.entryId?.let { it to exercise } }.toMap()
+    }
+    val activityIntervals = remember(journalMarkers, ribbonExercises) {
+        journalMarkers.mapNotNull { marker -> marker.activityEnd?.let { marker.timestamp to it } } +
+            ribbonExercises.filter { it.entryId == null }.map { it.start to it.end }
     }
     val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
         if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
@@ -1562,8 +1561,8 @@ fun InteractiveGlucoseChart(
     // Each insulin keeps its layer, and the band one scale, whatever part of the journal is on
     // screen, so nothing moves up or down as the chart is panned or zoomed: the band's height
     // is a typical day's peak, and a day that peaks higher stands taller than the band.
-    val insulinLayers = remember(plotJournalMarkers) { insulinLayersOf(plotJournalMarkers) }
-    val insulinDoses = remember(plotJournalMarkers, insulinLayers) { insulinDosesOf(plotJournalMarkers, insulinLayers) }
+    val insulinLayers = remember(journalMarkers) { insulinLayersOf(journalMarkers) }
+    val insulinDoses = remember(journalMarkers, insulinLayers) { insulinDosesOf(journalMarkers, insulinLayers) }
     val insulinBandScale by produceState(0f, insulinDoses) {
         value = withContext(Dispatchers.Default) {
             InsulinActivityStack.scaleFor(InsulinActivityStack.typicalDailyPeak(insulinDoses))
@@ -3103,7 +3102,7 @@ fun InteractiveGlucoseChart(
                 }
 
                 drawActivityRibbon(
-                    activityStepRuns, ribbonExercises, viewportStart, viewportEnd,
+                    activityStepRuns, activityIntervals, viewportStart, viewportEnd,
                     dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
                 )
 
@@ -3840,7 +3839,7 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                val visibleJournalMarkers = plotJournalMarkers.filter { marker ->
+                val visibleJournalMarkers = journalMarkers.filter { marker ->
                     val bandStart = marker.activeStartMillis ?: marker.timestamp
                     val bandEnd = marker.activeEndMillis ?: marker.timestamp
                     bandEnd >= viewportStart && bandStart <= viewportEnd
@@ -4037,6 +4036,7 @@ fun InteractiveGlucoseChart(
                         )
                         val markerEdgeInset = 6.dp.toPx()
                         visibleEventMarkers.forEach { marker ->
+                            if (marker.activityEnd != null && chartHeight >= activityRibbonBottom.toPx()) return@forEach
                             val markerX = timeToDataX(marker.timestamp)
                             if (markerX !in 0f..dataWidth) return@forEach
                             val tint = Color(marker.accentColor)
@@ -4136,7 +4136,11 @@ fun InteractiveGlucoseChart(
                 val range = (renderedYMax - renderedYMin).takeIf { it > 0.001f } ?: 1f
                 (chartHeightPx - ((value - renderedYMin) / range) * chartHeightPx).coerceIn(0f, chartHeightPx)
             }
+            val activityRibbonY = with(LocalDensity.current) { activityRibbonCenter.toPx() }
+            val activityRibbonFits = chartHeightPx >= with(LocalDensity.current) { activityRibbonBottom.toPx() }
+            val activityChipTop = with(LocalDensity.current) { activityRibbonChipTop.toPx() }
             fun markerOverlayY(marker: JournalChartMarker): Float? {
+                if (activityRibbonFits && marker.activityEnd != null) return activityRibbonY
                 return (marker.chartGlucoseValue ?: journalTraceValue(marker))
                     ?.let(overlayValueToY)
                     ?.takeIf { it.isFinite() }
@@ -4181,17 +4185,6 @@ fun InteractiveGlucoseChart(
             val journalChipGapPx = with(LocalDensity.current) { 4.dp.toPx() }
             val journalChipNudgePx = with(LocalDensity.current) { 12.dp.toPx() }
             val journalChipDotClearPx = with(LocalDensity.current) { 5.dp.toPx() }
-            if (onJournalMarkerClick != null && ribbonExercises.isNotEmpty()) {
-                ActivityRibbonTargets(
-                    ribbonExercises, overlayViewportStart, overlayViewportEnd,
-                    overlayDataWidthPx, overlayDuration, chartHeightPx, activityColor, activeJournalMarkerPointers,
-                ) { entryId ->
-                    cancelPendingTimelineTap()
-                    onDismissJournalAction?.invoke()
-                    selectedPoint = null
-                    onJournalMarkerClick(entryId)
-                }
-            }
             val journalChipLayoutSpec = JournalChipLayout.Spec(
                 chipHeight = journalChipPillHeightPx,
                 sideOffset = journalChipSideOffsetPx,
@@ -4213,7 +4206,7 @@ fun InteractiveGlucoseChart(
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
-            val chipMarkers = plotJournalMarkers
+            val chipMarkers = journalMarkers
                 .filter { marker ->
                     marker.type != JournalEntryType.TEMP_BASAL &&
                         marker.timestamp in (overlayViewportStart - journalChipReachMillis)..(overlayViewportEnd + journalChipReachMillis)
@@ -4232,9 +4225,12 @@ fun InteractiveGlucoseChart(
                     } else {
                         insulinBandHeightPx
                     }).coerceAtLeast(journalChipMinTopPx)
-                else ->
+                else -> if (activityRibbonFits && marker.activityEnd != null) {
+                    activityChipTop.coerceIn(journalChipMinTopPx, journalChipMaxTopPx)
+                } else {
                     ((markerOverlayY(marker) ?: eventBaseTopPx) - fingerstickLiftPx)
                         .coerceIn(journalChipMinTopPx, journalChipMaxTopPx)
+                }
             }
 
             // Each chip takes the cheapest free spot near its entry: its own height to the right
@@ -4256,10 +4252,10 @@ fun InteractiveGlucoseChart(
             // across the curve. Keep the ordinary icon chips and their existing totals,
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
-                plotJournalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
+                journalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
                 journalChipTextStyle, journalChipDensity, renderedYMin, renderedYMax, chartModel, insulinStyle
             ) {
-                val entries = plotJournalMarkers
+                val entries = journalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
                 val leaders = JournalChipDensity.leaders(
@@ -4309,6 +4305,16 @@ fun InteractiveGlucoseChart(
             )
             val chipIndexOfEntry = HashMap<Long, Int>(chipMarkers.size * 2)
             chipMarkers.forEachIndexed { index, marker -> chipIndexOfEntry[marker.entryId] = index }
+            val activityRibbonObstacles = if (activityRibbonFits && (
+                activityIntervals.any { (start, end) -> start < overlayViewportEnd && end > overlayViewportStart } ||
+                    activityStepRuns.any { it.first().start < overlayViewportEnd && it.last().end > overlayViewportStart }
+                )
+            ) {
+                val halfTrace = with(journalChipDensity) { 8.dp.toPx() }
+                listOf(JournalChipBox(0f, activityRibbonY - halfTrace, overlayDataWidthPx, activityRibbonY + halfTrace))
+            } else {
+                emptyList()
+            }
             val chipPlacements = JournalChipLayout.place(
                 chipMarkers.mapIndexed { index, marker ->
                     JournalChipRequest(
@@ -4334,7 +4340,7 @@ fun InteractiveGlucoseChart(
                     val dotY = markerOverlayY(marker) ?: eventRailOverlayY
                     val x = chipAnchorXs[index]
                     JournalChipBox(x - journalChipDotClearPx, dotY - journalChipDotClearPx, x + journalChipDotClearPx, dotY + journalChipDotClearPx)
-                }
+                } + activityRibbonObstacles
             )
             if (journalChipLastSlots.size + journalChipLastTucks.size > chipMarkers.size * 2 + 64) {
                 journalChipLastSlots.clear()
@@ -4356,6 +4362,7 @@ fun InteractiveGlucoseChart(
                 }
             }
             val chipBoxes = chipPlacements.map { it.box }
+            val spreadObstacles = chipBoxes + activityRibbonObstacles
 
             // Where chips pile up, a repeat behind its twin or a chip with no free spot, the
             // pile's front shows how many chips it holds. The pile spreads apart while tapped or
@@ -4403,7 +4410,7 @@ fun InteractiveGlucoseChart(
                 // A pile whose entries have all left the screen keeps peeking as it rides off.
                 val offScreen = peeking && members.all { chipAnchorXs[it] !in 0f..overlayDataWidthPx }
                 val spread = JournalChipLayout.spread(
-                    boxes = chipBoxes,
+                    boxes = spreadObstacles,
                     members = members,
                     minX = if (offScreen) -overlayDataWidthPx else 0f,
                     maxX = if (offScreen) overlayDataWidthPx * 2f else overlayDataWidthPx,
@@ -4633,6 +4640,7 @@ fun InteractiveGlucoseChart(
                 val hiddenInPile = group != null && group[0] != index && !inOpenGroup
                 val widthPx = chipShownWidths[index]
                 val touchInsetX = ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f)
+                val exercise = exerciseByEntryId[marker.entryId]
                 key(marker.entryId) {
                     LaunchedEffect(spot) { motion.settle() }
                     JournalMarkerChip(
@@ -4643,7 +4651,9 @@ fun InteractiveGlucoseChart(
                         stackCount = stackCount,
                         dimmed = hiddenInPile,
                         hiddenFromAccessibility = hiddenInPile,
+                        icon = exercise?.let { exerciseRibbonIcon(it.exerciseType) },
                         modifier = Modifier
+                            .then(if (exercise != null) Modifier.semantics { contentDescription = exercise.label } else Modifier)
                             .align(Alignment.TopStart)
                             // Each layer of a pile sits under the one above it, and a front with
                             // a count over its neighbours so the count stays clear. An open
@@ -6020,7 +6030,7 @@ private class JournalChipMotion(private var spot: JournalChipSpot, private var t
 @Composable
 internal fun JournalMarkerChip(
     marker: JournalChartMarker,
-    label: String?,
+    label: String,
     activePointerIds: MutableSet<PointerId>,
     widthPx: Float,
     modifier: Modifier = Modifier,
@@ -6075,8 +6085,7 @@ internal fun JournalMarkerChip(
                 modifier = Modifier
                     .padding(horizontal = 8.dp, vertical = 5.dp)
                     .graphicsLayer { alpha = 1f - dim * 0.6f },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (label == null) Arrangement.Center else Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = icon ?: when (marker.type) {
@@ -6089,19 +6098,17 @@ internal fun JournalMarkerChip(
                     },
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(if (label == null) 20.dp else 14.dp)
+                    modifier = Modifier.size(14.dp)
                 )
-                if (label != null) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 88.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.width(6.dp))
                 // ui-guardrails: allow-end
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 88.dp)
+                )
             }
         }
         // Sits on the pill's corner rather than inside it, so a count coming and going never

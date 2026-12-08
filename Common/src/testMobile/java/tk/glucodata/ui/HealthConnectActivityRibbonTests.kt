@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.R
+import tk.glucodata.healthConnectExerciseLabel
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
@@ -60,24 +61,6 @@ class HealthConnectActivityRibbonTests {
         assertEquals(edited.id, workout.entryId)
     }
 
-    @Test fun shortAndOverlappingWorkoutsKeepAllLinkedEntriesReachable() {
-        fun exercise(id: Long, start: Long, end: Long) =
-            RibbonExercise(start, end, "exercise:$id", "Walking", "Walking", "1 min", id)
-        val exercises = listOf(
-            exercise(1L, -10L, 2L),
-            exercise(2L, 30L, 31L),
-            exercise(3L, 108L, 170L).copy(entryId = null),
-            exercise(4L, 199L, 210L),
-            exercise(5L, 200L, 210L),
-        )
-        val groups = ribbonTouchTargets(exercises, 0L, 200L, 200f, 48f) { it.toFloat() }
-
-        assertEquals(listOf(listOf(1L, 2L), listOf(4L)), groups.map { group -> group.exercises.map { it.entryId } })
-        assertEquals(0f, groups.first().left)
-        assertEquals(200f, groups.last().right)
-        assertEquals(48f, groups.last().right - groups.last().left)
-    }
-
     @Test fun aggregatesProviderStepsWithoutTheJournalCutoffAndOmitsEmptyBuckets() = runBlocking {
         val start = Instant.parse("2026-12-06T09:00:00Z")
         val end = start.plusSeconds(150)
@@ -117,10 +100,10 @@ class HealthConnectActivityRibbonTests {
     }
 
     @Test fun recognizedExercisesHaveTypeSpecificTitles() {
-        assertEquals(R.string.activity_ribbon_walking, exerciseRibbonLabel(ExerciseSessionRecord.EXERCISE_TYPE_WALKING))
-        assertEquals(R.string.activity_ribbon_cycling, exerciseRibbonLabel(ExerciseSessionRecord.EXERCISE_TYPE_BIKING))
-        assertEquals(R.string.activity_ribbon_swimming, exerciseRibbonLabel(ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL))
-        assertEquals(R.string.activity_ribbon_strength, exerciseRibbonLabel(ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING))
+        assertEquals(R.string.activity_ribbon_walking, healthConnectExerciseLabel(ExerciseSessionRecord.EXERCISE_TYPE_WALKING))
+        assertEquals(R.string.activity_ribbon_cycling, healthConnectExerciseLabel(ExerciseSessionRecord.EXERCISE_TYPE_BIKING))
+        assertEquals(R.string.activity_ribbon_swimming, healthConnectExerciseLabel(ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL))
+        assertEquals(R.string.activity_ribbon_strength, healthConnectExerciseLabel(ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING))
     }
 }
 
