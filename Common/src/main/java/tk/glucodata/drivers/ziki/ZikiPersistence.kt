@@ -7,6 +7,7 @@
 package tk.glucodata.drivers.ziki
 
 import android.content.Context
+import tk.glucodata.Log
 
 object ZikiPersistence {
     private const val PREFS = "ziki_cgm"
@@ -63,13 +64,17 @@ object ZikiPersistence {
     fun registeredAtMs(context: Context): Long =
         prefs(context).getLong(KEY_REGISTERED_AT_MS, 0L)
 
-    fun startTimeMs(context: Context): Long =
-        prefs(context).getLong(KEY_START_MS, 0L).takeIf { it > 0L }
-            ?: registeredAtMs(context)
-
-    fun setStartTimeMs(context: Context, startMs: Long) {
-        if (startMs <= 0L) return
-        prefs(context).edit().putLong(KEY_START_MS, startMs).apply()
+    fun startTimeMs(context: Context): Long {
+        val stored = prefs(context).getLong(KEY_START_MS, 0L).takeIf { it > 0L }
+        val registered = registeredAtMs(context)
+        val candidate = stored ?: registered
+        val now = System.currentTimeMillis()
+        val earliest = now - ZikiStartPolicy.lifetimeMs()
+        if (candidate >= earliest) return candidate
+        // A stored/first-registration date older than one patch lifetime cannot be
+        // the active sensor's start. Prefer registration when it is still plausible,
+        // otherwise today; the next flash/live estimate can refine it.
+        return registered.takeIf { it in earliest..now } ?: now
     }
 
     /** Next flash index to fetch. Zero means "from the beginning". */
@@ -92,13 +97,43 @@ object ZikiPersistence {
     }
 
     /** The first flash dump also dates the sensor: newest sample is "now", one per minute. */
-    fun noteHistoryWindow(context: Context, totalPoints: Int, newestAtMs: Long) {
-        if (totalPoints <= 0 || newestAtMs <= 0L) return
-        val start = newestAtMs -
+    fun noteHistoryWindow(context: Context, totalPoints: Int, newestAtMs: Long): Boolean {
+        if (totalPoints <= 0 || newestAtMs <= 0L) return false
+        val candidate = newestAtMs -
             (totalPoints - 1).toLong() * ZikiConstants.READING_INTERVAL_MINUTES * 60_000L
+        return recordStart(context, candidate, "flash total=$totalPoints newest=$newestAtMs")
+    }
+
+    /**
+     * The live index is the active session's sample counter. Flash memory can also
+     * contain factory/pre-activation samples, so a count-only estimate may be far
+     * too old. A later, plausible live estimate wins; an estimate older than the
+     * patch's rated 15 days (or older than registration minus that window) is
+     * discarded rather than shown as the start date.
+     */
+    fun noteLiveWindow(context: Context, index: Int, atMs: Long): Boolean {
+        if (index < 0 || atMs <= 0L) return false
+        val candidate = atMs - index.toLong() * ZikiConstants.READING_INTERVAL_MINUTES * 60_000L
+        return recordStart(context, candidate, "live index=$index at=$atMs")
+    }
+
+    private fun recordStart(context: Context, candidate: Long, source: String): Boolean {
+        if (candidate <= 0L) return false
         val stored = prefs(context).getLong(KEY_START_MS, 0L)
-        if (stored <= 0L || kotlin.math.abs(stored - start) > 6L * 60L * 60L * 1000L) {
-            setStartTimeMs(context, start)
+        val selected = ZikiStartPolicy.selectStartMs(
+            storedStartMs = stored,
+            candidateMs = candidate,
+            nowMs = System.currentTimeMillis(),
+        )
+        if (selected == null) {
+            Log.i(
+                "ZikiPersistence",
+                "Ignoring $source start=$candidate (stored=$stored): implausible or older than stored",
+            )
+            return false
         }
+        prefs(context).edit().putLong(KEY_START_MS, selected).apply()
+        Log.i("ZikiPersistence", "Start updated from $source: $selected (previous=$stored)")
+        return true
     }
 }
