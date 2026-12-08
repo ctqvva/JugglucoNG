@@ -7,6 +7,7 @@
 package tk.glucodata.drivers.ziki
 
 import android.content.Context
+import java.util.Locale
 import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.SensorBluetooth
@@ -42,6 +43,7 @@ object ZikiRegistry {
                 .onFailure { Log.stack(TAG, "addSensor(finishSensorById)", it) }
         }
         ZikiPersistence.setSensorCode(context, code)
+        retireAliasRecords(code)
         if (calibrationK != null && calibrationB != null &&
             ZikiFormula.isPlausibleCalibration(calibrationK, calibrationB)
         ) {
@@ -79,6 +81,26 @@ object ZikiRegistry {
                     SensorIdentity.matches(it.SerialNumber, code)
             }
         }
+
+    /**
+     * Earlier builds and the vendor app can leave a native record under the
+     * broadcast-name form (`BECGMCARE_<code>`) beside the canonical code, which the
+     * sensor list then shows twice. Finish the alias records so the canonical
+     * entry is the only visible one.
+     */
+    private fun retireAliasRecords(code: String) {
+        val aliases = buildList {
+            add(ZikiConstants.broadcastName(code))
+            add(ZikiConstants.broadcastName(code).lowercase(Locale.ROOT))
+        }.distinct().filterNot { it.equals(code, ignoreCase = true) }
+        aliases.forEach { alias ->
+            runCatching {
+                if (!Natives.sensorFinishedById(alias) && Natives.finishSensorById(alias)) {
+                    Log.i(TAG, "Finished native alias record $alias for $code")
+                }
+            }.onFailure { Log.stack(TAG, "retireAliasRecords($alias)", it) }
+        }
+    }
 
     private fun retireOtherDrivers(code: String) {
         SensorBluetooth.gattcallbacks
