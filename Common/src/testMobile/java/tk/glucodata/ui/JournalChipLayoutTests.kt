@@ -7,6 +7,15 @@ import org.junit.Test
 
 class JournalChipLayoutTests {
 
+    @Test fun onlyTheMealReservesExtraHeight() {
+        val spec = JournalChipLayout.Spec(26f, 10f, 30f, 12f, 4f, 0f, 360f, 8f, 210f)
+        val meal = JournalChipRequest(30f, 50f, 80f, null, height = 40f)
+        val insulin = JournalChipRequest(180f, 50f, 60f, null)
+        val placements = JournalChipLayout.place(listOf(meal, insulin), spec)
+        assertEquals(40f, placements[0].box.bottom - placements[0].box.top, 0f)
+        assertEquals(JournalChipLayout.place(listOf(insulin), spec).single().box, placements[1].box)
+    }
+
     private fun box(left: Float, top: Float, width: Float = 100f, height: Float = 26f) =
         JournalChipBox(left, top, left + width, top + height)
 

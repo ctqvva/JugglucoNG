@@ -1,6 +1,7 @@
 package tk.glucodata.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -40,10 +41,12 @@ class JournalChipPresentationTests {
     @Test fun mealChipShowsTheMacroLineAndPreset() {
         val app = RuntimeEnvironment.getApplication()
         val carbs = app.getString(R.string.unit_carbs_value, "25")
-        val protein = app.getString(R.string.journal_food_protein_short, "15")
-        val fat = app.getString(R.string.journal_food_fat_short, "15")
+        val protein = app.getString(R.string.journal_chart_protein_grams, "15")
+        val fat = app.getString(R.string.journal_chart_fat_grams, "15")
         val macros = "$protein · $fat"
         val extended = app.getString(R.string.journal_meal_shape_extended)
+        val mixed = app.getString(R.string.journal_meal_shape_mixed)
+        val duration = mutableIntStateOf(240)
         compose.setContent {
             MaterialTheme {
                 val density = LocalDensity.current
@@ -51,8 +54,7 @@ class JournalChipPresentationTests {
                     marker = JournalChartMarker(1L, 0L, JournalEntryType.CARBS, "Meal", 0xFF79A77F.toInt(), "", carbs),
                     label = carbs,
                     macros = macros,
-                    mealDuration = 240,
-                    heightPx = with(density) { 40.dp.toPx() },
+                    mealDuration = duration.intValue,
                     activePointerIds = mutableSetOf(),
                     widthPx = with(density) { 180.dp.toPx() },
                     onClick = {}
@@ -62,6 +64,10 @@ class JournalChipPresentationTests {
         compose.onNodeWithText(carbs, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(macros, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription(extended, useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { duration.intValue = 90 }
+        compose.onNodeWithContentDescription(extended, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription(mixed, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(macros, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun mealMarkersKeepAmountBasedHeightAndLoggedMacros() {
@@ -86,6 +92,10 @@ class JournalChipPresentationTests {
             assertEquals(JournalMealMacros(8f, 0f), small.mealMacros)
             assertEquals(app.getString(R.string.journal_food_protein_short, "8"), journalMealMacroText(small.mealMacros))
             assertEquals(app.getString(R.string.journal_food_fat_short, "6"), journalMealMacroText(large.mealMacros))
+            assertEquals(
+                app.getString(R.string.journal_chart_protein_grams, "8"),
+                journalMealMacroText(small.mealMacros, compact = true)
+            )
             assertNull(journalMealMacroText(null))
         } finally {
             Applic.app = previous

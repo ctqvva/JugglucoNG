@@ -3225,13 +3225,15 @@ internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): Str
     else -> null
 }
 
-internal fun journalMealMacroText(macros: JournalMealMacros?): String? = macros?.let {
+internal fun journalMealMacroText(macros: JournalMealMacros?, compact: Boolean = false): String? = macros?.let {
     listOfNotNull(
         it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
-            Applic.app.getString(R.string.journal_food_protein_short, formatFloatForEditor(value))
+            val res = if (compact) R.string.journal_chart_protein_grams else R.string.journal_food_protein_short
+            Applic.app.getString(res, formatFloatForEditor(value))
         },
         it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
-            Applic.app.getString(R.string.journal_food_fat_short, formatFloatForEditor(value))
+            val res = if (compact) R.string.journal_chart_fat_grams else R.string.journal_food_fat_short
+            Applic.app.getString(res, formatFloatForEditor(value))
         }
     ).joinToString(" · ").ifBlank { null }
 }

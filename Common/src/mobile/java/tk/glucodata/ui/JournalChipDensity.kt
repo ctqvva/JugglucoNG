@@ -41,7 +41,9 @@ internal fun journalChipTotal(markers: List<JournalChartMarker>): JournalChipTot
  * No time-range cutoff: sparse days keep their chips, busy hours can share a pile.
  */
 internal object JournalChipDensity {
-    internal data class Entry(val timestamp: Long, val width: Float, val mergeKey: Any?, val top: Float = 0f)
+    internal data class Entry(
+        val timestamp: Long, val width: Float, val mergeKey: Any?, val top: Float = 0f, val height: Float? = null
+    )
 
     /**
      * Entries are in time order. Compare the measured labels where they would actually sit,
@@ -68,8 +70,11 @@ internal object JournalChipDensity {
             val open = openByKey.getOrPut(key) { ArrayList() }
             fun distanceX(first: Int) = (entry.timestamp - entries[first].timestamp).toDouble() * chartWidth / durationMillis
             open.removeAll { distanceX(it) >= entries[it].width + gap }
-            val host = open.filter { kotlin.math.abs(entry.top - entries[it].top) < chipHeight + gap }
-                .minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
+            val host = open.filter { index ->
+                val first = entries[index]
+                entry.top < first.top + (first.height ?: chipHeight) + gap &&
+                    first.top < entry.top + (entry.height ?: chipHeight) + gap
+            }.minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
             if (host == null) open += index else leaders[index] = host
         }
         return leaders
