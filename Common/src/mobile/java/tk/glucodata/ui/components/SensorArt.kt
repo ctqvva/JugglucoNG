@@ -411,7 +411,7 @@ internal fun DrawScope.drawSensor(type: SensorType, tones: SensorTones) {
                     SensorType.CARESENS_AIR -> drawCareSensAir(turned)
                     SensorType.MQ -> drawMq(turned)
                     SensorType.MEDTRUM -> drawMedtrum(turned)
-                    SensorType.FUTAN -> drawMedtrum(turned)
+                    SensorType.FUTAN -> drawFutan(turned)
                 }
             }
         }
@@ -1396,5 +1396,168 @@ private fun DrawScope.drawMq(tones: SensorTones) = seated(tones, 14.5f) {
 private fun DrawScope.drawMedtrum(tones: SensorTones) = seated(tones, 7f) {
     glass(tones, circle(7.5f, Offset(0f, -34f)), thickness = 1.6f)
     part(tones, roundRect(46f, 72f, 11f), thickness = 7f, bevel = 5.5f)
+}
+
+/**
+ * Cofoe Futan CMCC01: 29.8 x 20.0 x 5.4 mm, upright rounded pill with a smooth white cover over
+ * a clear lower tray (excluding the adhesive patch). A single translucent smoky-grey silicone
+ * dome port sits centred on the long axis, revealing the recessed filament core and retaining rib.
+ */
+private fun DrawScope.drawFutan(tones: SensorTones) = seated(tones, 8.8f) {
+    val shell = roundRect(46.7f, 72f, 17.5f)
+    glass(tones, roundRect(47.3f, 72.6f, 17.8f), thickness = 2.8f, stands = 8.8f)
+    part(tones, shell, thickness = 6f, bevel = 7f, base = 2.8f) {
+        val port = Offset(0f, -6.5f)
+        val r = 8.4f
+        val smoke = 0.43f
+        val glint = 0.97f
+
+        // 1. Shallow soft outer aperture recess in the white cover.
+        val aperture = Path().apply {
+            addOval(Rect(port.x - (r + 0.5f), port.y - (r + 0.5f), port.x + (r + 0.5f), port.y + (r + 0.5f)))
+        }
+        recess(tones, aperture, depth = 0.55f, floor = lerp(tones.body, tones.shade, 0.45f))
+
+        // 2. Smoky translucent outer collar / well with upper-left cover shadow & soft lower-right inner rim.
+        val well = Path().apply { addOval(Rect(port.x - r, port.y - r, port.x + r, port.y + r)) }
+        clipPath(well) {
+            drawPath(
+                well,
+                Brush.radialGradient(
+                    0f to lerp(tones.wall, tones.ink, smoke * 0.72f),
+                    0.68f to lerp(tones.wallDeep, tones.ink, smoke * 0.84f),
+                    1f to lerp(tones.wallDeep, tones.ink, (smoke * 0.95f).coerceAtMost(0.98f)),
+                    center = port + tones.ground(-r * 0.16f, -r * 0.16f),
+                    radius = r * 1.15f,
+                ),
+            )
+            drawPath(outside(well, tones.ground(0.95f, 0.95f)), tones.ink.copy(alpha = 0.24f + smoke * 0.26f))
+            drawPath(
+                outside(well, tones.ground(-0.55f, -0.55f)),
+                lerp(tones.highlight, tones.wall, 0.28f).copy(alpha = 0.42f * glint),
+            )
+
+            // 3. Molded translucent inner collar step ring.
+            drawCircle(
+                color = lerp(tones.shade, tones.wall, 0.5f).copy(alpha = 0.55f),
+                radius = r * 0.76f,
+                center = port,
+                style = Stroke(width = r * 0.11f),
+            )
+            drawCircle(
+                color = tones.ink.copy(alpha = 0.18f + smoke * 0.14f),
+                radius = r * 0.69f,
+                center = port,
+                style = Stroke(width = r * 0.045f),
+            )
+
+            // 4. Submerged dark translucent core & faint 3-o'clock retaining bridge.
+            val innerR = r * 0.68f
+            val inner = Path().apply {
+                addOval(Rect(port.x - innerR, port.y - innerR, port.x + innerR, port.y + innerR))
+            }
+            clipPath(inner) {
+                val bridgeX = port.x + r * 0.08f
+                val bridgeY = port.y + r * 0.04f
+                val bridgeW = r * 0.62f
+                val bridgeH = r * 0.22f
+                drawPath(
+                    roundRect(bridgeW, bridgeH, bridgeH * 0.45f, Offset(bridgeX + bridgeW / 2f, bridgeY))(0f),
+                    Brush.linearGradient(
+                        0f to tones.ink.copy(alpha = 0.36f),
+                        0.65f to tones.ink.copy(alpha = 0.26f),
+                        1f to tones.ink.copy(alpha = 0.10f),
+                        start = Offset(bridgeX, bridgeY),
+                        end = Offset(bridgeX + bridgeW, bridgeY),
+                    ),
+                )
+                val coreCenter = port + Offset(r * 0.08f, 0f)
+                drawPath(
+                    inner,
+                    Brush.radialGradient(
+                        0f to tones.ink.copy(alpha = 0.32f + smoke * 0.16f),
+                        0.65f to tones.ink.copy(alpha = 0.14f),
+                        1f to Color.Transparent,
+                        center = coreCenter,
+                        radius = r * 0.58f,
+                    ),
+                )
+                val coreW = r * 0.26f
+                val coreH = r * 1.05f
+                drawPath(
+                    stadium(coreW, coreH, coreCenter)(0f),
+                    Brush.linearGradient(
+                        0f to lerp(tones.wallDeep, tones.ink, (smoke * 0.96f).coerceAtMost(0.96f)).copy(alpha = 0.78f),
+                        0.5f to lerp(tones.wallDeep, tones.ink, smoke * 0.82f).copy(alpha = 0.64f),
+                        1f to lerp(tones.wall, tones.ink, smoke * 0.55f).copy(alpha = 0.30f),
+                        start = Offset(coreCenter.x - coreW * 0.55f, coreCenter.y),
+                        end = Offset(coreCenter.x + coreW * 0.65f, coreCenter.y),
+                    ),
+                )
+                val coreEdge = Path().apply {
+                    moveTo(coreCenter.x - coreW * 0.34f, coreCenter.y - coreH * 0.32f)
+                    quadraticTo(coreCenter.x - coreW * 0.48f, coreCenter.y, coreCenter.x - coreW * 0.32f, coreCenter.y + coreH * 0.34f)
+                }
+                drawPath(
+                    coreEdge,
+                    lerp(tones.highlight, tones.shade, 0.35f).copy(alpha = 0.34f * glint),
+                    style = Stroke(width = r * 0.045f, cap = StrokeCap.Round),
+                )
+            }
+
+            // 5. Glossy translucent silicone dome lens & curved left-center specular highlights.
+            val domeR = r * 0.66f
+            drawCircle(
+                Brush.radialGradient(
+                    0f to tones.highlight.copy(alpha = 0.22f * glint),
+                    0.55f to lerp(tones.shade, tones.wall, 0.4f).copy(alpha = 0.08f),
+                    1f to tones.ink.copy(alpha = 0.18f + smoke * 0.14f),
+                    center = port + tones.ground(-r * 0.22f, -r * 0.22f),
+                    radius = domeR * 1.18f,
+                ),
+                domeR,
+                port,
+            )
+            drawArc(
+                color = tones.glint.copy(alpha = 0.32f * glint),
+                startAngle = 135f - tones.turn,
+                sweepAngle = 100f,
+                useCenter = false,
+                topLeft = port - Offset(r * 0.46f, r * 0.46f),
+                size = Size(r * 0.92f, r * 0.92f),
+                style = Stroke(width = r * 0.17f, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = tones.glint.copy(alpha = 0.80f * glint),
+                startAngle = 142f - tones.turn,
+                sweepAngle = 86f,
+                useCenter = false,
+                topLeft = port - Offset(r * 0.45f, r * 0.45f),
+                size = Size(r * 0.90f, r * 0.90f),
+                style = Stroke(width = r * 0.095f, cap = StrokeCap.Round),
+            )
+            val streakCenter = port + tones.ground(-r * 0.04f, -r * 0.04f)
+            drawArc(
+                color = tones.glint.copy(alpha = 0.96f * glint),
+                startAngle = 168f - tones.turn,
+                sweepAngle = 52f,
+                useCenter = false,
+                topLeft = streakCenter - Offset(r * 0.41f, r * 0.41f),
+                size = Size(r * 0.82f, r * 0.82f),
+                style = Stroke(width = r * 0.05f, cap = StrokeCap.Round),
+            )
+        }
+
+        // Subtle thin catch-light glint on the lower-right outer aperture rim.
+        drawArc(
+            color = tones.glint.copy(alpha = 0.48f * glint),
+            startAngle = 20f - tones.turn,
+            sweepAngle = 75f,
+            useCenter = false,
+            topLeft = port - Offset(r * 0.99f, r * 0.99f),
+            size = Size(r * 1.98f, r * 1.98f),
+            style = Stroke(width = 0.62f, cap = StrokeCap.Round),
+        )
+    }
 }
 
