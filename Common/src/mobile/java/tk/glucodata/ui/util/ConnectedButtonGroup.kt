@@ -2,10 +2,6 @@ package tk.glucodata.ui.util
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -91,7 +87,6 @@ fun <T> ConnectedButtonGroup(
     selectedContentColorFor: ((T) -> Color)? = null,
     iconTint: ((T, Boolean) -> Color)? = null,
     enabled: Boolean = true,
-    expandOnInteraction: Boolean = false,
 ) {
     // Each label's own height, measured unclipped. The buttons' intrinsic height can't tell this:
     // it never reports less than the 40dp minimum or the 48dp touch target, which hides a label
@@ -133,24 +128,12 @@ fun <T> ConnectedButtonGroup(
                 label = "contentColor"
             )
 
-            val interactionSource = if (expandOnInteraction) remember { MutableInteractionSource() } else null
-            val weight = if (interactionSource != null) {
-                val hovered by interactionSource.collectIsHoveredAsState()
-                val pressed by interactionSource.collectIsPressedAsState()
-                animateFloatAsState(
-                    targetValue = if (enabled && (pressed || hovered)) 1.18f else 1f,
-                    animationSpec = ExpressiveMotion.fastEffects(),
-                    label = "segmentInteractionWidth",
-                ).value
-            } else 1f
-
             ToggleButton(
                 checked = isSelected,
                 onCheckedChange = { onOptionSelected(option) },
                 enabled = enabled,
-                interactionSource = interactionSource,
                 modifier = Modifier
-                    .weight(weight)
+                    .weight(1f)
                     .fillMaxHeight(),
                 shapes = when {
                     options.size == 1 -> ToggleButtonDefaults.shapesFor(itemHeight)

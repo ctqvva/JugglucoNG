@@ -257,47 +257,12 @@ internal fun SensorIdentityControl(
     } else color
     val nameFill = if (backdropColor.isSpecified) leadBackground.compositeOver(backdropColor) else leadBackground
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
-        val leadInteraction = remember { MutableInteractionSource() }
-        val leadHovered by leadInteraction.collectIsHoveredAsState()
-        val leadPressed by leadInteraction.collectIsPressedAsState()
-        val leadCorner by animateDpAsState(
-            targetValue = if (selectable && toggleEnabled && (leadHovered || leadPressed)) 8.dp
-                else SensorHeaderControlSize / 2,
-            animationSpec = ExpressiveMotion.fastEffects(),
-            label = "sensorIdentityCorner",
-        )
-        val endCorner = if (colorPickable) 4.dp else leadCorner
-        val leadShape = RoundedCornerShape(
-            topStart = leadCorner, bottomStart = leadCorner,
-            topEnd = endCorner, bottomEnd = endCorner,
-        )
+        val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else CircleShape
         val selectionLabel = if (selectable) {
             stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
         } else null
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(leadShape)
-                .background(nameFill)
-                .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
-                .then(
-                    if (selectable) {
-                        Modifier.toggleable(
-                            value = selected,
-                            enabled = toggleEnabled,
-                            interactionSource = leadInteraction,
-                            indication = LocalIndication.current,
-                            role = Role.Checkbox,
-                            onValueChange = { onToggle() },
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val namePadding = PaddingValues(start = 12.dp, end = if (life != null) 16.dp else 12.dp)
+        val nameContent: @Composable RowScope.() -> Unit = {
             if (selectionLabel != null) {
                 if (animateSelection) {
                     Crossfade(
@@ -332,27 +297,57 @@ internal fun SensorIdentityControl(
                 tk.glucodata.ui.restricted.SensorLifeDays(life)
             }
         }
+        val nameModifier = Modifier.weight(1f).fillMaxHeight()
+        if (selectable) {
+            // Keep the existing identity shape, with the same press shape as the pairing action.
+            val pressedShape = if (colorPickable) {
+                SplitButtonDefaults.leadingButtonShapesFor(SensorHeaderControlSize).pressedShape
+                    ?: ConnectedButtonShapes.LeadingPressed
+            } else {
+                RoundedCornerShape(8.dp)
+            }
+            ToggleButton(
+                checked = selected,
+                onCheckedChange = { onToggle() },
+                enabled = toggleEnabled,
+                modifier = nameModifier,
+                shapes = ToggleButtonShapes(
+                    shape = leadShape,
+                    checkedShape = leadShape,
+                    pressedShape = pressedShape,
+                ),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = nameFill,
+                    checkedContainerColor = nameFill,
+                    disabledContainerColor = nameFill,
+                ),
+                elevation = null,
+                contentPadding = namePadding,
+                content = nameContent,
+            )
+        } else {
+            Row(
+                modifier = nameModifier
+                    .clip(leadShape)
+                    .background(nameFill)
+                    .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
+                    .padding(namePadding),
+                verticalAlignment = Alignment.CenterVertically,
+                content = nameContent,
+            )
+        }
         if (colorPickable) {
             val tint = accent.copy(alpha = 0.12f)
             val colorFill = if (backdropColor.isSpecified) tint.compositeOver(backdropColor) else tint
             Spacer(modifier = Modifier.width(2.dp))
             val colorLabel = stringResource(R.string.sensor_color_title)
-            val colorInteraction = remember { MutableInteractionSource() }
-            val colorHovered by colorInteraction.collectIsHoveredAsState()
-            val colorPressed by colorInteraction.collectIsPressedAsState()
-            val colorWidth by animateDpAsState(
-                targetValue = if (colorHovered || colorPressed) 48.dp else 40.dp,
-                animationSpec = ExpressiveMotion.fastEffects(),
-                label = "sensorColorWidth",
-            )
             IconButtonTooltip(colorLabel) {
                 FilledIconButton(
                     onClick = onPickColor,
-                    modifier = Modifier.width(colorWidth).fillMaxHeight(),
-                    interactionSource = colorInteraction,
+                    modifier = Modifier.width(40.dp).fillMaxHeight(),
                     shapes = IconButtonDefaults.shapes(
                         shape = ConnectedButtonShapes.Trailing,
-                        pressedShape = ConnectedButtonShapes.TrailingPressed,
+                        pressedShape = SplitButtonDefaults.trailingButtonShapesFor(SensorHeaderControlSize).pressedShape,
                     ),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = colorFill,
@@ -2999,7 +2994,6 @@ fun SensorCard(
                 ConnectedButtonGroup(
                     options = modeLabels.indices.toList(),
                     selectedOption = sensor.viewMode,
-                    expandOnInteraction = true,
                     onOptionSelected = { viewModel.setCalibrationMode(sensor.serial, it) },
                     labelText = { modeLabels[it] },
                     label = {
@@ -3045,21 +3039,13 @@ fun SensorCard(
                     val calSubtitle = if (calibrationEnabled) {
                         "$baseAlgorithm • ${stringResource(R.string.calibration)}"
                     } else baseAlgorithm
-                    val algorithmInteraction = remember { MutableInteractionSource() }
-                    val algorithmHovered by algorithmInteraction.collectIsHoveredAsState()
-                    val algorithmCorner by animateDpAsState(
-                        targetValue = if (algorithmHovered) 8.dp else 12.dp,
-                        animationSpec = ExpressiveMotion.fastEffects(),
-                        label = "sensorAlgorithmCorner",
-                    )
                     FilledTonalButton(
                         onClick = {
                             if (sensor.isAidex) showAiDexAlgorithmSheet = true else showSibionicsCalSheet = true
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        interactionSource = algorithmInteraction,
                         shapes = ButtonDefaults.shapes(
-                            shape = RoundedCornerShape(algorithmCorner),
+                            shape = RoundedCornerShape(12.dp),
                             pressedShape = RoundedCornerShape(8.dp),
                         ),
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -3879,30 +3865,14 @@ fun SensorCard(
                 // label. Reconnect is the occasional one: an icon at the start, named by its
                 // tooltip. AiDex-specific behaviour is handled in the dialogs.
                 val reconnectLabel = stringResource(R.string.reconnect)
-                val reconnectInteraction = remember { MutableInteractionSource() }
-                val disconnectInteraction = remember { MutableInteractionSource() }
-                val reconnectHovered by reconnectInteraction.collectIsHoveredAsState()
-                val reconnectPressed by reconnectInteraction.collectIsPressedAsState()
-                val disconnectHovered by disconnectInteraction.collectIsHoveredAsState()
-                val disconnectPressed by disconnectInteraction.collectIsPressedAsState()
-                val reconnectWidth by animateDpAsState(
-                    targetValue = when {
-                        reconnectHovered || reconnectPressed -> 64.dp
-                        disconnectHovered || disconnectPressed -> 48.dp
-                        else -> 56.dp
-                    },
-                    animationSpec = ExpressiveMotion.fastEffects(),
-                    label = "sensorConnectionActionWidth",
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IconButtonTooltip(reconnectLabel) {
                         FilledTonalButton(
                             onClick = { showReconnectDialog = true },
-                            modifier = Modifier.width(reconnectWidth),
-                            interactionSource = reconnectInteraction,
+                            modifier = Modifier.width(56.dp),
                             shapes = ButtonDefaults.shapes(shape = ConnectedButtonShapes.Leading, pressedShape = ConnectedButtonShapes.LeadingPressed),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -3921,7 +3891,6 @@ fun SensorCard(
                     FilledTonalButton(
                         onClick = { showTerminateDialog = true },
                         modifier = Modifier.weight(1f),
-                        interactionSource = disconnectInteraction,
                         shapes = ButtonDefaults.shapes(shape = ConnectedButtonShapes.Trailing, pressedShape = ConnectedButtonShapes.TrailingPressed),
                         contentPadding = ButtonDefaults.ContentPadding,
                         colors = ButtonDefaults.filledTonalButtonColors(
