@@ -150,7 +150,7 @@ fun MainScreen(
     // Readings come from the shared snapshot: the home list used to run its own
     // main-thread history read on every refresh, on top of the chart's.
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
-    val isMmol = snapshot?.isMmol ?: storeSnapshot.isMmol
+    val isMmol = storeSnapshot.isMmol
     val viewMode = storeSnapshot.viewMode
     val recent = remember(storeSnapshot) { WearGlucoseStore.recent(count = 6) }
     val newestReading = recent.firstOrNull()
@@ -233,7 +233,7 @@ fun MainScreen(
                             viewMode = viewMode,
                             stale = status.isStale,
                             deltaText = if (showDelta && status.isFresh) deltaText else "",
-                            sensorId = snap?.sensorId,
+                            sensorId = storeSnapshot.sensorId,
                             velocity = velocities[newestReading.timestamp] ?: 0f,
                             peers = peerReadings,
                             onClick = { onCalibrateReading(newestReading) },
@@ -254,10 +254,10 @@ fun MainScreen(
                         Column(
                             Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 32.dp)
                                 .onSizeChanged {
                                     heroBottom = with(density) { it.height.toDp() }
                                 }
+                                .padding(top = 32.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
