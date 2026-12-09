@@ -199,7 +199,7 @@ class AiDexAlgorithmRuntimeTests {
                     GlucosePoint(time, value / unit, (roomRaw[time] ?: 0f) / unit)
                 }
                 "getHistoryTimestampsForSensorBlocking" -> room.keys.toLongArray()
-                "storeHistoryBatchBlocking" -> {
+                "storeHistoryBatchBlocking", "storeHistoryBatchWithObservationsBlocking" -> {
                     roomAttempts++
                     beforeRoomWrite()
                     if (!roomAccepts) return@newProxyInstance false

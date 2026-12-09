@@ -168,6 +168,8 @@ object AnytimeAlgorithm {
         val source: Source,
         /** Uncalibrated/simple K/R glucose estimate for raw-history view. */
         val rawMgdl: Float = Float.NaN,
+        /** Value before the final smoothing/step limiter, mg/dL; NaN when equal to [mgdl]. */
+        val observationMgdl: Float = Float.NaN,
         // Native-only diagnostics (NaN/-1 for linear path):
         val sensitivityCoefficient: Float = Float.NaN,
         val kBase: Float = Float.NaN,
@@ -301,6 +303,10 @@ object AnytimeAlgorithm {
             warnCode = 0,
             source = Source.MODEL,
             rawMgdl = rawMgdl,
+            observationMgdl = calibrator.preFilterMmol
+                .takeIf { it.isFinite() && it > 0f }
+                ?.times(18.0f)
+                ?: Float.NaN,
         )
     }
 

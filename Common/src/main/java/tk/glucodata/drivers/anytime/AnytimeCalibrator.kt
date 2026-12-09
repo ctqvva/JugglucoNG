@@ -165,11 +165,16 @@ class AnytimeCalibrator(
         val mul = tempMultiplier(record.temperatureC)
         val gluRaw = base * mul
         val kAuto = autoSensitivity(id)
+        preFilterMmol = gluRaw
 
         val filtered = applyStepLimiter(gluRaw, kAuto)
         filteredPrev = filtered
         return filtered
     }
+
+    /** The calibrated value for the last record before the step limiter, mmol/L. */
+    var preFilterMmol: Float = Float.NaN
+        private set
 
     /**
      * wntrulThgs_NG4 step limiter. See MK4_FINAL_SUMMARY.md §7.

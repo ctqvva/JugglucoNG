@@ -155,6 +155,7 @@ internal class AnytimeHistoryRoomImportBuffer {
             glucoseMgdl = result.mgdl,
             rawMgdl = raw,
             temperatureC = result.temperatureC,
+            observationMgdl = result.observationMgdl,
         )
     }
 
@@ -170,6 +171,7 @@ internal class AnytimeHistoryRoomImportBuffer {
             glucoseMgdl = Float.NaN,
             rawMgdl = raw,
             temperatureC = result.temperatureC,
+            observationMgdl = Float.NaN,
         )
     }
 
@@ -181,6 +183,7 @@ internal class AnytimeHistoryRoomImportBuffer {
         glucoseMgdl: Float,
         rawMgdl: Float,
         temperatureC: Float,
+        observationMgdl: Float,
     ): Boolean {
         val seenPriority = seenPriorities[glucoseId]
         val pendingPriority = pending[glucoseId]?.priority
@@ -197,6 +200,7 @@ internal class AnytimeHistoryRoomImportBuffer {
                 timestampMs = sampleMs,
                 glucoseMgdl = glucoseMgdl,
                 rawMgdl = rawMgdl,
+                observationMgdl = observationMgdl,
             ),
         )
         return true

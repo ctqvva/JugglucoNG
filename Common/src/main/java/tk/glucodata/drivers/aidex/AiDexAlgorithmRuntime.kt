@@ -411,7 +411,10 @@ internal class AiDexAlgorithmRuntime(
                                 val times = LongArray(output.size) { index -> output[index].source.timestampMs }
                                 val values = FloatArray(output.size) { index -> output[index].glucoseMgDl }
                                 val raws = FloatArray(output.size) { index -> output[index].source.rawMgDl.takeIf { it.isFinite() } ?: 0f }
-                                if (HistoryRepositoryAccess.isRegistered() && !HistorySyncAccess.storeSensorHistoryBatchBlocking(serial, times, values, raws)) return@commit false
+                                val observations = FloatArray(output.size) { index ->
+                                    output[index].source.factoryMgDl.takeIf { it.isFinite() && it > 0f } ?: 0f
+                                }
+                                if (HistoryRepositoryAccess.isRegistered() && !HistorySyncAccess.storeSensorHistoryBatchWithObservationsBlocking(serial, times, values, raws, observations)) return@commit false
                                 roomRepairNeeded = false
                                 val retained = if (HistoryRepositoryAccess.isRegistered()) {
                                     // Replays must not put tombstoned points back in the

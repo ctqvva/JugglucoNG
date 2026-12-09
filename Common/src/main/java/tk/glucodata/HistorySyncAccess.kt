@@ -421,6 +421,23 @@ object HistorySyncAccess {
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
         observationsMgdl: FloatArray,
+    ): Boolean = storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial,
+        timestamps,
+        valuesMgdl,
+        rawValuesMgdl,
+        observationsMgdl,
+        GlucoseReadingSource.SENSOR,
+    )
+
+    @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
     ): Boolean {
         if (sensorSerial.isNullOrBlank()) return false
         if (timestamps.isEmpty()) return true
@@ -430,6 +447,7 @@ object HistorySyncAccess {
             valuesMgdl,
             rawValuesMgdl,
             observationsMgdl,
+            source,
         )
     }
 

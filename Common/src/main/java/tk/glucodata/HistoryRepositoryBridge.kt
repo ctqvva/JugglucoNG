@@ -92,6 +92,7 @@ interface HistoryRepositoryBridge {
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
         observationsMgdl: FloatArray,
+        source: String,
     ): Boolean = false
 
     fun getLatestTimestampForSensorBlocking(sensorSerial: String): Long

@@ -121,6 +121,8 @@ object VirtualGlucoseSensorBridge {
         val autoMgdl: Float = Float.NaN,
         val calibratedMgdl: Float = Float.NaN,
         val rawMgdl: Float = Float.NaN,
+        /** Value before the driver's final smoothing stage (mg/dL); NaN when not available. */
+        val observationMgdl: Float = Float.NaN,
         val rate: Float = Float.NaN,
         /** The sensor's own trend, 1 (falling quickly) to 5 (rising quickly); 0 when it gave none. */
         val trendClass: Int = 0,
@@ -194,16 +196,19 @@ object VirtualGlucoseSensorBridge {
         val timestamps = LongArray(ordered.size)
         val values = FloatArray(ordered.size)
         val rawValues = FloatArray(ordered.size)
+        val observations = FloatArray(ordered.size)
         ordered.forEachIndexed { index, reading ->
             timestamps[index] = reading.timestampMs
             values[index] = reading.storageGlucoseMgdl
             rawValues[index] = reading.rawMgdl.takeIf { it.isFinite() && it > 0f } ?: Float.NaN
+            observations[index] = reading.observationMgdl.takeIf { it.isFinite() && it > 0f } ?: Float.NaN
         }
-        if (!HistorySyncAccess.storeSensorHistoryBatchWithSourceBlocking(
+        if (!HistorySyncAccess.storeSensorHistoryBatchWithObservationsBlocking(
                 sensorSerial,
                 timestamps,
                 values,
                 rawValues,
+                observations,
                 source,
             )
         ) {

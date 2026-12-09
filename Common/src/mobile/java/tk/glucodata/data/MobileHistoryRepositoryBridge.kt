@@ -116,12 +116,14 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
         observationsMgdl: FloatArray,
+        source: String,
     ): Boolean = HistoryRepository.storeHistoryBatchWithObservationsBlocking(
         sensorSerial,
         timestamps,
         valuesMgdl,
         rawValuesMgdl,
         observationsMgdl,
+        source,
     )
 
     override fun getLatestTimestampForSensorBlocking(sensorSerial: String): Long =

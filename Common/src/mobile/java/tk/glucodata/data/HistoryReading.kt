@@ -27,7 +27,10 @@ data class HistoryReading(
     val sensorSerial: String,     // Sensor short name (e.g. "X-ABCDEF123456", "GS1Sb-XXX")
     val value: Float,             // Calibrated/auto glucose value (mg/dL)
     val rawValue: Float,          // Raw sensor value (mg/dL)
-    val observationMgDl: Float = 0f, // Vendor observation (calibrated, pre-deconvolution) (mg/dL)
+    // Vendor observation (calibrated, pre-deconvolution) in mg/dL. Drivers with
+    // no separate stage leave it equal to [value], which is itself the honest
+    // answer for them; 0 means unknown (rows written before the column existed).
+    val observationMgDl: Float = value,
     val rate: Float?,             // Rate of change (nullable - may not always be available)
     /** How the row reached this phone: sensor, nightscout, api, mq_follower, clone... */
     val source: String = GlucoseReadingSource.SENSOR,

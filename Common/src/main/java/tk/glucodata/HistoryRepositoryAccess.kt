@@ -168,6 +168,7 @@ object HistoryRepositoryAccess {
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
         observationsMgdl: FloatArray,
+        source: String = GlucoseReadingSource.SENSOR,
     ): Boolean =
         runCatching {
             bridge?.storeHistoryBatchWithObservationsBlocking(
@@ -176,6 +177,7 @@ object HistoryRepositoryAccess {
                 valuesMgdl,
                 rawValuesMgdl,
                 observationsMgdl,
+                source,
             )
         }.onFailure { Log.stack(TAG, "storeHistoryBatchWithObservationsBlocking failed", it) }
             .getOrNull() ?: false
