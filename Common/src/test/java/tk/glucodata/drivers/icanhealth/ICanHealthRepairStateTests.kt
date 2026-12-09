@@ -135,6 +135,7 @@ class ICanHealthRepairStateTests {
         assertTrue(state.statusProbeDue(247_000L))
         state.statusProbeRequested(330_000L)
         assertTrue(state.statusProbeDueForMissedWindow(360_000L))
+    }
     @Test fun explicitRejectionsBackOffPerFactorySerialUntilACompletedWrite() {
         val state = stalled()
         var now = 100L
