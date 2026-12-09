@@ -5,16 +5,15 @@ package tk.glucodata.ui.stats
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DateRangePickerState
@@ -31,7 +30,7 @@ import tk.glucodata.ui.components.StableModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -189,46 +188,35 @@ fun StatsRangeSelectorControl(
             modifier = Modifier.fillMaxWidth(),
             stackGap = 12.dp,
             trailing = {
-                Surface(
-                    modifier = Modifier.heightIn(min = 36.dp),
+                val custom = selectedRange == null
+                FilledTonalButton(
                     onClick = onCustomRangeClick,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    color = if (selectedRange == null) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (selectedRange == null) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (custom) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (custom) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .animateContentSize()
-                            .heightIn(min = 36.dp)
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Symbols.DateRangeFilled,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                    Icon(
+                        imageVector = Symbols.DateRangeFilled,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    AnimatedContent(
+                        targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "statsRangeSubtitle",
+                    ) { targetSubtitle ->
+                        Text(
+                            text = targetSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        AnimatedContent(
-                            targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "statsRangeSubtitle"
-                        ) { targetSubtitle ->
-                            Text(
-                                text = targetSubtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
             },

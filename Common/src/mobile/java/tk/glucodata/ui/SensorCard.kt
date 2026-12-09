@@ -323,8 +323,14 @@ internal fun SensorIdentityControl(
                 ),
                 elevation = null,
                 contentPadding = namePadding,
-                content = nameContent,
-            )
+            ) {
+                // Short names keep the same leading inset as names that fill the segment.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = nameContent,
+                )
+            }
         } else {
             Row(
                 modifier = nameModifier
