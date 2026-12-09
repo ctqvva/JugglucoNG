@@ -5,12 +5,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,7 +49,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
-import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.withoutEnlargement
 
@@ -92,7 +91,7 @@ fun <T> ConnectedButtonGroup(
     selectedContentColorFor: ((T) -> Color)? = null,
     iconTint: ((T, Boolean) -> Color)? = null,
     enabled: Boolean = true,
-    tooltipLabel: ((T) -> String)? = null,
+    expandOnInteraction: Boolean = false,
 ) {
     // Each label's own height, measured unclipped. The buttons' intrinsic height can't tell this:
     // it never reports less than the 40dp minimum or the 48dp touch target, which hides a label
@@ -134,141 +133,136 @@ fun <T> ConnectedButtonGroup(
                 label = "contentColor"
             )
 
-            val interactionSource = remember { MutableInteractionSource() }
-            val hovered by interactionSource.collectIsHoveredAsState()
-            val weight by animateFloatAsState(
-                targetValue = if (enabled && hovered && tooltipLabel != null) 1.12f else 1f,
-                animationSpec = ExpressiveMotion.fastEffects(),
-                label = "segmentHoverWidth",
-            )
-            val button: @Composable (Modifier) -> Unit = { buttonModifier ->
-                ToggleButton(
-                    checked = isSelected,
-                    onCheckedChange = { onOptionSelected(option) },
-                    enabled = enabled,
-                    modifier = buttonModifier.fillMaxHeight(),
-                    interactionSource = interactionSource,
-                    shapes = when {
-                        options.size == 1 -> ToggleButtonDefaults.shapesFor(itemHeight)
-                        index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    // The animated colour serves both states, so the swap cross-fades.
-                    colors = ToggleButtonDefaults.colors(
-                        containerColor = containerColor,
-                        contentColor = contentColor,
-                        checkedContainerColor = containerColor,
-                        checkedContentColor = contentColor,
-                        disabledContainerColor = containerColor,
-                        disabledContentColor = contentColor
-                    ),
-                    elevation = null,
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    var availableWidthPx by remember(option) { mutableIntStateOf(0) }
-                    val customIcon = icon?.invoke(option)
-                    val showsCheck = multiSelect && customIcon == null && !iconOnly
-                    val density = LocalDensity.current
-                    val textMeasurer = rememberTextMeasurer()
-                    val availableWidth = with(density) { availableWidthPx.toDp() }
-                    val labelTextStyle: TextStyle = if (labelText != null && availableWidthPx > 0) {
-                        val horizontalPadding = 4.dp
-                        val iconAllowance = if (customIcon != null || showsCheck) 26.dp else 0.dp
-                        val textWidthPx = with(density) { (availableWidth - horizontalPadding - iconAllowance).coerceAtLeast(24.dp).toPx() }
-                        val labelStyles = listOf(
-                            MaterialTheme.typography.labelLarge,
-                            MaterialTheme.typography.labelMedium,
-                            MaterialTheme.typography.labelSmall
-                        )
-                        // Labels that enlarged text leaves no room for step down through the sizes
-                        // they have without it too: never smaller than they were, and no lost ends.
-                        val candidates = if (density.fontScale <= 1f) labelStyles else {
-                            (labelStyles + labelStyles.map { it.withoutEnlargement(density) })
-                                .sortedByDescending { with(density) { it.fontSize.toPx() } }
-                        }
-                        candidates.firstOrNull { style ->
-                            options.maxOfOrNull { item ->
-                                textMeasurer.measure(
-                                    text = AnnotatedString(labelText(item)),
-                                    style = style,
-                                    maxLines = 1
-                                ).size.width
-                            }?.let { it <= textWidthPx } == true
-                        } ?: candidates.last()
-                    } else {
-                        when {
-                            availableWidthPx == 0 -> MaterialTheme.typography.labelLarge
-                            availableWidth >= 92.dp -> MaterialTheme.typography.labelLarge
-                            availableWidth >= 72.dp -> MaterialTheme.typography.labelMedium
-                            else -> MaterialTheme.typography.labelSmall
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // Centred, and free to overflow so its size is the label's real height.
-                            .wrapContentHeight(unbounded = true)
-                            .onSizeChanged {
-                                availableWidthPx = it.width
-                                labelHeights[index] = it.height
-                            }
-                            .padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showsCheck) {
-                            AnimatedVisibility(
-                                visible = isSelected,
-                                enter = fadeIn() + expandHorizontally(),
-                                exit = fadeOut() + shrinkHorizontally()
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Symbols.CheckFilled,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = contentColor
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                            }
-                        }
-                        if (customIcon != null) {
-                            Icon(
-                                imageVector = customIcon,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = iconTint?.invoke(option, isSelected) ?: contentColor
-                            )
-                            if (!iconOnly && (labelText != null)) {
-                                Spacer(Modifier.width(if (availableWidth >= 72.dp) 8.dp else 4.dp))
-                            }
-                        }
+            val interactionSource = if (expandOnInteraction) remember { MutableInteractionSource() } else null
+            val weight = if (interactionSource != null) {
+                val hovered by interactionSource.collectIsHoveredAsState()
+                val pressed by interactionSource.collectIsPressedAsState()
+                animateFloatAsState(
+                    targetValue = if (enabled && (pressed || hovered)) 1.18f else 1f,
+                    animationSpec = ExpressiveMotion.fastEffects(),
+                    label = "segmentInteractionWidth",
+                ).value
+            } else 1f
 
-                        if (!iconOnly && labelText != null) {
-                            Text(
-                                text = labelText(option),
-                                style = labelTextStyle,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                        } else if (!iconOnly) {
-                            androidx.compose.material3.ProvideTextStyle(value = labelTextStyle) {
-                                label(option)
-                            }
-                        }
+            ToggleButton(
+                checked = isSelected,
+                onCheckedChange = { onOptionSelected(option) },
+                enabled = enabled,
+                interactionSource = interactionSource,
+                modifier = Modifier
+                    .weight(weight)
+                    .fillMaxHeight(),
+                shapes = when {
+                    options.size == 1 -> ToggleButtonDefaults.shapesFor(itemHeight)
+                    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                // The animated colour serves both states, so the swap cross-fades.
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = containerColor,
+                    contentColor = contentColor,
+                    checkedContainerColor = containerColor,
+                    checkedContentColor = contentColor,
+                    disabledContainerColor = containerColor,
+                    disabledContentColor = contentColor
+                ),
+                elevation = null,
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                var availableWidthPx by remember(option) { mutableIntStateOf(0) }
+                val customIcon = icon?.invoke(option)
+                val showsCheck = multiSelect && customIcon == null && !iconOnly
+                val density = LocalDensity.current
+                val textMeasurer = rememberTextMeasurer()
+                val availableWidth = with(density) { availableWidthPx.toDp() }
+                val labelTextStyle: TextStyle = if (labelText != null && availableWidthPx > 0) {
+                    val horizontalPadding = 4.dp
+                    val iconAllowance = if (customIcon != null || showsCheck) 26.dp else 0.dp
+                    val textWidthPx = with(density) { (availableWidth - horizontalPadding - iconAllowance).coerceAtLeast(24.dp).toPx() }
+                    val labelStyles = listOf(
+                        MaterialTheme.typography.labelLarge,
+                        MaterialTheme.typography.labelMedium,
+                        MaterialTheme.typography.labelSmall
+                    )
+                    // Labels that enlarged text leaves no room for step down through the sizes
+                    // they have without it too: never smaller than they were, and no lost ends.
+                    val candidates = if (density.fontScale <= 1f) labelStyles else {
+                        (labelStyles + labelStyles.map { it.withoutEnlargement(density) })
+                            .sortedByDescending { with(density) { it.fontSize.toPx() } }
+                    }
+                    candidates.firstOrNull { style ->
+                        options.maxOfOrNull { item ->
+                            textMeasurer.measure(
+                                text = AnnotatedString(labelText(item)),
+                                style = style,
+                                maxLines = 1
+                            ).size.width
+                        }?.let { it <= textWidthPx } == true
+                    } ?: candidates.last()
+                } else {
+                    when {
+                        availableWidthPx == 0 -> MaterialTheme.typography.labelLarge
+                        availableWidth >= 92.dp -> MaterialTheme.typography.labelLarge
+                        availableWidth >= 72.dp -> MaterialTheme.typography.labelMedium
+                        else -> MaterialTheme.typography.labelSmall
                     }
                 }
-            }
-            if (tooltipLabel == null) {
-                button(Modifier.weight(1f))
-            } else {
-                Box(Modifier.weight(weight).fillMaxHeight()) {
-                    IconButtonTooltip(tooltipLabel(option)) {
-                        button(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // Centred, and free to overflow so its size is the label's real height.
+                        .wrapContentHeight(unbounded = true)
+                        .onSizeChanged {
+                            availableWidthPx = it.width
+                            labelHeights[index] = it.height
+                        }
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showsCheck) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = fadeIn() + expandHorizontally(),
+                            exit = fadeOut() + shrinkHorizontally()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Symbols.CheckFilled,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = contentColor
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                        }
+                    }
+                    if (customIcon != null) {
+                        Icon(
+                            imageVector = customIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = iconTint?.invoke(option, isSelected) ?: contentColor
+                        )
+                        if (!iconOnly && (labelText != null)) {
+                            Spacer(Modifier.width(if (availableWidth >= 72.dp) 8.dp else 4.dp))
+                        }
+                    }
+
+                    if (!iconOnly && labelText != null) {
+                        Text(
+                            text = labelText(option),
+                            style = labelTextStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    } else if (!iconOnly) {
+                        androidx.compose.material3.ProvideTextStyle(value = labelTextStyle) {
+                            label(option)
+                        }
                     }
                 }
             }

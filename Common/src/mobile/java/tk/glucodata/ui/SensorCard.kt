@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import tk.glucodata.ui.restricted.sensorLifeFill
 import androidx.compose.ui.draw.clip
 import tk.glucodata.ui.util.ConnectedButtonGroup
+import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.inDisplayUnit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,6 +85,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.BLE_ERROR_CARD_WINDOW_MS
@@ -254,68 +257,79 @@ internal fun SensorIdentityControl(
     } else color
     val nameFill = if (backdropColor.isSpecified) leadBackground.compositeOver(backdropColor) else leadBackground
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
-        // Alone (no colour segment beside it) the name is a whole pill.
-        val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else RoundedCornerShape(percent = 50)
+        val leadInteraction = remember { MutableInteractionSource() }
+        val leadHovered by leadInteraction.collectIsHoveredAsState()
+        val leadPressed by leadInteraction.collectIsPressedAsState()
+        val leadCorner by animateDpAsState(
+            targetValue = if (selectable && toggleEnabled && (leadHovered || leadPressed)) 8.dp
+                else SensorHeaderControlSize / 2,
+            animationSpec = ExpressiveMotion.fastEffects(),
+            label = "sensorIdentityCorner",
+        )
+        val endCorner = if (colorPickable) 4.dp else leadCorner
+        val leadShape = RoundedCornerShape(
+            topStart = leadCorner, bottomStart = leadCorner,
+            topEnd = endCorner, bottomEnd = endCorner,
+        )
         val selectionLabel = if (selectable) {
             stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
         } else null
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            IconButtonTooltip(selectionLabel) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(leadShape)
-                        .background(nameFill)
-                        .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
-                        .then(
-                            if (selectable) {
-                                Modifier.toggleable(
-                                    value = selected,
-                                    enabled = toggleEnabled,
-                                    role = Role.Checkbox,
-                                    onValueChange = { onToggle() },
-                                )
-                            } else {
-                                Modifier
-                            }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(leadShape)
+                .background(nameFill)
+                .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
+                .then(
+                    if (selectable) {
+                        Modifier.toggleable(
+                            value = selected,
+                            enabled = toggleEnabled,
+                            interactionSource = leadInteraction,
+                            indication = LocalIndication.current,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggle() },
                         )
-                        .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (selectionLabel != null) {
-                        if (animateSelection) {
-                            Crossfade(
-                                targetState = selected,
-                                animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
-                                modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
-                                label = "SensorSelectionCheck"
-                            ) { checked ->
-                                Icon(
-                                    if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                                    contentDescription = null,
-                                    tint = if (checked) accent else accent.copy(alpha = 0.55f)
-                                )
-                            }
-                        } else {
-                            Icon(
-                                if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                                contentDescription = selectionLabel,
-                                tint = if (selected) accent else accent.copy(alpha = 0.55f),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Modifier
                     }
-                    SensorNameText(
-                        name = name,
-                        muted = selectable && !selected,
-                        modifier = Modifier.weight(1f, fill = life != null),
+                )
+                .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selectionLabel != null) {
+                if (animateSelection) {
+                    Crossfade(
+                        targetState = selected,
+                        animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
+                        modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
+                        label = "SensorSelectionCheck"
+                    ) { checked ->
+                        Icon(
+                            if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                            contentDescription = null,
+                            tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                        )
+                    }
+                } else {
+                    Icon(
+                        if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                        contentDescription = selectionLabel,
+                        tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
                     )
-                    if (life != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        tk.glucodata.ui.restricted.SensorLifeDays(life)
-                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            SensorNameText(
+                name = name,
+                muted = selectable && !selected,
+                modifier = Modifier.weight(1f, fill = life != null),
+            )
+            if (life != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                tk.glucodata.ui.restricted.SensorLifeDays(life)
             }
         }
         if (colorPickable) {
@@ -323,10 +337,19 @@ internal fun SensorIdentityControl(
             val colorFill = if (backdropColor.isSpecified) tint.compositeOver(backdropColor) else tint
             Spacer(modifier = Modifier.width(2.dp))
             val colorLabel = stringResource(R.string.sensor_color_title)
+            val colorInteraction = remember { MutableInteractionSource() }
+            val colorHovered by colorInteraction.collectIsHoveredAsState()
+            val colorPressed by colorInteraction.collectIsPressedAsState()
+            val colorWidth by animateDpAsState(
+                targetValue = if (colorHovered || colorPressed) 48.dp else 40.dp,
+                animationSpec = ExpressiveMotion.fastEffects(),
+                label = "sensorColorWidth",
+            )
             IconButtonTooltip(colorLabel) {
                 FilledIconButton(
                     onClick = onPickColor,
-                    modifier = Modifier.width(40.dp).fillMaxHeight(),
+                    modifier = Modifier.width(colorWidth).fillMaxHeight(),
+                    interactionSource = colorInteraction,
                     shapes = IconButtonDefaults.shapes(
                         shape = ConnectedButtonShapes.Trailing,
                         pressedShape = ConnectedButtonShapes.TrailingPressed,
@@ -574,6 +597,13 @@ private fun SensorLinkMark(state: SensorLinkState, rssi: Int?, accent: Color, mo
     }
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val interacting = figure != null && (pressed || hovered)
+    val corner by animateDpAsState(
+        targetValue = if (interacting) 8.dp else 16.dp,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "signalButtonCorner",
+    )
     val tap = if (figure != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
@@ -588,7 +618,7 @@ private fun SensorLinkMark(state: SensorLinkState, rssi: Int?, accent: Color, mo
     // rather than the reading chip's, which is only a label.
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(corner),
         color = when {
             down -> MaterialTheme.colorScheme.errorContainer
             figure != null -> sensorQuietButtonContainer()
@@ -607,10 +637,10 @@ private fun SensorLinkMark(state: SensorLinkState, rssi: Int?, accent: Color, mo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(
-                visible = (showFigure || hovered) && figure != null,
-                enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) +
+                visible = figure != null && (showFigure || interacting),
+                enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
                     fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) +
+                exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
                     fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
             ) {
                 Text(
@@ -2969,6 +2999,7 @@ fun SensorCard(
                 ConnectedButtonGroup(
                     options = modeLabels.indices.toList(),
                     selectedOption = sensor.viewMode,
+                    expandOnInteraction = true,
                     onOptionSelected = { viewModel.setCalibrationMode(sensor.serial, it) },
                     labelText = { modeLabels[it] },
                     label = {
@@ -3014,13 +3045,28 @@ fun SensorCard(
                     val calSubtitle = if (calibrationEnabled) {
                         "$baseAlgorithm • ${stringResource(R.string.calibration)}"
                     } else baseAlgorithm
-                    Surface(
+                    val algorithmInteraction = remember { MutableInteractionSource() }
+                    val algorithmHovered by algorithmInteraction.collectIsHoveredAsState()
+                    val algorithmCorner by animateDpAsState(
+                        targetValue = if (algorithmHovered) 8.dp else 12.dp,
+                        animationSpec = ExpressiveMotion.fastEffects(),
+                        label = "sensorAlgorithmCorner",
+                    )
+                    FilledTonalButton(
                         onClick = {
                             if (sensor.isAidex) showAiDexAlgorithmSheet = true else showSibionicsCalSheet = true
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        interactionSource = algorithmInteraction,
+                        shapes = ButtonDefaults.shapes(
+                            shape = RoundedCornerShape(algorithmCorner),
+                            pressedShape = RoundedCornerShape(8.dp),
+                        ),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        contentPadding = PaddingValues(0.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -3833,14 +3879,30 @@ fun SensorCard(
                 // label. Reconnect is the occasional one: an icon at the start, named by its
                 // tooltip. AiDex-specific behaviour is handled in the dialogs.
                 val reconnectLabel = stringResource(R.string.reconnect)
+                val reconnectInteraction = remember { MutableInteractionSource() }
+                val disconnectInteraction = remember { MutableInteractionSource() }
+                val reconnectHovered by reconnectInteraction.collectIsHoveredAsState()
+                val reconnectPressed by reconnectInteraction.collectIsPressedAsState()
+                val disconnectHovered by disconnectInteraction.collectIsHoveredAsState()
+                val disconnectPressed by disconnectInteraction.collectIsPressedAsState()
+                val reconnectWidth by animateDpAsState(
+                    targetValue = when {
+                        reconnectHovered || reconnectPressed -> 64.dp
+                        disconnectHovered || disconnectPressed -> 48.dp
+                        else -> 56.dp
+                    },
+                    animationSpec = ExpressiveMotion.fastEffects(),
+                    label = "sensorConnectionActionWidth",
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     IconButtonTooltip(reconnectLabel) {
                         FilledTonalButton(
                             onClick = { showReconnectDialog = true },
-                            modifier = Modifier.width(56.dp),
+                            modifier = Modifier.width(reconnectWidth),
+                            interactionSource = reconnectInteraction,
                             shapes = ButtonDefaults.shapes(shape = ConnectedButtonShapes.Leading, pressedShape = ConnectedButtonShapes.LeadingPressed),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -3859,6 +3921,7 @@ fun SensorCard(
                     FilledTonalButton(
                         onClick = { showTerminateDialog = true },
                         modifier = Modifier.weight(1f),
+                        interactionSource = disconnectInteraction,
                         shapes = ButtonDefaults.shapes(shape = ConnectedButtonShapes.Trailing, pressedShape = ConnectedButtonShapes.TrailingPressed),
                         contentPadding = ButtonDefaults.ContentPadding,
                         colors = ButtonDefaults.filledTonalButtonColors(
@@ -3938,21 +4001,24 @@ private fun AiDexPairSplitButton(
             }
         },
         trailingButton = {
-            SplitButtonDefaults.TrailingButton(
-                onClick = onKeyClick,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = container,
-                    contentColor = keyTint,
-                ),
-                elevation = ButtonDefaults.filledTonalButtonElevation(),
-            ) {
-                Icon(
-                    imageVector = if (keyHeld) Symbols.KeyFilled else Symbols.KeyOffFilled,
-                    contentDescription = stringResource(
-                        if (keyHeld) R.string.aidex_pairing_key_backup else R.string.aidex_restore_pairing_key
+            val keyLabel = stringResource(
+                if (keyHeld) R.string.aidex_pairing_key_backup else R.string.aidex_restore_pairing_key
+            )
+            IconButtonTooltip(keyLabel) {
+                SplitButtonDefaults.TrailingButton(
+                    onClick = onKeyClick,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = container,
+                        contentColor = keyTint,
                     ),
-                    modifier = Modifier.size(SplitButtonDefaults.trailingButtonIconSizeFor(height)),
-                )
+                    elevation = ButtonDefaults.filledTonalButtonElevation(),
+                ) {
+                    Icon(
+                        imageVector = if (keyHeld) Symbols.KeyFilled else Symbols.KeyOffFilled,
+                        contentDescription = keyLabel,
+                        modifier = Modifier.size(SplitButtonDefaults.trailingButtonIconSizeFor(height)),
+                    )
+                }
             }
         },
     )

@@ -8,9 +8,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,7 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilledTonalButton
-import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -181,13 +177,6 @@ fun StatsRangeSelectorControl(
         else -> stringResource(R.string.statistics_subtitle)
     }
     val ranges = StatsTimeRange.entries
-    val allHistory = stringResource(R.string.export_range_all)
-    val tooltips = remember(locale, allHistory) {
-        val format = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
-        ranges.associateWith { range ->
-            if (range == StatsTimeRange.DAY_ALL) allHistory else format.format(Measure(range.days, MeasureUnit.DAY))
-        }
-    }
 
     androidx.compose.foundation.layout.Column(
         modifier = modifier.fillMaxWidth(),
@@ -199,37 +188,35 @@ fun StatsRangeSelectorControl(
             modifier = Modifier.fillMaxWidth(),
             stackGap = 12.dp,
             trailing = {
-                IconButtonTooltip(stringResource(R.string.stats_custom_range_title)) {
-                    val custom = selectedRange == null
-                    FilledTonalButton(
-                        onClick = onCustomRangeClick,
-                        shapes = ButtonDefaults.shapes(),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (custom) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (custom) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Symbols.DateRangeFilled,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                val custom = selectedRange == null
+                FilledTonalButton(
+                    onClick = onCustomRangeClick,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (custom) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (custom) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Symbols.DateRangeFilled,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    AnimatedContent(
+                        targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "statsRangeSubtitle",
+                    ) { targetSubtitle ->
+                        Text(
+                            text = targetSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.size(8.dp))
-                        AnimatedContent(
-                            targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "statsRangeSubtitle",
-                        ) { targetSubtitle ->
-                            Text(
-                                text = targetSubtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
             },
@@ -274,7 +261,7 @@ fun StatsRangeSelectorControl(
                                 onRangeSelected(range)
                             }
                         },
-                        tooltipLabel = tooltips::getValue,
+                        expandOnInteraction = true,
                         labelText = { option -> context.getString(option.labelResId) },
                         label = { option ->
                             Text(
