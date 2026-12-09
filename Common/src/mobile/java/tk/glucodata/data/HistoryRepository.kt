@@ -522,15 +522,19 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             rawValues: FloatArray,
             source: String,
             listener: HistoryWriteListener? = null,
+            observations: FloatArray? = null,
         ): HistoryWriteOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
             if (roomSerial.isBlank()) return HistoryWriteOutcome.FAILED
             if (timestamps.isEmpty()) return HistoryWriteOutcome.SKIPPED
-            if (timestamps.size != values.size || timestamps.size != rawValues.size) {
+            if (timestamps.size != values.size || timestamps.size != rawValues.size ||
+                (observations != null && timestamps.size != observations.size)
+            ) {
                 Log.w(
                     TAG,
                     "storeHistoryBatchAsync rejected mismatched arrays for $roomSerial " +
-                        "(timestamps=${timestamps.size}, values=${values.size}, raw=${rawValues.size})"
+                        "(timestamps=${timestamps.size}, values=${values.size}, raw=${rawValues.size}, " +
+                        "obs=${observations?.size})"
                 )
                 return HistoryWriteOutcome.FAILED
             }
@@ -540,6 +544,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 val timestamp = timestamps[index]
                 val value = values[index]
                 val rawValue = rawValues[index]
+                val observation = observations?.get(index)
                 if (timestamp <= 0L) continue
                 if ((!value.isFinite() || value <= 0f) && (!rawValue.isFinite() || rawValue <= 0f)) continue
                 readings.add(
@@ -548,6 +553,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         sensorSerial = roomSerial,
                         value = if (value.isFinite()) value else 0f,
                         rawValue = if (rawValue.isFinite()) rawValue else 0f,
+                        observationMgDl = observation?.takeIf { it.isFinite() && it > 0f }
+                            ?: if (value.isFinite()) value else 0f,
                         rate = null,
                         source = source,
                     )
@@ -631,15 +638,19 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             replacedIntervalsMs: List<LongRange>,
             preserveExistingBuckets: Boolean = false,
             onStored: (List<HistoryReading>) -> Unit = {},
+            observations: FloatArray? = null,
         ): BucketReplaceOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
             if (roomSerial.isBlank()) return BucketReplaceOutcome.FAILED
             if (timestamps.isEmpty()) return BucketReplaceOutcome.NOTHING_TO_STORE
-            if (timestamps.size != values.size || timestamps.size != rawValues.size) {
+            if (timestamps.size != values.size || timestamps.size != rawValues.size ||
+                (observations != null && timestamps.size != observations.size)
+            ) {
                 Log.w(
                     TAG,
                     "storeHistoryBatchBlocking rejected mismatched arrays for $roomSerial " +
-                        "(timestamps=${timestamps.size}, values=${values.size}, raw=${rawValues.size})"
+                        "(timestamps=${timestamps.size}, values=${values.size}, raw=${rawValues.size}, " +
+                        "obs=${observations?.size})"
                 )
                 return BucketReplaceOutcome.FAILED
             }
@@ -651,6 +662,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         val timestamp = timestamps[index]
                         val value = values[index]
                         val rawValue = rawValues[index]
+                        val observation = observations?.get(index)
                         if (timestamp <= 0L) continue
                         if ((!value.isFinite() || value <= 0f) && (!rawValue.isFinite() || rawValue <= 0f)) continue
                         readings.add(
@@ -659,6 +671,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                                 sensorSerial = roomSerial,
                                 value = if (value.isFinite()) value else 0f,
                                 rawValue = if (rawValue.isFinite()) rawValue else 0f,
+                                observationMgDl = observation?.takeIf { it.isFinite() && it > 0f }
+                                    ?: if (value.isFinite()) value else 0f,
                                 rate = null,
                                 source = source,
                             )
@@ -688,6 +702,60 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 BucketReplaceOutcome.FAILED
             }
         }
+
+        @JvmStatic
+        fun storeHistoryBatchWithObservationsAsync(
+            sensorSerial: String,
+            timestamps: LongArray,
+            values: FloatArray,
+            rawValues: FloatArray,
+            observations: FloatArray,
+            source: String = GlucoseReadingSource.SENSOR,
+            listener: HistoryWriteListener? = null,
+        ): HistoryWriteOutcome = storeHistoryBatchWithSourceAsync(
+            sensorSerial,
+            timestamps,
+            values,
+            rawValues,
+            source,
+            listener,
+            observations,
+        )
+
+        @JvmStatic
+        fun storeHistoryBatchWithObservationsBlocking(
+            sensorSerial: String,
+            timestamps: LongArray,
+            values: FloatArray,
+            rawValues: FloatArray,
+            observations: FloatArray,
+        ): Boolean = storeHistoryBatchWithObservationsBlocking(
+            sensorSerial,
+            timestamps,
+            values,
+            rawValues,
+            observations,
+            GlucoseReadingSource.SENSOR,
+        )
+
+        @JvmStatic
+        fun storeHistoryBatchWithObservationsBlocking(
+            sensorSerial: String,
+            timestamps: LongArray,
+            values: FloatArray,
+            rawValues: FloatArray,
+            observations: FloatArray,
+            source: String,
+        ): Boolean =
+            storeHistoryBatch(
+                sensorSerial,
+                timestamps,
+                values,
+                rawValues,
+                source,
+                emptyList(),
+                observations = observations,
+            ) != BucketReplaceOutcome.FAILED
     }
     
     /**
@@ -703,6 +771,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         sensorSerial: String? = null,
         source: String = GlucoseReadingSource.SENSOR,
         writeTicket: Long = batchWriter.ticket(),
+        observationMgDl: Float = value,
     ) {
         // Don't store invalid readings
         if (value <= 0 && rawValue <= 0) return
@@ -721,6 +790,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             sensorSerial = serial,
             value = value,
             rawValue = rawValue,
+            observationMgDl = observationMgDl,
             rate = rate,
             source = source,
         )
@@ -1422,6 +1492,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         sensorSerial = sensorSerial,
         value = value,
         rawValue = rawValue,
+        observationMgDl = value,
         rate = rate,
     )
 
@@ -2297,6 +2368,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         sensorSerial = roomSerial,
                         value = value,
                         rawValue = rawValue,
+                        observationMgDl = value,
                         rate = 0f, // Rate not available from history
                         source = readingSource,
                     ))

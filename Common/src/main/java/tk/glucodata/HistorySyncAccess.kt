@@ -396,6 +396,44 @@ object HistorySyncAccess {
     }
 
     @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsAsync(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+    ): Boolean {
+        if (sensorSerial.isNullOrBlank()) return false
+        if (timestamps.isEmpty()) return true
+        return HistoryRepositoryAccess.storeHistoryBatchWithObservationsAsync(
+            sensorSerial,
+            timestamps,
+            valuesMgdl,
+            rawValuesMgdl,
+            observationsMgdl,
+        ) != HistoryWriteOutcome.FAILED
+    }
+
+    @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+    ): Boolean {
+        if (sensorSerial.isNullOrBlank()) return false
+        if (timestamps.isEmpty()) return true
+        return HistoryRepositoryAccess.storeHistoryBatchWithObservationsBlocking(
+            sensorSerial,
+            timestamps,
+            valuesMgdl,
+            rawValuesMgdl,
+            observationsMgdl,
+        )
+    }
+
+    @JvmStatic
     fun getLatestTimestampForSensor(sensorSerial: String?): Long {
         if (sensorSerial.isNullOrBlank()) return 0L
         return HistoryRepositoryAccess.getLatestTimestampForSensorBlocking(sensorSerial)
