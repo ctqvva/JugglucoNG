@@ -1150,7 +1150,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="statistics_subtitle">Falanqaynta gulukoostaada</string>
     <string name="time_in_range">Waqtiga Range</string>
     <string name="average_glucose">Celcelis ahaan</string>
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="in_range">In Range</string>
     <string name="low_range">Hoose</string>
     <string name="high_range">Sare</string>
@@ -1203,18 +1203,18 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     
     <!-- GVI and PSG (xDrip-style metrics) -->
     <string name="gvi_title">Tusaha Kala-duwanaanta Gulukoosta</string>
-    <string name="gvi_description">Wuxuu cabbiraa xasilloonida gulukooska iyo qaababka kala duwanaanshiyaha</string>
+    <string name="gvi_description">Tusaha Kala-duwanaanta Gulukoosta: wuxuu isku daraa fiditaanka iyo xawaaraha isbeddelka akhrinta. Qiimayaasha hoose waxay muujinayaan xasillooni wanaagsan.</string>
     <string name="psg_title">Gobolka Glycemic ee Shakhsi ahaaneed</string>
     <string name="psg_description">Gobolka Glycemic ee Shakhsi ahaaneed: gulukoostaada aasaasiga ah ee qiyaastan, oo leh kalsooni iyo jawi isbeddel.</string>
     <string name="iqr_description">Kala duwanaanshaha afar-geesoodka ah: fiditaanka 50% dhexe ee akhrinta gulukooska (P25-P75). Qiimayaasha hoose waxay la macno yihiin kala duwanaansho gulukoos oo adag.</string>
-    <string name="gvi_excellent">Xasilooni heer sare ah</string>
-    <string name="gvi_good">Degenaansho Wacan</string>
-    <string name="gvi_moderate">Kala duwanaansho dhexdhexaad ah</string>
-    <string name="gvi_poor">Kala duwanaansho sare</string>
-    <string name="psg_stable">Saldhig Xasilooni</string>
-    <string name="psg_elevated">Saldhig Sare</string>
-    <string name="psg_low">Saldhig Hoose</string>
-    <string name="psg_unstable">Qaabka Aan Degenayn</string>
+    <string name="gvi_excellent">Aad u deggan</string>
+    <string name="gvi_good">Deggan</string>
+    <string name="gvi_moderate">Dhexdhexaad</string>
+    <string name="gvi_poor">Kala duwan</string>
+    <string name="psg_stable">Xasiloon</string>
+    <string name="psg_elevated">Sare</string>
+    <string name="psg_low">Hoose</string>
+    <string name="psg_unstable">Aan degganayn</string>
     
     <!-- Time Range Labels -->
     <string name="range_1d">1D</string>
@@ -1242,7 +1242,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="min">Min</string>
     <string name="max">Max</string>
     <string name="gvi">GVI</string>
-    <string name="psg">PSG</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
     <string name="stability">Xasilooni</string>
     <string name="confidence">Kalsoonida</string>
     <string name="variability">Kala duwanaansho</string>
@@ -1674,7 +1675,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_page1_title">Soo koobidda gulukooska &amp; AGP</string>
     <string name="report_page1_subtitle">Range %1$s · Akhriska %2$d · Daaqada %3$s ilaa %4$s</string>
     <string name="report_estimated_a1c">Qiyaasta A1C</string>
-    <string name="report_below_target">Hoosta bartilmaameedka</string>
+    <string name="report_below_target">Ka hooseeya</string>
     <string name="report_above_target">Bartilmaameedka ka sarreeya</string>
     <string name="report_data_density">Waqtiga CGM firfircoon</string>
     <string name="report_capture_cadence">%1$s ee 5-daqiiqo cadence</string>
@@ -1691,7 +1692,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="report_daily_average_trend">Celceliska iyo xadka maalinlaha</string>
     <string name="report_detailed_metrics">Isbeddelka &amp; xasilloonida</string>
     <string name="report_std_deviation">leexashada Std</string>
-    <string name="report_psg_baseline">PSG asalka ah</string>
+    <string name="report_psg_baseline">PGS asalka ah</string>
     <string name="report_confidence_value">Kalsoonida %1$s</string>
     <string name="report_min_max_glucose">Ugu yaraan / ugu badnaan gulukoos</string>
     <string name="report_target_low_high">Xadka yoolka</string>

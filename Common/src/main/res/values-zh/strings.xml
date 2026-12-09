@@ -910,6 +910,7 @@
     <string name="prelowglucosealarm">即将低血糖预警</string>
     <string name="profile">"配置 "</string>
     <string name="psg">血糖状态</string>
+    <string name="iqr">四分位距</string>
     <string name="psg_elevated">偏高</string>
     <string name="psg_low">偏低</string>
     <string name="psg_stable">稳定</string>
@@ -1092,7 +1093,7 @@
     <string name="vertical_offset_dp">垂直偏移：%1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">预估糖化 (GMI)</string>
+    <string name="a1c_gmi_label">预估糖化</string>
     <string name="cv_description">变异系数：标准差除以平均血糖。数值越低，说明血糖越平稳。</string>
     <string name="std_dev_short">标准差</string>
     <string name="std_dev_description">标准差：读数与平均血糖的典型距离。</string>
@@ -1141,7 +1142,7 @@
     <string name="insight_a1c_estimate">A1C 估计</string>
     <string name="insight_a1c_estimate_desc">GMI：%1$.1f%%。略高于 7%% 目标。</string>
     <string name="gvi_title">血糖变异指数</string>
-    <string name="gvi_description">衡量血糖稳定性与波动模式</string>
+    <string name="gvi_description">血糖变异指数：综合衡量血糖波动幅度与变化速度。数值越低，说明血糖越稳定。</string>
     <string name="psg_title">个人血糖状态</string>
     <string name="psg_description">个人血糖状态：您在该时间范围内的典型血糖基线，并附带置信度和趋势背景。</string>
     <string name="iqr_description">四分位距：中间 50% 血糖读数的跨度（P25–P75）。数值越低，表示血糖波动越窄、越稳定。</string>
@@ -1431,7 +1432,7 @@
     <string name="report_daily_average_trend">每日平均血糖与范围</string>
     <string name="report_detailed_metrics">波动性与稳定性</string>
     <string name="report_std_deviation">标准偏差</string>
-    <string name="report_psg_baseline">PSG 基线</string>
+    <string name="report_psg_baseline">PGS 基线</string>
     <string name="report_confidence_value">置信度 %1$s</string>
     <string name="report_min_max_glucose">最低 / 最高血糖</string>
     <string name="report_target_low_high">目标范围</string>
