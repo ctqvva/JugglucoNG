@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -265,8 +266,10 @@ fun <T> ConnectedButtonGroup(
             if (tooltipLabel == null) {
                 button(Modifier.weight(1f))
             } else {
-                IconButtonTooltip(tooltipLabel(option), modifier = Modifier.weight(weight)) {
-                    button(Modifier.fillMaxWidth())
+                Box(Modifier.weight(weight).fillMaxHeight()) {
+                    IconButtonTooltip(tooltipLabel(option)) {
+                        button(Modifier.fillMaxWidth())
+                    }
                 }
             }
         }

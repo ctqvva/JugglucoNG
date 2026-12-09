@@ -259,60 +259,62 @@ internal fun SensorIdentityControl(
         val selectionLabel = if (selectable) {
             stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
         } else null
-        IconButtonTooltip(selectionLabel, modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(leadShape)
-                    .background(nameFill)
-                    .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
-                    .then(
-                        if (selectable) {
-                            Modifier.toggleable(
-                                value = selected,
-                                enabled = toggleEnabled,
-                                role = Role.Checkbox,
-                                onValueChange = { onToggle() },
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selectionLabel != null) {
-                    if (animateSelection) {
-                        Crossfade(
-                            targetState = selected,
-                            animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
-                            modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
-                            label = "SensorSelectionCheck"
-                        ) { checked ->
-                            Icon(
-                                if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                                contentDescription = null,
-                                tint = if (checked) accent else accent.copy(alpha = 0.55f)
-                            )
-                        }
-                    } else {
-                        Icon(
-                            if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                            contentDescription = selectionLabel,
-                            tint = if (selected) accent else accent.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp),
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            IconButtonTooltip(selectionLabel) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(leadShape)
+                        .background(nameFill)
+                        .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
+                        .then(
+                            if (selectable) {
+                                Modifier.toggleable(
+                                    value = selected,
+                                    enabled = toggleEnabled,
+                                    role = Role.Checkbox,
+                                    onValueChange = { onToggle() },
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
+                        .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selectionLabel != null) {
+                        if (animateSelection) {
+                            Crossfade(
+                                targetState = selected,
+                                animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
+                                modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
+                                label = "SensorSelectionCheck"
+                            ) { checked ->
+                                Icon(
+                                    if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                                    contentDescription = null,
+                                    tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                                contentDescription = selectionLabel,
+                                tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                SensorNameText(
-                    name = name,
-                    muted = selectable && !selected,
-                    modifier = Modifier.weight(1f, fill = life != null),
-                )
-                if (life != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    tk.glucodata.ui.restricted.SensorLifeDays(life)
+                    SensorNameText(
+                        name = name,
+                        muted = selectable && !selected,
+                        modifier = Modifier.weight(1f, fill = life != null),
+                    )
+                    if (life != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        tk.glucodata.ui.restricted.SensorLifeDays(life)
+                    }
                 }
             }
         }
