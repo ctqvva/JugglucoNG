@@ -199,6 +199,7 @@ class DashboardHeaderLayoutTests {
         extraPeerCount: () -> Int = { 0 },
         primaryFresh: () -> Boolean = { true },
         themeMode: ThemeMode = ThemeMode.LIGHT,
+        keepPeerSlot: Boolean = false,
         status: () -> String = { "" }
     ) {
         val now = System.currentTimeMillis()
@@ -242,7 +243,7 @@ class DashboardHeaderLayoutTests {
                                 viewMode = 0,
                                 latestPoint = history.last(),
                                 sensorName = sensorName,
-                                activeSensors = listOf(sensorName) + peers.map { it.sensorId },
+                                activeSensors = listOf(sensorName) + if (keepPeerSlot) listOf(peer.sensorId) else peers.map { it.sensorId },
                                 daysRemaining = "5 / 15",
                                 sensorStatus = status(),
                                 sensorProgress = 0.33f,
@@ -281,15 +282,32 @@ class DashboardHeaderLayoutTests {
         compose.waitForIdle()
     }
 
-    @Test fun stalePrimaryKeepsPeerVisibleAndRecoveryRestoresThePair() {
-        var fresh by mutableStateOf(false)
-        header(showReadingAge = false, paired = true, primaryFresh = { fresh })
+    @Test fun outagesKeepTheInlineSlotsAndHeaderHeight() {
+        var primaryFresh by mutableStateOf(true)
+        var peerFresh by mutableStateOf(true)
+        header(
+            showReadingAge = false, paired = true, primaryFresh = { primaryFresh },
+            showPeer = { peerFresh }, keepPeerSlot = true,
+        )
+        fun height() = compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot.height
+
+        val healthyHeight = height()
+        val peerRight = right("3,7")
+        compose.runOnIdle { primaryFresh = false }
         compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("7,8", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(healthyHeight, height(), 1f)
+        assertEquals(peerRight, right("3,7"), 4f)
         saveHeader("light")
-        compose.runOnIdle { fresh = true }
-        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.runOnIdle { peerFresh = false }
+        compose.onNodeWithText("No data available").assertIsDisplayed()
+        assertEquals(healthyHeight, height(), 1f)
+
+        compose.runOnIdle { primaryFresh = true }
         compose.onNodeWithText("7,8", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(healthyHeight, height(), 1f)
     }
 
     @Test fun stalePrimaryAndFreshPeerFitNarrowDarkHeaderAtLargeFont() {

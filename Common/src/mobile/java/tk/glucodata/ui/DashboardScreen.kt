@@ -1128,19 +1128,27 @@ fun DashboardScreen(
                     nowMillis = freshnessTick
                 )
             }
-            // The sensor card's out-of-reach prompt, repeated here for the main sensor:
-            // the hero only says the value is old, not that the phone cannot get to it.
-            // Only this sensor's own readings count: the chart's history and the current
-            // value can come from another sensor that is still sending.
-            val reachOwnCurrentMs = dashboardCurrentSnapshot
-                ?.takeIf { SensorIdentity.matches(it.sensorId, reachRoomSerial) }
-                ?.timeMillis ?: 0L
-            val sensorReach = rememberSensorReach(
-                serial = reachSensor,
-                lastReadingMs = maxOf(reachOwnCurrentMs, reachLatestMillis),
-            )
-            val showSensorReachPrompt = hasSensorContext && !dashboardDataState.isFresh &&
-                sensorReach.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH
+            val selectedReach = selectedSensorIds.map { id ->
+                key(id) {
+                    val isPrimary = SensorIdentity.matches(id, reachSensor)
+                    val latest = if (isPrimary) reachLatestMillis else {
+                        val peerLatest by remember(id) {
+                            tk.glucodata.data.HistoryRepository().getLatestReadingFlowForSensor(id)
+                        }.collectAsStateWithLifecycle(initialValue = null)
+                        peerLatest?.timestamp ?: 0L
+                    }
+                    val current = if (isPrimary) dashboardCurrentSnapshot?.timeMillis else {
+                        peerCurrentReadings.firstOrNull { SensorIdentity.matches(it.sensorId, id) }?.timeMillis
+                    }
+                    id to rememberSensorReach(id, maxOf(latest, current ?: 0L), connectionOnly = true)
+                }
+            }
+            val lastReadingsBySensor = selectedReach.associate { (id, state) -> id to state.lastReadingMs }
+            val unreachableSensors = selectedReach.filter { it.second.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH }
+            val dashboardReach = unreachableSensors.firstOrNull()?.second
+            val unreachableNames = unreachableSensors.takeIf { selectedSensorIds.size > 1 }?.joinToString(", ") {
+                tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(context, it.first) ?: it.first
+            }
             val adaptiveMetrics = rememberAdaptiveWindowMetrics()
             val isLandscape = adaptiveMetrics.isLandscape
             val topContentInset = padding.calculateTopPadding()
@@ -1659,6 +1667,7 @@ fun DashboardScreen(
                                 currentSnapshot = dashboardCurrentSnapshot,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
+                                lastReadingsBySensor = lastReadingsBySensor,
                                 onPeerReadingClick = { viewModel.promoteSensorToPrimary(it) },
                                 isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
                                 targetLow = targetLow,
@@ -1695,11 +1704,12 @@ fun DashboardScreen(
                         }
                     }
 
-                    if (showSensorReachPrompt) {
+                    if (dashboardReach != null) {
                         item(key = "sensor-reach") {
                             SensorOutOfReachChip(
-                                state = sensorReach,
+                                state = dashboardReach,
                                 host = SensorReachPromptHost.DASHBOARD,
+                                sensorNames = unreachableNames,
                                 onClick = onNavigateToSensors,
                                 modifier = Modifier.fillMaxWidth().animateItem(),
                             )
@@ -1996,6 +2006,7 @@ fun DashboardScreen(
                                 currentSnapshot = dashboardCurrentSnapshot,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
+                                lastReadingsBySensor = lastReadingsBySensor,
                                 onPeerReadingClick = { viewModel.promoteSensorToPrimary(it) },
                                 isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
                                 targetLow = targetLow,
@@ -2033,11 +2044,12 @@ fun DashboardScreen(
                     }
                 }
 
-                if (showSensorReachPrompt) {
+                if (dashboardReach != null) {
                     item(key = "sensor-reach") {
                         SensorOutOfReachChip(
-                            state = sensorReach,
+                            state = dashboardReach,
                             host = SensorReachPromptHost.DASHBOARD,
+                            sensorNames = unreachableNames,
                             onClick = onNavigateToSensors,
                             modifier = Modifier
                                 .animateItem()
