@@ -114,7 +114,7 @@ public class Notify {
 
     static final private String LOG_ID = "Notify";
     static Notify onenot = null;
-    /** True while a loss status owns the notification surface; reading refreshes must not replace it. */
+    /** Latched primary outage. Local peer readings may still be shown. */
     private static volatile boolean signalLossActive = false;
     /** Last reading timestamp shown in the active loss status, for re-posting. */
     private static volatile long signalLossLastReadingMillis = 0L;
@@ -1489,7 +1489,7 @@ public class Notify {
         }
     };
 
-    static void refreshAfterDisplaySourcesChanged() {
+    public static void refreshAfterDisplaySourcesChanged() {
         final Notify notify = onenot;
         if (notify != null && !isWearable) notify.scheduleVisualNotificationRefresh();
     }
@@ -5323,42 +5323,7 @@ public class Notify {
     }
     // static final long glucosetimeout=1000*60*3;
 
-    /*
-     * @SuppressWarnings("deprecation")
-     * void oldnotification(long time) {
-     * String message= Applic.app.getString(R.string.nonewvalue)+
-     * timef.format(time);
-     * {if(doLog) {Log.i(LOG_ID,"oldnotification "+message);};};
-     * var GluNotBuilder=mkbuilder(GLUCOSENOTIFICATION);
-     * if (Build.VERSION.SDK_INT < 31) {
-     * GluNotBuilder.setStyle(new Notification.DecoratedCustomViewStyle());
-     * }
-     * GluNotBuilder.setContentTitle(message).setSmallIcon(R.drawable.novalue).
-     * setPriority(Notification.PRIORITY_DEFAULT);
-     * if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-     * GluNotBuilder.setVisibility(VISIBILITY_PUBLIC);
-     * }
-     * if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-     * GluNotBuilder.setTimeoutAfter(glucosetimeout);
-     * }
-     * // RemoteViews remoteViews= new
-     * RemoteViews(Applic.app.getPackageName(),R.layout.smallnotification);
-     * // GluNotBuilder.setContent(remoteViews);
-     * Notification notif= GluNotBuilder.build();
-     * fornotify(notif);
-     * {if(doLog) {Log.i(LOG_ID,"end oldnotification");};};
-     * }
-     */
-    void oldnotification(long time) {
-        placelargenotification(R.drawable.novalue, staleReadingStatus(time), GLUCOSENOTIFICATION, true);
-    }
-
-    /**
-     * Status-only update for a link that stopped delivering packets, independent of the
-     * optional sound/vibration loss alarm. Same ongoing notification slot as
-     * {@link #oldnotification(long)}, so it replaces the reading in place and does not
-     * create a second channel or a second alert.
-     */
+    /** Records a primary link outage for the ongoing display and Wear loss status. */
     static void notifySignalLoss(long lastReadingMillis) {
         synchronized (signalLossLock) {
             signalLossLastReadingMillis = lastReadingMillis;

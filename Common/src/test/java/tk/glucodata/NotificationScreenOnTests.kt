@@ -140,6 +140,7 @@ class NotificationScreenOnTests {
                         hasCurrent = true, keepNotification = true, forceStale = false,
                         presentGlucose = true;
                     public int livePosts, startupPosts, deadlineArms;
+                    public boolean signalLossActive;
                     public long snapshotTime = System.currentTimeMillis() - 60_000L;
                     public long lastPublishedTime;
                     static String LOG_ID = "test", glucoseformat = "%.0f";
@@ -178,6 +179,11 @@ class NotificationScreenOnTests {
                             Snapshot(long t) { time = t; }
                             float getPrimaryValue() { return 100f; }
                             long getTimeMillis() { return time; }
+                        }
+                    }
+                    static class NotificationMultiSensorSource {
+                        static java.util.List<String> selectedSensorIds(String primary) {
+                            return java.util.List.of(primary);
                         }
                     }
                     static class NotificationRefreshPolicy {
