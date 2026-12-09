@@ -252,6 +252,22 @@ class NotificationStartupRestoreTests {
         assertFalse(getNested(get(h, "lastRender")!!, "peerOnly") as Boolean)
     }
 
+    @Test fun primaryAgeRefreshLeavesFreshPeerOnForegroundSurface() {
+        val h = harness()
+        val now = System.currentTimeMillis()
+        set(h, "cannedSnapshot", snapshotAt(now - 400_000L, 93f))
+        set(h, "peers", listOf(peerWith(snapshotAt(now - 1_000L, 112f))))
+        val service = newService(h)
+        foregroundno(h, service)
+        assertTrue(drainOne(h))
+        drainAll(h)
+        staticCall("refreshAfterDisplaySourcesChanged")
+        assertTrue(drainOne(h))
+        assertEquals(112f, getNested(get(h, "lastRender")!!, "value"))
+        assertTrue(boolOf(lastServiceNotification(service), "rendered"))
+        assertEquals(1, call(h, "queuedCount"))
+    }
+
     @Test fun queuedRestoreUsesLatestPeerSelection() {
         val h = harness()
         set(h, "peers", listOf(peerWith(snapshotAt(System.currentTimeMillis(), 112f))))

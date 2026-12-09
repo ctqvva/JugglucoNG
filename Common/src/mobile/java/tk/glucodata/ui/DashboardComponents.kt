@@ -400,6 +400,10 @@ internal fun DashboardCombinedHeader(
         )
     }
     val sensorPresent = sensorName.isNotBlank() || activeSensors.isNotEmpty()
+    val sensorDisplayName = remember(refreshRevision, sensorName) {
+        tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(tk.glucodata.Applic.app, sensorName)
+            ?: sensorName
+    }
     val cloneTransport = remember(refreshRevision, sensorName) {
         tk.glucodata.CloneTransportPresentation.sensorTransport(
             tk.glucodata.CloneSensorRegistry.liveTransportForSensor(sensorName),
@@ -649,7 +653,7 @@ internal fun DashboardCombinedHeader(
         }
         val sensorPanel: @Composable (Modifier) -> Unit = { modifier ->
             DashboardSensorPanel(
-                displayName = sensorName,
+                displayName = sensorDisplayName,
                 isCloneSource = isCloneSource,
                 cloneTransport = cloneTransport,
                 activeSensors = activeSensors,
@@ -658,7 +662,7 @@ internal fun DashboardCombinedHeader(
                 hoursRemaining = sensorHoursRemaining,
                 currentDay = currentDay,
                 progress = sensorProgress,
-                noiseLevel = trendResult.noiseLevel,
+                noiseLevel = if (isFreshData) trendResult.noiseLevel else 0f,
                 readingMillis = if (showReadingAge) primaryReadingMillis else null,
                 quietWindowUntilMs = quietWindowUntilMs,
                 containerColor = sensorContainerColor,
