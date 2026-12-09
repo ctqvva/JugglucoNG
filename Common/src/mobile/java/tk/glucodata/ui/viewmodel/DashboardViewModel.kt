@@ -143,14 +143,13 @@ class DashboardViewModel(
         val sensorViewModes: Map<String, Int>
     )
 
-    /** Display-unit peer history plus the peer ids it covers. */
-    private data class PeerRawHistory(
+    private data class SelectedSensorHistory(
         val selectedSensorIds: List<String>,
-        val peerIds: List<String>,
+        val unit: String,
         val points: List<tk.glucodata.ui.GlucosePoint>
     ) {
         companion object {
-            val EMPTY = PeerRawHistory(emptyList(), emptyList(), emptyList())
+            val EMPTY = SelectedSensorHistory(emptyList(), "", emptyList())
         }
     }
 
@@ -327,10 +326,10 @@ class DashboardViewModel(
         _mainSensorOwnership.value = historyRepository.mainSensorOwnership(startTime = startTimeMs)
     }
 
-    // Raw (display-unit) peer history kept separate from view-mode resolution so
+    // Raw (display-unit) selected sensor history kept separate from view-mode resolution so
     // the display data rebuilds when a peer's auto/raw mode changes natively,
     // without re-querying Room.
-    private val _multiSensorRawHistory = MutableStateFlow(PeerRawHistory.EMPTY)
+    private val _multiSensorRawHistory = MutableStateFlow(SelectedSensorHistory.EMPTY)
 
     private val _peerCurrentReadings = MutableStateFlow<List<PeerCurrentReading>>(emptyList())
     val peerCurrentReadings = _peerCurrentReadings.asStateFlow()
@@ -1374,7 +1373,7 @@ class DashboardViewModel(
         if (mode != CollectionMode.DASHBOARD) {
             multiSensorHistoryJob?.cancel()
             multiSensorHistoryJob = null
-            _multiSensorRawHistory.value = PeerRawHistory.EMPTY
+            _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
             _multiSensorDisplay.value = tk.glucodata.ui.MultiSensorDisplayData.EMPTY
             _peerCurrentReadings.value = emptyList()
             return
@@ -1391,30 +1390,30 @@ class DashboardViewModel(
                     raw to modes
                 }
                     .collectLatest { (raw, modes) ->
-                        _multiSensorDisplay.value = if (raw.peerIds.isEmpty() || raw.points.isEmpty()) {
+                        _multiSensorDisplay.value = if (raw.selectedSensorIds.isEmpty() || raw.points.isEmpty()) {
                             tk.glucodata.ui.MultiSensorDisplayData.EMPTY
                         } else {
                             withContext(Dispatchers.Default) {
                                 tk.glucodata.ui.MultiSensorDisplay.buildDisplayData(
                                     points = raw.points,
-                                    selectedPeerIds = raw.peerIds,
+                                    selectedPeerIds = raw.selectedSensorIds.drop(1),
                                     sensorViewModes = modes,
-                                    selectedSensorIdsForColors = raw.selectedSensorIds
+                                    selectedSensorIdsForColors = raw.selectedSensorIds,
+                                    primarySensorId = raw.selectedSensorIds.firstOrNull(),
+                                    unit = raw.unit
                                 )
                             }
                         }
                     }
             }
 
-            // Query: feed raw display-unit peer history into _multiSensorRawHistory.
+            // One bounded query gives the rows each selected sensor's own readings.
             combine(
                 _unit,
                 _sensorName,
-                MultiSensorSelection.revision
-            ) { unitStr, primarySensor, _ ->
-                val activeSensors = runCatching { Natives.activeSensors() }.getOrNull()
-                val availableSensors = availableDisplaySensorIds(activeSensors, primarySensor)
-                _availableSensorIds.value = availableSensors
+                MultiSensorSelection.revision,
+                _availableSensorIds
+            ) { unitStr, primarySensor, _, availableSensors ->
                 val selectedSensors = MultiSensorSelection.selectedAvailable(
                     availableSensorIds = availableSensors,
                     primarySensorId = primarySensor
@@ -1441,13 +1440,13 @@ class DashboardViewModel(
                 // pick up newly sealed minutes without emitting for clock drift.
                 refreshMainSensorOwnership(startTimeMs)
                 if (peerSensors.isEmpty()) {
-                    _multiSensorRawHistory.value = PeerRawHistory.EMPTY
+                    _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
                     _peerCurrentReadings.value = emptyList()
                     return@collectLatest
                 }
 
                 var hasSeenPeerEmission = false
-                historyRepository.getHistoryFlowForDisplaySensors(peerSensors, startTimeMs)
+                historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, startTimeMs)
                     .conflate()
                     .distinctUntilChangedBy(::historyEdgeSignature)
                     .flowOn(Dispatchers.Default)
@@ -1459,7 +1458,7 @@ class DashboardViewModel(
                         val converted = withContext(Dispatchers.Default) {
                             rawHistory.inDisplayUnit(config.unit)
                         }
-                        _multiSensorRawHistory.value = PeerRawHistory(config.selectedSensorIds, peerSensors, converted)
+                        _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, converted)
                         refreshPeerCurrentReadings(peerSensors)
                         refreshMainSensorOwnership(startTimeMs)
                     }

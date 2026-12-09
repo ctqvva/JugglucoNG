@@ -8,6 +8,56 @@ import tk.glucodata.SensorVisuals
 
 class MultiSensorDisplayTests {
     @Test
+    fun recentRowsKeepEveryMeasuredMinuteAcrossDifferentCadences() {
+        val main = "main"
+        val fast = "peer-a"
+        val other = "peer-b"
+        val minute = 60_000L
+        val ids = listOf(main, fast, other)
+        val data = MultiSensorDisplay.buildDisplayData(
+            points = (11L..17L).map { point(fast, it * minute + 1_000L, 5f) } +
+                listOf(11L, 14L).map { point(main, it * minute + 2_000L, 7f) } +
+                point(other, 14L * minute + 3_000L, 8f),
+            selectedPeerIds = ids.drop(1),
+            sensorViewModes = mapOf(main to 2, fast to 1),
+            selectedSensorIdsForColors = ids,
+            primarySensorId = main
+        )
+
+        val rows = MultiSensorDisplay.recentRows(data, ids)
+        assertEquals((17L downTo 11L).toList(), rows.map { it.first().timestamp / minute })
+        assertEquals(listOf(fast), rows.first().map { it.sensorSerial })
+        assertEquals(ids, rows[3].map { it.sensorSerial })
+        assertEquals(14L * minute + 2_000L, rows[3].first().timestamp)
+        assertEquals(2, data.primarySeries?.viewMode)
+        assertEquals(1, data.seriesFor(fast)?.viewMode)
+        assertEquals(listOf(fast, main, other),
+            MultiSensorDisplay.recentRows(data, listOf(fast, main, other))[3].map { it.sensorSerial })
+        assertEquals(rows.map { row -> row.map { it.sensorSerial }.toSet() },
+            MultiSensorDisplay.recentRows(data, listOf(fast, main, other))
+                .map { row -> row.map { it.sensorSerial }.toSet() })
+    }
+
+    @Test
+    fun recentRowsUseActualPeerMeasurementsWhenThePrimaryHasNoHistory() {
+        val peer = "peer-a"
+        val minute = 60_000L
+        val data = MultiSensorDisplay.buildDisplayData(
+            points = (1L..15L).map { point(peer, it * minute, 5f) } +
+                point(peer, 15L * minute + 30_000L, 5.2f),
+            selectedPeerIds = listOf(peer),
+            sensorViewModes = emptyMap(),
+            primarySensorId = "main"
+        )
+        val rows = MultiSensorDisplay.recentRows(data, listOf("main", peer))
+        assertEquals(10, rows.size)
+        assertTrue(rows.all { it.single().sensorSerial == peer })
+        assertEquals(15L * minute + 30_000L, rows.first().single().timestamp)
+        assertEquals(6L * minute, rows.last().single().timestamp)
+        assertTrue(MultiSensorDisplay.recentRows(data, listOf("main")).isEmpty())
+    }
+
+    @Test
     fun bucketLookupKeepsLatestReadingPerSensorPerMinuteBucket() {
         val timestamp = 1_800_000L
         val data = MultiSensorDisplay.buildDisplayData(
