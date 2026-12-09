@@ -20,7 +20,6 @@
 
 package tk.glucodata;
 
-import static android.content.Intent.EXTRA_PERMISSION_GROUP_NAME;
 import static android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS;
 import static android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM;
 import static android.view.View.GONE;
@@ -655,38 +654,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             }
             return;
         }
-        if ("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE".intern() == action) {
-            help.help(R.string.healthpermission, this);
-            return;
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            if ("android.intent.action.VIEW_PERMISSION_USAGE".intern() == action) {
-                if (extras != null) {
-                    final String groupname;
-                    groupname = extras.getString(EXTRA_PERMISSION_GROUP_NAME);
-                    switch (groupname) {
-                        case "android.permission-group.HEALTH" ->
-                            help.help(R.string.healthpermission, this);
-                        case "android.permission-group.NOTIFICATIONS" ->
-                            help.help(R.string.notificationpermission, this);
-                        case "android.permission-group.NEARBY_DEVICES" ->
-                            help.help(R.string.nearbypermission, this);
-                        case "android.permission-group.CAMERA" ->
-                            help.help(R.string.camerapermission, this);
-                        default -> {
-                            if (doLog) {
-                                Log.i(LOG_ID, "EXTRA_PERMISSION_GROUP_NAME=" + groupname);
-                            }
-                            ;
-                        }
-                    }
-                    ;
-                }
-            }
-            return;
-        }
 
-        // else hideSystem=true;
     }
 
     static final String setbluetoothon = "setbluetoothon";
@@ -831,6 +799,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         ;
         super.onResume();
         thisone = this;
+        var healthConnect = HealthConnectAccess.get();
+        if (healthConnect != null) healthConnect.onActivityResumed(this);
         // Bluetooth was turned on while no Activity could show the permission
         // dialog (companion message, handoff, restart). Now there is one.
         if (Applic.scanPermissionPending && Applic.Nativesloaded && Natives.getusebluetooth()) {
@@ -1131,6 +1101,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
 
     @Override
     protected void onPause() {
+        var healthConnect = HealthConnectAccess.get();
+        if (healthConnect != null) healthConnect.onActivityPaused(this);
         if (doLog) {
             Log.i(LOG_ID, "onPause");
         }

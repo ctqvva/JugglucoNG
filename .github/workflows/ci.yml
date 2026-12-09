@@ -1,6 +1,6 @@
-# General pull-request gate. What a change has to survive before it can land on
-# main: both flavours' JVM unit suites, and a phone + wear + release compile
-# including the native side.
+# Merge-ready code, main pushes and manual runs get both JVM suites and all four
+# Android compile variants. Draft source edits and documentation-only PRs can
+# use a smaller tier. Nightly signing relies on main CI staying full.
 #
 # Deliberately NOT here: lint (lintMobileDebug reports ~2358 issues, ~530 of them
 # errors, so gating on it needs a committed baseline first), instrumentation
@@ -16,6 +16,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -85,17 +86,36 @@ jobs:
     name: UI guardrails
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.scope.outputs.tier }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # A PR checkout is the test merge commit. Only its parents are needed.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+      - name: Select PR CI tier
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          tier=$(python3 scripts/classify-pr-ci.py "$BASE_SHA" "$HEAD_SHA" "$PR_DRAFT")
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "PR CI tier: **$tier**" >> "$GITHUB_STEP_SUMMARY"
       - name: Check UI guardrail counts against the baseline
         run: python3 scripts/ui-guardrails.py
-      - name: Test UI guardrail detection
+      - name: Test UI guardrail detection and PR CI classification
         run: python3 -m unittest discover -s scripts/tests -v
 
   unit-tests:
     name: JVM unit tests
+    needs: ui-guardrails
+    # A missing classification falls back to full CI. Report JVM failures even
+    # when guardrails fail independently.
+    if: ${{ !cancelled() && needs.ui-guardrails.outputs.tier != 'docs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -143,6 +163,8 @@ jobs:
 
   compile:
     name: Compile phone + wear + release
+    needs: ui-guardrails
+    if: ${{ !cancelled() && needs.ui-guardrails.outputs.tier != 'draft' && needs.ui-guardrails.outputs.tier != 'docs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -194,5 +216,44 @@ jobs:
           if [ -n "$(git status --porcelain Common/schemas)" ]; then
             git status --porcelain Common/schemas
             echo "::error::Common/schemas changed — commit the regenerated JSON"
+            exit 1
+          fi
+
+  gate:
+    name: CI gate
+    # GitHub accepts skipped required jobs. Run even when a dependency fails or
+    # is skipped, and require the expected conclusions for this tier explicitly.
+    if: always()
+    needs: [ui-guardrails, distribution-contract, unit-tests, compile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify the selected checks passed
+        env:
+          TIER: ${{ github.event_name == 'pull_request' && needs.ui-guardrails.outputs.tier || 'full' }}
+          GUARDRAILS: ${{ needs.ui-guardrails.result }}
+          DISTRIBUTION: ${{ needs.distribution-contract.result }}
+          JVM: ${{ needs.unit-tests.result }}
+          COMPILE: ${{ needs.compile.result }}
+        run: |
+          echo "CI tier: $TIER (guardrails=$GUARDRAILS, distribution=$DISTRIBUTION, JVM=$JVM, compile=$COMPILE)"
+          case "$TIER" in
+            full) expected_jvm=success; expected_compile=success ;;
+            docs) expected_jvm=skipped; expected_compile=skipped ;;
+            draft) expected_jvm=success; expected_compile=skipped ;;
+            *) echo "::error::Unrecognized CI tier"; exit 1 ;;
+          esac
+
+          if [[ "$GUARDRAILS" != success || "$DISTRIBUTION" != success ||
+                "$JVM" != "$expected_jvm" || "$COMPILE" != "$expected_compile" ]]; then
+            echo "::error::CI jobs did not finish as required for the $TIER tier"
+            exit 1
+          fi
+
+          # Ready-for-review can reuse the same SHA. A draft-only run must leave
+          # a failing required check at that SHA until full verification passes.
+          if [[ "$TIER" == draft ]]; then
+            echo "::error::Draft checks passed. Mark the PR ready for review to run full CI."
             exit 1
           fi

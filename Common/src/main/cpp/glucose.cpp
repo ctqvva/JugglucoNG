@@ -178,6 +178,32 @@ int SensorGlucoseData::updateKAuth(crypt_t *pass, Connect *connect, int ind) {
   }
   return 2;
 }
+bool Connect::sendScanCheckpoint(crypt_t *pass, std::string_view statePath,
+                                 std::string_view bytes, std::string_view pointerPath,
+                                 std::string_view stateName) {
+  const auto sendPair = [&]() {
+    if (!senddata(pass, 0, reinterpret_cast<const senddata_t *>(bytes.data()),
+                  bytes.size(), statePath)) {
+      LOGSTRING("GLU: checkpoint transfer failed\n");
+      return false;
+    }
+    if (!senddata(pass, 0, reinterpret_cast<const senddata_t *>(stateName.data()),
+                  stateName.size(), pointerPath)) {
+      LOGSTRING("GLU: checkpoint pointer transfer failed\n");
+      return false;
+    }
+    return true;
+  };
+  if (!isICE())
+    return sendPair();
+  const auto generation = [this] {
+    return receiverCommandsEnabled.load(std::memory_order_acquire)
+        ? senderConnectionGeneration() : uint64_t{0};
+  };
+  return cloneCheckpoints.deliver(generation(), pointerPath, statePath, bytes,
+                                 generation, sendPair);
+}
+
 //    int histend=sendStream?getStreamendhistory():getendhistory();
 int SensorGlucoseData::updatescan(crypt_t *pass, Connect *connect, int ind,
                                   int sensorindex, bool dotoch,
@@ -422,30 +448,20 @@ int SensorGlucoseData::updatescan(crypt_t *pass, Connect *connect, int ind,
           }
 
           if (string_view state = getpreviousstate(sensordir); state.data()) {
+            const std::unique_ptr<const char[]> ownedState(state.data());
             Readall<senddata_t> dat(state.data());
             if (dat) {
-              LOGGER("GLU: %s\n", state.data());
-              if (!connect->senddata(pass, 0, dat.data(), dat.size(),
-                            std::string_view(state.data() + specstart,
-                                             state.size() - specstart))) {
-                LOGGER("GLU: senddata %s failed\n", state.data());
-                return 0;
-              }
-              int sensdirlen = sensordir.size();
-              pathconcat link(std::string_view(sensordir.data() + specstart,
-                                               sensdirlen - specstart),
-                              "state.lnk");
-              LOGGER("GLU: link=%s\n", link.data());
-              sensdirlen++;
-              if (!connect->senddata(pass, 0,
-                            reinterpret_cast<const senddata_t *>(state.data()) +
-                                sensdirlen,
-                            state.size() - sensdirlen, link)) {
-                LOGGER("GLU: senddata %s failed\n", link.data());
+              const auto relative = state.substr(specstart);
+              const auto directoryLength = sensordir.size();
+              const pathconcat link(relative.substr(0, directoryLength - specstart),
+                                    "state.lnk");
+              const auto bytes = std::string_view(
+                  reinterpret_cast<const char *>(dat.data()), dat.size());
+              if (!connect->sendScanCheckpoint(pass, relative, bytes, link,
+                                               state.substr(directoryLength + 1))) {
                 return 0;
               }
             }
-            delete[] state.data();
           }
           streamsend.active = false;
           if (wassendstreaming) {

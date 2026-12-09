@@ -58,8 +58,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import tk.glucodata.Applic
-import tk.glucodata.Applic.removescreenupdater
-import tk.glucodata.Applic.setscreenupdater
 import tk.glucodata.CommonCanvas
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.Log
@@ -132,13 +130,6 @@ private    val manage:SensorManager
 private    var sensor:Sensor? = null
    private var heartrate= Float.NaN
    private var registered=false
-val updater:Runnable= object: Runnable{
-        override  fun run()
-        {
-            Log.i(LOG_ID, "postInvalidate")
-            postInvalidate()
-        }
-    }
     private val sensorlist: SensorEventListener
     init {
         Log.i(LOG_ID,"init")
@@ -171,8 +162,6 @@ override fun onSensorChanged(event: SensorEvent) {
         scope.launch {
             tk.glucodata.UiRefreshBus.revision.drop(1).collect { postInvalidate() }
         }
-
-   setscreenupdater(updater)
 
 //   thisone=this
     }
@@ -251,7 +240,6 @@ override fun shouldAnimate(): Boolean {
             registersensor(false)
         }
 
-   removescreenupdater(updater)
         scope.cancel("WatchRenderer scope clear() request")
         super.onDestroy()
     }

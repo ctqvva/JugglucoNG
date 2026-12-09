@@ -694,10 +694,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Eccellente stabilità</string>
-    <string name="gvi_good">Buona stabilità</string>
-    <string name="gvi_moderate">Variabilità moderata</string>
-    <string name="gvi_poor">Alta variabilità</string>
+    <string name="gvi_excellent">Molto stabile</string>
+    <string name="gvi_good">Stabile</string>
+    <string name="gvi_moderate">Moderata</string>
+    <string name="gvi_poor">Instabile</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Alto</string>
@@ -706,7 +706,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="hour12">12h</string>
     <string name="humaninsulin">Human Insulin/Humulin R/Novolin R</string>
     <string name="icelabel">ICE Label</string>
-    <string name="in_range">Nel raggio d\'azione</string>
+    <string name="in_range">In target</string>
     <string name="insights">Approfondimenti</string>
     <string name="interval">Interval</string>
     <string name="invalidport">" invalid port number"</string>
@@ -839,11 +839,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="privatekey">Private Key</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Linea di base elevata</string>
-    <string name="psg_low">Linea di base bassa</string>
-    <string name="psg_stable">Base stabile</string>
-    <string name="psg_unstable">Modello instabile</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Elevata</string>
+    <string name="psg_low">Bassa</string>
+    <string name="psg_stable">Stabile</string>
+    <string name="psg_unstable">Instabile</string>
     <string name="range_14d">14G</string>
     <string name="range_1d">1G</string>
     <string name="range_30d">30G</string>
@@ -1067,9 +1068,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Offset verticale: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Coefficiente di variazione: deviazione standard divisa per il glucosio medio. Valori più bassi indicano un glucosio più stabile.</string>
-    <string name="std_dev_short">Sviluppo std</string>
+    <string name="std_dev_short">Dev. std</string>
     <string name="std_dev_description">Deviazione standard: distanza tipica delle letture dalla glicemia media.</string>
 
     <string name="stats">Statistiche</string>
@@ -1111,7 +1112,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Stima A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Leggermente sopra il target 7%%.</string>
     <string name="gvi_title">Indice di variabilità del glucosio</string>
-    <string name="gvi_description">Misura la stabilità del glucosio e i modelli di variabilità</string>
+    <string name="gvi_description">Indice di variabilità glicemica: combina l\'ampiezza e la rapidità delle variazioni. Valori più bassi indicano una glicemia più stabile.</string>
     <string name="psg_title">Stato glicemico personale</string>
     <string name="psg_description">Stato glicemico personale: il tuo livello basale tipico di glucosio in questo intervallo, con contesto di affidabilità e tendenza.</string>
     <string name="iqr_description">Intervallo interquartile: l\'ampiezza del 50% centrale delle letture di glucosio (P25-P75). Valori più bassi indicano un intervallo di glucosio più stretto e stabile.</string>
@@ -1389,7 +1390,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_page1_title">Riepilogo glicemico &amp; AGP</string>
     <string name="report_page1_subtitle">Intervallo %1$s · Letture %2$d · Finestra da %3$s a %4$s</string>
     <string name="report_estimated_a1c">A1C stimato</string>
-    <string name="report_below_target">Sotto l\'obiettivo</string>
+    <string name="report_below_target">Sotto target</string>
     <string name="report_above_target">Sopra l\'obiettivo</string>
     <string name="report_data_density">Tempo CGM attivo</string>
     <string name="report_capture_cadence">%1$s di cadenza di 5 minuti</string>
@@ -1406,7 +1407,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Media e intervallo glicemico giornaliero</string>
     <string name="report_detailed_metrics">Variabilità e stabilità</string>
     <string name="report_std_deviation">Deviazione standard</string>
-    <string name="report_psg_baseline">Riferimento PSG</string>
+    <string name="report_psg_baseline">Riferimento PGS</string>
     <string name="report_confidence_value">Fiducia %1$s</string>
     <string name="report_min_max_glucose">Glicemia minima/massima</string>
     <string name="report_target_low_high">Intervallo target</string>
@@ -3614,4 +3615,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Impossibile salvare le impostazioni di Clarity</string>
     <string name="clarity_unavailable">Il caricamento su Clarity non è disponibile in questa versione</string>
     <string name="clarity_warning">Non ufficiale: JugglucoNG accede e carica i dati come l\'app di Dexcom stessa. Dexcom può modificarlo o bloccarlo in qualsiasi momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostra le letture del glucosio come punti</string>
+    <string name="dashboard_glucose_chart_dot_size">Dimensione dei punti nel grafico del glucosio</string>
 </resources>

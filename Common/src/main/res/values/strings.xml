@@ -1330,7 +1330,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="statistics_subtitle">Your glucose analytics</string>
     <string name="time_in_range">Time in range</string>
     <string name="average_glucose">Average</string>
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">A1C</string>
     <string name="in_range">In range</string>
     <string name="low_range">Low</string>
     <string name="high_range">High</string>
@@ -1383,18 +1383,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     
     <!-- GVI and PSG (xDrip-style metrics) -->
     <string name="gvi_title">Glucose Variability Index</string>
-    <string name="gvi_description">Measures glucose stability and variability patterns</string>
+    <string name="gvi_description">Glucose Variability Index: combines glucose spread and how quickly readings change. Lower values indicate steadier glucose.</string>
     <string name="psg_title">Personal Glycemic State</string>
     <string name="psg_description">Personal Glycemic State: your typical glucose baseline in this range, with confidence and trend context.</string>
     <string name="iqr_description">Interquartile range: the spread of the middle 50% of glucose readings (P25-P75). Lower values mean a tighter, steadier glucose range.</string>
-    <string name="gvi_excellent">Excellent stability</string>
-    <string name="gvi_good">Good stability</string>
-    <string name="gvi_moderate">Moderate variability</string>
-    <string name="gvi_poor">High variability</string>
-    <string name="psg_stable">Stable baseline</string>
-    <string name="psg_elevated">Elevated baseline</string>
-    <string name="psg_low">Low baseline</string>
-    <string name="psg_unstable">Unstable pattern</string>
+    <string name="gvi_excellent">Very stable</string>
+    <string name="gvi_good">Stable</string>
+    <string name="gvi_moderate">Moderate</string>
+    <string name="gvi_poor">Unstable</string>
+    <string name="psg_stable">Stable</string>
+    <string name="psg_elevated">Elevated</string>
+    <string name="psg_low">Low</string>
+    <string name="psg_unstable">Unstable</string>
     
     <!-- Time Range Labels -->
     <string name="range_1d">1D</string>
@@ -1422,7 +1422,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="min">Min</string>
     <string name="max">Max</string>
     <string name="gvi">GVI</string>
-    <string name="psg">PSG</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
     <string name="stability">Stability</string>
     <string name="confidence">Confidence</string>
     <string name="variability">Variability</string>
@@ -1922,7 +1923,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_detailed_metrics">Variability &amp; stability</string>
     <string name="report_risk_episodes_heading">Risk indices &amp; discrete episodes</string>
     <string name="report_std_deviation">Std deviation</string>
-    <string name="report_psg_baseline">PSG baseline</string>
+    <string name="report_psg_baseline">PGS baseline</string>
     <string name="report_confidence_value">Confidence %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
     <string name="report_target_low_high">Target range</string>
@@ -3903,6 +3904,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_status_needs_cloud_bind">Needs cloud bind</string>
     <string name="anytime_status_fetching_history">Fetching history %1$d/%2$d</string>
     <string name="language_available_title">Available languages</string>
+    <string name="dashboard_glucose_chart_dots">Show glucose readings as dots</string>
+    <string name="dashboard_glucose_chart_dot_size">Glucose chart dot size</string>
 
     <!-- Dexcom Clarity upload (net/clarity) -->
     <string name="clarity_title">Dexcom Clarity</string>

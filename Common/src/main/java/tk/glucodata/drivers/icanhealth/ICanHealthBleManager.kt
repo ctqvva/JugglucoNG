@@ -255,9 +255,12 @@ class ICanHealthBleManager(
     private var correctCodeStartRunnable: Runnable? = null
     private var correctCodeTimeoutRunnable: Runnable? = null
     private var correctCodePendingChunk: ByteArray? = null
+    private var correctCodePendingDispatched = false
     private var correctCodeFinalWrite: GattOp.Write? = null
     private var correctCodeFinalAckReceived = false
     private var correctCodeRecheckRunnable: Runnable? = null
+    private var stopObservingCorrectCode: (() -> Unit)? = null
+    private var correctCodeReadyAtMs = 0L
     @Volatile private var awaitingCorrectCodeReadback = false
     @Volatile private var lastSensorInfoMarker: Int? = null
     @Volatile private var batteryPercent = -1
@@ -852,8 +855,7 @@ class ICanHealthBleManager(
         handler.removeCallbacks(sensorInfoFallbackRunnable)
         handler.removeCallbacks(mtuRequestTimeoutRunnable)
         gattOpTimeoutRunnable?.let { handler.removeCallbacks(it) }
-        correctCodeRecheckRunnable?.let { handler.removeCallbacks(it) }
-        correctCodeRecheckRunnable = null
+        clearCorrectCodeWait()
         interruptHistoryTransfer("paused")
         handler.removeCallbacks(historyRetryRunnable)
         handler.removeCallbacks(setupPriorityTimeout)
@@ -3003,13 +3005,16 @@ class ICanHealthBleManager(
                 // Chain bookkeeping runs on the transport handler under the same queue lock.
                 val result = ICanHealthParser.parseCorrectCodeResult(data)
                 val owner = mBluetoothGatt
-                val pending = correctCodePendingChunk
+                val pending = correctCodePendingChunk.takeIf { correctCodePendingDispatched }
                 handler.post(transportTask {
                     if (owner !== mBluetoothGatt || !correctCodeChainActive || pending == null ||
                         correctCodePendingChunk !== pending) return@transportTask
                     if (result == 1) onCorrectCodeAck() else {
-                        Log.w(TAG, "CorrectCode rejected by sensor; aborting the chain")
+                        val retryFresh = !correctCodeRepairChain
+                        correctCodeFactorySerial?.let { repairState.recordF2Rejection(it, SystemClock.elapsedRealtime()) }
+                        Log.w(TAG, "CorrectCode rejected by sensor (result=$result); backing off")
                         resetCorrectCodeState()
+                        if (retryFresh) scheduleCorrectCodeWrite()
                     }
                 })
             }
@@ -3140,8 +3145,9 @@ class ICanHealthBleManager(
                 // A readback reports what the sensor installed; an unchanged marker must
                 // not turn this one-shot verification into another provisioning chain.
                 if (!isCorrectCodeReadback && lastSensorInfoMarker == 0xffff &&
-                    (startCommandIssuedThisConnection || !shouldAttemptStandaloneStart())) {
-                    // A fresh sensor's 1A-success path is the normal provisioning window.
+                    (phase == Phase.STREAMING || phase == Phase.STARTING_SENSOR)) {
+                    // This F6 arrived after the setup queue started. Otherwise the queue
+                    // decides whether to ask for a standalone start before provisioning.
                     scheduleCorrectCodeWrite()
                 }
                 startPostAuthSetup("sensor-info")
@@ -3217,7 +3223,8 @@ class ICanHealthBleManager(
      * `F6 = 0xFFFF` marker). Dry-run arms nothing and only logs the packets.
      */
     private fun scheduleCorrectCodeWrite(repair: Boolean = false): Boolean {
-        if (correctCodeChainActive || !isAuthenticated) return false
+        if (correctCodeChainActive || !isAuthenticated || mBluetoothGatt == null || stop || uiPaused) return false
+        if (startCommandIssuedThisConnection && sessionStartEpochMs <= 0L) return false
         resetRepairStateForNewSensor()
         val context = Applic.app ?: return false
         val sn = ICanHealthConstants.normalizeOnboardingDeviceSn(onboardingDeviceSn)
@@ -3245,11 +3252,24 @@ class ICanHealthBleManager(
             Log.i(TAG, "CorrectCode write skipped: MTU ${negotiatedMtu} cannot fit an 18-byte chunk")
             return false
         }
+        val now = SystemClock.elapsedRealtime()
+        if (correctCodeReadyAtMs == 0L) correctCodeReadyAtMs = now + CORRECT_CODE_WRITE_DELAY_MS
+        val rejectionDelay = repairState.f2RejectionRemainingMs(sn, now)
+        if (rejectionDelay > 0) {
+            if (!repair) scheduleCorrectCodeRecheck(rejectionDelay)
+            return false
+        }
+        // Register before checking the cache and worker state. A fetch can commit
+        // between either read and its callback still belongs to this GATT/challenge.
+        if (!repair && stopObservingCorrectCode == null) {
+            startObservingCorrectCode(context, sn, challenge)
+        }
+        val fetchInFlight = ICanHealthCloudCode.isFetchInFlight(sn)
         val codeJson = ICanHealthCloudCode.cachedCode(context, sn)
         val floats = codeJson?.let { ICanHealthCloudCodeProtocol.parseProvisioningCode(it) }
         val decision = ICanCloudOfflineLadder.decide(
             cachedTable = floats,
-            fetchInFlight = ICanHealthCloudCode.isFetchInFlight(sn),
+            fetchInFlight = fetchInFlight,
             defaultTable = null,
         )
         if (decision.source == ICanCloudOfflineLadder.Source.WAIT_FETCH) {
@@ -3257,7 +3277,7 @@ class ICanHealthBleManager(
                 TAG,
                 "CorrectCode write deferred: cloud fetch for ${ICanHealthCloudCode.maskSn(sn)} is in flight",
             )
-            scheduleCorrectCodeRecheck()
+            scheduleCorrectCodeRecheck(CORRECT_CODE_FETCH_GRACE_MS, repair)
             return false
         }
         if (decision.table == null) {
@@ -3271,7 +3291,10 @@ class ICanHealthBleManager(
             ICanHealthCloudStatusNotifier.notifyCalibrationPending(context)
             return false
         }
-        val chunks = ICanHealthCorrectCode.buildCorrectCodeChunks(decision.table, challenge, sn)
+        // RU's F2 selector uses only the raw BLE launcher serial. The software
+        // revision fallback belongs to the existing auth/measurement paths.
+        val useNewKey = ICanHealthConstants.usesNewBundledCrypto(rawSerialFromDevice, softwareVersion = null)
+        val chunks = ICanHealthCorrectCode.buildCorrectCodeChunks(decision.table, challenge, sn, useNewKey)
         if (chunks == null) {
             Log.w(TAG, "CorrectCode table cannot be encoded; no parameter writes scheduled")
             return false
@@ -3279,6 +3302,7 @@ class ICanHealthBleManager(
         // A real (cached or manually pushed) table landing on a sensor clears any stale
         // pending notice.
         ICanHealthCloudStatusNotifier.clearServerUnavailable(context)
+        clearCorrectCodeWait()
         correctCodeChainActive = true
         correctCodeRepairChain = repair
         correctCodeFactorySerial = sn
@@ -3294,21 +3318,42 @@ class ICanHealthBleManager(
             resetCorrectCodeState()
             return false
         }
-        Log.i(TAG, "CorrectCode write armed, first chunk in ${CORRECT_CODE_WRITE_DELAY_MS} ms")
+        val delayMs = (correctCodeReadyAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        Log.i(TAG, "CorrectCode write armed, first chunk in $delayMs ms (newer key=$useNewKey)")
         val start = transportTask { sendCorrectCodeChunk(0) }
         correctCodeStartRunnable = start
-        handler.postDelayed(start, CORRECT_CODE_WRITE_DELAY_MS)
+        handler.postDelayed(start, delayMs)
         return true
     }
 
-    private fun scheduleCorrectCodeRecheck() {
+    private fun startObservingCorrectCode(context: Context, sn: String, challenge: ByteArray) {
+        val owner = mBluetoothGatt
+        val cached = transportTask {
+            if (mBluetoothGatt === owner && lastAuthChallenge === challenge &&
+                ICanHealthConstants.normalizeOnboardingDeviceSn(onboardingDeviceSn) == sn) {
+                scheduleCorrectCodeWrite()
+            }
+        }
+        stopObservingCorrectCode = ICanHealthCloudCode.observeCachedCode(context, sn) { handler.post(cached) }
+    }
+
+    private fun scheduleCorrectCodeRecheck(delayMs: Long, repair: Boolean = false) {
         correctCodeRecheckRunnable?.let { handler.removeCallbacks(it) }
-        val recheck = transportTask {
+        lateinit var recheck: Runnable
+        recheck = transportTask {
+            if (correctCodeRecheckRunnable !== recheck) return@transportTask
             correctCodeRecheckRunnable = null
-            scheduleCorrectCodeWrite()
+            scheduleCorrectCodeWrite(repair)
         }
         correctCodeRecheckRunnable = recheck
-        handler.postDelayed(recheck, CORRECT_CODE_FETCH_GRACE_MS)
+        handler.postDelayed(recheck, delayMs)
+    }
+
+    private fun clearCorrectCodeWait() {
+        correctCodeRecheckRunnable?.let { handler.removeCallbacks(it) }
+        correctCodeRecheckRunnable = null
+        stopObservingCorrectCode?.invoke()
+        stopObservingCorrectCode = null
     }
 
     private fun sendCorrectCodeChunk(index: Int) {
@@ -3328,6 +3373,7 @@ class ICanHealthBleManager(
         }
         correctCodeNextChunk = index
         correctCodePendingChunk = chunks[index]
+        correctCodePendingDispatched = false
         Log.i(TAG, "CorrectCode write ${index + 1}/${chunks.size}: ${chunks[index].toHexString()}")
         val write = GattOp.Write(ICanHealthConstants.CGM_SPECIFIC_OPS, chunks[index],
             correctCodeOwner = chunks, correctCodeIndex = index)
@@ -3377,8 +3423,10 @@ class ICanHealthBleManager(
         correctCodeTimeoutRunnable?.let { handler.removeCallbacks(it) }
         correctCodeTimeoutRunnable = null
         correctCodePendingChunk = null
+        correctCodePendingDispatched = false
         if (next >= chunks.size) {
             repairState.writeCompleted(SystemClock.elapsedRealtime())
+            correctCodeFactorySerial?.let { repairState.clearF2Rejection(it) }
             Log.i(
                 TAG,
                 "CorrectCode write complete: ${chunks.size}/${chunks.size} chunks acked" +
@@ -3408,8 +3456,8 @@ class ICanHealthBleManager(
         correctCodeStartRunnable = null
         correctCodeTimeoutRunnable?.let { handler.removeCallbacks(it) }
         correctCodeTimeoutRunnable = null
-        correctCodeRecheckRunnable?.let { handler.removeCallbacks(it) }
-        correctCodeRecheckRunnable = null
+        clearCorrectCodeWait()
+        correctCodeReadyAtMs = 0L
         // An aborted chain must not leave its queued (not yet sent) chunk in the GATT
         // queue — it would go on air later with nobody listening for the ack.
         correctCodePendingChunk?.let { pending ->
@@ -3420,6 +3468,7 @@ class ICanHealthBleManager(
             }
         }
         correctCodePendingChunk = null
+        correctCodePendingDispatched = false
         correctCodeChunks = null
         correctCodeFactorySerial = null
         correctCodeChallenge = null
@@ -5612,8 +5661,9 @@ class ICanHealthBleManager(
                 ) {
                     authChallengeCount++
                     Log.i(TAG, "iCan authentication challenge #$authChallengeCount (link=$connectionCount)")
-                } else if (op.correctCodeOwner != null && op.correctCodeIndex == 0) {
-                    if (correctCodeRepairChain) {
+                } else if (op.correctCodeOwner != null) {
+                    correctCodePendingDispatched = true
+                    if (correctCodeRepairChain && op.correctCodeIndex == 0) {
                         Log.i(TAG, "CorrectCode repair ${repairState.attemptCount()}/${ICanHealthProvisioningPolicy.MAX_REPAIR_ATTEMPTS} started (seq=$currentSequenceNumber)")
                     }
                 }
@@ -5887,6 +5937,7 @@ class ICanHealthBleManager(
                     return
                 }
                 phase = Phase.STREAMING
+                if (lastSensorInfoMarker == 0xffff) scheduleCorrectCodeWrite()
                 setUiStatus(UiStatusKind.CONNECTED)
                 requestHistoryBackfill()
                 restoreStreamingPriority("setup finished")

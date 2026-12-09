@@ -22,6 +22,7 @@
 package tk.glucodata
 
 import android.content.Intent
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.*
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
@@ -34,8 +35,17 @@ import tk.glucodata.MessageSender.Companion.isGalaxy
 import tk.glucodata.MessageSender.Companion.sendnetinfo
 import tk.glucodata.Natives
 import tk.glucodata.Natives.setWearosdefaults
+import tk.glucodata.data.prediction.WearForecast
+import tk.glucodata.data.prediction.WearForecastTransport
 
 class MessageReceiver: WearableListenerService() {
+    override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray>? =
+        if (!isWearable && path == WearForecast.PATH && MessageSender.outgoingAllowed()) {
+            WearForecastTransport.respond(data)
+        } else {
+            super.onRequest(nodeId, path, data)
+        }
+
     override fun onMessageReceived(messageEvent: MessageEvent) {
         super.onMessageReceived(messageEvent)
         val data= messageEvent.getData();
@@ -90,6 +100,8 @@ class MessageReceiver: WearableListenerService() {
                 // Each side advertises its protocol version on the handshake; a mismatch is logged
                 // here instead of the peers silently disagreeing about message shapes.
                 WearProtocol.onPeerVersionReport(data)
+                if (isWearable) WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
+                else if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)
                 }
             WearMessagePath.DATA   -> {
@@ -106,7 +118,7 @@ class MessageReceiver: WearableListenerService() {
             }
             WearMessagePath.SYNC2_REQ -> {
                 if (!isWearable) {
-                    WearSync2.onRequest(data)
+                    if (WearSync2.onRequest(data, messageEvent.sourceNodeId)) return
                     // Rides along with the sync the watch already asks for, and
                     // sends nothing while the scheme is unchanged. Without it a
                     // watch that missed the change-time push would keep the
@@ -126,7 +138,7 @@ class MessageReceiver: WearableListenerService() {
             WearMessagePath.SYNC2_CHUNK -> {
                 // Either device may be the one holding the sensor, so both accept
                 // readings; WearSync2 drops any for a sensor it reads itself.
-                WearSync2.onChunk(data)
+                WearSync2.onChunk(data, messageEvent.sourceNodeId)
             }
             WearMessagePath.SYNC2_CAL -> {
                 if (isWearable) WearSync2.onCalibration(data)

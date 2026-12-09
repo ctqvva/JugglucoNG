@@ -1,5 +1,7 @@
 package tk.glucodata.tile
 
+import java.security.MessageDigest
+import java.util.Base64
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -50,21 +52,16 @@ internal object GlucoseTileFrame {
     }
 
     /**
-     * Identity of one rendering. The system keeps a tile's resources by this string and does not
-     * ask for them again while it is unchanged, so it must change whenever the picture would:
-     * with a new reading, a changed arrow, a different unit or size, and once a minute because
-     * the trace slides along with the clock even when the reading does not.
+     * Wear OS caches the image under this version. Fingerprint the encoded image so every input
+     * that changes it (including colors, history, and time formatting) invalidates that cache.
+     * Keep the reading time in the same field as older versions for service recreation.
      */
-    fun version(
-        size: Size,
-        text: String?,
-        timeMillis: Long,
-        rate: Float,
-        isMmol: Boolean,
-        nowMillis: Long,
-    ): String {
-        val arrow = if (rate.isFinite()) (rate * 10f).roundToInt() else 0
-        return "${size.widthPx}x${size.heightPx}|${text.orEmpty()}|$timeMillis|$arrow|" +
-            "${if (isMmol) "mmol" else "mgdl"}|${nowMillis / 60_000L}"
+    fun version(readingTimeMillis: Long, png: ByteArray?): String {
+        if (png == null) return "glucose|2|0"
+        val digest = MessageDigest.getInstance("SHA-256").digest(png)
+        val fingerprint = Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        return "glucose|2|$readingTimeMillis|$fingerprint"
     }
+
+    fun readingTimeFromVersion(version: String): Long? = version.split('|').getOrNull(2)?.toLongOrNull()
 }

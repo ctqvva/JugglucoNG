@@ -29,6 +29,7 @@
 #include <condition_variable>
 #include "libjuice/include/juice/juice.h"
 #include "logs.hpp"
+#include "IceLogPrivacy.hpp"
 #include "PlaceBuf.hpp"
 #include  "udp_header.h"
 #define LOGGERICE(...) LOGGER("ICE: " __VA_ARGS__)
@@ -92,10 +93,10 @@ struct ICE_data {
 //    std::atomic_flag doSend{};
  inline void certain_try_acquire(bool &flag) {
 #ifndef NOLOG
-     bool old=flag;
+     [[maybe_unused]] const bool old=flag;
 #endif
      flag=false;
-     LOGGER("certain_try_acquire flag was %d now %d\n",old,flag);
+     LOGGERICEWIRE("certain_try_acquire flag was %d now %d\n",old,flag);
      }
     /*
     inline void certain_try_acquire(std::binary_semaphore &sema) { //Sometimes doesn't block after one try_acquire
@@ -103,9 +104,9 @@ struct ICE_data {
                 LOGGERICE("%d doSend.try_acquire()\n",side);
                 }
             } */
-    void handledata(int len) { 
+    void handledata(int len) {
         offset=0;
-        LOGGERICE("handledata databuf.size()=%d len=%d\n",databuf.size(),len);
+        LOGGERICEWIRE("complete receive buffer bytes=%d\n",len);
         if(!databuf.size()) {
                 LOGAR("handledata return databuf.size()==0");
                 return;

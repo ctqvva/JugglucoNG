@@ -135,5 +135,22 @@ class ICanHealthRepairStateTests {
         assertTrue(state.statusProbeDue(247_000L))
         state.statusProbeRequested(330_000L)
         assertTrue(state.statusProbeDueForMissedWindow(360_000L))
+    @Test fun explicitRejectionsBackOffPerFactorySerialUntilACompletedWrite() {
+        val state = stalled()
+        var now = 100L
+        val factorySerial = "ABC0000005900"
+        for (minutes in listOf(1, 2, 4, 8, 16, 32, 60, 60)) {
+            state.recordF2Rejection(factorySerial, now)
+            val delay = minutes * 60_000L
+            state.selectSensor("verified-$now")
+            state.observeSequence(9522, now + 1)
+            assertEquals(delay - 1, state.f2RejectionRemainingMs(factorySerial, now + 1))
+            assertEquals(0, state.f2RejectionRemainingMs("ABC0000005800", now))
+            now += delay
+            assertEquals(0, state.f2RejectionRemainingMs(factorySerial, now))
+        }
+        state.clearF2Rejection(factorySerial)
+        state.recordF2Rejection(factorySerial, now)
+        assertEquals(60_000L, state.f2RejectionRemainingMs(factorySerial, now))
     }
 }

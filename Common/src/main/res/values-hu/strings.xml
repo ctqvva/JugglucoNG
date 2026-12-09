@@ -1164,7 +1164,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="statistics_subtitle">Glükózadatok elemzése</string>
     <string name="time_in_range">Céltartományban töltött idő</string>
     <string name="average_glucose">Átlag</string>
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="in_range">Céltartományban</string>
     <string name="low_range">Alacsony</string>
     <string name="high_range">Magas</string>
@@ -1211,18 +1211,18 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="insight_a1c_estimate">Becsült A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Kissé a 7%%-os cél felett.</string>
     <string name="gvi_title">Glükózingadozási index</string>
-    <string name="gvi_description">A glükózszint stabilitását és ingadozási mintázatait méri</string>
+    <string name="gvi_description">Glükózingadozási index: a szórás és a változási sebesség együttes mutatója. Az alacsonyabb érték stabilabb glükózszintet jelez.</string>
     <string name="psg_title">Személyes glikémiás állapot</string>
     <string name="psg_description">Személyes glikémiás állapot: a jellemző glükózalapszint ebben a tartományban, a megbízhatóság és a trend figyelembevételével.</string>
     <string name="iqr_description">Interkvartilis terjedelem: a glükózértékek középső 50%-ának terjedelme (P25-P75). Az alacsonyabb értékek szűkebb, egyenletesebb glükóztartományt jeleznek.</string>
-    <string name="gvi_excellent">Kiváló stabilitás</string>
-    <string name="gvi_good">Jó stabilitás</string>
-    <string name="gvi_moderate">Mérsékelt ingadozás</string>
-    <string name="gvi_poor">Nagy ingadozás</string>
-    <string name="psg_stable">Stabil alapszint</string>
-    <string name="psg_elevated">Emelkedett alapszint</string>
-    <string name="psg_low">Alacsony alapszint</string>
-    <string name="psg_unstable">Instabil mintázat</string>
+    <string name="gvi_excellent">Kiváló</string>
+    <string name="gvi_good">Stabil</string>
+    <string name="gvi_moderate">Mérsékelt</string>
+    <string name="gvi_poor">Ingadozó</string>
+    <string name="psg_stable">Stabil</string>
+    <string name="psg_elevated">Emelkedett</string>
+    <string name="psg_low">Alacsony</string>
+    <string name="psg_unstable">Instabil</string>
     <string name="range_1d">1D</string>
     <string name="range_3d">3D</string>
     <string name="range_7d">7D</string>
@@ -1242,7 +1242,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="min">Min</string>
     <string name="max">Max</string>
     <string name="gvi">GVI</string>
-    <string name="psg">PSG</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
     <string name="stability">Stabilitás</string>
     <string name="confidence">Megbízhatóság</string>
     <string name="variability">Ingadozás</string>
@@ -1675,7 +1676,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_page1_title">Glükózösszefoglaló és AGP</string>
     <string name="report_page1_subtitle">Tartomány %1$s · Mérések %2$d · Időablak %3$s – %4$s</string>
     <string name="report_estimated_a1c">Becsült A1C</string>
-    <string name="report_below_target">Céltartomány alatt</string>
+    <string name="report_below_target">Cél alatt</string>
     <string name="report_above_target">Céltartomány felett</string>
     <string name="report_data_density">CGM aktív ideje</string>
     <string name="report_capture_cadence">%1$s az 5 perces mérési gyakorisághoz képest</string>
@@ -1692,7 +1693,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="report_daily_average_trend">Napi átlagos glükóz és tartomány</string>
     <string name="report_detailed_metrics">Variabilitás és stabilitás</string>
     <string name="report_std_deviation">Szórás</string>
-    <string name="report_psg_baseline">PSG-alapérték</string>
+    <string name="report_psg_baseline">PGS-alapérték</string>
     <string name="report_confidence_value">Megbízhatóság %1$s</string>
     <string name="report_min_max_glucose">Min. / max. glükóz</string>
     <string name="report_target_low_high">Céltartomány</string>
@@ -3690,4 +3691,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_save_settings_error">A Clarity-beállítások nem menthetők</string>
     <string name="clarity_unavailable">A Clarity-feltöltés ebben a verzióban nem érhető el</string>
     <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
+    <string name="dashboard_glucose_chart_dots">Glükózértékek megjelenítése pontokként</string>
+    <string name="dashboard_glucose_chart_dot_size">Pontméret a glükózgrafikonon</string>
 </resources>

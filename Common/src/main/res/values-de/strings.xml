@@ -919,10 +919,10 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google-Scanner</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Ausgezeichnete Stabilität</string>
-    <string name="gvi_good">Gute Stabilität</string>
-    <string name="gvi_moderate">Mäßige Variabilität</string>
-    <string name="gvi_poor">Hohe Variabilität</string>
+    <string name="gvi_excellent">Sehr stabil</string>
+    <string name="gvi_good">Stabil</string>
+    <string name="gvi_moderate">Mäßig</string>
+    <string name="gvi_poor">Instabil</string>
     <string name="hematonix">Hematonix</string>
     <string name="high_label">Hoch</string>
     <string name="high_range">Hoch</string>
@@ -998,11 +998,12 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="QRmirror">Spiegeln per QR-Code</string>
     <string name="overlaypermissionmessage">adb shell pm grant tk.glucodata android.permission.SYSTEM_ALERT_WINDOW</string>
     <string name="patchedlibrebroadcast">Patched Libre</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Erhöhte Grundlinie</string>
-    <string name="psg_low">Niedrige Grundlinie</string>
-    <string name="psg_stable">Stabile Grundlinie</string>
-    <string name="psg_unstable">Instabiles Muster</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Erhöht</string>
+    <string name="psg_low">Niedrig</string>
+    <string name="psg_stable">Stabil</string>
+    <string name="psg_unstable">Instabil</string>
     <string name="range_14d">14 T</string>
     <string name="range_1d">1 T</string>
     <string name="range_30d">30 T</string>
@@ -1185,7 +1186,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="vertical_offset_dp">Vertikaler Versatz: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Variationskoeffizient: Standardabweichung geteilt durch durchschnittliche Glukose. Niedrigere Werte deuten auf eine stabilere Glukose hin.</string>
     <string name="std_dev_short">Std.-Abw.</string>
     <string name="std_dev_description">Standardabweichung: typischer Abstand der Messwerte von Ihrem durchschnittlichen Glukosewert.</string>
@@ -1234,7 +1235,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="insight_a1c_estimate">A1C-Schätzung</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Etwas über dem Ziel von 7%%.</string>
     <string name="gvi_title">Glukosevariabilitätsindex</string>
-    <string name="gvi_description">Misst Glukosestabilität und Variabilitätsmuster</string>
+    <string name="gvi_description">Glukosevariabilitätsindex: verbindet Streuung und Geschwindigkeit von Glukoseänderungen. Niedrigere Werte stehen für stabilere Werte.</string>
     <string name="psg_title">Persönlicher glykämischer Zustand</string>
     <string name="psg_description">Persönlicher glykämischer Zustand: Ihr typischer Glukose-Basiswert in diesem Bereich mit Kontext zu Vertrauen und Trend.</string>
     <string name="iqr_description">Interquartilsabstand: die Streuung der mittleren 50 % der Glukosewerte (P25-P75). Niedrigere Werte bedeuten einen engeren, stabileren Glukosebereich.</string>
@@ -1511,7 +1512,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_page1_title">Glukoseübersicht &amp; AGP</string>
     <string name="report_page1_subtitle">Bereich %1$s · Messwerte %2$d · Fenster %3$s bis %4$s</string>
     <string name="report_estimated_a1c">Geschätzter A1C</string>
-    <string name="report_below_target">Unterhalb des Ziels</string>
+    <string name="report_below_target">Unter Ziel</string>
     <string name="report_above_target">Über dem Ziel</string>
     <string name="report_data_density">CGM-Aktivität</string>
     <string name="report_capture_cadence">%1$s des 5-Minuten-Rasters</string>
@@ -1528,7 +1529,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="report_daily_average_trend">Täglicher Glukosemittelwert &amp; Bereich</string>
     <string name="report_detailed_metrics">Variabilität &amp; Stabilität</string>
     <string name="report_std_deviation">Standardabweichung</string>
-    <string name="report_psg_baseline">PSG-Grundlinie</string>
+    <string name="report_psg_baseline">PGS-Grundlinie</string>
     <string name="report_confidence_value">Vertrauen %1$s</string>
     <string name="report_min_max_glucose">Min./Max. Glukose</string>
     <string name="report_target_low_high">Zielbereich</string>
@@ -3734,4 +3735,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="clarity_save_settings_error">Clarity-Einstellungen können nicht gespeichert werden</string>
     <string name="clarity_unavailable">Clarity-Upload ist in dieser Version nicht verfügbar</string>
     <string name="clarity_warning">Inoffiziell: JugglucoNG meldet sich an und lädt hoch wie die Dexcom-App selbst. Dexcom kann dies jederzeit ändern oder sperren.</string>
+    <string name="dashboard_glucose_chart_dots">Glukosewerte als Punkte anzeigen</string>
+    <string name="dashboard_glucose_chart_dot_size">Punktgröße im Glukosediagramm</string>
 </resources>

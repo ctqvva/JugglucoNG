@@ -716,10 +716,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Excelente estabilidade</string>
-    <string name="gvi_good">Boa estabilidade</string>
-    <string name="gvi_moderate">Variabilidade moderada</string>
-    <string name="gvi_poor">Alta Variabilidade</string>
+    <string name="gvi_excellent">Muito estável</string>
+    <string name="gvi_good">Estável</string>
+    <string name="gvi_moderate">Moderada</string>
+    <string name="gvi_poor">Instável</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Alto</string>
@@ -728,7 +728,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="hour12">12h</string>
     <string name="humaninsulin">Human Insulin/Humulin R/Novolin R</string>
     <string name="icelabel">ICE Label</string>
-    <string name="in_range">Dentro do alcance</string>
+    <string name="in_range">No alvo</string>
     <string name="insights">Informações</string>
     <string name="interval">Interval</string>
     <string name="invalidport">" invalid port number"</string>
@@ -857,11 +857,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="privatekey">Private Key</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Linha de base elevada</string>
-    <string name="psg_low">Linha de base baixa</string>
-    <string name="psg_stable">Linha de base estável</string>
-    <string name="psg_unstable">Padrão instável</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Elevada</string>
+    <string name="psg_low">Baixa</string>
+    <string name="psg_stable">Estável</string>
+    <string name="psg_unstable">Instável</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1078,9 +1079,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Deslocamento vertical: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Coeficiente de variação: desvio padrão dividido pela glicose média. Valores mais baixos indicam glicose mais estável.</string>
-    <string name="std_dev_short">Desenvolvimento padrão</string>
+    <string name="std_dev_short">Desv. padrão</string>
     <string name="std_dev_description">Desvio padrão: distância típica das leituras em relação à sua glicose média.</string>
 
     <string name="stats">Estatísticas</string>
@@ -1122,7 +1123,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Estimativa A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Um pouco acima da meta 7%%.</string>
     <string name="gvi_title">Índice de Variabilidade da Glicose</string>
-    <string name="gvi_description">Mede a estabilidade da glicose e os padrões de variabilidade</string>
+    <string name="gvi_description">Índice de variabilidade glicémica: combina a dispersão e a rapidez das variações. Valores mais baixos indicam glicose mais estável.</string>
     <string name="show_sensors_only">Mostrar apenas sensores</string>
     <string name="see_all_devices">Ver todos os dispositivos</string>
     <string name="aidex_not_recognized">%1$s • não reconhecido como AiDex</string>
@@ -1417,7 +1418,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Média e faixa diária de glicose</string>
     <string name="report_detailed_metrics">Variabilidade e estabilidade</string>
     <string name="report_std_deviation">Desvio padrão</string>
-    <string name="report_psg_baseline">Linha de base do PSG</string>
+    <string name="report_psg_baseline">Linha de base PGS</string>
     <string name="report_confidence_value">Confiança %1$s</string>
     <string name="report_min_max_glucose">Glicose mín/máx</string>
     <string name="report_target_low_high">Faixa-alvo</string>
@@ -3625,4 +3626,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Não é possível salvar as configurações do Clarity</string>
     <string name="clarity_unavailable">O envio para o Clarity não está disponível nesta versão</string>
     <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
 </resources>

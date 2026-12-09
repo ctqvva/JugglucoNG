@@ -1303,7 +1303,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="statistics_subtitle">Tu analítica de glucosa</string>
      <string name="time_in_range">Tiempo en rango</string>
      <string name="average_glucose">Promedio</string>
-     <string name="a1c_gmi_label">A1C (GMI)</string>
+     <string name="a1c_gmi_label">HbA1c</string>
      <string name="in_range">En rango</string>
      <string name="low_range">Bajo</string>
      <string name="high_range">Alto</string>
@@ -1356,18 +1356,18 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      
      <!-- GVI and PSG (xDrip-style metrics) -->
      <string name="gvi_title">Índice de variabilidad de glucosa</string>
-     <string name="gvi_description">Mide la estabilidad y los patrones de variabilidad de la glucosa</string>
+     <string name="gvi_description">Índice de variabilidad de glucosa: combina la dispersión y la rapidez con que cambian las lecturas. Valores más bajos indican mayor estabilidad.</string>
      <string name="psg_title">Estado glucémico personal</string>
      <string name="psg_description">Estado glucémico personal: tu línea base típica de glucosa en este rango, con contexto de confianza y tendencia.</string>
      <string name="iqr_description">Rango intercuartílico: dispersión del 50% central de las lecturas de glucosa (P25-P75). Valores más bajos significan un rango de glucosa más estrecho y estable.</string>
-     <string name="gvi_excellent">Estabilidad excelente</string>
-     <string name="gvi_good">Buena estabilidad</string>
-     <string name="gvi_moderate">Variabilidad moderada</string>
-     <string name="gvi_poor">Alta variabilidad</string>
-     <string name="psg_stable">Línea base estable</string>
-     <string name="psg_elevated">Línea base elevada</string>
-     <string name="psg_low">Línea base baja</string>
-     <string name="psg_unstable">Patrón inestable</string>
+     <string name="gvi_excellent">Muy estable</string>
+     <string name="gvi_good">Estable</string>
+     <string name="gvi_moderate">Moderada</string>
+     <string name="gvi_poor">Inestable</string>
+     <string name="psg_stable">Estable</string>
+     <string name="psg_elevated">Elevada</string>
+     <string name="psg_low">Baja</string>
+     <string name="psg_unstable">Inestable</string>
      
      <!-- Time Range Labels -->
      <string name="range_1d">1D</string>
@@ -1395,7 +1395,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="min">Mín</string>
      <string name="max">Máx</string>
      <string name="gvi">GVI</string>
-     <string name="psg">PSG</string>
+     <string name="psg">PGS</string>
+     <string name="iqr">IQR</string>
      <string name="stability">Estabilidad</string>
      <string name="confidence">Confianza</string>
      <string name="variability">Variabilidad</string>
@@ -1784,7 +1785,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="report_page1_title">Resumen de glucosa y AGP</string>
      <string name="report_page1_subtitle">Rango %1$s · Lecturas %2$d · Ventana %3$s a %4$s</string>
      <string name="report_estimated_a1c">A1C estimada</string>
-     <string name="report_below_target">Por debajo del objetivo</string>
+     <string name="report_below_target">Bajo el objetivo</string>
      <string name="report_above_target">Por encima del objetivo</string>
     <string name="report_data_density">Tiempo CGM activo</string>
      <string name="report_capture_cadence">%1$s de cadencia de 5 min</string>
@@ -1801,7 +1802,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="report_daily_average_trend">Media y rango diario de glucosa</string>
     <string name="report_detailed_metrics">Variabilidad y estabilidad</string>
      <string name="report_std_deviation">Desv. estándar</string>
-     <string name="report_psg_baseline">Línea base PSG</string>
+     <string name="report_psg_baseline">Línea base PGS</string>
      <string name="report_confidence_value">Confianza %1$s</string>
      <string name="report_min_max_glucose">Glucosa mín / máx</string>
     <string name="report_target_low_high">Rango objetivo</string>
@@ -3889,4 +3890,6 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_save_settings_error">No se pueden guardar los ajustes de Clarity</string>
     <string name="clarity_unavailable">La subida a Clarity no está disponible en esta versión</string>
     <string name="clarity_warning">No oficial: JugglucoNG inicia sesión y sube datos igual que la propia app de Dexcom. Dexcom puede cambiarlo o bloquearlo en cualquier momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar las lecturas de glucosa como puntos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamaño de los puntos del gráfico de glucosa</string>
 </resources>

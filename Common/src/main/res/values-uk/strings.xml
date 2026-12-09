@@ -794,10 +794,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Чудова стабільність</string>
-    <string name="gvi_good">Хороша стабільність</string>
-    <string name="gvi_moderate">Помірна мінливість</string>
-    <string name="gvi_poor">Висока варіативність</string>
+    <string name="gvi_excellent">Відмінно</string>
+    <string name="gvi_good">Стабільно</string>
+    <string name="gvi_moderate">Помірно</string>
+    <string name="gvi_poor">Нестабільно</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Високий</string>
@@ -908,11 +908,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucose">" Soon LOW glucose!"</string>
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">ПСЖ</string>
-    <string name="psg_elevated">Підвищена базова лінія</string>
-    <string name="psg_low">Низька базова лінія</string>
-    <string name="psg_stable">Стабільна базова лінія</string>
-    <string name="psg_unstable">Нестабільний шаблон</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Підвищено</string>
+    <string name="psg_low">Знижено</string>
+    <string name="psg_stable">Стабільно</string>
+    <string name="psg_unstable">Нестабільно</string>
     <string name="range_14d">14Д</string>
     <string name="range_1d">1Д</string>
     <string name="range_30d">30Д</string>
@@ -1090,9 +1091,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Вертикальне зміщення: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Коефіцієнт варіації: стандартне відхилення, поділене на середній рівень глюкози. Нижчі значення вказують на більш стабільний рівень глюкози.</string>
-    <string name="std_dev_short">Std dev</string>
+    <string name="std_dev_short">Стд. відх.</string>
     <string name="std_dev_description">Стандартне відхилення: типова відстань вимірювань від вашого середнього рівня глюкози.</string>
 
     <string name="stats">статистика</string>
@@ -1139,7 +1140,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Оцінка A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Трохи вище цілі 7%%.</string>
     <string name="gvi_title">Індекс варіабельності глюкози</string>
-    <string name="gvi_description">Вимірює стабільність і варіабельність рівня глюкози</string>
+    <string name="gvi_description">Індекс варіабельності глюкози: поєднує розкид і швидкість зміни показників. Нижчі значення означають стабільніший рівень глюкози.</string>
     <string name="psg_title">Особистий глікемічний стан</string>
     <string name="psg_description">Персональний глікемічний стан: ваш типовий базовий рівень глюкози в цьому діапазоні з контекстом впевненості та тренду.</string>
     <string name="iqr_description">Міжквартильний розмах: розкид середніх 50% показників глюкози (P25-P75). Нижчі значення означають вужчий і стабільніший діапазон глюкози.</string>
@@ -1429,7 +1430,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Середньодобова глюкоза та діапазон</string>
     <string name="report_detailed_metrics">Варіабельність і стабільність</string>
     <string name="report_std_deviation">Стандартне відхилення</string>
-    <string name="report_psg_baseline">Базова лінія PSG</string>
+    <string name="report_psg_baseline">Базова лінія PGS</string>
     <string name="report_confidence_value">Впевненість %1$s</string>
     <string name="report_min_max_glucose">Мін / Макс глюкози</string>
     <string name="report_target_low_high">Цільовий діапазон</string>
@@ -3718,4 +3719,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Не вдається зберегти налаштування Clarity</string>
     <string name="clarity_unavailable">Завантаження в Clarity недоступне в цій збірці</string>
     <string name="clarity_warning">Неофіційно: JugglucoNG входить і завантажує дані так само, як застосунок Dexcom. Dexcom може змінити або заблокувати це будь-коли.</string>
+    <string name="dashboard_glucose_chart_dots">Показувати показники глюкози крапками</string>
+    <string name="dashboard_glucose_chart_dot_size">Розмір крапок на графіку глюкози</string>
 </resources>

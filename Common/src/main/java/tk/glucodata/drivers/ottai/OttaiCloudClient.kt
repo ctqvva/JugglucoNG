@@ -795,21 +795,22 @@ object OttaiCloudClient {
      * {mac, deviceType:"cgm", deviceVersion, activeTime, userId, newBindType:2} — the earlier
      * sign/colorBoxTailSn/keyC/boardType model was a pool-adjacency misattribution (those are
      * fields of the server's device-record response, echoed by UI code, never sent on bind).
-     * The legacy branch keeps its historically-working shape; only the V3 contract is corrected:
-     * userId instead of a null patientId, and activeTime in epoch seconds (the official caller
-     * runs the same floor(ms/1000) division as its request timestamps).
+     * Syai reports interpret activeTime as epoch milliseconds for both preparation and activation.
+     * Ottai CN and Global V3 use epoch seconds. Legacy binds use milliseconds.
      */
     internal fun bindRequestBody(
         mac: String,
         deviceVersion: String,
         userId: String?,
-        activeTime: Long,
+        activeTimeMs: Long,
         contract: BindContract,
+        apiBase: String,
     ): JSONObject = JSONObject().apply {
         put("mac", mac)
         put("deviceType", "cgm")
         put("deviceVersion", deviceVersion)
-        put("activeTime", activeTime)
+        val usesSeconds = contract == BindContract.V3 && apiBase != OttaiConstants.API_BASE_SYAI
+        put("activeTime", if (usesSeconds) activeTimeMs / 1_000L else activeTimeMs)
         if (!userId.isNullOrBlank()) put("userId", userId)
         when (contract) {
             BindContract.LEGACY -> Unit
@@ -955,17 +956,10 @@ object OttaiCloudClient {
             return null
         }
         val ts = now()
-        // Legacy keeps its live-proven millisecond activeTime; V3 mirrors the official
-        // caller's floor(ms/1000) seconds conversion.
-        val body = bindRequestBody(
-            canonical,
-            deviceVersion.trim(),
-            userId,
-            if (contract == BindContract.V3) ts / 1_000L else ts,
-            contract,
-        )
+        val apiBase = base(ctx)
+        val body = bindRequestBody(canonical, deviceVersion.trim(), userId, ts, contract, apiBase)
         val endpoint = if (contract == BindContract.V3) OttaiConstants.EP_BIND_V3 else OttaiConstants.EP_BIND
-        val resp = httpPostJson(base(ctx) + endpoint, body.toString(), headers(ctx, ts, base(ctx))) ?: return null
+        val resp = httpPostJson(apiBase + endpoint, body.toString(), headers(ctx, ts, apiBase)) ?: return null
         return parseDeviceResp(resp)
     }
 
@@ -1319,7 +1313,7 @@ object OttaiCloudClient {
         /** Bind after BLE identity proof; recover a previous/lost successful bind read-only. */
         fun bindMaterials(mac: String, firmware: String): DeviceResp {
             if (userId.isBlank()) throw OttaiOtaCloudException("ota_session")
-            val body = bindRequestBody(mac, firmware, userId, now() / 1_000L, BindContract.V3)
+            val body = bindRequestBody(mac, firmware, userId, now(), BindContract.V3, apiBase)
             fun matching(response: JSONObject): DeviceResp? = parseDeviceResp(response)?.takeIf {
                 OttaiConstants.canonicalSensorId(it.mac) == OttaiConstants.canonicalSensorId(mac) &&
                     OttaiOtaProtocol.materialsVersionMatches(firmware, it.deviceVersion)

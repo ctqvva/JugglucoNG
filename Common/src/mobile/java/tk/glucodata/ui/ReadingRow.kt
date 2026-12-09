@@ -19,13 +19,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import tk.glucodata.R
+import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.SensorIdentity
 import tk.glucodata.data.journal.JournalEntry
@@ -466,27 +468,23 @@ fun ReadingRow(
             @Composable
             fun JournalAddAffordance(modifier: Modifier = Modifier) {
                 if (showLeadingAction && onLeadingActionClick != null) {
-                    Surface(
-                        onClick = onLeadingActionClick,
-                        modifier = modifier
-                            .size(24.dp)
-                            .alpha(leadingActionEmphasis.coerceIn(0f, 1f)),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                            alpha = 0.38f + (0.18f * leadingActionEmphasis.coerceIn(0f, 1f))
-                        ),
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Symbols.AddFilled,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                    alpha = 0.54f + (0.34f * leadingActionEmphasis.coerceIn(0f, 1f))
+                    val label = stringResource(R.string.additem)
+                    val emphasis = leadingActionEmphasis.coerceIn(0f, 1f)
+                    IconButtonTooltip(label) {
+                        FilledIconButton(
+                            onClick = onLeadingActionClick,
+                            modifier = modifier.size(24.dp).alpha(emphasis),
+                            shapes = IconButtonDefaults.shapes(),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                                    alpha = 0.38f + 0.18f * emphasis
+                                ),
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = 0.54f + 0.34f * emphasis
                                 )
-                            )
+                            ),
+                        ) {
+                            Icon(Symbols.AddFilled, label, Modifier.size(14.dp))
                         }
                     }
                 }

@@ -1005,7 +1005,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="statistics_subtitle">Таны глюкозын аналитик</string>
     <string name="time_in_range">Хүрээнд байсан хугацаа</string>
     <string name="average_glucose">Дундаж</string>
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="in_range">Хүрээнд</string>
     <string name="low_range">Бага</string>
     <string name="high_range">Өндөр</string>
@@ -1055,18 +1055,18 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Зорилтот 7%%-оос бага зэрэг дээгүүр байна.</string>
     <!-- GVI and PSG (xDrip-style metrics) -->
     <string name="gvi_title">Глюкозын хэлбэлзлийн индекс</string>
-    <string name="gvi_description">Глюкозын тогтвортой байдал болон хэлбэлзлийн хэв шинжийг хэмжинэ</string>
+    <string name="gvi_description">Глюкозын хэлбэлзлийн индекс: хэлбэлзлийн хүрээ болон өөрчлөгдөх хурдыг нэгтгэн хэмжинэ. Бага утга нь илүү тогтвортойг илтгэнэ.</string>
     <string name="psg_title">Хувийн гликемийн төлөв</string>
     <string name="psg_description">Хувийн гликемийн төлөв: энэ хүрээн дэх таны ердийн глюкозын суурь түвшин.</string>
     <string name="iqr_description">Квартил хоорондын хүрээ: глюкозын уншилтуудын дунд хэсгийн 50%-ийн тархалт (P25-P75). Бага утга нь илүү тогтвортой глюкозын хүрээг илтгэнэ.</string>
-    <string name="gvi_excellent">Маш сайн тогтвортой байдал</string>
-    <string name="gvi_good">Сайн тогтвортой байдал</string>
-    <string name="gvi_moderate">Дунд зэргийн хэлбэлзэл</string>
-    <string name="gvi_poor">Өндөр хэлбэлзэл</string>
-    <string name="psg_stable">Тогтвортой суурь</string>
-    <string name="psg_elevated">Өндөрсөн суурь</string>
-    <string name="psg_low">Бага суурь</string>
-    <string name="psg_unstable">Тогтворгүй хэв шинж</string>
+    <string name="gvi_excellent">Маш тогтвортой</string>
+    <string name="gvi_good">Тогтвортой</string>
+    <string name="gvi_moderate">Дунд зэрэг</string>
+    <string name="gvi_poor">Хэлбэлзэлтэй</string>
+    <string name="psg_stable">Тогтвортой</string>
+    <string name="psg_elevated">Өндөр</string>
+    <string name="psg_low">Бага</string>
+    <string name="psg_unstable">Тогтворгүй</string>
     <!-- Time Range Labels -->
     <string name="range_1d">1Ө</string>
     <string name="range_3d">3Ө</string>
@@ -1090,7 +1090,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="min">Мин</string>
     <string name="max">Макс</string>
     <string name="gvi">GVI</string>
-    <string name="psg">PSG</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
     <string name="stability">Тогтвортой байдал</string>
     <string name="confidence">Итгэлцэл</string>
     <string name="variability">Хэлбэлзэл</string>
@@ -1435,7 +1436,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="report_page1_title">Глюкозын хураангуй ба AGP</string>
     <string name="report_page1_subtitle">Range %1$s · Readings %2$d · Window %3$s to %4$s</string>
     <string name="report_estimated_a1c">Estimated A1C</string>
-    <string name="report_below_target">Зорилтоос доогуур</string>
+    <string name="report_below_target">Зорилтоос бага</string>
     <string name="report_above_target">Above target</string>
     <string name="report_data_density">CGM идэвхтэй хугацаа</string>
     <string name="report_capture_cadence">%1$s of 5-min cadence</string>
@@ -1452,7 +1453,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="report_daily_average_trend">Өдрийн дундаж глюкоз ба хүрээ</string>
     <string name="report_detailed_metrics">Хэлбэлзэл ба тогтвортой байдал</string>
     <string name="report_std_deviation">Std deviation</string>
-    <string name="report_psg_baseline">PSG baseline</string>
+    <string name="report_psg_baseline">PGS суурь</string>
     <string name="report_confidence_value">Confidence %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
     <string name="report_target_low_high">Зорилтот хязгаар</string>
@@ -3722,4 +3723,6 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_save_settings_error">Clarity-ийн тохиргоог хадгалж чадахгүй байна</string>
     <string name="clarity_unavailable">Энэ хувилбарт Clarity руу байршуулах боломжгүй</string>
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
+    <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
+    <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
 </resources>

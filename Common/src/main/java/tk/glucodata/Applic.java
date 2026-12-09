@@ -1180,25 +1180,9 @@ public class Applic extends Application implements androidx.work.Configuration.P
         }
     }
 
-    // static private Runnable updater=null;
-    static private ArrayList<Runnable> updaters = new ArrayList<Runnable>();
-
-    public static void setscreenupdater(Runnable up) {
-        updaters.add(up);
-        // updater=up;
-    }
-
-    public static void removescreenupdater(Runnable up) {
-        updaters.remove(up);
-        // updater=up;
-    }
-
     static void updatescreen() {
         if (app.curve != null)
             app.curve.requestRender();
-        for (var el : updaters)
-            el.run();
-        updaters.clear();
     }
 
     static float headfontsize;
@@ -1375,6 +1359,7 @@ public class Applic extends Application implements androidx.work.Configuration.P
         }
 
         updatescreen();
+        if (isWearable) UiRefreshBus.requestScreenRedraw();
         Notify.showoldglucose();
         return ok;
     }

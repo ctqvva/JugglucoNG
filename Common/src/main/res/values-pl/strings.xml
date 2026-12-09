@@ -842,10 +842,10 @@
     <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
     <string name="forget_sensor_title">Forget Sensor?</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Doskonała stabilność</string>
-    <string name="gvi_good">Dobra stabilność</string>
-    <string name="gvi_moderate">Umiarkowana zmienność</string>
-    <string name="gvi_poor">Wysoka zmienność</string>
+    <string name="gvi_excellent">Bardzo stabilny</string>
+    <string name="gvi_good">Stabilny</string>
+    <string name="gvi_moderate">Umiarkowany</string>
+    <string name="gvi_poor">Zmienny</string>
     <string name="hide">Ukryj</string>
     <string name="high_label">Wysoki</string>
     <string name="high_range">Wysoka</string>
@@ -942,11 +942,12 @@
     <string name="one">1</string>
     <string name="overlaypermissionmessage">adb shell pm grant tk.glucodata android.permission.SYSTEM_ALERT_WINDOW</string>
     <string name="patchedlibrebroadcast">Patched Libre</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Podwyższona linia bazowa</string>
-    <string name="psg_low">Niska linia bazowa</string>
-    <string name="psg_stable">Stabilna linia bazowa</string>
-    <string name="psg_unstable">Niestabilny wzór</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Podwyższony</string>
+    <string name="psg_low">Niski</string>
+    <string name="psg_stable">Stabilny</string>
+    <string name="psg_unstable">Niestabilny</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1111,7 +1112,7 @@
     <string name="vertical_offset_dp">Przesunięcie pionowe: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Współczynnik zmienności: odchylenie standardowe podzielone przez średni poziom glukozy. Niższe wartości wskazują na stabilniejszą glukozę.</string>
     <string name="std_dev_short">Odch. std</string>
     <string name="std_dev_description">Odchylenie standardowe: typowa odległość odczytów od średniego poziomu glukozy.</string>
@@ -1160,7 +1161,7 @@
     <string name="insight_a1c_estimate">Oszacowanie A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Nieco powyżej celu 7%%.</string>
     <string name="gvi_title">Indeks zmienności glukozy</string>
-    <string name="gvi_description">Mierzy stabilność i zmienność glukozy</string>
+    <string name="gvi_description">Indeks zmienności glukozy: łączy rozrzut i szybkość zmian odczytów. Niższe wartości oznaczają stabilniejszy poziom glukozy.</string>
     <string name="psg_title">Osobisty stan glikemiczny</string>
     <string name="psg_description">Osobisty stan glikemii: typowa bazowa glukoza w tym zakresie wraz z kontekstem pewności i trendu.</string>
     <string name="iqr_description">Rozstęp międzykwartylowy: rozpiętość środkowych 50% odczytów glukozy (P25-P75). Niższe wartości oznaczają węższy i stabilniejszy zakres glukozy.</string>
@@ -1450,7 +1451,7 @@
     <string name="report_daily_average_trend">Średnia dzienna i zakres glikemii</string>
     <string name="report_detailed_metrics">Zmienność i stabilność</string>
     <string name="report_std_deviation">Odchylenie standardowe</string>
-    <string name="report_psg_baseline">Bazowy scenariusz PSG</string>
+    <string name="report_psg_baseline">Linia bazowa PGS</string>
     <string name="report_confidence_value">Pewność %1$s</string>
     <string name="report_min_max_glucose">Min./maks. glukoza</string>
     <string name="report_target_low_high">Zakres docelowy</string>
@@ -3684,4 +3685,6 @@
     <string name="clarity_save_settings_error">Nie można zapisać ustawień Clarity</string>
     <string name="clarity_unavailable">Przesyłanie do Clarity jest niedostępne w tej wersji</string>
     <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
+    <string name="dashboard_glucose_chart_dots">Wyświetlaj odczyty glukozy jako punkty</string>
+    <string name="dashboard_glucose_chart_dot_size">Rozmiar punktów na wykresie glukozy</string>
 </resources>
