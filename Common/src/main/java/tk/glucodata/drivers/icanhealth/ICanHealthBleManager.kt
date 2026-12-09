@@ -4127,9 +4127,13 @@ class ICanHealthBleManager(
                         scheduleHistoryCheck(historyRetryAtMs)
                     } else {
                         val now = SystemClock.elapsedRealtime()
-                        val hasImmediateWork = missingHistory.keys.any { historySlotDue(it, now) } ||
+                        val hasImmediateWork =
+                            missingHistory.keys.any { historySlotDue(it, now) } ||
                             missingHistoryEdge?.sequence?.let { historySlotDue(it, now) } == true ||
-                            currentSequenceNumber >= coveredEdge + readingIntervalMinutes()
+                            currentSequenceNumber >= coveredEdge + readingIntervalMinutes() ||
+                            (historyTimezoneRepairPending() &&
+                                !canUseHistoryPastEndedStatusCap())
+                        
                         if (hasImmediateWork) {
                             scheduleHistoryCheck(now)
                         } else {
