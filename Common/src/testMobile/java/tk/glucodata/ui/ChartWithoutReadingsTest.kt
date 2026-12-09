@@ -112,6 +112,7 @@ class ChartWithoutReadingsTest {
         val importedBounds = workout.fetchSemanticsNode().boundsInRoot
         val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
             .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
+        assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
         assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
         compose.onNodeWithText("6H").performClick()
         compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()

@@ -55,8 +55,6 @@ private const val MINUTE_MS = 60_000L
 internal val activityRibbonChipTop = 36.dp
 internal val activityRibbonCenter = 96.dp
 internal val activityRibbonBottom = activityRibbonCenter + 8.dp
-internal val loggedActivityCenter = activityRibbonBottom + 8.dp
-internal val loggedActivityBottom = loggedActivityCenter + 6.dp
 internal val LocalActivityChartHistory = staticCompositionLocalOf<ActivityChartHistory?> { null }
 
 internal fun JournalEntry.isRawHealthConnectStepBatch(): Boolean =
@@ -76,11 +74,15 @@ internal val JournalChartMarker.activityEnd: Long?
         ?.let { timestamp + it * MINUTE_MS }
 
 internal fun Density.activityMarkerRibbonY(marker: JournalChartMarker, chartHeight: Float): Float? {
-    if (marker.activityEnd == null) return null
-    val bottom = if (marker.activityFromHealthConnect) activityRibbonBottom else loggedActivityBottom
-    if (bottom.toPx() > chartHeight) return null
-    return (if (marker.activityFromHealthConnect) activityRibbonCenter else loggedActivityCenter).toPx()
+    if (marker.activityEnd == null || activityRibbonBottom.toPx() > chartHeight) return null
+    return activityRibbonCenter.toPx()
 }
+
+internal data class ActivityRibbonInterval(
+    val start: Long,
+    val end: Long,
+    val intensity: JournalIntensity? = null,
+)
 
 internal data class StepRibbonBucket(val start: Long, val end: Long, val count: Long) {
     val stepsPerMinute: Double get() = count.toDouble() * MINUTE_MS / (end - start)
@@ -317,7 +319,7 @@ internal fun exerciseRibbonIcon(type: Int?): ImageVector = when (type?.let(::hea
 
 internal fun DrawScope.drawActivityRibbon(
     steps: List<List<StepRibbonBucket>>,
-    intervals: List<Pair<Long, Long>>,
+    intervals: List<ActivityRibbonInterval>,
     viewportStart: Long,
     viewportEnd: Long,
     dataWidth: Float,
@@ -328,15 +330,9 @@ internal fun DrawScope.drawActivityRibbon(
     if (activityRibbonBottom.toPx() > chartHeight) return
     val stepY = activityRibbonCenter.toPx()
     clipRect(right = dataWidth, bottom = chartHeight) {
-        for ((start, end) in intervals) {
+        for ((start, end, intensity) in intervals) {
             if (end <= viewportStart || start >= viewportEnd) continue
-            drawLine(
-                color.copy(alpha = 0.30f),
-                Offset(timeToX(start), stepY),
-                Offset(timeToX(end), stepY),
-                strokeWidth = 3.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
+            drawActivityDuration(timeToX(start), timeToX(end), stepY, color, intensity)
         }
         val path = Path()
         for (run in steps) {
@@ -355,37 +351,24 @@ internal fun DrawScope.drawActivityRibbon(
     }
 }
 
-internal fun JournalIntensity?.activityStrokeCount(): Int = when (this) {
-    null -> 0
-    JournalIntensity.LIGHT -> 1
-    JournalIntensity.MODERATE -> 2
-    JournalIntensity.INTENSE -> 3
-}
-
-internal fun DrawScope.drawLoggedActivity(
+internal fun DrawScope.drawActivityDuration(
     startX: Float,
     endX: Float,
     y: Float,
-    dataWidth: Float,
     color: Color,
     intensity: JournalIntensity?,
 ) {
-    clipRect(right = dataWidth) {
-        val strokes = intensity.activityStrokeCount()
-        if (strokes == 0) {
-            if (startX in 0f..dataWidth) drawCircle(color, 3.dp.toPx(), Offset(startX, y))
-        } else {
-            // Separate tracks encode a logged category. The measured step trace
-            // keeps its own shape and step-rate scale above these tracks.
-            repeat(strokes) { index ->
-                val trackY = y + (index - (strokes - 1) / 2f) * 4.dp.toPx()
-                drawLine(
-                    color.copy(alpha = 0.60f), Offset(startX, trackY), Offset(endX, trackY),
-                    strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
-                )
-            }
-        }
+    // Keep the duration mark flat. Variable thickness belongs to measured steps.
+    val alpha = when (intensity) {
+        null -> 0.30f
+        JournalIntensity.LIGHT -> 0.44f
+        JournalIntensity.MODERATE -> 0.58f
+        JournalIntensity.INTENSE -> 0.72f
     }
+    drawLine(
+        color.copy(alpha = alpha), Offset(startX, y), Offset(endX, y),
+        strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round,
+    )
 }
 
 /** Interpolate bucket heights on one edge, with rounded ends inside the measured interval. */

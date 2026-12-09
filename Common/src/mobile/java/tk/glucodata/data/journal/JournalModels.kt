@@ -307,7 +307,6 @@ data class JournalChartMarker(
     val curveEvidence: JournalCurveEvidence? = null,
     val activeStartMillis: Long? = null,
     val activeEndMillis: Long? = null,
-    val activityFromHealthConnect: Boolean = false,
     val loggedActivityIntensity: JournalIntensity? = null,
 )
 

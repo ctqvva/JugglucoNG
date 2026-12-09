@@ -262,7 +262,6 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
-            activityFromHealthConnect = entry.healthConnectExerciseId != null,
             loggedActivityIntensity = entry.intensity.takeIf {
                 entry.type == JournalEntryType.ACTIVITY && entry.healthConnectExerciseId == null &&
                     (entry.source == JournalEntrySource.MANUAL || entry.originSource == JournalEntrySource.MANUAL)

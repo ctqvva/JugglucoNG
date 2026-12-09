@@ -122,6 +122,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -1529,12 +1530,9 @@ fun InteractiveGlucoseChart(
         ribbonExercises.mapNotNull { exercise -> exercise.entryId?.let { it to exercise } }.toMap()
     }
     val activityIntervals = remember(journalMarkers, ribbonExercises) {
-        journalMarkers.filter { it.activityFromHealthConnect }
-            .mapNotNull { marker -> marker.activityEnd?.let { marker.timestamp to it } } +
-            ribbonExercises.filter { it.entryId == null }.map { it.start to it.end }
-    }
-    val loggedActivities = remember(journalMarkers) {
-        journalMarkers.filter { !it.activityFromHealthConnect && it.activityEnd != null }
+        journalMarkers.mapNotNull { marker ->
+            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, marker.loggedActivityIntensity) }
+        } + ribbonExercises.filter { it.entryId == null }.map { ActivityRibbonInterval(it.start, it.end) }
     }
     val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
         if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
@@ -3117,17 +3115,6 @@ fun InteractiveGlucoseChart(
                     dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
                 )
 
-                if (chartHeight >= loggedActivityBottom.toPx()) {
-                    for (marker in loggedActivities) {
-                        val end = marker.activityEnd ?: continue
-                        if (end <= viewportStart || marker.timestamp >= viewportEnd) continue
-                        drawLoggedActivity(
-                            timeToDataX(marker.timestamp), timeToDataX(end), loggedActivityCenter.toPx(),
-                            dataWidth, activityTraceColor, marker.loggedActivityIntensity,
-                        )
-                    }
-                }
-
                 // --- 1. DRAW Y-AXIS GRID ---
                 val yStep = if (cYRange < 25) 2f else 50f
                 var yVal = (kotlin.math.ceil(cYMin / yStep) * yStep).toInt() // integer steps
@@ -4073,18 +4060,10 @@ fun InteractiveGlucoseChart(
                                 ?: eventRailY
                             marker.activityEnd?.let { end ->
                                 val endX = timeToDataX(end).coerceIn(0f, dataWidth)
-                                if (marker.activityFromHealthConnect) {
-                                    drawLine(
-                                        color = tint.copy(alpha = 0.26f),
-                                        start = Offset(markerX, markerY),
-                                        end = Offset(endX, markerY),
-                                        strokeWidth = 3.dp.toPx(),
-                                        cap = StrokeCap.Round
-                                    )
-                                } else {
-                                    drawLoggedActivity(markerX, endX, markerY, dataWidth, tint, marker.loggedActivityIntensity)
-                                    return@forEach
+                                clipRect(right = dataWidth) {
+                                    drawActivityDuration(markerX, endX, markerY, tint, marker.loggedActivityIntensity)
                                 }
+                                return@forEach
                             }
                             if (marker.type == JournalEntryType.FINGERSTICK) {
                                 drawCircle(
@@ -4357,17 +4336,7 @@ fun InteractiveGlucoseChart(
             } else {
                 emptyList()
             }
-            val loggedActivityObstacles = if (chartHeightPx >= with(overlayDensity) { loggedActivityBottom.toPx() } &&
-                loggedActivities.any { it.loggedActivityIntensity != null && it.timestamp < overlayViewportEnd &&
-                    (it.activityEnd ?: it.timestamp) > overlayViewportStart }
-            ) {
-                val y = with(overlayDensity) { loggedActivityCenter.toPx() }
-                val halfHeight = with(overlayDensity) { 6.dp.toPx() }
-                listOf(JournalChipBox(0f, y - halfHeight, overlayDataWidthPx, y + halfHeight))
-            } else {
-                emptyList()
-            }
-            val chartObstacles = headerObstacles + activityRibbonObstacles + loggedActivityObstacles
+            val chartObstacles = headerObstacles + activityRibbonObstacles
             val chipPlacements = JournalChipLayout.place(
                 chipMarkers.mapIndexed { index, marker ->
                     JournalChipRequest(

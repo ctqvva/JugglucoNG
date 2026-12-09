@@ -23,20 +23,23 @@ import tk.glucodata.data.journal.JournalIntensity
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ActivityRibbonRenderingTests {
     @Test
-    fun unsetActivityHasOnlyAStartDotAndSelectedIntensityHasDistinctTracks() {
+    fun allLoggedIntensitiesDrawOneFullDurationMarkWithDifferentTones() {
         val levels = listOf(null, JournalIntensity.LIGHT, JournalIntensity.MODERATE, JournalIntensity.INTENSE)
-        val bitmap = Bitmap.createBitmap(240, 32, Bitmap.Config.ARGB_8888)
-        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(240f, 32f)) {
-            levels.forEachIndexed { index, level ->
-                drawLoggedActivity(2f + index * 60, 54f + index * 60, 16f, 240f, Color.White, level)
-            }
+        val intervals = levels.mapIndexed { index, level ->
+            ActivityRibbonInterval(4L + index * 60, 54L + index * 60, level)
+        }
+        val bitmap = Bitmap.createBitmap(240, 140, Bitmap.Config.ARGB_8888)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(240f, 140f)) {
+            drawActivityRibbon(emptyList(), intervals, 0L, 240L, 240f, 140f, Color.White, Long::toFloat)
         }
         fun alpha(x: Int, y: Int) = android.graphics.Color.alpha(bitmap.getPixel(x, y))
-        assertTrue(alpha(2, 16) > 0)
-        assertEquals(0, alpha(30, 16))
-        assertEquals(listOf(15, 16), (0 until 32).filter { alpha(90, it) > 0 })
-        assertEquals(listOf(13, 14, 17, 18), (0 until 32).filter { alpha(150, it) > 0 })
-        assertEquals(listOf(11, 12, 15, 16, 19, 20), (0 until 32).filter { alpha(210, it) > 0 })
+        val rows = (88..104).filter { alpha(30, it) > 0 }
+        assertTrue(rows.isNotEmpty())
+        assertTrue((4..53).all { alpha(it, 96) > 0 })
+        assertEquals(0, alpha(57, 96))
+        val samples = listOf(30, 90, 150, 210)
+        samples.forEach { x -> assertEquals(rows, (88..104).filter { alpha(x, it) > 0 }) }
+        assertTrue(samples.map { alpha(it, 96) }.zipWithNext().all { (lower, higher) -> lower < higher })
     }
 
     @Test
@@ -48,7 +51,7 @@ class ActivityRibbonRenderingTests {
             StepRibbonBucket(180_000L, 240_000L, 35L),
             StepRibbonBucket(300_000L, 360_000L, 12L),
         ))
-        val cycling = 420_000L to 660_000L
+        val cycling = ActivityRibbonInterval(420_000L, 660_000L)
         val toX: (Long) -> Float = { it / 2_000f }
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(360f, 140f)) {
             drawActivityRibbon(steps, listOf(cycling), 0L, 720_000L, 360f, 140f, Color.White, toX)
