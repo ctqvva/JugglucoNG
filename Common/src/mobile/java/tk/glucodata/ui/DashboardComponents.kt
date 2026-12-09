@@ -5,6 +5,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.animateColorAsState
@@ -260,6 +261,7 @@ internal fun DashboardCombinedHeader(
     showReadingAge: Boolean = false,
     deltaIntervalMinutes: Int = tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES,
     peerReadings: List<PeerCurrentReading> = emptyList(),
+    lastReadingsBySensor: Map<String, Long> = emptyMap(),
     onPeerReadingClick: (String) -> Unit = {},
     onHeroClick: () -> Unit = {},
     onAddSensorClick: () -> Unit = {},
@@ -470,13 +472,38 @@ internal fun DashboardCombinedHeader(
         }
     }
     val heroPeerReadings = rememberHeroPeerReadings(observedMain, peerReadings, isMmol)
-    val selectedPeerReadings = heroPeerReadings.filter { peer ->
-        (sensorName.isBlank() || !tk.glucodata.SensorIdentity.matches(peer.sensorId, sensorName)) &&
-            selectedSensorIds.any { tk.glucodata.SensorIdentity.matches(it, peer.sensorId) } &&
-            DisplayDataState.resolve(true, peer.timeMillis, 0L).isFresh
+    val selectedPeerReadings = selectedSensorIds
+        .filterNot { sensorName.isNotBlank() && tk.glucodata.SensorIdentity.matches(it, sensorName) }
+        .map { id ->
+            val reading = heroPeerReadings.firstOrNull { tk.glucodata.SensorIdentity.matches(it.sensorId, id) }
+            when {
+                reading == null -> PeerCurrentReading(
+                    id, "—", null, Float.NaN, lastReadingsBySensor[id] ?: 0L, available = false
+                )
+                reading.available && DisplayDataState.resolve(true, reading.timeMillis, 0L).isFresh -> reading
+                else -> reading.copy(
+                    timeMillis = maxOf(reading.timeMillis, lastReadingsBySensor[id] ?: 0L),
+                    available = false,
+                )
+            }
+        }
+    val secondaryPeer = selectedPeerReadings.firstOrNull()
+    val remainingPeers = selectedPeerReadings.drop(1)
+    val hasFreshPeer = selectedPeerReadings.any { it.available }
+    val primaryUnavailable = statusCopy?.let {
+        if (resolvedDataState.hasData) {
+            tk.glucodata.ui.util.rememberSensorReadingAgeText(resolvedDataState.latestTimestampMillis)
+        } else {
+            it.title
+        }
     }
-    val secondaryPeer = SecondarySensorDisplay.peerForHero(sensorName, selectedPeerReadings)
-    val remainingPeers = selectedPeerReadings.filterNot { it == secondaryPeer }
+    val heroStatus = if (!isFreshData && selectedPeerReadings.isNotEmpty() && !hasFreshPeer &&
+        (resolvedDataState.hasData || selectedPeerReadings.any { it.timeMillis > 0L })
+    ) {
+        DashboardDataStatusText(title = stringResource(R.string.no_data_available))
+    } else {
+        statusCopy
+    }
     val secondaryText = dvs?.secondaryStr
     val tertiaryText = dvs?.tertiaryStr
     val hasSecondary = secondaryText != null
@@ -568,6 +595,7 @@ internal fun DashboardCombinedHeader(
 
     val heroReading = HeroReading(
         primaryText = primaryText,
+        primaryUnavailable = primaryUnavailable,
         secondaryText = secondaryText,
         tertiaryText = tertiaryText,
         deltaText = heroDeltaText,
@@ -631,7 +659,7 @@ internal fun DashboardCombinedHeader(
             isLandscape = isLandscape,
             reading = heroReading,
             peers = heroPeers,
-            hasStatus = statusCopy != null,
+            hasStatus = heroStatus != null && !hasFreshPeer,
             sensorPanelCrowded = sensorPanelCrowded
         )
 
@@ -640,7 +668,8 @@ internal fun DashboardCombinedHeader(
                 layout = heroLayout,
                 reading = heroReading,
                 peers = heroPeers,
-                statusCopy = statusCopy,
+                statusCopy = heroStatus,
+                hasFreshPeer = hasFreshPeer,
                 isLandscape = isLandscape,
                 widthPx = heroShareWidthPx,
                 containerColor = glucoseContainerColor,
@@ -709,6 +738,7 @@ internal fun DashboardCombinedHeader(
 /** What the reading card says, resolved once by the header. */
 private class HeroReading(
     val primaryText: String,
+    val primaryUnavailable: String?,
     val secondaryText: String?,
     val tertiaryText: String?,
     val deltaText: String?,
@@ -961,6 +991,7 @@ private fun DashboardHeroCard(
     reading: HeroReading,
     peers: HeroPeers,
     statusCopy: DashboardDataStatusText?,
+    hasFreshPeer: Boolean,
     isLandscape: Boolean,
     widthPx: Int,
     containerColor: Color,
@@ -975,24 +1006,20 @@ private fun DashboardHeroCard(
     when {
         // A state is not a reading: nothing to calibrate, so the card is not a button.
         statusCopy != null -> Card(
-            modifier = modifier.heightIn(min = 96.dp),
+            modifier = modifier.heightIn(min = if (statusCopy.isNoSensor) 96.dp else layout.contentMinHeight),
             colors = colors,
             shape = shape
         ) {
             if (statusCopy.isNoSensor) {
                 HeroNoSensorContent(statusCopy.title, layout, reading.contentColor, isLandscape, widthPx, onAddSensorClick, contentModifier)
             } else {
-                Column(contentModifier.padding(layout.contentPadding)) {
-                    HeroStatusContent(statusCopy, layout, reading.contentColor, Modifier.fillMaxWidth())
-                    if (peers.any) {
-                        DashboardHeroPeerStrip(
-                            peerReadings = listOfNotNull(peers.paired) + peers.others,
-                            selectedSensorIds = peers.selectedSensorIds,
-                            contentColor = reading.contentColor,
-                            onPeerClick = peers.onPeerClick,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
+                if (hasFreshPeer && peers.paired != null) {
+                    HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
+                } else {
+                    HeroStatusContent(
+                        statusCopy, layout, reading.contentColor,
+                        contentModifier.padding(layout.contentPadding)
+                    )
                 }
             }
         }
@@ -1065,7 +1092,7 @@ private fun HeroNoSensorContent(
     )
 }
 
-/** Stale or awaiting data: the state in words, and a pulse to say the app is still listening. */
+/** Stale or awaiting data across the selected sensors. */
 @Composable
 private fun HeroStatusContent(
     statusCopy: DashboardDataStatusText,
@@ -1073,26 +1100,32 @@ private fun HeroStatusContent(
     contentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
         Text(
             text = statusCopy.title,
             style = layout.statusTitleStyle,
             color = contentColor,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-            textAlign = TextAlign.Start
         )
+    }
+}
 
-        Spacer(modifier = Modifier.width(layout.clusterGap))
-
-        DataStatusPulse(
-            color = contentColor,
-            subdued = statusCopy.isStale
-        )
+@Composable
+private fun HeroUnavailableValue(
+    detail: String?,
+    color: Color,
+    modifier: Modifier = Modifier,
+    alignment: Alignment.Horizontal = Alignment.Start
+) {
+    Column(modifier, horizontalAlignment = alignment) {
+        Text("—", style = MaterialTheme.typography.titleLarge, color = color)
+        if (!detail.isNullOrBlank()) {
+            Text(
+                detail, style = MaterialTheme.typography.bodySmall, color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1113,6 +1146,7 @@ private fun HeroPairedContent(
                 uncertaintyEnabled = peers.uncertaintyEnabled,
                 contentHeight = layout.contentMinHeight - layout.verticalPadding * 2,
                 primaryText = reading.primaryText,
+                primaryUnavailable = reading.primaryUnavailable,
                 primaryStyle = layout.primaryStyle,
                 primarySecondaryText = reading.pairedSupportText,
                 primarySecondaryStyle = layout.secondaryInlineStyle,
@@ -1443,7 +1477,8 @@ private data class HeroSensorPairFrame(
     val delta: String?,
     val primaryColor: Color,
     val arrowColor: Color,
-    val peer: PeerCurrentReading
+    val peer: PeerCurrentReading,
+    val primaryUnavailable: String?
 )
 
 /** Fit both sensor groups into the single-reading card footprint, including its range. */
@@ -1465,14 +1500,15 @@ internal fun DashboardHeroSensorPair(
     onPeerClick: (String) -> Unit,
     primarySensorId: String = "main",
     contentHeight: Dp = 72.dp,
-    uncertaintyEnabled: Boolean = true
+    uncertaintyEnabled: Boolean = true,
+    primaryUnavailable: String? = null
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     var availableWidthPx by remember { mutableStateOf(0) }
     val showUncertainty by rememberUpdatedState(uncertaintyEnabled)
     val frame = HeroSensorPairFrame(primarySensorId, primaryText, primarySecondaryText, primaryRangeText,
-        primaryTrend, primaryDeltaText, primaryColor, primaryArrowColor, peer)
+        primaryTrend, primaryDeltaText, primaryColor, primaryArrowColor, peer, primaryUnavailable)
     // A regular, bounded layout supports the portrait header's intrinsic query.
     // Sensor changes animate one immutable frame, including its own uncertainty.
     androidx.compose.animation.AnimatedContent(
@@ -1531,20 +1567,24 @@ internal fun DashboardHeroSensorPair(
             shown.peer.rate.takeIf { it.isFinite() } ?: 0f, 0f, 1f)
         Row(Modifier.fillMaxSize().padding(vertical = verticalInset), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (shown.primaryUnavailable != null) {
+                    HeroUnavailableValue(shown.primaryUnavailable, contentColor)
+                } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        DashboardHeroPrimaryText(shown.primary, primaryStyle.scaleForHero(scale), shown.primaryColor)
-                        support?.let {
-                            Text(it, style = primarySecondaryStyle.scaleForHero(scale), color = contentColor.copy(alpha = 0.72f), maxLines = 1, softWrap = false)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DashboardHeroPrimaryText(shown.primary, primaryStyle.scaleForHero(scale), shown.primaryColor)
+                            support?.let {
+                                Text(it, style = primarySecondaryStyle.scaleForHero(scale), color = contentColor.copy(alpha = 0.72f), maxLines = 1, softWrap = false)
+                            }
                         }
+                        // Optical scaling follows the reading cluster; touch padding stays fixed.
+                        Spacer(Modifier.width(8.dp * scale))
+                        HeroTrendWithDelta(shown.trend, shown.arrowColor, shown.delta, contentColor, 32.dp * scale)
                     }
-                    // Optical scaling follows the reading cluster; touch padding stays fixed.
-                    Spacer(Modifier.width(8.dp * scale))
-                    HeroTrendWithDelta(shown.trend, shown.arrowColor, shown.delta, contentColor, 32.dp * scale)
-                }
-                range?.let {
-                    Text(it, style = rangeStyle, color = shown.primaryColor.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(top = 4.dp), maxLines = 1, softWrap = false)
+                    range?.let {
+                        Text(it, style = rangeStyle, color = shown.primaryColor.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(top = 4.dp), maxLines = 1, softWrap = false)
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp * scale))
@@ -1555,17 +1595,25 @@ internal fun DashboardHeroSensorPair(
                     .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                androidx.compose.animation.AnimatedContent(targetState = shown.peer.primaryStr,
-                    transitionSpec = { (fadeIn(tween(180)) + androidx.compose.animation.slideInVertically { -it / 3 })
-                        .togetherWith(fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically { it / 3 }) },
-                    label = "HeroPeerValue") { value ->
-                    Text(value, style = peerStyle.scaleForHero(scale), color = peerColor, maxLines = 1, softWrap = false)
+                if (!shown.peer.available) {
+                    val age = shown.peer.timeMillis.takeIf { it > 0L }?.let {
+                        tk.glucodata.ui.util.rememberSensorReadingAgeText(it)
+                    }
+                    val width = with(density) { (measured.peerWidth * scale).toDp() } + 28.dp * scale
+                    HeroUnavailableValue(age, peerColor, Modifier.width(width), Alignment.CenterHorizontally)
+                } else {
+                    androidx.compose.animation.AnimatedContent(targetState = shown.peer.primaryStr,
+                        transitionSpec = { (fadeIn(tween(180)) + androidx.compose.animation.slideInVertically { -it / 3 })
+                            .togetherWith(fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically { it / 3 }) },
+                        label = "HeroPeerValue") { value ->
+                        Text(value, style = peerStyle.scaleForHero(scale), color = peerColor, maxLines = 1, softWrap = false)
+                    }
+                    peerSupport?.let {
+                        Text(it, style = peerSupportStyle.scaleForHero(scale), color = peerColor.copy(alpha = 0.72f), maxLines = 1, softWrap = false)
+                    }
+                    Spacer(Modifier.width(4.dp * scale))
+                    tk.glucodata.ui.components.TrendIndicator(peerTrend, Modifier.size(24.dp * scale), peerColor)
                 }
-                peerSupport?.let {
-                    Text(it, style = peerSupportStyle.scaleForHero(scale), color = peerColor.copy(alpha = 0.72f), maxLines = 1, softWrap = false)
-                }
-                Spacer(Modifier.width(4.dp * scale))
-                tk.glucodata.ui.components.TrendIndicator(peerTrend, Modifier.size(24.dp * scale), peerColor)
             }
         }
     }
@@ -1623,13 +1671,13 @@ private fun DashboardHeroPeerStrip(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = peer.primaryStr,
+                    text = if (peer.available) peer.primaryStr else "—",
                     style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     color = textColor,
                     softWrap = false,
                     maxLines = 1
                 )
-                peer.secondaryStr?.let { secondary ->
+                peer.secondaryStr.takeIf { peer.available }?.let { secondary ->
                     Text(
                         text = " · $secondary",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -1642,7 +1690,7 @@ private fun DashboardHeroPeerStrip(
                 tk.glucodata.ui.components.TrendIndicator(
                     trendResult = peerTrend,
                     color = textColor,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(12.dp).alpha(if (peer.available) 1f else 0f)
                 )
             }
         }

@@ -14,7 +14,8 @@ data class PeerCurrentReading(
     val primaryStr: String,
     val secondaryStr: String?,
     val rate: Float,
-    val timeMillis: Long
+    val timeMillis: Long,
+    val available: Boolean = true
 )
 
 object SecondarySensorDisplay {
@@ -42,7 +43,7 @@ object SecondarySensorDisplay {
     ): PeerCurrentReading? {
         return peers.firstOrNull { peer ->
             (primarySensorId.isNullOrBlank() || !SensorIdentity.matches(peer.sensorId, primarySensorId)) &&
-                peer.primaryStr.isNotBlank() && peer.primaryStr != "--" &&
+                peer.available && peer.primaryStr.isNotBlank() && peer.primaryStr != "--" &&
                 DisplayDataState.resolve(
                     sensorPresent = true,
                     currentTimestampMillis = peer.timeMillis,
@@ -87,7 +88,7 @@ internal fun rememberHeroPeerReadings(
         peers.none { tk.glucodata.SensorIdentity.matches(it.sensorId, cached.sensorId) }
     }
     androidx.compose.runtime.SideEffect {
-        listOfNotNull(primary).forEach { reading ->
+        (peers.map { it.copy(available = false) } + listOfNotNull(primary)).forEach { reading ->
             previous.keys.filter { tk.glucodata.SensorIdentity.matches(it, reading.sensorId) }
                 .forEach { previous.remove(it) }
             previous[reading.sensorId] = reading
