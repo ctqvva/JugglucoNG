@@ -83,8 +83,7 @@ std::string acceptedLocalPeerGeneration;
 std::atomic<int> generationWatchCapability{0};
 std::atomic_bool remoteDescriptionSet{false};
 std::atomic_bool remoteDescriptionWasLocal{false};
-std::mutex localSignalMutex;
-std::shared_ptr<LocalICESignalSession> localSignal;
+LocalICESignalSlot<> localSignal;
 // The rendezvous /address reader may outlive initAgent(): after the START
 // handshake the server can still hold its poll. It feeds candidates into the
 // agent, so it must be joined before that agent is destroyed.
@@ -241,20 +240,13 @@ void clearAcceptedLocalPeerGeneration() {
         acceptedLocalPeerGeneration.clear();
         }
 std::shared_ptr<LocalICESignalSession> currentLocalSignal() {
-        std::lock_guard<std::mutex> lock(localSignalMutex);
-        return localSignal;
+        return localSignal.current();
         }
 void replaceLocalSignal(std::shared_ptr<LocalICESignalSession> replacement) {
-        std::shared_ptr<LocalICESignalSession> previous;
-        {
-        std::lock_guard<std::mutex> lock(localSignalMutex);
-        previous=std::exchange(localSignal,std::move(replacement));
-        }
-        if(previous)
-            previous->stop();
+        localSignal.replace(std::move(replacement));
         }
 void cancelLocalSignal() {
-        replaceLocalSignal(nullptr);
+        localSignal.cancel();
         }
 RendezvousEndpoint activeRendezvousEndpoint() {
         std::lock_guard<std::mutex> lock(activeRendezvousMutex);
@@ -401,7 +393,7 @@ void releaseReceiverThread() {
         // Publish the new agent before negotiation begins. libjuice can invoke
         // state and candidate callbacks synchronously from initAgent().
         agent.store(theagent);
-       if(!initAgent(theagent,allindex)) {
+       if(!initAgent(theagent,allindex)||endConnect.load()||finish.load()) {
                 phase=FailedInitAgent;
                 cancelGenerationWatch();
                 // Stop/join discovery before destroying the failed agent. Its
@@ -445,6 +437,7 @@ void endConnection() override{
                 }
         destruct _{[this]{initrunning.clear();}};
         LOGGERICE("%d: ICEConnect::endConnection allindex=%d agent=%p\n",side,allindex,agent.load());
+        cancelLocalSignal();
         stopCandidateReader();
         turnRelayRotation.failedAttempt(currentAgentGeneration());
         juice_agent *wasagent=agent.exchange(nullptr);

@@ -1136,6 +1136,94 @@ static void recoveryWakeDestructionReleasesPendingLease() {
     require(wakeAcquires == 1 && wakeReleases == 1, "destruction leaked recovery lease");
 }
 
+static void concurrentTeardownWaitsForDiscoveryJoinBeforeAgentDestroy() {
+    struct FakeSession {
+        LocalICESignalSlot<FakeSession> &slot;
+        std::atomic_bool stopEntered{false};
+        std::atomic_bool allowWorkerExit{false};
+        std::atomic_bool callbackSawClearedSlot{false};
+        std::atomic_bool workerJoined{false};
+        std::atomic_bool multicastReleased{false};
+        std::atomic_bool stopping{false};
+        std::jthread worker;
+
+        explicit FakeSession(LocalICESignalSlot<FakeSession> &owner) : slot(owner) {
+            worker = std::jthread([this] {
+                stopEntered.wait(false);
+                // Discovery callbacks call current() while stop() is joining.
+                // This must not deadlock against lifecycleMutex.
+                callbackSawClearedSlot.store(slot.current() == nullptr,
+                                             std::memory_order_release);
+                allowWorkerExit.wait(false);
+            });
+        }
+        ~FakeSession() { stop(); }
+        void stop() {
+            if (stopping.exchange(true)) return;
+            stopEntered.store(true, std::memory_order_release);
+            stopEntered.notify_all();
+            if (worker.joinable()) worker.join();
+            workerJoined.store(true, std::memory_order_release);
+            multicastReleased.store(true, std::memory_order_release);
+        }
+    };
+
+    LocalICESignalSlot<FakeSession> slot;
+    auto session = std::make_shared<FakeSession>(slot);
+    slot.replace(session);
+
+    std::atomic_bool ownerEnteredCancel{false};
+    std::atomic_bool destroyedBeforeJoin{false};
+    std::atomic_bool ownerDone{false};
+
+    // Simulate endConnection() starting stop()/join() concurrently while
+    // failed initAgent() in newConnection() also runs cancel() before destroy.
+    std::jthread endConnectionThread([&] { slot.cancel(); });
+    session->stopEntered.wait(false);
+
+    std::jthread failedInitOwner([&] {
+        ownerEnteredCancel.store(true, std::memory_order_release);
+        ownerEnteredCancel.notify_all();
+        slot.cancel();
+        if (!session->workerJoined.load(std::memory_order_acquire) ||
+            !session->multicastReleased.load(std::memory_order_acquire))
+            destroyedBeforeJoin.store(true, std::memory_order_release);
+        ownerDone.store(true, std::memory_order_release);
+    });
+
+    ownerEnteredCancel.wait(false);
+    // Give failedInitOwner a moment to reach lifecycleMutex; it must stay
+    // blocked until endConnectionThread finishes joining worker.
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    require(!ownerDone.load(std::memory_order_acquire),
+            "failed initAgent teardown returned from cancelLocalSignal before discovery joined");
+
+    session->allowWorkerExit.store(true, std::memory_order_release);
+    session->allowWorkerExit.notify_all();
+    endConnectionThread.join();
+    failedInitOwner.join();
+
+    require(session->callbackSawClearedSlot.load(std::memory_order_acquire),
+            "discovery callback did not observe cleared slot without deadlocking");
+    require(!destroyedBeforeJoin.load(std::memory_order_acquire),
+            "agent destruction proceeded before discovery join and multicast release");
+    require(session->workerJoined.load(std::memory_order_acquire) &&
+                session->multicastReleased.load(std::memory_order_acquire),
+            "discovery thread or multicast lease was not cleaned up");
+
+    // Cancellation before initAgent() installs discovery: a late-installed
+    // session is still stopped and joined when failed/cancelled init cleans up.
+    slot.cancel();
+    auto lateSession = std::make_shared<FakeSession>(slot);
+    lateSession->allowWorkerExit.store(true, std::memory_order_release);
+    slot.replace(lateSession);
+    slot.cancel();
+    require(lateSession->workerJoined.load(std::memory_order_acquire) &&
+                lateSession->multicastReleased.load(std::memory_order_acquire) &&
+                slot.current() == nullptr,
+            "session installed after early endConnection() was not stopped and joined");
+}
+
 int main() {
     const std::pair<const char *, std::function<void()>> tests[] = {
         {"lost offer after peer authentication", [] { recoverLostDescription(0); }},
@@ -1176,6 +1264,7 @@ int main() {
         {"recovery wake spans replacement without retry renewal", recoveryWakeSpansReplacementWithoutRetryRenewal},
         {"recovery wake rejects stale and unprotected requests", recoveryWakeRejectsStaleAndUnprotectedRequests},
         {"recovery wake destruction releases pending lease", recoveryWakeDestructionReleasesPendingLease},
+        {"concurrent teardown waits for discovery join before agent destroy", concurrentTeardownWaitsForDiscoveryJoinBeforeAgentDestroy},
     };
     int failures = 0;
     for (const auto &[name, test] : tests) {

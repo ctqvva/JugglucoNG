@@ -208,6 +208,8 @@ class CloneReceptionSafetyTests {
             ice.indexOf("static RendezvousAttemptResult stoppedAttempt"),
         )
 
+        val failover = source("Common/src/main/cpp/net/ICE/RendezvousFailover.hpp")
+            .replace(Regex("\\s+"), " ")
         assertTrue(ice.contains(".timeoutMilliseconds=10000"))
         assertTrue(ice.contains(".superseded=attempt?attempt->superseded:nullptr"))
         assertTrue(https.contains("superseded->load(std::memory_order_acquire)"))
@@ -217,15 +219,24 @@ class CloneReceptionSafetyTests {
         assertTrue(attemptWait.contains("rendezvousRetryWake.wait("))
         assertTrue(attemptWait.contains("!attempt.isSuperseded()"))
         assertFalse(attemptWait.contains("sleep_for"))
+        assertTrue(failover.contains("elapsedRealtimeMilliseconds"))
+        assertTrue(failover.contains("std::min(remaining, maxSlice)"))
         assertTrue(connection.contains("cancelRendezvous();"))
     }
 
     @Test
     fun failedIceInitializationReleasesDiscoveryBeforeDestroyingAgent() {
         val connection = source("Common/src/main/cpp/net/ICE/ICEConnect.hpp")
-        val failed = connection.substringAfter("if(!initAgent(theagent,allindex))")
+        val localSignalHeader = source("Common/src/main/cpp/net/ICE/LocalICESignal.hpp")
+        val failed = connection.substringAfter("if(!initAgent(theagent,allindex)||endConnect.load()||finish.load())")
             .substringBefore("return -1;")
         assertTrue(failed.indexOf("cancelLocalSignal();") in 0 until failed.indexOf("juice_destroy(current)"))
+        val endConn = connection.substringAfter("void endConnection() override{")
+            .substringAfter("if(initrunning.test_and_set())")
+            .substringBefore("int  connect(")
+        assertTrue(endConn.indexOf("cancelLocalSignal();") in 0 until endConn.indexOf("juice_destroy(wasagent)"))
+        assertTrue(localSignalHeader.contains("class LocalICESignalSlot"))
+        assertTrue(localSignalHeader.contains("std::lock_guard<std::mutex> lifecycleLock(lifecycleMutex)"))
     }
 
     @Test

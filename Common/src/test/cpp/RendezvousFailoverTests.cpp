@@ -259,6 +259,42 @@ void testFallbackCancelsBackoff() {
           "backup wins before the primary's delay and releases the loser");
 }
 
+void testRetryDeadlineCountsSuspendTime() {
+    using namespace std::chrono_literals;
+    RendezvousRetryWake wake;
+    std::atomic<int64_t> bootMs{1000};
+    std::atomic_bool entered{false};
+    bool continued = false;
+    const auto start = std::chrono::steady_clock::now();
+    std::jthread worker([&] {
+        continued = wake.wait(
+            30s,
+            [&] {
+                entered = true;
+                entered.notify_one();
+                return true;
+            },
+            [&] { return bootMs.load(std::memory_order_acquire); },
+            20ms);
+    });
+    entered.wait(false);
+    // Simulate deep suspend: CLOCK_BOOTTIME advances 30 s while monotonic
+    // awake time barely moves.
+    bootMs.store(31000, std::memory_order_release);
+    worker.join();
+    check(continued && std::chrono::steady_clock::now() - start < 1s,
+          "CLOCK_BOOTTIME jump across suspend satisfies a 30 s retry delay promptly");
+
+    // If cancelled before/when the deadline expires, wait() must not continue.
+    bootMs.store(61000, std::memory_order_release);
+    check(!wake.wait(30s, [] { return false; },
+                     [&] { return bootMs.load(std::memory_order_acquire); }, 20ms),
+          "cancelled attempt does not continue when deadline elapses");
+    check(wake.wait(0ms, [] { return true; },
+                    [&] { return bootMs.load(std::memory_order_acquire); }, 20ms),
+          "zero delay continues immediately when active");
+}
+
 }  // namespace
 
 int main() {
@@ -274,6 +310,7 @@ int main() {
     testSingleServerFailing();
     testRetryInterruptedByHandoverOrLan();
     testFallbackCancelsBackoff();
+    testRetryDeadlineCountsSuspendTime();
     if (failures) {
         std::fprintf(stderr, "%d rendezvous failover check(s) failed\n", failures);
         return EXIT_FAILURE;

@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "ElapsedRealtime.hpp"
 #include "ICEConfig.hpp"
 
 // Rendezvous state lives on one server, so a negotiation must finish where
@@ -72,6 +73,8 @@ enum class RendezvousAttemptResult : int {
 };
 
 // Both the connection lifecycle and the server race can cancel a retry.
+// Deadlines use CLOCK_BOOTTIME (via now()) so Android deep sleep counts toward
+// the retry delay instead of stretching recovery across brief wakeups.
 class RendezvousRetryWake {
     std::mutex mutex;
     std::condition_variable changed;
@@ -83,10 +86,21 @@ public:
         changed.notify_all();
     }
 
-    template<class Active>
-    bool wait(std::chrono::milliseconds delay, Active active) {
+    template<class Active, class Now = decltype(&elapsedRealtimeMilliseconds)>
+    bool wait(std::chrono::milliseconds delay, Active active,
+              Now now = elapsedRealtimeMilliseconds,
+              std::chrono::milliseconds slice = std::chrono::milliseconds(250)) {
+        const int64_t deadline = now() + std::max<int64_t>(delay.count(), 0);
+        const int64_t maxSlice = std::max<int64_t>(slice.count(), 1);
         std::unique_lock lock(mutex);
-        return !changed.wait_for(lock, delay, [&] { return !active(); });
+        while (active()) {
+            const int64_t remaining = deadline - now();
+            if (remaining <= 0) return true;
+            const auto step = std::chrono::milliseconds(std::min(remaining, maxSlice));
+            if (changed.wait_for(lock, step, [&] { return !active(); }))
+                return false;
+        }
+        return false;
     }
 };
 
