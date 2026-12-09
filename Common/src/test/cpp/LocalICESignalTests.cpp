@@ -1195,8 +1195,11 @@ static void concurrentTeardownWaitsForDiscoveryJoinBeforeAgentDestroy() {
     // Give failedInitOwner a moment to reach lifecycleMutex; it must stay
     // blocked until endConnectionThread finishes joining worker.
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    require(!ownerDone.load(std::memory_order_acquire),
-            "failed initAgent teardown returned from cancelLocalSignal before discovery joined");
+if (ownerDone.load(std::memory_order_acquire)) {
+        session->allowWorkerExit.store(true, std::memory_order_release);
+        session->allowWorkerExit.notify_all();
+        throw std::runtime_error("failed initAgent teardown returned from cancelLocalSignal before discovery joined");
+    }
 
     session->allowWorkerExit.store(true, std::memory_order_release);
     session->allowWorkerExit.notify_all();
