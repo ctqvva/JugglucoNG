@@ -116,4 +116,24 @@ class ICanHealthRepairStateTests {
         state.observeSequence(9516, stall + 1) // an older packet is not forward progress
         assertEquals(retry, state.decisionAt(2 * stall - 1))
     }
+
+    @Test fun statusProbeDueAllowsOneBoundedProbeAfterAMissedReadingWindow() {
+        val state = stalled()
+        state.statusProbeRequested(143_000L)
+        assertFalse(state.statusProbeDue(165_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(0L))
+        // A reading window at 180s elapsed after the 143s probe; allow one probe immediately.
+        assertFalse(state.statusProbeDue(187_000L))
+        assertTrue(state.statusProbeDueForMissedWindow(180_000L))
+        state.statusProbeRequested(187_000L)
+        // Rapid reconnects within the same missed window remain throttled.
+        assertFalse(state.statusProbeDue(195_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(180_000L))
+        assertFalse(state.statusProbeDue(240_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(180_000L))
+        // Normal 60s throttle or the next missed window opens probing again.
+        assertTrue(state.statusProbeDue(247_000L))
+        state.statusProbeRequested(330_000L)
+        assertTrue(state.statusProbeDueForMissedWindow(360_000L))
+    }
 }

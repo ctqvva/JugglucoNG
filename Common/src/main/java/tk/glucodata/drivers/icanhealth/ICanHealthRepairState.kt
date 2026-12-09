@@ -29,6 +29,14 @@ internal class ICanHealthRepairState {
     fun statusProbeDue(nowMs: Long): Boolean =
         lastProbeAtMs?.let { nowMs - it >= STATUS_PROBE_INTERVAL_MS } ?: true
 
+    /** Allow one bounded status probe after a missed reading window, without spamming rapid reconnects. */
+    @Synchronized
+    fun statusProbeDueForMissedWindow(missedWindowAtMs: Long): Boolean {
+        if (missedWindowAtMs <= 0L) return false
+        val last = lastProbeAtMs ?: return true
+        return last < missedWindowAtMs
+    }
+
     @Synchronized
     fun statusProbeRequested(nowMs: Long) { lastProbeAtMs = nowMs }
 

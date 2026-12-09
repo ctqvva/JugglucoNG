@@ -119,4 +119,13 @@ class ICanHealthHistoryPolicyTests {
         assertTrue(ICanHealthHistoryPolicy.timezoneRepairIntervals(slots(0..18, 360_000L), 360_000L).isEmpty())
         assertTrue(ICanHealthHistoryPolicy.timezoneRepairIntervals(slots(0..58, 60_000L), 60_000L).isEmpty())
     }
+
+    @Test
+    fun transientUnanchoredRetryDelay_backsOffThenExhausts() {
+        assertNull(ICanHealthHistoryPolicy.transientUnanchoredRetryDelayMs(0))
+        assertEquals(60_000L, ICanHealthHistoryPolicy.transientUnanchoredRetryDelayMs(1))
+        assertEquals(5 * 60_000L, ICanHealthHistoryPolicy.transientUnanchoredRetryDelayMs(2))
+        assertNull(ICanHealthHistoryPolicy.transientUnanchoredRetryDelayMs(3))
+        assertNull(ICanHealthHistoryPolicy.transientUnanchoredRetryDelayMs(4))
+    }
 }
