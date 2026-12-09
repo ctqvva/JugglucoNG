@@ -270,7 +270,7 @@ class AnytimeRemovedMirrorTests {
             HistoryRepositoryBridge::class.java.classLoader,
             arrayOf(HistoryRepositoryBridge::class.java),
         ) { _, method, args ->
-            check(method.name == "storeHistoryBatchWithSourceBlocking")
+            check(method.name == "storeHistoryBatchWithObservationsBlocking")
             AnytimeMirrorTestNatives.events += "room"
             onStore(args[2] as FloatArray)
             true
