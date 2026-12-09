@@ -35,10 +35,22 @@ class NetworkHandoverPolicyTests {
         policy.onDefaultAvailable(network = 1L)
 
         assertEquals(
-            NetworkHandoverPolicy.Action.PRESENT,
+            NetworkHandoverPolicy.Action.NONE,
             policy.onDefaultAvailable(network = 1L),
         )
         assertEquals(1L, policy.currentIceNetwork())
+    }
+
+    @Test
+    fun sameDefaultReturningDuringGraceStillRestoresConnectivity() {
+        val policy = NetworkHandoverPolicy()
+        policy.onDefaultAvailable(network = 1L)
+
+        assertEquals(NetworkHandoverPolicy.Action.DEFER_ABSENCE, policy.onInternetNetworkLost(1L))
+        assertEquals(NetworkHandoverPolicy.Action.PRESENT, policy.onDefaultAvailable(1L))
+        assertEquals(NetworkHandoverPolicy.Action.NONE, policy.onDefaultAvailable(1L))
+        assertEquals(NetworkHandoverPolicy.Action.DEFER_ABSENCE, policy.onDefaultLost(1L))
+        assertEquals(NetworkHandoverPolicy.Action.PRESENT, policy.onDefaultAvailable(1L))
     }
 
     @Test

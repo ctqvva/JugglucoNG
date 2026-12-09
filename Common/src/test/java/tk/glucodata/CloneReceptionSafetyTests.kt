@@ -211,13 +211,21 @@ class CloneReceptionSafetyTests {
         assertTrue(ice.contains(".timeoutMilliseconds=10000"))
         assertTrue(ice.contains(".superseded=attempt?attempt->superseded:nullptr"))
         assertTrue(https.contains("superseded->load(std::memory_order_acquire)"))
-        assertTrue(ice.contains("waitForAttempt(con,agent,attempt,5)"))
+        assertTrue(ice.contains("waitForAttempt(con,agent,generation,attempt,retryDelay)"))
         assertTrue(retryWait.contains("std::min<int64_t>(remaining,250)"))
         assertTrue(!retryWait.contains("sleep(1)"))
-        assertTrue(attemptWait.contains("std::min<int64_t>(remaining,250)"))
+        assertTrue(attemptWait.contains("rendezvousRetryWake.wait("))
         assertTrue(attemptWait.contains("!attempt.isSuperseded()"))
-        assertTrue(!attemptWait.contains("sleep(1)"))
+        assertFalse(attemptWait.contains("sleep_for"))
         assertTrue(connection.contains("cancelRendezvous();"))
+    }
+
+    @Test
+    fun failedIceInitializationReleasesDiscoveryBeforeDestroyingAgent() {
+        val connection = source("Common/src/main/cpp/net/ICE/ICEConnect.hpp")
+        val failed = connection.substringAfter("if(!initAgent(theagent,allindex))")
+            .substringBefore("return -1;")
+        assertTrue(failed.indexOf("cancelLocalSignal();") in 0 until failed.indexOf("juice_destroy(current)"))
     }
 
     @Test

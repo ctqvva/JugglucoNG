@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -67,6 +71,41 @@ enum class RendezvousAttemptResult : int {
     Failed,
 };
 
+// Both the connection lifecycle and the server race can cancel a retry.
+class RendezvousRetryWake {
+    std::mutex mutex;
+    std::condition_variable changed;
+public:
+    void notify() {
+        // State is published before notify(). Pair with the waiter's predicate
+        // check so cancellation cannot slip between checking and sleeping.
+        const std::lock_guard lock(mutex);
+        changed.notify_all();
+    }
+
+    template<class Active>
+    bool wait(std::chrono::milliseconds delay, Active active) {
+        std::unique_lock lock(mutex);
+        return !changed.wait_for(lock, delay, [&] { return !active(); });
+    }
+};
+
+class RendezvousTransportBackoff {
+    unsigned failures = 0;
+public:
+    int delaySeconds(int status, bool requestSent) {
+        if (status >= 0 || requestSent) {
+            // HTTP processing and the held response are not connect failures.
+            failures = 0;
+            return 5;
+        }
+        constexpr int delays[] = {5, 5, 10, 20, 30};
+        const auto delay = delays[failures];
+        if (failures < std::size(delays) - 1) ++failures;
+        return delay;
+    }
+};
+
 struct RendezvousAttempt {
     std::shared_ptr<std::atomic_bool> superseded =
         std::make_shared<std::atomic_bool>(false);
@@ -110,7 +149,7 @@ struct RendezvousRaceOutcome {
 template <class Run, class Active, class Now, class Sleep, class Escalated>
 RendezvousRaceOutcome raceRendezvous(size_t count, bool startEscalated, Run run,
                                      Active active, Now now, Sleep sleep,
-                                     Escalated onEscalate) {
+                                     Escalated onEscalate, RendezvousRetryWake *retryWake = nullptr) {
     RendezvousRaceOutcome outcome;
     if (count == 0) return outcome;
     std::vector<std::unique_ptr<RendezvousAttempt>> attempts;
@@ -161,6 +200,7 @@ RendezvousRaceOutcome raceRendezvous(size_t count, bool startEscalated, Run run,
     for (size_t index = 0; index < started; ++index)
         if (!outcome.winner || *outcome.winner != index)
             attempts[index]->superseded->store(true, std::memory_order_release);
+    if (retryWake) retryWake->notify();
     threads.clear();
     return outcome;
 }

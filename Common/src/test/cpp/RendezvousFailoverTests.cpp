@@ -213,6 +213,52 @@ void testSingleServerFailing() {
           "single server failure ends without escalation");
 }
 
+void testRetryInterruptedByHandoverOrLan() {
+    using namespace std::chrono_literals;
+    RendezvousRetryWake wake;
+    std::atomic_bool current{true}, waiting{false};
+    bool continued = true;
+    std::jthread worker([&] {
+        continued = wake.wait(2s, [&] {
+            waiting = true;
+            waiting.notify_one();
+            return current.load();
+        });
+    });
+    waiting.wait(false);
+    const auto start = std::chrono::steady_clock::now();
+    current = false;
+    wake.notify();
+    worker.join();
+    check(!continued && std::chrono::steady_clock::now() - start < 1s,
+          "handover/LAN cancellation interrupts a retry already waiting");
+    check(!wake.wait(2s, [&] { return current.load(); }),
+          "cancellation before sleeping is not missed");
+}
+
+void testFallbackCancelsBackoff() {
+    using namespace std::chrono_literals;
+    RendezvousRetryWake wake;
+    std::atomic_bool primaryWaiting{false};
+    const auto start = std::chrono::steady_clock::now();
+    const auto outcome = raceRendezvous(2, false,
+        [&](size_t index, RendezvousAttempt &attempt) {
+            if (index == 1) {
+                primaryWaiting.wait(false);
+                return RendezvousAttemptResult::Won;
+            }
+            attempt.connectFailures = 1;
+            return wake.wait(2s, [&] {
+                primaryWaiting = true;
+                primaryWaiting.notify_one();
+                return !attempt.isSuperseded();
+            }) ? RendezvousAttemptResult::Failed : RendezvousAttemptResult::Lost;
+        }, [] { return true; }, [] { return 0; },
+        [] { std::this_thread::sleep_for(1ms); }, [] {}, &wake);
+    check(outcome.winner == 1 && std::chrono::steady_clock::now() - start < 1s,
+          "backup wins before the primary's delay and releases the loser");
+}
+
 }  // namespace
 
 int main() {
@@ -226,6 +272,8 @@ int main() {
     testInactiveStopsEverything();
     testEveryServerFailing();
     testSingleServerFailing();
+    testRetryInterruptedByHandoverOrLan();
+    testFallbackCancelsBackoff();
     if (failures) {
         std::fprintf(stderr, "%d rendezvous failover check(s) failed\n", failures);
         return EXIT_FAILURE;
