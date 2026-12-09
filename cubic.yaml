@@ -4,14 +4,17 @@
 version: 1
 
 reviews:
+reviews:
   enabled: true
   sensitivity: medium
-  incremental_commits: true
+  incremental_commits: false
   check_drafts: false
+  architecture_diagrams: false
   resolve_threads_when_addressed: true
   auto_approve_behavior: disabled
   auto_approve: disabled
-  ultrareview: automatic
+  ultrareview: manual
+  auto_ultrareview: disabled
 
   custom_instructions: |
     JugglucoNG is an Android continuous glucose monitoring app,
@@ -59,19 +62,71 @@ reviews:
     - Refactoring and behaviour changes should normally
       be separate. Flag misrepresented behaviour changes.
 
+    REGRESSION AND COMPATIBILITY:
+    - Trace actual producers, consumers and lifecycle
+      transitions before reporting a defect.
+    - Check cold start, reconnect, process death, peer
+      restart, upgrade and rollback where relevant.
+    - Check repeated operations, not just the first
+      successful execution.
+    - Check interactions between managed and native
+      implementations, multiple active sensors, phone
+      and Wear, and different calibration modes.
+    - For persistent formats, preserve existing data
+      and backward compatibility wherever feasible.
+    - Do not demand a migration when existing data can
+      be reconstructed safely and deterministically.
+
+    REPORTING:
+    - Prioritize actionable P0/P1 defects and concrete
+      P2 regressions with meaningful user impact.
+    - Omit cosmetic, hypothetical and low-impact issues.
+    - Do not demand defensive handling of impossible
+      states without identifying a reachable producer.
+    - Distinguish newly introduced defects from existing
+      limitations that the PR does not worsen.
+    - Prefer the smallest correct fix. Do not recommend
+      redesigns unless required to address the defect.
+      
   ignore:
+    # Large PRs require an explicit review request.
+    max_changed_lines: 2000
+
+    pr_labels:
+      - skip-cubic
+      - cubic-manual
+
     files:
+      # Tests, fixtures and test resources
+      - 'Common/src/test/**'
+      - 'Common/src/testMobile/**'
+      - 'Common/src/testWear/**'
+      - 'Common/src/androidTest/**'
+      - 'scripts/tests/**'
+
+      # Vendored native libraries
       - 'Common/src/main/cpp/libjuice/**'
       - 'Common/src/main/cpp/LibAscon/**'
       - 'Common/src/main/cpp/bcrypt/**'
       - 'Common/src/main/cpp/curve/nanovg/**'
+
+      # Generated schemas, documentation and tooling
       - 'Common/schemas/**'
-      - 'tools/archive/**'
-      - 'docs/**'
       - 'tools/**'
+      - 'docs/**'
+      - '.agents/**'
+      - '.greptile/**'
+      - 'cubic.yaml'
+      - '**/build/**'
+      - '**/generated/**'
+
+      # Resources and non-runtime files
       - '**/*.so'
       - '**/*.png'
       - '**/*.webp'
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.svg'
       - '**/*.bak'
       - '**/*.xml'
       - '**/*.md'
@@ -81,6 +136,13 @@ reviews:
       - '**/*.txt'
       - '**/*.psv'
       - '**/*.tsv'
+      - '**/*.csv'
+      - '**/*.log'
+      - '**/*.lock'
+      - '**/*.wav'
+      - '**/*.mp3'
+      - '**/*.ogg'
+
 
 
   custom_rules:
@@ -110,8 +172,6 @@ reviews:
           claiming a conversion is missing or duplicated.
 
         Focus on real user impact, not code style.
-      file_paths:
-        - .greptile/rules.md
       include:
         - 'Common/src/**/java/tk/glucodata/**'
         - 'Common/src/main/cpp/**'
@@ -209,9 +269,9 @@ reviews:
         - 'build.gradle'
         - 'settings.gradle'
 
-    - name: Health data security, releases and localization
+    - name: Health data security, releases
       description: |
-        Review security-sensitive changes and localization
+        Review security-sensitive changes
         regressions with evidence-based severity.
 
         - Never log or expose sensor keys, API tokens,
@@ -225,9 +285,7 @@ reviews:
         - Build and release automation must not expose signing
           secrets to untrusted PR code, widen signing authority,
           execute unpinned inputs or bypass APK verification.
-        - Newly added/reworded strings in strings.xml must
-          have corresponding translations in the locale
-          files for that source set.
+
         - UI text must use string resources. Do not flag
           subjective translation quality or legacy omissions.
 
