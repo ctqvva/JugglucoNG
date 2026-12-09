@@ -1704,8 +1704,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_food_save_to_library">Санд хадгалах</string>
     <string name="journal_food_protein_short">%1$s g protein</string>
     <string name="journal_food_fat_short">%1$s g fat</string>
-    <string name="journal_chart_protein_grams">%1$sp</string>
-    <string name="journal_chart_fat_grams">%1$sf</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">F %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Таны загварт үндэслэн инсулин эсвэл нүүрс ус санал болгох</string>
     <string name="journal_meal_shape">Meal curve</string>
     <string name="journal_meal_shape_fast">Fast</string>

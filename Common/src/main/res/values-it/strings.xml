@@ -1679,8 +1679,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_food_save_to_library">Salva nella libreria</string>
     <string name="journal_food_protein_short">%1$s g proteine</string>
     <string name="journal_food_fat_short">%1$s g grassi</string>
-    <string name="journal_chart_protein_grams">%1$sp</string>
-    <string name="journal_chart_fat_grams">%1$sg</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">G %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Suggerisci insulina o carboidrati in base al tuo modello</string>
     <string name="journal_meal_shape">Curva pasto</string>
     <string name="journal_meal_shape_fast">Rapida</string>

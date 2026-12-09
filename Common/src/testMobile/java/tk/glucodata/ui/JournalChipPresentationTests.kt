@@ -1,5 +1,7 @@
 package tk.glucodata.ui
 
+import android.content.res.Configuration
+import java.util.Locale
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +27,7 @@ import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalMealMacros
+import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.buildJournalChartMarkers
 import tk.glucodata.ui.journal.journalMealMacroText
 
@@ -41,8 +44,8 @@ class JournalChipPresentationTests {
     @Test fun mealChipShowsTheMacroLineAndPreset() {
         val app = RuntimeEnvironment.getApplication()
         val carbs = app.getString(R.string.unit_carbs_value, "25")
-        val protein = app.getString(R.string.journal_chart_protein_grams, "15")
-        val fat = app.getString(R.string.journal_chart_fat_grams, "15")
+        val protein = app.getString(R.string.journal_chart_protein_grams, "15", app.getString(R.string.unit_carbs_short))
+        val fat = app.getString(R.string.journal_chart_fat_grams, "15", app.getString(R.string.unit_carbs_short))
         val macros = "$protein · $fat"
         val extended = app.getString(R.string.journal_meal_shape_extended)
         val mixed = app.getString(R.string.journal_meal_shape_mixed)
@@ -70,6 +73,25 @@ class JournalChipPresentationTests {
         compose.onNodeWithText(macros, useUnmergedTree = true).assertIsDisplayed()
     }
 
+    @Test fun chartMacroTextUsesLocalizedInitialsAndGramSymbol() {
+        val app = RuntimeEnvironment.getApplication()
+        fun localized(tag: String) = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+        )
+        val english = localized("en-US")
+        val russian = localized("ru")
+        assertEquals("P 10 g · F 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, english))
+        assertEquals("Б 10 г · Ж 5 г", journalMealMacroText(JournalMealMacros(10f, 5f), true, russian))
+        assertEquals("F 5 g", journalMealMacroText(JournalMealMacros(0f, 5f), true, english))
+        assertNull(journalMealMacroText(JournalMealMacros(0f, 0f), true, english))
+    }
+
+    @Test fun presetsHaveDistinctSymbolsButMixedDoesNot() {
+        assertNull(JournalMealShape.MIXED.presetIcon)
+        val icons = JournalMealShape.entries.mapNotNull { it.presetIcon?.name }
+        assertEquals(listOf("FlashOnFilled", "Schedule", "HourglassEmptyFilled"), icons)
+    }
+
     @Test fun mealMarkersKeepAmountBasedHeightAndLoggedMacros() {
         val previous = Applic.app
         val app = RuntimeEnvironment.getApplication() as TestApplication
@@ -93,7 +115,7 @@ class JournalChipPresentationTests {
             assertEquals(app.getString(R.string.journal_food_protein_short, "8"), journalMealMacroText(small.mealMacros))
             assertEquals(app.getString(R.string.journal_food_fat_short, "6"), journalMealMacroText(large.mealMacros))
             assertEquals(
-                app.getString(R.string.journal_chart_protein_grams, "8"),
+                app.getString(R.string.journal_chart_protein_grams, "8", app.getString(R.string.unit_carbs_short)),
                 journalMealMacroText(small.mealMacros, compact = true)
             )
             assertNull(journalMealMacroText(null))

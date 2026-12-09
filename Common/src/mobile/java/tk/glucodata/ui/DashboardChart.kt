@@ -4160,22 +4160,22 @@ fun InteractiveGlucoseChart(
             fun journalChipInsetY(height: Float) = ((journalChipTouchPx - height) / 2f).coerceAtLeast(0f)
             val journalChipPillInsetYPx = journalChipInsetY(journalChipPillHeightPx)
             val journalChipChromePx = with(journalChipDensity) { (8.dp + 14.dp + 6.dp + 8.dp).toPx() }
-            val journalChipMealCurvePx = with(journalChipDensity) { (4.dp + 14.dp).toPx() }
+            val journalChipMealPresetPx = with(journalChipDensity) { (4.dp + 14.dp).toPx() }
             val journalChipMaxTextPx = with(journalChipDensity) { 88.dp.toPx() }
             val journalChipMaxMacroPx = with(journalChipDensity) { 104.dp.toPx() }
             val widestJournalChipPx = journalChipChromePx + maxOf(
-                journalChipMaxTextPx + journalChipMealCurvePx,
+                journalChipMaxTextPx + journalChipMealPresetPx,
                 journalChipMaxMacroPx
             )
             val journalChipMaxTopPx = (chartHeightPx - with(journalChipDensity) { 34.dp.toPx() })
                 .coerceAtLeast(journalChipMinTopPx)
             fun journalChipWidth(marker: JournalChartMarker, label: String, macros: String?, duration: Int?): Float {
                 val labelWidth = journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx)
-                val trailingCurve = if (chartMealShape(marker, duration) != null) journalChipMealCurvePx else 0f
+                val trailingPreset = if (chartMealShape(marker, duration) != null) journalChipMealPresetPx else 0f
                 val macroWidth = macros?.let {
                     journalChipTextWidth(it, macro = true).coerceAtMost(journalChipMaxMacroPx)
                 } ?: 0f
-                return journalChipChromePx + maxOf(labelWidth + trailingCurve, macroWidth) + 1f
+                return journalChipChromePx + maxOf(labelWidth + trailingPreset, macroWidth) + 1f
             }
             // Only meal slots can grow to show a macro line, including on a collapsed pile.
             fun journalChipReservedHeight(marker: JournalChartMarker) =
@@ -6029,76 +6029,6 @@ private fun chartMealShape(marker: JournalChartMarker, duration: Int?): JournalM
     } else null
 
 @Composable
-private fun JournalMealCurveGlyph(
-    shape: JournalMealShape,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val description = stringResource(shape.labelRes)
-    Canvas(
-        modifier = modifier
-            .size(width = 14.dp, height = 8.dp)
-            .semantics { contentDescription = description }
-    ) {
-        val strokePx = 1.35.dp.toPx()
-        val inset = strokePx / 2f
-        val w = (size.width - strokePx).coerceAtLeast(1f)
-        val h = (size.height - strokePx).coerceAtLeast(1f)
-        val path = Path().apply {
-            when (shape) {
-                JournalMealShape.FAST -> {
-                    moveTo(inset, inset + h * 0.92f)
-                    cubicTo(
-                        inset + w * 0.14f, inset + h * 0.92f,
-                        inset + w * 0.18f, inset + h * 0.06f,
-                        inset + w * 0.28f, inset + h * 0.06f
-                    )
-                    cubicTo(
-                        inset + w * 0.38f, inset + h * 0.06f,
-                        inset + w * 0.44f, inset + h * 0.90f,
-                        inset + w * 0.62f, inset + h * 0.92f
-                    )
-                    lineTo(inset + w, inset + h * 0.92f)
-                }
-                JournalMealShape.SLOW -> {
-                    moveTo(inset, inset + h * 0.92f)
-                    cubicTo(
-                        inset + w * 0.24f, inset + h * 0.92f,
-                        inset + w * 0.30f, inset + h * 0.14f,
-                        inset + w * 0.50f, inset + h * 0.14f
-                    )
-                    cubicTo(
-                        inset + w * 0.70f, inset + h * 0.14f,
-                        inset + w * 0.76f, inset + h * 0.92f,
-                        inset + w, inset + h * 0.92f
-                    )
-                }
-                JournalMealShape.EXTENDED -> {
-                    moveTo(inset, inset + h * 0.92f)
-                    cubicTo(
-                        inset + w * 0.10f, inset + h * 0.92f,
-                        inset + w * 0.14f, inset + h * 0.32f,
-                        inset + w * 0.28f, inset + h * 0.32f
-                    )
-                    lineTo(inset + w * 0.78f, inset + h * 0.32f)
-                    cubicTo(
-                        inset + w * 0.90f, inset + h * 0.32f,
-                        inset + w * 0.94f, inset + h * 0.66f,
-                        inset + w, inset + h * 0.80f
-                    )
-                }
-                JournalMealShape.MIXED -> Unit
-            }
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
-}
-
-@Composable
 internal fun JournalMarkerChip(
     marker: JournalChartMarker,
     label: String,
@@ -6126,6 +6056,7 @@ internal fun JournalMarkerChip(
     // The chart lays chips out at their measured width, so the chip takes exactly that width.
     val widthDp = with(LocalDensity.current) { widthPx.toDp() }
     val mealShape = chartMealShape(marker, mealDuration)
+    val mealPresetIcon = mealShape?.presetIcon
     val countDescription = if (stackCount > 1) {
         pluralStringResource(R.plurals.journal_chart_marker_count_description, stackCount, stackCount)
     } else {
@@ -6183,11 +6114,13 @@ internal fun JournalMarkerChip(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 88.dp)
                         )
-                        if (mealShape != null) {
+                        if (mealShape != null && mealPresetIcon != null) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            JournalMealCurveGlyph(
-                                shape = mealShape,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            Icon(
+                                imageVector = mealPresetIcon,
+                                contentDescription = stringResource(mealShape.labelRes),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
