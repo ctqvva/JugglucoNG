@@ -2188,6 +2188,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_food_save_to_library">Guardar en biblioteca</string>
      <string name="journal_food_protein_short">%1$s g proteína</string>
      <string name="journal_food_fat_short">%1$s g grasa</string>
+     <string name="journal_chart_protein_grams">%1$sp</string>
+     <string name="journal_chart_fat_grams">%1$sg</string>
      <string name="journal_dose_calculator_desc">Sugerir insulina o carbohidratos usando tu modelo</string>
      <string name="journal_meal_shape">Curva de comida</string>
      <string name="journal_meal_shape_fast">Rápida</string>

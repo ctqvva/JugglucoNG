@@ -37,7 +37,7 @@ class JournalChipDensityTests {
     }
 
     @Test fun measuredTextSizeAndPreferredHeightAffectOverlap() {
-        val entries = listOf(entry(0), entry(360))
+        val entries = listOf(entry(0), entry(240))
         assertArrayEquals(intArrayOf(0, 1), leaders(entries))
         assertArrayEquals(intArrayOf(0, 0), leaders(entries.map { it.copy(width = 120f) }))
         val separateHeights = listOf(entry(0), entry(30).copy(top = 36f))

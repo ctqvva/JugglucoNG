@@ -45,6 +45,8 @@ internal object JournalChipDensity {
         val timestamp: Long, val width: Float, val mergeKey: Any?, val top: Float = 0f, val height: Float? = null
     )
 
+    private const val HORIZONTAL_FOLD_RATIO = 0.65f
+
     /**
      * Entries are in time order. Compare the measured labels where they would actually sit,
      * before the chip solver spreads them across the glucose curve. Empty chart space above
@@ -69,11 +71,11 @@ internal object JournalChipDensity {
             val key = entry.mergeKey ?: return@forEachIndexed
             val open = openByKey.getOrPut(key) { ArrayList() }
             fun distanceX(first: Int) = (entry.timestamp - entries[first].timestamp).toDouble() * chartWidth / durationMillis
-            open.removeAll { distanceX(it) >= entries[it].width + gap }
+            open.removeAll { distanceX(it) >= entries[it].width * HORIZONTAL_FOLD_RATIO }
             val host = open.filter { index ->
                 val first = entries[index]
-                entry.top < first.top + (first.height ?: chipHeight) + gap &&
-                    first.top < entry.top + (entry.height ?: chipHeight) + gap
+                entry.top < first.top + (first.height ?: chipHeight) &&
+                    first.top < entry.top + (entry.height ?: chipHeight)
             }.minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
             if (host == null) open += index else leaders[index] = host
         }

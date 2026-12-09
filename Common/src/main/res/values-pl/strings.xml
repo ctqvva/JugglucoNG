@@ -1723,6 +1723,8 @@
     <string name="journal_food_save_to_library">Zapisz w bibliotece</string>
     <string name="journal_food_protein_short">%1$s g białka</string>
     <string name="journal_food_fat_short">%1$s g tłuszczu</string>
+    <string name="journal_chart_protein_grams">%1$sb</string>
+    <string name="journal_chart_fat_grams">%1$st</string>
     <string name="journal_dose_calculator_desc">Sugeruj insulinę lub węglowodany na podstawie modelu</string>
     <string name="journal_meal_shape">Krzywa posiłku</string>
     <string name="journal_meal_shape_fast">Szybko</string>

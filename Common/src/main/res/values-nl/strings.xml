@@ -1731,6 +1731,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_food_save_to_library">Opslaan in bibliotheek</string>
     <string name="journal_food_protein_short">%1$s g eiwit</string>
     <string name="journal_food_fat_short">%1$s g vet</string>
+    <string name="journal_chart_protein_grams">%1$se</string>
+    <string name="journal_chart_fat_grams">%1$sv</string>
     <string name="journal_dose_calculator_desc">Insuline of koolhydraten voorstellen op basis van je model</string>
     <string name="journal_meal_shape">Maaltijdcurve</string>
     <string name="journal_meal_shape_fast">Snel</string>

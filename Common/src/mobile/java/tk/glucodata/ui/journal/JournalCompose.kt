@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -2922,20 +2923,23 @@ internal fun JournalStepperField(
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                     decorationBox = { innerTextField ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .width(IntrinsicSize.Min),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (value.isEmpty()) {
@@ -2949,25 +2953,26 @@ internal fun JournalStepperField(
                                     }
                                     innerTextField()
                                 }
-                                AnimatedVisibility(
-                                    visible = showCaption,
-                                    enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(),
-                                    exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically()
-                                ) {
+                                suffix?.let {
                                     Text(
-                                        text = caption,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = it,
+                                        style = MaterialTheme.typography.titleLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1
                                     )
                                 }
                             }
-                            suffix?.let {
+                            AnimatedVisibility(
+                                visible = showCaption,
+                                enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(),
+                                exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically()
+                            ) {
                                 Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.titleLargeEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = caption,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -3225,15 +3230,19 @@ internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): Str
     else -> null
 }
 
-internal fun journalMealMacroText(macros: JournalMealMacros?, compact: Boolean = false): String? = macros?.let {
+internal fun journalMealMacroText(
+    macros: JournalMealMacros?,
+    compact: Boolean = false,
+    context: android.content.Context = Applic.app
+): String? = macros?.let {
     listOfNotNull(
         it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_protein_grams else R.string.journal_food_protein_short
-            Applic.app.getString(res, formatFloatForEditor(value))
+            context.getString(res, formatFloatForEditor(value))
         },
         it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_fat_grams else R.string.journal_food_fat_short
-            Applic.app.getString(res, formatFloatForEditor(value))
+            context.getString(res, formatFloatForEditor(value))
         }
     ).joinToString(" · ").ifBlank { null }
 }
