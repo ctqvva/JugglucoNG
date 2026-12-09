@@ -1448,7 +1448,9 @@ class DashboardViewModel(
                 var hasSeenPeerEmission = false
                 historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, startTimeMs)
                     .conflate()
-                    .distinctUntilChangedBy(::historyEdgeSignature)
+                    // A correction to an existing peer minute need not change the
+                    // endpoints or count of the combined list.
+                    .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
                     .collectLatest { rawHistory ->
                         if (hasSeenPeerEmission) {
