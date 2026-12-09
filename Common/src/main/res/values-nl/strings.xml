@@ -866,10 +866,10 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Uitstekende stabiliteit</string>
-    <string name="gvi_good">Goede stabiliteit</string>
-    <string name="gvi_moderate">Matige variabiliteit</string>
-    <string name="gvi_poor">Hoge variabiliteit</string>
+    <string name="gvi_excellent">Zeer stabiel</string>
+    <string name="gvi_good">Stabiel</string>
+    <string name="gvi_moderate">Matig</string>
+    <string name="gvi_poor">Instabiel</string>
     <string name="hematonix">Hematonix</string>
     <string name="high_label">Hoog</string>
     <string name="high_range">Hoog</string>
@@ -944,11 +944,12 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="one">1</string>
     <string name="overlaypermissionmessage">adb shell pm grant tk.glucodata android.permission.SYSTEM_ALERT_WINDOW</string>
     <string name="patchedlibrebroadcast">Patched Libre</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Verhoogde basislijn</string>
-    <string name="psg_low">Lage basislijn</string>
-    <string name="psg_stable">Stabiele basislijn</string>
-    <string name="psg_unstable">Onstabiel patroon</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Verhoogd</string>
+    <string name="psg_low">Laag</string>
+    <string name="psg_stable">Stabiel</string>
+    <string name="psg_unstable">Instabiel</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1119,9 +1120,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="vertical_offset_dp">Verticale offset: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Variatiecoëfficiënt: standaardafwijking gedeeld door gemiddelde glucose. Lagere waarden duiden op een stabielere glucosespiegel.</string>
-    <string name="std_dev_short">Standaard ontwikkelaar</string>
+    <string name="std_dev_short">Std.-afw.</string>
     <string name="show_sensors_only">Alleen sensoren tonen</string>
     <string name="see_all_devices">Alle apparaten bekijken</string>
     <string name="aidex_not_recognized">%1$s • niet herkend als AiDex</string>
@@ -1168,7 +1169,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="insight_a1c_estimate">A1C-schatting</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Iets boven het 7%%-doel.</string>
     <string name="gvi_title">Glucosevariabiliteitsindex</string>
-    <string name="gvi_description">Meet glucosestabiliteit en variabiliteitspatronen</string>
+    <string name="gvi_description">Glucosevariabiliteitsindex: combineert spreiding en hoe snel metingen veranderen. Lagere waarden wijzen op stabielere glucose.</string>
     <string name="psg_title">Persoonlijke glycemische toestand</string>
     <string name="psg_description">Persoonlijke glykemische toestand: uw typische glucosebasislijn in dit bereik, met context voor betrouwbaarheid en trend.</string>
     <string name="iqr_description">Interkwartielafstand: de spreiding van de middelste 50% van de glucosemetingen (P25-P75). Lagere waarden betekenen een nauwer en stabieler glucosebereik.</string>
@@ -1458,7 +1459,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_daily_average_trend">Dagelijks gemiddelde &amp; bereik</string>
     <string name="report_detailed_metrics">Variabiliteit &amp; stabiliteit</string>
     <string name="report_std_deviation">Std-afwijking</string>
-    <string name="report_psg_baseline">PSG-basislijn</string>
+    <string name="report_psg_baseline">PGS-basislijn</string>
     <string name="report_confidence_value">Vertrouwen %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
     <string name="report_target_low_high">Doelbereik</string>

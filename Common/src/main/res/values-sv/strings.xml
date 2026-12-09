@@ -783,10 +783,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Utmärkt stabilitet</string>
-    <string name="gvi_good">Bra stabilitet</string>
-    <string name="gvi_moderate">Måttlig variation</string>
-    <string name="gvi_poor">Hög variation</string>
+    <string name="gvi_excellent">Mycket stabil</string>
+    <string name="gvi_good">Stabil</string>
+    <string name="gvi_moderate">Måttlig</string>
+    <string name="gvi_poor">Instabil</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Hög</string>
@@ -795,7 +795,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="hour12">12h</string>
     <string name="humaninsulin">Human Insulin/Humulin R/Novolin R</string>
     <string name="icelabel">ICE Label</string>
-    <string name="in_range">I Range</string>
+    <string name="in_range">I mål</string>
     <string name="insights">Insikter</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
@@ -896,11 +896,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucose">" Soon LOW glucose!"</string>
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Förhöjd baslinje</string>
-    <string name="psg_low">Låg baslinje</string>
-    <string name="psg_stable">Stabil baslinje</string>
-    <string name="psg_unstable">Instabilt mönster</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Förhöjd</string>
+    <string name="psg_low">Låg</string>
+    <string name="psg_stable">Stabil</string>
+    <string name="psg_unstable">Instabil</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1077,7 +1078,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Vertikal offset: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Variationskoefficient: standardavvikelse dividerat med genomsnittlig glukos. Lägre värden indikerar stadigare glukos.</string>
     <string name="std_dev_short">Std dev</string>
     <string name="std_dev_description">Standardavvikelse: typiskt avstånd för avläsningar från ditt genomsnittliga glukosvärde.</string>
@@ -1121,7 +1122,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">A1C-uppskattning</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Något över målet 7%%.</string>
     <string name="gvi_title">Glukosvariabilitetsindex</string>
-    <string name="gvi_description">Mäter glukosstabilitet och variabilitetsmönster</string>
+    <string name="gvi_description">Glukosvariabilitetsindex: kombinerar spridning och hur snabbt värdena ändras. Lägre värden visar på stabilare glukos.</string>
     <string name="psg_title">Personligt glykemiskt tillstånd</string>
     <string name="show_sensors_only">Visa endast sensorer</string>
     <string name="see_all_devices">Se alla enheter</string>
@@ -1416,7 +1417,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Dagligt medelvärde &amp; spridning</string>
     <string name="report_detailed_metrics">Variabilitet &amp; stabilitet</string>
     <string name="report_std_deviation">Std-avvikelse</string>
-    <string name="report_psg_baseline">PSG baslinje</string>
+    <string name="report_psg_baseline">PGS-baslinje</string>
     <string name="report_confidence_value">Förtroende %1$s</string>
     <string name="report_min_max_glucose">Min/Max glukos</string>
     <string name="report_target_low_high">Målintervall</string>

@@ -958,11 +958,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucose">" Soon LOW glucose!"</string>
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Повышенный базовый уровень</string>
-    <string name="psg_low">Низкий базовый уровень</string>
-    <string name="psg_stable">Стабильная базовая линия</string>
-    <string name="psg_unstable">Нестабильный шаблон</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Повышено</string>
+    <string name="psg_low">Снижено</string>
+    <string name="psg_stable">Стабильно</string>
+    <string name="psg_unstable">Нестабильно</string>
     <string name="range_14d">14Д</string>
     <string name="range_1d">1Д</string>
     <string name="range_30d">30Д</string>
@@ -1122,7 +1123,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Вертикальное смещение: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Коэффициент вариации: стандартное отклонение, деленное на средний уровень глюкозы. Более низкие значения указывают на более стабильный уровень глюкозы.</string>
     <string name="std_dev_short">Стд. откл.</string>
     <string name="std_dev_description">Стандартное отклонение: типичное расстояние показаний от среднего уровня глюкозы.</string>
@@ -1166,7 +1167,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Оценка A1C</string>
     <string name="insight_a1c_estimate_desc">ГМИ: %1$.1f%%. Чуть выше целевого показателя 7%%.</string>
     <string name="gvi_title">Индекс вариабельности глюкозы</string>
-    <string name="gvi_description">Измеряет стабильность и изменчивость глюкозы</string>
+    <string name="gvi_description">Индекс вариабельности глюкозы: объединяет разброс и скорость изменения показаний. Более низкие значения означают более стабильную глюкозу.</string>
     <string name="psg_title">Личное гликемическое состояние</string>
     <string name="psg_description">Персональное гликемическое состояние: ваш типичный базовый уровень глюкозы в этом диапазоне с контекстом уверенности и тренда.</string>
     <string name="iqr_description">Межквартильный размах: разброс средних 50% показаний глюкозы (P25-P75). Более низкие значения означают более узкий и стабильный диапазон глюкозы.</string>
@@ -1440,7 +1441,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_page1_title">Сводка глюкозы и AGP</string>
     <string name="report_page1_subtitle">Диапазон %1$s · Показания %2$d · Окно от %3$s до %4$s</string>
     <string name="report_estimated_a1c">Предполагаемый A1C</string>
-    <string name="report_below_target">Ниже целевого показателя</string>
+    <string name="report_below_target">Ниже цели</string>
     <string name="report_above_target">Выше цели</string>
     <string name="report_data_density">Активность НМГ</string>
     <string name="report_capture_cadence">%1$s 5-минутного ритма</string>
@@ -1457,7 +1458,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Среднесуточная глюкоза и разброс</string>
     <string name="report_detailed_metrics">Вариабельность и стабильность</string>
     <string name="report_std_deviation">Стандартное отклонение</string>
-    <string name="report_psg_baseline">Базовый уровень ПСЖ</string>
+    <string name="report_psg_baseline">Базовый уровень PGS</string>
     <string name="report_confidence_value">Уверенность %1$s</string>
     <string name="report_min_max_glucose">Мин/Макс глюкозы</string>
     <string name="report_target_low_high">Целевой диапазон</string>
