@@ -2,7 +2,6 @@ package tk.glucodata.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,17 +28,7 @@ internal fun DashboardCalibrationActions(
     ) {
         FilledTonalButton(
             onClick = onClear,
-            shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(
-                topStart = 12.dp,
-                bottomStart = 12.dp,
-                topEnd = 4.dp,
-                bottomEnd = 4.dp
-            ), pressedShape = RoundedCornerShape(
-                topStart = 8.dp,
-                bottomStart = 8.dp,
-                topEnd = 4.dp,
-                bottomEnd = 4.dp
-            )),
+            shapes = ButtonDefaults.shapes(),
             contentPadding = ButtonDefaults.ContentPadding,
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -56,17 +45,7 @@ internal fun DashboardCalibrationActions(
         Button(
             onClick = onAddCalibration,
             enabled = isCalibrationEnabled,
-            shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(
-                topStart = 4.dp,
-                bottomStart = 4.dp,
-                topEnd = 12.dp,
-                bottomEnd = 12.dp
-            ), pressedShape = RoundedCornerShape(
-                topStart = 4.dp,
-                bottomStart = 4.dp,
-                topEnd = 8.dp,
-                bottomEnd = 8.dp
-            )),
+            shapes = ButtonDefaults.shapes(),
             contentPadding = ButtonDefaults.ContentPadding,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,

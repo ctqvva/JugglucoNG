@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import android.util.DisplayMetrics
 import android.view.HapticFeedbackConstants
@@ -112,6 +113,7 @@ internal data class MetricSpec(
  * think a title fits beside its value when it does not, and the title ellipsizes to "…".
  */
 private val ScoreTileHorizontalPadding = 16.dp
+private val ScoreTileShape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 20.dp)
 
 @Composable
 internal fun ScoreTile(
@@ -136,7 +138,6 @@ internal fun ScoreTile(
     val expandable = !infoText.isNullOrBlank()
     val hasStatus = status.isNotBlank() || reserveStatus
     val hasMeta = meta.isNotBlank() || reserveMeta
-    val tileShape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 20.dp)
     val tileColor = tone.copy(alpha = 0.09f)
         .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
     val titleStyle = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)
@@ -146,12 +147,12 @@ internal fun ScoreTile(
         modifier = modifier
             .animateContentSize()
             .graphicsLayer {
-                shape = tileShape
+                shape = ScoreTileShape
                 clip = true
             }
             .background(
                 color = tileColor,
-                shape = tileShape
+                shape = ScoreTileShape
             )
             .then(
                 if (expandable) Modifier.clickable(onClick = onToggleExpanded) else Modifier
@@ -966,7 +967,7 @@ private fun MetricRow(
                 valueStyleOverride = valueStyle,
                 modifier = Modifier
                     .weight(1f)
-                    .metricDrag(leftSpec.metric, dragState)
+                    .metricDrag(leftSpec.metric, dragState, ScoreTileShape)
             )
             if (rightSpec != null) {
                 ScoreTile(
@@ -985,7 +986,7 @@ private fun MetricRow(
                     valueStyleOverride = valueStyle,
                     modifier = Modifier
                         .weight(1f)
-                        .metricDrag(rightSpec.metric, dragState)
+                        .metricDrag(rightSpec.metric, dragState, ScoreTileShape)
                 )
             }
         }
@@ -993,15 +994,22 @@ private fun MetricRow(
 }
 
 /**
- * Lift-and-drop for one tile. Nothing is applied when no drag state is supplied, so the
- * dashboard chips and any other reuse stay inert.
+ * Lift-and-drop for one tile. Use the visible tile outline for the lift shadow.
  */
 @Composable
-private fun Modifier.metricDrag(metric: StatsMetric, dragState: MetricDragState?): Modifier {
+private fun Modifier.metricDrag(
+    metric: StatsMetric,
+    dragState: MetricDragState?,
+    tileShape: Shape,
+): Modifier {
     if (dragState == null) return this
     val view = LocalView.current
     val isDragging = dragState.dragging == metric
-    val lift by animateFloatAsState(if (isDragging) 1f else 0f, label = "metricLift")
+    val lift by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "metricLift",
+    )
     // A tile that has been hidden must stop offering itself as a drop target.
     DisposableEffect(metric, dragState) {
         onDispose { dragState.forget(metric) }
@@ -1014,7 +1022,8 @@ private fun Modifier.metricDrag(metric: StatsMetric, dragState: MetricDragState?
             translationY = if (isDragging) dragState.offset.y else 0f
             scaleX = 1f + 0.03f * lift
             scaleY = 1f + 0.03f * lift
-            shadowElevation = 10.dp.toPx() * lift
+            shape = tileShape
+            shadowElevation = 4.dp.toPx() * lift
         }
         .draggableMetric(
             metric = metric,
@@ -1044,7 +1053,8 @@ internal fun PinnedMetricChip(
      * ellipsised, value not clipped. The strip settles its default on this. Null when
      * nobody is asking.
      */
-    onLaidOut: ((whole: Boolean) -> Unit)? = null
+    onLaidOut: ((whole: Boolean) -> Unit)? = null,
+    shape: Shape = statsCardShape(16.dp * contentScale, 10.dp * contentScale),
 ) {
     var titleWhole by remember { mutableStateOf<Boolean?>(null) }
     var valueWhole by remember { mutableStateOf<Boolean?>(null) }
@@ -1079,7 +1089,7 @@ internal fun PinnedMetricChip(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(statsCardShape(16.dp * contentScale, 10.dp * contentScale))
+            .clip(shape)
             .background(tone.copy(alpha = 0.11f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh))
             .then(
                 if (onClick != null) {
@@ -1293,10 +1303,12 @@ internal fun PinnedStatsStrip(
         pinned.forEachIndexed { index, metric ->
             val spec = pinnedSpecs[index]
             add { cellModifier, contentScale ->
+                val tileShape = statsCardShape(16.dp * contentScale, 10.dp * contentScale)
                 PinnedMetricChip(
                     spec = spec,
                     tir = pinnedState.summary.tir.takeIf { metric == StatsMetric.TIME_IN_RANGE },
-                    modifier = cellModifier.metricDrag(metric, dragState),
+                    modifier = cellModifier.metricDrag(metric, dragState, tileShape),
+                    shape = tileShape,
                     contentScale = contentScale,
                     onClick = {
                         // A long press that became a drag must not also open the picker.

@@ -52,6 +52,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -254,84 +256,86 @@ internal fun SensorIdentityControl(
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         // Alone (no colour segment beside it) the name is a whole pill.
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else RoundedCornerShape(percent = 50)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(leadShape)
-                .background(nameFill)
-                .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
-                .then(
-                    if (selectable) {
-                        Modifier.toggleable(
-                            value = selected,
-                            enabled = toggleEnabled,
-                            role = Role.Checkbox,
-                            onValueChange = { onToggle() },
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selectable) {
-                val selectionLabel = stringResource(
-                    if (selected) R.string.sensor_display_selected else R.string.sensor_display_select
-                )
-                if (animateSelection) {
-                    Crossfade(
-                        targetState = selected,
-                        animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
-                        modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
-                        label = "SensorSelectionCheck"
-                    ) { checked ->
-                        Icon(
-                            if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                            contentDescription = null,
-                            tint = if (checked) accent else accent.copy(alpha = 0.55f)
-                        )
-                    }
-                } else {
-                    Icon(
-                        if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
-                        contentDescription = selectionLabel,
-                        tint = if (selected) accent else accent.copy(alpha = 0.55f),
-                        modifier = Modifier.size(20.dp),
+        val selectionLabel = if (selectable) {
+            stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
+        } else null
+        IconButtonTooltip(selectionLabel, modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(leadShape)
+                    .background(nameFill)
+                    .then(if (life != null) Modifier.sensorLifeFill(life) else Modifier)
+                    .then(
+                        if (selectable) {
+                            Modifier.toggleable(
+                                value = selected,
+                                enabled = toggleEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = { onToggle() },
+                            )
+                        } else {
+                            Modifier
+                        }
                     )
+                    .padding(start = 12.dp, end = if (life != null) 16.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectionLabel != null) {
+                    if (animateSelection) {
+                        Crossfade(
+                            targetState = selected,
+                            animationSpec = tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(),
+                            modifier = Modifier.size(20.dp).semantics { contentDescription = selectionLabel },
+                            label = "SensorSelectionCheck"
+                        ) { checked ->
+                            Icon(
+                                if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                                contentDescription = null,
+                                tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
+                            contentDescription = selectionLabel,
+                            tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            SensorNameText(
-                name = name,
-                muted = selectable && !selected,
-                modifier = Modifier.weight(1f, fill = life != null),
-            )
-            if (life != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                tk.glucodata.ui.restricted.SensorLifeDays(life)
+                SensorNameText(
+                    name = name,
+                    muted = selectable && !selected,
+                    modifier = Modifier.weight(1f, fill = life != null),
+                )
+                if (life != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    tk.glucodata.ui.restricted.SensorLifeDays(life)
+                }
             }
         }
         if (colorPickable) {
             val tint = accent.copy(alpha = 0.12f)
             val colorFill = if (backdropColor.isSpecified) tint.compositeOver(backdropColor) else tint
             Spacer(modifier = Modifier.width(2.dp))
-            Box(
-                modifier = Modifier
-                    .width(40.dp)
-                    .fillMaxHeight()
-                    .clip(ConnectedButtonShapes.Trailing)
-                    .background(colorFill)
-                    .clickable(onClick = onPickColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Symbols.ShowChartFilled,
-                    contentDescription = stringResource(R.string.sensor_color_title),
-                    tint = accent,
-                    modifier = Modifier.size(18.dp),
-                )
+            val colorLabel = stringResource(R.string.sensor_color_title)
+            IconButtonTooltip(colorLabel) {
+                FilledIconButton(
+                    onClick = onPickColor,
+                    modifier = Modifier.width(40.dp).fillMaxHeight(),
+                    shapes = IconButtonDefaults.shapes(
+                        shape = ConnectedButtonShapes.Trailing,
+                        pressedShape = ConnectedButtonShapes.TrailingPressed,
+                    ),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colorFill,
+                        contentColor = accent,
+                    ),
+                ) {
+                    Icon(Symbols.ShowChartFilled, colorLabel, Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -566,8 +570,14 @@ private fun SensorLinkMark(state: SensorLinkState, rssi: Int?, accent: Color, mo
             showFigure = false
         }
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
     val tap = if (figure != null) {
-        Modifier.clickable(role = Role.Button) { showFigure = !showFigure }
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            role = Role.Button,
+        ) { showFigure = !showFigure }
     } else {
         Modifier
     }
@@ -595,7 +605,7 @@ private fun SensorLinkMark(state: SensorLinkState, rssi: Int?, accent: Color, mo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(
-                visible = showFigure && figure != null,
+                visible = (showFigure || hovered) && figure != null,
                 enter = expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) +
                     fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) +

@@ -38,9 +38,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateCentroidSize
@@ -5629,6 +5635,21 @@ fun InteractiveGlucoseChart(
         val baseInterItemSpacing = 2.dp // Consistent 1dp everywhere for ranges
         val baseLabelStyle = MaterialTheme.typography.labelLarge // Richer, chunkier font (16sp) to match bigger layout
 
+        val locale = configuration.locales[0]
+        val rangeTooltips = remember(locale) {
+            val format = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
+            items.map { range ->
+                val useDays = range.labelResId == R.string.dashboard_range_days
+                format.format(Measure(
+                    range.labelAmount,
+                    if (useDays) MeasureUnit.DAY else MeasureUnit.HOUR,
+                ))
+            }
+        }
+        val outerButtonColors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
         val rangeLabels = items.map { stringResource(it.labelResId, it.labelAmount) }
         val rangeTextMeasurer = rememberTextMeasurer()
         // Reserve the bold width for every label so changing selection cannot resize the picker.
@@ -5726,21 +5747,16 @@ fun InteractiveGlucoseChart(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Fixed Left: Date Picker Button
-                Box(
-                    modifier = Modifier
-                        .requiredSize(width = scaled(baseOuterButtonWidth), height = scaled(baseOuterButtonHeight))
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable { showDatePicker = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Symbols.DateRangeFilled,
-                        contentDescription = stringResource(R.string.chart_jump_to_date),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.requiredSize(scaled(baseOuterIconSize))
-                    )
+                val dateLabel = stringResource(R.string.chart_jump_to_date)
+                IconButtonTooltip(dateLabel) {
+                    FilledTonalIconButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.requiredSize(scaled(baseOuterButtonWidth), scaled(baseOuterButtonHeight)),
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = outerButtonColors,
+                    ) {
+                        Icon(Symbols.DateRangeFilled, dateLabel, Modifier.requiredSize(scaled(baseOuterIconSize)))
+                    }
                 }
 
                 // Consistent gap after date picker
@@ -5778,93 +5794,113 @@ fun InteractiveGlucoseChart(
                         label = "IconRotation"
                     )
 
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val hovered by interactionSource.collectIsHoveredAsState()
+                    val pressed by interactionSource.collectIsPressedAsState()
+                    val hoverPadding by animateDpAsState(
+                        targetValue = if (hovered) 4.dp else 0.dp,
+                        animationSpec = ExpressiveMotion.fastEffects(),
+                        label = "rangeHoverPadding",
+                    )
+
                     // Match ConnectedButtonGroup shape morphing
                     val fullRadiusPercent = 50
                     val smallRadiusPercent = 16
                     
-                    val targetTopStart = if (isSel || index == 0) fullRadiusPercent else smallRadiusPercent
-                    val targetBottomStart = if (isSel || index == 0) fullRadiusPercent else smallRadiusPercent
-                    val targetTopEnd = if (isSel || index == items.lastIndex) fullRadiusPercent else smallRadiusPercent
-                    val targetBottomEnd = if (isSel || index == items.lastIndex) fullRadiusPercent else smallRadiusPercent
-                    val topStart by animateIntAsState(targetTopStart, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "topStart")
-                    val bottomStart by animateIntAsState(targetBottomStart, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "bottomStart")
-                    val topEnd by animateIntAsState(targetTopEnd, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "topEnd")
-                    val bottomEnd by animateIntAsState(targetBottomEnd, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "bottomEnd")
+                    val targetStart = when {
+                        pressed -> smallRadiusPercent
+                        isSel || hovered || index == 0 -> fullRadiusPercent
+                        else -> smallRadiusPercent
+                    }
+                    val targetEnd = when {
+                        pressed -> smallRadiusPercent
+                        isSel || hovered || index == items.lastIndex -> fullRadiusPercent
+                        else -> smallRadiusPercent
+                    }
+                    val startRadius by animateIntAsState(targetStart, ExpressiveMotion.fastSpatial(), label = "rangeStartRadius")
+                    val endRadius by animateIntAsState(targetEnd, ExpressiveMotion.fastSpatial(), label = "rangeEndRadius")
 
                     val chipShape = RoundedCornerShape(
-                        topStartPercent = topStart,
-                        topEndPercent = topEnd,
-                        bottomEndPercent = bottomEnd,
-                        bottomStartPercent = bottomStart
+                        topStartPercent = startRadius.coerceIn(0, 50),
+                        topEndPercent = endRadius.coerceIn(0, 50),
+                        bottomEndPercent = endRadius.coerceIn(0, 50),
+                        bottomStartPercent = startRadius.coerceIn(0, 50)
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .height(scaled(baseRangeHeight))
-                            .clip(chipShape)
-                            .background(containerColor)
-                            .clickable {
-                                val now = System.currentTimeMillis()
-                                performSubtleTick()
-                                markProgrammaticViewportChange(now)
-                                cancelAutoScroll()
+                    IconButtonTooltip(rangeTooltips[index]) {
+                        Box(
+                            modifier = Modifier
+                                .height(scaled(baseRangeHeight))
+                                .clip(chipShape)
+                                .background(containerColor)
+                                .selectable(
+                                    selected = isSel,
+                                    role = Role.Tab,
+                                    interactionSource = interactionSource,
+                                    indication = LocalIndication.current,
+                                ) {
+                                    val now = System.currentTimeMillis()
+                                    performSubtleTick()
+                                    markProgrammaticViewportChange(now)
+                                    cancelAutoScroll()
 
-                                if (isSel) {
-                                    startAutoScrollTo(
-                                        liveCenterTimeFor(
-                                            latestDataTimestamp.takeIf { it > 0L } ?: now,
-                                            visibleDuration
+                                    if (isSel) {
+                                        startAutoScrollTo(
+                                            liveCenterTimeFor(
+                                                latestDataTimestamp.takeIf { it > 0L } ?: now,
+                                                visibleDuration
+                                            )
                                         )
-                                    )
-                                } else {
-                                    applyTimeRangeDuration(rangeDur)
-                                    onTimeRangeSelected?.invoke(range)
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(
-                                horizontal = scaled(if (isSel) 8.dp else baseRangeHorizontalPadding)
-                            )
-                        ) {
-                            if (isSel) {
-                                Icon(
-                                    imageVector = Symbols.AccessTimeFilled,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier
-                                        .padding(end = scaled(baseRangeClockGap))
-                                        .requiredSize(scaled(baseRangeClockSize))
-                                        .graphicsLayer { rotationZ = iconRotation }
-                                )
-                            }
-
-                            Text(
-                                text = stringResource(range.labelResId, range.labelAmount),
-                                style = if (isSel) selectedLabelStyle else baseLabelStyle,
-                                // The picker changes scale throughout collapse. Keep glyph
-                                // layout stable; scale the layer and its occupied bounds instead.
-                                modifier = Modifier.layout { measurable, constraints ->
-                                    val label = measurable.measure(Constraints())
-                                    val width = (label.width * safeUniformScale).roundToInt()
-                                        .coerceIn(constraints.minWidth, constraints.maxWidth)
-                                    val height = (label.height * safeUniformScale).roundToInt()
-                                        .coerceIn(constraints.minHeight, constraints.maxHeight)
-                                    layout(width, height) {
-                                        label.placeWithLayer(0, 0) {
-                                            scaleX = safeUniformScale
-                                            scaleY = safeUniformScale
-                                            transformOrigin = TransformOrigin(0f, 0f)
-                                        }
+                                    } else {
+                                        applyTimeRangeDuration(rangeDur)
+                                        onTimeRangeSelected?.invoke(range)
                                     }
                                 },
-                                color = contentColor,
-                                softWrap = false,
-                                maxLines = 1
-                            )
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(
+                                    horizontal = scaled((if (isSel) 8.dp else baseRangeHorizontalPadding) + hoverPadding)
+                                )
+                            ) {
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = Symbols.AccessTimeFilled,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier
+                                            .padding(end = scaled(baseRangeClockGap))
+                                            .requiredSize(scaled(baseRangeClockSize))
+                                            .graphicsLayer { rotationZ = iconRotation }
+                                    )
+                                }
+
+                                Text(
+                                    text = stringResource(range.labelResId, range.labelAmount),
+                                    style = if (isSel) selectedLabelStyle else baseLabelStyle,
+                                    // The picker changes scale throughout collapse. Keep glyph
+                                    // layout stable; scale the layer and its occupied bounds instead.
+                                    modifier = Modifier.layout { measurable, constraints ->
+                                        val label = measurable.measure(Constraints())
+                                        val width = (label.width * safeUniformScale).roundToInt()
+                                            .coerceIn(constraints.minWidth, constraints.maxWidth)
+                                        val height = (label.height * safeUniformScale).roundToInt()
+                                            .coerceIn(constraints.minHeight, constraints.maxHeight)
+                                        layout(width, height) {
+                                            label.placeWithLayer(0, 0) {
+                                                scaleX = safeUniformScale
+                                                scaleY = safeUniformScale
+                                                transformOrigin = TransformOrigin(0f, 0f)
+                                            }
+                                        }
+                                    },
+                                    color = contentColor,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -5879,24 +5915,24 @@ fun InteractiveGlucoseChart(
                         // Consistent gap before back-to-now
                         Spacer(Modifier.width(buttonGap))
 
-                        Box(
-                            modifier = Modifier
-                                .requiredSize(width = scaled(baseOuterButtonWidth), height = scaled(baseOuterButtonHeight))
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .clickable {
+                        val backLabel = stringResource(R.string.chart_back_to_now)
+                        IconButtonTooltip(backLabel) {
+                            FilledTonalIconButton(
+                                onClick = {
                                     performSubtleTick()
                                     markProgrammaticViewportChange()
                                     startAutoScrollTo(targetTime)
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isScrolledRight) Symbols.FirstPageFilled else Symbols.LastPageFilled,
-                                contentDescription = stringResource(R.string.chart_back_to_now),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.requiredSize(scaled(baseBackIconSize))
-                            )
+                                modifier = Modifier.requiredSize(scaled(baseOuterButtonWidth), scaled(baseOuterButtonHeight)),
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = outerButtonColors,
+                            ) {
+                                Icon(
+                                    imageVector = if (isScrolledRight) Symbols.FirstPageFilled else Symbols.LastPageFilled,
+                                    contentDescription = backLabel,
+                                    modifier = Modifier.requiredSize(scaled(baseBackIconSize)),
+                                )
+                            }
                         }
                     }
                 }
