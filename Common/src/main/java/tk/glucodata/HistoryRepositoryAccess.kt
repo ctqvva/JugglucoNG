@@ -40,15 +40,20 @@ object HistoryRepositoryAccess {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun storeCurrentReadingAsync(
         timestamp: Long,
         valueMgdl: Float,
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
+        observationMgdl: Float = valueMgdl,
     ) {
-        runCatching { bridge?.storeCurrentReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial) }
-            .onFailure { Log.stack(TAG, "storeCurrentReadingAsync failed", it) }
+        runCatching {
+            bridge?.storeCurrentReadingAsync(
+                timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+            )
+        }.onFailure { Log.stack(TAG, "storeCurrentReadingAsync failed", it) }
     }
 
     @JvmStatic

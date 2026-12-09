@@ -2147,6 +2147,7 @@ class SibionicsBleManager(
                     sampleMs = reading.sampleMs,
                     glucoseMgdl = reading.glucoseMgdl,
                     rawMgdl = reading.rawMgdl,
+                    observationMgdl = reading.observationMgdl,
                     temperatureC = reading.temperatureC,
                     impedance = reading.impedance,
                     index = reading.index,
@@ -2491,6 +2492,7 @@ class SibionicsBleManager(
             reading.rawMgdl,
             latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
             SerialNumber,
+            reading.observationMgdl,
         )
         // Stock lanes: software calibration is applied once, downstream, as for history.
         val displayReading = tk.glucodata.LiveReadingLanes.stock(

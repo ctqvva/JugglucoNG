@@ -4,6 +4,8 @@ internal data class SibionicsRebuiltReading(
     val sampleMs: Long,
     val glucoseMgdl: Float,
     val rawMgdl: Float,
+    /** Vendor observation used for this sample, mg/dL; 0 when the model had none. */
+    val observationMgdl: Float = 0f,
     val temperatureC: Float,
     val impedance: Float,
     val index: Int,
@@ -121,6 +123,9 @@ internal object SibionicsAlgorithmRebuilder {
                     sampleMs = sample.timestampMs,
                     glucoseMgdl = displayMgdl,
                     rawMgdl = sample.rawMmol * SibionicsConstants.MGDL_PER_MMOLL,
+                    observationMgdl = sensorObservations[index]?.calibratedMmol
+                        ?.takeIf { it.isFinite() && it > 0f }
+                        ?.times(SibionicsConstants.MGDL_PER_MMOLL) ?: 0f,
                     temperatureC = sample.temperatureC,
                     impedance = sample.impedance,
                     index = sample.index,

@@ -21,7 +21,6 @@ internal object CloneGlucoseRecoveryRecords {
         .put("sensorSerial", reading.sensorSerial)
         .put("valueMgDl", reading.value.toDouble())
         .put("rawValueMgDl", reading.rawValue.toDouble())
-        .put("observationMgDl", reading.observationMgDl.toDouble())
         .put("rate", reading.rate?.toDouble() ?: JSONObject.NULL)
         .put("source", reading.source)
         .put("firstStoredAt", reading.firstStoredAt)
@@ -57,14 +56,12 @@ internal object CloneGlucoseRecoveryRecords {
             "sensorSerial",
             "valueMgDl",
             "rawValueMgDl",
-            "observationMgDl",
             "rate",
             "source",
             "firstStoredAt",
         )
         val value = payload.requireFiniteFloat("valueMgDl")
         val rawValue = payload.requireFiniteFloat("rawValueMgDl")
-        val observationMgDl = payload.requireFiniteFloat("observationMgDl")
         require(value >= 0f && rawValue >= 0f && (value > 0f || rawValue > 0f)) {
             "Invalid Clone recovery glucose value"
         }
@@ -73,7 +70,6 @@ internal object CloneGlucoseRecoveryRecords {
             sensorSerial = payload.requireBoundedString("sensorSerial", MAX_SENSOR_SERIAL_LENGTH),
             value = value,
             rawValue = rawValue,
-            observationMgDl = observationMgDl,
             rate = payload.requireNullableFiniteFloat("rate"),
             source = payload.requireBoundedString("source", MAX_SOURCE_LENGTH),
             firstStoredAt = payload.requirePositiveLong("firstStoredAt"),

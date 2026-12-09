@@ -473,11 +473,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
          * Async helper that includes sensor serial. Preferred over the 4-arg variant.
          */
         @JvmStatic
-        fun storeReadingAsync(timestamp: Long, value: Float, rawValue: Float, rate: Float, sensorSerial: String) {
+        @JvmOverloads
+        fun storeReadingAsync(
+            timestamp: Long,
+            value: Float,
+            rawValue: Float,
+            rate: Float,
+            sensorSerial: String,
+            observationMgDl: Float = value,
+        ) {
             val writeTicket = batchWriter.ticket()
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                 HistoryRepository().storeReading(
-                    timestamp, value, rawValue, rate, sensorSerial, writeTicket = writeTicket,
+                    timestamp, value, rawValue, rate, sensorSerial,
+                    writeTicket = writeTicket, observationMgDl = observationMgDl,
                 )
             }
         }

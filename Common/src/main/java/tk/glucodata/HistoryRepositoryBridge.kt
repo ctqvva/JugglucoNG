@@ -21,6 +21,7 @@ interface HistoryRepositoryBridge {
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
+        observationMgdl: Float,
     )
 
     fun storeCurrentReadingWithSourceAsync(

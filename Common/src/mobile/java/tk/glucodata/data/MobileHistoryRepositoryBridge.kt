@@ -24,7 +24,10 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
-    ) = HistoryRepository.storeReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial)
+        observationMgdl: Float,
+    ) = HistoryRepository.storeReadingAsync(
+        timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+    )
 
     override fun storeCurrentReadingWithSourceAsync(
         timestamp: Long,

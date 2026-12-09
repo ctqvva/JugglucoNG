@@ -279,15 +279,19 @@ object HistorySyncAccess {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun storeCurrentReadingAsync(
         timestamp: Long,
         valueMgdl: Float,
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String?,
+        observationMgdl: Float = valueMgdl,
     ) {
         if (timestamp <= 0L || sensorSerial.isNullOrBlank()) return
-        HistoryRepositoryAccess.storeCurrentReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial)
+        HistoryRepositoryAccess.storeCurrentReadingAsync(
+            timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+        )
     }
 
     @JvmStatic
