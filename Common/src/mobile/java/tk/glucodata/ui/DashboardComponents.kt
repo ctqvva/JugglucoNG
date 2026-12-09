@@ -241,6 +241,7 @@ internal fun DashboardCombinedHeader(
     daysRemaining: String,
     sensorStatus: String,
     activeSensors: List<String> = emptyList(),
+    selectedSensorIds: List<String> = activeSensors,
     sensorProgress: Float = 0f,
     sensorHoursRemaining: Long = 999L,
     currentDay: Int = 0,
@@ -399,12 +400,6 @@ internal fun DashboardCombinedHeader(
         )
     }
     val sensorPresent = sensorName.isNotBlank() || activeSensors.isNotEmpty()
-    val sensorDisplayName = remember(refreshRevision, sensorName) {
-        tk.glucodata.drivers.ManagedSensorRuntime.resolveUiSnapshot(sensorName)
-            ?.displayName
-            ?.takeIf { it.isNotBlank() }
-            ?: sensorName
-    }
     val cloneTransport = remember(refreshRevision, sensorName) {
         tk.glucodata.CloneTransportPresentation.sensorTransport(
             tk.glucodata.CloneSensorRegistry.liveTransportForSensor(sensorName),
@@ -472,11 +467,11 @@ internal fun DashboardCombinedHeader(
     }
     val heroPeerReadings = rememberHeroPeerReadings(observedMain, peerReadings, isMmol)
     val selectedPeerReadings = heroPeerReadings.filter { peer ->
-        !tk.glucodata.SensorIdentity.matches(peer.sensorId, sensorName) &&
-            activeSensors.any { tk.glucodata.SensorIdentity.matches(it, peer.sensorId) } &&
+        (sensorName.isBlank() || !tk.glucodata.SensorIdentity.matches(peer.sensorId, sensorName)) &&
+            selectedSensorIds.any { tk.glucodata.SensorIdentity.matches(it, peer.sensorId) } &&
             DisplayDataState.resolve(true, peer.timeMillis, 0L).isFresh
     }
-    val secondaryPeer = SecondarySensorDisplay.peerForHero(dvs, sensorName, selectedPeerReadings)
+    val secondaryPeer = SecondarySensorDisplay.peerForHero(sensorName, selectedPeerReadings)
     val remainingPeers = selectedPeerReadings.filterNot { it == secondaryPeer }
     val secondaryText = dvs?.secondaryStr
     val tertiaryText = dvs?.tertiaryStr
@@ -582,7 +577,7 @@ internal fun DashboardCombinedHeader(
         mainSensorId = sensorName,
         paired = secondaryPeer,
         others = remainingPeers,
-        selectedSensorIds = activeSensors,
+        selectedSensorIds = selectedSensorIds,
         uncertaintyEnabled = uncertaintyEnabled,
         onPeerClick = onPeerReadingClick
     )
@@ -654,7 +649,7 @@ internal fun DashboardCombinedHeader(
         }
         val sensorPanel: @Composable (Modifier) -> Unit = { modifier ->
             DashboardSensorPanel(
-                displayName = sensorDisplayName,
+                displayName = sensorName,
                 isCloneSource = isCloneSource,
                 cloneTransport = cloneTransport,
                 activeSensors = activeSensors,
@@ -983,7 +978,18 @@ private fun DashboardHeroCard(
             if (statusCopy.isNoSensor) {
                 HeroNoSensorContent(statusCopy.title, layout, reading.contentColor, isLandscape, widthPx, onAddSensorClick, contentModifier)
             } else {
-                HeroStatusContent(statusCopy, layout, reading.contentColor, contentModifier)
+                Column(contentModifier.padding(layout.contentPadding)) {
+                    HeroStatusContent(statusCopy, layout, reading.contentColor, Modifier.fillMaxWidth())
+                    if (peers.any) {
+                        DashboardHeroPeerStrip(
+                            peerReadings = listOfNotNull(peers.paired) + peers.others,
+                            selectedSensorIds = peers.selectedSensorIds,
+                            contentColor = reading.contentColor,
+                            onPeerClick = peers.onPeerClick,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -1064,7 +1070,7 @@ private fun HeroStatusContent(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.padding(layout.contentPadding),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

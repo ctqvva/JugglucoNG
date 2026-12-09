@@ -226,7 +226,7 @@ fun MainScreen(
                         headlineTopPadding = heroBottom,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (newestReading != null && status.hasData) {
+                    if (newestReading != null && status.isFresh) {
                         HeroCard(
                             point = newestReading,
                             isMmol = isMmol,
@@ -255,16 +255,30 @@ fun MainScreen(
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 32.dp)
+                                .onSizeChanged {
+                                    heroBottom = with(density) { it.height.toDp() }
+                                }
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                stringResource(if (status.kind == DisplayDataState.Kind.NO_SENSOR) R.string.no_sensor_title else R.string.nodata),
+                                when {
+                                    status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
+                                    status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
+                                    else -> stringResource(R.string.nodata)
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,
                             )
+                            if (peerReadings.isNotEmpty()) {
+                                HeroPeerStrip(
+                                    peers = peerReadings,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                )
+                            }
                         }
                     }
                 }

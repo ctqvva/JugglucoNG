@@ -86,6 +86,7 @@ object GlucoseUpdateBroadcaster {
     @JvmStatic
     @JvmOverloads
     fun sendNow(context: Context? = null) {
+        Notify.refreshAfterDisplaySourcesChanged()
         deliver(context, throttled = false)
     }
 

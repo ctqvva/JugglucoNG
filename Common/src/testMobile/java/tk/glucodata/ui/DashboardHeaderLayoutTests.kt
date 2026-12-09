@@ -1,6 +1,8 @@
 package tk.glucodata.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import java.io.File
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -193,6 +197,8 @@ class DashboardHeaderLayoutTests {
         testControls: Boolean = false,
         showPeer: () -> Boolean = { paired },
         extraPeerCount: () -> Int = { 0 },
+        primaryFresh: () -> Boolean = { true },
+        themeMode: ThemeMode = ThemeMode.LIGHT,
         status: () -> String = { "" }
     ) {
         val now = System.currentTimeMillis()
@@ -214,7 +220,7 @@ class DashboardHeaderLayoutTests {
         )
         val peer = PeerCurrentReading("PEER123", "3,7", null, 0f, at)
         compose.setContent {
-            JugglucoTheme(ThemeMode.LIGHT) {
+            JugglucoTheme(themeMode) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
                     val peers = if (showPeer()) {
                         listOf(peer) + List(extraPeerCount()) { index ->
@@ -225,7 +231,7 @@ class DashboardHeaderLayoutTests {
                     val expansion = rememberSensorCardExpansion(expanded)
                     var anchor by remember { mutableStateOf<DashboardSensorControlsAnchor?>(null) }
                     var origin by remember { mutableStateOf(IntOffset.Zero) }
-                    Box(Modifier.width(widthDp.dp).onGloballyPositioned {
+                    Box(Modifier.width(widthDp.dp).testTag("header").onGloballyPositioned {
                         val position = it.positionInWindow()
                         origin = IntOffset(position.x.roundToInt(), position.y.roundToInt())
                     }) {
@@ -244,7 +250,12 @@ class DashboardHeaderLayoutTests {
                                 history = history,
                                 currentSnapshot = snapshot,
                                 peerReadings = peers,
-                                dataState = DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at),
+                                dataState = if (primaryFresh()) {
+                                    DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at)
+                                } else {
+                                    val old = at - 8 * 60_000L
+                                    DisplayDataState.Status(DisplayDataState.Kind.STALE, true, old, now - old)
+                                },
                                 isMmol = true,
                                 showDelta = true,
                                 showReadingAge = showReadingAge,
@@ -268,6 +279,35 @@ class DashboardHeaderLayoutTests {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun stalePrimaryKeepsPeerVisibleAndRecoveryRestoresThePair() {
+        var fresh by mutableStateOf(false)
+        header(showReadingAge = false, paired = true, primaryFresh = { fresh })
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("7,8", useUnmergedTree = true).assertDoesNotExist()
+        saveHeader("light")
+        compose.runOnIdle { fresh = true }
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("7,8", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun stalePrimaryAndFreshPeerFitNarrowDarkHeaderAtLargeFont() {
+        header(
+            showReadingAge = false, paired = true, primaryFresh = { false },
+            widthDp = 320, fontScale = 1.3f, themeMode = ThemeMode.DARK
+        )
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("7,8", useUnmergedTree = true).assertDoesNotExist()
+        saveHeader("dark-narrow")
+    }
+
+    private fun saveHeader(state: String) {
+        val output = File("build/outputs/layout-regressions/hero-primary-stale-$state.png")
+        output.parentFile?.mkdirs()
+        output.outputStream().use {
+            compose.onNodeWithTag("header").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     private fun left(text: String) =

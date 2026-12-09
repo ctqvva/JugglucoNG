@@ -51,6 +51,7 @@ object MultiSensorSelection {
     /** The stored order was written by something else (the phone's mirror). */
     fun notifyStoredChanged() {
         _revision.value = _revision.value + 1L
+        Notify.refreshAfterDisplaySourcesChanged()
     }
 
     fun selectedOrder(): List<String> = readStored()

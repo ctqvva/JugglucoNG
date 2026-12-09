@@ -38,16 +38,21 @@ object NotificationMultiSensorSource {
     @JvmStatic
     fun peerCurrents(maxAgeMillis: Long, primarySensorId: String?): List<PeerCurrent> {
         val selected = selectedSensorIds(primarySensorId)
-        if (selected.size <= 1) return emptyList()
+        val peers = selected.filterNot { !primarySensorId.isNullOrBlank() && SensorIdentity.matches(it, primarySensorId) }
+        if (peers.isEmpty()) return emptyList()
         val selectedColors = SensorVisuals.distinctColorArgbMap(selected)
-        return selected.drop(1).map { sensorId ->
+        val now = System.currentTimeMillis()
+        return peers.map { sensorId ->
             val snapshot = runCatching {
                 CurrentDisplaySource.resolveCurrent(
                     maxAgeMillis,
                     sensorId,
                     DisplayTrendSource.TREND_WINDOW_MS
                 )
-            }.getOrNull()
+            }.getOrNull()?.takeIf {
+                SensorIdentity.matches(it.sensorId, sensorId) &&
+                    NotificationRefreshPolicy.isFresh(it.timeMillis, now, maxAgeMillis)
+            }
             val color = selectedColors.entries.firstOrNull { (selectedId, _) ->
                 SensorIdentity.matches(selectedId, sensorId)
             }?.value ?: SensorVisuals.colorArgb(sensorId)

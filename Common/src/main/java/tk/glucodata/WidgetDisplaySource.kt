@@ -14,9 +14,8 @@ object WidgetDisplaySource {
         maxAgeMillis: Long = Notify.glucosetimeout,
         preferredSensorId: String? = null
     ): CurrentDisplaySource.Snapshot? {
-        val activeSensorSerial = resolveActiveSensorSerial(preferredSensorId)
         return try {
-            CurrentDisplaySource.resolveCurrent(maxAgeMillis, activeSensorSerial)
+            resolveWidgetReading(maxAgeMillis, preferredSensorId)?.snapshot
         } catch (_: Throwable) {
             null
         }
@@ -28,11 +27,32 @@ object WidgetDisplaySource {
     @JvmStatic
     fun resolveWidgetFrame(maxAgeMillis: Long, deltaEnabled: Boolean, intervalMinutes: Int): Frame = try {
         resolveWidgetFrame(deltaEnabled, intervalMinutes, System::currentTimeMillis, maxAgeMillis) {
-            CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, resolveActiveSensorSerial())
+            resolveWidgetReading(maxAgeMillis)
         }
     } catch (error: Throwable) {
         Log.stack("WidgetDisplaySource", "load frame", error)
         Frame(null, "")
+    }
+
+    private fun resolveWidgetReading(
+        maxAgeMillis: Long,
+        preferredSensorId: String? = null
+    ): CurrentDisplaySource.ResolvedReading? {
+        val primaryId = resolveActiveSensorSerial(preferredSensorId)
+        val primary = CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, primaryId)
+        val now = System.currentTimeMillis()
+        if (!preferredSensorId.isNullOrBlank() ||
+            primary?.snapshot?.let { NotificationRefreshPolicy.isFresh(it.timeMillis, now, maxAgeMillis) } == true
+        ) return primary
+
+        for (sensorId in NotificationMultiSensorSource.selectedSensorIds(primaryId)) {
+            if (primaryId != null && SensorIdentity.matches(sensorId, primaryId)) continue
+            val reading = CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, sensorId) ?: continue
+            if (SensorIdentity.matches(reading.snapshot.sensorId, sensorId) &&
+                NotificationRefreshPolicy.isFresh(reading.snapshot.timeMillis, now, maxAgeMillis)
+            ) return reading
+        }
+        return primary
     }
 
     internal fun resolveWidgetFrame(
