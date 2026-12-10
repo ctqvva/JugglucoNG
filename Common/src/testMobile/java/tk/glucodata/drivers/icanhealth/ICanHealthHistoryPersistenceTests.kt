@@ -629,6 +629,202 @@ class ICanHealthHistoryPersistenceTests {
         }
     }
 
+    @Test fun aNewLiveGapAfterACompletedCatchUpIsRequestedImmediately() {
+        roomFails = false
+        val now = System.currentTimeMillis()
+        // Place 480..492 cleanly in the past so distinct sequences land on distinct minutes without
+        // colliding with Robolectric's non-advancing System.currentTimeMillis().
+        val sessionStart = now - (runningSequence + 12) * 60_000L
+        val edgeTime = sessionStart + runningSequence * 60_000L
+        rows[edgeTime] = 110f
+        prefs().edit()
+            .putInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, runningSequence)
+            .putLong(ICanHealthConstants.PREF_HISTORY_EDGE_TIMESTAMP_PREFIX + sensor, edgeTime)
+            .commit()
+        manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, true)
+        set("currentSequenceNumber", runningSequence + 3)
+        set("currentSequenceObservedAtMs", now)
+        set("sessionStartEpochMs", sessionStart)
+
+        // Recover seq 483 cleanly — all known missing history is now satisfied.
+        requestHistory()
+        assertEquals(listOf(483), radio().historyStarts())
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(0L, get("historyRetryAtMs"))
+        assertEquals(listOf(edgeTime, edgeTime + 3 * 60_000L), rows.keys.toList())
+
+        // Next live reading (486) arrives normally, then one reading (489) is missed and 492 arrives
+        // well inside the old 10-minute progress cooldown.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(3))
+        deliverMeasurement(486)
+        rows[get("persistedCoveredTimestampMs") as Long] = 115f
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        deliverMeasurement(492)
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(listOf(483, 489), radio().historyStarts())
+        deliverSnHistory(489, 789)
+        complete()
+        assertTrue((get("missingHistory") as Map<*, *>).isEmpty())
+        assertEquals(4, rows.size)
+    }
+
+    @Test fun aReconnectAfterAMissedReadingWindowProbesStatusOnceWithoutSpamming() {
+        roomFails = false
+        val statusChar = BluetoothGattCharacteristic(
+            ICanHealthConstants.CGM_STATUS, BluetoothGattCharacteristic.PROPERTY_READ, 0,
+        )
+        radio().service!!.addCharacteristic(statusChar)
+        set("charStatus", statusChar)
+        set("vendorModelName", "i3")
+        set("vendorFirmwareVersion", "1.0")
+        set("vendorSoftwareVersion", "1.0")
+        set("serialFromDevice", sensor)
+        val edgeTime = installEdge(runningSequence, 0)
+        rows[edgeTime] = 110f
+        // Receive a live reading to establish cadence and monotonic receipt time.
+        deliverMeasurement(runningSequence + 3)
+
+        // Probe before the next 3-minute reading window.
+        val repairState = get("repairState") as ICanHealthRepairState
+        val probeBeforeWindow = android.os.SystemClock.elapsedRealtime() + 140_000L
+        repairState.statusProbeRequested(probeBeforeWindow)
+
+        // Reconnect 7s past the 3-minute reading window (only 47s after the prior probe).
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(187))
+        set("postAuthSetupStarted", false)
+        set("gattOpActive", false)
+        manager.javaClass.getDeclaredMethod("startPostAuthSetup", String::class.java)
+            .apply { isAccessible = true }.invoke(manager, "test-missed-window")
+        assertEquals(listOf(ICanHealthConstants.CGM_STATUS), radio().reads)
+
+        // Immediate reconnect 8s later in the same window must stay throttled.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(8))
+        set("postAuthSetupStarted", false)
+        set("gattOpActive", false)
+        manager.javaClass.getDeclaredMethod("startPostAuthSetup", String::class.java)
+            .apply { isAccessible = true }.invoke(manager, "test-same-window")
+        assertEquals(listOf(ICanHealthConstants.CGM_STATUS), radio().reads)
+    }
+
+    @Test fun aTransientlyUnanchoredRecordRetriesPromptlyAndRecoversOnceClockCatchesUp() {
+        roomFails = false
+        val now = System.currentTimeMillis()
+        val edgeTime = now - 3 * 60_000L
+        rows[edgeTime] = 110f
+        prefs().edit()
+            .putInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, runningSequence)
+            .putLong(ICanHealthConstants.PREF_HISTORY_EDGE_TIMESTAMP_PREFIX + sensor, edgeTime)
+            .commit()
+        manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, true)
+        // Session timeline sits 12 seconds ahead of wall clock, matching the field trace.
+        set("currentSequenceNumber", runningSequence + 3)
+        set("currentSequenceObservedAtMs", now)
+        set("sessionStartEpochMs", now + 12_000L - (runningSequence + 3) * 60_000L)
+
+        requestHistory()
+        assertEquals(listOf(483), radio().historyStarts())
+        deliverSnHistory(483, 832)
+        complete()
+        // Decoded but transiently unanchored: 60s retry instead of 30m empty cooldown, and slot not deferred.
+        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistoryCooldown())
+        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+        assertEquals(listOf(edgeTime), rows.keys.toList())
+
+        // Once wall clock moves past the 12s offset (60s later), the retry anchors and stores 483.
+        set("sessionStartEpochMs", now - 48_000L - (runningSequence + 3) * 60_000L)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(60))
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(listOf(483, 483), radio().historyStarts())
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(2, rows.size)
+        assertEquals(0L, get("historyRetryAtMs"))
+    }
+
+    @Test fun aPersistentlyUnanchoredRecordExhaustsTransientRetriesAndReopensOnLiveGapAnchor() {
+        roomFails = false
+        val now = System.currentTimeMillis()
+        val edgeTime = now - 3 * 60_000L
+        rows[edgeTime] = 110f
+        prefs().edit()
+            .putInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, runningSequence)
+            .putLong(ICanHealthConstants.PREF_HISTORY_EDGE_TIMESTAMP_PREFIX + sensor, edgeTime)
+            .commit()
+        manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, true)
+        // Session timeline sits 90s ahead (within MAX_SESSION_TIMESTAMP_FUTURE_DRIFT_MS, but > now),
+        // so history rejects the future candidate across retries until a live gap provides an anchor.
+        set("currentSequenceNumber", runningSequence + 3)
+        set("currentSequenceObservedAtMs", now)
+        set("sessionStartEpochMs", now + 90_000L - (runningSequence + 3) * 60_000L)
+
+        // Attempt 1 -> 60s transient retry.
+        requestHistory()
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistoryCooldown())
+        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+
+        // Attempt 2 -> 5m transient retry.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
+        requestHistory()
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(Duration.ofMinutes(5).toMillis(), remainingHistoryCooldown())
+        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+
+        // Attempt 3 -> exhausted transient budget, falls back to 30m cooldown and defers slot 483.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        requestHistory()
+        deliverSnHistory(483, 832)
+        complete()
+        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistoryCooldown())
+        assertTrue(483 in (get("historySlotRetries") as Map<*, *>))
+
+        // A live reading for 486 establishes a reception-based anchor for gap 483 and reopens it immediately.
+        deliverMeasurement(486)
+        shadowOf(historyWorker.looper).idle()
+        assertEquals(listOf(483, 483, 483, 483), radio().historyStarts())
+        deliverSnHistory(483, 832)
+        complete()
+        assertTrue((get("missingHistory") as Map<*, *>).isEmpty())
+        assertEquals(2, rows.size)
+    }
+
+    @Test fun passiveConnectionStatusReflectsUnestablishedConnectAttemptsAccurately() {
+        val disconnected = context.getString(tk.glucodata.R.string.status_disconnected)
+        val connecting = context.getString(tk.glucodata.R.string.connecting)
+        val connected = context.getString(tk.glucodata.R.string.status_connected)
+
+        // Active streaming link with connected GATT reports Connected.
+        assertEquals(connected, manager.getPassiveConnectionStatus())
+
+        // In-flight connectGatt() (mBluetoothGatt != null while phase == IDLE) must report Connecting, not Connected.
+        set("phase", ICanHealthBleManager.Phase.IDLE)
+        set("connectedGatt", null)
+        assertEquals(connecting, manager.getPassiveConnectionStatus())
+
+        // Post-auth setup before streaming also reports Connecting.
+        set("phase", ICanHealthBleManager.Phase.POST_AUTH_SETUP)
+        assertEquals(connecting, manager.getPassiveConnectionStatus())
+
+        // Fully idle with no active GATT reports Disconnected.
+        set("phase", ICanHealthBleManager.Phase.IDLE)
+        SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
+            .set(manager, null)
+        assertEquals(disconnected, manager.getPassiveConnectionStatus())
+
+        // Paused manager always reports Disconnected.
+        set("phase", ICanHealthBleManager.Phase.STREAMING)
+        SuperGattCallback::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
+            .set(manager, gatt)
+        set("uiPaused", true)
+        assertEquals(disconnected, manager.getPassiveConnectionStatus())
+    }
+
     @Test fun aMissedSlotBacksOffAcrossReconnectsAndLetsANewerLiveGapRunFirst() {
         val timestamp = installEdge(runningSequence + 12, 0)
         for (offset in listOf(0, -3, -9, -12)) rows[timestamp + offset * 60_000L] = 110f
@@ -1182,6 +1378,7 @@ class ICanHistoryGatt {
     var service: BluetoothGattService? = null
     var disconnects = 0
     val writes = mutableListOf<ByteArray>()
+    val reads = mutableListOf<java.util.UUID>()
     val priorityRequests = mutableListOf<Int>()
     var priorityResult: () -> Boolean = { true }
     @Implementation fun requestConnectionPriority(priority: Int): Boolean {
@@ -1191,6 +1388,10 @@ class ICanHistoryGatt {
     fun historyStarts() = writes.map { (it[4].toInt() and 0xFF) or ((it[5].toInt() and 0xFF) shl 8) }
     @Implementation fun writeCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
         writes += characteristic.value.copyOf()
+        return true
+    }
+    @Implementation fun readCharacteristic(characteristic: BluetoothGattCharacteristic): Boolean {
+        reads += characteristic.uuid
         return true
     }
     fun historyFamilies() = writes.map { it[0].toInt() and 0xFF }

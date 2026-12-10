@@ -28,6 +28,8 @@ internal object ICanHealthHistoryPolicy {
     private const val MIN_TZ_REPAIR_BATCH_SPAN_MS = 60 * 60 * 1000L
     private const val NATIVE_REBUILD_RETRY_BASE_MS = 30_000L
     private const val NATIVE_REBUILD_RETRY_MAX_MS = 15 * 60_000L
+    private const val TRANSIENT_UNANCHORED_FIRST_DELAY_MS = 60_000L
+    private const val TRANSIENT_UNANCHORED_SECOND_DELAY_MS = 5 * 60_000L
 
     /** Wait before rebuilding the native stream once more; doubles per failure in a row. */
     fun nativeRebuildRetryDelayMs(consecutiveFailures: Int): Long =
@@ -35,6 +37,19 @@ internal object ICanHealthHistoryPolicy {
             .coerceAtMost(NATIVE_REBUILD_RETRY_MAX_MS)
 
     fun persistRetryDelayMs(consecutiveFailures: Int): Long = nativeRebuildRetryDelayMs(consecutiveFailures)
+
+    /**
+     * Bounded short retry when a completed RACP transfer decoded valid glucose records that could
+     * not be anchored yet (for example, a freshly produced reading whose session-derived timestamp
+     * sits a few seconds ahead of wall clock). Returns null once transient retries are exhausted
+     * so ordinary empty-slot backoff takes over.
+     */
+    fun transientUnanchoredRetryDelayMs(consecutiveUnanchoredAttempts: Int): Long? =
+        when (consecutiveUnanchoredAttempts) {
+            1 -> TRANSIENT_UNANCHORED_FIRST_DELAY_MS
+            2 -> TRANSIENT_UNANCHORED_SECOND_DELAY_MS
+            else -> null
+        }
 
     fun liveGapBetween(
         previousSequence: Int,

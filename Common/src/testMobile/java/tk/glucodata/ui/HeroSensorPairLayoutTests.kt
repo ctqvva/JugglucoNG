@@ -176,7 +176,6 @@ class HeroSensorPairLayoutTests {
             val current = PeerCurrentReading(main, if (main == "sensor-a") "5.0" else "6.1", null, 0f, 1L)
             val candidates = rememberHeroPeerReadings(current, peers, true)
             val selected = SecondarySensorDisplay.peerForHero(
-                DisplayValues(primaryValue = 5f, primaryStr = current.primaryStr, fullFormatted = current.primaryStr),
                 main, candidates, 1L, 330_000L)
             Text(selected?.sensorId ?: "empty")
         }

@@ -30,7 +30,10 @@ data class MultiSensorDisplayData(
      * Minute-bucket key -> latest point per sensor inside that bucket,
      * ordered by selection order.
      */
-    val bucketLookup: Map<Long, List<GlucosePoint>>
+    val bucketLookup: Map<Long, List<GlucosePoint>>,
+    /** The selected main sensor's own rows, independent of chart ownership. */
+    val primarySeries: PeerSensorSeries? = null,
+    val unit: String? = null
 ) {
     val isEmpty: Boolean get() = series.isEmpty()
 
@@ -61,17 +64,20 @@ object MultiSensorDisplay {
         selectedPeerIds: List<String>,
         sensorViewModes: Map<String, Int>,
         selectedSensorIdsForColors: List<String> = selectedPeerIds,
-        fallbackViewMode: Int = 0
+        fallbackViewMode: Int = 0,
+        primarySensorId: String? = null,
+        unit: String? = null
     ): MultiSensorDisplayData {
-        if (points.isEmpty() || selectedPeerIds.isEmpty()) return MultiSensorDisplayData.EMPTY
+        val selected = listOfNotNull(primarySensorId) + selectedPeerIds
+        if (points.isEmpty() || selected.isEmpty()) return MultiSensorDisplayData.EMPTY
 
         // serial -> logical peer id (or null when the serial is not a selected peer)
         val logicalBySerial = HashMap<String, String?>()
         fun logicalId(serial: String?): String? {
             val raw = serial?.takeIf { it.isNotBlank() } ?: return null
             return logicalBySerial.getOrPut(raw) {
-                selectedPeerIds.firstOrNull { it == raw }
-                    ?: selectedPeerIds.firstOrNull { SensorIdentity.matches(raw, it) }
+                selected.firstOrNull { it == raw }
+                    ?: selected.firstOrNull { SensorIdentity.matches(raw, it) }
             }
         }
 
@@ -84,7 +90,7 @@ object MultiSensorDisplay {
         if (grouped.isEmpty()) return MultiSensorDisplayData.EMPTY
 
         val colorBySensorId = SensorVisuals.distinctColorArgbMap(selectedSensorIdsForColors)
-        val series = selectedPeerIds.mapNotNull { sensorId ->
+        val allSeries = selected.mapNotNull { sensorId ->
             val sensorPoints = grouped[sensorId] ?: return@mapNotNull null
             sensorPoints.sortBy { it.timestamp }
             PeerSensorSeries(
@@ -99,7 +105,27 @@ object MultiSensorDisplay {
             )
         }
 
-        return MultiSensorDisplayData(series, bucketLookupFor(series))
+        val primary = allSeries.firstOrNull { it.sensorId == primarySensorId }
+        val series = allSeries.filterNot { it === primary }
+        return MultiSensorDisplayData(series, bucketLookupFor(series), primary, unit)
+    }
+
+    /** Latest measured minutes with at most one actual reading per sensor, in selection order. */
+    fun recentRows(
+        display: MultiSensorDisplayData,
+        selectedSensorIds: List<String>,
+        limit: Int = 10
+    ): List<List<GlucosePoint>> {
+        val series = listOfNotNull(display.primarySeries) + display.series
+        val buckets = HashMap<Long, MutableList<GlucosePoint>>()
+        selectedSensorIds.forEach { sensorId ->
+            val selected = series.firstOrNull { SensorIdentity.matches(it.sensorId, sensorId) } ?: return@forEach
+            selected.points.asReversed().asSequence()
+                .distinctBy { bucketKey(it.timestamp) }
+                .take(limit)
+                .forEach { point -> buckets.getOrPut(bucketKey(point.timestamp)) { ArrayList() }.add(point) }
+        }
+        return buckets.keys.sortedDescending().take(limit).map { buckets.getValue(it) }
     }
 
     /**
@@ -111,9 +137,12 @@ object MultiSensorDisplay {
         display: MultiSensorDisplayData,
         transform: (List<GlucosePoint>) -> List<GlucosePoint>
     ): MultiSensorDisplayData {
-        if (display.isEmpty) return display
         val series = display.series.map { it.copy(points = transform(it.points)) }
-        return MultiSensorDisplayData(series, bucketLookupFor(series))
+        return display.copy(
+            series = series,
+            bucketLookup = bucketLookupFor(series),
+            primarySeries = display.primarySeries?.let { it.copy(points = transform(it.points)) }
+        )
     }
 
     private fun bucketLookupFor(series: List<PeerSensorSeries>): Map<Long, List<GlucosePoint>> {

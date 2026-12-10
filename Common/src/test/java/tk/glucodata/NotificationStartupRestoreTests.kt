@@ -198,6 +198,92 @@ class NotificationStartupRestoreTests {
         assertEquals(2, serviceCalls(svc).size)
     }
 
+    @Test fun lowReadingIsPublishedInEitherUnitAtStartupAndOnRefresh() {
+        for ((mmol, value) in listOf(true to 1.9f, false to 34f)) {
+            val h = harness()
+            call(h, "setMmol", mmol)
+            val snapshot = snapshotAt(System.currentTimeMillis() - 10_000L, value)
+            nestField(snapshot, "mmol").setBoolean(snapshot, mmol)
+            set(h, "cannedSnapshot", snapshot)
+            val service = newService(h)
+            foregroundno(h, service)
+            assertTrue(drainOne(h))
+            assertEquals(value, getNested(get(h, "lastRender")!!, "value"))
+            assertTrue(boolOf(lastServiceNotification(service), "rendered"))
+            refresh(h)
+            assertEquals(value, getNested(get(h, "lastRender")!!, "value"))
+            assertEquals(3, serviceCalls(service).size)
+        }
+    }
+
+    @Test fun startupAndRefreshShowWarmupThenWaiting() {
+        val h = harness()
+        val service = newService(h)
+        set(h, "legacyStatus", "Warming up")
+        foregroundno(h, service)
+        assertTrue(drainOne(h))
+        assertEquals("Warming up", titleOf(lastServiceNotification(service)))
+        set(h, "legacyStatus", "")
+        refresh(h)
+        assertEquals("Waiting for a reading", titleOf(lastServiceNotification(service)))
+    }
+
+    @Test fun primaryLossKeepsPeerVisibleAndRecoveryRestoresPrimary() {
+        val h = harness()
+        val time = System.currentTimeMillis() - 1_000L
+        set(h, "cannedSnapshot", snapshotAt(time, 93f))
+        val peerSnapshot = snapshotAt(time, 112f)
+        nestField(peerSnapshot, "sensorId").set(peerSnapshot, "sensor-2")
+        set(h, "peers", listOf(peerWith(peerSnapshot)))
+        set(h, "signalLoss", true)
+        val service = newService(h)
+        foregroundno(h, service)
+        assertTrue(drainOne(h))
+        assertEquals(112f, getNested(get(h, "lastRender")!!, "value"))
+        assertTrue(getNested(get(h, "lastRender")!!, "peerOnly") as Boolean)
+        assertNull(get(h, "lastDisplayedGlucoseSnapshot"))
+        dataRefresh(h)
+        assertEquals(112f, getNested(get(h, "lastRender")!!, "value"))
+        assertEquals(0, get(h, "broadcastSends"))
+
+        set(h, "signalLoss", false)
+        refresh(h)
+        assertEquals(93f, getNested(get(h, "lastRender")!!, "value"))
+        assertFalse(getNested(get(h, "lastRender")!!, "peerOnly") as Boolean)
+    }
+
+    @Test fun primaryAgeRefreshLeavesFreshPeerOnForegroundSurface() {
+        val h = harness()
+        val now = System.currentTimeMillis()
+        set(h, "cannedSnapshot", snapshotAt(now - 400_000L, 93f))
+        set(h, "peers", listOf(peerWith(snapshotAt(now - 1_000L, 112f))))
+        val service = newService(h)
+        foregroundno(h, service)
+        assertTrue(drainOne(h))
+        drainAll(h)
+        staticCall("refreshAfterDisplaySourcesChanged")
+        assertTrue(drainOne(h))
+        assertEquals(112f, getNested(get(h, "lastRender")!!, "value"))
+        assertTrue(boolOf(lastServiceNotification(service), "rendered"))
+        assertEquals(1, call(h, "queuedCount"))
+    }
+
+    @Test fun queuedRestoreUsesLatestPeerSelection() {
+        val h = harness()
+        set(h, "peers", listOf(peerWith(snapshotAt(System.currentTimeMillis(), 112f))))
+        val service = newService(h)
+        foregroundno(h, service)
+        set(h, "peers", emptyList<Any>())
+        assertTrue(drainOne(h))
+        assertEquals(0, get(h, "renderCalls"))
+        assertEquals("Waiting for a reading", titleOf(lastServiceNotification(service)))
+    }
+
+    private fun peerWith(snapshot: Any): Any {
+        val peerClass = nested("NotificationMultiSensorSource").declaredClasses.single()
+        return nestNewIn(peerClass, snapshot.javaClass to snapshot)
+    }
+
     @Test fun genuinePublicationDuringRenderInvalidatesPendingRestore() {
         val h = harness()
         val now = System.currentTimeMillis()
@@ -384,7 +470,7 @@ class NotificationStartupRestoreTests {
         foregroundno(h, svc)
         assertTrue(drainOne(h))
         assertEquals(0, get(h, "renderCalls") as Int)
-        assertEquals("Loading...", titleOf(lastServiceNotification(svc)))
+        assertEquals("Waiting for a reading", titleOf(lastServiceNotification(svc)))
     }
 
     @Test fun absentSensorReportsNoSensor() {
@@ -504,7 +590,7 @@ class NotificationStartupRestoreTests {
         val service = newService(h)
         foregroundno(h, service)
         val visual = newNotification(h)
-        invokePrivate(h, "publishVisualNotification", visualGeneration(), service, visual, null, 0L, 0L)
+        invokePrivate(h, "publishVisualNotification", visualGeneration(), service, visual, null, 0L, 0L, 0L, 0L)
         assertTrue(drainOne(h))
         assertSame("restore cannot overwrite the newer visual", visual, getNested(service, "last"))
         assertEquals("visual update never rebroadcasts a reading", 0, get(h, "broadcastSends"))
@@ -519,7 +605,7 @@ class NotificationStartupRestoreTests {
         val oldGeneration = visualGeneration()
         assertTrue(drainOne(h))
         val restored = getNested(service, "last")
-        invokePrivate(h, "publishVisualNotification", oldGeneration, service, newNotification(h), null, 0L, 0L)
+        invokePrivate(h, "publishVisualNotification", oldGeneration, service, newNotification(h), null, 0L, 0L, 0L, 0L)
         assertSame(restored, getNested(service, "last"))
     }
 
@@ -534,7 +620,7 @@ class NotificationStartupRestoreTests {
         assertEquals(generation, visualGeneration())
         invokePrivate(h, "cancelOngoingNotificationRefreshes", replacement)
         assertTrue(visualGeneration() > generation)
-        invokePrivate(h, "publishVisualNotification", generation, replacement, newNotification(h), null, 0L, 0L)
+        invokePrivate(h, "publishVisualNotification", generation, replacement, newNotification(h), null, 0L, 0L, 0L, 0L)
         assertNull(getNested(replacement, "last"))
         assertEquals(0, call(h, "queuedCount"))
     }
@@ -572,6 +658,9 @@ class NotificationStartupRestoreTests {
         call(h, "setMmol", true)
         assertNull(invokePrivate(h, "effectiveDisplaySnapshot", null, "sensor-1"))
         call(h, "setMmol", false)
+        set(h, "calibrationRevision", 1L)
+        assertNull(invokePrivate(h, "effectiveDisplaySnapshot", null, "sensor-1"))
+        set(h, "calibrationRevision", 0L)
         set(h, "modeFailure", true)
         assertNull(invokePrivate(h, "effectiveDisplaySnapshot", null, "sensor-1"))
     }
@@ -829,7 +918,7 @@ class NotificationStartupRestoreTests {
             check(regionStart >= 0) { "startup region begin marker missing" }
             val regionEnd = source.indexOf("    // N1-STARTUP-REGION-END")
             check(regionEnd > regionStart) { "startup region end marker missing" }
-            val region = source.substring(regionStart, regionEnd)
+            val region = source.substring(regionStart, regionEnd).replace("signalLossActive", "signalLoss")
             val refreshPolicy = File(root, "Common/src/main/java/tk/glucodata/NotificationRefreshPolicy.java")
                 .readText().substringAfter("package tk.glucodata;")
                 .replace("final class NotificationRefreshPolicy", "static final class NotificationRefreshPolicy")
@@ -837,6 +926,8 @@ class NotificationStartupRestoreTests {
                 source.indexOf("    private final Runnable dataChangedGlucoseRefreshRunnable"),
                 source.indexOf("    private static final int MIN_ALERT_DURATION_SECONDS"))
                 .replace("final Notify noti", "final NotifyStartupHarness noti")
+                .replace("final Notify notify", "final NotifyStartupHarness notify")
+                .replace("signalLossActive", "signalLoss")
             val fnSig = "    void fornotify(Notification notif) {"
             val fnStart = source.indexOf(fnSig)
             check(fnStart >= 0) { "fornotify not found" }
@@ -857,7 +948,12 @@ class NotificationStartupRestoreTests {
                 import java.util.*;
                 public class NotifyStartupHarness {
                     public static boolean isWearable = false;
-                    public static volatile boolean signalLossActive = false;
+                    public boolean signalLoss = false;
+                    public static final long signalLossLastReadingMillis = 0L;
+                    public long calibrationRevision;
+                    public long lastDisplayedCalibrationRevision;
+                    public String legacyStatus = "";
+                    public List<NotificationMultiSensorSource.PeerCurrent> peers = List.of();
                     public static volatile boolean glucoseStatusDisabled = false;
                     public boolean doLog = false;
                     public static String LOG_ID = "test";
@@ -940,6 +1036,7 @@ class NotificationStartupRestoreTests {
                             static final int loading_data = 1;
                             static final int no_sensors_connected = 2;
                             static final int nonewvalue = 3;
+                            static final int sensor_waiting_for_reading = 4;
                         }
                         static class drawable { static final int novalue = 10; }
                     }
@@ -951,6 +1048,7 @@ class NotificationStartupRestoreTests {
                         String getString(int id) {
                             if (id == R.string.loading_data) return "Loading...";
                             if (id == R.string.no_sensors_connected) return "No sensors connected";
+                            if (id == R.string.sensor_waiting_for_reading) return "Waiting for a reading";
                             return "No new value since ";
                         }
                     }
@@ -1071,14 +1169,42 @@ class NotificationStartupRestoreTests {
                             public long getTimeMillis() { return time; }
                             public float getPrimaryValue() { return value; }
                             public float getRate() { return 0f; }
-                            public boolean isMmol() { return false; }
-                            public String getSensorId() { return "sensor-1"; }
+                            public boolean mmol;
+                            public String sensorId = "sensor-1";
+                            public boolean isMmol() { return mmol; }
+                            public String getSensorId() { return sensorId; }
                             public int getViewMode() { return 0; }
                             public String fullFormatted = null;
                             public String getFullFormatted() { return fullFormatted; }
                             public String getPrimaryStr() { return String.valueOf(value); }
                         }
                     }
+                    static class NotificationMultiSensorSource {
+                        static class PeerCurrent {
+                            public CurrentDisplaySource.Snapshot snapshot;
+                            public PeerCurrent(CurrentDisplaySource.Snapshot snapshot) { this.snapshot = snapshot; }
+                        }
+                        static List<PeerCurrent> peerCurrents(long maxAge, String serial) {
+                            return onenot.peers;
+                        }
+                    }
+                    static class SensorIdentity {
+                        static boolean matches(String a, String b) { return java.util.Objects.equals(a, b); }
+                    }
+                    static class CalibrationAccess {
+                        static long getRevision() { return onenot.calibrationRevision; }
+                    }
+                    static class HistoryRepositoryAccess {
+                        static long getLatestTimestampForSensorBlocking(String serial) { return 0L; }
+                    }
+                    static class SensorBluetooth {
+                        static List<SuperGattCallback> mygatts() { return List.of(new SuperGattCallback()); }
+                    }
+                    static class SuperGattCallback {
+                        String SerialNumber = "sensor-1";
+                        String getinfo() { return onenot.legacyStatus; }
+                    }
+                    static String signalLossStatus(long at) { return "Loss of signal"; }
                     static class GlucosePoint {
                         public long timestamp;
                         public GlucosePoint(long t) { timestamp = t; }
@@ -1100,7 +1226,7 @@ class NotificationStartupRestoreTests {
                     }
                     static class RenderCall {
                         public int kind; public float value; public String message;
-                        public long glucoseTime; public String type; public boolean once;
+                        public long glucoseTime; public String type; public boolean once, peerOnly;
                     }
                     public void resetStatics() {
                         onenot = this;
@@ -1194,8 +1320,11 @@ class NotificationStartupRestoreTests {
                     }
                     static class GlucoseNotificationContent {
                         Notification notification; CurrentDisplaySource.Snapshot snapshot; long fingerprint;
-                        long announcedReadingMillis, inputsFingerprint;
-                        GlucoseNotificationContent(Notification n, CurrentDisplaySource.Snapshot s) { notification = n; snapshot = s; }
+                        long announcedReadingMillis, inputsFingerprint, freshnessReadingMillis;
+                        GlucoseNotificationContent(Notification n, CurrentDisplaySource.Snapshot s) {
+                            notification = n; snapshot = s;
+                            freshnessReadingMillis = s == null ? 0L : s.getTimeMillis();
+                        }
                     }
                     GlucoseNotificationContent renderGlucoseNotification(int kind, float value, String message,
                             notGlucose glucose, String type, boolean once,
@@ -1208,7 +1337,9 @@ class NotificationStartupRestoreTests {
                     }
                     GlucoseNotificationContent renderGlucoseNotification(int kind, float value, String message,
                             notGlucose glucose, String type, boolean once,
-                            CurrentDisplaySource.Snapshot snapshot, boolean alreadyResolved, boolean reusable) {
+                            CurrentDisplaySource.Snapshot snapshot, boolean alreadyResolved, boolean reusable,
+                            List<NotificationMultiSensorSource.PeerCurrent> peers,
+                            NotificationMultiSensorSource.PeerCurrent displayedPeer, String configuredPrimary) {
                         if (reusable && NotificationRefreshPolicy.mayReusePublication(renderInputs,
                                 publishedInputsFingerprint, keeprunning.theservice, publishedContentOwner,
                                 uptime - publishedInputsAtElapsed)) {
@@ -1220,6 +1351,7 @@ class NotificationStartupRestoreTests {
                         }
                         GlucoseNotificationContent content = renderGlucoseNotification(
                                 kind, value, message, glucose, type, once, snapshot, alreadyResolved);
+                        lastRender.peerOnly = displayedPeer != null;
                         content.inputsFingerprint = renderInputs;
                         return content;
                     }

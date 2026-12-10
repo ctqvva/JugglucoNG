@@ -150,7 +150,7 @@ fun MainScreen(
     // Readings come from the shared snapshot: the home list used to run its own
     // main-thread history read on every refresh, on top of the chart's.
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
-    val isMmol = snapshot?.isMmol ?: storeSnapshot.isMmol
+    val isMmol = storeSnapshot.isMmol
     val viewMode = storeSnapshot.viewMode
     val recent = remember(storeSnapshot) { WearGlucoseStore.recent(count = 6) }
     val newestReading = recent.firstOrNull()
@@ -226,14 +226,14 @@ fun MainScreen(
                         headlineTopPadding = heroBottom,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (newestReading != null && status.hasData) {
+                    if (newestReading != null && status.isFresh) {
                         HeroCard(
                             point = newestReading,
                             isMmol = isMmol,
                             viewMode = viewMode,
                             stale = status.isStale,
                             deltaText = if (showDelta && status.isFresh) deltaText else "",
-                            sensorId = snap?.sensorId,
+                            sensorId = storeSnapshot.sensorId,
                             velocity = velocities[newestReading.timestamp] ?: 0f,
                             peers = peerReadings,
                             onClick = { onCalibrateReading(newestReading) },
@@ -254,6 +254,9 @@ fun MainScreen(
                         Column(
                             Modifier
                                 .align(Alignment.TopCenter)
+                                .onSizeChanged {
+                                    heroBottom = with(density) { it.height.toDp() }
+                                }
                                 .padding(top = 32.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
@@ -261,10 +264,21 @@ fun MainScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                stringResource(if (status.kind == DisplayDataState.Kind.NO_SENSOR) R.string.no_sensor_title else R.string.nodata),
+                                when {
+                                    status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
+                                    status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
+                                    else -> stringResource(R.string.nodata)
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,
                             )
+                            if (peerReadings.isNotEmpty()) {
+                                HeroPeerStrip(
+                                    peers = peerReadings,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                )
+                            }
                         }
                     }
                 }

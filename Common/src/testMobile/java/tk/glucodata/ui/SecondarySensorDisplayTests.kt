@@ -41,14 +41,11 @@ class SecondarySensorDisplayTests {
     }
 
     @Test
-    fun heroKeepsPeerAlongsideMainRawAndCalibrationLanes() {
-        val peer = peer("peer")
-        for (mode in 0..3) {
-            val calibrated = DisplayValueResolver.resolve(112f, 138f, mode, false, calibratedValue = 120f)
-            assertSame(peer, SecondarySensorDisplay.peerForHero(calibrated, "main", listOf(peer), now, timeout))
-        }
-        assertNull(SecondarySensorDisplay.peerForHero(main, "main", listOf(peer.copy(timeMillis = 0L)), now, timeout))
-        assertNull(SecondarySensorDisplay.peerForHero(null, "main", listOf(peer), now, timeout))
+    fun heroKeepsFreshPeerWhenMainHasNoReadingOrIdentity() {
+        val fresh = peer("peer")
+        assertSame(fresh, SecondarySensorDisplay.peerForHero("main", listOf(fresh), now, timeout))
+        assertSame(fresh, SecondarySensorDisplay.peerForHero(null, listOf(fresh), now, timeout))
+        assertNull(SecondarySensorDisplay.peerForHero("main", listOf(fresh.copy(timeMillis = 0L)), now, timeout))
     }
 
     @Test
