@@ -554,6 +554,7 @@ static bool verifyTLSHost(SSL *ssl,const std::string &hostName) {
 }
 
 std::pair<std::vector<char>,int> ContextHTTPS::request(const std::string_view host,int port,const std::string_view path,const std::string_view TYPE,const std::span<const char> input, const std::string_view header,const HTTPSRequestOptions &options) {
+    if(options.requestSent) *options.requestSent=false;
     std::vector<char> uit;   
     if(error) {
         return {uit,-1};
@@ -672,6 +673,7 @@ std::pair<std::vector<char>,int> ContextHTTPS::request(const std::string_view ho
        }
    if(written!=requestsize)
        return {uit,-1};
+   if(options.requestSent) *options.requestSent=true;
    LOGGERHTTPS("after SSL_write %d\n", requestsize);
    if(options.responseTimeoutMilliseconds>0)
        deadline.restart(options.responseTimeoutMilliseconds);

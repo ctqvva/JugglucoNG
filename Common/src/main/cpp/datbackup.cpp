@@ -796,30 +796,10 @@ int updateone::sendCloneJournalSnapshot() {
     if (json.empty())
         return 2;
 
-    // A journal snapshot is stable until a local treatment changes. Avoid
-    // resending it with every glucose update, but resend after ICE creates a
-    // new agent so a restarted receiver is backfilled immediately.
-    static std::string lastPayload[maxallhosts];
-    static uint64_t lastConnectionGeneration[maxallhosts] = {};
-    const uint64_t connectionGeneration = connect->senderConnectionGeneration();
-    if (allindex >= 0 && allindex < maxallhosts &&
-        lastPayload[allindex] == json &&
-        lastConnectionGeneration[allindex] == connectionGeneration) {
-        return 2;
-    }
-    static constexpr std::string_view path = "mirror/journal.json";
-    if (!connect->senddata(
-            getcrypt(), 0,
-            reinterpret_cast<const senddata_t *>(json.data()),
-            static_cast<int>(json.size()), path)) {
+    const int result = connect->pushCloneJournalSnapshot(getcrypt(), json);
+    if (!result)
         LOGGER("sendCloneJournalSnapshot failed for host=%d\n", allindex);
-        return 0;
-    }
-    if (allindex >= 0 && allindex < maxallhosts) {
-        lastPayload[allindex] = json;
-        lastConnectionGeneration[allindex] = connectionGeneration;
-    }
-    return 1;
+    return result;
 }
 
 

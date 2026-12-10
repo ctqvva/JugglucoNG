@@ -70,6 +70,7 @@ bool side;
 std::atomic_bool endConnect{false};
 std::atomic_bool isConnected{false};
 std::mutex rendezvousMutex;
+RendezvousRetryWake rendezvousRetryWake;
 std::shared_ptr<std::atomic_bool> rendezvousCancellation{
         std::make_shared<std::atomic_bool>(false)};
 std::mutex generationWatchMutex;
@@ -82,8 +83,7 @@ std::string acceptedLocalPeerGeneration;
 std::atomic<int> generationWatchCapability{0};
 std::atomic_bool remoteDescriptionSet{false};
 std::atomic_bool remoteDescriptionWasLocal{false};
-std::mutex localSignalMutex;
-std::shared_ptr<LocalICESignalSession> localSignal;
+LocalICESignalSlot<> localSignal;
 // The rendezvous /address reader may outlive initAgent(): after the START
 // handshake the server can still hold its poll. It feeds candidates into the
 // agent, so it must be joined before that agent is destroyed.
@@ -201,13 +201,19 @@ std::shared_ptr<const std::atomic_bool> currentRendezvousCancellation() {
         return rendezvousCancellation;
         }
 void cancelRendezvous() {
+        {
         std::lock_guard<std::mutex> lock(rendezvousMutex);
         rendezvousCancellation->store(true,std::memory_order_release);
         }
+        rendezvousRetryWake.notify();
+        }
 void beginRendezvous() {
+        {
         std::lock_guard<std::mutex> lock(rendezvousMutex);
         rendezvousCancellation->store(true,std::memory_order_release);
         rendezvousCancellation=std::make_shared<std::atomic_bool>(false);
+        }
+        rendezvousRetryWake.notify();
         }
 std::shared_ptr<const std::atomic_bool> beginGenerationWatch() {
         std::lock_guard<std::mutex> lock(generationWatchMutex);
@@ -234,20 +240,13 @@ void clearAcceptedLocalPeerGeneration() {
         acceptedLocalPeerGeneration.clear();
         }
 std::shared_ptr<LocalICESignalSession> currentLocalSignal() {
-        std::lock_guard<std::mutex> lock(localSignalMutex);
-        return localSignal;
+        return localSignal.current();
         }
 void replaceLocalSignal(std::shared_ptr<LocalICESignalSession> replacement) {
-        std::shared_ptr<LocalICESignalSession> previous;
-        {
-        std::lock_guard<std::mutex> lock(localSignalMutex);
-        previous=std::exchange(localSignal,std::move(replacement));
-        }
-        if(previous)
-            previous->stop();
+        localSignal.replace(std::move(replacement));
         }
 void cancelLocalSignal() {
-        replaceLocalSignal(nullptr);
+        localSignal.cancel();
         }
 RendezvousEndpoint activeRendezvousEndpoint() {
         std::lock_guard<std::mutex> lock(activeRendezvousMutex);
@@ -394,9 +393,12 @@ void releaseReceiverThread() {
         // Publish the new agent before negotiation begins. libjuice can invoke
         // state and candidate callbacks synchronously from initAgent().
         agent.store(theagent);
-       if(!initAgent(theagent,allindex)) {
+       if(!initAgent(theagent,allindex)||endConnect.load()||finish.load()) {
                 phase=FailedInitAgent;
                 cancelGenerationWatch();
+                // Stop/join discovery before destroying the failed agent. Its
+                // Wi-Fi lease is needed during negotiation, not between attempts.
+                cancelLocalSignal();
                 LOGGER("end ICEConnect::newConnection failed allindex=%d, juice_destroy(%p)\n",allindex,theagent);
                 stopCandidateReader();
                 turnRelayRotation.failedAttempt(currentAgentGeneration());
@@ -435,6 +437,7 @@ void endConnection() override{
                 }
         destruct _{[this]{initrunning.clear();}};
         LOGGERICE("%d: ICEConnect::endConnection allindex=%d agent=%p\n",side,allindex,agent.load());
+        cancelLocalSignal();
         stopCandidateReader();
         turnRelayRotation.failedAttempt(currentAgentGeneration());
         juice_agent *wasagent=agent.exchange(nullptr);

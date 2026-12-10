@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run production calibration push, pull and response code over an in-memory wire."""
+"""Run production Clone calibration and journal delivery over an in-memory wire."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -53,7 +53,14 @@ struct TestClock {
 };
 struct Connect {
     CloneAcknowledgedDelivery<64, 16 * 1024, 15 * 60, TestClock> cloneCalibrationProfiles;
+    CloneAcknowledgedDelivery<1, static_cast<size_t>(INT32_MAX)> cloneJournalSnapshot;
     std::vector<std::pair<std::string, std::string>> writes;
+    bool resetDuringWrite = false, reconnectDuringWrite = false;
+    void resetCloneDeliveryCaches() {
+        cloneCalibrationProfiles.reset();
+        cloneJournalSnapshot.reset();
+    }
+    int pushCloneJournalSnapshot(crypt_t *, std::string_view);
     bool ice = true, failApply = false, failPush = false;
     std::string applied;
     std::vector<uint8_t> wire;
@@ -69,7 +76,9 @@ struct Connect {
     int pushMirrorCalibrationProfile(crypt_t *, std::string_view, std::string_view);
     bool senddata(crypt_t *, int offset, const senddata_t *data,
                   int bytes, std::string_view path) {
-        assert(offset == 0 && isMirrorCalibrationProfilePath(path));
+        assert(offset == 0 && (isMirrorCalibrationProfilePath(path) || path == "mirror/journal.json"));
+        if (resetDuringWrite) resetCloneDeliveryCaches();
+        if (reconnectDuringWrite) ++generation;
         writes.emplace_back(path, std::string(reinterpret_cast<const char *>(data), bytes));
         if (failPush) return false;
         if (!failApply) applied = writes.back().second;
@@ -212,6 +221,30 @@ int main() {
     receiverProfile = deletion;
     assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1 && imported == deletion);
 
+    Connect journal;
+    assert(journal.pushCloneJournalSnapshot(nullptr, original) == 1);
+    assert(journal.pushCloneJournalSnapshot(nullptr, original) == 2);
+    assert(journal.writes.size() == 1 && journal.writes.back().first == "mirror/journal.json");
+    journal.failPush = true;
+    assert(journal.pushCloneJournalSnapshot(nullptr, edit) == 0);
+    journal.failPush = false;
+    assert(journal.pushCloneJournalSnapshot(nullptr, edit) == 1);
+    ++journal.generation; // Peer restart increments the logical sender generation.
+    assert(journal.pushCloneJournalSnapshot(nullptr, edit) == 1);
+    assert(journal.pushCloneJournalSnapshot(nullptr, edit) == 2);
+    journal.resetCloneDeliveryCaches(); // Explicit resync on the same connection.
+    assert(journal.pushCloneJournalSnapshot(nullptr, edit) == 1);
+    journal.reconnectDuringWrite = true;
+    assert(journal.pushCloneJournalSnapshot(nullptr, deletion) == 1);
+    journal.reconnectDuringWrite = false;
+    assert(journal.pushCloneJournalSnapshot(nullptr, deletion) == 1);
+    journal.resetDuringWrite = true;
+    assert(journal.pushCloneJournalSnapshot(nullptr, original) == 1);
+    journal.resetDuringWrite = false;
+    assert(journal.pushCloneJournalSnapshot(nullptr, original) == 1);
+    Connect differentPeer; // Never reuse a previous host-slot cache.
+    assert(differentPeer.pushCloneJournalSnapshot(nullptr, original) == 1);
+
     Connect tcp; tcp.ice = false;
     assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
     assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
@@ -224,7 +257,7 @@ int main() {
         subprocess.run(['c++', '-std=c++20', '-I', str(ROOT / 'Common/src/main/cpp'),
                         str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
         subprocess.run([str(path / 'test')], check=True)
-    print('Mirror calibration receiver-to-master protocol tests passed')
+    print('Mirror calibration and journal delivery tests passed')
 
 
 if __name__ == '__main__':
