@@ -70,6 +70,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                 }
                 WidgetContent(
                     currentDisplay = state.currentDisplay,
+                    unavailableText = state.unavailableText,
                     history = state.history,
                     activeSensorSerial = state.activeSensorSerial,
                     viewMode = state.viewMode,
@@ -84,6 +85,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
 
     private data class WidgetState(
         val currentDisplay: CurrentDisplaySource.Snapshot?,
+        val unavailableText: String,
         val history: List<GlucosePoint>,
         val activeSensorSerial: String?,
         val viewMode: Int,
@@ -113,13 +115,17 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val chartModel = NotificationChartModelSource.build(
             context, chartHistory, activeSensorSerial, viewMode, hasCalibration, peerSeries, start,
         )
+        val latestReadingMillis = NotificationMultiSensorSource.latestReadingMillis(
+            activeSensorSerial, dataState.latestTimestampMillis
+        )
         return WidgetState(
             currentDisplay = resolvedDisplay?.takeIf { dataState.isFresh },
+            unavailableText = NotificationMultiSensorSource.unavailableValue(context, latestReadingMillis),
             history = chartHistory,
             activeSensorSerial = activeSensorSerial,
             viewMode = viewMode,
             hasCalibration = hasCalibration,
-            peers = NotificationMultiSensorSource.valueItems(peerCurrents, true),
+            peers = NotificationMultiSensorSource.valueItems(peerCurrents, true, true),
             peerSeries = peerSeries,
             chartModel = chartModel
         )
@@ -128,6 +134,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     @Composable
     private fun WidgetContent(
         currentDisplay: CurrentDisplaySource.Snapshot?,
+        unavailableText: String,
         history: List<GlucosePoint>,
         activeSensorSerial: String?,
         viewMode: Int,
@@ -153,10 +160,10 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val glucoseColor = remember(displayValue, isMmol) {
             NotificationChartDrawer.getGlucoseColor(context, displayValue, isMmol)
         }
-        val valueText = currentDisplay?.fullFormatted ?: NotificationMultiSensorSource.UNAVAILABLE_VALUE
+        val valueText = currentDisplay?.fullFormatted ?: unavailableText
         val rate = currentDisplay?.rate ?: Float.NaN
         val valueBitmap = remember(valueText, glucoseColor, peers, fontSize, fontWeight, useSystemFont,
-            showArrow, rate, arrowScale, isMmol, currentDisplay != null) {
+            showArrow, rate, arrowScale, isMmol, currentDisplay != null, activeSensorSerial) {
             val color = if (currentDisplay != null) glucoseColor else
                 NotificationChartDrawer.notificationChartPrimaryValueColor(context, Float.NaN, isMmol, activeSensorSerial, peers.isNotEmpty())
             NotificationChartDrawer.drawMultiGlucoseText(

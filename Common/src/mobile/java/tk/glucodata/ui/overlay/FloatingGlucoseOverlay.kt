@@ -887,7 +887,7 @@ internal fun overlayPeerOnlyContent(
     val peer = SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis)
     return FloatingOverlayContent(
         primary = tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE,
-        secondary = peer?.primaryStr,
+        secondary = peer?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { peers.isNotEmpty() },
         delta = null,
         trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
             TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)

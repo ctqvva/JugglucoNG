@@ -1474,6 +1474,31 @@ public class NotificationChartDrawer {
             }
         }
 
+        // Unavailable slots use the same compact age as the phone notification.
+        // Keep the age below its own dash rather than treating it as another value.
+        String unavailablePrefix = NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ";
+        if (text.startsWith(unavailablePrefix) && text.length() > unavailablePrefix.length()) {
+            String dash = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+            String age = text.substring(unavailablePrefix.length());
+            Paint agePaint = new Paint(paint);
+            agePaint.setTextSize(textSize * 0.62f);
+            paint.setColor(color);
+            agePaint.setColor(color);
+            agePaint.setAlpha(Math.round(Color.alpha(color) * SensorVisuals.UNAVAILABLE_AGE_ALPHA));
+            int rowHeight = Math.max(1, (int) (28 * density * fontSizeScale));
+            Paint.FontMetrics ageMetrics = agePaint.getFontMetrics();
+            int ageHeight = Math.max(1, (int) Math.ceil(ageMetrics.descent - ageMetrics.ascent));
+            int width = Math.max(1, (int) Math.ceil(Math.max(paint.measureText(dash), agePaint.measureText(age))) + 1);
+            Bitmap bitmap = Bitmap.createBitmap(width, rowHeight + ageHeight, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            Paint.FontMetrics metrics = paint.getFontMetrics();
+            canvas.drawText(dash, (width - paint.measureText(dash)) / 2f,
+                    rowHeight / 2f - (metrics.ascent + metrics.descent) / 2f, paint);
+            canvas.drawText(age, (width - agePaint.measureText(age)) / 2f,
+                    rowHeight - ageMetrics.ascent, agePaint);
+            return bitmap;
+        }
+
         // Parse up to 3 parts: "Primary · Secondary · Tertiary" (hero card format)
         String part1 = text;
         String part2 = null;
@@ -1657,17 +1682,21 @@ public class NotificationChartDrawer {
 
         ArrayList<Bitmap> bitmaps = new ArrayList<>();
         ArrayList<Boolean> isArrow = new ArrayList<>();
+        ArrayList<Integer> alignmentHeights = new ArrayList<>();
 
         Bitmap primaryBitmap = drawGlucoseText(context, primaryText, primaryColor, fontSizeScale, fontWeight,
                 useSystemFont, secondaryColor, tertiaryColor);
         bitmaps.add(primaryBitmap);
         isArrow.add(false);
+        alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * fontSizeScale)));
         if (drawArrows && !Float.isNaN(primaryArrowRate)) {
             // drawArrow renders at 20dp * scale; size the arrow relative to the
             // value bitmap (text renders at 2x density internally).
             float arrowScale = (primaryBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-            bitmaps.add(drawArrow(context, primaryArrowRate, isMmol, primaryArrowColor, arrowScale));
+            Bitmap arrow = drawArrow(context, primaryArrowRate, isMmol, primaryArrowColor, arrowScale);
+            bitmaps.add(arrow);
             isArrow.add(true);
+            alignmentHeights.add(arrow.getHeight());
         }
 
         for (ValueItem item : peerValues) {
@@ -1686,10 +1715,13 @@ public class NotificationChartDrawer {
                     useSystemFont);
             bitmaps.add(peerBitmap);
             isArrow.add(false);
+            alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * (fontSizeScale * 0.72f))));
             if (drawArrows && !Float.isNaN(item.rate)) {
                 float arrowScale = (peerBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-                bitmaps.add(drawArrow(context, item.rate, isMmol, subtleColor, arrowScale));
+                Bitmap arrow = drawArrow(context, item.rate, isMmol, subtleColor, arrowScale);
+                bitmaps.add(arrow);
                 isArrow.add(true);
+                alignmentHeights.add(arrow.getHeight());
             }
         }
         if (bitmaps.size() <= 1) {
@@ -1701,7 +1733,9 @@ public class NotificationChartDrawer {
         // Gaps are measured up front: each bitmap is recycled once drawn.
         int[] gaps = new int[bitmaps.size()];
         int totalWidth = 0;
-        int maxHeight = 1;
+        int rowHeight = 1;
+        for (int height : alignmentHeights) rowHeight = Math.max(rowHeight, height);
+        int maxHeight = rowHeight;
         for (int i = 0; i < bitmaps.size(); i++) {
             Bitmap bitmap = bitmaps.get(i);
             totalWidth += bitmap.getWidth();
@@ -1709,7 +1743,7 @@ public class NotificationChartDrawer {
                 gaps[i] = isArrow.get(i) ? arrowGap(bitmaps.get(i - 1)) : gap;
                 totalWidth += gaps[i];
             }
-            maxHeight = Math.max(maxHeight, bitmap.getHeight());
+            maxHeight = Math.max(maxHeight, (int) Math.ceil((rowHeight - alignmentHeights.get(i)) / 2f) + bitmap.getHeight());
         }
         Bitmap output = Bitmap.createBitmap(Math.max(1, totalWidth), maxHeight, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(output);
@@ -1719,7 +1753,7 @@ public class NotificationChartDrawer {
             if (i > 0) {
                 x += gaps[i];
             }
-            float y = (maxHeight - bitmap.getHeight()) / 2.0f;
+            float y = (rowHeight - alignmentHeights.get(i)) / 2.0f;
             canvas.drawBitmap(bitmap, x, y, null);
             x += bitmap.getWidth();
             if (!bitmap.isRecycled()) {

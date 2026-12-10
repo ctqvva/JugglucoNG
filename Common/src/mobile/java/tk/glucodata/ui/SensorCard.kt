@@ -6,6 +6,7 @@ import tk.glucodata.ui.components.IconButtonTooltip
 import android.text.format.DateUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.catch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -2174,7 +2175,9 @@ fun SensorCard(
     val isHandedOff = sensor.handoffUiState != SensorHandoffUiState.NONE
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
     val persistedReadingResult by remember(sensor.serial) {
-        HistoryRepository().getLatestReadingFlowForSensor(sensor.serial).map { Result.success(it) }
+        HistoryRepository().getLatestReadingFlowForSensor(sensor.serial)
+            .map { Result.success(it) }
+            .catch { emit(Result.failure(it)) }
     }.collectAsStateWithLifecycle(initialValue = null)
     val latestPersistedReading = persistedReadingResult?.getOrNull()
     val currentSnapshot = remember(
@@ -2210,7 +2213,11 @@ fun SensorCard(
     // and a completed query with no reading must not select the same reach state.
     var savedReadingMillis by rememberSaveable(sensor.serial) { mutableStateOf<Long?>(null) }
     val reachReadingMillis = currentSnapshot?.timeMillis
-        ?: if (persistedReadingResult != null) 0L else savedReadingMillis
+        ?: when {
+            persistedReadingResult?.isFailure == true -> savedReadingMillis ?: 0L
+            persistedReadingResult != null -> 0L
+            else -> savedReadingMillis
+        }
     SideEffect { savedReadingMillis = reachReadingMillis }
     var cloneHealthNowMillis by remember(sensor.serial) {
         mutableStateOf(System.currentTimeMillis())

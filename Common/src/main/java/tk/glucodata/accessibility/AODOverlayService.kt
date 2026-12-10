@@ -608,7 +608,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         currentChartAnchorFraction = estimateChartAnchorFraction(overlayChartPoints, startT, endT)
         val hasCalibration = tk.glucodata.NightscoutCalibration.hasCalibrationForViewMode(activeSensorSerial, viewMode)
         // Same freshness rule as the dashboard hero and the ongoing notification: past
-        // glucosetimeout the number and arrow give way to "No new value since …", while
+        // glucosetimeout the number and arrow give way to a dash and compact age, while
         // the chart keeps the history.
         val dataState = tk.glucodata.DisplayDataState.resolve(
             sensorPresent = !activeSensorSerial.isNullOrBlank(),
@@ -642,7 +642,13 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         peerCurrents.forEach { peer ->
             peer.snapshot?.let { tk.glucodata.GlucoseUpdateBroadcaster.armFreshnessDeadline(it.timeMillis) }
         }
-        val peerValueItems = NotificationMultiSensorSource.valueItems(peerCurrents, true)
+        val latestReadingMillis = NotificationMultiSensorSource.latestReadingMillis(
+            activeSensorSerial, dataState.latestTimestampMillis
+        )
+        if (!dataState.isFresh) {
+            valStr = NotificationMultiSensorSource.unavailableValue(this, latestReadingMillis)
+        }
+        val peerValueItems = NotificationMultiSensorSource.valueItems(peerCurrents, true, true)
         val primaryDisplayColor = if (!dataState.isFresh) {
             if (usesLightPalette) android.graphics.Color.WHITE else android.graphics.Color.BLACK
         } else if (peerValueItems.isNotEmpty()) {

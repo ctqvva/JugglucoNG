@@ -94,7 +94,7 @@ class FloatingOverlayFreshnessTests {
         val expired = overlayPeerOnlyContent("primary", listOf(peer), start + window + 1,
             showArrow = true)
         assertEquals("—", expired.primary)
-        assertNull(expired.secondary)
+        assertEquals("—", expired.secondary)
         assertNull(expired.trend)
     }
 }
