@@ -198,6 +198,7 @@ class DashboardHeaderLayoutTests {
         showPeer: () -> Boolean = { paired },
         extraPeerCount: () -> Int = { 0 },
         primaryFresh: () -> Boolean = { true },
+        primaryHasHistory: Boolean = true,
         themeMode: ThemeMode = ThemeMode.LIGHT,
         keepPeerSlot: Boolean = false,
         status: () -> String = { "" }
@@ -227,6 +228,8 @@ class DashboardHeaderLayoutTests {
                         listOf(peer) + List(extraPeerCount()) { index ->
                             PeerCurrentReading("EXTRA${index + 2}", "${index + 4},2", null, 0f, at)
                         }
+                    } else if (keepPeerSlot) {
+                        listOf(peer.copy(timeMillis = at - 13 * 60_000L, available = false))
                     } else emptyList()
                     var expanded by remember { mutableStateOf(false) }
                     val expansion = rememberSensorCardExpansion(expanded)
@@ -253,9 +256,11 @@ class DashboardHeaderLayoutTests {
                                 peerReadings = peers,
                                 dataState = if (primaryFresh()) {
                                     DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at)
-                                } else {
+                                } else if (primaryHasHistory) {
                                     val old = at - 8 * 60_000L
                                     DisplayDataState.Status(DisplayDataState.Kind.STALE, true, old, now - old)
+                                } else {
+                                    DisplayDataState.resolve(true, 0L, 0L)
                                 },
                                 isMmol = true,
                                 showDelta = true,
@@ -301,13 +306,25 @@ class DashboardHeaderLayoutTests {
         saveHeader("light")
 
         compose.runOnIdle { peerFresh = false }
-        compose.onNodeWithText("No data available").assertIsDisplayed()
+        compose.onNodeWithText("8m", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("13m", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(healthyHeight, height(), 1f)
 
         compose.runOnIdle { primaryFresh = true }
         compose.onNodeWithText("7,8", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("3,7", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(healthyHeight, height(), 1f)
+    }
+
+    @Test fun pendingPrimaryHistoryDoesNotFlashLegacyConnectionTextBesideFreshPeer() {
+        header(
+            showReadingAge = false, paired = true, primaryFresh = { false },
+            primaryHasHistory = false, status = { "Connected, waiting for data..." },
+        )
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Connected, waiting for", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test fun stalePrimaryAndFreshPeerFitNarrowDarkHeaderAtLargeFont() {

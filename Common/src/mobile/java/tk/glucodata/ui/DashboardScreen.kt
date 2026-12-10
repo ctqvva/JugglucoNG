@@ -1137,26 +1137,26 @@ fun DashboardScreen(
                     nowMillis = freshnessTick
                 )
             }
-            val selectedReach = selectedSensorIds.map { id ->
+            val lastReadingsBySensor = selectedSensorIds.associateWith { id ->
                 key(id) {
                     val isPrimary = SensorIdentity.matches(id, reachSensor)
-                    val latest = if (isPrimary) reachLatestMillis else {
+                    if (isPrimary) dashboardDataState.latestTimestampMillis else {
                         val peerLatest by remember(id) {
                             tk.glucodata.data.HistoryRepository().getLatestReadingFlowForSensor(id)
                         }.collectAsStateWithLifecycle(initialValue = null)
-                        peerLatest?.timestamp ?: 0L
+                        val current = peerCurrentReadings.firstOrNull { SensorIdentity.matches(it.sensorId, id) }
+                        maxOf(peerLatest?.timestamp ?: 0L, current?.timeMillis ?: 0L)
                     }
-                    val current = if (isPrimary) dashboardCurrentSnapshot?.timeMillis else {
-                        peerCurrentReadings.firstOrNull { SensorIdentity.matches(it.sensorId, id) }?.timeMillis
-                    }
-                    id to rememberSensorReach(id, maxOf(latest, current ?: 0L), connectionOnly = true)
                 }
             }
-            val lastReadingsBySensor = selectedReach.associate { (id, state) -> id to state.lastReadingMs }
-            val unreachableSensors = selectedReach.filter { it.second.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH }
-            val dashboardReach = unreachableSensors.firstOrNull()?.second
-            val unreachableNames = unreachableSensors.takeIf { selectedSensorIds.size > 1 }?.joinToString(", ") {
-                tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(context, it.first) ?: it.first
+            val dashboardReach = rememberSensorReach(
+                reachSensor, dashboardDataState.latestTimestampMillis, connectionOnly = true
+            ).takeIf { reachSensor.isNotBlank() && it.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH }
+            val unreachableNames = if (dashboardReach != null && selectedSensorIds.size > 1) {
+                tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(context, reachSensor)
+                    ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(tk.glucodata.SensorDisplayName.resolve(reachSensor))
+            } else {
+                null
             }
             val adaptiveMetrics = rememberAdaptiveWindowMetrics()
             val isLandscape = adaptiveMetrics.isLandscape

@@ -2,9 +2,9 @@ package tk.glucodata.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import tk.glucodata.ui.util.SensorReadingAgeUnit
-import tk.glucodata.ui.util.nextSensorReadingAgeDelay
-import tk.glucodata.ui.util.sensorReadingAge
+import tk.glucodata.SensorReadingAgeUnit
+import tk.glucodata.nextSensorReadingAgeDelay
+import tk.glucodata.sensorReadingAge
 
 /**
  * The counter is now shared by the sensor card, the dashboard sensor panel and
@@ -41,6 +41,19 @@ class SensorReadingAgeTests {
         val age = sensorReadingAge(now, now - (12L * 60_000L + 59_000L))
         assertEquals(SensorReadingAgeUnit.MINUTES, age.unit)
         assertEquals(12, age.amount)
+    }
+
+    @Test
+    fun hoursKeepMinutesAndDaysKeepHours() {
+        val hours = sensorReadingAge(now, now - (3L * 60L + 12L) * 60_000L)
+        assertEquals(SensorReadingAgeUnit.HOURS, hours.unit)
+        assertEquals(3, hours.amount)
+        assertEquals(12, hours.remainder)
+        val days = sensorReadingAge(now, now - (4L * 24L + 21L) * 3_600_000L)
+        assertEquals(SensorReadingAgeUnit.DAYS, days.unit)
+        assertEquals(4, days.amount)
+        assertEquals(21, days.remainder)
+        assertEquals(3_599_000L, nextSensorReadingAgeDelay(now, now - 86_401_000L))
     }
 
     @Test

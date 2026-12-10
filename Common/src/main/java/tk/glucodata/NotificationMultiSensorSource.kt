@@ -1,10 +1,11 @@
 package tk.glucodata
 
 object NotificationMultiSensorSource {
+    const val UNAVAILABLE_VALUE = "—"
+
     /**
      * One selected peer (non-primary) sensor with its current snapshot.
-     * [snapshot] is null when the peer has no fresh reading; such peers are
-     * skipped for value items but still chart their history.
+     * [snapshot] is null when the peer has no fresh reading.
      */
     class PeerCurrent(
         @JvmField val sensorId: String,
@@ -61,13 +62,18 @@ object NotificationMultiSensorSource {
     }
 
     @JvmStatic
-    fun valueItems(peerCurrents: List<PeerCurrent>): List<NotificationChartDrawer.ValueItem> =
+    @JvmOverloads
+    fun valueItems(
+        peerCurrents: List<PeerCurrent>,
+        includeUnavailable: Boolean = false
+    ): List<NotificationChartDrawer.ValueItem> =
         peerCurrents.mapNotNull { peer ->
-            val snapshot = peer.snapshot ?: return@mapNotNull null
+            val snapshot = peer.snapshot
+            if (snapshot == null && !includeUnavailable) return@mapNotNull null
             NotificationChartDrawer.ValueItem(
-                snapshot.fullFormatted,
+                snapshot?.fullFormatted ?: UNAVAILABLE_VALUE,
                 peer.colorArgb,
-                snapshot.rate
+                snapshot?.rate ?: Float.NaN
             )
         }
 

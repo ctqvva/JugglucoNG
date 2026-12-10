@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.TypefaceSpan;
@@ -18,6 +19,9 @@ final class CustomGlucoseNotification {
 
     /** Same length as " · ", so offsets found in the plain text still hold. */
     private static final String SEPARATOR = "\u2004\u2022\u2004";
+    private static final float PEER_VALUE_SCALE = 0.78f;
+    private static final float UNAVAILABLE_DASH_SCALE = 0.675f;
+    private static final float UNAVAILABLE_AGE_SCALE = 0.42f;
 
     static RemoteViews values(Context context, boolean expanded, CharSequence primary,
             int primaryColor, int secondaryColor, int tertiaryColor,
@@ -40,7 +44,7 @@ final class CustomGlucoseNotification {
         int weight = fontWeight == 300 || fontWeight == 500 ? fontWeight : 400;
         float safeArrowScale = Float.isFinite(arrowScale) && arrowScale >= 0.5f && arrowScale <= 1.5f ? arrowScale : 1f;
         bindValue(context, views, R.id.notification_glucose, R.id.notification_glucose_image,
-                styledValue(primary, secondaryColor, tertiaryColor), primaryColor, textSize, textUnit,
+                styledValue(primary, primaryColor, secondaryColor, tertiaryColor, 1f), primaryColor, textSize, textUnit,
                 textPixels, weight, systemFont);
         // Spacing relative to a 22-unit primary text: 5 units beside arrows (2.5
         // left the arrow closer than the separator dot's gaps), 8 between sensors.
@@ -57,9 +61,10 @@ final class CustomGlucoseNotification {
                     peer.color, SensorVisuals.PEER_TEXT_BLEND);
             RemoteViews item = new RemoteViews(context.getPackageName(), R.layout.notification_phone_peer);
             startPadding(context, item, R.id.notification_peer_group, sensorGap);
-            float peerPixels = textPixels * 0.78f;
+            float peerPixels = textPixels * PEER_VALUE_SCALE;
             bindValue(context, item, R.id.notification_peer_value, R.id.notification_peer_image,
-                    styledValue(peer.text, secondaryColor, tertiaryColor), color, textSize * 0.78f, textUnit,
+                    styledValue(peer.text, color, secondaryColor, tertiaryColor, PEER_VALUE_SCALE),
+                    color, textSize * PEER_VALUE_SCALE, textUnit,
                     peerPixels, weight, systemFont);
             bindArrow(context, item, R.id.notification_peer_arrow, peer.rate, color,
                     peerPixels * 0.8f * safeArrowScale, arrowGap, showArrow, largeArrow);
@@ -103,18 +108,20 @@ final class CustomGlucoseNotification {
         // Light weight also uses the painter because RemoteViews cannot set a
         // numeric TextView font weight and a sans-serif-light span loses the OEM family.
         boolean nativeText = systemFont && weight != 300;
+        int maxLines = TextUtils.indexOf(text, '\n') >= 0 ? 2 : 1;
         views.setViewVisibility(textId, nativeText ? View.VISIBLE : View.GONE);
         views.setViewVisibility(imageId, nativeText ? View.GONE : View.VISIBLE);
         if (nativeText) {
             SpannableStringBuilder styled = new SpannableStringBuilder(text);
             if (styled.length() > 0) styled.setSpan(new TypefaceSpan(systemFamily(context, weight)),
                     0, styled.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            views.setInt(textId, "setMaxLines", maxLines);
             views.setTextViewText(textId, styled);
             views.setTextViewTextSize(textId, unit, size);
             views.setTextColor(textId, color);
             views.setImageViewBitmap(imageId, null);
         } else {
-            Bitmap bitmap = NotificationValueBitmap.draw(context, text, color, pixels, weight, systemFont);
+            Bitmap bitmap = NotificationValueBitmap.draw(context, text, color, pixels, weight, systemFont, maxLines);
             // Bound transported raster height even when System UI resets bitmap density.
             views.setInt(imageId, "setMaxHeight", (bitmap.getHeight() + 1) / 2);
             views.setImageViewBitmap(imageId, bitmap);
@@ -134,9 +141,23 @@ final class CustomGlucoseNotification {
         return id == 0 ? "sans-serif" : context.getResources().getString(id);
     }
 
-    private static CharSequence styledValue(CharSequence value, int secondary, int tertiary) {
+    private static CharSequence styledValue(CharSequence value, int valueColor, int secondary, int tertiary,
+            float valueScale) {
         SpannableStringBuilder text = new SpannableStringBuilder(value == null ? "" : value);
         String plain = text.toString();
+        final String unavailablePrefix = NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ";
+        if (plain.startsWith(unavailablePrefix) && plain.length() > unavailablePrefix.length()) {
+            final int ageStart = unavailablePrefix.length();
+            text.replace(ageStart - 1, ageStart, "\n");
+            text.setSpan(new RelativeSizeSpan(UNAVAILABLE_DASH_SCALE / valueScale), 0, ageStart,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new RelativeSizeSpan(UNAVAILABLE_AGE_SCALE / valueScale), ageStart, text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            final int ageColor = androidx.core.graphics.ColorUtils.setAlphaComponent(valueColor,
+                    Math.round(Color.alpha(valueColor) * SensorVisuals.UNAVAILABLE_AGE_ALPHA));
+            text.setSpan(new ForegroundColorSpan(ageColor), ageStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return text;
+        }
         int second = plain.indexOf(" · ");
         if (second < 0) return text;
         int third = plain.indexOf(" · ", second + 3);

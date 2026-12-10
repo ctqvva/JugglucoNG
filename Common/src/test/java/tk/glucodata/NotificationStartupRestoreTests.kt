@@ -443,8 +443,8 @@ class NotificationStartupRestoreTests {
         assertEquals(2, serviceCalls(svc).size)
         val status = lastServiceNotification(svc)
         val title = titleOf(status)
-        assertTrue("status carries actual time: $title", title!!.startsWith("No new value since "))
-        assertTrue(title.length > "No new value since ".length + 3)
+        assertTrue("status carries actual time: $title", title!!.startsWith("No new value for "))
+        assertTrue(title.length > "No new value for ".length)
         assertTrue(boolOf(status, "showWhen"))
         assertEquals(now - 400_000L, whenOf(status))
     }
@@ -458,7 +458,27 @@ class NotificationStartupRestoreTests {
         foregroundno(h, svc)
         assertTrue(drainOne(h))
         assertEquals(0, get(h, "renderCalls") as Int)
-        assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value since "))
+        assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value for "))
+    }
+
+    @Test fun bothStaleSensorsShowTheirAgesDuringRestoreAndRefresh() {
+        val h = harness()
+        val now = System.currentTimeMillis()
+        val primary = snapshotAt(now - 8 * 60_000L, 150f)
+        val peer = peerWith(snapshotAt(now - 13 * 60_000L, 130f))
+        nestField(peer, "snapshot").set(peer, null)
+        set(h, "peers", listOf(peer))
+        set(h, "peerLastReadingMillis", now - 13 * 60_000L)
+        set(h, "cannedSnapshot", primary)
+        val svc = newService(h)
+        foregroundno(h, svc)
+        assertTrue(drainOne(h))
+        assertEquals("No data available", titleOf(lastServiceNotification(svc)))
+        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
+        refresh(h)
+        assertEquals("No data available", titleOf(lastServiceNotification(svc)))
+        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
+        assertEquals(0, get(h, "renderCalls"))
     }
 
     @Test fun nullSnapshotWithFreshHistoryWaitsWithoutInventedValue() {
@@ -954,6 +974,7 @@ class NotificationStartupRestoreTests {
                     public long lastDisplayedCalibrationRevision;
                     public String legacyStatus = "";
                     public List<NotificationMultiSensorSource.PeerCurrent> peers = List.of();
+                    public long peerLastReadingMillis;
                     public static volatile boolean glucoseStatusDisabled = false;
                     public boolean doLog = false;
                     public static String LOG_ID = "test";
@@ -1037,6 +1058,7 @@ class NotificationStartupRestoreTests {
                             static final int no_sensors_connected = 2;
                             static final int nonewvalue = 3;
                             static final int sensor_waiting_for_reading = 4;
+                            static final int no_data_available = 5;
                         }
                         static class drawable { static final int novalue = 10; }
                     }
@@ -1049,7 +1071,17 @@ class NotificationStartupRestoreTests {
                             if (id == R.string.loading_data) return "Loading...";
                             if (id == R.string.no_sensors_connected) return "No sensors connected";
                             if (id == R.string.sensor_waiting_for_reading) return "Waiting for a reading";
-                            return "No new value since ";
+                            if (id == R.string.no_data_available) return "No data available";
+                            return "No new value for ";
+                        }
+                    }
+                    static class SensorReadingAge {
+                        static String format(TestApp context, long millis) {
+                            return ((System.currentTimeMillis() - millis) / 60_000L) + "m";
+                        }
+                        static String unavailableStatus(TestApp context, long millis) {
+                            long duration = java.lang.System.currentTimeMillis() - millis;
+                            return "No new value for " + (duration / 60_000L) + "m";
                         }
                     }
                     static class Applic {
@@ -1084,6 +1116,7 @@ class NotificationStartupRestoreTests {
                     static class Notification {
                         static final String CATEGORY_SERVICE = "service";
                         public String title;
+                        public String body;
                         public boolean showWhen = true;
                         public boolean ongoing = false;
                         public boolean startup = false;
@@ -1097,7 +1130,8 @@ class NotificationStartupRestoreTests {
                             Builder(Object ctx) {}
                             Builder setSmallIcon(int d) { return this; }
                             Builder setOnlyAlertOnce(boolean b) { return this; }
-                            Builder setContentTitle(String t) { n.title = t; return this; }
+                            Builder setContentTitle(CharSequence t) { n.title = t.toString(); return this; }
+                            Builder setContentText(CharSequence t) { n.body = t.toString(); return this; }
                             Builder setShowWhen(boolean b) { n.showWhen = b; return this; }
                             Builder setOngoing(boolean b) { n.ongoing = b; return this; }
                             Builder setVisibility(int v) { return this; }
@@ -1180,7 +1214,10 @@ class NotificationStartupRestoreTests {
                         }
                     }
                     static class NotificationMultiSensorSource {
+                        static final String UNAVAILABLE_VALUE = "—";
                         static class PeerCurrent {
+                            public String sensorId = "sensor-2";
+                            public int colorArgb = 0xff55ff55;
                             public CurrentDisplaySource.Snapshot snapshot;
                             public PeerCurrent(CurrentDisplaySource.Snapshot snapshot) { this.snapshot = snapshot; }
                         }
@@ -1195,7 +1232,20 @@ class NotificationStartupRestoreTests {
                         static long getRevision() { return onenot.calibrationRevision; }
                     }
                     static class HistoryRepositoryAccess {
-                        static long getLatestTimestampForSensorBlocking(String serial) { return 0L; }
+                        static long getLatestTimestampForSensorBlocking(String serial) {
+                            return serial.equals("sensor-2") ? onenot.peerLastReadingMillis : 0L;
+                        }
+                    }
+                    static class NotificationChartDrawer {
+                        static class ValueItem {
+                            final String text;
+                            ValueItem(String text, int color, float rate) { this.text = text; }
+                        }
+                    }
+                    static CharSequence coloredUnavailableNotificationSlots(List<NotificationChartDrawer.ValueItem> slots) {
+                        StringJoiner title = new StringJoiner("   ");
+                        for (var slot : slots) title.add(slot.text);
+                        return title.toString();
                     }
                     static class SensorBluetooth {
                         static List<SuperGattCallback> mygatts() { return List.of(new SuperGattCallback()); }
@@ -1358,7 +1408,7 @@ class NotificationStartupRestoreTests {
                     public Runnable afterReuseDecision;
                     Notification makeStaleReadingNotification(CurrentDisplaySource.Snapshot snapshot) {
                         Notification n = new Notification();
-                        n.title = staleMessage(snapshot.getTimeMillis());
+                        n.title = staleReadingStatus(snapshot.getTimeMillis());
                         n.when = snapshot.getTimeMillis();
                         n.showWhen = true;
                         n.ongoing = true;
