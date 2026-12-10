@@ -1069,9 +1069,7 @@ fun DashboardScreen(
                 refreshRevision,
                 sensorName,
                 activeSensorList,
-                latestPoint?.timestamp,
-                latestPoint?.sensorSerial,
-                latestPoint?.source,
+                latestPoint,
                 viewMode
             ) {
                 val startedMs = android.os.SystemClock.elapsedRealtime()
