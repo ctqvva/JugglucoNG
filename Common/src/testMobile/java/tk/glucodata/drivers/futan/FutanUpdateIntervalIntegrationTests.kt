@@ -153,10 +153,17 @@ class FutanUpdateIntervalIntegrationTests {
 
     @After
     fun tearDown() {
-        bridgeField.set(HistoryRepositoryAccess, previousBridge as HistoryRepositoryBridge?)
-        Applic.app = previousApp
-        SensorIdentity.invalidateCaches()
-        HistoryRepository.resetTimestampIndexForTests()
+        try {
+            // A Wear chunk writes its latest reading directly and queues its history batch.
+            // Seeing the row does not mean the coalesced batch has finished. Drain it
+            // against this test's app before the next test clears the shared database.
+            runBlocking { HistoryRepository.batchWriter.flushPending() }
+        } finally {
+            bridgeField.set(HistoryRepositoryAccess, previousBridge as HistoryRepositoryBridge?)
+            Applic.app = previousApp
+            SensorIdentity.invalidateCaches()
+            HistoryRepository.resetTimestampIndexForTests()
+        }
     }
 
     private fun record(
@@ -660,6 +667,8 @@ class FutanUpdateIntervalIntegrationTests {
 
     @Test
     fun wearSync2RoundTripsWatchEstimatesToPhoneAndPreservesAuthoritativeOnHandoffEcho(): Unit = runBlocking {
+        // The asynchronous Wear sink must not reuse another test's Room history key.
+        val watchSerial = "CB000112750817"
         setFreezeDisplayedValues(false)
         val repository = HistoryRepository(database)
         val baseSec = (System.currentTimeMillis() / 60_000L - 10L) * 60L
@@ -668,7 +677,7 @@ class FutanUpdateIntervalIntegrationTests {
         // 1. Watch direct-connect chunk arrives on Phone: authoritative 5m row in main triples,
         //    three 15s sibling estimates in EST1 trailer.
         val watchChunk = WearSync2.encodeChunk(
-            serial = sn,
+            serial = watchSerial,
             triples = longArrayOf(baseSec, 1200L, 0L),
             offset = 0,
             count = 1,
@@ -689,7 +698,7 @@ class FutanUpdateIntervalIntegrationTests {
         // Wait for async HistoryRepository writes to settle.
         var stored = emptyList<HistoryReading>()
         repeat(40) {
-            stored = database.historyDao().getReadingsSinceForSensor(sn, baseMs - 60_000L)
+            stored = database.historyDao().getReadingsSinceForSensor(watchSerial, baseMs - 60_000L)
             if (stored.size >= 4) return@repeat
             delay(25L)
         }
@@ -711,7 +720,7 @@ class FutanUpdateIntervalIntegrationTests {
         // 2. Estimate-only watch chunk (count=0, EST1 only) also lands in Phone Room as SENSOR_ESTIMATE,
         //    while an estimate colliding within <5s of authoritative baseMs is rejected and never overwrites it.
         val echoChunk = WearSync2.encodeChunk(
-            serial = sn,
+            serial = watchSerial,
             triples = LongArray(0),
             offset = 0,
             count = 0,
@@ -729,7 +738,7 @@ class FutanUpdateIntervalIntegrationTests {
         WearSync2.handleChunkNow(echoChunk, readsLocallyOverride = false, companionEnabledOverride = true)
 
         repeat(40) {
-            stored = database.historyDao().getReadingsSinceForSensor(sn, baseMs - 60_000L)
+            stored = database.historyDao().getReadingsSinceForSensor(watchSerial, baseMs - 60_000L)
             if (stored.any { it.timestamp == baseMs + 60_000L }) return@repeat
             delay(25L)
         }
@@ -744,11 +753,11 @@ class FutanUpdateIntervalIntegrationTests {
         // 3. Authoritative backfill arriving later supersedes <5s estimate while keeping sibling estimates.
         assertTrue(
             repository.storeReadingsReplacingSensorBuckets(
-                sn,
+                watchSerial,
                 listOf(
                     HistoryReading(
                         timestamp = baseMs + 62_000L,
-                        sensorSerial = sn,
+                        sensorSerial = watchSerial,
                         value = 135f,
                         rawValue = 0f,
                         rate = 0f,
@@ -758,7 +767,7 @@ class FutanUpdateIntervalIntegrationTests {
                 60_000L,
             ),
         )
-        val afterBackfill = repository.getHistoryFlowForDisplaySensor(sn, baseMs - 60_000L).first()
+        val afterBackfill = repository.getHistoryFlowForDisplaySensor(watchSerial, baseMs - 60_000L).first()
         assertEquals(
             listOf(baseMs, baseMs + 15_000L, baseMs + 30_000L, baseMs + 45_000L, baseMs + 62_000L),
             afterBackfill.map { it.timestamp },
@@ -875,6 +884,8 @@ class FutanUpdateIntervalIntegrationTests {
 
     @Test
     fun mirroredPhoneCurrentGlucoseSourceSurfacesWatchEstimateAndKeepsCalibrationAnchoredOnAuthoritative(): Unit = runBlocking {
+        // The asynchronous Wear sink must not reuse another test's Room history key.
+        val watchSerial = "CB000212750817"
         setFreezeDisplayedValues(false)
         val repository = HistoryRepository(database)
         val nowSec = System.currentTimeMillis() / 1000L
@@ -885,7 +896,7 @@ class FutanUpdateIntervalIntegrationTests {
 
         // Watch syncs an authoritative 5m reading (3m ago) and a fresh EST1 estimate (20s ago) to Phone.
         val chunk = WearSync2.encodeChunk(
-            serial = sn,
+            serial = watchSerial,
             triples = longArrayOf(authSec, 1200L, 0L),
             offset = 0,
             count = 1,
@@ -900,27 +911,27 @@ class FutanUpdateIntervalIntegrationTests {
         WearSync2.handleChunkNow(chunk, readsLocallyOverride = false, companionEnabledOverride = true)
 
         repeat(40) {
-            val rows = database.historyDao().getReadingsSinceForSensor(sn, authMs - 60_000L)
+            val rows = database.historyDao().getReadingsSinceForSensor(watchSerial, authMs - 60_000L)
             if (rows.size >= 2) return@repeat
             delay(25L)
         }
 
         // Shared CurrentGlucoseSource surfaces the fresh mirrored watch estimate with SENSOR_ESTIMATE provenance.
-        val current = CurrentGlucoseSource.getFresh(15 * 60_000L, sn)
+        val current = CurrentGlucoseSource.getFresh(15 * 60_000L, watchSerial)
         assertNotNull(current)
         assertEquals(estMs, current!!.timeMillis)
         assertEquals(138.0f, current.numericValue, 0.01f)
         assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, current.source)
 
         // Shared CurrentDisplaySource.resolveCurrent surfaces the fresh mirrored estimate.
-        val resolved = CurrentDisplaySource.resolveCurrent(15 * 60_000L, sn)
+        val resolved = CurrentDisplaySource.resolveCurrent(15 * 60_000L, watchSerial)
         assertNotNull(resolved)
         assertEquals(estMs, resolved!!.timeMillis)
         assertEquals(138.0f, resolved.primaryValue, 0.01f)
         assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, resolved.source)
 
         // Calibration anchoring (resolveCurrentMeasured) excludes estimates and stays on authoritative reading.
-        val measured = CurrentDisplaySource.resolveCurrentMeasured(15 * 60_000L, sn)
+        val measured = CurrentDisplaySource.resolveCurrentMeasured(15 * 60_000L, watchSerial)
         assertNotNull(measured)
         assertEquals(authMs, measured!!.timeMillis)
         assertEquals(120.0f, measured.primaryValue, 0.01f)
@@ -930,11 +941,11 @@ class FutanUpdateIntervalIntegrationTests {
         val newerAuthMs = (nowSec - 5L) * 1000L
         assertTrue(
             repository.storeReadingsReplacingSensorBuckets(
-                sn,
+                watchSerial,
                 listOf(
                     HistoryReading(
                         timestamp = newerAuthMs,
-                        sensorSerial = sn,
+                        sensorSerial = watchSerial,
                         value = 145f,
                         rawValue = 0f,
                         rate = 0f,
@@ -944,7 +955,7 @@ class FutanUpdateIntervalIntegrationTests {
                 60_000L,
             ),
         )
-        val afterNewerAuth = CurrentDisplaySource.resolveCurrent(15 * 60_000L, sn)
+        val afterNewerAuth = CurrentDisplaySource.resolveCurrent(15 * 60_000L, watchSerial)
         assertNotNull(afterNewerAuth)
         assertEquals(newerAuthMs, afterNewerAuth!!.timeMillis)
         assertEquals(145.0f, afterNewerAuth.primaryValue, 0.01f)
