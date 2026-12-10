@@ -4247,9 +4247,15 @@ fun InteractiveGlucoseChart(
             val journalChipLastTucks = remember(journalChipLayoutZoom) { HashMap<Long, Long>() }
             // How wide each pile front's total was last frame, so it is laid out with room for it.
             val journalChipLastTotalWidths = remember(journalChipLayoutZoom) { HashMap<Long, Float>() }
-            fun chipLabel(marker: JournalChartMarker): String =
-                marker.amount?.let { journalMarkerAmountText(marker.type, it, journalChipContext) }
-                    ?: marker.detailText.ifBlank { marker.title.take(10) }
+            fun chipLabel(marker: JournalChartMarker): String {
+                val localized = when (marker.type) {
+                    JournalEntryType.ACTIVITY -> marker.durationMinutes?.let {
+                        journalChipContext.getString(R.string.minutes_short_format, it)
+                    }
+                    else -> marker.amount?.let { journalMarkerAmountText(marker.type, it, journalChipContext) }
+                }
+                return localized ?: marker.detailText.ifBlank { marker.title.take(10) }
+            }
             val chipLabels = remember(chipMarkers, chartLocale, journalChipContext) {
                 chipMarkers.map(::chipLabel)
             }
