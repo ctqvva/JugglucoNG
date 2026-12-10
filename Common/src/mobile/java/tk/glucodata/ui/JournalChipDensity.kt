@@ -42,10 +42,15 @@ internal fun journalChipTotal(markers: List<JournalChartMarker>): JournalChipTot
  */
 internal object JournalChipDensity {
     internal data class Entry(
-        val timestamp: Long, val width: Float, val mergeKey: Any?, val top: Float = 0f, val height: Float? = null
+        val timestamp: Long,
+        val width: Float,
+        val mergeKey: Any?,
+        val top: Float = 0f,
+        val height: Float? = null,
+        val isMeal: Boolean = false
     )
 
-    private const val HORIZONTAL_FOLD_RATIO = 0.65f
+    private const val MEAL_HORIZONTAL_FOLD_RATIO = 0.65f
 
     /**
      * Entries are in time order. Compare the measured labels where they would actually sit,
@@ -71,11 +76,20 @@ internal object JournalChipDensity {
             val key = entry.mergeKey ?: return@forEachIndexed
             val open = openByKey.getOrPut(key) { ArrayList() }
             fun distanceX(first: Int) = (entry.timestamp - entries[first].timestamp).toDouble() * chartWidth / durationMillis
-            open.removeAll { distanceX(it) >= entries[it].width * HORIZONTAL_FOLD_RATIO }
+            // Meal labels can have a second line. Keep the existing width/height + gap
+            // thresholds for insulin doses; merely logging a meal must not regroup them.
+            open.removeAll { index ->
+                val width = entries[index].width
+                distanceX(index) >= if (entry.isMeal) width * MEAL_HORIZONTAL_FOLD_RATIO else width + gap
+            }
             val host = open.filter { index ->
                 val first = entries[index]
-                entry.top < first.top + (first.height ?: chipHeight) &&
-                    first.top < entry.top + (entry.height ?: chipHeight)
+                if (entry.isMeal) {
+                    entry.top < first.top + (first.height ?: chipHeight) &&
+                        first.top < entry.top + (entry.height ?: chipHeight)
+                } else {
+                    kotlin.math.abs(entry.top - first.top) < chipHeight + gap
+                }
             }.minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
             if (host == null) open += index else leaders[index] = host
         }

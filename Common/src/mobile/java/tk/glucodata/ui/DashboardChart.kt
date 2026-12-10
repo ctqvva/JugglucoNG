@@ -4268,7 +4268,8 @@ fun InteractiveGlucoseChart(
                             journalChipWidth(label, macros),
                             mergeKey,
                             journalChipBaseTop(marker) + journalChipPillInsetYPx,
-                            height = journalChipPillHeightPx + if (macros != null) journalChipMacroHeightPx else 0f
+                            height = journalChipReservedHeight(marker),
+                            isMeal = marker.type == JournalEntryType.CARBS
                         )
                     },
                     journalChipLayoutZoom, overlayDataWidthPx, journalChipPillHeightPx, journalChipGapPx
@@ -4407,6 +4408,7 @@ fun InteractiveGlucoseChart(
                     gapPx = journalChipGapPx,
                     ringStepPx = if (peeking) journalChipPeekStepPx else journalChipGapPx,
                     maxRadiusPx = if (peeking) journalChipPeekRadiusPx else journalChipSpreadRadiusPx,
+                    maxBottom = chartHeightPx,
                     preferred = Array(members.size) { journalChipLastShifts[chipMarkers[members[it]].entryId] }
                 )
                 if (keep) {

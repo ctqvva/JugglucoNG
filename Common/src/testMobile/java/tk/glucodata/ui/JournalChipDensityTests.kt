@@ -13,7 +13,7 @@ import tk.glucodata.data.journal.JournalMealMacros
 class JournalChipDensityTests {
     private val hour = 3_600_000L
     private fun entry(minute: Long, key: Any? = "carbs", width: Float = 80f) =
-        JournalChipDensity.Entry(minute * 60_000L, width, key)
+        JournalChipDensity.Entry(minute * 60_000L, width, key, isMeal = key == "carbs")
 
     private fun leaders(
         entries: List<JournalChipDensity.Entry>,
@@ -43,6 +43,23 @@ class JournalChipDensityTests {
         val separateHeights = listOf(entry(0), entry(30).copy(top = 36f))
         assertArrayEquals(intArrayOf(0, 1), leaders(separateHeights))
         assertArrayEquals(intArrayOf(0, 0), leaders(separateHeights, chipHeight = 40f))
+    }
+
+    @Test fun mealDensityUsesTheReservedSecondLineEvenForCarbOnlyEntries() {
+        val first = entry(0)
+        val later = entry(5).copy(top = 30f)
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, later)))
+        assertArrayEquals(intArrayOf(0, 0), leaders(listOf(first.copy(height = 38f), later)))
+    }
+
+    @Test fun insulinKeepsTheOriginalHorizontalAndVerticalGapThresholds() {
+        // At this zoom, 328 minutes is 82 px: beyond the width but within width + gap.
+        val first = entry(0, "rapid")
+        val later = entry(328, "rapid").copy(top = 29f)
+        val meal = entry(2).copy(height = 38f)
+        assertArrayEquals(intArrayOf(0, 1, 0), leaders(listOf(first, meal, later)))
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, later.copy(top = 30f))))
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, entry(336, "rapid"))))
     }
 
     @Test fun onlyAdditiveEntriesOfTheSameIdentityShareTotals() {

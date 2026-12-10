@@ -273,6 +273,25 @@ class JournalChipLayoutTests {
     }
 
     @Test
+    fun spreadRejectsAReusedSpotThatClipsTheMacroLine() {
+        val members = intArrayOf(0, 1)
+        fun checkSpread(height: Float): JournalChipSpread {
+            val boxes = listOf(box(100f, 150f), box(100f, 150f, height = height))
+            return JournalChipLayout.spread(
+                boxes, members, 0f, 360f, 8f, 214f, 4f, 4f, 100f,
+                preferred = arrayOf(null, floatArrayOf(0f, 48f)),
+                maxBottom = 236f
+            ).also { spread ->
+                assertEquals(0, spread.stuckCount)
+                assertTrue(moved(boxes, members, spread.shifts).all { it.bottom <= 236f })
+            }
+        }
+        // The same top is legal for one line, but not for a meal with macros.
+        assertArrayEquals(floatArrayOf(0f, 48f), checkSpread(26f).shifts[1], 0.001f)
+        assertTrue(checkSpread(40f).shifts[1][1] < 48f)
+    }
+
+    @Test
     fun aFoldedChipStaysWhollyBehind() {
         val boxes = List(3) { box(100f, 200f) }
         fun spreadOf(members: IntArray) = JournalChipLayout.spread(boxes, members, 0f, 1000f, 8f, 400f, 4f, 4f, 200f)

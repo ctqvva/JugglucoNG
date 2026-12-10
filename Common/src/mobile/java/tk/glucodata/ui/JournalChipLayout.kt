@@ -635,7 +635,8 @@ internal object JournalChipLayout {
      * Failing that, it tries rings of candidate spots around its own position,
      * nearest first, [ringStepPx] apart out to [maxRadiusPx], and takes the first that keeps
      * [gapPx] from every chip already placed and every chip outside the group, and stays inside
-     * [minX]..[maxX] × [minTop]..[maxTop]. A chip with no such spot in reach stays where it is
+     * the horizontal bounds and vertical top range without crossing [maxBottom].
+     * A chip with no such spot in reach stays where it is
      * and is marked stuck, so the chart can say so and offer a closer zoom. The result lines up
      * with [members].
      */
@@ -649,7 +650,8 @@ internal object JournalChipLayout {
         gapPx: Float,
         ringStepPx: Float,
         maxRadiusPx: Float,
-        preferred: Array<FloatArray?>? = null
+        preferred: Array<FloatArray?>? = null,
+        maxBottom: Float = Float.POSITIVE_INFINITY
     ): JournalChipSpread {
         val shifts = Array(members.size) { FloatArray(2) }
         val stuck = BooleanArray(members.size)
@@ -677,6 +679,7 @@ internal object JournalChipLayout {
                 val left = box.left + dx
                 val top = box.top + dy
                 return left >= minX && left + width <= maxX && top >= minTop && top <= maxTop &&
+                    top + height <= maxBottom &&
                     nearby.none { other ->
                         left < other.right + gapPx && other.left < left + width + gapPx &&
                             top < other.bottom + gapPx && other.top < top + height + gapPx
