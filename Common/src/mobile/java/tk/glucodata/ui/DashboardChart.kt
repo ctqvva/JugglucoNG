@@ -4227,14 +4227,13 @@ fun InteractiveGlucoseChart(
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
-            val chipMarkers = journalMarkers
-                .filter { marker ->
-                    marker.type != JournalEntryType.TEMP_BASAL &&
-                        marker.timestamp in (overlayViewportStart - journalChipReachMillis)..(overlayViewportEnd + journalChipReachMillis)
-                }
-                .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
-            val chipAnchorXs = chipMarkers.map { marker ->
-                overlayDataWidthPx * ((marker.timestamp - overlayViewportStart).toFloat() / overlayDuration)
+            val anchoredChips = journalMarkers.mapNotNull { marker ->
+                marker.chipAnchorTime(overlayViewportStart, overlayViewportEnd, journalChipReachMillis)
+                    ?.let { marker to it }
+            }.sortedWith(compareBy({ it.first.timestamp }, { it.first.entryId }))
+            val chipMarkers = anchoredChips.map { it.first }
+            val chipAnchorXs = anchoredChips.map { (_, anchorTime) ->
+                overlayDataWidthPx * ((anchorTime - overlayViewportStart).toFloat() / overlayDuration)
             }
             fun journalChipBaseTop(marker: JournalChartMarker): Float = when (marker.type) {
                 JournalEntryType.FINGERSTICK ->
@@ -4613,7 +4612,7 @@ fun InteractiveGlucoseChart(
                     val anchorY = sourceY.coerceIn(0f, chartHeightPx)
                     val activityEnd = marker.activityEnd
                     if (activityEnd != null) {
-                        val endX = anchorX + (activityEnd - marker.timestamp).toFloat() / overlayDuration * overlayDataWidthPx
+                        val endX = (activityEnd - overlayViewportStart).toFloat() / overlayDuration * overlayDataWidthPx
                         val (ribbonX, chipX) = activityConnectorX(
                             anchorX, endX, chipLeft, chipRight, connectorUnderlapPx,
                         )

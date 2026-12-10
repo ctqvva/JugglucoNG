@@ -24,6 +24,15 @@ import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalIntensity
 
 class HealthConnectActivityRibbonTests {
+    @Test fun onlyChartRoutesRequestActivityRefresh() {
+        for (route in listOf("dashboard", "journal", "settings/journal/history")) {
+            assertTrue(activityChartRouteVisible(route))
+        }
+        for (route in listOf(null, "settings", "stats", "sensors", "settings/journal")) {
+            org.junit.Assert.assertFalse(activityChartRouteVisible(route))
+        }
+    }
+
     @Test fun loggedEffortUsesDistinctSymbolsWithoutChangingImportedExerciseType() {
         assertEquals("DirectionsWalkFilled", activityChipIcon(null, JournalIntensity.LIGHT).name)
         assertEquals("SpeedFilled", activityChipIcon(null, JournalIntensity.MODERATE).name)

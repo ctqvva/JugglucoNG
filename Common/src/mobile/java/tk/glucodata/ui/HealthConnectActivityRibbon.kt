@@ -74,6 +74,19 @@ internal val JournalChartMarker.activityEnd: Long?
     get() = durationMinutes?.takeIf { type == JournalEntryType.ACTIVITY && it > 0 }
         ?.let { timestamp + it * MINUTE_MS }
 
+/** Keep duration-backed activity controls visible after their real start scrolls offscreen. */
+internal fun JournalChartMarker.chipAnchorTime(
+    viewportStart: Long,
+    viewportEnd: Long,
+    reach: Long,
+): Long? {
+    if (type == JournalEntryType.TEMP_BASAL) return null
+    if (timestamp < viewportStart && (activityEnd ?: Long.MIN_VALUE) > viewportStart) {
+        return viewportStart
+    }
+    return timestamp.takeIf { it in (viewportStart - reach)..(viewportEnd + reach) }
+}
+
 internal fun Density.activityMarkerRibbonY(marker: JournalChartMarker, chartHeight: Float): Float? {
     if (marker.activityEnd == null || activityRibbonBottom.toPx() > chartHeight) return null
     return activityRibbonCenter.toPx()
@@ -148,13 +161,17 @@ internal fun mergeRibbonExercises(
     return sessions.values.sortedBy { it.start }
 }
 
+internal fun activityChartRouteVisible(route: String?): Boolean =
+    route == "dashboard" || route == "journal" || route == "settings/journal/history"
+
 @Composable
-internal fun rememberActivityChartHistory(enabled: Boolean): ActivityChartHistory? {
+internal fun rememberActivityChartHistory(enabled: Boolean, chartVisible: Boolean): ActivityChartHistory? {
     if (!enabled) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history) {
+    LaunchedEffect(context, owner, history, chartVisible) {
+        if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 coroutineScope {

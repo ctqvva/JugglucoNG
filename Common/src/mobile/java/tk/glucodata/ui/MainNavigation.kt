@@ -832,7 +832,10 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
-    val activityChartHistory = rememberActivityChartHistory(journalEnabled && healthConnectActivityEnabled)
+    val activityChartHistory = rememberActivityChartHistory(
+        enabled = journalEnabled && healthConnectActivityEnabled,
+        chartVisible = activityChartRouteVisible(currentRoute),
+    )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&
         (!restricted.locked || RestrictedModeRoutes.isOpenWhileLocked("journal", restricted.config))

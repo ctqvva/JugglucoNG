@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -118,6 +119,19 @@ class ChartWithoutReadingsTest {
         compose.onNodeWithText("6H").performClick()
         compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
         workout.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun workoutChipStaysTappableWhenItsStartIsOffscreen() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 6 * 60 * 60_000L)
+            .copy(title = "Long workout", durationMinutes = 330)
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
+        val duration = Applic.app.getString(tk.glucodata.R.string.minutes_short_format, 330)
+        compose.onNodeWithContentDescription("Long workout · $duration")
+            .assertIsDisplayed()
+            .performTouchInput { click() }
         compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
