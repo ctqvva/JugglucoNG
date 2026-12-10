@@ -1740,6 +1740,7 @@ fun DashboardScreen(
                             recentReadings = recentReadings,
                             unit = unit,
                             viewMode = viewMode,
+                            readingScope = selectedSensorIds.ifEmpty { listOf(sensorName) },
                             footerLabel = stringResource(R.string.historyname),
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
@@ -2245,6 +2246,7 @@ fun DashboardScreen(
                             recentReadings = recentReadings,
                             unit = unit,
                             viewMode = viewMode,
+                            readingScope = selectedSensorIds.ifEmpty { listOf(sensorName) },
                             footerLabel = stringResource(R.string.historyname),
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
