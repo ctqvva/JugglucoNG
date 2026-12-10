@@ -384,6 +384,7 @@ private fun JournalRoute(
     val journalFoodLibraryEnabled by dashboardViewModel.journalFoodLibraryEnabled.collectAsStateWithLifecycle()
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
+    val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -436,6 +437,7 @@ private fun JournalRoute(
         previewWindowMode = previewWindowMode,
         calibrations = calibrations,
         journalEntries = journalEntries,
+        healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,
@@ -829,6 +831,8 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
+    val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val activityChartHistory = rememberActivityChartHistory(journalEnabled && healthConnectActivityEnabled)
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&
         (!restricted.locked || RestrictedModeRoutes.isOpenWhileLocked("journal", restricted.config))
@@ -1127,6 +1131,7 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
             CompositionLocalProvider(
                 LocalNavigationTapCatcher provides navigationTapCatcher,
                 LocalRequestFullMode provides requestFullMode,
+                LocalActivityChartHistory provides activityChartHistory,
             ) {
                 NavHost(
                     navController = navController,

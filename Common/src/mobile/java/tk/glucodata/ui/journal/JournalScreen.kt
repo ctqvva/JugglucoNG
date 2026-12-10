@@ -61,6 +61,8 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalIobCalculator
 import tk.glucodata.ui.ChartViewportSnapshot
 import tk.glucodata.ui.DashboardChartSection
+import tk.glucodata.ui.isRawHealthConnectStepBatch
+import tk.glucodata.ui.isRibbonExercise
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.JournalTimelineRow
 import tk.glucodata.ui.ReadingRow
@@ -113,6 +115,7 @@ fun JournalScreen(
     journalEntries: List<JournalEntry>,
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
+    healthConnectActivityEnabled: Boolean = false,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
     onJournalEntryClick: ((JournalEntry) -> Unit)?,
@@ -159,8 +162,12 @@ fun JournalScreen(
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
     }
-    val filteredEntries = remember(journalEntries, selectedTypes) {
-        journalEntries.filter { it.type in selectedTypes }
+    val displayEntries = remember(journalEntries) { journalEntries.filterNot { it.isRawHealthConnectStepBatch() } }
+    val filteredEntries = remember(displayEntries, selectedTypes) {
+        displayEntries.filter { it.type in selectedTypes }
+    }
+    val healthConnectExerciseEntries = remember(filteredEntries) {
+        filteredEntries.filter { it.isRibbonExercise() }
     }
     val sections = remember(filteredEntries, sortedHistory, glucoseAnchors) {
         buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors)
@@ -207,7 +214,7 @@ fun JournalScreen(
 
             item(key = "journal-metrics") {
                 JournalMetricsPanel(
-                    entries = journalEntries,
+                    entries = displayEntries,
                     presetsById = presetsById,
                     showEiob = showEiob
                 )
@@ -228,6 +235,8 @@ fun JournalScreen(
                             dataBounds = timelineExtents?.let { ChartDataBounds(it.earliestMs, it.latestMs) },
                             onVisibleRangeChanged = onVisibleRangeChanged,
                             journalMarkers = markers,
+                            healthConnectActivity = healthConnectActivityEnabled && JournalEntryType.ACTIVITY in selectedTypes,
+                            healthConnectExerciseEntries = healthConnectExerciseEntries,
                             graphSmoothingMinutes = graphSmoothingMinutes,
                             graphCollapseMinutes = graphCollapseMinutes,
                             previewWindowMode = previewWindowMode,

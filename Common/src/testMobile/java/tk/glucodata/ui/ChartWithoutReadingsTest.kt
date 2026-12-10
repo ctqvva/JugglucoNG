@@ -2,14 +2,29 @@ package tk.glucodata.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +36,11 @@ import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 import tk.glucodata.Applic
 import tk.glucodata.Natives
+import tk.glucodata.data.journal.JournalActiveInsulinSummary
+import tk.glucodata.data.journal.JournalEntry
+import tk.glucodata.data.journal.JournalEntrySource
+import tk.glucodata.data.journal.JournalIntensity
+import tk.glucodata.ui.journal.buildJournalChartMarkers
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -74,5 +94,120 @@ class ChartWithoutReadingsTest {
         }
         compose.onNodeWithTag(GLUCOSE_CHART_PLOT_TAG, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("3H", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun importedAndManualActivityUseTheSameDurationChipAndPlacement() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val manual = entry.copy(
+            id = 43L,
+            timestamp = entry.timestamp - 60 * 60_000L,
+            title = "Manual exercise",
+            sourceRecordId = null,
+            source = JournalEntrySource.MANUAL,
+        )
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(entry, manual)) { tapped = it } }
+        val workout = compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
+        val importedBounds = workout.fetchSemanticsNode().boundsInRoot
+        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
+            .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
+        assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
+        assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
+        compose.onNodeWithText("6H").performClick()
+        compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
+        workout.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun overlappingWorkoutsOfferBothExistingJournalEntries() {
+        val first = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L).copy(title = "Park walk")
+        val second = first.copy(id = 43L, title = "Cycling", sourceRecordId = "health_connect:exercise:bike", durationMinutes = 20)
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(first, second)) { tapped = it } }
+
+        compose.onNodeWithContentDescription("Park walk · 52 min").assertHasClickAction()
+        compose.onNodeWithContentDescription("Cycling · 20 min").performClick()
+        compose.runOnIdle { assertEquals(second.id, tapped) }
+    }
+
+    @Test
+    fun aRecreatedChartUsesCachedWorkoutMetadataImmediately() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val history = ActivityChartHistory().apply {
+            exercises.value = listOf(
+                RibbonExercise(
+                    entry.timestamp, entry.timestamp + 52 * 60_000L, requireNotNull(entry.sourceRecordId),
+                    "Walking", "Park walk from Health Connect", "52 min",
+                )
+            )
+            exercisesReadable.value = true
+        }
+        var destination by mutableStateOf("dashboard")
+        var tapped: Long? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityChartHistory provides history) {
+                key(destination) { WorkoutsChart(listOf(entry)) { tapped = it } }
+            }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk from Health Connect · 52 min")
+        chip.assertHasClickAction()
+        compose.runOnIdle { destination = "journal" }
+        chip.performTouchInput { click() }
+        compose.onNodeWithContentDescription("Workout · 52 min").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun activityChipMovesClearOfTheInsulinHeaderAndStaysTappable() {
+        val now = System.currentTimeMillis()
+        val entry = ribbonJournalEntry(now - 162 * 60_000L).copy(
+            title = "Park walk",
+            sourceRecordId = null,
+            source = JournalEntrySource.MANUAL,
+            intensity = JournalIntensity.INTENSE,
+        )
+        val summary = JournalActiveInsulinSummary(2, 4f, 40, now + 4 * 3_600_000L, iobUnits = 1.2f, eiobUnits = 0.9f)
+        var showHeader by mutableStateOf(false)
+        var tapped: Long? = null
+        compose.setContent {
+            WorkoutsChart(listOf(entry), activeInsulin = summary.takeIf { showHeader }) { tapped = it }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk · Intense").assertHasClickAction()
+        val original = chip.fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { showHeader = true }
+        val header = compose.onNodeWithText("IoB 1.2 U", substring = true).fetchSemanticsNode().boundsInRoot
+        val moved = chip.fetchSemanticsNode().boundsInRoot
+        assertTrue("The chip must yield its original slot to the expanded badge area", original != moved)
+        assertFalse("The chip must stay clear of the insulin header", moved.overlaps(header))
+        chip.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Composable
+    private fun WorkoutsChart(
+        entries: List<JournalEntry>,
+        activeInsulin: JournalActiveInsulinSummary? = null,
+        onEntryClick: (Long) -> Unit,
+    ) {
+        var range by remember { mutableStateOf(TimeRange.H3) }
+        DashboardChartSection(
+            modifier = Modifier.fillMaxWidth().height(480.dp),
+            glucoseHistory = emptyList(),
+            graphLow = 2f,
+            graphHigh = 12f,
+            targetLow = 3.9f,
+            targetHigh = 10f,
+            unit = "mmol/L",
+            viewMode = 0,
+            onTimeRangeSelected = { range = it },
+            selectedTimeRange = range,
+            journalMarkers = buildJournalChartMarkers(entries, emptyMap(), "mmol/L"),
+            activeInsulinSummary = activeInsulin,
+            healthConnectActivity = true,
+            healthConnectExerciseEntries = entries,
+            onJournalMarkerClick = onEntryClick,
+        )
     }
 }

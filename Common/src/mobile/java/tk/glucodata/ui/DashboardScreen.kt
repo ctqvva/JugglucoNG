@@ -389,6 +389,7 @@ fun DashboardScreen(
     val predictionCarbAbsorptionGramsPerHour by viewModel.predictionCarbAbsorptionGramsPerHour.collectAsStateWithLifecycle()
     val predictionHorizonMinutes by viewModel.predictionHorizonMinutes.collectAsStateWithLifecycle()
     val journalEntries by viewModel.journalEntries.collectAsStateWithLifecycle()
+    val healthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val journalTempBasals by viewModel.journalTempBasals.collectAsStateWithLifecycle()
     val journalDashboardHiddenTypes by viewModel.journalDashboardHiddenTypes.collectAsStateWithLifecycle()
     val journalInsulinPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
@@ -490,6 +491,12 @@ fun DashboardScreen(
     // hints below keep reading scopedJournalEntries, so a hidden bolus still counts.
     val dashboardJournalEntries = remember(scopedJournalEntries, journalDashboardHiddenTypes) {
         JournalDashboardVisibility.visible(scopedJournalEntries, journalDashboardHiddenTypes)
+            .filterNot { it.isRawHealthConnectStepBatch() }
+    }
+    val showHealthConnectActivity = journalEnabled && healthConnectActivityEnabled &&
+        JournalEntryType.ACTIVITY !in journalDashboardHiddenTypes
+    val healthConnectExerciseEntries = remember(dashboardJournalEntries) {
+        dashboardJournalEntries.filter { it.isRibbonExercise() }
     }
     val dashboardTempBasals = remember(journalEnabled, journalTempBasals, journalDashboardHiddenTypes) {
         if (!journalEnabled || JournalEntryType.TEMP_BASAL in journalDashboardHiddenTypes) {
@@ -1878,6 +1885,8 @@ fun DashboardScreen(
                                         mainSensorOwnership = mainSensorOwnership,
                                         peerPredictionSeries = peerPredictionSeries,
                                         journalMarkers = journalChartMarkers,
+                                        healthConnectActivity = showHealthConnectActivity,
+                                        healthConnectExerciseEntries = healthConnectExerciseEntries,
                                         activeInsulinSummary = activeInsulinSummary,
                                         activeCarbsGrams = activeCarbsGrams,
                                         stateDoseHint = stateDoseHint,
@@ -2151,6 +2160,8 @@ fun DashboardScreen(
                                         mainSensorOwnership = mainSensorOwnership,
                                         peerPredictionSeries = peerPredictionSeries,
                                         journalMarkers = journalChartMarkers,
+                                        healthConnectActivity = showHealthConnectActivity,
+                                        healthConnectExerciseEntries = healthConnectExerciseEntries,
                                         activeInsulinSummary = activeInsulinSummary,
                                         activeCarbsGrams = activeCarbsGrams,
                                         stateDoseHint = stateDoseHint,

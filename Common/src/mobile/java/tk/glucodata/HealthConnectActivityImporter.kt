@@ -1,5 +1,6 @@
 package tk.glucodata
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.changes.DeletionChange
@@ -33,6 +34,7 @@ internal data class ActivityImportCounts(
 )
 
 internal class HealthConnectActivityImporter(
+    private val context: Context,
     private val client: HealthConnectClient,
     private val preferences: SharedPreferences,
 ) {
@@ -56,7 +58,7 @@ internal class HealthConnectActivityImporter(
             val entry = when (record) {
                 is ExerciseSessionRecord -> {
                     counts.exercise++
-                    record.toJournalActivity()
+                    record.toJournalActivity(context)
                 }
                 is StepsRecord -> {
                     counts.steps++
@@ -80,15 +82,7 @@ internal class HealthConnectActivityImporter(
         suspend fun <T : Record> backfill(type: KClass<T>): String {
             // Capture the cursor first so changes during the paginated backfill are replayed.
             val token = client.getChangesToken(ChangesTokenRequest(setOf(type)))
-            var pageToken: String? = null
-            do {
-                checkEnabled()
-                val page = client.readRecords(ReadRecordsRequest(type, timeRange, pageToken = pageToken))
-                page.records.forEach { save(it, backfill = true) }
-                val nextPage = page.pageToken?.takeIf { it.isNotEmpty() }
-                check(nextPage == null || nextPage != pageToken) { "Health Connect read cursor did not advance" }
-                pageToken = nextPage
-            } while (pageToken != null)
+            forEachRecord(type, timeRange, ::checkEnabled) { save(it, backfill = true) }
             return token
         }
 
@@ -130,14 +124,57 @@ internal class HealthConnectActivityImporter(
         if (permissions.steps) syncType(StepsRecord::class, "health_connect_steps_changes_token")
         return counts
     }
+
+    suspend fun repairLegacyExerciseTitles(
+        isEnabled: () -> Boolean,
+        hasLegacyTitles: suspend (since: Long) -> Boolean,
+        rename: suspend (recordId: String, title: String) -> Unit,
+        now: Instant = Instant.now(),
+    ) {
+        val key = "health_connect_exercise_titles_repaired"
+        if (preferences.getBoolean(key, false)) return
+        val start = now.minus(Duration.ofDays(14))
+        suspend fun checkEnabled() {
+            currentCoroutineContext().ensureActive()
+            if (!isEnabled()) throw CancellationException("Health Connect activity import disabled")
+        }
+        if (hasLegacyTitles(start.toEpochMilli())) {
+            forEachRecord(ExerciseSessionRecord::class, TimeRangeFilter.between(start, now), ::checkEnabled) { session ->
+                checkEnabled()
+                val title = session.healthConnectExerciseTitle(context)
+                if (title != LEGACY_HEALTH_CONNECT_EXERCISE_TITLE) {
+                    rename(session.stableId("exercise", session.startTime, session.endTime), title)
+                }
+            }
+        }
+        checkEnabled()
+        preferences.edit().putBoolean(key, true).apply()
+    }
+
+    private suspend fun <T : Record> forEachRecord(
+        type: KClass<T>,
+        range: TimeRangeFilter,
+        checkEnabled: suspend () -> Unit,
+        action: suspend (T) -> Unit,
+    ) {
+        var pageToken: String? = null
+        do {
+            checkEnabled()
+            val page = client.readRecords(ReadRecordsRequest(type, range, pageToken = pageToken))
+            page.records.forEach { action(it) }
+            val nextPage = page.pageToken?.takeIf(String::isNotEmpty)
+            check(nextPage == null || nextPage != pageToken) { "Health Connect read cursor did not advance" }
+            pageToken = nextPage
+        } while (pageToken != null)
+    }
 }
 
-private fun ExerciseSessionRecord.toJournalActivity(): JournalEntryInput {
+private fun ExerciseSessionRecord.toJournalActivity(context: Context): JournalEntryInput {
     val duration = activityMinutes(startTime, endTime)
     return JournalEntryInput(
         timestamp = startTime.toEpochMilli(),
         type = JournalEntryType.ACTIVITY,
-        title = title?.takeIf { it.isNotBlank() } ?: "Health activity",
+        title = healthConnectExerciseTitle(context),
         note = notes,
         durationMinutes = duration,
         intensity = when {

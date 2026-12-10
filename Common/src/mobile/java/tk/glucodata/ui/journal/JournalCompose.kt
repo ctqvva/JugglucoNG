@@ -139,6 +139,7 @@ import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryInput
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalFood
 import tk.glucodata.data.journal.JournalInsulinPreset
@@ -150,6 +151,7 @@ import tk.glucodata.data.journal.JournalFoodUse
 import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.healthConnectExerciseId
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -265,6 +267,10 @@ fun buildJournalChartMarkers(
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
+            loggedActivityIntensity = entry.intensity.takeIf {
+                entry.type == JournalEntryType.ACTIVITY && entry.healthConnectExerciseId == null &&
+                    (entry.source == JournalEntrySource.MANUAL || entry.originSource == JournalEntrySource.MANUAL)
+            },
             curvePoints = if (entry.type == JournalEntryType.INSULIN && preset != null) {
                 val snapshot = tk.glucodata.data.journal.parseJournalCurve(entry.insulinCurveJsonSnapshot)
                 if (snapshot.size >= 2) snapshot else preset.curvePoints
@@ -3320,7 +3326,7 @@ private fun JournalEntryType.labelRes(): Int {
     }
 }
 
-private fun JournalIntensity.labelRes(): Int {
+internal fun JournalIntensity.labelRes(): Int {
     return when (this) {
         JournalIntensity.LIGHT -> R.string.journal_intensity_light
         JournalIntensity.MODERATE -> R.string.journal_intensity_moderate
