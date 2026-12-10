@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -32,20 +31,17 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.text.FontFamily
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import tk.glucodata.CurrentDisplaySource
-import tk.glucodata.DisplayDataState
 import tk.glucodata.GlucosePoint
 import tk.glucodata.GlucoseUpdateBroadcaster
 import tk.glucodata.MainActivity
 import tk.glucodata.NotificationChartDrawer
+import tk.glucodata.NotificationChartModelSource
+import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.Notify
-import tk.glucodata.R
 import tk.glucodata.WidgetDisplaySource
 import tk.glucodata.ui.util.GlucoseFormatter
 
@@ -75,11 +71,12 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                 WidgetContent(
                     currentDisplay = state.currentDisplay,
                     history = state.history,
-                    dataState = state.dataState,
                     activeSensorSerial = state.activeSensorSerial,
                     viewMode = state.viewMode,
                     hasCalibration = state.hasCalibration,
-                    deltaText = state.deltaText
+                    peers = state.peers,
+                    peerSeries = state.peerSeries,
+                    chartModel = state.chartModel
                 )
             }
         }
@@ -88,17 +85,18 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     private data class WidgetState(
         val currentDisplay: CurrentDisplaySource.Snapshot?,
         val history: List<GlucosePoint>,
-        val dataState: DisplayDataState.Status,
         val activeSensorSerial: String?,
         val viewMode: Int,
         val hasCalibration: Boolean,
-        val deltaText: String
+        val peers: List<NotificationChartDrawer.ValueItem>,
+        val peerSeries: List<NotificationChartDrawer.PeerSeries>,
+        val chartModel: tk.glucodata.chart.HistoryChartModel?
     )
 
     private fun loadWidgetState(context: Context): WidgetState {
-        val currentDisplay = WidgetDisplaySource.resolveWidgetSnapshot()
+        val activeSensorSerial = WidgetDisplaySource.resolveActiveSensorSerial()
+        val currentDisplay = WidgetDisplaySource.resolveWidgetSnapshot(preferredSensorId = activeSensorSerial)
         val chartHistory = WidgetDisplaySource.resolveChartHistory(currentDisplay, WidgetDisplaySource.CHART_WINDOW_MS)
-        val activeSensorSerial = currentDisplay?.sensorId ?: WidgetDisplaySource.resolveActiveSensorSerial()
         val resolvedDisplay = WidgetDisplaySource.resolveDisplaySnapshot(currentDisplay, chartHistory, activeSensorSerial)
         val viewMode = resolvedDisplay?.viewMode ?: WidgetDisplaySource.resolveViewMode(activeSensorSerial)
         val dataState = WidgetDisplaySource.resolveDataState(resolvedDisplay, chartHistory, activeSensorSerial)
@@ -106,21 +104,24 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         if (dataState.isFresh) {
             GlucoseUpdateBroadcaster.armFreshnessDeadline(dataState.latestTimestampMillis)
         }
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
-        val deltaText = tk.glucodata.DisplayDeltaSource.resolve(
-            prefs.getBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, false), resolvedDisplay,
-            prefs.getInt(tk.glucodata.DisplayDeltaSource.INTERVAL, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
+        val peerCurrents = NotificationMultiSensorSource.peerCurrents(Notify.glucosetimeout, activeSensorSerial)
+        peerCurrents.forEach { it.snapshot?.let { reading ->
+            GlucoseUpdateBroadcaster.armFreshnessDeadline(reading.timeMillis)
+        } }
+        val start = System.currentTimeMillis() - WidgetDisplaySource.CHART_WINDOW_MS
+        val peerSeries = NotificationMultiSensorSource.peerSeries(peerCurrents, start, tk.glucodata.Applic.unit == 1)
+        val chartModel = NotificationChartModelSource.build(
+            context, chartHistory, activeSensorSerial, viewMode, hasCalibration, peerSeries, start,
         )
         return WidgetState(
-            // Same rule as the dashboard hero: a reading past glucosetimeout is not
-            // shown as current, whether it came from the live source or from history.
             currentDisplay = resolvedDisplay?.takeIf { dataState.isFresh },
             history = chartHistory,
-            dataState = dataState,
             activeSensorSerial = activeSensorSerial,
             viewMode = viewMode,
             hasCalibration = hasCalibration,
-            deltaText = deltaText
+            peers = NotificationMultiSensorSource.valueItems(peerCurrents, true),
+            peerSeries = peerSeries,
+            chartModel = chartModel
         )
     }
 
@@ -128,11 +129,12 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     private fun WidgetContent(
         currentDisplay: CurrentDisplaySource.Snapshot?,
         history: List<GlucosePoint>,
-        dataState: DisplayDataState.Status,
         activeSensorSerial: String?,
         viewMode: Int,
         hasCalibration: Boolean,
-        deltaText: String
+        peers: List<NotificationChartDrawer.ValueItem>,
+        peerSeries: List<NotificationChartDrawer.PeerSeries>,
+        chartModel: tk.glucodata.chart.HistoryChartModel?
     ) {
         val context = LocalContext.current
         val size = LocalSize.current
@@ -151,59 +153,32 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val glucoseColor = remember(displayValue, isMmol) {
             NotificationChartDrawer.getGlucoseColor(context, displayValue, isMmol)
         }
-        val valueText = currentDisplay?.fullFormatted
+        val valueText = currentDisplay?.fullFormatted ?: NotificationMultiSensorSource.UNAVAILABLE_VALUE
         val rate = currentDisplay?.rate ?: Float.NaN
-
-        val valueBitmap = remember(valueText, glucoseColor, fontSize, fontWeight, useSystemFont) {
-            valueText?.let {
-                NotificationChartDrawer.drawGlucoseText(
-                    context,
-                    it,
-                    glucoseColor,
-                    fontSize,
-                    fontWeight,
-                    useSystemFont
-                )
-            }
+        val valueBitmap = remember(valueText, glucoseColor, peers, fontSize, fontWeight, useSystemFont,
+            showArrow, rate, arrowScale, isMmol, currentDisplay != null) {
+            val color = if (currentDisplay != null) glucoseColor else
+                NotificationChartDrawer.notificationChartPrimaryValueColor(context, Float.NaN, isMmol, activeSensorSerial, peers.isNotEmpty())
+            NotificationChartDrawer.drawMultiGlucoseText(
+                context, valueText, color,
+                NotificationChartDrawer.notificationChartSecondaryValueColor(context),
+                NotificationChartDrawer.notificationChartTertiaryValueColor(context),
+                peers, fontSize, fontWeight, useSystemFont, rate, isMmol, arrowScale, showArrow, color,
+            )
         }
 
-        val arrowBitmap = remember(rate, showArrow, arrowScale, glucoseColor, isMmol) {
-            if (showArrow && rate.isFinite()) {
-                NotificationChartDrawer.drawArrow(context, rate, isMmol, glucoseColor, arrowScale)
-            } else {
-                null
-            }
-        }
-
-        val showChart = history.size >= 2 && size.height >= 144.dp
+        val showChart = (history.size >= 2 || peerSeries.isNotEmpty()) && size.height >= 144.dp
         val density = context.resources.displayMetrics.density
-        val chartBitmap = remember(history, showChart, size, isMmol, viewMode, hasCalibration, activeSensorSerial, deltaText) {
+        val chartBitmap = remember(history, showChart, size, isMmol, viewMode, hasCalibration, activeSensorSerial, peerSeries, chartModel) {
             if (!showChart) {
                 null
             } else {
                 val widthPx = ((size.width.value - 24f).coerceAtLeast(96f) * density).roundToInt()
-                val heightPx = ((size.height.value - ChartReservedHeightDp - if (deltaText.isEmpty()) 0f else 20f).coerceAtLeast(60f) * density).roundToInt()
+                val heightPx = ((size.height.value - ChartReservedHeightDp).coerceAtLeast(60f) * density).roundToInt()
                 NotificationChartDrawer.drawChart(
-                    context,
-                    history,
-                    widthPx,
-                    heightPx,
-                    isMmol,
-                    viewMode,
-                    true,
-                    hasCalibration,
-                    true,
-                    activeSensorSerial,
-                    WidgetDisplaySource.CHART_WINDOW_MS
+                    context, history, widthPx, heightPx, isMmol, viewMode, true, hasCalibration, true,
+                    activeSensorSerial, WidgetDisplaySource.CHART_WINDOW_MS, peerSeries, chartModel,
                 )
-            }
-        }
-
-        val fallbackText = remember(dataState) {
-            when {
-                dataState.isStale -> Notify.staleReadingStatus(dataState.latestTimestampMillis)
-                dataState.isAwaitingData || !dataState.sensorPresent -> context.getString(R.string.novalue)
-                else -> context.getString(R.string.novalue)
             }
         }
 
@@ -218,50 +193,19 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .height(if (deltaText.isEmpty()) HeaderHeight else HeaderHeight + 20.dp)
+                    .height(HeaderHeight)
                     .background(GlanceTheme.colors.surface)
                     .cornerRadius(24.dp)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (valueBitmap != null) {
-                    Row(
-                        modifier = GlanceModifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Column {
-                            Image(
-                                provider = ImageProvider(valueBitmap),
-                                contentDescription = "Glucose"
-                            )
-                            if (deltaText.isNotEmpty()) {
-                                Text(
-                                    text = "Δ $deltaText",
-                                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Spacer(GlanceModifier.defaultWeight())
-
-                        if (arrowBitmap != null) {
-                            Image(
-                                provider = ImageProvider(arrowBitmap),
-                                contentDescription = "Trend"
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = fallbackText,
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = 15.sp,
-                            fontFamily = FontFamily("sans-serif")
-                        ),
-                        maxLines = 2
+                Row(
+                    modifier = GlanceModifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        provider = ImageProvider(valueBitmap),
+                        contentDescription = (listOf(valueText) + peers.map { it.text }).joinToString(" "),
                     )
                 }
             }

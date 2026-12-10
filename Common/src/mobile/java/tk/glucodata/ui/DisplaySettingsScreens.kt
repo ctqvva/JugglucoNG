@@ -116,7 +116,6 @@ fun NotificationSettingsScreen(
     var showIob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_iob", false)) }
     var showCob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_cob", false)) }
     var showDelta by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_delta", false)) }
-    var widgetShowDelta by rememberSaveable { mutableStateOf(prefs.getBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, false)) }
     var iobCobRiskColored by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_iob_cob_risk_colored", false)) }
     var iobRiskWithoutCob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_iob_risk_without_cob", false)) }
     var statusIconScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("notification_status_icon_scale", 1.0f)) }
@@ -135,7 +134,6 @@ fun NotificationSettingsScreen(
             .putBoolean("notification_show_iob", showIob)
             .putBoolean("notification_show_cob", showCob)
             .putBoolean("notification_show_delta", showDelta)
-            .putBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, widgetShowDelta)
             .putBoolean("notification_iob_cob_risk_colored", iobCobRiskColored)
             .putBoolean("notification_iob_risk_without_cob", iobRiskWithoutCob)
             .putFloat("notification_status_icon_scale", statusIconScale)
@@ -303,17 +301,6 @@ fun NotificationSettingsScreen(
                 onCheckedChange = { showDelta = it; save() },
                 position = CardPosition.TOP,
                 searchAnchor = SettingsSearchAnchors.NOTIFICATION_DELTA
-            )
-            SettingsSwitchItem(
-                title = stringResource(R.string.widget_show_delta_title),
-                searchAnchor = SettingsSearchAnchors.forRow(R.string.widget_show_delta_title),
-                checked = widgetShowDelta,
-                onCheckedChange = {
-                    widgetShowDelta = it
-                    save()
-                    tk.glucodata.GlucoseUpdateBroadcaster.sendNow(context)
-                },
-                position = CardPosition.MIDDLE
             )
             SettingsSwitchItem(
                 title = stringResource(R.string.notification_show_iob_title),

@@ -121,7 +121,14 @@ internal fun FloatingGlucoseOverlay(
         withContext(Dispatchers.IO) {
             val snapshot = CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensorId)
             val resolvedSensorId = snapshot?.sensorId ?: sensorId
-            val peers = SecondarySensorDisplay.resolvePeers(SecondarySensorDisplay.selectedPeers(resolvedSensorId))
+            val selectedPeers = SecondarySensorDisplay.selectedPeers(resolvedSensorId)
+            val freshPeers = SecondarySensorDisplay.resolvePeers(selectedPeers)
+            val peers = selectedPeers.map { id ->
+                freshPeers.firstOrNull { it.sensorId == id } ?: PeerCurrentReading(
+                    id, tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE, null, Float.NaN, 0L,
+                    available = false,
+                )
+            }
             val deltaText = tk.glucodata.DisplayDeltaSource.resolve(showDelta, snapshot, deltaIntervalMinutes)
             OverlayReadings(resolvedSensorId, snapshot, peers, deltaText, deltaIntervalMinutes)
         }
@@ -266,7 +273,7 @@ internal fun FloatingGlucoseOverlay(
         }
         val secondaryText = dvs.secondaryStr ?: SecondarySensorDisplay.fallback(
             dvs, currentSensorId, peerReadings, freshnessNow
-        )?.primaryStr
+        )?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { peerReadings.isNotEmpty() }
         FloatingOverlayContent(
             primary = dvs.primaryStr,
             secondary = secondaryText?.takeIf { showSecondary && it.isNotEmpty() },
@@ -275,7 +282,7 @@ internal fun FloatingGlucoseOverlay(
             trend = trendResult.takeIf { showArrow },
         )
     } else {
-        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showSecondary, showArrow)
+        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showArrow)
     }
 
     // Clip and click the pill itself, never a wrapper around it: the island's offset
@@ -875,13 +882,12 @@ internal fun overlayPeerOnlyContent(
     primarySensorId: String?,
     peers: List<PeerCurrentReading>,
     nowMillis: Long,
-    showSecondary: Boolean,
     showArrow: Boolean,
 ): FloatingOverlayContent {
     val peer = SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis)
     return FloatingOverlayContent(
-        primary = peer?.primaryStr ?: "---",
-        secondary = peer?.secondaryStr?.takeIf { showSecondary },
+        primary = tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE,
+        secondary = peer?.primaryStr,
         delta = null,
         trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
             TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)

@@ -1843,6 +1843,14 @@ public class NotificationChartDrawer {
                 hasCalibration, compactMode, calibrationSensorId, DEFAULT_CHART_DURATION_MS, true);
     }
 
+    public static Bitmap drawChart(Context context, List<GlucosePoint> data, int widthHint, int heightHint,
+            boolean isMmol, int viewMode, boolean showTargetRange, boolean hasCalibration, boolean compactMode,
+            String calibrationSensorId, long durationMs, List<PeerSeries> peers,
+            tk.glucodata.chart.HistoryChartModel model) {
+        return drawChartInternal(context, data, widthHint, heightHint, isMmol, viewMode, showTargetRange,
+                hasCalibration, compactMode, calibrationSensorId, durationMs, false, peers, model);
+    }
+
     public static Bitmap drawChartWithPrediction(Context context, List<GlucosePoint> data, int widthHint, int heightHint,
             boolean isMmol, int viewMode, boolean showTargetRange, boolean hasCalibration, boolean compactMode,
             String calibrationSensorId) {

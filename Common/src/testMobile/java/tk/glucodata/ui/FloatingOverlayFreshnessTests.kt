@@ -82,18 +82,19 @@ class FloatingOverlayFreshnessTests {
     }
 
     @Test
-    fun anUnavailablePrimaryLeavesTheFreshPeerVisibleEvenWithExtraValuesDisabled() {
+    fun anUnavailablePrimaryLeavesTheFreshPeerVisibleInItsOwnSlot() {
         val peer = PeerCurrentReading("peer", "4,7", "4,8", 1.5f, start)
         val content = overlayPeerOnlyContent("primary", listOf(peer), start + 60_000L,
-            showSecondary = false, showArrow = true)
-        assertEquals("4,7", content.primary)
-        assertNull(content.secondary)
+            showArrow = true)
+        assertEquals("—", content.primary)
+        assertEquals("4,7", content.secondary)
         assertNull(content.delta)
         assertEquals(1.5f, content.trend!!.velocity)
 
         val expired = overlayPeerOnlyContent("primary", listOf(peer), start + window + 1,
-            showSecondary = true, showArrow = true)
-        assertEquals("---", expired.primary)
+            showArrow = true)
+        assertEquals("—", expired.primary)
+        assertNull(expired.secondary)
         assertNull(expired.trend)
     }
 }
