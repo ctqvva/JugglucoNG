@@ -30,8 +30,8 @@ object NotificationMultiSensorSource {
         val timestamp: Long
         synchronized(ageLock) {
             entry = ages.getOrPut(id) { AgeEntry() }
-            if (knownMillis > 0L) {
-                entry.timestamp = maxOf(entry.timestamp, knownMillis)
+            if (knownMillis > entry.timestamp) {
+                entry.timestamp = knownMillis
                 entry.nextLookup = now + AGE_LOOKUP_INTERVAL_MS
             }
             timestamp = entry.timestamp

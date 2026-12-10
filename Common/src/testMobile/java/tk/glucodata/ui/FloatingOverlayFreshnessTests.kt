@@ -1,6 +1,7 @@
 package tk.glucodata.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -90,6 +91,7 @@ class FloatingOverlayFreshnessTests {
         assertEquals("4,7", content.secondary)
         assertNull(content.delta)
         assertEquals(1.5f, content.trend!!.velocity)
+        assertTrue(content.trendForSecondary)
 
         val expired = overlayPeerOnlyContent("primary", listOf(peer), start + window + 1,
             showArrow = true)

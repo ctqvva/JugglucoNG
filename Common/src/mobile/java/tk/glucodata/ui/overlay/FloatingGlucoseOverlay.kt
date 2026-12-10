@@ -340,6 +340,7 @@ internal data class FloatingOverlayContent(
     val secondary: String?,
     val delta: String?,
     val trend: TrendEngine.TrendResult?,
+    val trendForSecondary: Boolean = false,
 )
 
 /** The overlay's look, from its appearance and typography settings. */
@@ -473,7 +474,7 @@ internal fun FloatingOverlayBody(
     fun blocks(items: List<FloatingLayoutItem>) = floatingLayoutBlocks(
         items,
         showSecondary = content.secondary != null,
-        showArrow = content.trend != null,
+        showArrow = content.trend != null && !content.trendForSecondary,
         showDelta = content.delta != null,
     )
 
@@ -586,6 +587,28 @@ private fun FloatingLayoutBlockContent(
         )
     }
     val secondaryColor = style.textColor.copy(alpha = 0.7f)
+    val secondaryReading: @Composable (String, TextAlign) -> Unit = { value, align ->
+        val peerTrend = content.trend.takeIf { content.trendForSecondary }
+        if (peerTrend == null) {
+            text(value, secondaryFontSize, secondaryColor, align)
+        } else {
+            // The configured primary arrow position is irrelevant when the
+            // only live trend belongs to a peer. Keep that arrow with its value.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((fontSize * 0.18f).coerceIn(2f, 6f).dp)
+            ) {
+                text(value, secondaryFontSize, secondaryColor, align)
+                TrendIndicator(
+                    trendResult = peerTrend,
+                    modifier = Modifier.size((secondaryFontSize * 0.9f).coerceIn(10f, 34f).dp),
+                    color = secondaryColor,
+                    outlineColor = style.arrowOutlineColor,
+                    shadowColor = style.arrowShadowColor
+                )
+            }
+        }
+    }
     val delta = content.delta
     val deltaText: @Composable () -> Unit = {
         if (delta != null) text(delta, fontSize * 0.65f, style.textColor, TextAlign.Center)
@@ -600,13 +623,13 @@ private fun FloatingLayoutBlockContent(
                     val spacing = (fontSize * 0.08f).coerceIn(1f, 4f).dp
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (secondary != null && block.secondaryFirst) {
-                            text(secondary, secondaryFontSize, secondaryColor, TextAlign.Center)
+                            secondaryReading(secondary, TextAlign.Center)
                             Spacer(Modifier.height(spacing))
                         }
                         text(content.primary, fontSize, style.textColor, TextAlign.Center)
                         if (secondary != null && !block.secondaryFirst) {
                             Spacer(Modifier.height(spacing))
-                            text(secondary, secondaryFontSize, secondaryColor, TextAlign.Center)
+                            secondaryReading(secondary, TextAlign.Center)
                         }
                     }
                 } else {
@@ -615,7 +638,7 @@ private fun FloatingLayoutBlockContent(
                         if (deltaUnderSecondary) {
                             DeltaBeneath(stackLimit, inlineSpacing, { text(value, secondaryFontSize, secondaryColor, TextAlign.Center) }, deltaText)
                         } else {
-                            text(value, secondaryFontSize, secondaryColor, TextAlign.Start)
+                            secondaryReading(value, TextAlign.Start)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -632,7 +655,7 @@ private fun FloatingLayoutBlockContent(
                 }
             }
             is FloatingLayoutBlock.Secondary -> content.secondary?.let { secondary ->
-                text(secondary, secondaryFontSize, secondaryColor, if (stacked) TextAlign.Center else TextAlign.Start)
+                secondaryReading(secondary, if (stacked) TextAlign.Center else TextAlign.Start)
             }
             is FloatingLayoutBlock.Arrow -> content.trend?.let { trend ->
                 val arrowSize = if (stacked) (fontSize * 0.78f).coerceIn(10f, 34f) else (fontSize * 0.9f).coerceIn(12f, 42f)
@@ -892,5 +915,6 @@ internal fun overlayPeerOnlyContent(
         trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
             TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)
         },
+        trendForSecondary = true,
     )
 }
