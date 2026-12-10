@@ -1125,10 +1125,12 @@ private fun HeroUnavailableValue(
     alignment: Alignment.Horizontal = Alignment.Start
 ) {
     Column(modifier, horizontalAlignment = alignment) {
-        Text("—", style = MaterialTheme.typography.titleLarge, color = color)
+        val dashStyle = MaterialTheme.typography.titleLarge.copy(fontSize = MaterialTheme.typography.headlineSmall.fontSize)
+        Text("—", style = dashStyle, color = color)
         if (!detail.isNullOrBlank()) {
             Text(
-                detail, style = MaterialTheme.typography.bodySmall, color = color,
+                detail, style = MaterialTheme.typography.bodySmall,
+                color = color.copy(alpha = color.alpha * tk.glucodata.SensorVisuals.UNAVAILABLE_AGE_ALPHA),
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

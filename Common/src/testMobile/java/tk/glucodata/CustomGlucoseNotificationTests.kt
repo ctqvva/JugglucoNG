@@ -131,21 +131,28 @@ class CustomGlucoseNotificationTests {
                 primary = unavailable, peers = listOf(livePeer)).apply(app, null)
             val peerMissing = values(expanded = expanded,
                 peers = listOf(stalePeer)).apply(app, null)
-            for ((root, staleViewId) in listOf(
+            val ageSizes = listOf(
                 primaryMissing to R.id.notification_glucose,
                 peerMissing to R.id.notification_peer_value,
-            )) {
+            ).map { (root, staleViewId) ->
                 val value = root.findViewById<TextView>(staleViewId)
                 val text = value.text as android.text.Spanned
                 assertEquals("—\n5d 6h", text.toString())
                 val age = text.getSpans(2, text.length, android.text.style.RelativeSizeSpan::class.java).single()
                 assertEquals(2, text.getSpanStart(age))
-                assertTrue(age.sizeChange < 0.7f)
+                val color = text.getSpans(2, text.length, android.text.style.ForegroundColorSpan::class.java).single()
+                assertEquals(
+                    (android.graphics.Color.alpha(value.currentTextColor) * SensorVisuals.UNAVAILABLE_AGE_ALPHA)
+                        .let { Math.round(it) },
+                    android.graphics.Color.alpha(color.foregroundColor)
+                )
                 root.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                 assertEquals(2, value.lineCount)
                 assertEquals(View.GONE, root.findViewById<TextView>(R.id.notification_status).visibility)
+                value.textSize * age.sizeChange
             }
+            assertEquals(ageSizes[0], ageSizes[1], 0.1f)
             values(expanded = expanded, peers = listOf(livePeer)).reapply(app, primaryMissing)
             assertEquals(1, primaryMissing.findViewById<TextView>(R.id.notification_glucose).maxLines)
         }

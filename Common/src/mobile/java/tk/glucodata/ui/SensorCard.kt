@@ -5,6 +5,7 @@ package tk.glucodata.ui
 import tk.glucodata.ui.components.IconButtonTooltip
 import android.text.format.DateUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -2172,9 +2173,10 @@ fun SensorCard(
     val isLocallyEnabled = isSensorLocallyEnabled(sensor.streaming, sensor.paused)
     val isHandedOff = sensor.handoffUiState != SensorHandoffUiState.NONE
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
-    val latestPersistedReading by remember(sensor.serial) {
-        HistoryRepository().getLatestReadingFlowForSensor(sensor.serial)
+    val persistedReadingResult by remember(sensor.serial) {
+        HistoryRepository().getLatestReadingFlowForSensor(sensor.serial).map { Result.success(it) }
     }.collectAsStateWithLifecycle(initialValue = null)
+    val latestPersistedReading = persistedReadingResult?.getOrNull()
     val currentSnapshot = remember(
         refreshRevision,
         sensor.serial,
@@ -2204,6 +2206,12 @@ fun SensorCard(
         }
         listOfNotNull(freshSnapshot, persistedSnapshot).maxByOrNull { it.timeMillis }
     }
+    // Keep the last known timestamp across tab recreation. A pending Room query
+    // and a completed query with no reading must not select the same reach state.
+    var savedReadingMillis by rememberSaveable(sensor.serial) { mutableStateOf<Long?>(null) }
+    val reachReadingMillis = currentSnapshot?.timeMillis
+        ?: if (persistedReadingResult != null) 0L else savedReadingMillis
+    SideEffect { savedReadingMillis = reachReadingMillis }
     var cloneHealthNowMillis by remember(sensor.serial) {
         mutableStateOf(System.currentTimeMillis())
     }
@@ -2448,12 +2456,13 @@ fun SensorCard(
                     // A sensor the phone has not reached for a while turns the whole line into
                     // what to do about it; one that is linked but silent swaps its stale value
                     // for how long it has been waiting.
-                    val reachState = rememberSensorReach(sensor.serial, currentSnapshot?.timeMillis ?: 0L)
+                    val reachState = rememberSensorReach(sensor.serial, reachReadingMillis ?: 0L)
                     val outOfReach = !sensor.isCloneSource && reachState.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH
                     val quiet = !sensor.isCloneSource && reachState.reach == tk.glucodata.drivers.SensorReach.QUIET
                     val reachFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                     val reachResize = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
-                    if (currentSnapshot != null || sensorStatusText != null || outOfReach) {
+                    val awaitingReachHistory = reachState.linkUp == false && reachReadingMillis == null
+                    if (outOfReach || !awaitingReachHistory && (currentSnapshot != null || sensorStatusText != null)) {
                         Spacer(modifier = Modifier.height(12.dp))
                         AnimatedContent(
                             targetState = outOfReach,
