@@ -8,6 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -71,6 +74,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                 WidgetContent(
                     currentDisplay = state.currentDisplay,
                     unavailableText = state.unavailableText,
+                    deltaText = state.deltaText,
                     history = state.history,
                     activeSensorSerial = state.activeSensorSerial,
                     viewMode = state.viewMode,
@@ -86,6 +90,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     private data class WidgetState(
         val currentDisplay: CurrentDisplaySource.Snapshot?,
         val unavailableText: String,
+        val deltaText: String,
         val history: List<GlucosePoint>,
         val activeSensorSerial: String?,
         val viewMode: Int,
@@ -118,9 +123,18 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val latestReadingMillis = NotificationMultiSensorSource.latestReadingMillis(
             activeSensorSerial, dataState.latestTimestampMillis
         )
+        val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+        val deltaText = tk.glucodata.DisplayDeltaSource.format(
+            dataState.isFresh && prefs.getBoolean(tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED, false),
+            chartHistory, activeSensorSerial, resolvedDisplay?.timeMillis ?: 0L, viewMode,
+            tk.glucodata.Applic.unit == 1,
+            prefs.getInt(tk.glucodata.DisplayDeltaSource.INTERVAL, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES),
+            System.currentTimeMillis(), Notify.glucosetimeout
+        )
         return WidgetState(
             currentDisplay = resolvedDisplay?.takeIf { dataState.isFresh },
             unavailableText = NotificationMultiSensorSource.unavailableValue(context, latestReadingMillis),
+            deltaText = deltaText,
             history = chartHistory,
             activeSensorSerial = activeSensorSerial,
             viewMode = viewMode,
@@ -135,6 +149,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     private fun WidgetContent(
         currentDisplay: CurrentDisplaySource.Snapshot?,
         unavailableText: String,
+        deltaText: String,
         history: List<GlucosePoint>,
         activeSensorSerial: String?,
         viewMode: Int,
@@ -213,7 +228,13 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                     Image(
                         provider = ImageProvider(valueBitmap),
                         contentDescription = (listOf(valueText) + peers.map { it.text }).joinToString(" "),
+                        modifier = GlanceModifier.defaultWeight(),
                     )
+                    if (deltaText.isNotEmpty()) {
+                        Text(deltaText, modifier = GlanceModifier.padding(start = 8.dp),
+                            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp),
+                            maxLines = 1)
+                    }
                 }
             }
 

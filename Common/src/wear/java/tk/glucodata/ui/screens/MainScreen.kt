@@ -637,7 +637,7 @@ internal fun HeroCard(
         )
     }
     if (!stale && deltaText.isNotEmpty()) {
-        Text("Δ $deltaText", style = MaterialTheme.typography.labelMedium, color = valueColor)
+        Text(deltaText, style = MaterialTheme.typography.labelMedium, color = valueColor)
     }
     if (peers.isNotEmpty()) {
         HeroPeerStrip(

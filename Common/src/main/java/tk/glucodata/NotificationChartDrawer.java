@@ -1474,28 +1474,50 @@ public class NotificationChartDrawer {
             }
         }
 
-        // Unavailable slots use the same compact age as the phone notification.
-        // Keep the age below its own dash rather than treating it as another value.
-        String unavailablePrefix = NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ";
-        if (text.startsWith(unavailablePrefix) && text.length() > unavailablePrefix.length()) {
-            String dash = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
-            String age = text.substring(unavailablePrefix.length());
+        // Match notification proportions and fit both lines inside the normal value
+        // height. An hours/days label must not enlarge the glucose strip.
+        String unavailable = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+        String unavailablePrefix = unavailable + " ";
+        if (text.equals(unavailable) || text.startsWith(unavailablePrefix)) {
+            String age = text.equals(unavailable) ? "" : text.substring(unavailablePrefix.length());
+            int height = Math.max(1, (int) (28 * density * fontSizeScale));
+            float slotWidth = paint.measureText("8,8");
+            paint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_DASH_SCALE);
             Paint agePaint = new Paint(paint);
-            agePaint.setTextSize(textSize * 0.62f);
+            agePaint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_AGE_SCALE);
+            if (!age.isEmpty() && agePaint.measureText(age) > slotWidth) {
+                agePaint.setTextSize(agePaint.getTextSize() * slotWidth / agePaint.measureText(age));
+            }
+            Paint.FontMetrics dashMetrics = paint.getFontMetrics();
+            Paint.FontMetrics ageMetrics = agePaint.getFontMetrics();
+            float dashHeight = dashMetrics.descent - dashMetrics.ascent;
+            float ageHeight = age.isEmpty() ? 0f : ageMetrics.descent - ageMetrics.ascent;
+            float gap = age.isEmpty() ? 0f : textSize * 0.02f;
+            float totalHeight = dashHeight + gap + ageHeight;
+            float fit = Math.min(1f, height / totalHeight);
+            if (fit < 1f) {
+                paint.setTextSize(paint.getTextSize() * fit);
+                agePaint.setTextSize(agePaint.getTextSize() * fit);
+                dashMetrics = paint.getFontMetrics();
+                ageMetrics = agePaint.getFontMetrics();
+                dashHeight = dashMetrics.descent - dashMetrics.ascent;
+                ageHeight = age.isEmpty() ? 0f : ageMetrics.descent - ageMetrics.ascent;
+                gap *= fit;
+                totalHeight = dashHeight + gap + ageHeight;
+            }
             paint.setColor(color);
             agePaint.setColor(color);
             agePaint.setAlpha(Math.round(Color.alpha(color) * SensorVisuals.UNAVAILABLE_AGE_ALPHA));
-            int rowHeight = Math.max(1, (int) (28 * density * fontSizeScale));
-            Paint.FontMetrics ageMetrics = agePaint.getFontMetrics();
-            int ageHeight = Math.max(1, (int) Math.ceil(ageMetrics.descent - ageMetrics.ascent));
-            int width = Math.max(1, (int) Math.ceil(Math.max(paint.measureText(dash), agePaint.measureText(age))) + 1);
-            Bitmap bitmap = Bitmap.createBitmap(width, rowHeight + ageHeight, Bitmap.Config.ARGB_8888);
+            int width = Math.max(1, (int) Math.ceil(Math.max(paint.measureText(unavailable), agePaint.measureText(age))) + 1);
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            Paint.FontMetrics metrics = paint.getFontMetrics();
-            canvas.drawText(dash, (width - paint.measureText(dash)) / 2f,
-                    rowHeight / 2f - (metrics.ascent + metrics.descent) / 2f, paint);
-            canvas.drawText(age, (width - agePaint.measureText(age)) / 2f,
-                    rowHeight - ageMetrics.ascent, agePaint);
+            float top = (height - totalHeight) / 2f;
+            canvas.drawText(unavailable, (width - paint.measureText(unavailable)) / 2f,
+                    top - dashMetrics.ascent, paint);
+            if (!age.isEmpty()) {
+                canvas.drawText(age, (width - agePaint.measureText(age)) / 2f,
+                        top + dashHeight + gap - ageMetrics.ascent, agePaint);
+            }
             return bitmap;
         }
 
@@ -1710,12 +1732,14 @@ public class NotificationChartDrawer {
                     context,
                     item.text,
                     subtleColor,
-                    fontSizeScale * 0.72f,
+                    item.text.equals(NotificationMultiSensorSource.UNAVAILABLE_VALUE)
+                            || item.text.startsWith(NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ")
+                            ? fontSizeScale : fontSizeScale * 0.72f,
                     fontWeight,
                     useSystemFont);
             bitmaps.add(peerBitmap);
             isArrow.add(false);
-            alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * (fontSizeScale * 0.72f))));
+            alignmentHeights.add(peerBitmap.getHeight());
             if (drawArrows && !Float.isNaN(item.rate)) {
                 float arrowScale = (peerBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
                 Bitmap arrow = drawArrow(context, item.rate, isMmol, subtleColor, arrowScale);

@@ -122,7 +122,7 @@ class CustomGlucoseNotificationTests {
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
     }
 
-    @Test fun unavailableAgeExtendsTheBitmapBelowItsReadingRow() {
+    @Test fun unavailableAgeFitsInsideTheExistingReadingRow() {
         val color = 0xffeeeeee.toInt()
         val live = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
         val withoutAge = NotificationChartDrawer.drawMultiGlucoseText(
@@ -131,7 +131,7 @@ class CustomGlucoseNotificationTests {
         val withAge = NotificationChartDrawer.drawMultiGlucoseText(
             app, "— 16m", color, listOf(live), 1f, 400, true, Float.NaN, true, 1f
         )
-        assertTrue(withAge.height > withoutAge.height)
+        assertEquals(withoutAge.height, withAge.height)
         val stalePeer = NotificationChartDrawer.ValueItem("— 5d 6h", live.color, Float.NaN)
         val dashPeer = NotificationChartDrawer.ValueItem("—", live.color, Float.NaN)
         val withPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
@@ -140,7 +140,7 @@ class CustomGlucoseNotificationTests {
         val withoutPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
             app, "5,5", color, listOf(dashPeer), 1f, 400, true
         )
-        assertTrue(withPeerAge.height > withoutPeerAge.height)
+        assertEquals(withoutPeerAge.height, withPeerAge.height)
         assertEquals("—", NotificationMultiSensorSource.unavailableValue(app, 0L))
     }
 

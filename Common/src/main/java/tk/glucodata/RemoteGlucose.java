@@ -203,7 +203,7 @@ class RemoteGlucose {
       String timestr = Applic.systemtimeformat()
             ? DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(snapshot.getTimeMillis()))
             : minhourstr(snapshot.getTimeMillis());
-      final String deltaLabel = deltaText.isEmpty() ? "" : "Δ " + deltaText;
+      final String deltaLabel = deltaText;
       glucosePaint.setTextSize(reducedTimeSize);
       Rect timeBounds = new Rect();
       glucosePaint.getTextBounds(timestr, 0, timestr.length(), timeBounds);

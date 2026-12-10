@@ -751,7 +751,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         deltaImg?.visibility = if (deltaText.isNotEmpty()) View.VISIBLE else View.GONE
         if (deltaText.isNotEmpty()) {
             deltaImg?.setImageBitmap(NotificationChartDrawer.drawGlucoseText(
-                this, "Δ $deltaText", primaryDisplayColor, textScale * 0.5f, fontWeight, useSystemFont
+                this, deltaText, primaryDisplayColor, textScale * 0.5f, fontWeight, useSystemFont
             ))
         }
 
