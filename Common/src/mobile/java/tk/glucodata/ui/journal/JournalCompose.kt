@@ -104,6 +104,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -679,8 +680,9 @@ fun JournalEntrySheet(
 
             journalSheetItem(formFocus, key = "date_time") {
                 JournalDateTimeCard(
-                    date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(draft.timestamp)),
-                    time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(draft.timestamp)),
+                    date = DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0])
+                        .format(Date(draft.timestamp)),
+                    time = android.text.format.DateFormat.getTimeFormat(context).format(Date(draft.timestamp)),
                     onDateClick = { showDatePicker = true },
                     onTimeClick = { showTimePicker = true },
                     onTimeLongClick = { draft = draft.copy(timestamp = System.currentTimeMillis()) }
@@ -1802,16 +1804,14 @@ private fun JournalMacroFields(
             onValueChange = onProteinChange,
             onStep = { delta -> onProteinChange(adjustDecimalDraft(proteinText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_protein),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
         JournalStepperField(
             value = fatText,
             onValueChange = onFatChange,
             onStep = { delta -> onFatChange(adjustDecimalDraft(fatText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_fat),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
     }
 }
@@ -2868,7 +2868,6 @@ internal fun JournalStepperField(
     /** A word under a prominent field's value, saying where the value came from. */
     caption: String = "",
     showCaption: Boolean = false,
-    inlineSuffix: Boolean = false,
     onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
@@ -2929,7 +2928,7 @@ internal fun JournalStepperField(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -2952,7 +2951,7 @@ internal fun JournalStepperField(
                                 suffix?.let {
                                     Text(
                                         text = it,
-                                        style = MaterialTheme.typography.titleLargeEmphasized,
+                                        style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         modifier = Modifier.alignByBaseline()
@@ -3022,9 +3021,9 @@ internal fun JournalStepperField(
                                     }
                                     innerTextField()
                                 }
-                                if (inlineSuffix && suffix != null) {
+                                if (suffix != null) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
                                     ) {
                                         Box(
                                             modifier = Modifier.weight(1f, fill = false)
@@ -3044,14 +3043,6 @@ internal fun JournalStepperField(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { amount() }
-                                        suffix?.let {
-                                            Text(
-                                                text = it,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.align(Alignment.CenterEnd)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -3237,11 +3228,22 @@ private fun journalMarkerDetail(
 }
 
 /** An insulin or carbs amount as its chart chip shows it, such as "2 U"; null for other types. */
-internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): String? = when (type) {
-    JournalEntryType.INSULIN -> Applic.app.getString(R.string.unit_insulin_value, formatFloatForEditor(amount))
-    JournalEntryType.CARBS -> Applic.app.getString(R.string.unit_carbs_value, formatFloatForEditor(amount))
-    else -> null
+internal fun journalMarkerAmountText(
+    type: JournalEntryType,
+    amount: Float,
+    context: android.content.Context = Applic.app
+): String? {
+    val res = when (type) {
+        JournalEntryType.INSULIN -> R.string.unit_insulin_value
+        JournalEntryType.CARBS -> R.string.unit_carbs_value
+        else -> return null
+    }
+    return context.getString(res, formatJournalChartAmount(amount, context))
 }
+
+private fun formatJournalChartAmount(amount: Float, context: android.content.Context): String =
+    DecimalFormat("0.##", DecimalFormatSymbols(context.resources.configuration.locales[0] ?: Locale.getDefault()))
+        .format(amount)
 
 internal fun journalMealMacroText(
     macros: JournalMealMacros?,
@@ -3252,12 +3254,12 @@ internal fun journalMealMacroText(
     listOfNotNull(
         it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_protein_grams else R.string.journal_food_protein_short
-            val amount = formatFloatForEditor(value)
+            val amount = formatJournalChartAmount(value, context)
             if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
         },
         it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_fat_grams else R.string.journal_food_fat_short
-            val amount = formatFloatForEditor(value)
+            val amount = formatJournalChartAmount(value, context)
             if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
         }
     ).joinToString(" · ").ifBlank { null }

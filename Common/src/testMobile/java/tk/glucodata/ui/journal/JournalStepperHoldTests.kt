@@ -1,6 +1,9 @@
 package tk.glucodata.ui.journal
 
 import android.app.Application
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -47,6 +50,16 @@ class JournalStepperHoldTests {
         compose.mainClock.advanceTimeBy(100)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+    }
+
+    @Test
+    fun aCompactDurationKeepsTheUnitNextToTheEmptyValue() {
+        compose.setContent {
+            JournalStepperField(value = "", onValueChange = {}, onStep = {}, label = "Длительность", suffix = "Минуты")
+        }
+        val value = compose.onNodeWithText("0", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val unit = compose.onNodeWithText("Минуты", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("unit should be next to the value: $value / $unit", unit.left - value.right in 0.dp..4.dp)
     }
 
     @Test
