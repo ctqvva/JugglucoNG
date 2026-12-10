@@ -116,14 +116,12 @@ internal fun FloatingGlucoseOverlay(
     val requestedSensorId = SensorIdentity.resolveMainSensor()
     val selectionRevision by MultiSensorSelection.revision.collectAsState()
     val readings by rememberOverlayReadings(
-        requestedSensorId, showSecondary, listOf(refreshRevision, selectionRevision, history, showDelta, deltaIntervalMinutes),
-    ) { sensorId, includePeer ->
+        requestedSensorId, listOf(refreshRevision, selectionRevision, history, showDelta, deltaIntervalMinutes),
+    ) { sensorId ->
         withContext(Dispatchers.IO) {
             val snapshot = CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensorId)
             val resolvedSensorId = snapshot?.sensorId ?: sensorId
-            val peers = if (includePeer && snapshot?.secondaryStr.isNullOrBlank()) {
-                SecondarySensorDisplay.resolvePeers(SecondarySensorDisplay.selectedPeers(resolvedSensorId))
-            } else emptyList()
+            val peers = SecondarySensorDisplay.resolvePeers(SecondarySensorDisplay.selectedPeers(resolvedSensorId))
             val deltaText = tk.glucodata.DisplayDeltaSource.resolve(showDelta, snapshot, deltaIntervalMinutes)
             OverlayReadings(resolvedSensorId, snapshot, peers, deltaText, deltaIntervalMinutes)
         }
@@ -277,7 +275,7 @@ internal fun FloatingGlucoseOverlay(
             trend = trendResult.takeIf { showArrow },
         )
     } else {
-        FloatingOverlayContent(primary = "---", secondary = null, delta = null, trend = null)
+        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showSecondary, showArrow)
     }
 
     // Clip and click the pill itself, never a wrapper around it: the island's offset
@@ -871,4 +869,22 @@ internal fun overlayDisplayPoint(
         nowMillis = nowMillis
     ).isFresh
     return latestPoint?.takeIf { isFresh }
+}
+
+internal fun overlayPeerOnlyContent(
+    primarySensorId: String?,
+    peers: List<PeerCurrentReading>,
+    nowMillis: Long,
+    showSecondary: Boolean,
+    showArrow: Boolean,
+): FloatingOverlayContent {
+    val peer = SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis)
+    return FloatingOverlayContent(
+        primary = peer?.primaryStr ?: "---",
+        secondary = peer?.secondaryStr?.takeIf { showSecondary },
+        delta = null,
+        trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
+            TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)
+        },
+    )
 }

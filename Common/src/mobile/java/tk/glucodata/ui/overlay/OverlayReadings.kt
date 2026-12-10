@@ -18,16 +18,14 @@ internal data class OverlayReadings(
 @Composable
 internal fun rememberOverlayReadings(
     sensorId: String?,
-    showSecondary: Boolean,
     revision: Any?,
-    resolve: suspend (String?, Boolean) -> OverlayReadings
+    resolve: suspend (String?) -> OverlayReadings
 ): State<OverlayReadings> = produceState(
     initialValue = OverlayReadings(sensorId, null, emptyList()),
     key1 = sensorId,
-    key2 = showSecondary,
-    key3 = revision
+    key2 = revision
 ) {
-    value = resolve(sensorId, showSecondary)
+    value = resolve(sensorId)
 }
 
 /** The number is drawn from snapshot.displayValues, even when history has newer bucket rows. */

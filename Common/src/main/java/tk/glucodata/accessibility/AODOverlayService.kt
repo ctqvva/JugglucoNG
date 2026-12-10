@@ -622,12 +622,6 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         if (dataState.isFresh) {
             tk.glucodata.GlucoseUpdateBroadcaster.armFreshnessDeadline(dataState.latestTimestampMillis)
         }
-        val staleStatus = if (dataState.isStale) {
-            Notify.staleReadingStatus(dataState.latestTimestampMillis)
-        } else {
-            null
-        }
-
         if (dataState.isFresh && resolvedDisplay != null) {
             time = resolvedDisplay.timeMillis
             glvalue = resolvedDisplay.primaryValue
@@ -655,6 +649,13 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         val peerValueItems = NotificationMultiSensorSource.valueItems(peerCurrents)
         val leadingPeer = peerValueItems.firstOrNull().takeUnless { dataState.isFresh }
         val trailingPeers = if (leadingPeer == null) peerValueItems else peerValueItems.drop(1)
+        // The large value and arrow now belong to the peer. An unqualified stale
+        // message underneath would appear to be about that fresh reading.
+        val staleStatus = if (dataState.isStale && leadingPeer == null) {
+            Notify.staleReadingStatus(dataState.latestTimestampMillis)
+        } else {
+            null
+        }
         // Match the dashboard: tint the primary value/arrow with its identity color.
         val primaryDisplayColor = if (leadingPeer != null) {
             leadingPeer.color
@@ -748,7 +749,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         )
         val textImg = view.findViewById<ImageView>(R.id.notification_glucose)
         textImg?.setImageBitmap(textBitmap)
-        textImg?.visibility = if (staleStatus == null || leadingPeer != null) View.VISIBLE else View.GONE
+        textImg?.visibility = if (staleStatus == null) View.VISIBLE else View.GONE
 
         val deltaImg = view.findViewById<ImageView>(R.id.aod_delta)
         deltaImg?.visibility = if (deltaText.isNotEmpty()) View.VISIBLE else View.GONE

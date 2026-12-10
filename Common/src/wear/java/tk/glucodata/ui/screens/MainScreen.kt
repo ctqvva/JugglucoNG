@@ -53,9 +53,11 @@ import tk.glucodata.DisplayDataState
 import tk.glucodata.GlucosePoint
 import tk.glucodata.Natives
 import tk.glucodata.NotificationHistorySource
+import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.R
 import tk.glucodata.TrendAccess
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.sensorReadingAge
 import tk.glucodata.ui.WearGlucoseStore
 import tk.glucodata.ui.WearNavigationRow
 import tk.glucodata.ui.components.TrendArrowCanvas
@@ -265,6 +267,9 @@ fun MainScreen(
                         ) {
                             Text(
                                 when {
+                                    status.isStale && peerReadings.isNotEmpty() ->
+                                        NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " +
+                                            sensorReadingAge(now, status.latestTimestampMillis).format(LocalContext.current)
                                     status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
                                     status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
                                     else -> stringResource(R.string.nodata)
@@ -656,8 +661,7 @@ internal data class PeerReading(
 
 /**
  * The newest reading of each peer that has one inside the staleness window,
- * formatted in that peer's own view mode. Nothing is shown for a peer that has
- * gone quiet — the phone's hero drops those chips too.
+ * formatted in that peer's own view mode.
  */
 internal fun peerReadings(
     peers: List<WearGlucoseStore.PeerSeries>,
