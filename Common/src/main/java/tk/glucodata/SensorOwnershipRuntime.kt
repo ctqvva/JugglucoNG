@@ -308,7 +308,7 @@ object SensorOwnershipRuntime {
      * and only fit for comparing with the peer; freshness is judged on this.
      * Cleared on release, so a device taking a sensor back has to prove it anew.
      */
-    private data class LocalReadingReceipt(val sampleTimeMs: Long, val arrivalTimeMs: Long)
+    internal data class LocalReadingReceipt(val sampleTimeMs: Long, val arrivalTimeMs: Long)
     private val localReadingSeenAt = ConcurrentHashMap<String, LocalReadingReceipt>()
     private val releaseState = SensorOwnershipReleaseState(::key)
     private val yieldStartedAt = ConcurrentHashMap<String, Long>()
