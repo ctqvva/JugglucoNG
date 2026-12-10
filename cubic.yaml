@@ -327,5 +327,7 @@ reviews:
         related findings.
       include:
         - 'Common/src/mobile/java/tk/glucodata/ui/**'
+        - 'Common/src/main/java/tk/glucodata/ui/**'
+        - 'Common/src/mobile/java/tk/glucodata/widget/**'
         - 'Common/src/wear/java/**'
         - 'Common/src/**/res/layout*/**'
