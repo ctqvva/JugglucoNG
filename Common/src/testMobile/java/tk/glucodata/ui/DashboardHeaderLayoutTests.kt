@@ -227,6 +227,8 @@ class DashboardHeaderLayoutTests {
                         listOf(peer) + List(extraPeerCount()) { index ->
                             PeerCurrentReading("EXTRA${index + 2}", "${index + 4},2", null, 0f, at)
                         }
+                    } else if (keepPeerSlot) {
+                        listOf(peer.copy(timeMillis = at - 13 * 60_000L, available = false))
                     } else emptyList()
                     var expanded by remember { mutableStateOf(false) }
                     val expansion = rememberSensorCardExpansion(expanded)
@@ -301,7 +303,8 @@ class DashboardHeaderLayoutTests {
         saveHeader("light")
 
         compose.runOnIdle { peerFresh = false }
-        compose.onNodeWithText("No data available").assertIsDisplayed()
+        compose.onNodeWithText("8m", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("13m", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(healthyHeight, height(), 1f)
 
         compose.runOnIdle { primaryFresh = true }

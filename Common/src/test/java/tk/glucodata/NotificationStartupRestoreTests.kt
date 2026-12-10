@@ -461,6 +461,24 @@ class NotificationStartupRestoreTests {
         assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value for "))
     }
 
+    @Test fun bothStaleSensorsShowTheirAgesDuringRestoreAndRefresh() {
+        val h = harness()
+        val now = System.currentTimeMillis()
+        val primary = snapshotAt(now - 8 * 60_000L, 150f)
+        val peer = peerWith(snapshotAt(now - 13 * 60_000L, 130f))
+        nestField(peer, "snapshot").set(peer, null)
+        set(h, "peers", listOf(peer))
+        set(h, "peerLastReadingMillis", now - 13 * 60_000L)
+        set(h, "cannedSnapshot", primary)
+        val svc = newService(h)
+        foregroundno(h, svc)
+        assertTrue(drainOne(h))
+        assertEquals("— 8m   — 13m", titleOf(lastServiceNotification(svc)))
+        refresh(h)
+        assertEquals("— 8m   — 13m", titleOf(lastServiceNotification(svc)))
+        assertEquals(0, get(h, "renderCalls"))
+    }
+
     @Test fun nullSnapshotWithFreshHistoryWaitsWithoutInventedValue() {
         val h = harness()
         val now = System.currentTimeMillis()
@@ -954,6 +972,7 @@ class NotificationStartupRestoreTests {
                     public long lastDisplayedCalibrationRevision;
                     public String legacyStatus = "";
                     public List<NotificationMultiSensorSource.PeerCurrent> peers = List.of();
+                    public long peerLastReadingMillis;
                     public static volatile boolean glucoseStatusDisabled = false;
                     public boolean doLog = false;
                     public static String LOG_ID = "test";
@@ -1053,6 +1072,9 @@ class NotificationStartupRestoreTests {
                         }
                     }
                     static class SensorReadingAge {
+                        static String format(TestApp context, long millis) {
+                            return ((System.currentTimeMillis() - millis) / 60_000L) + "m";
+                        }
                         static String unavailableStatus(TestApp context, long millis) {
                             long duration = java.lang.System.currentTimeMillis() - millis;
                             return "No new value for " + (duration / 60_000L) + "m";
@@ -1103,7 +1125,7 @@ class NotificationStartupRestoreTests {
                             Builder(Object ctx) {}
                             Builder setSmallIcon(int d) { return this; }
                             Builder setOnlyAlertOnce(boolean b) { return this; }
-                            Builder setContentTitle(String t) { n.title = t; return this; }
+                            Builder setContentTitle(CharSequence t) { n.title = t.toString(); return this; }
                             Builder setShowWhen(boolean b) { n.showWhen = b; return this; }
                             Builder setOngoing(boolean b) { n.ongoing = b; return this; }
                             Builder setVisibility(int v) { return this; }
@@ -1186,7 +1208,10 @@ class NotificationStartupRestoreTests {
                         }
                     }
                     static class NotificationMultiSensorSource {
+                        static final String UNAVAILABLE_VALUE = "—";
                         static class PeerCurrent {
+                            public String sensorId = "sensor-2";
+                            public int colorArgb = 0xff55ff55;
                             public CurrentDisplaySource.Snapshot snapshot;
                             public PeerCurrent(CurrentDisplaySource.Snapshot snapshot) { this.snapshot = snapshot; }
                         }
@@ -1201,7 +1226,20 @@ class NotificationStartupRestoreTests {
                         static long getRevision() { return onenot.calibrationRevision; }
                     }
                     static class HistoryRepositoryAccess {
-                        static long getLatestTimestampForSensorBlocking(String serial) { return 0L; }
+                        static long getLatestTimestampForSensorBlocking(String serial) {
+                            return serial.equals("sensor-2") ? onenot.peerLastReadingMillis : 0L;
+                        }
+                    }
+                    static class NotificationChartDrawer {
+                        static class ValueItem {
+                            final String text;
+                            ValueItem(String text, int color, float rate) { this.text = text; }
+                        }
+                    }
+                    static CharSequence coloredUnavailableNotificationSlots(List<NotificationChartDrawer.ValueItem> slots) {
+                        StringJoiner title = new StringJoiner("   ");
+                        for (var slot : slots) title.add(slot.text);
+                        return title.toString();
                     }
                     static class SensorBluetooth {
                         static List<SuperGattCallback> mygatts() { return List.of(new SuperGattCallback()); }

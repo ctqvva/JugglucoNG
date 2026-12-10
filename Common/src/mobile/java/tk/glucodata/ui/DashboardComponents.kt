@@ -491,20 +491,14 @@ internal fun DashboardCombinedHeader(
         }
     val secondaryPeer = selectedPeerReadings.firstOrNull()
     val remainingPeers = selectedPeerReadings.drop(1)
-    val hasFreshPeer = selectedPeerReadings.any { it.available }
+    val showPeerSlots = secondaryPeer != null &&
+        (resolvedDataState.hasData || selectedPeerReadings.any { it.available || it.timeMillis > 0L })
     val primaryUnavailable = statusCopy?.let {
         if (resolvedDataState.hasData) {
             tk.glucodata.ui.util.rememberSensorReadingAgeText(resolvedDataState.latestTimestampMillis)
         } else {
             it.title
         }
-    }
-    val heroStatus = if (!isFreshData && selectedPeerReadings.isNotEmpty() && !hasFreshPeer &&
-        (resolvedDataState.hasData || selectedPeerReadings.any { it.timeMillis > 0L })
-    ) {
-        DashboardDataStatusText(title = stringResource(R.string.no_data_available))
-    } else {
-        statusCopy
     }
     val secondaryText = dvs?.secondaryStr
     val tertiaryText = dvs?.tertiaryStr
@@ -661,7 +655,7 @@ internal fun DashboardCombinedHeader(
             isLandscape = isLandscape,
             reading = heroReading,
             peers = heroPeers,
-            hasStatus = heroStatus != null && !hasFreshPeer,
+            hasStatus = statusCopy != null && !showPeerSlots,
             sensorPanelCrowded = sensorPanelCrowded
         )
 
@@ -670,8 +664,8 @@ internal fun DashboardCombinedHeader(
                 layout = heroLayout,
                 reading = heroReading,
                 peers = heroPeers,
-                statusCopy = heroStatus,
-                hasFreshPeer = hasFreshPeer,
+                statusCopy = statusCopy,
+                showPeerSlots = showPeerSlots,
                 isLandscape = isLandscape,
                 widthPx = heroShareWidthPx,
                 containerColor = glucoseContainerColor,
@@ -993,7 +987,7 @@ private fun DashboardHeroCard(
     reading: HeroReading,
     peers: HeroPeers,
     statusCopy: DashboardDataStatusText?,
-    hasFreshPeer: Boolean,
+    showPeerSlots: Boolean,
     isLandscape: Boolean,
     widthPx: Int,
     containerColor: Color,
@@ -1015,7 +1009,7 @@ private fun DashboardHeroCard(
             if (statusCopy.isNoSensor) {
                 HeroNoSensorContent(statusCopy.title, layout, reading.contentColor, isLandscape, widthPx, onAddSensorClick, contentModifier)
             } else {
-                if (hasFreshPeer && peers.paired != null) {
+                if (showPeerSlots && peers.paired != null) {
                     HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
                 } else {
                     HeroStatusContent(

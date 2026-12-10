@@ -1621,8 +1621,11 @@ public class Notify {
         // permit display. Never present no-sensor data as a current reading.
         final CurrentDisplaySource.Snapshot effective = effectiveDisplaySnapshot(resolved, activeSensorSerial);
         final boolean primaryLost = signalLossActive;
-        if (shouldPresentForegroundGlucose()) {
-            final var peers = NotificationMultiSensorSource.peerCurrents(glucosetimeout, activeSensorSerial);
+        final boolean presentGlucose = shouldPresentForegroundGlucose();
+        final var peers = presentGlucose
+                ? NotificationMultiSensorSource.peerCurrents(glucosetimeout, activeSensorSerial)
+                : java.util.Collections.<NotificationMultiSensorSource.PeerCurrent>emptyList();
+        if (presentGlucose) {
             final boolean primaryFresh = !primaryLost && effective != null
                     && NotificationRefreshPolicy.isFresh(effective.getTimeMillis(), now, glucosetimeout);
             final var peer = primaryFresh ? null : firstLivePeer(peers);
@@ -1645,9 +1648,11 @@ public class Notify {
                 return;
             }
         }
-        final boolean showStale = !primaryLost && shouldPresentForegroundGlucose() && effective != null
+        final var unavailableSlots = unavailableNotificationSlots(activeSensorSerial, effective, peers);
+        final boolean showStale = unavailableSlots == null && !primaryLost && presentGlucose && effective != null
                 && !NotificationRefreshPolicy.isFresh(effective.getTimeMillis(), now, glucosetimeout);
-        final String status = showStale ? staleReadingStatus(effective.getTimeMillis())
+        final CharSequence status = unavailableSlots != null ? unavailableSlots
+                : showStale ? staleReadingStatus(effective.getTimeMillis())
                 : notificationUnavailableStatus(activeSensorSerial, effective, primaryLost);
         final Notification statusNotification = showStale ? makeStaleReadingNotification(effective)
                 : makeRestoreStatusNotification(status);
@@ -1678,6 +1683,24 @@ public class Notify {
         if (serial == null || serial.isEmpty()) return app.getString(R.string.no_sensors_connected);
         if (primaryLost && !glucoseStatusDisabled) return signalLossStatus(signalLossLastReadingMillis);
 
+        final long latest = latestNotificationReadingMillis(serial, snapshot);
+        if (latest > 0L && !NotificationRefreshPolicy.isFresh(latest, System.currentTimeMillis(), glucosetimeout)) {
+            return staleReadingStatus(latest);
+        }
+
+        String legacyStatus = "";
+        for (var callback : SensorBluetooth.mygatts()) {
+            if (SensorIdentity.matches(callback.SerialNumber, serial)) {
+                legacyStatus = callback.getinfo();
+                break;
+            }
+        }
+        final String status = resolveNotificationStatusText(serial, legacyStatus);
+        return status.isEmpty() ? app.getString(R.string.sensor_waiting_for_reading) : status;
+    }
+
+    private long latestNotificationReadingMillis(String serial, CurrentDisplaySource.Snapshot snapshot) {
+        if (serial == null || serial.isEmpty()) return 0L;
         long latest = snapshot != null ? snapshot.getTimeMillis() : 0L;
         final var retained = lastDisplayedGlucoseSnapshot;
         if (retained != null && SensorIdentity.matches(serial, retained.getSensorId())) {
@@ -1692,19 +1715,30 @@ public class Notify {
                 latest = latestNotificationTimestamp(history);
             }
         }
-        if (latest > 0L && !NotificationRefreshPolicy.isFresh(latest, System.currentTimeMillis(), glucosetimeout)) {
-            return staleReadingStatus(latest);
-        }
+        return latest;
+    }
 
-        String legacyStatus = "";
-        for (var callback : SensorBluetooth.mygatts()) {
-            if (SensorIdentity.matches(callback.SerialNumber, serial)) {
-                legacyStatus = callback.getinfo();
-                break;
-            }
+    private String unavailableNotificationValue(long readingMillis) {
+        return readingMillis > 0L
+                ? NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " + SensorReadingAge.format(app, readingMillis)
+                : NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+    }
+
+    private CharSequence unavailableNotificationSlots(String serial, CurrentDisplaySource.Snapshot primary,
+            List<NotificationMultiSensorSource.PeerCurrent> peers) {
+        if (peers.isEmpty() || serial == null || serial.isEmpty()) return null;
+        final long primaryTime = latestNotificationReadingMillis(serial, primary);
+        boolean hasReading = primaryTime > 0L;
+        final var slots = new java.util.ArrayList<NotificationChartDrawer.ValueItem>();
+        slots.add(new NotificationChartDrawer.ValueItem(
+                unavailableNotificationValue(primaryTime), 0, Float.NaN));
+        for (var peer : peers) {
+            final long peerTime = latestNotificationReadingMillis(peer.sensorId, null);
+            hasReading |= peerTime > 0L;
+            slots.add(new NotificationChartDrawer.ValueItem(
+                    unavailableNotificationValue(peerTime), peer.colorArgb, Float.NaN));
         }
-        final String status = resolveNotificationStatusText(serial, legacyStatus);
-        return status.isEmpty() ? app.getString(R.string.sensor_waiting_for_reading) : status;
+        return hasReading ? coloredUnavailableNotificationSlots(slots) : null;
     }
 
     /** Retained last real snapshot when the resolver transiently returns null. Returns
@@ -3880,11 +3914,11 @@ public class Notify {
     private final StatusIcon icons = makeicon ? new StatusIcon(Applic.app) : null;
 
     private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2) {
-        setIcon(GluNotBuilder, glvalue, sensorgen2, java.util.Collections.emptyList(), false);
+        setIcon(GluNotBuilder, glvalue, sensorgen2, java.util.Collections.emptyList());
     }
 
     private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2,
-            java.util.List<NotificationChartDrawer.ValueItem> peerValues, boolean primaryUnavailable) {
+            java.util.List<NotificationChartDrawer.ValueItem> peerValues) {
         boolean hideIcon = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
                 .getBoolean("notification_hide_status_icon", false);
 
@@ -3912,8 +3946,7 @@ public class Notify {
                     }
                 }
             }
-            final String primaryText = primaryUnavailable ? NotificationMultiSensorSource.UNAVAILABLE_VALUE
-                    : format(usedlocale, pureglucoseformat, glvalue);
+            final String primaryText = format(usedlocale, pureglucoseformat, glvalue);
             final var icon = icons.getIcon(primaryText, peerTexts);
             GluNotBuilder.setSmallIcon(icon);
         } else {
@@ -4560,7 +4593,8 @@ public class Notify {
                         isMmol);
 
         final boolean primaryUnavailable = displayedPeer != null;
-        final CharSequence valueText = primaryUnavailable ? NotificationMultiSensorSource.UNAVAILABLE_VALUE
+        final CharSequence valueText = primaryUnavailable
+                ? unavailableNotificationValue(latestNotificationReadingMillis(configuredPrimary, null))
                 : buildFormattedGlucoseText(fallbackDisplay, glvalue);
         final float displayGlucoseValue = fallbackDisplay != null ? fallbackDisplay.getPrimaryValue() : glvalue;
         // One snapshot resolution per peer per update; reused for the value row
@@ -4588,7 +4622,18 @@ public class Notify {
             }
         }
         final List<NotificationChartDrawer.ValueItem> peerValueItems =
-                NotificationMultiSensorSource.valueItems(peerCurrents, customPhone);
+                customPhone ? new java.util.ArrayList<>(NotificationMultiSensorSource.valueItems(peerCurrents, true))
+                        : NotificationMultiSensorSource.valueItems(peerCurrents);
+        if (customPhone) {
+            for (int i = 0; i < peerCurrents.size(); ++i) {
+                final var peer = peerCurrents.get(i);
+                if (peer.snapshot == null) {
+                    peerValueItems.set(i, new NotificationChartDrawer.ValueItem(
+                            unavailableNotificationValue(latestNotificationReadingMillis(peer.sensorId, null)),
+                            peer.colorArgb, Float.NaN));
+                }
+            }
+        }
 
         boolean hasSelectedPeerSensors = !peerCurrents.isEmpty();
         int primaryDisplayColor = NotificationChartDrawer.notificationChartPrimaryValueColor(
@@ -4670,15 +4715,8 @@ public class Notify {
                 arrowColor = GlucoseRangeColors.valueBorderline(shadeNight);
         }
 
-        String sensorStatusText = "";
-        if (showStatus) {
-            if (!primaryUnavailable) {
-                sensorStatusText = resolveNotificationStatusText(activeSensorSerial, statusText);
-            } else if (configuredPrimary != null && !configuredPrimary.isEmpty()) {
-                sensorStatusText = configuredPrimary + " · "
-                        + notificationUnavailableStatus(configuredPrimary, null, signalLossActive);
-            }
-        }
+        String sensorStatusText = showStatus && !primaryUnavailable
+                ? resolveNotificationStatusText(activeSensorSerial, statusText) : "";
 
         // The status line carries the journal IOB/eIOB/COB (when enabled) and
         // the sensor status (gated by its own pref). IOB goes first — the
@@ -4916,7 +4954,8 @@ public class Notify {
             }
         }
 
-        setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2, peerValueItems, primaryUnavailable);
+        setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
+                NotificationMultiSensorSource.valueItems(remainingPeers));
 
         GluNotBuilder.setVisibility(VISIBILITY_PUBLIC);
 
@@ -5556,6 +5595,21 @@ public class Notify {
         }
     }
 
+    private static CharSequence coloredUnavailableNotificationSlots(
+            List<NotificationChartDrawer.ValueItem> slots) {
+        final var title = new android.text.SpannableStringBuilder();
+        for (var slot : slots) {
+            if (title.length() > 0) title.append("   ");
+            final int start = title.length();
+            title.append(slot.text);
+            if (start > 0) {
+                title.setSpan(new android.text.style.ForegroundColorSpan(slot.color), start, title.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return title;
+    }
+
     // N1-STARTUP-REGION-BEGIN: extracted by NotificationStartupRestoreTests. Keep this
     // span free of unrelated members and compilable against stub Android types.
     private static final Object foregroundPublicationLock = new Object();
@@ -5688,7 +5742,7 @@ public class Notify {
      * immediate foreground placeholder and for restore outcomes that carry no
      * current reading (waiting, no sensor).
      */
-    private Notification makeRestoreStatusNotification(String message) {
+    private Notification makeRestoreStatusNotification(CharSequence message) {
         final Notification.Builder builder = mkbuilder(GLUCOSENOTIFICATION);
         builder.setSmallIcon(R.drawable.novalue).setOnlyAlertOnce(true)
                 .setContentTitle(message).setWhen(0L).setShowWhen(false).setOngoing(true);
@@ -5727,7 +5781,10 @@ public class Notify {
         final var peer = primaryFresh ? null : firstLivePeer(peers);
         final var shown = primaryFresh ? snapshot : peer != null ? peer.snapshot : null;
         if (shown == null) {
-            if (activeSensorSerial != null && !primaryLost && snapshot != null && snapshot.getTimeMillis() > 0L) {
+            final var unavailableSlots = unavailableNotificationSlots(activeSensorSerial, snapshot, peers);
+            if (unavailableSlots != null) {
+                publishStartupNotification(ticket, generation, target, makeRestoreStatusNotification(unavailableSlots));
+            } else if (activeSensorSerial != null && !primaryLost && snapshot != null && snapshot.getTimeMillis() > 0L) {
                 publishStartupNotification(ticket, generation, target, makeStaleReadingNotification(snapshot));
             } else {
                 publishStartupNotification(ticket, generation, target, makeRestoreStatusNotification(
