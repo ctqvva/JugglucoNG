@@ -79,7 +79,8 @@ object CurrentDisplaySource {
             preferredSensorId = preferredSensorId,
             historyWindowMs = historyWindowMs,
             smoothingMode = exchangeSmoothingMode(),
-            preferIncomingSample = true
+            preferIncomingSample = true,
+            allowEstimates = false,
         )?.snapshot
     }
 
@@ -87,7 +88,7 @@ object CurrentDisplaySource {
     fun resolveExchangeReading(preferredSensorId: String?): ResolvedReading? =
         resolveCurrentInternal(
             Notify.glucosetimeout, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS,
-            exchangeSmoothingMode(), preferIncomingSample = true
+            exchangeSmoothingMode(), preferIncomingSample = true, allowEstimates = false,
         )
 
     /** No smoothing of any kind: what the sensor reported, for anchoring a calibration. */
@@ -161,10 +162,16 @@ object CurrentDisplaySource {
         // The causal filter loads a longer window than the caller asked for. With no live sample,
         // a point only that longer window reaches must not become the current value; within
         // [historyWindowMs] the last reading is shown as before, whatever the smoothing.
-        if (current == null && !hasReadingWithin(recentPoints, now, historyWindowMs)) return null
+        val presentationCurrent = if (allowEstimates && !Applic.isWearable &&
+            CurrentGlucoseSource.supportsStoredEstimates(resolvedSensorId) &&
+            !CloneSensorRegistry.isCloneSensor(resolvedSensorId)
+        ) {
+            currentWithStoredEstimate(current, recentPoints, resolvedSensorId, now, maxAgeMillis, isMmol)
+        } else current
+        if (presentationCurrent == null && !hasReadingWithin(recentPoints, now, historyWindowMs)) return null
         val viewMode = resolveSensorViewMode(resolvedSensorId)
         return resolveReading(
-            current = current,
+            current = presentationCurrent,
             recentPoints = recentPoints,
             historyStart = historyStart,
             viewMode = viewMode,
@@ -174,6 +181,37 @@ object CurrentDisplaySource {
             preferIncomingSample = preferIncomingSample,
             preserveSameMinuteRaw = preferIncomingSample
         )
+    }
+
+    internal fun currentWithStoredEstimate(
+        current: CurrentGlucoseSource.Snapshot?,
+        history: List<GlucosePoint>,
+        sensorId: String?,
+        now: Long,
+        maxAgeMs: Long,
+        isMmol: Boolean,
+    ): CurrentGlucoseSource.Snapshot? {
+        val newest = history.lastOrNull {
+            it.timestamp > 0L && kotlin.math.abs(now - it.timestamp) <= maxAgeMs &&
+                (it.sensorSerial == null || SensorIdentity.matches(it.sensorSerial, sensorId)) &&
+                GlucoseValuePlausibility.isPlausibleDisplayValue(it.value, isMmol)
+        } ?: return current
+        if (newest.source != GlucoseReadingSource.SENSOR_ESTIMATE) return current
+        if (history.any {
+            it.source != GlucoseReadingSource.SENSOR_ESTIMATE &&
+                (it.sensorSerial == null || SensorIdentity.matches(it.sensorSerial, sensorId)) &&
+                it.timestamp > newest.timestamp - WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS
+        }) return current
+        if (current?.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+            return if (newest.timestamp > current.timeMillis) current.copy(
+                timeMillis = newest.timestamp, valueText = "", numericValue = newest.value, rawNumericValue = newest.rawValue,
+            ) else current
+        }
+        val estimate = CurrentGlucoseSource.Snapshot(
+            newest.timestamp, "", newest.value, newest.rawValue, rate = Float.NaN,
+            sensorId = sensorId, sensorGen = 0, index = 0, source = GlucoseReadingSource.SENSOR_ESTIMATE,
+        )
+        return CurrentGlucoseSource.preferFresherEstimate(current, estimate)
     }
 
     @JvmStatic
@@ -331,7 +369,7 @@ object CurrentDisplaySource {
             sensorId = sensorId,
             sensorGen = live?.sensorGen ?: 0,
             index = live?.index ?: 0,
-            source = live?.source ?: if (processedPoints.isNotEmpty()) "history" else "none",
+            source = resolvedPointSource(live, findExactPoint(processedPoints, targetTime), targetTime),
             // A known live sample must not borrow a neighboring minute's glucose
             // (or its raw lane). Keep the full series for smoothing and trends.
             recentPoints = if (preferIncomingSample) {
@@ -354,6 +392,18 @@ object CurrentDisplaySource {
             fallbackRate = live?.rate ?: Float.NaN
         )
         return ResolvedReading(initialSnapshot.copy(rate = canonicalRate), processedPoints, recentPoints)
+    }
+
+    private fun resolvedPointSource(
+        live: CurrentGlucoseSource.Snapshot?,
+        point: GlucosePoint?,
+        targetTime: Long,
+    ): String = when {
+        point?.source == GlucoseReadingSource.SENSOR_ESTIMATE -> GlucoseReadingSource.SENSOR_ESTIMATE
+        live != null && live.source != GlucoseReadingSource.SENSOR_ESTIMATE -> live.source
+        point != null -> "history"
+        live?.timeMillis == targetTime -> live.source
+        else -> "none"
     }
 
     /** The live value for the lane this view mode shows first. */
@@ -725,6 +775,10 @@ object CurrentDisplaySource {
         if (latestHistory != null &&
             kotlin.math.abs(latestHistory.timestamp - current.timeMillis) <= MATCH_WINDOW_MS &&
             (!preferIncomingSample || latestHistory.timestamp == current.timeMillis) &&
+            (latestHistory.source == GlucoseReadingSource.SENSOR_ESTIMATE) ==
+                (current.source == GlucoseReadingSource.SENSOR_ESTIMATE) &&
+            (current.source != GlucoseReadingSource.SENSOR_ESTIMATE ||
+                latestHistory.timestamp == current.timeMillis) &&
             hasUsableDisplayLane(latestHistory, viewMode)
         ) {
             return points
@@ -778,13 +832,19 @@ object CurrentDisplaySource {
         return merged
     }
 
-    private fun preferRicherLivePoint(
+    internal fun preferRicherLivePoint(
         historyPoint: GlucosePoint,
         livePoint: GlucosePoint,
         liveRawIsFallback: Boolean
     ): GlucosePoint {
-        val mergedValue = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
-            ?: historyPoint.value
+        val liveEstimate = livePoint.source == GlucoseReadingSource.SENSOR_ESTIMATE
+        val historyEstimate = historyPoint.source == GlucoseReadingSource.SENSOR_ESTIMATE
+        if (liveEstimate != historyEstimate) {
+            // Different samples at one timestamp: never combine estimate and measured lanes.
+            return if (liveEstimate) historyPoint else livePoint
+        }
+        val liveValue = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
+        val mergedValue = liveValue ?: historyPoint.value
         val historyRawIsValid = historyPoint.rawValue.isFinite() && historyPoint.rawValue > 0.1f
         val mergedRawValue = if (liveRawIsFallback && historyRawIsValid) {
             historyPoint.rawValue
@@ -795,7 +855,7 @@ object CurrentDisplaySource {
         val merged = GlucosePoint(historyPoint.timestamp, mergedValue, mergedRawValue)
         merged.color = historyPoint.color
         merged.sensorSerial = historyPoint.sensorSerial ?: livePoint.sensorSerial
-        merged.source = historyPoint.source
+        merged.source = if (liveValue != null) livePoint.source else historyPoint.source
         merged.sealedDisplayValue = historyPoint.sealedDisplayValue
         merged.sealedDisplayViewMode = historyPoint.sealedDisplayViewMode
         return merged
@@ -846,8 +906,13 @@ object CurrentDisplaySource {
             kotlin.math.abs(it.timestamp - targetTimeMillis) <= MATCH_WINDOW_MS
         }
         if (withinWindow.isEmpty()) return null
-        return withinWindow.lastOrNull { it.rawValue.isFinite() && it.rawValue > 0.1f }
-            ?: withinWindow.last()
+        val atTimestamp = withinWindow.lastOrNull { it.timestamp == targetTimeMillis }
+        if (atTimestamp?.source == GlucoseReadingSource.SENSOR_ESTIMATE) return atTimestamp
+        val compatible = if (atTimestamp != null) {
+            withinWindow.filter { it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
+        } else withinWindow
+        return compatible.lastOrNull { it.rawValue.isFinite() && it.rawValue > 0.1f }
+            ?: compatible.last()
     }
 
     /**

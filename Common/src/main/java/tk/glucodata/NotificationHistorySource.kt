@@ -78,7 +78,9 @@ object NotificationHistorySource {
         startTimeMs: Long,
         isMmol: Boolean,
     ): List<GlucosePoint> {
-        if (resolvedSerial.isNullOrBlank()) return authoritative
+        if (resolvedSerial.isNullOrBlank() ||
+            !CurrentGlucoseSource.supportsStoredEstimates(resolvedSerial)
+        ) return authoritative
         val stored = WearEstimateHistoryStore.getSince(resolvedSerial, startTimeMs)
         if (stored.isEmpty()) return authoritative
         val estimates = stored.map { entry ->

@@ -1,6 +1,7 @@
 package tk.glucodata
 
 import tk.glucodata.drivers.ManagedSensorRuntime
+import tk.glucodata.drivers.futan.FutanLogRedaction
 
 object CurrentGlucoseSource {
     private const val DEFAULT_MAX_AGE_MS = 15 * 60 * 1000L
@@ -45,7 +46,7 @@ object CurrentGlucoseSource {
                 sensorId = sensorId,
                 sensorGen = sensorGen,
                 index = index,
-                source = source
+                source = if (reading.isEstimate) GlucoseReadingSource.SENSOR_ESTIMATE else source
             )
         }
     }
@@ -189,7 +190,6 @@ object CurrentGlucoseSource {
             now = now,
             maxAgeMillis = maxAgeMillis,
             targetSensor = estimateSensor,
-            allowRoomLookup = stoodDown || (managed == null && rawCallback == null),
         )?.takeIf { candidate ->
             expectedSensor == null || SensorIdentity.matches(candidate.sensorId, expectedSensor)
         }
@@ -215,76 +215,35 @@ object CurrentGlucoseSource {
         }
     }
 
+    internal fun supportsStoredEstimates(sensorId: String?): Boolean =
+        FutanLogRedaction.isExportAlias(sensorId) || FutanLogRedaction.isFutanIdentifier(sensorId)
+
+    // On the phone, CurrentDisplaySource considers persisted estimates in the history
+    // it already loaded for display. This lookup must stay free of Room reads.
     private fun getFromSyncedEstimate(
         now: Long,
         maxAgeMillis: Long,
         targetSensor: String?,
-        allowRoomLookup: Boolean,
     ): Snapshot? {
-        if (Applic.isWearable) {
-            val pair = if (!targetSensor.isNullOrBlank()) {
-                WearEstimateHistoryStore.getLatest(targetSensor)?.let { targetSensor to it }
-            } else {
-                WearEstimateHistoryStore.getLatestAny()
-            } ?: return null
-            val (sensorId, entry) = pair
-            if (entry.timestampMs <= 0L || kotlin.math.abs(now - entry.timestampMs) > maxAgeMillis) {
-                return null
-            }
-            if (!GlucoseValuePlausibility.isPlausibleMgdl(entry.valueMgdl)) {
-                return null
-            }
-            val isMmol = Applic.unit == 1
-            val value = if (isMmol) entry.valueMgdl / MGDL_PER_MMOL else entry.valueMgdl
-            val raw = if (GlucoseValuePlausibility.isPlausibleMgdl(entry.rawValueMgdl)) {
-                if (isMmol) entry.rawValueMgdl / MGDL_PER_MMOL else entry.rawValueMgdl
-            } else {
-                Float.NaN
-            }
-            return Snapshot(
-                timeMillis = entry.timestampMs,
-                valueText = "",
-                numericValue = value,
-                rawNumericValue = raw,
-                calibratedNumericValue = Float.NaN,
-                rate = Float.NaN,
-                sensorId = sensorId,
-                sensorGen = 0,
-                index = 0,
-                source = GlucoseReadingSource.SENSOR_ESTIMATE,
-            )
-        }
-        if (!allowRoomLookup || targetSensor.isNullOrBlank()) {
-            return null
-        }
-        val windowStart = (now - maxAgeMillis).coerceAtLeast(0L)
-        val history = runCatching {
-            HistoryRepositoryAccess.getHistoryForSensor(targetSensor, windowStart, Applic.unit == 1)
-        }.getOrNull() ?: return null
-        val newest = history.lastOrNull { point ->
-            point.timestamp > 0L &&
-                kotlin.math.abs(now - point.timestamp) <= maxAgeMillis &&
-                point.value.isFinite() &&
-                point.value > 0.1f
+        if (!Applic.isWearable) return null
+        val pair = if (!targetSensor.isNullOrBlank()) {
+            if (!supportsStoredEstimates(targetSensor)) return null
+            WearEstimateHistoryStore.getLatest(targetSensor)?.let { targetSensor to it }
+        } else {
+            WearEstimateHistoryStore.getLatestAny()
         } ?: return null
-        if (newest.source != GlucoseReadingSource.SENSOR_ESTIMATE) {
-            return null
-        }
-        val nearOrNewerAuthoritative = history.any { point ->
-            point.source != GlucoseReadingSource.SENSOR_ESTIMATE &&
-                point.timestamp >= newest.timestamp - WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS + 1L
-        }
-        if (nearOrNewerAuthoritative) {
-            return null
-        }
+        val (sensorId, entry) = pair
+        if (entry.timestampMs <= 0L || kotlin.math.abs(now - entry.timestampMs) > maxAgeMillis) return null
+        if (!GlucoseValuePlausibility.isPlausibleMgdl(entry.valueMgdl)) return null
+        val unitScale = if (Applic.unit == 1) MGDL_PER_MMOL else 1f
         return Snapshot(
-            timeMillis = newest.timestamp,
+            timeMillis = entry.timestampMs,
             valueText = "",
-            numericValue = newest.value,
-            rawNumericValue = newest.rawValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN,
-            calibratedNumericValue = Float.NaN,
+            numericValue = entry.valueMgdl / unitScale,
+            rawNumericValue = entry.rawValueMgdl.takeIf(GlucoseValuePlausibility::isPlausibleMgdl)
+                ?.div(unitScale) ?: Float.NaN,
             rate = Float.NaN,
-            sensorId = newest.sensorSerial ?: targetSensor,
+            sensorId = sensorId,
             sensorGen = 0,
             index = 0,
             source = GlucoseReadingSource.SENSOR_ESTIMATE,
@@ -335,7 +294,7 @@ object CurrentGlucoseSource {
             sensorId = sensorId,
             sensorGen = latest.sensorgen2,
             index = 0,
-            source = if (reading?.isEstimate == true) GlucoseReadingSource.SENSOR_ESTIMATE else "callback"
+            source = "callback"
         )
     }
 

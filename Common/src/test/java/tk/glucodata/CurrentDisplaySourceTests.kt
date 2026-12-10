@@ -9,6 +9,30 @@ import java.util.Locale
 class CurrentDisplaySourceTests {
 
     @Test
+    fun aLocalEstimateKeepsItsOwnLanesAndProvenanceInCurrentAndTrendHistory() {
+        val at = 300_000L
+        val previous = GlucosePoint(at - 15_000L, 120f, 115f)
+        val estimate = CurrentGlucoseSource.Snapshot.of(
+            LiveReadingLanes.stockEstimate(135f, Float.NaN), at, "", Float.NaN, "futan", 0, 0, "incoming"
+        )
+        val resolved = requireNotNull(CurrentDisplaySource.resolveReading(
+            current = estimate, recentPoints = listOf(previous), historyStart = 0L,
+            viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED, sensorId = "futan",
+        ))
+        assertEquals(135f, resolved.snapshot.primaryValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, resolved.snapshot.source)
+        val augmented = DisplayTrendSource.augmentHistory(listOf(previous), resolved.snapshot, "futan", 0L)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, augmented.last().source)
+        val authoritative = GlucosePoint(at, 128f, 126f)
+        val merged = CurrentDisplaySource.preferRicherLivePoint(authoritative, augmented.last(), false)
+        assertEquals(GlucoseReadingSource.SENSOR, merged.source)
+        assertEquals(128f, merged.value, 0.01f)
+        val measuredOnEstimate = CurrentDisplaySource.preferRicherLivePoint(augmented.last(), authoritative, false)
+        assertEquals(GlucoseReadingSource.SENSOR, measuredOnEstimate.source)
+        assertEquals(128f, measuredOnEstimate.value, 0.01f)
+    }
+
+    @Test
     fun resolveFromLive_keepsDisplayLocalizedButSpeechDotDelimitedInMmol() {
         val originalLocale = Locale.getDefault()
         try {

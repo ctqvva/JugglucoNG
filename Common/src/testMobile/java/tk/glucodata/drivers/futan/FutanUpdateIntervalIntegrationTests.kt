@@ -5,6 +5,7 @@ import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -883,7 +884,7 @@ class FutanUpdateIntervalIntegrationTests {
     }
 
     @Test
-    fun mirroredPhoneCurrentGlucoseSourceSurfacesWatchEstimateAndKeepsCalibrationAnchoredOnAuthoritative(): Unit = runBlocking {
+    fun mirroredPhoneDisplaysWatchEstimateButMeasuresAndExchangesOnlyAuthoritativeReadings(): Unit = runBlocking {
         // The asynchronous Wear sink must not reuse another test's Room history key.
         val watchSerial = "CB000212750817"
         setFreezeDisplayedValues(false)
@@ -908,7 +909,10 @@ class FutanUpdateIntervalIntegrationTests {
             sealedViewModes = null,
             estimates = listOf(WearSync2.EstimateWireEntry(estSec, 1380, 0)),
         )
-        WearSync2.handleChunkNow(chunk, readsLocallyOverride = false, companionEnabledOverride = true)
+        val exchanged = mutableListOf<Pair<Long, Float>>()
+        WearSync2.handleChunkNow(chunk, readsLocallyOverride = false, companionEnabledOverride = true,
+            emitAuthoritativeExchange = { _, time, value -> exchanged += time to value })
+        assertEquals(listOf(authMs to 120f), exchanged)
 
         repeat(40) {
             val rows = database.historyDao().getReadingsSinceForSensor(watchSerial, authMs - 60_000L)
@@ -916,12 +920,9 @@ class FutanUpdateIntervalIntegrationTests {
             delay(25L)
         }
 
-        // Shared CurrentGlucoseSource surfaces the fresh mirrored watch estimate with SENSOR_ESTIMATE provenance.
-        val current = CurrentGlucoseSource.getFresh(15 * 60_000L, watchSerial)
-        assertNotNull(current)
-        assertEquals(estMs, current!!.timeMillis)
-        assertEquals(138.0f, current.numericValue, 0.01f)
-        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, current.source)
+        // A fresh cache lookup must not open Room; the display resolver already loads history.
+        assertFalse(CurrentGlucoseSource.getFresh(15 * 60_000L, watchSerial)?.source ==
+            GlucoseReadingSource.SENSOR_ESTIMATE)
 
         // Shared CurrentDisplaySource.resolveCurrent surfaces the fresh mirrored estimate.
         val resolved = CurrentDisplaySource.resolveCurrent(15 * 60_000L, watchSerial)
@@ -936,6 +937,14 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(authMs, measured!!.timeMillis)
         assertEquals(120.0f, measured.primaryValue, 0.01f)
         assertFalse(measured.source == GlucoseReadingSource.SENSOR_ESTIMATE)
+
+        val exchangeSnapshot = requireNotNull(CurrentDisplaySource.resolveCurrentForExchange(15 * 60_000L, watchSerial))
+        assertEquals(authMs, exchangeSnapshot.timeMillis)
+        val exchange = requireNotNull(CurrentDisplaySource.resolveExchangeReading(watchSerial))
+        assertEquals(authMs, exchange.snapshot.timeMillis)
+        assertEquals(120f, exchange.snapshot.primaryValue, 0.01f)
+        assertTrue(exchange.measuredPoints.none { it.source == GlucoseReadingSource.SENSOR_ESTIMATE })
+        assertTrue(exchange.points.none { it.source == GlucoseReadingSource.SENSOR_ESTIMATE })
 
         // Once a newer authoritative reading arrives, authoritative takes precedence over the estimate.
         val newerAuthMs = (nowSec - 5L) * 1000L
@@ -960,6 +969,71 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(newerAuthMs, afterNewerAuth!!.timeMillis)
         assertEquals(145.0f, afterNewerAuth.primaryValue, 0.01f)
         assertFalse(afterNewerAuth.source == GlucoseReadingSource.SENSOR_ESTIMATE)
+    }
+
+    @Test
+    fun wearEstimateOnlyChunkNeverEmitsAndNegativeCountsNeverIngest(): Unit = runBlocking {
+        val serial = "CB001212750817"
+        val timeSec = System.currentTimeMillis() / 1000L - 30L
+        fun estimateChunk(at: Long) = WearSync2.encodeChunk(
+            serial, LongArray(0), 0, 0, true, 0L,
+            includeSealedTrailer = false, freezeEnabled = false,
+            sealedMgdl10 = null, sealedViewModes = null,
+            estimates = listOf(WearSync2.EstimateWireEntry(at, 1380, 0)),
+        )
+        val exchanged = mutableListOf<Long>()
+        fun ingest(data: ByteArray) {
+            WearSync2.handleChunkNow(data, readsLocallyOverride = false, companionEnabledOverride = true,
+                emitAuthoritativeExchange = { _, time, _ -> exchanged += time })
+        }
+        // Count is the signed short after version + flags. Zero remains valid for EST1.
+        val rejectedEstimate = estimateChunk(timeSec + 10L)
+        val serialEnd = 5 + (rejectedEstimate[4].toInt() and 0xff)
+        // Pad the packet so an unsigned interpretation would reach a valid EST1 trailer.
+        val negativeCount = rejectedEstimate.copyOfRange(0, serialEnd) +
+            ByteArray(32_768 * 16) + rejectedEstimate.copyOfRange(serialEnd, rejectedEstimate.size)
+        java.nio.ByteBuffer.wrap(negativeCount).putShort(2, Short.MIN_VALUE)
+        ingest(negativeCount)
+        ingest(estimateChunk(timeSec))
+        assertTrue(exchanged.isEmpty())
+        val row = withTimeout(3_000L) {
+            var stored = database.historyDao().getReadingsSinceForSensor(serial, timeSec * 1000L)
+            while (stored.isEmpty()) {
+                delay(25L)
+                stored = database.historyDao().getReadingsSinceForSensor(serial, timeSec * 1000L)
+            }
+            stored.single()
+        }
+        assertEquals(timeSec * 1000L, row.timestamp)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, row.source)
+        assertNull(CurrentDisplaySource.resolveCurrentForExchange(15 * 60_000L, serial))
+        assertNull(CurrentDisplaySource.resolveExchangeReading(serial))
+    }
+
+    @Test
+    fun nonFutanFreshResolutionDoesNotOpenRoomForEstimates(): Unit = runBlocking {
+        val serial = "3MH0000ABC"
+        val now = System.currentTimeMillis() / 1000L * 1000L
+        database.historyDao().insertAll(listOf(
+            HistoryReading(timestamp = now, sensorSerial = serial, value = 123f, rawValue = 120f, rate = 0f),
+        ))
+        var loads = 0
+        HistoryRepositoryAccess.register(object : HistoryRepositoryBridge by MobileHistoryRepositoryBridge {
+            override fun getHistoryForNotificationForSensor(
+                sensorSerial: String,
+                startTimeMs: Long,
+                isMmol: Boolean,
+            ): List<tk.glucodata.GlucosePoint> {
+                loads++
+                return MobileHistoryRepositoryBridge.getHistoryForNotificationForSensor(sensorSerial, startTimeMs, isMmol)
+            }
+        })
+        CurrentGlucoseSource.getFresh(15 * 60_000L, serial)
+        assertEquals(0, loads)
+        val displayed = requireNotNull(CurrentDisplaySource.resolveCurrent(15 * 60_000L, serial))
+        assertEquals(now, displayed.timeMillis)
+        assertEquals(1, loads)
+        assertFalse(displayed.source == GlucoseReadingSource.SENSOR_ESTIMATE)
     }
 
     @Test

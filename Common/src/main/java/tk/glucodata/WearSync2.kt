@@ -1194,6 +1194,7 @@ object WearSync2 {
         readsLocallyOverride: Boolean? = null,
         nodeId: String? = null,
         companionEnabledOverride: Boolean? = null,
+        emitAuthoritativeExchange: (String, Long, Float) -> Unit = ::emitExchangeOutputsForSyncedReading,
     ) {
         runCatching {
             if (!Applic.isWearable && !(companionEnabledOverride ?: wearCompanionEnabled())) {
@@ -1211,7 +1212,8 @@ object WearSync2 {
             }
             val final = flags and 1 != 0
             val repair = flags and WearHistoryRepair.FLAG_REPAIR != 0
-            val count = buf.short.toInt() and 0xFFFF
+            val count = buf.short.toInt()
+            if (count < 0) return
             val serialLen = buf.get().toInt() and 0xFF
             val serialBytes = ByteArray(serialLen); buf.get(serialBytes)
             val wireSerial = String(serialBytes, Charsets.UTF_8)
@@ -1352,8 +1354,8 @@ object WearSync2 {
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
-            var newestSyncedMs = 0L
-            var newestSyncedMgdl = 0f
+            var newestAuthoritativeMs = 0L
+            var newestAuthoritativeMgdl = 0f
             if (written > 0 && !Applic.isWearable) {
                 HistorySyncAccess.storeSensorHistoryBatchAsync(
                     serial,
@@ -1369,8 +1371,8 @@ object WearSync2 {
                     0f,
                     serial,
                 )
-                newestSyncedMs = stamps[newest]
-                newestSyncedMgdl = values[newest]
+                newestAuthoritativeMs = stamps[newest]
+                newestAuthoritativeMgdl = values[newest]
                 // Local BLE writers wake the native Nightscout uploader directly;
                 // watch-synced readings bypass them, so wake after writing native points.
                 if (nativeStored > 0) {
@@ -1396,17 +1398,13 @@ object WearSync2 {
                         GlucoseReadingSource.SENSOR_ESTIMATE,
                     )
                     estimatesStored++
-                    if (tsMs >= newestSyncedMs) {
-                        newestSyncedMs = tsMs
-                        newestSyncedMgdl = autoMgdl
-                    }
                 }
             }
-            if (!Applic.isWearable && newestSyncedMs > 0L) {
-                emitExchangeOutputsForSyncedReading(
+            if (!Applic.isWearable && newestAuthoritativeMs > 0L) {
+                emitAuthoritativeExchange(
                     serial,
-                    newestSyncedMs,
-                    newestSyncedMgdl,
+                    newestAuthoritativeMs,
+                    newestAuthoritativeMgdl,
                 )
             }
             if (written > 0 || estimatesStored > 0 || estimatesChanged) {
@@ -1523,7 +1521,7 @@ object WearSync2 {
                 val from = timestampMs - TREND_WINDOW_MS
                 val window = NotificationHistorySource
                     .getDisplayHistory(from, isMmol, serial)
-                    .filter { it.timestamp in from..timestampMs }
+                    .filter { it.timestamp in from..timestampMs && it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
                 if (window.size >= 2) TrendAccess.calculateVelocity(window, false, isMmol) else Float.NaN
             }.getOrDefault(Float.NaN).takeIf { it.isFinite() } ?: 0f
             val primaryText = String.format(Applic.usedlocale, Notify.pureglucoseformat, displayValue)

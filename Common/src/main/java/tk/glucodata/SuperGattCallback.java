@@ -1069,8 +1069,15 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 }
             }
         }
-        emitExchangeOutputs(SerialNumber, gl, rate, alarm, timmsec, sensorstartmsec, tim, sensorgen,
-                sglucose.value, true);
+        if (reading != null && reading.isEstimate()) {
+            // Keep the companion and local widget up to date without publishing this
+            // sample (including the exchange payload's fallback) to loop destinations.
+            WearSync2.pushTail();
+            if (!isWearable) GlucoseWidget.update();
+        } else {
+            emitExchangeOutputs(SerialNumber, gl, rate, alarm, timmsec, sensorstartmsec, tim, sensorgen,
+                    sglucose.value, true);
+        }
     }
 
     /**
