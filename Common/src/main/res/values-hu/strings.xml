@@ -2074,6 +2074,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="journal_food_save_to_library">Mentés a tárba</string>
     <string name="journal_food_protein_short">%1$s g fehérje</string>
     <string name="journal_food_fat_short">%1$s g zsír</string>
+    <string name="journal_chart_protein_grams">F %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">ZS %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Inzulin- vagy szénhidrátjavaslat a modell alapján</string>
     <string name="journal_meal_shape">Étkezési görbe</string>
     <string name="journal_meal_shape_fast">Gyors</string>

@@ -1690,6 +1690,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_food_save_to_library">Spara i bibliotek</string>
     <string name="journal_food_protein_short">%1$s g protein</string>
     <string name="journal_food_fat_short">%1$s g fett</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">F %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Föreslå insulin eller kolhydrater utifrån din modell</string>
     <string name="journal_meal_shape">Måltidskurva</string>
     <string name="journal_meal_shape_fast">Snabb</string>

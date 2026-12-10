@@ -1931,6 +1931,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="journal_food_save_to_library">Ku keydi maktabadda</string>
     <string name="journal_food_protein_short">%1$s g borotiinka</string>
     <string name="journal_food_fat_short">%1$s g dufan</string>
+    <string name="journal_chart_protein_grams">B %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">D %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Ku soo jeedi insulin ama karbohaydrayt qaabkaaga</string>
     <string name="journal_meal_shape">Qallooca cuntada</string>
     <string name="journal_meal_shape_fast">Degdeg ah</string>

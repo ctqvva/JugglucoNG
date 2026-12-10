@@ -3,15 +3,17 @@ package tk.glucodata.ui
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalMealMacros
 
 class JournalChipDensityTests {
     private val hour = 3_600_000L
     private fun entry(minute: Long, key: Any? = "carbs", width: Float = 80f) =
-        JournalChipDensity.Entry(minute * 60_000L, width, key)
+        JournalChipDensity.Entry(minute * 60_000L, width, key, isMeal = key == "carbs")
 
     private fun leaders(
         entries: List<JournalChipDensity.Entry>,
@@ -35,12 +37,29 @@ class JournalChipDensityTests {
     }
 
     @Test fun measuredTextSizeAndPreferredHeightAffectOverlap() {
-        val entries = listOf(entry(0), entry(360))
+        val entries = listOf(entry(0), entry(240))
         assertArrayEquals(intArrayOf(0, 1), leaders(entries))
         assertArrayEquals(intArrayOf(0, 0), leaders(entries.map { it.copy(width = 120f) }))
         val separateHeights = listOf(entry(0), entry(30).copy(top = 36f))
         assertArrayEquals(intArrayOf(0, 1), leaders(separateHeights))
         assertArrayEquals(intArrayOf(0, 0), leaders(separateHeights, chipHeight = 40f))
+    }
+
+    @Test fun mealDensityUsesTheReservedSecondLineEvenForCarbOnlyEntries() {
+        val first = entry(0)
+        val later = entry(5).copy(top = 30f)
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, later)))
+        assertArrayEquals(intArrayOf(0, 0), leaders(listOf(first.copy(height = 38f), later)))
+    }
+
+    @Test fun insulinKeepsTheOriginalHorizontalAndVerticalGapThresholds() {
+        // At this zoom, 328 minutes is 82 px: beyond the width but within width + gap.
+        val first = entry(0, "rapid")
+        val later = entry(328, "rapid").copy(top = 29f)
+        val meal = entry(2).copy(height = 38f)
+        assertArrayEquals(intArrayOf(0, 1, 0), leaders(listOf(first, meal, later)))
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, later.copy(top = 30f))))
+        assertArrayEquals(intArrayOf(0, 1), leaders(listOf(first, entry(336, "rapid"))))
     }
 
     @Test fun onlyAdditiveEntriesOfTheSameIdentityShareTotals() {
@@ -115,6 +134,26 @@ class JournalChipDensityTests {
         val folds = arrayOfNulls<Int>(3)
         JournalChipDensity.foldInViewport(listOf(10L, 10L, 10L), listOf(2f, 20f, 25f), folds)
         assertEquals(listOf(null, 0, 0), folds.toList())
+    }
+
+    @Test fun collapsedMealKeepsCarbAndMacroTotalsWithoutClaimingAMixedPreset() {
+        val fast = JournalChartMarker(
+            1L, 0L, JournalEntryType.CARBS, "Meal", 1, "", "15 g",
+            amount = 15f, durationMinutes = 45,
+            mealMacros = JournalMealMacros.from(protein = 8f, fat = null)
+        )
+        val extended = fast.copy(
+            entryId = 2L, amount = 25f, durationMinutes = 240,
+            mealMacros = JournalMealMacros.from(protein = 7f, fat = 15f)
+        )
+        val plain = fast.copy(entryId = 3L, amount = 5f, mealMacros = null)
+        assertEquals(
+            JournalChipTotal(45f, JournalMealMacros(15f, 15f), null),
+            journalChipTotal(listOf(fast, extended, plain))
+        )
+        assertEquals(45, journalChipTotal(listOf(fast, plain))?.mealDuration)
+        assertNull(JournalMealMacros.from(Float.NaN, 0f))
+        assertNull(journalChipTotal(listOf(fast, fast.copy(type = JournalEntryType.INSULIN))))
     }
 
     @Test fun equalDoseAmountsDoNotEraseInsulinIdentity() {

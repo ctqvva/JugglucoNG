@@ -1771,6 +1771,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_food_save_to_library">Зберегти в базу</string>
     <string name="journal_food_protein_short">%1$s г білка</string>
     <string name="journal_food_fat_short">%1$s г жиру</string>
+    <string name="journal_chart_protein_grams">Б %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">Ж %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Пропонувати інсулін або вуглеводи за вашою моделлю</string>
     <string name="journal_meal_shape">Крива їжі</string>
     <string name="journal_meal_shape_fast">Швидко</string>

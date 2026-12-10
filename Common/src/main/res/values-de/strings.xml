@@ -1819,6 +1819,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="journal_food_save_to_library">In Bibliothek speichern</string>
     <string name="journal_food_protein_short">%1$s g Protein</string>
     <string name="journal_food_fat_short">%1$s g Fett</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">F %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Insulin oder Kohlenhydrate anhand deines Modells vorschlagen</string>
     <string name="journal_meal_shape">Mahlzeitenkurve</string>
     <string name="journal_meal_shape_fast">Schnell</string>
