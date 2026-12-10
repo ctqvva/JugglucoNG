@@ -40,7 +40,7 @@ final class CustomGlucoseNotification {
         int weight = fontWeight == 300 || fontWeight == 500 ? fontWeight : 400;
         float safeArrowScale = Float.isFinite(arrowScale) && arrowScale >= 0.5f && arrowScale <= 1.5f ? arrowScale : 1f;
         bindValue(context, views, R.id.notification_glucose, R.id.notification_glucose_image,
-                styledValue(primary, secondaryColor, tertiaryColor), primaryColor, textSize, textUnit,
+                styledValue(primary, secondaryColor, tertiaryColor, 0.5f), primaryColor, textSize, textUnit,
                 textPixels, weight, systemFont);
         // Spacing relative to a 22-unit primary text: 5 units beside arrows (2.5
         // left the arrow closer than the separator dot's gaps), 8 between sensors.
@@ -59,7 +59,7 @@ final class CustomGlucoseNotification {
             startPadding(context, item, R.id.notification_peer_group, sensorGap);
             float peerPixels = textPixels * 0.78f;
             bindValue(context, item, R.id.notification_peer_value, R.id.notification_peer_image,
-                    styledValue(peer.text, secondaryColor, tertiaryColor), color, textSize * 0.78f, textUnit,
+                    styledValue(peer.text, secondaryColor, tertiaryColor, 0.64f), color, textSize * 0.78f, textUnit,
                     peerPixels, weight, systemFont);
             bindArrow(context, item, R.id.notification_peer_arrow, peer.rate, color,
                     peerPixels * 0.8f * safeArrowScale, arrowGap, showArrow, largeArrow);
@@ -134,9 +134,15 @@ final class CustomGlucoseNotification {
         return id == 0 ? "sans-serif" : context.getResources().getString(id);
     }
 
-    private static CharSequence styledValue(CharSequence value, int secondary, int tertiary) {
+    private static CharSequence styledValue(CharSequence value, int secondary, int tertiary, float ageScale) {
         SpannableStringBuilder text = new SpannableStringBuilder(value == null ? "" : value);
         String plain = text.toString();
+        final String unavailablePrefix = NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ";
+        if (plain.startsWith(unavailablePrefix) && plain.length() > unavailablePrefix.length()) {
+            text.setSpan(new RelativeSizeSpan(ageScale), unavailablePrefix.length(), text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            return text;
+        }
         int second = plain.indexOf(" · ");
         if (second < 0) return text;
         int third = plain.indexOf(" · ", second + 3);

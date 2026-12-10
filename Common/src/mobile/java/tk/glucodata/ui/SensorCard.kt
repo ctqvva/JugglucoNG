@@ -2452,15 +2452,14 @@ fun SensorCard(
                     val outOfReach = !sensor.isCloneSource && reachState.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH
                     val quiet = !sensor.isCloneSource && reachState.reach == tk.glucodata.drivers.SensorReach.QUIET
                     val reachFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-                    val reachFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                     val reachResize = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
                     if (currentSnapshot != null || sensorStatusText != null || outOfReach) {
                         Spacer(modifier = Modifier.height(12.dp))
                         AnimatedContent(
                             targetState = outOfReach,
                             transitionSpec = {
-                                (fadeIn(reachFadeIn) togetherWith fadeOut(reachFadeOut))
-                                    .using(SizeTransform(clip = false) { _, _ -> reachResize })
+                                (fadeIn(reachFadeIn) togetherWith fadeOut(androidx.compose.animation.core.snap()))
+                                    .using(SizeTransform(clip = true) { _, _ -> reachResize })
                             },
                             label = "sensorReachLine",
                         ) { lost ->
@@ -2487,7 +2486,7 @@ fun SensorCard(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
                                 )
                             }
-                        } else {
+                        } else if (!outOfReach) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2497,7 +2496,7 @@ fun SensorCard(
                                 AnimatedContent(
                                     targetState = quiet,
                                     transitionSpec = {
-                                        (fadeIn(reachFadeIn) togetherWith fadeOut(reachFadeOut))
+                                        (fadeIn(reachFadeIn) togetherWith fadeOut(androidx.compose.animation.core.snap()))
                                             .using(SizeTransform(clip = false) { _, _ -> reachResize })
                                     },
                                     label = "sensorReadingChip",

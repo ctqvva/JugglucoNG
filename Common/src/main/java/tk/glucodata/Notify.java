@@ -4594,7 +4594,7 @@ public class Notify {
 
         final boolean primaryUnavailable = displayedPeer != null;
         final CharSequence valueText = primaryUnavailable
-                ? NotificationMultiSensorSource.UNAVAILABLE_VALUE
+                ? unavailableNotificationValue(latestNotificationReadingMillis(configuredPrimary, null))
                 : buildFormattedGlucoseText(fallbackDisplay, glvalue);
         final float displayGlucoseValue = fallbackDisplay != null ? fallbackDisplay.getPrimaryValue() : glvalue;
         // One snapshot resolution per peer per update; reused for the value row
@@ -4622,7 +4622,18 @@ public class Notify {
             }
         }
         final List<NotificationChartDrawer.ValueItem> peerValueItems =
-                NotificationMultiSensorSource.valueItems(peerCurrents, customPhone);
+                customPhone ? new java.util.ArrayList<>(NotificationMultiSensorSource.valueItems(peerCurrents, true))
+                        : NotificationMultiSensorSource.valueItems(peerCurrents);
+        if (customPhone) {
+            for (int i = 0; i < peerCurrents.size(); ++i) {
+                final var peer = peerCurrents.get(i);
+                if (peer.snapshot == null) {
+                    peerValueItems.set(i, new NotificationChartDrawer.ValueItem(
+                            unavailableNotificationValue(latestNotificationReadingMillis(peer.sensorId, null)),
+                            peer.colorArgb, Float.NaN));
+                }
+            }
+        }
 
         boolean hasSelectedPeerSensors = !peerCurrents.isEmpty();
         int primaryDisplayColor = NotificationChartDrawer.notificationChartPrimaryValueColor(
@@ -4706,22 +4717,8 @@ public class Notify {
 
         final String sensorStatusText = showStatus && !primaryUnavailable
                 ? resolveNotificationStatusText(activeSensorSerial, statusText) : "";
-        final var unavailableDetails = new java.util.ArrayList<NotificationChartDrawer.ValueItem>();
-        if (customPhone) {
-            if (primaryUnavailable) {
-                final long time = latestNotificationReadingMillis(configuredPrimary, null);
-                if (time > 0L) unavailableDetails.add(new NotificationChartDrawer.ValueItem(
-                        unavailableNotificationValue(time), 0));
-            }
-            for (var peer : peerCurrents) {
-                if (peer.snapshot != null) continue;
-                final long time = latestNotificationReadingMillis(peer.sensorId, null);
-                if (time > 0L) unavailableDetails.add(new NotificationChartDrawer.ValueItem(
-                        unavailableNotificationValue(time), peer.colorArgb));
-            }
-        }
 
-        // Keep ages and transport status below the values. IOB goes first if enabled.
+        // IOB goes before transport status when enabled.
         final var newStatusText = new android.text.SpannableStringBuilder();
         if (showIob || showCob) {
             CharSequence iobLine = JournalIobAccess.notificationLine(prefs, showIob, showCob,
@@ -4729,10 +4726,6 @@ public class Notify {
             if (doLog)
                 Log.i(LOG_ID, "notification iobLine=" + iobLine);
             if (iobLine != null) newStatusText.append(iobLine);
-        }
-        if (!unavailableDetails.isEmpty()) {
-            if (newStatusText.length() > 0) newStatusText.append(" · ");
-            newStatusText.append(coloredUnavailableNotificationSlots(unavailableDetails));
         }
         if (!sensorStatusText.isEmpty()) {
             if (newStatusText.length() > 0) newStatusText.append(" · ");

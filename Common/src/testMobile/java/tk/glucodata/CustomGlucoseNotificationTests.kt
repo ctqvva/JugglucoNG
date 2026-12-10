@@ -104,13 +104,10 @@ class CustomGlucoseNotificationTests {
         val peerColor = 0xff81a9f6.toInt()
         val missing = NotificationMultiSensorSource.PeerCurrent("peer", null, peerColor)
         val missingItems = NotificationMultiSensorSource.valueItems(listOf(missing), true)
-        val root = values(peers = missingItems, status = "— 5d 6h").apply(app, null)
+        val root = values(peers = missingItems).apply(app, null)
         val primary = root.findViewById<TextView>(R.id.notification_glucose)
         assertEquals("5,7", primary.text.toString())
         assertEquals("—", root.findViewById<TextView>(R.id.notification_peer_value).text.toString())
-        val subtitle = root.findViewById<TextView>(R.id.notification_status)
-        assertEquals("— 5d 6h", subtitle.text.toString())
-        assertTrue(subtitle.textSize < root.findViewById<TextView>(R.id.notification_peer_value).textSize)
         assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
         val color = root.findViewById<TextView>(R.id.notification_peer_value).currentTextColor
         assertTrue(NotificationMultiSensorSource.valueItems(listOf(missing)).isEmpty())
@@ -123,6 +120,30 @@ class CustomGlucoseNotificationTests {
         assertEquals(color, peer.currentTextColor)
         assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+    }
+
+    @Test fun unavailableAgeStaysSmallInItsValueSlotInBothLayouts() {
+        val unavailable = "— 5d 6h"
+        val livePeer = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
+        val stalePeer = NotificationChartDrawer.ValueItem(unavailable, livePeer.color, Float.NaN)
+        for (expanded in listOf(false, true)) {
+            val primaryMissing = values(expanded = expanded, rate = Float.NaN,
+                primary = unavailable, peers = listOf(livePeer)).apply(app, null)
+            val peerMissing = values(expanded = expanded,
+                peers = listOf(stalePeer)).apply(app, null)
+            for ((root, staleViewId) in listOf(
+                primaryMissing to R.id.notification_glucose,
+                peerMissing to R.id.notification_peer_value,
+            )) {
+                val value = root.findViewById<TextView>(staleViewId)
+                val text = value.text as android.text.Spanned
+                assertEquals(unavailable, text.toString())
+                val age = text.getSpans(0, text.length, android.text.style.RelativeSizeSpan::class.java).single()
+                assertEquals(2, text.getSpanStart(age))
+                assertTrue(age.sizeChange < 0.7f)
+                assertEquals(View.GONE, root.findViewById<TextView>(R.id.notification_status).visibility)
+            }
+        }
     }
 
     @Test fun unavailableReadingUsesTheSharedCompactAge() {

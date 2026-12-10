@@ -1000,6 +1000,22 @@ private fun DashboardHeroCard(
     val colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = reading.contentColor)
     val contentModifier = Modifier.fillMaxSize()
     when {
+        peers.paired != null && (statusCopy == null || showPeerSlots && !statusCopy.isNoSensor) -> Card(
+            onClick = onClick,
+            enabled = statusCopy == null,
+            modifier = modifier.heightIn(min = layout.contentMinHeight),
+            colors = CardDefaults.cardColors(
+                containerColor = containerColor,
+                contentColor = reading.contentColor,
+                disabledContainerColor = containerColor,
+                disabledContentColor = reading.contentColor,
+            ),
+            shape = shape,
+            interactionSource = interactionSource,
+        ) {
+            HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
+        }
+
         // A state is not a reading: nothing to calibrate, so the card is not a button.
         statusCopy != null -> Card(
             modifier = modifier.heightIn(min = if (statusCopy.isNoSensor) 96.dp else layout.contentMinHeight),
@@ -1009,14 +1025,10 @@ private fun DashboardHeroCard(
             if (statusCopy.isNoSensor) {
                 HeroNoSensorContent(statusCopy.title, layout, reading.contentColor, isLandscape, widthPx, onAddSensorClick, contentModifier)
             } else {
-                if (showPeerSlots && peers.paired != null) {
-                    HeroPairedContent(layout, reading, peers, peers.paired, contentModifier)
-                } else {
-                    HeroStatusContent(
-                        statusCopy, layout, reading.contentColor,
-                        contentModifier.padding(layout.contentPadding)
-                    )
-                }
+                HeroStatusContent(
+                    statusCopy, layout, reading.contentColor,
+                    contentModifier.padding(layout.contentPadding)
+                )
             }
         }
 
@@ -1029,7 +1041,7 @@ private fun DashboardHeroCard(
         ) {
             AnimatedContent(
                 targetState = Triple(layout, reading, peers),
-                contentKey = { (_, _, displayed) -> if (displayed.paired != null) Unit else displayed.mainSensorId },
+                contentKey = { (_, _, displayed) -> displayed.mainSensorId },
                 modifier = contentModifier,
                 transitionSpec = {
                     (fadeIn(ExpressiveMotion.defaultEffects()) +
@@ -1040,8 +1052,6 @@ private fun DashboardHeroCard(
                 label = "HeroReadingLayout"
             ) { (currentLayout, currentReading, currentPeers) ->
                 when {
-                    currentPeers.paired != null ->
-                        HeroPairedContent(currentLayout, currentReading, currentPeers, currentPeers.paired, contentModifier)
                     isLandscape -> HeroStackedReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
                     else -> HeroReadingContent(currentLayout, currentReading, currentPeers, contentModifier)
                 }
@@ -1513,9 +1523,9 @@ internal fun DashboardHeroSensorPair(
         modifier = Modifier.fillMaxWidth().height(contentHeight).onSizeChanged { availableWidthPx = it.width },
         transitionSpec = {
             (fadeIn(ExpressiveMotion.defaultEffects()) +
-                androidx.compose.animation.slideInHorizontally(ExpressiveMotion.defaultSpatial()) { it / 12 })
-                .togetherWith(fadeOut(ExpressiveMotion.fastEffects()))
-                .using(androidx.compose.animation.SizeTransform(clip = true))
+                androidx.compose.animation.slideInHorizontally(ExpressiveMotion.defaultSpatial()) { it / 20 })
+                .togetherWith(fadeOut(androidx.compose.animation.core.snap()))
+                .using(null)
         },
         label = "HeroSensorSelection"
     ) { shown ->
