@@ -1,6 +1,5 @@
 package tk.glucodata.ui
 
-import android.content.Context
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,20 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import tk.glucodata.DisplayDataState
 import tk.glucodata.R
-import java.text.DateFormat
-import java.util.Date
-import java.util.concurrent.TimeUnit
 
 internal data class DashboardDataStatusText(
     val title: String,
@@ -54,18 +48,15 @@ internal fun rememberDashboardDataStatusText(
         return null
     }
 
-    val context = LocalContext.current
     val meaningfulSensorStatus = sensorStatus.trim().takeIf {
         it.isNotEmpty() && !it.equals("Ready", ignoreCase = true)
     }
 
     return when (dataState.kind) {
         DisplayDataState.Kind.STALE -> DashboardDataStatusText(
-            title = buildStaleDataStatusTitle(
-                context = context,
-                fallback = stringResource(R.string.no_data_available),
-                latestTimestampMillis = dataState.latestTimestampMillis,
-                ageMillis = dataState.ageMillis
+            title = stringResource(
+                R.string.status_no_new_value_for_duration,
+                tk.glucodata.ui.util.rememberSensorReadingAgeText(dataState.latestTimestampMillis)
             ),
             isStale = true
         )
@@ -82,40 +73,6 @@ internal fun rememberDashboardDataStatusText(
 
         else -> null
     }
-}
-
-private fun buildStaleDataStatusTitle(
-    context: Context,
-    fallback: String,
-    latestTimestampMillis: Long,
-    ageMillis: Long
-): String {
-    val clampedAgeMillis = ageMillis.coerceAtLeast(0L)
-    val durationLabel = when {
-        clampedAgeMillis < TimeUnit.HOURS.toMillis(1) -> {
-            val minutes = maxOf(1L, TimeUnit.MILLISECONDS.toMinutes(clampedAgeMillis)).toInt()
-            context.getString(R.string.minutes_short_format, minutes)
-        }
-
-        clampedAgeMillis < TimeUnit.DAYS.toMillis(1) -> {
-            val hours = maxOf(1L, TimeUnit.MILLISECONDS.toHours(clampedAgeMillis)).toInt()
-            context.getString(R.string.hours_short, hours)
-        }
-
-        else -> null
-    }
-
-    if (durationLabel != null) {
-        return context.getString(R.string.status_no_new_value_for_duration, durationLabel)
-    }
-
-    if (latestTimestampMillis > 0L) {
-        val timestampLabel = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-            .format(Date(latestTimestampMillis))
-        return context.getString(R.string.status_no_new_value_since_time, timestampLabel)
-    }
-
-    return fallback
 }
 
 @Composable

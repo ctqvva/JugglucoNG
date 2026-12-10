@@ -36,7 +36,6 @@ import static tk.glucodata.MainActivity.OVERLAY_PERMISSION_REQUEST_CODE;
 import static tk.glucodata.MainActivity.doonback;
 import static tk.glucodata.MainActivity.setonback;
 import static tk.glucodata.Notify.glucosetimeoutSEC;
-import static tk.glucodata.Notify.timef;
 import static tk.glucodata.NumberView.minhourstr;
 import static tk.glucodata.util.getbutton;
 import static tk.glucodata.util.getlabel;
@@ -519,15 +518,15 @@ public class Floating extends View {
     private void oldfloatmessage(Canvas floatCanvas, long timeMillis) {
         floatCanvas.drawColor(floatingbackground);
         floatPaint.setColor(floatingforeground);
-        final String tformat = timef.format(timeMillis);
+        final String age = SensorReadingAge.format(getContext(), timeMillis);
         float fontsize = floatfontsize;
         var gety = floatCanvas.getHeight() * 0.37f;
         floatPaint.setTextSize(fontsize * .3f);
         var xpos = 0.2f;
-        String message = getContext().getString(R.string.nonewvalue);
+        String message = getContext().getString(R.string.no_data_available);
         floatCanvas.drawText(message, xpos, gety, floatPaint);
         gety = floatCanvas.getHeight() * 0.88f;
-        floatCanvas.drawText(tformat, xpos, gety, floatPaint);
+        floatCanvas.drawText(age, xpos, gety, floatPaint);
         floatPaint.setTextSize(fontsize);
     }
 
@@ -777,7 +776,7 @@ public class Floating extends View {
                                             talker = SuperGattCallback.talker;
                                         }
                                         talker.speak(time == 0L ? getContext().getString(R.string.novalue)
-                                                : getContext().getString(R.string.nonewvalue) + timef.format(time));
+                                                : SensorReadingAge.unavailableStatus(getContext(), time));
                                     }
                                 } else
                                     startedMain = false;

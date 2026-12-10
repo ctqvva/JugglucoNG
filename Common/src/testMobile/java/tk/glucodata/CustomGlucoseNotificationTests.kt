@@ -26,8 +26,8 @@ class CustomGlucoseNotificationTests {
     private fun values(expanded: Boolean = true, rate: Float = 0f,
         peers: List<NotificationChartDrawer.ValueItem> = listOf(NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)),
         scale: Float = 1f, enabled: Boolean = true, systemFont: Boolean = true, weight: Int = 400,
-        status: CharSequence = "") =
-        CustomGlucoseNotification.values(app, expanded, "5,7", 0xffeeeeee.toInt(), 0xffcccccc.toInt(),
+        status: CharSequence = "", primary: CharSequence = "5,7") =
+        CustomGlucoseNotification.values(app, expanded, primary, 0xffeeeeee.toInt(), 0xffcccccc.toInt(),
             0xffaaaaaa.toInt(), peers, rate, 0xffff0000.toInt(), true, scale, weight, systemFont, false, enabled, 1f, status, true)
 
     @Test fun supportingLineSurvivesParcelAndFontSwitchWithoutRetainingOldContent() {
@@ -98,6 +98,36 @@ class CustomGlucoseNotificationTests {
         values(peers = emptyList()).reapply(app, root)
         assertEquals(0, root.findViewById<ViewGroup>(R.id.notification_peers).childCount)
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
+    }
+
+    @Test fun anUnavailableSlotKeepsItsPositionColorAndNoArrow() {
+        val peerColor = 0xff81a9f6.toInt()
+        val missing = NotificationMultiSensorSource.PeerCurrent("peer", null, peerColor)
+        val missingItems = NotificationMultiSensorSource.valueItems(listOf(missing), true)
+        val root = values(peers = missingItems).apply(app, null)
+        val primary = root.findViewById<TextView>(R.id.notification_glucose)
+        assertEquals("5,7", primary.text.toString())
+        assertEquals("—", root.findViewById<TextView>(R.id.notification_peer_value).text.toString())
+        assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+        val color = root.findViewById<TextView>(R.id.notification_peer_value).currentTextColor
+        assertTrue(NotificationMultiSensorSource.valueItems(listOf(missing)).isEmpty())
+
+        values(rate = Float.NaN, primary = NotificationMultiSensorSource.UNAVAILABLE_VALUE,
+            peers = listOf(NotificationChartDrawer.ValueItem("5,5", peerColor, 0f))).reapply(app, root)
+        assertEquals("—", primary.text.toString())
+        val peer = root.findViewById<TextView>(R.id.notification_peer_value)
+        assertEquals("5,5", peer.text.toString())
+        assertEquals(color, peer.currentTextColor)
+        assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+    }
+
+    @Test fun unavailableReadingUsesTheSharedCompactAge() {
+        val now = 1_700_000_000_000L
+        assertEquals("42s", sensorReadingAge(now, now - 42_000L).format(app))
+        assertEquals("8m", sensorReadingAge(now, now - 8L * 60_000L).format(app))
+        assertEquals("3h 12m", sensorReadingAge(now, now - 192L * 60_000L).format(app))
+        assertEquals("4d 21h", sensorReadingAge(now, now - 117L * 3_600_000L).format(app))
     }
 
     @Test fun directionAndDoubleHeadThresholdUseTheSharedRateConvention() {

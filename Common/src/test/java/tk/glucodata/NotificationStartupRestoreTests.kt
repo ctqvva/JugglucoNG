@@ -443,8 +443,8 @@ class NotificationStartupRestoreTests {
         assertEquals(2, serviceCalls(svc).size)
         val status = lastServiceNotification(svc)
         val title = titleOf(status)
-        assertTrue("status carries actual time: $title", title!!.startsWith("No new value since "))
-        assertTrue(title.length > "No new value since ".length + 3)
+        assertTrue("status carries actual time: $title", title!!.startsWith("No new value for "))
+        assertTrue(title.length > "No new value for ".length)
         assertTrue(boolOf(status, "showWhen"))
         assertEquals(now - 400_000L, whenOf(status))
     }
@@ -458,7 +458,7 @@ class NotificationStartupRestoreTests {
         foregroundno(h, svc)
         assertTrue(drainOne(h))
         assertEquals(0, get(h, "renderCalls") as Int)
-        assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value since "))
+        assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value for "))
     }
 
     @Test fun nullSnapshotWithFreshHistoryWaitsWithoutInventedValue() {
@@ -1049,7 +1049,13 @@ class NotificationStartupRestoreTests {
                             if (id == R.string.loading_data) return "Loading...";
                             if (id == R.string.no_sensors_connected) return "No sensors connected";
                             if (id == R.string.sensor_waiting_for_reading) return "Waiting for a reading";
-                            return "No new value since ";
+                            return "No new value for ";
+                        }
+                    }
+                    static class SensorReadingAge {
+                        static String unavailableStatus(TestApp context, long millis) {
+                            long duration = java.lang.System.currentTimeMillis() - millis;
+                            return "No new value for " + (duration / 60_000L) + "m";
                         }
                     }
                     static class Applic {
@@ -1358,7 +1364,7 @@ class NotificationStartupRestoreTests {
                     public Runnable afterReuseDecision;
                     Notification makeStaleReadingNotification(CurrentDisplaySource.Snapshot snapshot) {
                         Notification n = new Notification();
-                        n.title = staleMessage(snapshot.getTimeMillis());
+                        n.title = staleReadingStatus(snapshot.getTimeMillis());
                         n.when = snapshot.getTimeMillis();
                         n.showWhen = true;
                         n.ongoing = true;

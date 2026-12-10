@@ -404,6 +404,8 @@ internal fun DashboardCombinedHeader(
     val sensorPresent = sensorName.isNotBlank() || activeSensors.isNotEmpty()
     val sensorDisplayName = remember(refreshRevision, sensorName) {
         tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(tk.glucodata.Applic.app, sensorName)
+            ?: tk.glucodata.drivers.ManagedSensorRuntime.resolveUiSnapshot(sensorName, sensorName)
+                ?.displayName?.takeIf { it.isNotBlank() }
             ?: sensorName
     }
     val cloneTransport = remember(refreshRevision, sensorName) {
