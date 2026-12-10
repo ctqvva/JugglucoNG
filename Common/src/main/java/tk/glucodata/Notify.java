@@ -3938,6 +3938,11 @@ public class Notify {
 
     private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2,
             java.util.List<NotificationChartDrawer.ValueItem> peerValues) {
+        setIcon(GluNotBuilder, glvalue, sensorgen2, peerValues, false);
+    }
+
+    private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2,
+            java.util.List<NotificationChartDrawer.ValueItem> peerValues, boolean primaryUnavailable) {
         boolean hideIcon = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
                 .getBoolean("notification_hide_status_icon", false);
 
@@ -3954,24 +3959,32 @@ public class Notify {
         }
 
         if (makeicon) {
-            final java.util.ArrayList<String> peerTexts = new java.util.ArrayList<>();
-            if (peerValues != null) {
-                for (NotificationChartDrawer.ValueItem peer : peerValues) {
-                    if (peer != null && peer.text != null && !peer.text.isEmpty()) {
-                        // The status icon identifies sensors, not each sensor's Auto/Raw
-                        // sub-values. Keep only the leading displayed value here.
-                        int separator = peer.text.indexOf(" · ");
-                        peerTexts.add(separator >= 0 ? peer.text.substring(0, separator) : peer.text);
-                    }
-                }
-            }
-            final String primaryText = getglstring(glvalue, sensorgen2);
-            final var icon = icons.getIcon(primaryText, peerTexts);
+            final String primaryText = primaryUnavailable
+                    ? NotificationMultiSensorSource.UNAVAILABLE_VALUE : getglstring(glvalue, sensorgen2);
+            final var icon = icons.getIcon(primaryText, statusIconPeerTexts(peerValues));
             GluNotBuilder.setSmallIcon(icon);
         } else {
             var draw = GlucoseDraw.getgludraw(glvalue, sensorgen2);
             GluNotBuilder.setSmallIcon(draw);
         }
+    }
+
+    /** One compact line per selected sensor; never include reading age or raw/calibration lanes. */
+    static List<String> statusIconPeerTexts(List<NotificationChartDrawer.ValueItem> peerValues) {
+        final var texts = new java.util.ArrayList<String>();
+        if (peerValues != null) {
+            for (var peer : peerValues) {
+                if (peer == null || peer.text == null || peer.text.isEmpty()) continue;
+                final String unavailable = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+                if (peer.text.equals(unavailable) || peer.text.startsWith(unavailable + " ")) {
+                    texts.add(unavailable);
+                } else {
+                    final int separator = peer.text.indexOf(" · ");
+                    texts.add(separator >= 0 ? peer.text.substring(0, separator) : peer.text);
+                }
+            }
+        }
+        return texts;
     }
 
     private static void setImageViewBitmapIfPresent(RemoteViews remoteViews, int viewId, Bitmap bitmap) {
@@ -4964,8 +4977,15 @@ public class Notify {
             }
         }
 
-        setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
-                NotificationMultiSensorSource.valueItems(remainingPeers));
+        // The chart may temporarily use a live peer as its leading series, but the
+        // status icon must keep the configured primary and the original peer order.
+        if (customPhone) {
+            setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
+                    peerValueItems, primaryUnavailable);
+        } else {
+            setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
+                    NotificationMultiSensorSource.valueItems(remainingPeers));
+        }
 
         GluNotBuilder.setVisibility(VISIBILITY_PUBLIC);
 
