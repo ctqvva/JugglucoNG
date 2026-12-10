@@ -3514,8 +3514,6 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="floating_layout_camera_desc">Дээрх зүйлс камерын өмнө, бусад нь ард байрлана</string>
     <string name="floating_layout_hidden">Нуугдсан</string>
     <string name="floating_layout_order_desc">Зүйлийг зөөхийн тулд бариулаас чирнэ үү</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Мэдрэгч дээр хэвлэсэн серийн дугаар, 8 байт түлхүүр болон MAC хаягийг оруулна уу</string>
     <string name="futan_serial_hint">14 тэмдэгттэй серийн дугаар</string>
     <string name="futan_key_label">8 байт түлхүүр (16-тын)</string>
@@ -3523,7 +3521,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="futan_setup_failed">Мэдрэгчийг хадгалж чадсангүй. Серийн дугаар, түлхүүр болон MAC хаягийг шалгана уу.</string>
     <string name="futan_setup_saved_title">Мэдрэгч хадгалагдлаа</string>
     <string name="futan_setup_searching">Одоогоор холбогдоогүй. Мэдрэгч ойр байх үед өөрөө холбогдоно.</string>
-    <string name="futan_scan_rejected">Энэ QR код нь Futan мэдрэгчийн код биш байна.</string>
+    <string name="futan_scan_rejected">Энэ QR код нь Cofoe Futan мэдрэгчийн код биш байна.</string>
     <string name="futan_update_interval_title">Шинэчлэх давтамж</string>
     <string name="futan_update_interval_desc">Мэдрэгчийн 5 минутын бичлэгүүдийн хооронд шууд сахарын утгыг хэр олон шинэчлэхийг тохируулна. Үндсэн 5 минутын алгоритмын төлөв, тохиргоо болон түүх үргэлж хадгалагдана.</string>
     <string name="futan_update_interval_15s">15 секунд</string>

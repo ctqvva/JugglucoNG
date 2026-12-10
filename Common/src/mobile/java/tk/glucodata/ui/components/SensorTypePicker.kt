@@ -49,7 +49,7 @@ internal val sensorTypeOptions = listOf(
     SensorTypeOption(SensorType.CARESENS_AIR, R.string.caresens_air_sensor, R.string.caresens_air_sensor_desc),
     SensorTypeOption(SensorType.MQ, R.string.mq_sensor, R.string.mq_sensor_desc),
     SensorTypeOption(SensorType.MEDTRUM, R.string.medtrum_sensor, R.string.medtrum_sensor_models),
-    SensorTypeOption(SensorType.FUTAN, R.string.futan_sensor, R.string.futan_sensor_desc),
+    SensorTypeOption(SensorType.FUTAN, R.string.futan_sensor, R.string.sensor_type_futan),
 )
 
 /**

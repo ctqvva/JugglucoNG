@@ -3505,8 +3505,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Элементы вышэй стаяць перад камерай, астатнія — пасля</string>
     <string name="floating_layout_hidden">Схавана</string>
     <string name="floating_layout_order_desc">Перацягніце маркер, каб перамясціць элемент</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Увядзіце серыйны нумар, 8-байтны ключ і MAC, надрукаваныя на сэнсары</string>
     <string name="futan_serial_hint">14-сімвальны серыйны нумар</string>
     <string name="futan_key_label">8-байтны ключ (шаснаццатковы)</string>
@@ -3514,7 +3512,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Не ўдалося захаваць сэнсар. Праверце серыйны нумар, ключ і MAC-адрас.</string>
     <string name="futan_setup_saved_title">Сэнсар захаваны</string>
     <string name="futan_setup_searching">Пакуль не падключаны. Сэнсар падключыцца сам, калі будзе побач.</string>
-    <string name="futan_scan_rejected">Гэты QR-код не з’яўляецца кодам сэнсара Futan.</string>
+    <string name="futan_scan_rejected">Гэты QR-код не з’яўляецца кодам сэнсара Cofoe Futan.</string>
     <string name="futan_update_interval_title">Інтэрвал абнаўлення</string>
     <string name="futan_update_interval_desc">Вызначае, як часта абнаўляецца бягучая глюкоза паміж 5-хвіліннымі запісамі сэнсара. Асноўны 5-хвілінны стан алгарытму, каліброўка і гісторыя заўсёды захоўваюцца.</string>
     <string name="futan_update_interval_15s">15 секунд</string>

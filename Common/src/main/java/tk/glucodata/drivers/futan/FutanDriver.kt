@@ -27,7 +27,8 @@ interface FutanDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDr
         val sn = getSerialNumber().takeIf { FutanPersistence.isValidSn(it) } ?: return null
         return ManagedSensorUiSnapshot(
             serial = sn,
-            displayName = "Futan CGM",
+            displayName = "Cofoe Futan",
+            vendorModel = "CM01 series",
             deviceAddress = getDeviceAddress().ifBlank { "Unknown" },
             uiFamily = ManagedSensorUiFamily.FUTAN,
             connectionStatus = getConnectionStatus(),

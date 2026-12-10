@@ -98,7 +98,7 @@ fun sensorBadge(
         SensorVendor.ISENS -> SensorBadge("CARE", model)
         SensorVendor.NIGHTSCOUT -> SensorBadge("NIGHT", "SCOUT")
         SensorVendor.MEDTRUM -> SensorBadge("MT", model)
-        SensorVendor.FUTAN -> SensorBadge("FT", model)
+        SensorVendor.FUTAN -> SensorBadge("COFOE", "CM01")
         SensorVendor.UNKNOWN -> SensorBadge("", "")
     }
     val brand = vendorBrand.trim().uppercase()

@@ -3417,8 +3417,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Os itens acima ficam antes da câmara, os restantes depois</string>
     <string name="floating_layout_hidden">Oculto</string>
     <string name="floating_layout_order_desc">Arraste uma pega para mover um item</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Introduza o número de série, a chave de 8 bytes e o endereço MAC impressos no sensor</string>
     <string name="futan_serial_hint">Número de série de 14 caracteres</string>
     <string name="futan_key_label">Chave de 8 bytes (hexadecimal)</string>
@@ -3426,7 +3424,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Não foi possível guardar o sensor. Verifique o número de série, a chave e o endereço MAC.</string>
     <string name="futan_setup_saved_title">Sensor guardado</string>
     <string name="futan_setup_searching">Ainda não ligado. O sensor liga-se sozinho quando estiver ao alcance.</string>
-    <string name="futan_scan_rejected">Este código QR não é um código de sensor Futan.</string>
+    <string name="futan_scan_rejected">Este código QR não é um código de sensor Cofoe Futan.</string>
     <string name="futan_update_interval_title">Intervalo de atualização</string>
     <string name="futan_update_interval_desc">Controla a frequência com que a glicemia em direto é atualizada entre os registos de 5 minutos do sensor. O estado do algoritmo de 5 minutos, a calibração e o histórico são sempre preservados.</string>
     <string name="futan_update_interval_15s">15 segundos</string>

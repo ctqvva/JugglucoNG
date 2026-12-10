@@ -3457,8 +3457,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="floating_layout_camera_desc">Items erboven staan vóór de camera, de rest erna</string>
     <string name="floating_layout_hidden">Verborgen</string>
     <string name="floating_layout_order_desc">Sleep een greep om een item te verplaatsen</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Voer het serienummer, de 8-byte sleutel en het MAC-adres in die op de sensor staan</string>
     <string name="futan_serial_hint">Serienummer van 14 tekens</string>
     <string name="futan_key_label">8-byte sleutel (hexadecimaal)</string>
@@ -3466,7 +3464,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="futan_setup_failed">Sensor kon niet worden opgeslagen. Controleer het serienummer, de sleutel en het MAC-adres.</string>
     <string name="futan_setup_saved_title">Sensor opgeslagen</string>
     <string name="futan_setup_searching">Nog niet verbonden. De sensor maakt vanzelf verbinding zodra hij binnen bereik is.</string>
-    <string name="futan_scan_rejected">Deze QR-code is geen Futan-sensorcode.</string>
+    <string name="futan_scan_rejected">Deze QR-code is geen Cofoe Futan-sensorcode.</string>
     <string name="futan_update_interval_title">Update-interval</string>
     <string name="futan_update_interval_desc">Bepaalt hoe vaak de live glucosewaarde wordt bijgewerkt tussen de 5-minutenmetingen van de sensor. De officiële 5-minutenalgoritmestatus, kalibratie en geschiedenis blijven altijd behouden.</string>
     <string name="futan_update_interval_15s">15 seconden</string>

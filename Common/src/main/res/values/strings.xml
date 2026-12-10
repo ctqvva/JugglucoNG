@@ -1124,9 +1124,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_sensor" translatable="false">Ottai / Syai</string>
     <string name="ottai_sensor_desc" translatable="false">M8, X1</string>
     <string name="medtrum_sensor" translatable="false">Medtrum TouchCare</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
-    <string name="futan_sensor" translatable="false">Futan CGM</string>
+    <string name="sensor_vendor_futan" translatable="false">Cofoe Futan</string>
+    <string name="sensor_type_futan" translatable="false">CM01 series</string>
+    <string name="futan_sensor" translatable="false">@string/sensor_vendor_futan</string>
     <string name="futan_sensor_desc">Enter the serial number, 8-byte key and MAC printed on the sensor</string>
     <string name="futan_serial_hint">14-character serial number</string>
     <string name="futan_key_label">8-byte key (hexadecimal)</string>
@@ -1136,7 +1136,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Could not save the sensor. Check the serial number, key and MAC address.</string>
     <string name="futan_setup_saved_title">Sensor saved</string>
     <string name="futan_setup_searching">Not connected yet. The sensor connects on its own when it is in range.</string>
-    <string name="futan_scan_rejected">This QR code is not a Futan sensor code.</string>
+    <string name="futan_scan_rejected">This QR code is not a Cofoe Futan sensor code.</string>
     <string name="futan_update_interval_title">Update interval</string>
     <string name="futan_update_interval_desc">Controls how often live glucose updates between the sensor’s 5-minute records. Authoritative 5-minute algorithm state, calibration and history are always preserved.</string>
     <string name="futan_update_interval_15s">15 seconds</string>

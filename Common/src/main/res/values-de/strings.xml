@@ -3526,8 +3526,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="floating_layout_camera_desc">Elemente darüber stehen vor der Kamera, die übrigen danach</string>
     <string name="floating_layout_hidden">Ausgeblendet</string>
     <string name="floating_layout_order_desc">Zum Verschieben einen Griff ziehen</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Seriennummer, 8-Byte-Schlüssel und MAC-Adresse eingeben, die auf dem Sensor aufgedruckt sind</string>
     <string name="futan_serial_hint">14-stellige Seriennummer</string>
     <string name="futan_key_label">8-Byte-Schlüssel (hexadezimal)</string>
@@ -3535,7 +3533,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="futan_setup_failed">Sensor konnte nicht gespeichert werden. Seriennummer, Schlüssel und MAC-Adresse prüfen.</string>
     <string name="futan_setup_saved_title">Sensor gespeichert</string>
     <string name="futan_setup_searching">Noch nicht verbunden. Der Sensor verbindet sich selbst, sobald er in Reichweite ist.</string>
-    <string name="futan_scan_rejected">Dieser QR-Code ist kein Futan-Sensorcode.</string>
+    <string name="futan_scan_rejected">Dieser QR-Code ist kein Cofoe Futan-Sensorcode.</string>
     <string name="futan_update_interval_title">Aktualisierungsintervall</string>
     <string name="futan_update_interval_desc">Legt fest, wie oft der Live-Glukosewert zwischen den 5-Minuten-Datensätzen des Sensors aktualisiert wird. Maßgeblicher 5-Minuten-Algorithmuszustand, Kalibrierung und Verlauf bleiben immer erhalten.</string>
     <string name="futan_update_interval_15s">15 Sekunden</string>

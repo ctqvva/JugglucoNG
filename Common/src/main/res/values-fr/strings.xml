@@ -3422,8 +3422,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Les éléments au-dessus se placent avant la caméra, les autres après</string>
     <string name="floating_layout_hidden">Masqué</string>
     <string name="floating_layout_order_desc">Faites glisser une poignée pour déplacer un élément</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Saisissez le numéro de série, la clé de 8 octets et l\'adresse MAC imprimés sur le capteur</string>
     <string name="futan_serial_hint">Numéro de série à 14 caractères</string>
     <string name="futan_key_label">Clé de 8 octets (hexadécimal)</string>
@@ -3431,7 +3429,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_failed">Impossible d\'enregistrer le capteur. Vérifiez le numéro de série, la clé et l\'adresse MAC.</string>
     <string name="futan_setup_saved_title">Capteur enregistré</string>
     <string name="futan_setup_searching">Pas encore connecté. Le capteur se connectera seul dès qu\'il sera à portée.</string>
-    <string name="futan_scan_rejected">Ce code QR n’est pas un code de capteur Futan.</string>
+    <string name="futan_scan_rejected">Ce code QR n’est pas un code de capteur Cofoe Futan.</string>
     <string name="futan_update_interval_title">Intervalle de mise à jour</string>
     <string name="futan_update_interval_desc">Définit la fréquence de mise à jour de la glycémie en direct entre les mesures de 5 minutes du capteur. L’état de l’algorithme de 5 minutes, l’étalonnage et l’historique sont toujours préservés.</string>
     <string name="futan_update_interval_15s">15 secondes</string>

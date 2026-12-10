@@ -3420,8 +3420,6 @@
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">输入传感器上印的序列号、8 字节密钥和 MAC 地址</string>
     <string name="futan_serial_hint">14 位序列号</string>
     <string name="futan_key_label">8 字节密钥（十六进制）</string>
@@ -3429,7 +3427,7 @@
     <string name="futan_setup_failed">无法保存传感器。请检查序列号、密钥和 MAC 地址。</string>
     <string name="futan_setup_saved_title">传感器已保存</string>
     <string name="futan_setup_searching">尚未连接。传感器进入范围后会自动连接。</string>
-    <string name="futan_scan_rejected">此二维码不是 Futan 传感器代码。</string>
+    <string name="futan_scan_rejected">此二维码不是 Cofoe Futan 传感器代码。</string>
     <string name="futan_update_interval_title">更新间隔</string>
     <string name="futan_update_interval_desc">控制传感器 5 分钟记录之间实时血糖的更新频率。权威的 5 分钟算法状态、校准和历史记录始终保持不变。</string>
     <string name="futan_update_interval_15s">15 秒</string>

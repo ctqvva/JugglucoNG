@@ -3442,8 +3442,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="floating_layout_camera_desc">Üstündeki öğeler kameradan önce, diğerleri sonra yer alır</string>
     <string name="floating_layout_hidden">Gizli</string>
     <string name="floating_layout_order_desc">Bir öğeyi taşımak için tutamacı sürükleyin</string>
-    <string name="sensor_vendor_futan">Futan</string>
-    <string name="sensor_type_futan">Futan CGM</string>
     <string name="futan_sensor_desc">Sensör üzerinde yazan seri numarasını, 8 baytlık anahtarı ve MAC adresini girin</string>
     <string name="futan_serial_hint">14 karakterli seri numarası</string>
     <string name="futan_key_label">8 baytlık anahtar (onaltılık)</string>
@@ -3451,7 +3449,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="futan_setup_failed">Sensör kaydedilemedi. Seri numarasını, anahtarı ve MAC adresini kontrol edin.</string>
     <string name="futan_setup_saved_title">Sensör kaydedildi</string>
     <string name="futan_setup_searching">Henüz bağlanmadı. Sensör menzile girdiğinde kendiliğinden bağlanacak.</string>
-    <string name="futan_scan_rejected">Bu QR kod bir Futan sensör kodu değil.</string>
+    <string name="futan_scan_rejected">Bu QR kod bir Cofoe Futan sensör kodu değil.</string>
     <string name="futan_update_interval_title">Güncelleme aralığı</string>
     <string name="futan_update_interval_desc">Sensörün 5 dakikalık kayıtları arasında canlı glikoz değerinin ne sıklıkla güncelleneceğini belirler. Yetkili 5 dakikalık algoritma durumu, kalibrasyon ve geçmiş her zaman korunur.</string>
     <string name="futan_update_interval_15s">15 saniye</string>
