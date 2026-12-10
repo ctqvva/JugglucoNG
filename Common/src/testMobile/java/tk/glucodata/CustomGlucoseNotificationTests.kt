@@ -122,7 +122,7 @@ class CustomGlucoseNotificationTests {
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
     }
 
-    @Test fun unavailableAgeStaysSmallInItsValueSlotInBothLayouts() {
+    @Test fun unavailableAgeSitsUnderItsDashInBothLayouts() {
         val unavailable = "— 5d 6h"
         val livePeer = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
         val stalePeer = NotificationChartDrawer.ValueItem(unavailable, livePeer.color, Float.NaN)
@@ -137,13 +137,32 @@ class CustomGlucoseNotificationTests {
             )) {
                 val value = root.findViewById<TextView>(staleViewId)
                 val text = value.text as android.text.Spanned
-                assertEquals(unavailable, text.toString())
-                val age = text.getSpans(0, text.length, android.text.style.RelativeSizeSpan::class.java).single()
+                assertEquals("—\n5d 6h", text.toString())
+                val age = text.getSpans(2, text.length, android.text.style.RelativeSizeSpan::class.java).single()
                 assertEquals(2, text.getSpanStart(age))
                 assertTrue(age.sizeChange < 0.7f)
+                root.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                assertEquals(2, value.lineCount)
                 assertEquals(View.GONE, root.findViewById<TextView>(R.id.notification_status).visibility)
             }
+            values(expanded = expanded, peers = listOf(livePeer)).reapply(app, primaryMissing)
+            assertEquals(1, primaryMissing.findViewById<TextView>(R.id.notification_glucose).maxLines)
         }
+    }
+
+    @Test fun bundledFontRendersTheAgeBelowTheDashWithinTheCompactHeight() {
+        val root = values(expanded = false, primary = "— 5d 6h", rate = Float.NaN,
+            scale = 1.5f, systemFont = false).apply(app, null)
+        val unavailable = root.findViewById<ImageView>(R.id.notification_glucose_image)
+        val bitmap = (unavailable.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+        assertEquals("—\n5d 6h", unavailable.contentDescription.toString())
+        val density = app.resources.displayMetrics.density
+        val dashOnly = NotificationValueBitmap.draw(app, "—", 0xffeeeeee.toInt(), 16f * density, 400, false, 1)
+        assertTrue(bitmap.height > dashOnly.height)
+        root.measure(View.MeasureSpec.makeMeasureSpec((300 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        assertTrue(root.measuredHeight <= 48 * density + 1)
     }
 
     @Test fun unavailableReadingUsesTheSharedCompactAge() {

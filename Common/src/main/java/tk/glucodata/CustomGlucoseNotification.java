@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.TypefaceSpan;
@@ -103,18 +104,20 @@ final class CustomGlucoseNotification {
         // Light weight also uses the painter because RemoteViews cannot set a
         // numeric TextView font weight and a sans-serif-light span loses the OEM family.
         boolean nativeText = systemFont && weight != 300;
+        int maxLines = TextUtils.indexOf(text, '\n') >= 0 ? 2 : 1;
         views.setViewVisibility(textId, nativeText ? View.VISIBLE : View.GONE);
         views.setViewVisibility(imageId, nativeText ? View.GONE : View.VISIBLE);
         if (nativeText) {
             SpannableStringBuilder styled = new SpannableStringBuilder(text);
             if (styled.length() > 0) styled.setSpan(new TypefaceSpan(systemFamily(context, weight)),
                     0, styled.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            views.setInt(textId, "setMaxLines", maxLines);
             views.setTextViewText(textId, styled);
             views.setTextViewTextSize(textId, unit, size);
             views.setTextColor(textId, color);
             views.setImageViewBitmap(imageId, null);
         } else {
-            Bitmap bitmap = NotificationValueBitmap.draw(context, text, color, pixels, weight, systemFont);
+            Bitmap bitmap = NotificationValueBitmap.draw(context, text, color, pixels, weight, systemFont, maxLines);
             // Bound transported raster height even when System UI resets bitmap density.
             views.setInt(imageId, "setMaxHeight", (bitmap.getHeight() + 1) / 2);
             views.setImageViewBitmap(imageId, bitmap);
@@ -139,7 +142,10 @@ final class CustomGlucoseNotification {
         String plain = text.toString();
         final String unavailablePrefix = NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ";
         if (plain.startsWith(unavailablePrefix) && plain.length() > unavailablePrefix.length()) {
-            text.setSpan(new RelativeSizeSpan(ageScale), unavailablePrefix.length(), text.length(),
+            final int ageStart = unavailablePrefix.length();
+            text.replace(ageStart - 1, ageStart, "\n");
+            text.setSpan(new RelativeSizeSpan(ageScale * 1.35f), 0, ageStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new RelativeSizeSpan(ageScale), ageStart, text.length(),
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             return text;
         }
