@@ -4611,6 +4611,27 @@ fun InteractiveGlucoseChart(
                     val connectorColor = Color(marker.accentColor).copy(alpha = INSULIN_SECONDARY_LINE_ALPHA)
                     val chipY = (position.y + journalChipPillHeightPx / 2f).coerceIn(0f, chartHeightPx)
                     val anchorY = sourceY.coerceIn(0f, chartHeightPx)
+                    val activityEnd = marker.activityEnd
+                    if (activityEnd != null) {
+                        val endX = anchorX + (activityEnd - marker.timestamp).toFloat() / overlayDuration * overlayDataWidthPx
+                        val (ribbonX, chipX) = activityConnectorX(
+                            anchorX, endX, chipLeft, chipRight, connectorUnderlapPx,
+                        )
+                        val halfRibbonHeight = activityDurationHeight(marker.loggedActivityIntensity).toPx() / 2f
+                        val chipAbove = chipY < anchorY
+                        val ribbonEdgeY = (anchorY + if (chipAbove) -halfRibbonHeight else halfRibbonHeight)
+                            .coerceIn(0f, chartHeightPx)
+                        val chipEdgeY = (chipY + (journalChipPillHeightPx / 2f - connectorUnderlapPx) *
+                            if (chipAbove) 1f else -1f).coerceIn(0f, chartHeightPx)
+                        drawLine(
+                            color = connectorColor,
+                            start = Offset(ribbonX, ribbonEdgeY),
+                            end = Offset(chipX, chipEdgeY),
+                            strokeWidth = connectorStrokePx,
+                            cap = StrokeCap.Round
+                        )
+                        return@forEachIndexed
+                    }
                     val bandTop = bandTopAt[marker.timestamp]?.takeIf { marker.type == JournalEntryType.INSULIN }
                     if (bandTop != null && bandTop < anchorY - connectorStrokePx && chipY < bandTop) {
                         // To the band's top at the dose's time, then straight down through the
@@ -4676,7 +4697,11 @@ fun InteractiveGlucoseChart(
                         stackCount = stackCount,
                         dimmed = hiddenInPile,
                         hiddenFromAccessibility = hiddenInPile,
-                        icon = exercise?.let { exerciseRibbonIcon(it.exerciseType) },
+                        icon = if (marker.type == JournalEntryType.ACTIVITY) {
+                            activityChipIcon(exercise?.exerciseType, marker.loggedActivityIntensity)
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .then(if (activityDescription != null) Modifier.semantics { contentDescription = activityDescription } else Modifier)
                             .align(Alignment.TopStart)

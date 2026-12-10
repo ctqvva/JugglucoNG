@@ -3214,7 +3214,7 @@ private fun journalMarkerDetail(
         }
 
         JournalEntryType.ACTIVITY -> {
-            entry.durationMinutes?.let { "${it}m" } ?: insulinPreset?.displayName.orEmpty()
+            entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) } ?: insulinPreset?.displayName.orEmpty()
         }
 
         JournalEntryType.NOTE -> {

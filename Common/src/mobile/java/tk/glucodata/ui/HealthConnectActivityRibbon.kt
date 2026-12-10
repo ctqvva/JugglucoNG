@@ -7,10 +7,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -317,6 +318,32 @@ internal fun exerciseRibbonIcon(type: Int?): ImageVector = when (type?.let(::hea
     else -> Symbols.DirectionsRunFilled
 }
 
+// These symbols communicate logged effort, not a sensor-detected workout type.
+internal fun activityChipIcon(exerciseType: Int?, intensity: JournalIntensity?): ImageVector =
+    if (exerciseType != null) exerciseRibbonIcon(exerciseType) else when (intensity) {
+        JournalIntensity.LIGHT -> Symbols.DirectionsWalkFilled
+        JournalIntensity.MODERATE -> Symbols.SpeedFilled
+        JournalIntensity.INTENSE, null -> Symbols.DirectionsRunFilled
+    }
+
+internal fun activityDurationHeight(intensity: JournalIntensity?) = when (intensity) {
+    null -> 3.dp
+    JournalIntensity.LIGHT -> 5.dp
+    JournalIntensity.MODERATE -> 8.dp
+    JournalIntensity.INTENSE -> 11.dp
+}
+
+/** Use the nearest part of the interval, not necessarily its start, as the label's anchor. */
+internal fun activityConnectorX(
+    intervalStart: Float, intervalEnd: Float, chipLeft: Float, chipRight: Float, inset: Float,
+): Pair<Float, Float> {
+    val chipCenter = (chipLeft + chipRight) / 2f
+    val safeInset = inset.coerceAtMost((chipRight - chipLeft) / 2f)
+    val ribbonX = chipCenter.coerceIn(intervalStart, intervalEnd.coerceAtLeast(intervalStart))
+    val chipX = ribbonX.coerceIn(chipLeft + safeInset, chipRight - safeInset)
+    return ribbonX to chipX
+}
+
 internal fun DrawScope.drawActivityRibbon(
     steps: List<List<StepRibbonBucket>>,
     intervals: List<ActivityRibbonInterval>,
@@ -358,16 +385,22 @@ internal fun DrawScope.drawActivityDuration(
     color: Color,
     intensity: JournalIntensity?,
 ) {
-    // Keep the duration mark flat. Variable thickness belongs to measured steps.
+    // Logged effort is a uniform rounded band; only measured steps have a changing contour.
+    val width = endX - startX
+    if (width <= 0f) return
+    val height = activityDurationHeight(intensity).toPx()
     val alpha = when (intensity) {
         null -> 0.30f
         JournalIntensity.LIGHT -> 0.44f
-        JournalIntensity.MODERATE -> 0.58f
-        JournalIntensity.INTENSE -> 0.72f
+        JournalIntensity.MODERATE -> 0.54f
+        JournalIntensity.INTENSE -> 0.64f
     }
-    drawLine(
-        color.copy(alpha = alpha), Offset(startX, y), Offset(endX, y),
-        strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round,
+    val radius = minOf(width, height) / 2f
+    drawRoundRect(
+        color = color.copy(alpha = alpha),
+        topLeft = Offset(startX, y - height / 2f),
+        size = Size(width, height),
+        cornerRadius = CornerRadius(radius),
     )
 }
 

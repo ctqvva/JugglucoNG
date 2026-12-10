@@ -23,7 +23,7 @@ import tk.glucodata.data.journal.JournalIntensity
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ActivityRibbonRenderingTests {
     @Test
-    fun allLoggedIntensitiesDrawOneFullDurationMarkWithDifferentTones() {
+    fun allLoggedIntensitiesDrawOneFullDurationMarkWithIncreasingThickness() {
         val levels = listOf(null, JournalIntensity.LIGHT, JournalIntensity.MODERATE, JournalIntensity.INTENSE)
         val intervals = levels.mapIndexed { index, level ->
             ActivityRibbonInterval(4L + index * 60, 54L + index * 60, level)
@@ -38,7 +38,11 @@ class ActivityRibbonRenderingTests {
         assertTrue((4..53).all { alpha(it, 96) > 0 })
         assertEquals(0, alpha(57, 96))
         val samples = listOf(30, 90, 150, 210)
-        samples.forEach { x -> assertEquals(rows, (88..104).filter { alpha(x, it) > 0 }) }
+        val heights = samples.map { x -> (88..104).count { alpha(x, it) > 0 } }
+        assertTrue(heights.zipWithNext().all { (lower, higher) -> lower < higher })
+        for ((i, x) in samples.withIndex()) {
+            assertEquals(heights[i], (88..104).count { alpha(x + 10, it) > 0 })
+        }
         assertTrue(samples.map { alpha(it, 96) }.zipWithNext().all { (lower, higher) -> lower < higher })
     }
 
