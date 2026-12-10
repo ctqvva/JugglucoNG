@@ -108,9 +108,10 @@ class ChartWithoutReadingsTest {
         )
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(entry, manual)) { tapped = it } }
-        val workout = compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
+        val duration = Applic.app.getString(tk.glucodata.R.string.minutes_short_format, 52)
+        val workout = compose.onNodeWithContentDescription("Workout · $duration").assertHasClickAction()
         val importedBounds = workout.fetchSemanticsNode().boundsInRoot
-        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
+        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText(duration))
             .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
         assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
         assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
