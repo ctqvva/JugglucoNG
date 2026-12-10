@@ -29,7 +29,9 @@ import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalMealMacros
 import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.buildJournalChartMarkers
+import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMealMacroText
+import tk.glucodata.ui.symbols.Symbols
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -80,16 +82,19 @@ class JournalChipPresentationTests {
         )
         val english = localized("en-US")
         val russian = localized("ru")
+        val chinese = localized("zh-CN")
         assertEquals("P 10 g · F 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, english))
         assertEquals("Б 10 г · Ж 5 г", journalMealMacroText(JournalMealMacros(10f, 5f), true, russian))
+        assertEquals("蛋白 10 g · 脂肪 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, chinese))
         assertEquals("F 5 g", journalMealMacroText(JournalMealMacros(0f, 5f), true, english))
         assertNull(journalMealMacroText(JournalMealMacros(0f, 0f), true, english))
     }
 
-    @Test fun presetsHaveDistinctSymbolsButMixedDoesNot() {
-        assertNull(JournalMealShape.MIXED.presetIcon)
-        val icons = JournalMealShape.entries.mapNotNull { it.presetIcon?.name }
-        assertEquals(listOf("FlashOnFilled", "Schedule", "HourglassEmptyFilled"), icons)
+    @Test fun mealPresetsUseDistinctLeadingFoodSymbolsWithAGenericFallback() {
+        assertEquals(Symbols.RestaurantFilled, chartMealIcon(null))
+        assertEquals(Symbols.RestaurantFilled, chartMealIcon(JournalMealShape.MIXED))
+        val names = JournalMealShape.entries.map { chartMealIcon(it).name }
+        assertEquals(4, names.distinct().size)
     }
 
     @Test fun mealMarkersKeepAmountBasedHeightAndLoggedMacros() {

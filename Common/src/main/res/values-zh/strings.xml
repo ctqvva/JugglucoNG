@@ -1704,8 +1704,8 @@
     <string name="journal_food_save_to_library">保存到食物库</string>
     <string name="journal_food_protein_short">%1$s 克蛋白质</string>
     <string name="journal_food_fat_short">%1$s 克脂肪</string>
-    <string name="journal_chart_protein_grams">蛋 %1$s %2$s</string>
-    <string name="journal_chart_fat_grams">脂 %1$s %2$s</string>
+    <string name="journal_chart_protein_grams">蛋白 %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">脂肪 %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">根据你的模型建议胰岛素或碳水</string>
     <string name="journal_meal_shape">餐食曲线</string>
     <string name="journal_meal_shape_fast">快速</string>

@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -79,8 +78,6 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.focus.FocusState
@@ -212,15 +209,7 @@ internal enum class JournalMealShape(val durationMinutes: Int, val labelRes: Int
     FAST(45, R.string.journal_meal_shape_fast),
     MIXED(90, R.string.journal_meal_shape_mixed),
     SLOW(180, R.string.journal_meal_shape_slow),
-    EXTENDED(240, R.string.journal_meal_shape_extended);
-
-    val presetIcon: ImageVector?
-        get() = when (this) {
-            FAST -> Symbols.FlashOnFilled
-            MIXED -> null
-            SLOW -> Symbols.Schedule
-            EXTENDED -> Symbols.HourglassEmptyFilled
-        }
+    EXTENDED(240, R.string.journal_meal_shape_extended)
 }
 
 fun buildJournalChartMarkers(
@@ -1779,35 +1768,22 @@ private fun JournalMealShapeSelector(
         JournalMealShape.SLOW to stringResource(R.string.journal_meal_shape_slow),
         JournalMealShape.EXTENDED to stringResource(R.string.journal_meal_shape_extended)
     )
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val style = MaterialTheme.typography.labelSmall
-        // At large font sizes or with long translations, keep the full word over the icon.
-        val iconBudgetPx = with(density) { (maxWidth / JournalMealShape.entries.size - 32.dp).toPx() }
-        val icons = JournalMealShape.entries.associateWith { shape ->
-            shape.presetIcon?.takeIf {
-                measurer.measure(AnnotatedString(labels.getValue(shape)), style, maxLines = 1).size.width <= iconBudgetPx
-            }
-        }
-        ConnectedButtonGroup(
-            options = JournalMealShape.entries.toList(),
-            selectedOption = selected,
-            onOptionSelected = onShapeSelected,
-            label = { },
-            labelText = { labels[it].orEmpty() },
-            icon = { icons[it] },
-            modifier = Modifier.fillMaxWidth(),
-            itemHeight = 44.dp,
-            selectedContainerColor = journalTypeSelectedContainerColor(
-                JournalEntryType.CARBS,
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-            selectedContentColor = MaterialTheme.colorScheme.onSurface,
-            unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    ConnectedButtonGroup(
+        options = JournalMealShape.entries.toList(),
+        selectedOption = selected,
+        onOptionSelected = onShapeSelected,
+        label = { },
+        labelText = { labels[it].orEmpty() },
+        modifier = Modifier.fillMaxWidth(),
+        itemHeight = 44.dp,
+        selectedContainerColor = journalTypeSelectedContainerColor(
+            JournalEntryType.CARBS,
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable

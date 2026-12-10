@@ -186,6 +186,7 @@ import tk.glucodata.data.prediction.StateDoseHint
 import tk.glucodata.data.prediction.StateDoseHintKind
 import tk.glucodata.ui.getDisplayValues
 import tk.glucodata.ui.journal.JournalMealShape
+import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.journal.journalMealMacroText
 import tk.glucodata.ui.util.ExpressiveMotion
@@ -4160,22 +4161,20 @@ fun InteractiveGlucoseChart(
             fun journalChipInsetY(height: Float) = ((journalChipTouchPx - height) / 2f).coerceAtLeast(0f)
             val journalChipPillInsetYPx = journalChipInsetY(journalChipPillHeightPx)
             val journalChipChromePx = with(journalChipDensity) { (8.dp + 14.dp + 6.dp + 8.dp).toPx() }
-            val journalChipMealPresetPx = with(journalChipDensity) { (4.dp + 14.dp).toPx() }
             val journalChipMaxTextPx = with(journalChipDensity) { 88.dp.toPx() }
             val journalChipMaxMacroPx = with(journalChipDensity) { 104.dp.toPx() }
             val widestJournalChipPx = journalChipChromePx + maxOf(
-                journalChipMaxTextPx + journalChipMealPresetPx,
+                journalChipMaxTextPx,
                 journalChipMaxMacroPx
             )
             val journalChipMaxTopPx = (chartHeightPx - with(journalChipDensity) { 34.dp.toPx() })
                 .coerceAtLeast(journalChipMinTopPx)
-            fun journalChipWidth(marker: JournalChartMarker, label: String, macros: String?, duration: Int?): Float {
+            fun journalChipWidth(label: String, macros: String?): Float {
                 val labelWidth = journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx)
-                val trailingPreset = if (chartMealShape(marker, duration) != null) journalChipMealPresetPx else 0f
                 val macroWidth = macros?.let {
                     journalChipTextWidth(it, macro = true).coerceAtMost(journalChipMaxMacroPx)
                 } ?: 0f
-                return journalChipChromePx + maxOf(labelWidth + trailingPreset, macroWidth) + 1f
+                return journalChipChromePx + maxOf(labelWidth, macroWidth) + 1f
             }
             // Only meal slots can grow to show a macro line, including on a collapsed pile.
             fun journalChipReservedHeight(marker: JournalChartMarker) =
@@ -4243,8 +4242,7 @@ fun InteractiveGlucoseChart(
             val chipLabels = chipMarkers.map { marker -> marker.detailText.ifBlank { marker.title.take(10) } }
             val chipMacros = chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
             val chipWidths = chipLabels.mapIndexed { index, label ->
-                val marker = chipMarkers[index]
-                journalChipWidth(marker, label, chipMacros[index], marker.durationMinutes)
+                journalChipWidth(label, chipMacros[index])
             }
             // Compact overlapping preferred label rectangles before the solver spreads them
             // across the curve. Keep the ordinary icon chips and their existing totals,
@@ -4267,7 +4265,7 @@ fun InteractiveGlucoseChart(
                         }
                         JournalChipDensity.Entry(
                             marker.timestamp,
-                            journalChipWidth(marker, label, macros, marker.durationMinutes),
+                            journalChipWidth(label, macros),
                             mergeKey,
                             journalChipBaseTop(marker) + journalChipPillInsetYPx,
                             height = journalChipPillHeightPx + if (macros != null) journalChipMacroHeightPx else 0f
@@ -4473,7 +4471,7 @@ fun InteractiveGlucoseChart(
                 val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
                 val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount) ?: return@forEach
                 val macros = journalMealMacroText(summary.mealMacros, compact = true, context = journalChipContext)
-                val width = journalChipWidth(chipMarkers[front], total, macros, summary.mealDuration)
+                val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
                 // Open, the front shows its own value again, in the room kept for the total.
                 if (openChipGroup?.contains(front) == true) return@forEach
@@ -6056,7 +6054,6 @@ internal fun JournalMarkerChip(
     // The chart lays chips out at their measured width, so the chip takes exactly that width.
     val widthDp = with(LocalDensity.current) { widthPx.toDp() }
     val mealShape = chartMealShape(marker, mealDuration)
-    val mealPresetIcon = mealShape?.presetIcon
     val countDescription = if (stackCount > 1) {
         pluralStringResource(R.plurals.journal_chart_marker_count_description, stackCount, stackCount)
     } else {
@@ -6094,36 +6091,25 @@ internal fun JournalMarkerChip(
                 Icon(
                     imageVector = when (marker.type) {
                         JournalEntryType.INSULIN -> Symbols.VaccinesFilled
-                        JournalEntryType.CARBS -> Symbols.RestaurantFilled
+                        JournalEntryType.CARBS -> chartMealIcon(mealShape)
                         JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
                         JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
                         JournalEntryType.NOTE -> Symbols.LabelFilled
                         JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
                     },
-                    contentDescription = null,
+                    contentDescription = mealShape?.let { stringResource(it.labelRes) },
                     tint = tint,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 88.dp)
-                        )
-                        if (mealShape != null && mealPresetIcon != null) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = mealPresetIcon,
-                                contentDescription = stringResource(mealShape.labelRes),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 88.dp)
+                    )
                     // ui-guardrails: allow-end
                     if (macros != null) {
                         Text(
