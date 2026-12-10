@@ -198,6 +198,7 @@ class DashboardHeaderLayoutTests {
         showPeer: () -> Boolean = { paired },
         extraPeerCount: () -> Int = { 0 },
         primaryFresh: () -> Boolean = { true },
+        primaryHasHistory: Boolean = true,
         themeMode: ThemeMode = ThemeMode.LIGHT,
         keepPeerSlot: Boolean = false,
         status: () -> String = { "" }
@@ -255,9 +256,11 @@ class DashboardHeaderLayoutTests {
                                 peerReadings = peers,
                                 dataState = if (primaryFresh()) {
                                     DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at)
-                                } else {
+                                } else if (primaryHasHistory) {
                                     val old = at - 8 * 60_000L
                                     DisplayDataState.Status(DisplayDataState.Kind.STALE, true, old, now - old)
+                                } else {
+                                    DisplayDataState.resolve(true, 0L, 0L)
                                 },
                                 isMmol = true,
                                 showDelta = true,
@@ -311,6 +314,17 @@ class DashboardHeaderLayoutTests {
         compose.onNodeWithText("7,8", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("3,7", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(healthyHeight, height(), 1f)
+    }
+
+    @Test fun pendingPrimaryHistoryDoesNotFlashLegacyConnectionTextBesideFreshPeer() {
+        header(
+            showReadingAge = false, paired = true, primaryFresh = { false },
+            primaryHasHistory = false, status = { "Connected, waiting for data..." },
+        )
+        compose.onNodeWithText("3,7", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Connected, waiting for", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test fun stalePrimaryAndFreshPeerFitNarrowDarkHeaderAtLargeFont() {

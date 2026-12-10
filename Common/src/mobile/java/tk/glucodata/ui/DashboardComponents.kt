@@ -497,7 +497,7 @@ internal fun DashboardCombinedHeader(
         if (resolvedDataState.hasData) {
             tk.glucodata.ui.util.rememberSensorReadingAgeText(resolvedDataState.latestTimestampMillis)
         } else {
-            it.title
+            tk.glucodata.drivers.ManagedSensorStatusPolicy.collapseSummaryStatus(sensorStatus)
         }
     }
     val secondaryText = dvs?.secondaryStr

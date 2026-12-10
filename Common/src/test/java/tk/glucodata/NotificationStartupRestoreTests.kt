@@ -473,9 +473,11 @@ class NotificationStartupRestoreTests {
         val svc = newService(h)
         foregroundno(h, svc)
         assertTrue(drainOne(h))
-        assertEquals("— 8m   — 13m", titleOf(lastServiceNotification(svc)))
+        assertEquals("No data available", titleOf(lastServiceNotification(svc)))
+        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
         refresh(h)
-        assertEquals("— 8m   — 13m", titleOf(lastServiceNotification(svc)))
+        assertEquals("No data available", titleOf(lastServiceNotification(svc)))
+        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
         assertEquals(0, get(h, "renderCalls"))
     }
 
@@ -1056,6 +1058,7 @@ class NotificationStartupRestoreTests {
                             static final int no_sensors_connected = 2;
                             static final int nonewvalue = 3;
                             static final int sensor_waiting_for_reading = 4;
+                            static final int no_data_available = 5;
                         }
                         static class drawable { static final int novalue = 10; }
                     }
@@ -1068,6 +1071,7 @@ class NotificationStartupRestoreTests {
                             if (id == R.string.loading_data) return "Loading...";
                             if (id == R.string.no_sensors_connected) return "No sensors connected";
                             if (id == R.string.sensor_waiting_for_reading) return "Waiting for a reading";
+                            if (id == R.string.no_data_available) return "No data available";
                             return "No new value for ";
                         }
                     }
@@ -1112,6 +1116,7 @@ class NotificationStartupRestoreTests {
                     static class Notification {
                         static final String CATEGORY_SERVICE = "service";
                         public String title;
+                        public String body;
                         public boolean showWhen = true;
                         public boolean ongoing = false;
                         public boolean startup = false;
@@ -1126,6 +1131,7 @@ class NotificationStartupRestoreTests {
                             Builder setSmallIcon(int d) { return this; }
                             Builder setOnlyAlertOnce(boolean b) { return this; }
                             Builder setContentTitle(CharSequence t) { n.title = t.toString(); return this; }
+                            Builder setContentText(CharSequence t) { n.body = t.toString(); return this; }
                             Builder setShowWhen(boolean b) { n.showWhen = b; return this; }
                             Builder setOngoing(boolean b) { n.ongoing = b; return this; }
                             Builder setVisibility(int v) { return this; }

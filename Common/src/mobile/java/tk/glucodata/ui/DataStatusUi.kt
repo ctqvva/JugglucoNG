@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import tk.glucodata.DisplayDataState
 import tk.glucodata.R
+import tk.glucodata.drivers.ManagedSensorStatusPolicy
 
 internal data class DashboardDataStatusText(
     val title: String,
@@ -48,10 +49,6 @@ internal fun rememberDashboardDataStatusText(
         return null
     }
 
-    val meaningfulSensorStatus = sensorStatus.trim().takeIf {
-        it.isNotEmpty() && !it.equals("Ready", ignoreCase = true)
-    }
-
     return when (dataState.kind) {
         DisplayDataState.Kind.STALE -> DashboardDataStatusText(
             title = stringResource(
@@ -62,7 +59,8 @@ internal fun rememberDashboardDataStatusText(
         )
 
         DisplayDataState.Kind.AWAITING_DATA -> DashboardDataStatusText(
-            title = meaningfulSensorStatus ?: stringResource(R.string.status_waiting_for_data),
+            title = ManagedSensorStatusPolicy.collapseSummaryStatus(sensorStatus)
+                .ifEmpty { stringResource(R.string.sensor_waiting_for_reading) },
             isStale = false
         )
 
