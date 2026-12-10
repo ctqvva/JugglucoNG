@@ -2011,6 +2011,7 @@ fun RecentReadingsCard(
     onViewHistory: (() -> Unit)? = null,
     // Rows above the readings, in the same card. With no readings they are the whole list.
     leadingRows: (@Composable () -> Unit)? = null,
+    readingArrivalMs: (GlucosePoint) -> Long? = ::recentReadingArrivalMs,
     content: @Composable (Int, GlucosePoint) -> Unit // Rendering the row with Index
 ) {
     var resumedAtMs by remember { mutableStateOf<Long?>(null) }
@@ -2020,8 +2021,9 @@ fun RecentReadingsCard(
     }
 
     val entrance = remember(readingScope, viewMode) { RecentReadingEntrance() }
-    val headTime = recentReadings.firstOrNull()?.timestamp
-    val animateHead = entrance.shouldAnimate(headTime, resumedAtMs)
+    val head = recentReadings.firstOrNull()
+    val headTime = head?.timestamp
+    val animateHead = entrance.shouldAnimate(headTime, head?.let(readingArrivalMs), resumedAtMs)
     SideEffect { entrance.recordHead(headTime) }
 
     if (recentReadings.isNotEmpty() || leadingRows != null) {

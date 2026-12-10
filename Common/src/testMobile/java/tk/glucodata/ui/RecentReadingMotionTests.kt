@@ -31,11 +31,15 @@ class RecentReadingMotionTests {
         val now = System.currentTimeMillis()
         val previous = GlucosePoint(100f, "Previous", now - 60_000L)
         val older = GlucosePoint(100f, "Older", now - 120_000L)
-        val incoming = GlucosePoint(101f, "New", now + 60_000L)
+        val incoming = GlucosePoint(101f, "New", now - 10_000L)
         var readings by mutableStateOf(listOf(previous, older))
+        var receiptMs = 0L
         compose.setContent {
             MaterialTheme {
-                RecentReadingsCard(readings, "mg/dL", 0, listOf("sensor"), "History") { _, point ->
+                RecentReadingsCard(
+                    readings, "mg/dL", 0, listOf("sensor"), "History",
+                    readingArrivalMs = { if (it.timestamp == incoming.timestamp) receiptMs else null }
+                ) { _, point ->
                     Text(point.time, modifier = Modifier.height(48.dp))
                 }
             }
@@ -44,7 +48,10 @@ class RecentReadingMotionTests {
         val initialTop = top("Previous")
         val finalTop = top("Older")
         compose.mainClock.autoAdvance = false
-        compose.runOnIdle { readings = listOf(incoming) + readings }
+        compose.runOnIdle {
+            receiptMs = System.currentTimeMillis()
+            readings = listOf(incoming) + readings
+        }
         compose.mainClock.advanceTimeBy(64)
         val enteringTop = top("Previous")
         assertTrue("Previous row must slide down as the new row expands", enteringTop in initialTop..<finalTop)
