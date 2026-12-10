@@ -1445,6 +1445,8 @@ class DashboardViewModel(
                     return@collectLatest
                 }
 
+                var previousRaw = emptyList<GlucosePoint>()
+                var previousDisplay = emptyList<GlucosePoint>()
                 var hasSeenPeerEmission = false
                 historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, startTimeMs)
                     .conflate()
@@ -1457,12 +1459,16 @@ class DashboardViewModel(
                             delay(DASHBOARD_HISTORY_COALESCE_MS)
                         }
                         hasSeenPeerEmission = true
-                        val converted = withContext(Dispatchers.Default) {
-                            rawHistory.inDisplayUnit(config.unit)
+                        val update = withContext(Dispatchers.Default) {
+                            updateSelectedSensorHistory(previousRaw, previousDisplay, rawHistory, config.unit, config.selectedSensorIds.firstOrNull())
                         }
-                        _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, converted)
-                        refreshPeerCurrentReadings(peerSensors)
+                        _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, update.points)
+                        if (!update.sameMinutePrimaryAppend) refreshPeerCurrentReadings(peerSensors)
                         refreshMainSensorOwnership(startTimeMs)
+                        // Advance only after the collector finishes; a canceled coalesced update
+                        // must not hide an interior change or a peer refresh on the next emission.
+                        previousRaw = rawHistory
+                        previousDisplay = update.points
                     }
                 }
         }
@@ -2376,4 +2382,39 @@ class DashboardViewModel(
         if (!isFinite() || step <= 0f) return this
         return (this / step).roundToInt() * step
     }
+}
+
+internal data class SelectedSensorHistoryUpdate(
+    val points: List<GlucosePoint>,
+    val sameMinutePrimaryAppend: Boolean,
+)
+
+/** Reuse unchanged unit conversions; compare complete points, not window endpoints. */
+internal fun updateSelectedSensorHistory(
+    previousRaw: List<GlucosePoint>,
+    previousDisplay: List<GlucosePoint>,
+    incoming: List<GlucosePoint>,
+    unit: String,
+    primaryId: String?,
+): SelectedSensorHistoryUpdate {
+    var prefix = 0
+    val commonSize = minOf(previousRaw.size, incoming.size)
+    while (prefix < commonSize && previousRaw[prefix] == incoming[prefix]) prefix++
+    var suffix = 0
+    while (suffix < commonSize - prefix &&
+        previousRaw[previousRaw.lastIndex - suffix] == incoming[incoming.lastIndex - suffix]
+    ) suffix++
+    val endOfChanges = incoming.size - suffix
+    val points = if (!tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) incoming else buildList(incoming.size) {
+        addAll(previousDisplay.subList(0, prefix))
+        for (index in prefix until endOfChanges) add(incoming[index].inDisplayUnit(true))
+        addAll(previousDisplay.subList(previousDisplay.size - suffix, previousDisplay.size))
+    }
+    val lastMinute = previousRaw.lastOrNull()?.timestamp?.div(60_000L)
+    val sameMinutePrimaryAppend = primaryId != null && lastMinute != null &&
+        prefix == previousRaw.size && incoming.size > prefix &&
+        incoming.subList(prefix, incoming.size).all {
+            it.timestamp / 60_000L == lastMinute && SensorIdentity.matches(it.sensorSerial, primaryId)
+        }
+    return SelectedSensorHistoryUpdate(points, sameMinutePrimaryAppend)
 }
