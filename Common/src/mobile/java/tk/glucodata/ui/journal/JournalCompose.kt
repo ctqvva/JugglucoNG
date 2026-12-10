@@ -2871,6 +2871,8 @@ internal fun JournalStepperField(
     onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
+    // Keep the baseline-aligned amount and unit together, with extra breathing room by +.
+    val amountRowInset = if (suffix == null) Modifier else Modifier.padding(end = 16.dp)
     val stepWithFeedback: (Int) -> Unit = { delta ->
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onStep(delta)
@@ -2927,8 +2929,9 @@ internal fun JournalStepperField(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Row(
+                                modifier = amountRowInset,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -3023,7 +3026,8 @@ internal fun JournalStepperField(
                                 }
                                 if (suffix != null) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+                                        modifier = amountRowInset,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                                     ) {
                                         Box(
                                             modifier = Modifier.weight(1f, fill = false)

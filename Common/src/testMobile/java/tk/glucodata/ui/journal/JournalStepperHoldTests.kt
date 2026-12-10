@@ -53,13 +53,41 @@ class JournalStepperHoldTests {
     }
 
     @Test
-    fun aCompactDurationKeepsTheUnitNextToTheEmptyValue() {
+    fun aCompactDurationGivesTheValueAndLocalizedUnitRoom() {
         compose.setContent {
             JournalStepperField(value = "", onValueChange = {}, onStep = {}, label = "Длительность", suffix = "Минуты")
         }
-        val value = compose.onNodeWithText("0", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val unit = compose.onNodeWithText("Минуты", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("unit should be next to the value: $value / $unit", unit.left - value.right in 0.dp..4.dp)
+        assertAmountSpacing("0", "Минуты")
+    }
+
+    @Test
+    fun aProminentAmountUsesTheSameSpacing() {
+        compose.setContent {
+            JournalStepperField(
+                value = "",
+                onValueChange = {},
+                onStep = {},
+                label = "Carbs",
+                suffix = "g",
+                prominent = true,
+                placeholder = "15"
+            )
+        }
+        assertAmountSpacing("15", "g")
+    }
+
+    private fun assertAmountSpacing(amount: String, suffix: String) {
+        val value = compose.onNodeWithText(amount, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val unit = compose.onNodeWithText(suffix, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("unit needs an 8 dp gap: $value / $unit", unit.left - value.right in 7.dp..9.dp)
+        val innerLeft = minus().getUnclippedBoundsInRoot().right
+        val innerRight = plus().getUnclippedBoundsInRoot().left
+        val startClearance = value.left - innerLeft
+        val endClearance = innerRight - unit.right
+        assertTrue(
+            "amount row should leave 16 dp more room by the plus button",
+            endClearance - startClearance in 14.dp..18.dp
+        )
     }
 
     @Test
