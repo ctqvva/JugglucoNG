@@ -165,6 +165,16 @@ class SensorTraceLogTests {
     }
 
     @Test
+    fun credentialBearingSensorGetsAnAliasInTheExportName() {
+        val serial = "A".repeat(10) + "TEST"
+        val name = sensorTraceExportName(serial, stamp)
+        val alias = tk.glucodata.drivers.futan.FutanLogRedaction.exportAlias(serial)
+            .filter(Char::isLetterOrDigit)
+        assertEquals("juggluco-connection-$alias-20260909-225704.txt", name)
+        assertFalse(name.contains(serial.take(10)))
+    }
+
+    @Test
     fun anExportNameSurvivesAWkwardSerials() {
         // A picker filename is not a place for path separators or colons.
         assertEquals(

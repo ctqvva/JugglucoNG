@@ -25,7 +25,10 @@ import tk.glucodata.data.food.FoodLibrary
 import tk.glucodata.data.food.FoodLibraryDatabase
 import tk.glucodata.data.food.recordFoodRestoreCommit
 import tk.glucodata.data.journal.JournalFoodEntity
+import tk.glucodata.ManagedCurrentSensor
 import tk.glucodata.SensorIdentity
+import tk.glucodata.drivers.futan.FutanLogRedaction
+import tk.glucodata.drivers.futan.FutanPersistence
 import tk.glucodata.data.journal.JournalInsulinPresetEntity
 import java.io.File
 import java.io.OutputStreamWriter
@@ -35,6 +38,8 @@ import kotlin.coroutines.coroutineContext
 
 object SettingsExporter {
     private const val TAG = "SettingsExporter"
+    private const val MAIN_PREFERENCES = "tk.glucodata_preferences"
+    private const val MANAGED_CURRENT_KEY = "managed_current_sensor"
 
     /**
      * Preference files too sensitive to export: vendor credentials, and restricted mode (a
@@ -287,7 +292,7 @@ object SettingsExporter {
             .put("locale", Locale.getDefault().toLanguageTag())
     }
 
-    private fun buildSharedPreferences(context: Context): JSONObject {
+    internal fun buildSharedPreferences(context: Context): JSONObject {
         tk.glucodata.drivers.libre3.Libre3Persistence.migrateSettingsForExport(context)
         val result = JSONObject()
         val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
@@ -307,17 +312,24 @@ object SettingsExporter {
                 .all
                 .toSortedMap()
                 .forEach { (key, value) ->
-                    values.put(key, preferenceEntry(value))
+                    val exportValue = if (name == MAIN_PREFERENCES && key == MANAGED_CURRENT_KEY && value is String) {
+                        if (FutanPersistence.isActiveSensor(context, value)) {
+                            FutanLogRedaction.exportAlias(value)
+                        } else {
+                            SensorIdentity.exportSafeSensorId(value)
+                        }
+                    } else value
+                    values.put(key, preferenceEntry(exportValue))
                 }
 
-            result.put(
-                name,
-                JSONObject()
-                    .put("byteCount", file.length())
-                    .put("lastModifiedEpochMillis", file.lastModified())
-                    .put("values", values)
-                    .put("rawXmlBase64", encodeFile(file))
-            )
+            val entry = JSONObject()
+                .put("byteCount", file.length())
+                .put("lastModifiedEpochMillis", file.lastModified())
+                .put("values", values)
+            // Main prefs can contain local managed identity, including in an older on-disk
+            // snapshot than the sanitized values above. Restoration uses only "values".
+            if (name != MAIN_PREFERENCES) entry.put("rawXmlBase64", encodeFile(file))
+            result.put(name, entry)
         }
         return result
     }
@@ -355,7 +367,19 @@ object SettingsExporter {
 
             values.keySet().sorted().forEach valueLoop@ { key ->
                 if (name == aidexName && historyKey(key)) return@valueLoop
-                putPreferenceValue(editor, key, values.getJSONObject(key))
+                val value = values.getJSONObject(key)
+                if (name == MAIN_PREFERENCES && key == MANAGED_CURRENT_KEY && value.optString("type") == "string" &&
+                    FutanLogRedaction.isExportAlias(value.optString("value"))
+                ) {
+                    // A backup is not a pairing transfer. Rebind the logical selection only
+                    // when the same sensor is already paired locally.
+                    val localId = FutanPersistence.getSerialNumber(context)
+                    if (localId.isBlank() || !FutanLogRedaction.exportAlias(localId).equals(value.optString("value"), ignoreCase = true)
+                    ) return@valueLoop
+                    editor.putString(key, localId)
+                } else {
+                    putPreferenceValue(editor, key, value)
+                }
                 if (name == aidexName && key.startsWith("algorithmMode_")) {
                     // An imported request cannot claim that local history has
                     // already been rewritten, even when the backup lacks a mode.
@@ -368,6 +392,7 @@ object SettingsExporter {
             require(editor.commit()) { "Could not import preferences: $name" }
         }
 
+        ManagedCurrentSensor.invalidate()
         return importedNames.size to importedValueCount
     }
 

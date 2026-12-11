@@ -215,7 +215,8 @@ private fun readRecentSensorTraceLines(
 /** Named for the sensor and the moment, the way the debug log export is. */
 internal fun sensorTraceExportName(serial: String, at: Date = Date()): String {
     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(at)
-    val safe = serial.filter { it.isLetterOrDigit() }.take(24).ifEmpty { "sensor" }
+    val exportId = SensorIdentity.exportSafeSensorId(serial).orEmpty()
+    val safe = exportId.filter { it.isLetterOrDigit() }.take(24).ifEmpty { "sensor" }
     return "juggluco-connection-$safe-$stamp.txt"
 }
 

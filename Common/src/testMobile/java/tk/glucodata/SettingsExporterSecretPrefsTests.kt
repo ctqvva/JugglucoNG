@@ -34,6 +34,36 @@ class SettingsExporterSecretPrefsTests {
     }
 
     @Test
+    fun managedSelectionUsesAliasWithoutAnUnfilteredXmlCopyAndRebindsOnlyLocally() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val serial = "A".repeat(10) + "TEST"
+        val ordinaryFile = context.getSharedPreferences("ordinary_example", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+        val persistence = tk.glucodata.drivers.futan.FutanPersistence
+        persistence.setSerialNumber(context, serial)
+        assertTrue(prefs.edit().putString("managed_current_sensor", serial).putInt("ordinary", 42).commit())
+        assertTrue(ordinaryFile.edit().putInt("ordinary", 7).commit())
+
+        val snapshot = SettingsExporter.buildSharedPreferences(context)
+        val main = snapshot.getJSONObject("tk.glucodata_preferences")
+        assertFalse(main.has("rawXmlBase64"))
+        assertTrue(snapshot.getJSONObject("ordinary_example").has("rawXmlBase64"))
+        assertFalse(snapshot.has(persistence.PREFS_NAME))
+        val values = main.getJSONObject("values")
+        val exported = values.getJSONObject("managed_current_sensor").getString("value")
+        assertEquals(tk.glucodata.drivers.futan.FutanLogRedaction.exportAlias(serial), exported)
+        assertFalse(main.toString().contains(serial))
+        assertEquals(42, values.getJSONObject("ordinary").getInt("value"))
+
+        SettingsExporter.importSharedPreferences(context, snapshot)
+        assertEquals(serial, prefs.getString("managed_current_sensor", null))
+        persistence.clear(context)
+        SettingsExporter.importSharedPreferences(context, snapshot)
+        assertFalse(prefs.contains("managed_current_sensor"))
+        assertEquals(42, prefs.getInt("ordinary", -1))
+    }
+
+    @Test
     fun legacyBackupCannotRestoreSecretPreferences() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("lumiflex_cloud", Context.MODE_PRIVATE).edit().clear().commit()
