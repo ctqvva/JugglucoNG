@@ -41,7 +41,7 @@ class FutanPublishPersistenceTests {
         serial = serial,
         family = ManagedSensorUiFamily.FUTAN,
         publishLive = { _, timestampMs, _ -> publishedLive?.add(timestampMs) },
-        deleteLegacyStockHistory = { sensorId -> deletedLegacyHistory?.add(sensorId) },
+        deleteLegacyStockHistory = { sensorId -> deletedLegacyHistory?.add(sensorId); true },
     )
 
     private class RecordingCalibrationProvider(
@@ -473,7 +473,7 @@ class FutanPublishPersistenceTests {
             publishLive = { _, _, _ -> },
             deleteLegacyStockHistory = {
                 deleteAttempts++
-                if (failDelete) throw IllegalStateException("db busy")
+                !failDelete
             },
         )
         assertEquals(1, deleteAttempts)
@@ -504,7 +504,7 @@ class FutanPublishPersistenceTests {
             serial = serial,
             family = ManagedSensorUiFamily.FUTAN,
             publishLive = { _, _, _ -> },
-            deleteLegacyStockHistory = {},
+            deleteLegacyStockHistory = { true },
             storeHistoryBatch = { _, times, _, _ ->
                 if (!acceptHistory) false else {
                     storedOrders += times[0]
@@ -520,7 +520,9 @@ class FutanPublishPersistenceTests {
         // Reject journal write for live order 12
         acceptHistory = false
         val live12 = records[12].copy(isHistory = false)
-        assertFalse(s.onRecord(live12))
+        repeat(FutanOrderedRecords.MAX_FAILURES + 1) {
+            assertFalse(s.onRecord(live12))
+        }
         assertEquals(11, s.processedOrder())
         assertEquals(-1, s.persistedOrder())
         assertNotNull("pending reading must stay until durable acceptance", FutanPersistence.loadPendingReading(context))
@@ -553,7 +555,7 @@ class FutanPublishPersistenceTests {
             serial = serial,
             family = ManagedSensorUiFamily.FUTAN,
             publishLive = { _, _, _ -> },
-            deleteLegacyStockHistory = {},
+            deleteLegacyStockHistory = { true },
             storeHistoryBatch = { _, _, _, _ -> acceptRecovery },
         )
         assertEquals(-1, recovered.persistedOrder())

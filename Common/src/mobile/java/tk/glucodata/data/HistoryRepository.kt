@@ -2687,21 +2687,16 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         val ticket = batchWriter.ticket()
 
         return withContext(Dispatchers.IO) {
-            try {
-                val removedCount = batchWriter.exclusive {
-                    dao.deleteReadingsForSensorsAfter(serials, timestampExclusive).also {
-                        batchWriter.discard(serials, ticket) { it.timestamp > timestampExclusive }
-                    }
+            val removedCount = batchWriter.exclusive {
+                dao.deleteReadingsForSensorsAfter(serials, timestampExclusive).also {
+                    batchWriter.discard(serials, ticket) { it.timestamp > timestampExclusive }
                 }
-                if (removedCount > 0) {
-                    UiRefreshBus.requestDataRefresh()
-                    Log.w(TAG, "Deleted $removedCount future readings for serials=$serials after $timestampExclusive")
-                }
-                removedCount
-            } catch (e: Exception) {
-                Log.e(TAG, "Error deleting future readings for $sensorSerial after $timestampExclusive", e)
-                0
             }
+            if (removedCount > 0) {
+                UiRefreshBus.requestDataRefresh()
+                Log.w(TAG, "Deleted $removedCount future readings after $timestampExclusive")
+            }
+            removedCount
         }
     }
 

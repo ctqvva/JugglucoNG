@@ -193,9 +193,15 @@ class FutanSession(
                 historyGapEndOrder = -1
 
                 if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
-                    // Sensor returned history starting strictly after the requested index,
-                    // confirming that [batchStart .. batchMin - 1] are no longer in sensor memory.
-                    actions += Action.GapUnrecoverable(batchStart, batchMin - 1)
+                    // A completed batch can have lost its leading packet. Retry the missing
+                    // prefix before continuing pagination or allowing the sink to skip it.
+                    val missingEnd = batchMin - 1
+                    val retry = requestMissingHistory(batchStart, missingEnd)
+                    if (retry.isNotEmpty()) {
+                        actions += retry
+                        return actions
+                    }
+                    actions += Action.GapUnrecoverable(batchStart, missingEnd)
                 } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0 &&
                     (gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS
                 ) {

@@ -6,6 +6,7 @@ import tk.glucodata.CalibrationAccess
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.DisplayTrendSource
 import tk.glucodata.GlucoseReadingSource
+import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Log
@@ -241,8 +242,8 @@ class FutanAppSink(
         )
         UiRefreshBus.requestDataRefresh()
     },
-    private val deleteLegacyStockHistory: (String) -> Unit = { sensorId ->
-        HistorySyncAccess.deleteReadingsForSensorAfter(sensorId, 1L)
+    private val deleteLegacyStockHistory: (String) -> Boolean = { sensorId ->
+        HistoryRepositoryAccess.deleteReadingsForSensorAfterBlockingOrNull(sensorId, 1L) != null
     },
     private val storeHistoryBatch: (String, LongArray, FloatArray, FloatArray) -> Boolean = { sensorId, timestamps, values, raws ->
         HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, raws)
@@ -366,7 +367,6 @@ class FutanAppSink(
         }
         val historyCleared = runCatching {
             deleteLegacyStockHistory(serial)
-            true
         }.onFailure {
             Log.stack(TAG, "legacy history cleanup failed", it)
         }.getOrDefault(false)
@@ -471,7 +471,11 @@ class FutanAppSink(
                 val ready = ordered.takeNextContiguous() ?: break
                 val outcome = processRecord(ready)
                 if (!outcome.processed) {
-                    ordered.fail(ready)
+                    if (outcome.retryable) {
+                        ordered.requeue(ready)
+                    } else {
+                        ordered.fail(ready)
+                    }
                     break
                 }
                 ordered.clearFailures(ready.record.order)

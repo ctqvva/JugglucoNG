@@ -78,7 +78,7 @@ class FutanProtocolTests {
     }
 
     private fun historyFrame(records: List<ByteArray>, last: Boolean): ByteArray {
-        val stride = records.first().size
+        val stride = records.firstOrNull()?.size ?: 0
         val out = ByteArray(6 + records.size * stride + 2)
         out[0] = 0x02
         out[1] = out.size.toByte()
@@ -134,6 +134,13 @@ class FutanProtocolTests {
         val history = packet as FutanProtocol.Packet.History
         assertEquals(2, history.records.size)
         assertTrue(history.last)
+    }
+
+    @Test
+    fun acceptsValidEmptyHistoryCompletion() {
+        val history = FutanProtocol.parseNotification(historyFrame(emptyList(), last = true))
+        assertEquals(FutanProtocol.Packet.History(emptyList(), last = true), history)
+        assertNull(FutanProtocol.parseNotification(historyFrame(emptyList(), last = false)))
     }
 
     @Test

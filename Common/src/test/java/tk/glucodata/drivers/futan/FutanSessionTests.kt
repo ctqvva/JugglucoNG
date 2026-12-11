@@ -272,7 +272,7 @@ class FutanSessionTests {
     }
 
     @Test
-    fun sensorSkippingPastRequestedStartEmitsGapUnrecoverableOnlyOnLastPacket() {
+    fun missingPrefixCanRecoverAfterFirstCompletedBatch() {
         val s = session(lastIndex = -1)
         s.onPacket(FutanProtocol.Packet.AuthOk)
         val initReq = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 25, 0))
@@ -285,14 +285,37 @@ class FutanSessionTests {
         )
         assertTrue(partial.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
 
-        // Final packet of batch arrives (last=true) with min order 10 > requested start 0:
-        // sensor confirmed orders 0..9 are absent from flash!
         val finalActs = s.onPacket(
             FutanProtocol.Packet.History((16..25).map { encryptedRecord(it) }, last = true),
         )
-        val gap = finalActs.filterIsInstance<FutanSession.Action.GapUnrecoverable>().single()
-        assertEquals(FutanSession.Action.GapUnrecoverable(0, 9), gap)
-        assertTrue(finalActs.any { it is FutanSession.Action.HistoryComplete })
+        assertTrue(finalActs.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
+        assertEquals(0, finalActs.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+
+        val recovered = s.onPacket(
+            FutanProtocol.Packet.History((0..25).map { encryptedRecord(it) }, last = true),
+        )
+        assertTrue(recovered.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
+        assertEquals(0, recovered.filterIsInstance<FutanSession.Action.Record>().first().value.order)
+        assertTrue(recovered.any { it is FutanSession.Action.HistoryComplete })
+    }
+
+    @Test
+    fun repeatedMissingPrefixEndsAfterBoundedRetries() {
+        val s = session(lastIndex = -1)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 25, 0))
+        val tail = FutanProtocol.Packet.History((10..25).map { encryptedRecord(it) }, last = true)
+        repeat(FutanSession.MAX_GAP_REQUEST_ATTEMPTS) {
+            val actions = s.onPacket(tail)
+            assertTrue(actions.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
+            assertEquals(0, actions.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+        }
+        val exhausted = s.onPacket(tail)
+        assertEquals(
+            FutanSession.Action.GapUnrecoverable(0, 9),
+            exhausted.filterIsInstance<FutanSession.Action.GapUnrecoverable>().single(),
+        )
+        assertTrue(exhausted.any { it is FutanSession.Action.HistoryComplete })
     }
 
     @Test

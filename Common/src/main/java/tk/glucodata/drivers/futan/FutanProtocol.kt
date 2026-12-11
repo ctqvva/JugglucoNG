@@ -200,21 +200,27 @@ object FutanProtocol {
             }
             0x3D -> {
                 if (!crcOk) return null
+                if (crcAt < 6) return null
                 val count = data[3].toInt() and 0xFF
-                if (count == 0) return null
+                val last = (data[5].toInt() and 1) == 1
+                if (count == 0) {
+                    return if (last && 6 in ends) Packet.History(emptyList(), last = true) else null
+                }
                 val bodyEnd = ends.firstOrNull { end ->
                     val span = end - 6
                     span > 0 && span % count == 0 && (span / count == 52 || span / count == 56)
                 } ?: return null
                 val stride = (bodyEnd - 6) / count
                 val records = (0 until count).map { data.copyOfRange(6 + it * stride, 6 + (it + 1) * stride) }
-                return Packet.History(records, (data[5].toInt() and 1) == 1)
+                return Packet.History(records, last)
             }
         }
         val subcode = data[3].toInt() and 0xFF
         if (fromAuth) return if (data.size >= 5 && subcode == 0) Packet.AuthOk else Packet.AuthFailed(subcode)
         if (data.size < 7) return null
-        return Packet.Settings(subcode, data.copyOfRange(5, ends.first()))
+        val bodyEnd = ends.first()
+        if (bodyEnd < 5) return null
+        return Packet.Settings(subcode, data.copyOfRange(5, bodyEnd))
     }
 
     fun parseRecord(bytes: ByteArray, eightByteTimestamp: Boolean): FutanRecord? {
