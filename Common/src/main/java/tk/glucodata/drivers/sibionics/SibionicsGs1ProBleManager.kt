@@ -341,12 +341,19 @@ class SibionicsGs1ProBleManager(
         // token) to a different physical sensor. Unmatched candidates are
         // logged so field captures can confirm the advertised-name format.
         val matched = bleName.length >= 6 && name.contains(bleName, ignoreCase = true)
-        if (!matched && record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
+        if (matched) return true
+        // Unbound records (QR/manual setup without a selected device) have no
+        // verified advertised name yet: accept GS1P/GS1H candidates for
+        // connection only. They stay unverified (no address persistence, no
+        // activation) until serial verification or explicit selection binds
+        // them; candidates are logged so field captures show real names.
+        if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
             (name.startsWith("GS1P") || name.startsWith("GS1H"))
         ) {
-            Log.i(TAG, "gs1pro unmatched candidate name=$name address=$address serial=$SerialNumber")
+            Log.i(TAG, "gs1pro unverified candidate name=$name address=$address serial=$SerialNumber")
+            return true
         }
-        return matched
+        return false
     }
 
     override fun setDeviceAddress(address: String?) {
@@ -597,22 +604,32 @@ class SibionicsGs1ProBleManager(
      * this record (or receive its sensitivity token at activation).
      */
     private fun verifyIdentityOrProceed(gatt: BluetoothGatt) {
-        if (SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)) {
+        // Verified = no label serial to contradict (explicit Bluetooth
+        // selection bound the address at setup), or label serial present and
+        // matched by the device read. Anything else proceeds unverified:
+        // diagnostic authentication/read-only acquisition is allowed, the
+        // candidate address is not persisted, and the session withholds
+        // activation (identityVerified=false at handshake).
+        val verified = expectedSerial == null ||
+            (readSerial != null && SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial))
+        if (verified) {
             persistPendingAddress()
-            enableNotifications(gatt)
-            return
+        } else {
+            // Hardware finding: the 0x2A25 representation differs from the
+            // printed (21) serial on real GS1 Pro units, so a mismatch is
+            // logged with both representations rather than blocking the
+            // diagnostic connection.
+            val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+            Log.w(
+                TAG,
+                "identity serial mismatch (proceeding unverified): label serial=$expectedSerial " +
+                    "device serial=$readSerial address=$connected serial=$SerialNumber",
+            )
+            pendingAddress = null
+            mActiveDeviceAddress = addressAtRestore
+                ?: SibionicsConstants.normalizeBleAddress(gatt.device?.address)
         }
-        val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
-        Log.w(
-            TAG,
-            "identity mismatch: label serial=$expectedSerial device serial=$readSerial " +
-                "address=$connected; refusing handshake serial=$SerialNumber",
-        )
-        // Nothing was persisted for the candidate, so rejection is just dropping
-        // the staged address and restoring the in-memory active address.
-        pendingAddress = null
-        mActiveDeviceAddress = addressAtRestore
-        rejectIncompatibleDevice(gatt, "serial mismatch")
+        enableNotifications(gatt)
     }
 
     @Suppress("DEPRECATION")

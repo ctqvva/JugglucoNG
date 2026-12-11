@@ -187,6 +187,24 @@ object SibionicsRegistry {
         bleName: String?,
         variant: SibionicsConstants.Variant,
     ): SetupIdentity {
+        if (variant == SibionicsConstants.Variant.GS1PRO_CN && bleName.isNullOrBlank()) {
+            // Manual serial entry: the printed (21) serial is NOT the advertised
+            // BLE name, and legacy identity windows fabricate a wrong one
+            // (observed: B0-prefixed IDs that never match on air). Keep the
+            // typed serial as the identity, leave the BLE name unknown for
+            // manager-side candidate matching, and persist it as the expected
+            // device serial for verification.
+            val manualSerial = SibionicsConstants.normalizeBleName(rawInput)
+            if (isGs1ProManualSerial(manualSerial)) {
+                return SetupIdentity(
+                    sensorId = SibionicsConstants.canonicalSensorId(manualSerial),
+                    displayName = manualSerial,
+                    shortCode = manualSerial.takeLast(8),
+                    bleName = "",
+                    qrDerived = false,
+                )
+            }
+        }
         if (variant == SibionicsConstants.Variant.GS1PRO_CN) {
             parseGs1ProUdi(rawInput)?.let { udi ->
                 val advertised = deriveBleName(bleName)
@@ -315,6 +333,12 @@ object SibionicsRegistry {
                 saveGs1ProSensCode(context, sensorId, sensToken)
             }
             parseGs1ProUdi(rawInput)?.let { saveGs1ProSerial(context, sensorId, it.serial) }
+                ?: run {
+                    val manualSerial = SibionicsConstants.normalizeBleName(rawInput)
+                    if (isGs1ProManualSerial(manualSerial)) {
+                        saveGs1ProSerial(context, sensorId, manualSerial)
+                    }
+                }
         }
         if (identity.probeCode.isNotEmpty()) {
             prefs(context).edit().putString(PREF_PROBE_CODE_PREFIX + sensorId, identity.probeCode).apply()
@@ -1008,6 +1032,11 @@ object SibionicsRegistry {
      * side is not a mismatch (Bluetooth-bound records have no label serial);
      * present-but-different on both sides is.
      */
+    /** A hand-typed (21) serial: 10-20 alphanumerics with both letters and digits. */
+    internal fun isGs1ProManualSerial(normalized: String): Boolean =
+        normalized.length in 10..20 &&
+            normalized.any { it.isDigit() } && normalized.any { it.isLetter() }
+
     internal fun gs1ProSerialMatches(expected: String?, read: String?): Boolean {
         val e = expected?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
         val r = read?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
