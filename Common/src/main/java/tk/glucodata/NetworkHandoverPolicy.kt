@@ -17,10 +17,15 @@ class NetworkHandoverPolicy {
 
     private var defaultNetwork: Long? = null
     private var iceNetwork: Long? = null
+    private var awaitingAbsence = false
 
     @Synchronized
     fun onDefaultAvailable(network: Long): Action {
+        if (defaultNetwork == network && iceNetwork == network && !awaitingAbsence) {
+            return Action.NONE
+        }
         defaultNetwork = network
+        awaitingAbsence = false
         val currentIceNetwork = iceNetwork
         if (currentIceNetwork == null) {
             iceNetwork = network
@@ -38,7 +43,9 @@ class NetworkHandoverPolicy {
         if (defaultNetwork == network) {
             defaultNetwork = null
         }
-        return if (iceNetwork == network) Action.DEFER_ABSENCE else Action.NONE
+        if (iceNetwork != network) return Action.NONE
+        awaitingAbsence = true
+        return Action.DEFER_ABSENCE
     }
 
     @Synchronized
@@ -49,13 +56,16 @@ class NetworkHandoverPolicy {
         val replacement = defaultNetwork
         if (replacement != null && replacement != network) {
             iceNetwork = replacement
+            awaitingAbsence = false
             return Action.HANDOVER
         }
+        awaitingAbsence = true
         return Action.DEFER_ABSENCE
     }
 
     @Synchronized
     fun afterAbsenceGrace(defaultNetworkStillAvailable: Boolean): Action {
+        awaitingAbsence = false
         val replacement = defaultNetwork
         if (replacement != null && defaultNetworkStillAvailable) {
             if (iceNetwork == replacement) {
