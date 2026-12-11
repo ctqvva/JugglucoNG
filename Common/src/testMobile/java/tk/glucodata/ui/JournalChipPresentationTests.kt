@@ -98,7 +98,8 @@ class JournalChipPresentationTests {
             id = 1L, timestamp = 10L, sensorSerial = null, type = JournalEntryType.ACTIVITY,
             title = "Walk", note = null, amount = null, glucoseValueMgDl = null,
             durationMinutes = 30, intensity = null, insulinPresetId = null, foodId = null,
-            source = JournalEntrySource.MANUAL, sourceRecordId = null, createdAt = 10L, updatedAt = 10L
+            proteinGrams = null, fatGrams = null, source = JournalEntrySource.MANUAL,
+            sourceRecordId = null, createdAt = 10L, updatedAt = 10L
         )
         fun localized(tag: String) = app.createConfigurationContext(
             Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
