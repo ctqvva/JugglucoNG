@@ -69,6 +69,21 @@ object NotificationMultiSensorSource {
         if (readingMillis > 0L) "$UNAVAILABLE_VALUE ${SensorReadingAge.format(context, readingMillis)}"
         else UNAVAILABLE_VALUE
 
+    @JvmStatic
+    fun unavailableTimestampValue(context: Context, readingMillis: Long): String =
+        if (readingMillis > 0L) "$UNAVAILABLE_VALUE ${SensorReadingAge.formatTimestamp(context, readingMillis)}"
+        else UNAVAILABLE_VALUE
+
+    @JvmStatic
+    fun timestampedValueItems(context: Context, peers: List<PeerCurrent>): List<NotificationChartDrawer.ValueItem> =
+        peers.map { peer ->
+            NotificationChartDrawer.ValueItem(
+                peer.snapshot?.fullFormatted ?: unavailableTimestampValue(context, peer.latestTimestampMillis),
+                peer.colorArgb,
+                peer.snapshot?.rate ?: Float.NaN
+            )
+        }
+
     /** One compact line per selected sensor, without age or raw/calibration lanes. */
     @JvmStatic
     fun statusIconPeerTexts(peers: List<NotificationChartDrawer.ValueItem?>?): List<String> =

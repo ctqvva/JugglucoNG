@@ -443,8 +443,7 @@ class NotificationStartupRestoreTests {
         assertEquals(2, serviceCalls(svc).size)
         val status = lastServiceNotification(svc)
         val title = titleOf(status)
-        assertTrue("status carries actual time: $title", title!!.startsWith("No new value for "))
-        assertTrue(title.length > "No new value for ".length)
+        assertEquals("No new value since ${now - 400_000L}", title)
         assertTrue(boolOf(status, "showWhen"))
         assertEquals(now - 400_000L, whenOf(status))
     }
@@ -458,10 +457,10 @@ class NotificationStartupRestoreTests {
         foregroundno(h, svc)
         assertTrue(drainOne(h))
         assertEquals(0, get(h, "renderCalls") as Int)
-        assertTrue(titleOf(lastServiceNotification(svc))!!.startsWith("No new value for "))
+        assertEquals("No new value since ${now - 600_000L}", titleOf(lastServiceNotification(svc)))
     }
 
-    @Test fun bothStaleSensorsShowTheirAgesDuringRestoreAndRefresh() {
+    @Test fun bothStaleSensorsKeepAbsoluteTimestampsWithoutAnAgeWake() {
         val h = harness()
         val now = System.currentTimeMillis()
         val primary = snapshotAt(now - 8 * 60_000L, 150f)
@@ -473,10 +472,12 @@ class NotificationStartupRestoreTests {
         foregroundno(h, svc)
         assertTrue(drainOne(h))
         assertEquals("No data available", titleOf(lastServiceNotification(svc)))
-        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
+        assertEquals("— ${now - 8 * 60_000L}   — ${now - 13 * 60_000L}", getNested(lastServiceNotification(svc)!!, "body"))
+        assertTrue(deadlineDelays(h).isEmpty())
         refresh(h)
         assertEquals("No data available", titleOf(lastServiceNotification(svc)))
-        assertEquals("— 8m   — 13m", getNested(lastServiceNotification(svc)!!, "body"))
+        assertEquals("— ${now - 8 * 60_000L}   — ${now - 13 * 60_000L}", getNested(lastServiceNotification(svc)!!, "body"))
+        assertTrue(deadlineDelays(h).isEmpty())
         assertEquals(0, get(h, "renderCalls"))
     }
 
@@ -1080,8 +1081,10 @@ class NotificationStartupRestoreTests {
                             return ((System.currentTimeMillis() - millis) / 60_000L) + "m";
                         }
                         static String unavailableStatus(TestApp context, long millis) {
-                            long duration = java.lang.System.currentTimeMillis() - millis;
-                            return "No new value for " + (duration / 60_000L) + "m";
+                            return "No new value for " + format(context, millis);
+                        }
+                        static String timestampStatus(TestApp context, long millis) {
+                            return millis > 0L ? "No new value since " + millis : "No data available";
                         }
                     }
                     static class Applic {
@@ -1221,10 +1224,8 @@ class NotificationStartupRestoreTests {
                                 ? Math.max(knownMillis, onenot.cachedPrimaryReadingMillis)
                                 : knownMillis;
                         }
-                        static String unavailableValue(TestApp app, long readingMillis) {
-                            return readingMillis > 0L
-                                ? UNAVAILABLE_VALUE + " " + SensorReadingAge.format(app, readingMillis)
-                                : UNAVAILABLE_VALUE;
+                        static String unavailableTimestampValue(TestApp app, long readingMillis) {
+                            return readingMillis > 0L ? UNAVAILABLE_VALUE + " " + readingMillis : UNAVAILABLE_VALUE;
                         }
                         static class PeerCurrent {
                             public String sensorId = "sensor-2";
@@ -1418,7 +1419,7 @@ class NotificationStartupRestoreTests {
                     public Runnable afterReuseDecision;
                     Notification makeStaleReadingNotification(CurrentDisplaySource.Snapshot snapshot) {
                         Notification n = new Notification();
-                        n.title = staleReadingStatus(snapshot.getTimeMillis());
+                        n.title = foregroundStaleReadingStatus(snapshot.getTimeMillis());
                         n.when = snapshot.getTimeMillis();
                         n.showWhen = true;
                         n.ongoing = true;
