@@ -39,7 +39,9 @@ class CurrentDisplaySourceTests {
         val replay = CurrentGlucoseSource.Snapshot.of(
             LiveReadingLanes.resolvedEstimate(135f), firstAt, "", Float.NaN, "futan", 0, 0, "incoming",
         )
-        val newer = GlucosePoint(secondAt, 152f, Float.NaN, source = GlucoseReadingSource.SENSOR_ESTIMATE)
+        val newer = tk.glucodata.ui.GlucosePoint(
+            secondAt, 152f, Float.NaN, source = GlucoseReadingSource.SENSOR_ESTIMATE,
+        )
         val same = newer.copy(timestamp = firstAt, value = 135f)
         assertEquals(replay, CurrentDisplaySource.currentWithStoredEstimate(
             replay, listOf(same), "futan", secondAt, 60_000L, false,
