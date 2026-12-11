@@ -145,8 +145,7 @@ import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import tk.glucodata.ui.util.GlucoseFormatter
 import java.text.SimpleDateFormat
-import java.time.Instant
-import java.time.ZoneId
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Date
@@ -1977,9 +1976,9 @@ private fun TemperatureOverviewCard(temperaturePoints: List<TemperaturePoint>) {
         targetValue = if (selectedIndex == null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
         label = "tempSelectedTone"
     )
-    val timeLabel = remember(selected.timestamp) {
-        val formatter = DateTimeFormatter.ofPattern("MMM d, HH:mm")
-        Instant.ofEpochMilli(selected.timestamp).atZone(ZoneId.systemDefault()).format(formatter)
+    val timeFormatter = rememberDisplayDateFormat()
+    val timeLabel = remember(selected.timestamp, timeFormatter) {
+        timeFormatter.format(Date(selected.timestamp))
     }
 
     Card(
