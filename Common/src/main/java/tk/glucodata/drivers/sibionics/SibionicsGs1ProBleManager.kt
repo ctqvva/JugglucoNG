@@ -99,7 +99,12 @@ class SibionicsGs1ProBleManager(
     private var infoReadsRemaining = 0
     private val pendingInfoReads = ArrayDeque<BluetoothGattCharacteristic>()
 
-    private class PendingWrite(val bytes: ByteArray, val label: String, val sensitive: Boolean)
+    private class PendingWrite(
+        val bytes: ByteArray,
+        val label: String,
+        val sensitive: Boolean,
+        val offset: Int = 0,
+    )
 
     private val writeQueue = ArrayDeque<PendingWrite>()
     private val writeLock = Any()
@@ -146,7 +151,7 @@ class SibionicsGs1ProBleManager(
         sessionKey = cnKey
         Log.i(
             TAG,
-            "restored gs1pro userIdFp=${userId.hashCode()} sens=${sensCode != null} " +
+            "restored gs1pro userIdPresent=${userId.isNotEmpty()} sens=${sensCode != null} " +
                 "shortCode=${restored?.shortCode.orEmpty()} " +
                 "sessionKey=${sessionKey != null} address=$mActiveDeviceAddress serial=$SerialNumber",
         )
@@ -761,15 +766,21 @@ class SibionicsGs1ProBleManager(
 
     private fun enqueueWrite(send: SibionicsGs1ProSession.Action.Send) {
         val sensitive = send.label == "auth" || send.label == "bindin-single"
-        Log.i(TAG, "queue ${send.label} ${loggable(send.wire, sensitive)} serial=$SerialNumber")
-        synchronized(writeLock) { writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive)) }
+        Log.i(TAG, "queue ${send.label} ${loggable(send.wire, sensitive, 0)} serial=$SerialNumber")
+        synchronized(writeLock) {
+            writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive, 0))
+        }
         pumpWrites()
     }
 
-    /** Auth/BindIn frames carry session-key material; log only header + length. */
-    private fun loggable(bytes: ByteArray, sensitive: Boolean): String =
+    /**
+     * Auth/BindIn frames carry session-key material, and a NO_RESPONSE chunk
+     * starting mid-frame would put key bytes at the chunk head — so sensitive
+     * writes log no bytes at all, only offset + length.
+     */
+    private fun loggable(bytes: ByteArray, sensitive: Boolean, offset: Int): String =
         if (sensitive) {
-            "${bytes.copyOf(minOf(3, bytes.size)).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }} …(${bytes.size} bytes, redacted)"
+            "(offset=$offset, ${bytes.size} bytes, redacted)"
         } else {
             bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
         }
@@ -798,7 +809,9 @@ class SibionicsGs1ProBleManager(
                     writeQueue.removeFirst()
                     if (chunked) {
                         val tail = pending.bytes.copyOfRange(maxChunk, pending.bytes.size)
-                        writeQueue.addFirst(PendingWrite(tail, pending.label, pending.sensitive))
+                        writeQueue.addFirst(
+                            PendingWrite(tail, pending.label, pending.sensitive, pending.offset + maxChunk),
+                        )
                     }
                 }
             }
@@ -806,7 +819,7 @@ class SibionicsGs1ProBleManager(
             writeInFlight = true
             handler.removeCallbacks(writeCallbackTimeoutRunnable)
             handler.postDelayed(writeCallbackTimeoutRunnable, WRITE_CALLBACK_TIMEOUT_MS)
-            Log.i(TAG, "write ${pending.label} ${loggable(chunk, pending.sensitive)}")
+            Log.i(TAG, "write ${pending.label} ${loggable(chunk, pending.sensitive, pending.offset)}")
             return
         }
         writeAttempts++
