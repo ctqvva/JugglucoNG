@@ -692,13 +692,14 @@ private fun validateAnytimeSetupQr(context: Context, raw: String): AnytimeQrSetu
             summary = null,
         )
     }
+    val locale = context.resources.configuration.locales[0] ?: java.util.Locale.getDefault()
     return AnytimeQrSetupValidation(
         normalizedQr = normalized,
         error = null,
         summary = context.getString(
             R.string.anytime_setup_qr_accepted,
-            String.format(tk.glucodata.util.getlocale(), "%.2f", parsed.k),
-            String.format(tk.glucodata.util.getlocale(), "%.1f", parsed.r),
+            String.format(locale, "%.2f", parsed.k),
+            String.format(locale, "%.1f", parsed.r),
             parsed.lifeTime,
         ),
     )
