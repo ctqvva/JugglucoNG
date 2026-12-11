@@ -116,7 +116,8 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             GlucoseUpdateBroadcaster.armFreshnessDeadline(reading.timeMillis)
         } }
         val start = System.currentTimeMillis() - WidgetDisplaySource.CHART_WINDOW_MS
-        val peerSeries = NotificationMultiSensorSource.peerSeries(peerCurrents, start, tk.glucodata.Applic.unit == 1)
+        val isMmol = GlucoseFormatter.isMmolApp()
+        val peerSeries = NotificationMultiSensorSource.peerSeries(peerCurrents, start, isMmol)
         val chartModel = NotificationChartModelSource.build(
             context, chartHistory, activeSensorSerial, viewMode, hasCalibration, peerSeries, start,
         )
@@ -127,7 +128,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val deltaText = tk.glucodata.DisplayDeltaSource.format(
             dataState.isFresh && prefs.getBoolean(tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED, false),
             chartHistory, activeSensorSerial, resolvedDisplay?.timeMillis ?: 0L, viewMode,
-            tk.glucodata.Applic.unit == 1,
+            isMmol,
             prefs.getInt(tk.glucodata.DisplayDeltaSource.INTERVAL, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES),
             System.currentTimeMillis(), Notify.glucosetimeout
         )

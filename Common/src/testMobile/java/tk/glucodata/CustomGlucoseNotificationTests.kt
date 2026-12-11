@@ -104,8 +104,8 @@ class CustomGlucoseNotificationTests {
         val color = 0xff81a9f6.toInt()
         val stale = NotificationChartDrawer.ValueItem("— 5d 18h", color, Float.NaN)
         val fresh = NotificationChartDrawer.ValueItem("5,5 · 5,7", color, 0f)
-        assertEquals(listOf("—", "5,5"), Notify.statusIconPeerTexts(listOf(stale, fresh)))
-        assertEquals(listOf("5,5", "—"), Notify.statusIconPeerTexts(listOf(fresh, stale)))
+        assertEquals(listOf("—", "5,5"), NotificationMultiSensorSource.statusIconPeerTexts(listOf(stale, fresh)))
+        assertEquals(listOf("5,5", "—"), NotificationMultiSensorSource.statusIconPeerTexts(listOf(fresh, stale)))
     }
 
     @Test fun anUnavailableSlotKeepsItsPositionColorAndNoArrow() {

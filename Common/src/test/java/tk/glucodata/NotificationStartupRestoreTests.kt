@@ -468,7 +468,6 @@ class NotificationStartupRestoreTests {
         val peer = peerWith(snapshotAt(now - 13 * 60_000L, 130f))
         nestField(peer, "snapshot").set(peer, null)
         set(h, "peers", listOf(peer))
-        set(h, "peerLastReadingMillis", now - 13 * 60_000L)
         set(h, "cannedSnapshot", primary)
         val svc = newService(h)
         foregroundno(h, svc)
@@ -974,7 +973,6 @@ class NotificationStartupRestoreTests {
                     public long lastDisplayedCalibrationRevision;
                     public String legacyStatus = "";
                     public List<NotificationMultiSensorSource.PeerCurrent> peers = List.of();
-                    public long peerLastReadingMillis;
                     public static volatile boolean glucoseStatusDisabled = false;
                     public boolean doLog = false;
                     public static String LOG_ID = "test";
@@ -1215,11 +1213,23 @@ class NotificationStartupRestoreTests {
                     }
                     static class NotificationMultiSensorSource {
                         static final String UNAVAILABLE_VALUE = "—";
+                        static long latestReadingMillis(String serial, long knownMillis) {
+                            return serial == null || serial.isBlank() ? 0L : knownMillis;
+                        }
+                        static String unavailableValue(TestApp app, long readingMillis) {
+                            return readingMillis > 0L
+                                ? UNAVAILABLE_VALUE + " " + SensorReadingAge.format(app, readingMillis)
+                                : UNAVAILABLE_VALUE;
+                        }
                         static class PeerCurrent {
                             public String sensorId = "sensor-2";
                             public int colorArgb = 0xff55ff55;
                             public CurrentDisplaySource.Snapshot snapshot;
-                            public PeerCurrent(CurrentDisplaySource.Snapshot snapshot) { this.snapshot = snapshot; }
+                            public final long latestTimestampMillis;
+                            public PeerCurrent(CurrentDisplaySource.Snapshot snapshot) {
+                                this.snapshot = snapshot;
+                                this.latestTimestampMillis = snapshot == null ? 0L : snapshot.getTimeMillis();
+                            }
                         }
                         static List<PeerCurrent> peerCurrents(long maxAge, String serial) {
                             return onenot.peers;
@@ -1230,11 +1240,6 @@ class NotificationStartupRestoreTests {
                     }
                     static class CalibrationAccess {
                         static long getRevision() { return onenot.calibrationRevision; }
-                    }
-                    static class HistoryRepositoryAccess {
-                        static long getLatestTimestampForSensorBlocking(String serial) {
-                            return serial.equals("sensor-2") ? onenot.peerLastReadingMillis : 0L;
-                        }
                     }
                     static class NotificationChartDrawer {
                         static class ValueItem {

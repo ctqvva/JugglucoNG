@@ -3961,30 +3961,12 @@ public class Notify {
         if (makeicon) {
             final String primaryText = primaryUnavailable
                     ? NotificationMultiSensorSource.UNAVAILABLE_VALUE : getglstring(glvalue, sensorgen2);
-            final var icon = icons.getIcon(primaryText, statusIconPeerTexts(peerValues));
+            final var icon = icons.getIcon(primaryText, NotificationMultiSensorSource.statusIconPeerTexts(peerValues));
             GluNotBuilder.setSmallIcon(icon);
         } else {
             var draw = GlucoseDraw.getgludraw(glvalue, sensorgen2);
             GluNotBuilder.setSmallIcon(draw);
         }
-    }
-
-    /** One compact line per selected sensor; never include reading age or raw/calibration lanes. */
-    static List<String> statusIconPeerTexts(List<NotificationChartDrawer.ValueItem> peerValues) {
-        final var texts = new java.util.ArrayList<String>();
-        if (peerValues != null) {
-            for (var peer : peerValues) {
-                if (peer == null || peer.text == null || peer.text.isEmpty()) continue;
-                final String unavailable = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
-                if (peer.text.equals(unavailable) || peer.text.startsWith(unavailable + " ")) {
-                    texts.add(unavailable);
-                } else {
-                    final int separator = peer.text.indexOf(" · ");
-                    texts.add(separator >= 0 ? peer.text.substring(0, separator) : peer.text);
-                }
-            }
-        }
-        return texts;
     }
 
     private static void setImageViewBitmapIfPresent(RemoteViews remoteViews, int viewId, Bitmap bitmap) {
