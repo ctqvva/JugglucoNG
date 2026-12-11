@@ -300,6 +300,38 @@ class FutanSessionTests {
     }
 
     @Test
+    fun exhaustedEmptyPrefixRetriesResumePaginationAfterPreviouslyReceivedSuffix() {
+        val s = session(lastIndex = -1)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 120, 0))
+
+        fun history(orders: IntRange) = FutanProtocol.Packet.History(
+            orders.map { encryptedRecord(it) }, last = true,
+        )
+
+        val suffix = s.onPacket(history(10..49))
+        assertEquals(0, suffix.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+        assertEquals(49, s.lastIndex)
+
+        repeat(FutanSession.MAX_GAP_REQUEST_ATTEMPTS - 1) {
+            val empty = s.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+            assertTrue(empty.none { it is FutanSession.Action.GapUnrecoverable || it is FutanSession.Action.HistoryComplete })
+            assertEquals(0, empty.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+        }
+
+        val exhausted = s.onPacket(FutanProtocol.Packet.History(emptyList(), last = true))
+        assertEquals(
+            listOf(FutanSession.Action.GapUnrecoverable(0, 9), FutanSession.Action.RequestHistory(50, FutanSession.HISTORY_COUNT)),
+            exhausted,
+        )
+        val next = s.onPacket(history(50..99))
+        assertEquals(100, next.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+        val final = s.onPacket(history(100..120))
+        assertTrue(final.any { it is FutanSession.Action.HistoryComplete })
+        assertEquals(120, s.lastIndex)
+    }
+
+    @Test
     fun repeatedMissingPrefixEndsAfterBoundedRetries() {
         val s = session(lastIndex = -1)
         s.onPacket(FutanProtocol.Packet.AuthOk)

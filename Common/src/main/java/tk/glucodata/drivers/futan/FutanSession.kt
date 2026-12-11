@@ -53,6 +53,8 @@ class FutanSession(
     private var historyBatchMaxOrder: Int = -1
     private var historyBatchReceivedCount: Int = 0
     private var historyGapEndOrder: Int = -1
+    /** Highest history order already received beyond the bounded prefix being retried. */
+    private var historyContinuationMaxOrder: Int = -1
     private val gapRequestAttempts = HashMap<Int, Int>()
     private var expectedSettingsSubcode: Int? = null
     private val handshakeAdvanced = HashSet<Int>()
@@ -71,6 +73,7 @@ class FutanSession(
         historyBatchMaxOrder = -1
         historyBatchReceivedCount = 0
         historyGapEndOrder = -1
+        historyContinuationMaxOrder = -1
         gapRequestAttempts.clear()
         expectedSettingsSubcode = null
         handshakeAdvanced.clear()
@@ -85,7 +88,10 @@ class FutanSession(
         }
     }
 
-    fun requestMissingHistory(startOrder: Int, endOrder: Int): List<Action> {
+    fun requestMissingHistory(startOrder: Int, endOrder: Int): List<Action> =
+        requestMissingHistory(startOrder, endOrder, continuationMaxOrder = -1)
+
+    private fun requestMissingHistory(startOrder: Int, endOrder: Int, continuationMaxOrder: Int): List<Action> {
         if (!isAuthorized || authFailed || historyInFlight) return emptyList()
         if (startOrder < 0 || startOrder > FutanProtocol.MAX_ORDER || endOrder < startOrder) return emptyList()
         val attempts = gapRequestAttempts[startOrder] ?: 0
@@ -93,7 +99,7 @@ class FutanSession(
         gapRequestAttempts[startOrder] = attempts + 1
         val cappedEnd = endOrder.coerceAtMost(FutanProtocol.MAX_ORDER)
         if (cappedEnd > historyTargetIndex) historyTargetIndex = cappedEnd
-        return startHistoryBatch(startOrder, gapEndOrder = cappedEnd)
+        return startHistoryBatch(startOrder, gapEndOrder = cappedEnd, continuationMaxOrder = continuationMaxOrder)
     }
 
     /**
@@ -189,30 +195,40 @@ class FutanSession(
                 val batchMax = historyBatchMaxOrder
                 val batchCount = historyBatchReceivedCount
                 val gapEnd = historyGapEndOrder
+                val continuationMax = historyContinuationMaxOrder
                 historyInFlight = false
                 historyGapEndOrder = -1
+                historyContinuationMaxOrder = -1
 
                 if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
                     // A completed batch can have lost its leading packet. Retry the missing
                     // prefix before continuing pagination or allowing the sink to skip it.
                     val missingEnd = batchMin - 1
-                    val retry = requestMissingHistory(batchStart, missingEnd)
+                    val retry = requestMissingHistory(batchStart, missingEnd, maxOf(continuationMax, batchMax))
                     if (retry.isNotEmpty()) {
                         actions += retry
                         return actions
                     }
                     actions += Action.GapUnrecoverable(batchStart, missingEnd)
-                } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0 &&
-                    (gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS
-                ) {
-                    // Sensor returned empty completed history batches across all bounded recovery
-                    // attempts for a gap that has newer records buffered behind it.
-                    actions += Action.GapUnrecoverable(batchStart, gapEnd)
+                } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0) {
+                    if (continuationMax >= 0) {
+                        val retry = requestMissingHistory(batchStart, gapEnd, continuationMax)
+                        if (retry.isNotEmpty()) {
+                            actions += retry
+                            return actions
+                        }
+                    }
+                    if ((gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS) {
+                        // Only the missing prefix was exhausted. Continue after the suffix already seen.
+                        actions += Action.GapUnrecoverable(batchStart, gapEnd)
+                    }
                 }
 
-                val madeProgress = batchCount > 0 && batchMax >= batchStart
-                val nextBatchStart = batchMax + 1
-                if (madeProgress && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
+                // Nonempty replies paginate normally. An exhausted empty retry resumes from
+                // the saved suffix rather than treating the entire pagination as empty.
+                val paginationMax = if (batchCount == 0) continuationMax else batchMax
+                val nextBatchStart = paginationMax + 1
+                if (paginationMax >= batchStart && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
                     nextBatchStart <= FutanProtocol.MAX_ORDER
                 ) {
                     actions += startHistoryBatch(nextBatchStart)
@@ -365,13 +381,14 @@ class FutanSession(
         return true
     }
 
-    private fun startHistoryBatch(start: Int, gapEndOrder: Int = -1): List<Action> {
+    private fun startHistoryBatch(start: Int, gapEndOrder: Int = -1, continuationMaxOrder: Int = -1): List<Action> {
         historyInFlight = true
         historyBatchStart = start
         historyBatchMinOrder = Int.MAX_VALUE
         historyBatchMaxOrder = -1
         historyBatchReceivedCount = 0
         historyGapEndOrder = gapEndOrder
+        historyContinuationMaxOrder = continuationMaxOrder
         return listOf(Action.RequestHistory(start, HISTORY_COUNT))
     }
 
