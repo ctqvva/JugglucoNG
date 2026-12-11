@@ -49,46 +49,55 @@ class SibionicsGs1ProStoragePolicyTest {
         val decisions = policy.evaluate((1..3).map { rec(it, dstate = 2) })
         assertTrue(decisions.isEmpty())
         assertEquals(3, policy.watermark)
-        assertFalse(policy.hasDeferred)
     }
 
     @Test
-    fun thresholdBlockedRecordsAreDeferredNotDecided() {
-        // Normal state (dstate=1) with plausible current but no valid display
-        // observed yet: warm-up not yet signalled over -> defer, do not decide.
+    fun normalStateRecordsBeforeFirstDisplayAreAutoNotDeferred() {
+        // dstate==1 is the firmware normal-state signal: minutes before the
+        // first five-minute display tick are legitimate one-minute Auto
+        // values, never indefinitely deferred.
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(listOf(rec(1), rec(2)))
-        assertTrue(decisions.isEmpty())
-        assertEquals(0, policy.watermark)
-        assertEquals(setOf(1, 2), policy.deferredIndexes)
+        assertEquals(listOf(1, 2), decisions.map { it.index })
+        policy.commitStored(listOf(1, 2))
+        assertEquals(2, policy.watermark)
     }
 
     @Test
-    fun liveFirstBoundaryLowersWhenBackfillArrives() {
+    fun arrivalOrderDoesNotRejectLegitimateBackfill() {
         val policy = SibionicsGs1ProStoragePolicy()
-        // Live page arrives first and learns boundary 60.
+        // Live page arrives first (idx 60 with valid display).
         val live = policy.evaluate(listOf(rec(60, currentPlain = 120, displayPlain = 115)))
-        assertEquals(60, policy.firstDisplayIndex)
         assertEquals(1, live.size)
         assertEquals(120 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
-        // A post-warm-up minute below the live-learned boundary defers.
-        val deferred = policy.evaluate(listOf(rec(55, currentPlain = 121)))
-        assertTrue(deferred.isEmpty())
-        assertTrue(policy.deferredIndexes.contains(55))
-        // Backfill then shows display was already valid at 20: boundary drops.
-        val backfill = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
-        assertTrue(policy.thresholdLowered)
-        assertEquals(20, policy.firstDisplayIndex)
-        assertEquals(1, backfill.size)
-        // Re-evaluating the deferred record under the lowered boundary stores it.
-        val reevaluated = policy.evaluate(listOf(rec(55, currentPlain = 121)))
-        assertEquals(1, reevaluated.size)
-        assertEquals(121 / 10f * 18f, reevaluated[0].autoMgdl!!, 0.001f)
+        // Earlier backfill minutes store identically regardless of arrival order.
+        val mid = policy.evaluate(listOf(rec(55, currentPlain = 121)))
+        assertEquals(1, mid.size)
+        assertEquals(121 / 10f * 18f, mid[0].autoMgdl!!, 0.001f)
+        val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
+        assertEquals(1, early.size)
+        assertEquals(114 / 10f * 18f, early[0].displayMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun glucoseRangeIsPlausibleNotJustSentinelExclusion() {
+        val policy = SibionicsGs1ProStoragePolicy()
+        // 30.0 mmol/L (300) is the plausible ceiling; 30.1+ is rejected in
+        // both lanes even though far below the 0xFF00 sentinel space.
+        val atCeiling = policy.evaluate(listOf(rec(1, currentPlain = 300, displayPlain = 300)))
+        assertEquals(1, atCeiling.size)
+        assertEquals(300 / 10f * 18f, atCeiling[0].autoMgdl!!, 0.001f)
+        val aboveCeiling = policy.evaluate(listOf(rec(2, currentPlain = 301, displayPlain = 301)))
+        assertTrue(aboveCeiling.isEmpty())
+        // Invalid 2 is decided but blocked behind uncommitted 1.
+        assertEquals(0, policy.watermark)
+        policy.commitStored(listOf(1))
+        assertEquals(2, policy.watermark)
     }
 
     @Test
     fun presentCstateGatesBothLanes() {
-        val policy = SibionicsGs1ProStoragePolicy(initialFirstDisplayIndex = 0)
+        val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(rec(1, currentPlain = 120, displayPlain = 115, presentCstate = 1)),
         )
@@ -98,7 +107,7 @@ class SibionicsGs1ProStoragePolicyTest {
 
     @Test
     fun dstateBlocksAutoButDisplayStillForwards() {
-        val policy = SibionicsGs1ProStoragePolicy(initialFirstDisplayIndex = 0)
+        val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(rec(1, currentPlain = 120, displayPlain = 115, dstate = 2)),
         )
@@ -113,7 +122,7 @@ class SibionicsGs1ProStoragePolicyTest {
 
     @Test
     fun storageFailureLeavesWatermarkBehindForRetry() {
-        val policy = SibionicsGs1ProStoragePolicy(initialFirstDisplayIndex = 0)
+        val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(
                 rec(1, currentPlain = 0), // decoded 0: decided invalid
@@ -129,7 +138,7 @@ class SibionicsGs1ProStoragePolicyTest {
 
     @Test
     fun gapBlocksWatermarkUntilFilled() {
-        val policy = SibionicsGs1ProStoragePolicy(initialFirstDisplayIndex = 0)
+        val policy = SibionicsGs1ProStoragePolicy()
         policy.evaluate(listOf(rec(2, currentPlain = 120, displayPlain = 115)))
         policy.commitStored(listOf(2))
         assertEquals(0, policy.watermark)
@@ -140,7 +149,7 @@ class SibionicsGs1ProStoragePolicyTest {
 
     @Test
     fun missingSecondaryLaneIsNeverPopulatedWithAuto() {
-        val policy = SibionicsGs1ProStoragePolicy(initialFirstDisplayIndex = 0)
+        val policy = SibionicsGs1ProStoragePolicy()
         val autoOnly = policy.evaluate(listOf(rec(1, currentPlain = 120)))[0]
         assertEquals(0f, autoOnly.storedDisplayMgdl, 0f)
         val displayOnly = policy.evaluate(listOf(rec(2, displayPlain = 115, dstate = 2)))[0]
@@ -148,10 +157,10 @@ class SibionicsGs1ProStoragePolicyTest {
     }
 
     @Test
-    fun backfillBatchLearnsWarmupEndInIndexOrder() {
-        // One backfill batch spanning warm-up: 1-4 warm-up state (decided),
-        // 5 plausible current but pre-signal (deferred), 6 first display
-        // (stores + learns), 7 normal minute (stores).
+    fun backfillBatchWarmupSegmentDecidedNormalStateStored() {
+        // One backfill batch spanning warm-up: 1-4 warm-up state (decided
+        // invalid, watermark passes), 5 normal-state minute before the first
+        // display tick (Auto stores), 6 first display, 7 normal minute.
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(
@@ -161,11 +170,10 @@ class SibionicsGs1ProStoragePolicyTest {
                 rec(7, currentPlain = 120),
             ),
         )
-        assertEquals(listOf(6, 7), decisions.map { it.index })
-        assertEquals(6, policy.firstDisplayIndex)
-        // Watermark stops at deferred 5 even after 6-7 commit.
-        policy.commitStored(listOf(6, 7))
+        assertEquals(listOf(5, 6, 7), decisions.map { it.index })
         assertEquals(4, policy.watermark)
-        assertTrue(policy.deferredIndexes.contains(5))
+        policy.commitStored(listOf(5, 6, 7))
+        assertEquals(7, policy.watermark)
     }
+
 }

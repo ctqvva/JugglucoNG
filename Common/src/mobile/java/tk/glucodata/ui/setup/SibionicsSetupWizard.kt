@@ -215,19 +215,21 @@ fun ManualSensorEntryDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
-                    value = batch,
-                    onValueChange = {
-                        batch = it.uppercase().filter { c -> c.isLetterOrDigit() }
-                        batchValid = batch.length in 8..16
-                    },
-                    label = { Text(stringResource(R.string.batch_code_label)) },
-                    placeholder = { Text(batchExample, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
-                    supportingText = { Text(stringResource(R.string.batch_code_supporting, batchExample)) },
-                    singleLine = true,
-                    isError = batch.isNotEmpty() && !batchValid,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (type != SibionicsType.GS1PRO_CN) {
+                    OutlinedTextField(
+                        value = batch,
+                        onValueChange = {
+                            batch = it.uppercase().filter { c -> c.isLetterOrDigit() }
+                            batchValid = batch.length in 8..16
+                        },
+                        label = { Text(stringResource(R.string.batch_code_label)) },
+                        placeholder = { Text(batchExample, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                        supportingText = { Text(stringResource(R.string.batch_code_supporting, batchExample)) },
+                        singleLine = true,
+                        isError = batch.isNotEmpty() && !batchValid,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 OutlinedTextField(
                     value = serial,
@@ -259,7 +261,7 @@ fun ManualSensorEntryDialog(
                 // GS1 Pro manual identity is the (21) serial alone: the parser
                 // rejects the batch+serial concatenation other types use
                 // (26 chars, outside the serial window), which fabricated a
-                // wrong identity. The batch field is informational there.
+                // wrong identity. GS1 Pro has no batch field in this dialog.
                 onClick = {
                     onConfirm(if (type == SibionicsType.GS1PRO_CN) serial else batch + serial)
                 },

@@ -235,18 +235,7 @@ class SibionicsGs1ProBleManager(
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         val savedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
         lastPersistedWatermark = savedWatermark
-        val savedFirstDisplay = run {
-            val savedAnchor = SibionicsRegistry.loadGs1ProFirstDisplayAnchorSec(context, SerialNumber)
-            val savedIndex = SibionicsRegistry.loadGs1ProFirstDisplayIndex(context, SerialNumber)
-            if (savedAnchor > 0L && activationAnchorMs > 0L &&
-                savedAnchor == activationAnchorMs / 1000L && savedIndex >= 0
-            ) {
-                savedIndex
-            } else {
-                -1
-            }
-        }
-        storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, savedFirstDisplay)
+        storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark)
         SibionicsRegistry.loadGs1ProLatestReading(context, SerialNumber).let { latest ->
             if (latest.timeMs > 0L && latest.autoMgdl.isFinite() && latest.autoMgdl > 0f) {
                 latestReadingTimeMs = latest.timeMs
@@ -1052,23 +1041,7 @@ class SibionicsGs1ProBleManager(
             return
         }
         val decisions = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
-        if (storagePolicy.firstDisplayIndex >= 0) {
-            Applic.app?.let {
-                SibionicsRegistry.saveGs1ProFirstDisplay(
-                    it, SerialNumber, activationAnchorMs / 1000L, storagePolicy.firstDisplayIndex,
-                )
-            }
-        }
         persistWatermarkLocked()
-        if (storagePolicy.thresholdLowered && storagePolicy.hasDeferred) {
-            // An earlier live arrival set the warm-up boundary too high;
-            // restart so deferred records are re-fetched under the lowered
-            // boundary instead of staying rejected.
-            Log.i(TAG, "warm-up boundary lowered to ${storagePolicy.firstDisplayIndex}; re-backfilling")
-            handler.post {
-                if (!stop) reconnectNow("warm-up boundary lowered", 0L)
-            }
-        }
         val readings = ArrayList<StoredReading>(decisions.size)
         val driftDropped = ArrayList<Int>()
         for (decision in decisions) {
@@ -1452,9 +1425,11 @@ class SibionicsGs1ProBleManager(
             reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
             return@Runnable
         }
-        // Live pages push every minute; poll only when they stop arriving
-        // (recovery), instead of re-asking the sensor every cycle.
-        if (System.currentTimeMillis() - lastPageMs > LIVE_PAGE_GAP_MS) {
+        // Poll when live pages stop arriving OR when history recovery is
+        // pending (a gap below the sensor's newest index): regular live
+        // packets must not suppress recovery of older missing records,
+        // while a healthy caught-up sensor is not polled unnecessarily.
+        if (System.currentTimeMillis() - lastPageMs > LIVE_PAGE_GAP_MS || current.hasPendingHistory()) {
             apply(current.requestNextPage())
         }
         scheduleStaleDataCheck()
@@ -1587,6 +1562,11 @@ class SibionicsGs1ProBleManager(
     // ---- maintenance / UI: snapshot + validation-gated live path ----
 
     override fun supportsDisplayModes(): Boolean = true
+
+    /** Validation gate for alarm/external-publication boundaries (including
+     *  the managed-current fallback in AlertRuntimeManager): while closed,
+     *  the snapshot still feeds on-device presentation only. */
+    override fun allowsExternalPublication(): Boolean = validationGateOpen()
 
     override fun supportsResetAction(): Boolean = false
 
