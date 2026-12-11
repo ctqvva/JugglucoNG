@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 import tk.glucodata.NotificationChartDrawer
 import tk.glucodata.NotificationMultiSensorSource.PeerCurrent
@@ -60,6 +61,7 @@ class WidgetReadingHeaderTests {
         assertTrue(slots.all { it.rate.isNaN() })
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun widgetTimestampsHaveRoomInBothSensorSlotsWithoutIncreasingStripHeight() {
         val color = 0xffeeeeee.toInt()
         val timestamp = "— Dec 11, 23:59"
