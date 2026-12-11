@@ -290,6 +290,21 @@ data class JournalInsulinPresetInput(
     val curveEvidence: JournalCurveEvidence = JournalCurveEvidence.UNVERIFIED
 )
 
+/** Display-only values from the logged meal, not from its current food-library recipe. */
+data class JournalMealMacros(val proteinGrams: Float = 0f, val fatGrams: Float = 0f) {
+    operator fun plus(other: JournalMealMacros) =
+        JournalMealMacros(proteinGrams + other.proteinGrams, fatGrams + other.fatGrams)
+
+    companion object {
+        fun from(protein: Float?, fat: Float?): JournalMealMacros? {
+            fun positive(value: Float?) = value?.takeIf { it.isFinite() && it > 0f } ?: 0f
+            val p = positive(protein)
+            val f = positive(fat)
+            return if (p > 0f || f > 0f) JournalMealMacros(p, f) else null
+        }
+    }
+}
+
 data class JournalChartMarker(
     val entryId: Long,
     val timestamp: Long,
@@ -308,6 +323,7 @@ data class JournalChartMarker(
     val activeStartMillis: Long? = null,
     val activeEndMillis: Long? = null,
     val loggedActivityIntensity: JournalIntensity? = null,
+    val mealMacros: JournalMealMacros? = null
 )
 
 data class JournalActiveInsulinSummary(

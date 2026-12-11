@@ -713,10 +713,10 @@
     <string name="glulisine">Insulina Glulisina/Apidra</string>
     <string name="googlescan">Leitura pelo Google</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Excelente estabilidade</string>
-    <string name="gvi_good">Boa estabilidade</string>
-    <string name="gvi_moderate">Variabilidade moderada</string>
-    <string name="gvi_poor">Alta variabilidade</string>
+    <string name="gvi_excellent">Muito estável</string>
+    <string name="gvi_good">Estável</string>
+    <string name="gvi_moderate">Moderada</string>
+    <string name="gvi_poor">Instável</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Ocultar</string>
     <string name="high_label">Alto</string>
@@ -854,11 +854,12 @@
     <string name="prelowglucosealarm">Alarme quando em breve abaixo</string>
     <string name="privatekey">Chave privada</string>
     <string name="profile">"Perfil "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Linha de base elevada</string>
-    <string name="psg_low">Linha de base baixa</string>
-    <string name="psg_stable">Linha de base estável</string>
-    <string name="psg_unstable">Padrão instável</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Elevada</string>
+    <string name="psg_low">Baixa</string>
+    <string name="psg_stable">Estável</string>
+    <string name="psg_unstable">Instável</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1075,7 +1076,7 @@
     <string name="vertical_offset_dp">Deslocamento vertical: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Coeficiente de variação: desvio padrão dividido pela glicose média. Valores mais baixos indicam glicose mais estável.</string>
     <string name="std_dev_short">Desvio padrão</string>
     <string name="std_dev_description">Desvio padrão: distância típica das leituras em relação à sua glicose média.</string>
@@ -1119,7 +1120,7 @@
     <string name="insight_a1c_estimate">Estimativa de A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Um pouco acima da meta de 7%%.</string>
     <string name="gvi_title">Índice de Variabilidade Glicêmica</string>
-    <string name="gvi_description">Mede a estabilidade da glicose e os padrões de variabilidade</string>
+    <string name="gvi_description">Índice de variabilidade glicêmica: combina a dispersão e a rapidez das variações. Valores mais baixos indicam glicose mais estável.</string>
     <string name="show_sensors_only">Mostrar apenas sensores</string>
     <string name="see_all_devices">Ver todos os dispositivos</string>
     <string name="aidex_not_recognized">%1$s • não reconhecido como AiDex</string>
@@ -1389,7 +1390,7 @@
     <string name="report_daily_average_trend">Média e faixa diária de glicose</string>
     <string name="report_detailed_metrics">Variabilidade e estabilidade</string>
     <string name="report_std_deviation">Desvio padrão</string>
-    <string name="report_psg_baseline">Linha de base PSG</string>
+    <string name="report_psg_baseline">Linha de base PGS</string>
     <string name="report_confidence_value">Confiança %1$s</string>
     <string name="report_min_max_glucose">Glicose mín/máx</string>
     <string name="report_target_low_high">Faixa-alvo</string>
@@ -1662,6 +1663,8 @@
     <string name="journal_food_save_to_library">Salvar na biblioteca</string>
     <string name="journal_food_protein_short">%1$s g proteína</string>
     <string name="journal_food_fat_short">%1$s g gordura</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">G %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Sugerir insulina ou carboidratos com base no seu modelo</string>
     <string name="journal_meal_shape">Curva da refeição</string>
     <string name="journal_meal_shape_fast">Rápida</string>
@@ -3678,4 +3681,6 @@
     <string name="clarity_save_settings_error">Não é possível salvar as configurações do Clarity</string>
     <string name="clarity_unavailable">O envio para o Clarity não está disponível nesta versão</string>
     <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
 </resources>

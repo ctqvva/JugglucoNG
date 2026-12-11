@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -132,6 +133,7 @@ import tk.glucodata.Applic
 import tk.glucodata.R
 import tk.glucodata.data.journal.JournalAmountAssist
 import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.data.journal.JournalMealMacros
 import tk.glucodata.data.journal.JournalCurvePoint
 import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
@@ -205,7 +207,7 @@ data class JournalDoseProfile(
     }
 }
 
-private enum class JournalMealShape(val durationMinutes: Int, val labelRes: Int) {
+internal enum class JournalMealShape(val durationMinutes: Int, val labelRes: Int) {
     FAST(45, R.string.journal_meal_shape_fast),
     MIXED(90, R.string.journal_meal_shape_mixed),
     SLOW(180, R.string.journal_meal_shape_slow),
@@ -266,6 +268,9 @@ fun buildJournalChartMarkers(
                 entry.type == JournalEntryType.ACTIVITY && entry.healthConnectExerciseId == null &&
                     (entry.source == JournalEntrySource.MANUAL || entry.originSource == JournalEntrySource.MANUAL)
             },
+            mealMacros = if (entry.type == JournalEntryType.CARBS) {
+                JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
+            } else null,
             curvePoints = if (entry.type == JournalEntryType.INSULIN && preset != null) {
                 val snapshot = tk.glucodata.data.journal.parseJournalCurve(entry.insulinCurveJsonSnapshot)
                 if (snapshot.size >= 2) snapshot else preset.curvePoints
@@ -1769,30 +1774,22 @@ private fun JournalMealShapeSelector(
         JournalMealShape.SLOW to stringResource(R.string.journal_meal_shape_slow),
         JournalMealShape.EXTENDED to stringResource(R.string.journal_meal_shape_extended)
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-//        Text(
-//            text = stringResource(R.string.journal_meal_shape),
-//            style = MaterialTheme.typography.labelLarge,
-//            fontWeight = FontWeight.SemiBold,
-//            color = MaterialTheme.colorScheme.onSurfaceVariant
-//        )
-        ConnectedButtonGroup(
-            options = JournalMealShape.entries.toList(),
-            selectedOption = selected,
-            onOptionSelected = onShapeSelected,
-            label = { },
-            labelText = { labels[it].orEmpty() },
-            modifier = Modifier.fillMaxWidth(),
-            itemHeight = 44.dp,
-            selectedContainerColor = journalTypeSelectedContainerColor(
-                JournalEntryType.CARBS,
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-            selectedContentColor = MaterialTheme.colorScheme.onSurface,
-            unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    ConnectedButtonGroup(
+        options = JournalMealShape.entries.toList(),
+        selectedOption = selected,
+        onOptionSelected = onShapeSelected,
+        label = { },
+        labelText = { labels[it].orEmpty() },
+        modifier = Modifier.fillMaxWidth(),
+        itemHeight = 44.dp,
+        selectedContainerColor = journalTypeSelectedContainerColor(
+            JournalEntryType.CARBS,
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+        unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -1811,14 +1808,16 @@ private fun JournalMacroFields(
             onValueChange = onProteinChange,
             onStep = { delta -> onProteinChange(adjustDecimalDraft(proteinText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_protein),
-            suffix = stringResource(R.string.unit_carbs_short)
+            suffix = stringResource(R.string.unit_carbs_short),
+            inlineSuffix = true
         )
         JournalStepperField(
             value = fatText,
             onValueChange = onFatChange,
             onStep = { delta -> onFatChange(adjustDecimalDraft(fatText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_fat),
-            suffix = stringResource(R.string.unit_carbs_short)
+            suffix = stringResource(R.string.unit_carbs_short),
+            inlineSuffix = true
         )
     }
 }
@@ -2300,14 +2299,7 @@ private fun journalInlineChipContent(
                 ?: entry.title.cleanJournalChipText()
                     ?.takeUnless(::isGenericCarbsChipTitle)
                 ?: Applic.app.getString(R.string.journal_type_food)
-            val macros = listOfNotNull(
-                entry.proteinGrams?.takeIf { it > 0f }?.let {
-                    Applic.app.getString(R.string.journal_food_protein_short, formatFloatForEditor(it))
-                },
-                entry.fatGrams?.takeIf { it > 0f }?.let {
-                    Applic.app.getString(R.string.journal_food_fat_short, formatFloatForEditor(it))
-                }
-            ).joinToString(" · ").takeIf { it.isNotBlank() }
+            val macros = journalMealMacroText(JournalMealMacros.from(entry.proteinGrams, entry.fatGrams))
             JournalInlineChipContent(
                 label = label,
                 value = amount?.takeUnless { it == label },
@@ -2882,6 +2874,7 @@ internal fun JournalStepperField(
     /** A word under a prominent field's value, saying where the value came from. */
     caption: String = "",
     showCaption: Boolean = false,
+    inlineSuffix: Boolean = false,
     onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
@@ -2931,20 +2924,24 @@ internal fun JournalStepperField(
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                     decorationBox = { innerTextField ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .width(IntrinsicSize.Min)
+                                        .alignByBaseline(),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (value.isEmpty()) {
@@ -2958,25 +2955,27 @@ internal fun JournalStepperField(
                                     }
                                     innerTextField()
                                 }
-                                AnimatedVisibility(
-                                    visible = showCaption,
-                                    enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(),
-                                    exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically()
-                                ) {
+                                suffix?.let {
                                     Text(
-                                        text = caption,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = it,
+                                        style = MaterialTheme.typography.titleLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.alignByBaseline()
                                     )
                                 }
                             }
-                            suffix?.let {
+                            AnimatedVisibility(
+                                visible = showCaption,
+                                enter = fadeIn(ExpressiveMotion.defaultEffects()) + expandVertically(),
+                                exit = fadeOut(ExpressiveMotion.fastEffects()) + shrinkVertically()
+                            ) {
                                 Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.titleLargeEmphasized,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = caption,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -3017,32 +3016,48 @@ internal fun JournalStepperField(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                val amount: @Composable () -> Unit = {
+                                    if (value.isBlank()) {
+                                        Text(
+                                            text = "0",
+                                            style = MaterialTheme.typography.titleLargeEmphasized.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                                if (inlineSuffix && suffix != null) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.weight(1f, fill = false)
+                                                .width(IntrinsicSize.Min).alignByBaseline(),
+                                            contentAlignment = Alignment.Center
+                                        ) { amount() }
+                                        Text(
+                                            text = suffix,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.alignByBaseline()
+                                        )
+                                    }
+                                } else {
                                     Box(
                                         modifier = Modifier.fillMaxWidth(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (value.isBlank()) {
+                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { amount() }
+                                        suffix?.let {
                                             Text(
-                                                text = "0",
-                                                style = MaterialTheme.typography.titleLargeEmphasized.copy(
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
-                                                    textAlign = TextAlign.Center
-                                                )
+                                                text = it,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.align(Alignment.CenterEnd)
                                             )
                                         }
-                                        innerTextField()
-                                    }
-                                    suffix?.let {
-                                        Text(
-                                            text = it,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.align(Alignment.CenterEnd)
-                                        )
                                     }
                                 }
                             }
@@ -3232,6 +3247,26 @@ internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): Str
     JournalEntryType.INSULIN -> Applic.app.getString(R.string.unit_insulin_value, formatFloatForEditor(amount))
     JournalEntryType.CARBS -> Applic.app.getString(R.string.unit_carbs_value, formatFloatForEditor(amount))
     else -> null
+}
+
+internal fun journalMealMacroText(
+    macros: JournalMealMacros?,
+    compact: Boolean = false,
+    context: android.content.Context = Applic.app
+): String? = macros?.let {
+    val gram = if (compact) context.getString(R.string.unit_carbs_short) else null
+    listOfNotNull(
+        it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
+            val res = if (compact) R.string.journal_chart_protein_grams else R.string.journal_food_protein_short
+            val amount = formatFloatForEditor(value)
+            if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
+        },
+        it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
+            val res = if (compact) R.string.journal_chart_fat_grams else R.string.journal_food_fat_short
+            val amount = formatFloatForEditor(value)
+            if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
+        }
+    ).joinToString(" · ").ifBlank { null }
 }
 
 private fun formatGlucoseForEditor(glucoseMgDl: Float, unit: String): String {

@@ -965,6 +965,30 @@ static void candidateBodiesAreBoundedBeforeIceParsing() {
             "malformed HTTP 200 completed a connected checklist");
 }
 
+static void lateCandidateRejectionCannotReplaceConnectedTransport() {
+    std::atomic_bool endConnect{false};
+    bool current = true;
+    bool connected = false;
+    const auto rejectedCandidate = [&] {
+        return claimIceRestart(endConnect, IceRestartScope::BeforeTransportConnected,
+                               [&] { return current; }, [&] { return connected; });
+    };
+    // A PUT begins while connecting; the 400 arrives after nomination.
+    connected = true;
+    require(!rejectedCandidate() && !endConnect, "late 400 tore down a live ICE transport");
+    connected = false;
+    current = false;
+    require(!rejectedCandidate() && !endConnect, "stale 400 altered a new generation");
+    current = true;
+    require(rejectedCandidate() && endConnect, "pre-connect rejection no longer recovers");
+    require(!rejectedCandidate(), "restart already in progress was claimed again");
+    endConnect = false;
+    connected = true;
+    require(claimIceRestart(endConnect, IceRestartScope::AnyState,
+                            [] { return true; }, [&] { return connected; }),
+            "explicit peer/network replacement was accidentally disabled");
+}
+
 static uint64_t wakeAcquires = 0, wakeReleases = 0;
 static uint64_t testAcquireWake() { return ++wakeAcquires; }
 static void testReleaseWake(uint64_t) { ++wakeReleases; }
@@ -1148,6 +1172,7 @@ int main() {
         {"connected reader preserves queued candidates and legacy completion", connectedCandidateReaderPreservesLegacyCompletion},
         {"candidate reader HTTP failures return for recovery", candidateReaderErrorsRemainBounded},
         {"candidate bodies are bounded before ICE parsing", candidateBodiesAreBoundedBeforeIceParsing},
+        {"late candidate rejection preserves an established transport", lateCandidateRejectionCannotReplaceConnectedTransport},
         {"recovery wake spans replacement without retry renewal", recoveryWakeSpansReplacementWithoutRetryRenewal},
         {"recovery wake rejects stale and unprotected requests", recoveryWakeRejectsStaleAndUnprotectedRequests},
         {"recovery wake destruction releases pending lease", recoveryWakeDestructionReleasesPendingLease},

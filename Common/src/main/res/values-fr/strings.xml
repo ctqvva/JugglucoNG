@@ -748,10 +748,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">IVG</string>
-    <string name="gvi_excellent">Excellente stabilité</string>
-    <string name="gvi_good">Bonne stabilité</string>
-    <string name="gvi_moderate">Variabilité modérée</string>
-    <string name="gvi_poor">Grande variabilité</string>
+    <string name="gvi_excellent">Très stable</string>
+    <string name="gvi_good">Stable</string>
+    <string name="gvi_moderate">Modérée</string>
+    <string name="gvi_poor">Instable</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Haut</string>
@@ -762,7 +762,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="icelabel">ICE Label</string>
     <string name="import_history">Import History</string>
     <string name="import_history_title">Import History</string>
-    <string name="in_range">À portée</string>
+    <string name="in_range">Dans la cible</string>
     <string name="insights">Aperçus</string>
     <string name="interval">Interval</string>
     <string name="invalid_device_name">"Invalid device name: "</string>
@@ -876,11 +876,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucose">" Soon LOW glucose!"</string>
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Ligne de base élevée</string>
-    <string name="psg_low">Base de référence basse</string>
-    <string name="psg_stable">Ligne de base stable</string>
-    <string name="psg_unstable">Modèle instable</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Élevée</string>
+    <string name="psg_low">Basse</string>
+    <string name="psg_stable">Stable</string>
+    <string name="psg_unstable">Instable</string>
     <string name="range_14d">14J</string>
     <string name="range_1d">1J</string>
     <string name="range_30d">30J</string>
@@ -1083,9 +1084,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Décalage vertical : %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (IGM)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Coefficient de variation : écart type divisé par la glycémie moyenne. Des valeurs inférieures indiquent un glucose plus stable.</string>
-    <string name="std_dev_short">Développeur standard</string>
+    <string name="std_dev_short">Écart-type</string>
     <string name="std_dev_description">Écart type : distance typique des lectures par rapport à votre glycémie moyenne.</string>
 
     <string name="stats">Statistiques</string>
@@ -1132,7 +1133,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Estimation A1C</string>
     <string name="insight_a1c_estimate_desc">IMG : %1$.1f%%. Légèrement au-dessus de l\'objectif 7%%.</string>
     <string name="gvi_title">Indice de variabilité du glucose</string>
-    <string name="gvi_description">Mesure la stabilité et la variabilité du glucose</string>
+    <string name="gvi_description">Indice de variabilité glycémique : combine l\'amplitude et la vitesse des variations. Des valeurs plus basses indiquent une glycémie plus stable.</string>
     <string name="psg_title">État glycémique personnel</string>
     <string name="psg_description">État glycémique personnel : votre niveau de base glycémique typique sur cette période, avec contexte de confiance et de tendance.</string>
     <string name="iqr_description">Écart interquartile : l\'étendue des 50 % centraux des lectures de glucose (P25-P75). Des valeurs plus faibles indiquent une plage de glucose plus resserrée et plus stable.</string>
@@ -1405,7 +1406,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_page1_title">Synthèse glycémique &amp; AGP</string>
     <string name="report_page1_subtitle">Plage %1$s · Lectures %2$d · Fenêtre %3$s à %4$s</string>
     <string name="report_estimated_a1c">A1C estimé</string>
-    <string name="report_below_target">En dessous de l\'objectif</string>
+    <string name="report_below_target">Sous la cible</string>
     <string name="report_above_target">Au-dessus de la cible</string>
     <string name="report_data_density">Temps CGM actif</string>
     <string name="report_capture_cadence">%1$s de cadence de 5 minutes</string>
@@ -1422,7 +1423,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Moyenne et étendue quotidiennes</string>
     <string name="report_detailed_metrics">Variabilité et stabilité</string>
     <string name="report_std_deviation">Écart type</string>
-    <string name="report_psg_baseline">Base de référence du PSG</string>
+    <string name="report_psg_baseline">Ligne de base PGS</string>
     <string name="report_confidence_value">Confiance %1$s</string>
     <string name="report_min_max_glucose">Glycémie min/max</string>
     <string name="report_target_low_high">Plage cible</string>
@@ -1695,6 +1696,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_food_save_to_library">Enregistrer dans la bibliothèque</string>
     <string name="journal_food_protein_short">%1$s g protéines</string>
     <string name="journal_food_fat_short">%1$s g lipides</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">L %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Suggérer l’insuline ou les glucides à partir de votre modèle</string>
     <string name="journal_meal_shape">Courbe du repas</string>
     <string name="journal_meal_shape_fast">Rapide</string>
@@ -3630,4 +3633,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Impossible d\'enregistrer les réglages Clarity</string>
     <string name="clarity_unavailable">L\'envoi vers Clarity n\'est pas disponible dans cette version</string>
     <string name="clarity_warning">Non officiel : JugglucoNG se connecte et envoie les données comme l\'application Dexcom elle-même. Dexcom peut modifier ou bloquer cela à tout moment.</string>
+    <string name="dashboard_glucose_chart_dots">Afficher les mesures de glucose sous forme de points</string>
+    <string name="dashboard_glucose_chart_dot_size">Taille des points du graphique de glucose</string>
 </resources>

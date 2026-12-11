@@ -145,14 +145,23 @@ class StatsLanguageLayoutTests {
                 val inMetrics = hasAnyAncestor(hasTestTag("metrics"))
                 assertEquals(AppTypography.headlineMediumEmphasized.fontSize,
                     compose.onNode(hasText(formatMgDl(summary.avgMgDl, u)) and inMetrics, useUnmergedTree = true).layout().layoutInput.style.fontSize)
-                assertEquals(AppTypography.titleMedium.fontSize,
-                    compose.onNode(hasText(context.getString(R.string.average_glucose)) and inMetrics, useUnmergedTree = true).layout().layoutInput.style.fontSize)
+                val avgTitleStyle = compose.onNode(hasText(context.getString(R.string.average_glucose)) and inMetrics, useUnmergedTree = true).layout().layoutInput.style
+                assertEquals(AppTypography.titleMediumEmphasized.fontSize, avgTitleStyle.fontSize)
+                assertEquals(AppTypography.titleMediumEmphasized.fontWeight, avgTitleStyle.fontWeight)
                 assertEquals(AppTypography.headlineMediumEmphasized.fontSize,
                     compose.onNodeWithText(String.format(Locale.getDefault(), "%.1f%%", 75.2f), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.titleLargeEmphasized.fontSize,
                     compose.onNode(hasText(context.getString(R.string.in_range)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.bodyMedium.fontSize,
                     compose.onNode(hasText(context.getString(R.string.very_high)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true).layout().layoutInput.style.fontSize)
+            }
+            val metricTextNodes = compose.onAllNodes(hasAnyAncestor(hasTestTag("metrics")), useUnmergedTree = true)
+            val metricCount = metricTextNodes.fetchSemanticsNodes().size
+            for (i in 0 until metricCount) {
+                val node = metricTextNodes[i]
+                if (SemanticsActions.GetTextLayoutResult in node.fetchSemanticsNode().config) {
+                    node.assertFits()
+                }
             }
             val patterns = compose.onNodeWithText(context.getString(R.string.stats_patterns), useUnmergedTree = true)
             patterns.assertFits()

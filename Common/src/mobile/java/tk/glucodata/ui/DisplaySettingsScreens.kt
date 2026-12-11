@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,10 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -71,6 +75,7 @@ import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsChoice
 import tk.glucodata.ui.components.SettingsControlsCard
 import tk.glucodata.ui.components.SettingsSlider
+import tk.glucodata.ui.components.cardShape
 import tk.glucodata.ui.viewmodel.DashboardViewModel
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
@@ -414,6 +419,7 @@ fun DisplayAndColorSettingsScreen(
                 onCheckedChange = { viewModel.setGlucoseChartRangeColorsEnabled(it) },
                 position = CardPosition.MIDDLE
             )
+            GlucoseChartDotSettings()
             SettingsSwitchItem(
                 title = stringResource(R.string.glucose_app_chart_range_colors_title),
                 subtitle = stringResource(R.string.glucose_app_chart_range_colors_desc),
@@ -477,6 +483,51 @@ fun DisplayAndColorSettingsScreen(
             },
             onDismiss = { showPreviewWindowDialog = false }
         )
+    }
+}
+
+@Composable
+private fun GlucoseChartDotSettings() {
+    val enabled = GlucoseChartDots.enabled
+    val resizeSpec = MotionScheme.standard().fastSpatialSpec<IntSize>()
+    val effects = MaterialTheme.motionScheme
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape(CardPosition.MIDDLE),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column {
+            SettingsSwitchItem(
+                title = stringResource(R.string.dashboard_glucose_chart_dots),
+                searchAnchor = SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dots),
+                checked = enabled,
+                onCheckedChange = GlucoseChartDots::set,
+                position = CardPosition.MIDDLE,
+                containerColor = Color.Transparent,
+            )
+            AnimatedVisibility(
+                visible = enabled,
+                enter = expandVertically(resizeSpec, expandFrom = Alignment.Top) +
+                    fadeIn(effects.defaultEffectsSpec()),
+                exit = shrinkVertically(resizeSpec, shrinkTowards = Alignment.Top) +
+                    fadeOut(effects.fastEffectsSpec()),
+            ) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                    val scale = GlucoseChartDots.scale
+                    SettingsSlider(
+                        title = stringResource(R.string.dashboard_glucose_chart_dot_size),
+                        searchAnchor = SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dot_size),
+                        valueText = stringResource(R.string.percentage_format, (scale * 100).roundToInt()),
+                        value = scale,
+                        onValueChange = GlucoseChartDots::setScale,
+                        range = GlucoseChartDots.scaleRange,
+                        steps = 14,
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
     }
 }
 

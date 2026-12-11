@@ -238,10 +238,11 @@ fun ExpressiveSettingsScreen(
     val notificationRows = remember(context) { SettingsSearchIndex.notificationRows(context) }
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
+    val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
-        notificationChartEnabled, doseHints
+        notificationChartEnabled, doseHints, chartDotsEnabled
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -266,6 +267,7 @@ fun ExpressiveSettingsScreen(
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
+                SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
                 SettingsSearchCondition.NOTIFICATION_IOB_COB -> notificationRows.iobOrCob
                 SettingsSearchCondition.NOTIFICATION_RISK -> notificationRows.iobOrCob && notificationRows.riskColored

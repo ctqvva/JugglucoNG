@@ -1214,7 +1214,7 @@ object StatsReportExporter {
 
         private fun drawDetailedVariabilityTable(canvas: Canvas, bounds: RectF) {
             val rows = listOf(
-                "${cleanStr(R.string.median)} / ${cleanStr(R.string.report_iqr_short)}" to
+                "${cleanStr(R.string.median)} / ${cleanStr(R.string.iqr)}" to
                     "${formatGlucose(summary.medianMgDl)} (${formatGlucose(summary.p25MgDl)}–${formatGlucose(summary.p75MgDl)}) $unitLabel",
                 cleanStr(R.string.report_std_deviation) to formatGlucose(summary.stdDevMgDl, true),
                 cleanStr(R.string.stats_metric_mage) to if (summary.mageMgDl > 0f) formatGlucose(summary.mageMgDl, true) else "—",

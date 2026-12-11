@@ -2,17 +2,55 @@ package tk.glucodata.ui
 
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalMealMacros
 
 /** Doses of different insulins must never share a pile, even when their amounts match. */
 internal fun journalChipKind(marker: JournalChartMarker): Any =
     if (marker.type == JournalEntryType.INSULIN) marker.title to marker.accentColor else marker.type
+
+internal data class JournalChipTotal(
+    val amount: Float,
+    val mealMacros: JournalMealMacros?,
+    val mealDuration: Int?
+)
+
+/** Only like entries share a total; a mixed-duration meal pile has no single preset. */
+internal fun journalChipTotal(markers: List<JournalChartMarker>): JournalChipTotal? {
+    val lead = markers.firstOrNull() ?: return null
+    if (lead.type != JournalEntryType.INSULIN && lead.type != JournalEntryType.CARBS) return null
+    var amount = 0.0
+    var macros = JournalMealMacros()
+    var duration = lead.durationMinutes
+    for (marker in markers) {
+        if (journalChipKind(marker) != journalChipKind(lead)) return null
+        amount += marker.amount?.takeIf { it.isFinite() } ?: return null
+        if (lead.type == JournalEntryType.CARBS) {
+            marker.mealMacros?.let { macros += it }
+            if (duration != marker.durationMinutes) duration = null
+        }
+    }
+    return JournalChipTotal(
+        amount.toFloat().takeIf { it.isFinite() } ?: return null,
+        JournalMealMacros.from(macros.proteinGrams, macros.fatGrams),
+        duration.takeIf { lead.type == JournalEntryType.CARBS }
+    )
+}
 
 /**
  * Folds additive labels whose preferred rectangles overlap.
  * No time-range cutoff: sparse days keep their chips, busy hours can share a pile.
  */
 internal object JournalChipDensity {
-    internal data class Entry(val timestamp: Long, val width: Float, val mergeKey: Any?, val top: Float = 0f)
+    internal data class Entry(
+        val timestamp: Long,
+        val width: Float,
+        val mergeKey: Any?,
+        val top: Float = 0f,
+        val height: Float? = null,
+        val isMeal: Boolean = false
+    )
+
+    private const val MEAL_HORIZONTAL_FOLD_RATIO = 0.65f
 
     /**
      * Entries are in time order. Compare the measured labels where they would actually sit,
@@ -38,9 +76,21 @@ internal object JournalChipDensity {
             val key = entry.mergeKey ?: return@forEachIndexed
             val open = openByKey.getOrPut(key) { ArrayList() }
             fun distanceX(first: Int) = (entry.timestamp - entries[first].timestamp).toDouble() * chartWidth / durationMillis
-            open.removeAll { distanceX(it) >= entries[it].width + gap }
-            val host = open.filter { kotlin.math.abs(entry.top - entries[it].top) < chipHeight + gap }
-                .minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
+            // Meal labels can have a second line. Keep the existing width/height + gap
+            // thresholds for insulin doses; merely logging a meal must not regroup them.
+            open.removeAll { index ->
+                val width = entries[index].width
+                distanceX(index) >= if (entry.isMeal) width * MEAL_HORIZONTAL_FOLD_RATIO else width + gap
+            }
+            val host = open.filter { index ->
+                val first = entries[index]
+                if (entry.isMeal) {
+                    entry.top < first.top + (first.height ?: chipHeight) &&
+                        first.top < entry.top + (entry.height ?: chipHeight)
+                } else {
+                    kotlin.math.abs(entry.top - first.top) < chipHeight + gap
+                }
+            }.minByOrNull { kotlin.math.abs(entry.top - entries[it].top) }
             if (host == null) open += index else leaders[index] = host
         }
         return leaders
@@ -57,6 +107,3 @@ internal object JournalChipDensity {
         }
     }
 }
-
-/** How far a carb entry may be from a reading and still be pinned to the curve there. */
-internal const val JOURNAL_TRACE_MAX_GAP_MILLIS = 15L * 60_000L

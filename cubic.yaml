@@ -6,12 +6,14 @@ version: 1
 reviews:
   enabled: true
   sensitivity: medium
-  incremental_commits: true
+  incremental_commits: false
   check_drafts: false
+  architecture_diagrams: false
   resolve_threads_when_addressed: true
   auto_approve_behavior: disabled
   auto_approve: disabled
-  ultrareview: automatic
+  ultrareview: manual
+  auto_ultrareview: disabled
 
   custom_instructions: |
     JugglucoNG is an Android continuous glucose monitoring app,
@@ -33,6 +35,8 @@ reviews:
       without supporting evidence.
     - Do not flag formatting, naming, legacy code style,
       speculative performance, or missing tests alone.
+    - For changed UI, material product-design deficiencies and guideline
+      violations are in scope even when functionality is correct.
     - Do not propose unrelated refactoring.
     - Group duplicate instances of the same underlying bug.
     - Do not inflate severity or invent findings to fill a list.
@@ -59,19 +63,73 @@ reviews:
     - Refactoring and behaviour changes should normally
       be separate. Flag misrepresented behaviour changes.
 
+    REGRESSION AND COMPATIBILITY:
+    - Trace actual producers, consumers and lifecycle
+      transitions before reporting a defect.
+    - Check cold start, reconnect, process death, peer
+      restart, upgrade and rollback where relevant.
+    - Check repeated operations, not just the first
+      successful execution.
+    - Check interactions between managed and native
+      implementations, multiple active sensors, phone
+      and Wear, and different calibration modes.
+    - For persistent formats, preserve existing data
+      and backward compatibility wherever feasible.
+    - Do not demand a migration when existing data can
+      be reconstructed safely and deterministically.
+
+    REPORTING:
+    - Prioritize actionable P0/P1 defects and concrete
+      P2 regressions with meaningful user impact.
+    - Omit trivial cosmetic, hypothetical and low-impact issues.
+      Do not confuse product design quality with code style; report material
+      UI design deficiencies under the scoped UI rule below.
+    - Do not demand defensive handling of impossible
+      states without identifying a reachable producer.
+    - Distinguish newly introduced defects from existing
+      limitations that the PR does not worsen.
+    - Prefer the smallest correct fix. Do not recommend
+      redesigns unless required to address the defect.
+      
   ignore:
+    # Large PRs require an explicit review request.
+    max_changed_lines: 2000
+
+    pr_labels:
+      - skip-cubic
+      - cubic-manual
+
     files:
+      # Tests, fixtures and test resources
+      - 'Common/src/test/**'
+      - 'Common/src/testMobile/**'
+      - 'Common/src/testWear/**'
+      - 'Common/src/androidTest/**'
+      - 'scripts/tests/**'
+
+      # Vendored native libraries
       - 'Common/src/main/cpp/libjuice/**'
       - 'Common/src/main/cpp/LibAscon/**'
       - 'Common/src/main/cpp/bcrypt/**'
       - 'Common/src/main/cpp/curve/nanovg/**'
+
+      # Generated schemas, documentation and tooling
       - 'Common/schemas/**'
-      - 'tools/archive/**'
-      - 'docs/**'
       - 'tools/**'
+      - 'docs/**'
+      - '.agents/**'
+      - '.greptile/**'
+      - 'cubic.yaml'
+      - '**/build/**'
+      - '**/generated/**'
+
+      # Resources and non-runtime files
       - '**/*.so'
       - '**/*.png'
       - '**/*.webp'
+      - '**/*.jpg'
+      - '**/*.jpeg'
+      - '**/*.svg'
       - '**/*.bak'
       - '**/*.xml'
       - '**/*.md'
@@ -81,6 +139,13 @@ reviews:
       - '**/*.txt'
       - '**/*.psv'
       - '**/*.tsv'
+      - '**/*.csv'
+      - '**/*.log'
+      - '**/*.lock'
+      - '**/*.wav'
+      - '**/*.mp3'
+      - '**/*.ogg'
+
 
 
   custom_rules:
@@ -110,8 +175,6 @@ reviews:
           claiming a conversion is missing or duplicated.
 
         Focus on real user impact, not code style.
-      file_paths:
-        - .greptile/rules.md
       include:
         - 'Common/src/**/java/tk/glucodata/**'
         - 'Common/src/main/cpp/**'
@@ -209,9 +272,9 @@ reviews:
         - 'build.gradle'
         - 'settings.gradle'
 
-    - name: Health data security, releases and localization
+    - name: Health data security, releases
       description: |
-        Review security-sensitive changes and localization
+        Review security-sensitive changes
         regressions with evidence-based severity.
 
         - Never log or expose sensor keys, API tokens,
@@ -225,9 +288,7 @@ reviews:
         - Build and release automation must not expose signing
           secrets to untrusted PR code, widen signing authority,
           execute unpinned inputs or bypass APK verification.
-        - Newly added/reworded strings in strings.xml must
-          have corresponding translations in the locale
-          files for that source set.
+
         - UI text must use string resources. Do not flag
           subjective translation quality or legacy omissions.
 
@@ -239,3 +300,34 @@ reviews:
         - 'scripts/**'
         - 'build.gradle'
         - 'gradle.properties'
+
+    - name: UI design quality and Material 3 Expressive compliance
+      description: |
+        Review new or materially changed UI as an experienced Android/Wear OS
+        product designer. Read relevant sections of PRODUCT.md, DESIGN.md,
+        .agents/skills/android-m3e-design/SKILL.md (and relevant references), and
+        docs/ui-style-guide.md in that precedence order. Assess visual hierarchy,
+        typography, spacing, alignment, shapes, density, tonal grouping, action
+        emphasis, component and interaction choices, meaningful expressiveness,
+        state feedback, copy and terminology. Flag unnecessary inputs, redundant
+        information or steps, poor progressive disclosure, avoidable technical
+        complexity, excessive nesting/cards/icons, inappropriate component roles,
+        and inconsistent equivalent workflows. Check scrolling, insets, keyboard,
+        touch targets, accessibility, narrow/round screens, large fonts, long
+        translations and RTL as relevant. Do not copy legacy inconsistencies or
+        assume mechanical guideline compliance makes good design. Report materially
+        suboptimal choices even when technically functional: identify the concrete
+        UI element, user-facing consequence, applicable principle or specification,
+        and a proportionate improvement. Distinguish functional defects, explicit
+        guideline violations and design recommendations; use impact-based severity
+        (normally low/medium for design, higher only for demonstrable serious
+        impact). No subjective taste, trivial polish, unrelated redesigns, or
+        speculative rendering claims. Use screenshots when supplied; distinguish
+        source-supported findings from observations requiring rendering. Group
+        related findings.
+      include:
+        - 'Common/src/mobile/java/tk/glucodata/ui/**'
+        - 'Common/src/main/java/tk/glucodata/ui/**'
+        - 'Common/src/mobile/java/tk/glucodata/widget/**'
+        - 'Common/src/wear/java/**'
+        - 'Common/src/**/res/layout*/**'

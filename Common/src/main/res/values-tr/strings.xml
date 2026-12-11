@@ -823,16 +823,16 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
     <string name="forget_sensor_title">Forget Sensor?</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Mükemmel Stabilite</string>
-    <string name="gvi_good">İyi Stabilite</string>
-    <string name="gvi_moderate">Orta Değişkenlik</string>
-    <string name="gvi_poor">Yüksek Değişkenlik</string>
+    <string name="gvi_excellent">Çok dengeli</string>
+    <string name="gvi_good">Dengeli</string>
+    <string name="gvi_moderate">Orta</string>
+    <string name="gvi_poor">Dengesiz</string>
     <string name="hide">Hide</string>
     <string name="high_label">Yüksek</string>
     <string name="high_range">Yüksek</string>
     <string name="homenet">Home net</string>
     <string name="icelabel">ICE Label</string>
-    <string name="in_range">Menzilde</string>
+    <string name="in_range">Aralıkta</string>
     <string name="insights">Analizler</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
@@ -927,11 +927,12 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="prelowglucose">" Soon LOW glucose!"</string>
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Yükseltilmiş Taban Çizgisi</string>
-    <string name="psg_low">Düşük Taban Çizgisi</string>
-    <string name="psg_stable">Kararlı Temel</string>
-    <string name="psg_unstable">Kararsız Desen</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Yüksek</string>
+    <string name="psg_low">Düşük</string>
+    <string name="psg_stable">Dengeli</string>
+    <string name="psg_unstable">Dengesiz</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -1104,9 +1105,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="vertical_offset_dp">Dikey ofset: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Değişim katsayısı: standart sapmanın ortalama glikoza bölümü. Daha düşük değerler daha istikrarlı glikozu gösterir.</string>
-    <string name="std_dev_short">Standart geliştirme</string>
+    <string name="std_dev_short">Std. sapma</string>
     <string name="std_dev_description">Standart sapma: okumaların ortalama glikoz değerinizden tipik uzaklığı.</string>
 
     <string name="stats">İstatistikler</string>
@@ -1153,7 +1154,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="insight_a1c_estimate">A1C Tahmini</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. 7%% hedefinin biraz üzerinde.</string>
     <string name="gvi_title">Glikoz Değişkenlik İndeksi</string>
-    <string name="gvi_description">Glikoz stabilitesini ve değişkenlik modellerini ölçer</string>
+    <string name="gvi_description">Glikoz Değişkenlik İndeksi: glikoz yayılımı ile değişim hızını birleştirir. Daha düşük değerler daha dengeli glikozu gösterir.</string>
     <string name="psg_title">Kişisel Glisemik Durum</string>
     <string name="psg_description">Kişisel glisemik durum: bu aralıktaki tipik glikoz taban çizginiz, güven ve eğilim bağlamıyla birlikte.</string>
     <string name="iqr_description">Çeyrekler arası açıklık: glikoz okumalarının ortadaki %50\'sinin yayılımı (P25-P75). Daha düşük değerler daha dar ve daha dengeli bir glikoz aralığı anlamına gelir.</string>
@@ -1443,7 +1444,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="report_daily_average_trend">Günlük ortalama glukoz ve aralık</string>
     <string name="report_detailed_metrics">Değişkenlik ve kararlılık</string>
     <string name="report_std_deviation">Standart sapma</string>
-    <string name="report_psg_baseline">PSG temel çizgisi</string>
+    <string name="report_psg_baseline">PGS temel çizgisi</string>
     <string name="report_confidence_value">Güven %1$s</string>
     <string name="report_min_max_glucose">Min / Maks glikoz</string>
     <string name="report_target_low_high">Hedef aralık</string>
@@ -1716,6 +1717,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_food_save_to_library">Kitaplığa kaydet</string>
     <string name="journal_food_protein_short">%1$s g protein</string>
     <string name="journal_food_fat_short">%1$s g yağ</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">Y %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Modelinize göre insülin veya karbonhidrat öner</string>
     <string name="journal_meal_shape">Öğün eğrisi</string>
     <string name="journal_meal_shape_fast">Hızlı</string>
@@ -3650,4 +3653,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_save_settings_error">Clarity ayarları kaydedilemiyor</string>
     <string name="clarity_unavailable">Clarity yüklemesi bu sürümde kullanılamıyor</string>
     <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
+    <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
+    <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
 </resources>
