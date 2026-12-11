@@ -67,6 +67,16 @@ class LocalizationGuardrailTests {
     }
 
     @Test
+    fun dashboardAndJournalInsulinSummaryUseFormattedPercentages() {
+        val summaryCall = Regex(
+            """R\.string\.journal_active_insulin_summary,\s*summary\.activeEntryCount,\s*(?:totalUnitsLabel|formatJournalDose\(summary\.totalUnits\)),\s*formatDisplayPercent\(summary\.weightedActivityPercent\.toFloat\(\)\)""",
+        )
+        for (path in listOf("DashboardChart.kt", "journal/JournalScreen.kt")) {
+            assertTrue(path, summaryCall.containsMatchIn(File(mobileUi, path).readText()))
+        }
+    }
+
+    @Test
     fun localesConfigListsExactlyTheShippedTranslations() {
         // The picker offers locales_config.xml, so a translation missing from it is never
         // offered, and an entry without a translation would switch the app to English.
