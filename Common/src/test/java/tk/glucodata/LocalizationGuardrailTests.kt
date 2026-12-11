@@ -69,7 +69,7 @@ class LocalizationGuardrailTests {
     @Test
     fun dashboardAndJournalInsulinSummaryUseFormattedPercentages() {
         val summaryCall = Regex(
-            """R\.string\.journal_active_insulin_summary,\s*summary\.activeEntryCount,\s*(?:totalUnitsLabel|formatJournalDose\(summary\.totalUnits\)),\s*formatUiPercent\(summary\.weightedActivityPercent\.toFloat\(\)\)""",
+            """R\.string\.journal_active_insulin_summary,\s*summary\.activeEntryCount,\s*(?:totalUnitsLabel|formatJournalDose\(summary\.totalUnits(?:,\s*quantityLocale)?\)),\s*formatUiPercent\(summary\.weightedActivityPercent\.toFloat\(\)\)""",
         )
         for (path in listOf("DashboardChart.kt", "journal/JournalScreen.kt")) {
             assertTrue(path, summaryCall.containsMatchIn(File(mobileUi, path).readText()))
