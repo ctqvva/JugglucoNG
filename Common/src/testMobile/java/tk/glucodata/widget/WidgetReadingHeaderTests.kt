@@ -1,0 +1,70 @@
+package tk.glucodata.widget
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import kotlin.math.roundToInt
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class WidgetReadingHeaderTests {
+    private val app: Application = ApplicationProvider.getApplicationContext()
+
+    @Test fun singleReadingUsesTheLeadingInsetAndAnIndependentTrailingArrow() {
+        val root = render("5,8", 73, Bitmap.createBitmap(27, 27, Bitmap.Config.ARGB_8888))
+        val images = root.allImages()
+        val reading = images.single { it.contentDescription == "5,8" }
+        val arrow = images.single { it !== reading }
+        assertEquals(px(18), root.boundsOf(reading).left)
+        assertEquals(px(18), root.width - root.boundsOf(arrow).right)
+    }
+
+    @Test fun multisensorStripKeepsTheSameLeadingInset() {
+        val root = render("5,8 4,8", 133, null)
+        val strip = root.allImages().single { it.contentDescription == "5,8 4,8" }
+        assertEquals(px(18), root.boundsOf(strip).left)
+        assertEquals(px(78), root.height)
+    }
+
+    private fun render(description: String, bitmapWidth: Int, arrow: Bitmap?): ViewGroup = runBlocking {
+        val bitmap = Bitmap.createBitmap(px(bitmapWidth), px(61), Bitmap.Config.ARGB_8888)
+        val remoteViews = GlanceRemoteViews().compose(app, DpSize(256.dp, 78.dp)) {
+            WidgetReadingHeader(bitmap, description, "", arrow)
+        }.remoteViews
+        (remoteViews.apply(app, null) as ViewGroup).also {
+            it.measure(exact(px(256)), exact(px(78)))
+            it.layout(0, 0, it.measuredWidth, it.measuredHeight)
+        }
+    }
+
+    private fun View.allImages(): List<ImageView> = when (this) {
+        is ImageView -> listOf(this)
+        is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).allImages() }
+        else -> emptyList()
+    }
+
+    private fun ViewGroup.boundsOf(view: View): Rect =
+        Rect(0, 0, view.width, view.height).also {
+            offsetDescendantRectToMyCoords(view, it)
+            assertTrue(it.width() > 0)
+        }
+
+    private fun px(dp: Int) = (dp * app.resources.displayMetrics.density).roundToInt()
+    private fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+}
