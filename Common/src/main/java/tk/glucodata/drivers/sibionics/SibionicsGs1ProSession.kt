@@ -372,7 +372,24 @@ class SibionicsGs1ProSession(
         return listOf(Action.Failed(reason))
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Whether activation-relevant setup fields changed enough that a live
+         * session (constructed with the old values) must be restarted to use
+         * them. Pure decision, unit-tested; the manager owns the restart.
+         */
+        fun activationSetupChanged(
+            oldSens: ByteArray?,
+            newSens: ByteArray?,
+            oldSerial: String?,
+            newSerial: String?,
+            oldUserId: String,
+            newUserId: String,
+        ): Boolean =
+            oldSens.contentEquals(newSens) != true ||
+                oldSerial != newSerial ||
+                oldUserId != newUserId
+
         const val HISTORY_COUNT = 10
         const val HISTORY_RETRY_AFTER_SEC = 30L
         const val MAX_BUFFER_BYTES = 1024

@@ -303,6 +303,42 @@ class SibionicsGs1ProSessionTest {
     }
 
     @Test
+    fun activationSetupChangeDetection() {
+        val sensA = byteArrayOf(0x34, 0x35, 0x38, 0x43)
+        val sensB = byteArrayOf(0x31, 0x41, 0x32, 0x42)
+        // Identical fields: no restart.
+        assertTrue(
+            !SibionicsGs1ProSession.activationSetupChanged(
+                sensA, sensA.copyOf(), "SER1", "SER1", "42", "42",
+            ),
+        )
+        // Sensitivity appearing (label scanned after BT-only setup): restart.
+        assertTrue(
+            SibionicsGs1ProSession.activationSetupChanged(
+                null, sensA, "SER1", "SER1", "42", "42",
+            ),
+        )
+        // Sensitivity value change: restart.
+        assertTrue(
+            SibionicsGs1ProSession.activationSetupChanged(
+                sensA, sensB, "SER1", "SER1", "42", "42",
+            ),
+        )
+        // Expected serial change: restart.
+        assertTrue(
+            SibionicsGs1ProSession.activationSetupChanged(
+                sensA, sensA, null, "SER1", "42", "42",
+            ),
+        )
+        // Binding identity change: restart.
+        assertTrue(
+            SibionicsGs1ProSession.activationSetupChanged(
+                sensA, sensA, "SER1", "SER1", "42", "43",
+            ),
+        )
+    }
+
+    @Test
     fun garbageDuringAuthDoesNotAdvance() {
         val session = newSession()
         session.start()
