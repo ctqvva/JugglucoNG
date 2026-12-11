@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import tk.glucodata.CurrentDisplaySource
+import tk.glucodata.DisplayTrendSource
 import tk.glucodata.GlucosePoint
 import tk.glucodata.GlucoseUpdateBroadcaster
 import tk.glucodata.MainActivity
@@ -105,7 +106,11 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     private fun loadWidgetState(context: Context): WidgetState {
         val activeSensorSerial = WidgetDisplaySource.resolveActiveSensorSerial()
         val currentDisplay = WidgetDisplaySource.resolveWidgetSnapshot(preferredSensorId = activeSensorSerial)
-        val chartHistory = WidgetDisplaySource.resolveChartHistory(currentDisplay, WidgetDisplaySource.CHART_WINDOW_MS)
+        val start = (System.currentTimeMillis() - WidgetDisplaySource.CHART_WINDOW_MS).coerceAtLeast(0L)
+        val isMmol = GlucoseFormatter.isMmolApp()
+        val chartSensorSerial = currentDisplay?.sensorId ?: activeSensorSerial
+        val measuredHistory = WidgetDisplaySource.loadMeasuredHistory(start, isMmol, chartSensorSerial)
+        val chartHistory = DisplayTrendSource.augmentHistory(measuredHistory, currentDisplay, chartSensorSerial, start)
         val resolvedDisplay = WidgetDisplaySource.resolveDisplaySnapshot(currentDisplay, chartHistory, activeSensorSerial)
         val viewMode = resolvedDisplay?.viewMode ?: WidgetDisplaySource.resolveViewMode(activeSensorSerial)
         val dataState = WidgetDisplaySource.resolveDataState(resolvedDisplay, chartHistory, activeSensorSerial)
@@ -117,8 +122,6 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         peerCurrents.forEach { it.snapshot?.let { reading ->
             GlucoseUpdateBroadcaster.armFreshnessDeadline(reading.timeMillis)
         } }
-        val start = System.currentTimeMillis() - WidgetDisplaySource.CHART_WINDOW_MS
-        val isMmol = GlucoseFormatter.isMmolApp()
         val peerSeries = NotificationMultiSensorSource.peerSeries(peerCurrents, start, isMmol)
         val chartModel = NotificationChartModelSource.build(
             context, chartHistory, activeSensorSerial, viewMode, hasCalibration, peerSeries, start,
@@ -129,20 +132,20 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
         val deltaText = tk.glucodata.DisplayDeltaSource.format(
             dataState.isFresh && prefs.getBoolean(tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED, false),
-            chartHistory, activeSensorSerial, resolvedDisplay?.timeMillis ?: 0L, viewMode,
+            measuredHistory, chartSensorSerial, resolvedDisplay?.timeMillis ?: 0L, viewMode,
             isMmol,
             prefs.getInt(tk.glucodata.DisplayDeltaSource.INTERVAL, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES),
             System.currentTimeMillis(), Notify.glucosetimeout
         )
         return WidgetState(
             currentDisplay = resolvedDisplay?.takeIf { dataState.isFresh },
-            unavailableText = NotificationMultiSensorSource.unavailableValue(context, latestReadingMillis),
+            unavailableText = WidgetDisplaySource.unavailableValue(context, latestReadingMillis),
             deltaText = deltaText,
             history = chartHistory,
             activeSensorSerial = activeSensorSerial,
             viewMode = viewMode,
             hasCalibration = hasCalibration,
-            peers = NotificationMultiSensorSource.valueItems(peerCurrents, true, true),
+            peers = WidgetDisplaySource.peerValueItems(context, peerCurrents),
             peerSeries = peerSeries,
             chartModel = chartModel
         )

@@ -282,7 +282,7 @@ internal fun FloatingGlucoseOverlay(
             trend = trendResult.takeIf { showArrow },
         )
     } else {
-        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showArrow)
+        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showArrow, showSecondary)
     }
 
     // Clip and click the pill itself, never a wrapper around it: the island's offset
@@ -906,11 +906,12 @@ internal fun overlayPeerOnlyContent(
     peers: List<PeerCurrentReading>,
     nowMillis: Long,
     showArrow: Boolean,
+    showSecondary: Boolean,
 ): FloatingOverlayContent {
-    val peer = SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis)
+    val peer = if (showSecondary) SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis) else null
     return FloatingOverlayContent(
         primary = tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE,
-        secondary = peer?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { peers.isNotEmpty() },
+        secondary = peer?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { showSecondary && peers.isNotEmpty() },
         delta = null,
         trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
             TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)
