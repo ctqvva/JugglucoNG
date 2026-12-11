@@ -36,6 +36,7 @@ class SibionicsV3ProtocolTest {
             SibionicsV3Protocol.deriveSessionKey(EU_HEX, "com.sisensing.sijoy"),
         )
         assertNull(SibionicsV3Protocol.deriveSessionKey(CN_HEX, "com.sisensing.other"))
+        assertNull(SibionicsV3Protocol.deriveSessionKey(CN_HEX, ""))
         assertNull(SibionicsV3Protocol.deriveSessionKey(EU_HEX, "com.sisensing.sisensingcgm"))
     }
 
@@ -73,9 +74,26 @@ class SibionicsV3ProtocolTest {
             "1A2B".toByteArray(Charsets.US_ASCII),
             SibionicsV3Protocol.sensCodeBytes("1a2b"),
         )
+        // "0000" is a valid code: four ASCII '0' characters, not binary zeros.
         assertArrayEquals(
-            byteArrayOf(0, 0, 0, 0),
-            SibionicsV3Protocol.sensCodeBytes("toolong!"),
+            byteArrayOf(0x30, 0x30, 0x30, 0x30),
+            SibionicsV3Protocol.sensCodeBytes("0000"),
+        )
+        assertNull(SibionicsV3Protocol.sensCodeBytes("toolong!"))
+        assertNull(SibionicsV3Protocol.sensCodeBytes("abc"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun getDataRejectsOutOfRangeIndex() {
+        SibionicsV3Protocol.buildGetSingleData(
+            SibionicsV3Protocol.FrameCipher.PLAIN, null, true, 0x10000, 0,
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun bindInRejectsOutOfRangeTime() {
+        SibionicsV3Protocol.buildBindIn(
+            SibionicsV3Protocol.FrameCipher.PLAIN, null, -1L, ByteArray(12),
         )
     }
 
@@ -178,7 +196,10 @@ class SibionicsV3ProtocolTest {
         val raw5 = hex("1D9CEA69A0")
         val plain = p.decryptRegistered(raw5, iv)
         assertEquals("04 00 00 00 FC", hx(plain))
-        assertEquals("1D 9C EA 69 A0", hx(p.aesOfb(p.MASTER_KEY, iv, plain)))
+        assertEquals(
+            "1D 9C EA 69 A0",
+            hx(p.applyCipher(SibionicsV3Protocol.FrameCipher.REGISTERED, iv, plain)),
+        )
         val parsed = p.parseResponse(plain)
         assertEquals(1, parsed.result)
         assertEquals(0xC00D, parsed.typeCode)
@@ -191,7 +212,7 @@ class SibionicsV3ProtocolTest {
     @Test
     fun glucoseLayerVector() {
         val p = SibionicsV3Protocol
-        val enc = p.aesOfb(p.GLUCOSE_KEY, ByteArray(16), byteArrayOf(0x37, 0x00))
+        val enc = p.decryptAlgorithmGlucose(byteArrayOf(0x37, 0x00))
         assertEquals("CB 2C", hx(enc))
         assertArrayEquals(byteArrayOf(0x37, 0x00), p.decryptAlgorithmGlucose(enc))
     }
@@ -335,6 +356,45 @@ class SibionicsV3ProtocolTest {
     }
 
     @Test
+    fun truncatedSysInfoIsRejectedNotFabricated() {
+        val p = SibionicsV3Protocol
+        // Subtype 3 with a valid CRC but only the subtype byte: must not
+        // fabricate iactivation_time = 0 for clock-gated activation.
+        val short3 = p.parseResponse(frame(0xF0, byteArrayOf(3)))
+        assertEquals(-3, short3.result)
+        assertEquals(0xC03B, short3.typeCode)
+        assertNull(short3.message)
+        // Subtype 6 truncated: -3, and no exception from range copies.
+        assertEquals(-3, p.parseResponse(frame(0xF0, byteArrayOf(6, 1, 2))).result)
+        // Subtype 18 truncated below its 40-byte minimum.
+        assertEquals(-3, p.parseResponse(frame(0xF0, byteArrayOf(18) + ByteArray(10))).result)
+    }
+
+    @Test
+    fun subtype13PreservesRawIdBytes() {
+        val p = SibionicsV3Protocol
+        val idBytes = ByteArray(12) { (0xA0 + it).toByte() }
+        val payload = byteArrayOf(13, 1) + idBytes
+        val r = p.parseResponse(frame(0xF0, payload))
+        assertEquals(1, r.result)
+        val fields = (r.message as SibionicsV3Protocol.Message.SysInfo).fields
+        @Suppress("UNCHECKED_CAST")
+        assertArrayEquals(idBytes, fields["ID_raw"] as ByteArray)
+    }
+
+    @Test
+    fun zeroCountPageSizeIsEnforced() {
+        val p = SibionicsV3Protocol
+        fun u16le(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())
+        // Correct empty page: count0 + start u16 + trailer u16 = 8 bytes total.
+        val ok = frame(0x39, byteArrayOf(0) + u16le(0) + u16le(0))
+        assertEquals(0, p.parseResponse(ok).result)
+        // Count 0 with trailing junk byte (still CRC-valid) is malformed.
+        val bad = frame(0x39, byteArrayOf(0) + u16le(0) + u16le(0) + byteArrayOf(9))
+        assertEquals(-3, p.parseResponse(bad).result)
+    }
+
+    @Test
     fun encryptedAckEndToEndAndRejectedCiphers() {
         val p = SibionicsV3Protocol
         val plainAck = frame(0xE2, byteArrayOf(0, 0))
@@ -342,7 +402,7 @@ class SibionicsV3ProtocolTest {
         val parsed = p.parseResponse(p.decryptRegistered(wire, iv))
         assertEquals(1, parsed.result)
         // Zero-IV ciphertext does not validate under REGISTERED decrypt.
-        val zeroIvWire = p.aesOfb(p.MASTER_KEY, ByteArray(16), plainAck)
+        val zeroIvWire = p.aesOfb(hex("01380B9A005B025DCD9EC3990937AAE8"), ByteArray(16), plainAck)
         assertEquals(-3, p.parseResponse(p.decryptRegistered(zeroIvWire, iv)).result)
         // Bad CRC
         val bad = plainAck.copyOf()

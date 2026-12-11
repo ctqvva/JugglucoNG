@@ -39,10 +39,10 @@ object SibionicsV3Protocol {
     const val TYPE_ACK_GENERIC = 0xC00D
 
     /** AES-128 key for whole-frame encryption; also the V120 RC4 master key. */
-    internal val MASTER_KEY = hex("01380B9A005B025DCD9EC3990937AAE8")
+    private val MASTER_KEY = hex("01380B9A005B025DCD9EC3990937AAE8")
 
     /** Second layer on the algorithm-glucose bytes, used with a zero IV. */
-    internal val GLUCOSE_KEY = hex("11B8AB00014B2A5FCB91F3AA9927BFE0")
+    private val GLUCOSE_KEY = hex("11B8AB00014B2A5FCB91F3AA9927BFE0")
 
     private val ZERO_IV = ByteArray(16)
 
@@ -127,6 +127,7 @@ object SibionicsV3Protocol {
      * 16-byte session key at plain[6..22], or null on any mismatch.
      */
     fun deriveSessionKey(registrationHex: String, appId: String): ByteArray? {
+        if (appId.isEmpty()) return null
         val hex = registrationHex.uppercase(Locale.US)
         if (hex.length < 44 || hex.length % 2 != 0) return null
         val packed = try {
@@ -173,10 +174,15 @@ object SibionicsV3Protocol {
         }
     }
 
-    /** Vendor `C5.a(sensCode)`: 4-char sensitivity code as ASCII bytes. */
-    fun sensCodeBytes(code: String): ByteArray {
+    /**
+     * Vendor `C5.a(sensCode)`: 4-char sensitivity code as ASCII bytes.
+     * Unlike the vendor (which silently substitutes binary zeros), invalid
+     * codes return null so callers must reject them at the integration
+     * boundary instead of activating with a fabricated sensitivity.
+     */
+    fun sensCodeBytes(code: String): ByteArray? {
         val cleaned = code.trim().replace("0x", "").replace(" ", "").uppercase(Locale.ROOT)
-        if (cleaned.length != 4) return byteArrayOf(0, 0, 0, 0)
+        if (cleaned.length != 4) return null
         return cleaned.toByteArray(Charsets.US_ASCII)
     }
 
@@ -186,6 +192,7 @@ object SibionicsV3Protocol {
         cipher: FrameCipher, iv: ByteArray?, subarg: Int,
         macProtocol6: ByteArray, nonce12: ByteArray, sessionKey: ByteArray,
     ): ByteArray {
+        require(subarg in 0..255) { "subarg out of range" }
         require(macProtocol6.size == 6 && sessionKey.size == 16 && nonce12.size == 12)
         val payload = byteArrayOf(subarg.toByte()) + macProtocol6 + sessionKey + nonce12
         return applyCipher(cipher, iv, frame(CMD_AUTH_V3, payload))
@@ -226,8 +233,10 @@ object SibionicsV3Protocol {
     fun buildStop(cipher: FrameCipher, iv: ByteArray?): ByteArray =
         applyCipher(cipher, iv, frame(CMD_STOP, byteArrayOf(0)))
 
-    fun buildSysInfoQuery(cipher: FrameCipher, iv: ByteArray?, subtype: Int): ByteArray =
-        applyCipher(cipher, iv, frame(CMD_SYSINFO, byteArrayOf(subtype.toByte())))
+    fun buildSysInfoQuery(cipher: FrameCipher, iv: ByteArray?, subtype: Int): ByteArray {
+        require(subtype in 0..255) { "subtype out of range" }
+        return applyCipher(cipher, iv, frame(CMD_SYSINFO, byteArrayOf(subtype.toByte())))
+    }
 
     fun buildGetSingleData(
         cipher: FrameCipher, iv: ByteArray?, effective: Boolean, start: Int, second: Int,
@@ -250,8 +259,10 @@ object SibionicsV3Protocol {
 
     // Library-only builders (no JNI entry in the gs1pro build; format-verified).
 
-    fun buildRestart(cipher: FrameCipher, iv: ByteArray?, arg: Int): ByteArray =
-        applyCipher(cipher, iv, frame(CMD_RESTART, byteArrayOf(arg.toByte())))
+    fun buildRestart(cipher: FrameCipher, iv: ByteArray?, arg: Int): ByteArray {
+        require(arg in 0..255) { "arg out of range" }
+        return applyCipher(cipher, iv, frame(CMD_RESTART, byteArrayOf(arg.toByte())))
+    }
 
     fun buildDeviceCheck(cipher: FrameCipher, iv: ByteArray?): ByteArray =
         applyCipher(cipher, iv, frame(CMD_DEVICE_CHECK, byteArrayOf(0)))
@@ -263,6 +274,7 @@ object SibionicsV3Protocol {
         applyCipher(cipher, iv, frame(CMD_QUERY_DISSINFO, byteArrayOf(0)))
 
     fun buildSetSecretKey(cipher: FrameCipher, iv: ByteArray?, arg: Int, key16: ByteArray): ByteArray {
+        require(arg in 0..255) { "arg out of range" }
         require(key16.size == 16)
         return applyCipher(cipher, iv, frame(CMD_SET_SECRETKEY, byteArrayOf(arg.toByte()) + key16))
     }
@@ -444,22 +456,37 @@ object SibionicsV3Protocol {
         else -> 0
     }
 
+    /**
+     * Minimum total frame size (including CRC) per SysInfo subtype, from the
+     * highest field offset. Shorter frames are malformed (-3), never padded:
+     * a truncated subtype-3 must not fabricate activation timestamps of 0
+     * for the clock-gated activation policy.
+     */
+    private val SYSINFO_MIN_FRAME_SIZES = mapOf(
+        1 to 8, 2 to 5, 3 to 20, 4 to 9, 5 to 20, 6 to 37, 7 to 13, 8 to 8,
+        9 to 5, 10 to 5, 11 to 12, 12 to 7, 13 to 17, 14 to 29, 15 to 5,
+        16 to 5, 17 to 5, 18 to 40,
+    )
+
     private fun parseSysInfo(plain: ByteArray, deviceType: DeviceType): ParseResult {
         if (plain.size < 4) return ParseResult(-3, 0, null)
         val sub = plain[2].toInt() and 0xFF
         if (sub !in 1..18) return ParseResult(-3, 0, null)
         val typ = 0xC00B + sub * 0x10
+        if (plain.size < SYSINFO_MIN_FRAME_SIZES.getValue(sub)) {
+            return ParseResult(-3, typ, null)
+        }
         if (sub == 11 && deviceType != DeviceType.DUAL) return ParseResult(0, typ, null)
         if (sub == 1 && deviceType == DeviceType.DUAL) return ParseResult(0, typ, null)
         val p = 3
-        fun u8(o: Int) = plain.getOrElse(o) { 0 }.toInt() and 0xFF
+        fun u8(o: Int) = plain[o].toInt() and 0xFF
         fun uu16(o: Int) = u16(plain, o)
         fun ccstr(off: Int, len: Int): String {
             val slice = plain.copyOfRange(off, minOf(plain.size, off + len))
             val end = slice.indexOf(0).takeIf { it >= 0 } ?: slice.size
             return slice.copyOfRange(0, end).toString(Charsets.UTF_8)
         }
-        fun paddedU16(off: Int) = u16(plain, off) // indexes guarded by getOrElse in u16
+        fun paddedU16(off: Int) = u16(plain, off)
         val fields: Map<String, Any> = when (sub) {
             1 -> mapOf("u16sens" to ccstr(p, 4))
             2 -> mapOf("u8activation" to u8(p))
@@ -496,7 +523,10 @@ object SibionicsV3Protocol {
             10 -> mapOf("state" to u8(p))
             11 -> mapOf("u16sens1" to ccstr(p, 4), "u16sens2" to ccstr(p + 4, 4))
             12 -> mapOf("day" to u8(p), "max_index" to uu16(p + 1))
-            13 -> mapOf("bind_state" to u8(p), "ID" to ccstr(p + 1, 12))
+            13 -> mapOf(
+                "bind_state" to u8(p), "ID" to ccstr(p + 1, 12),
+                "ID_raw" to plain.copyOfRange(p + 1, p + 13),
+            )
             14 -> mapOf("sn_exist" to u8(p), "sn" to ccstr(p + 1, 24))
             15 -> mapOf("device_state" to u8(p))
             16 -> mapOf("OTA_times" to u8(p))
@@ -515,8 +545,9 @@ object SibionicsV3Protocol {
 
     private fun pageHeader(plain: ByteArray, recSize: Int): Triple<Int, Int, Int>? {
         val count = plain[2].toInt() and 0xFF
-        if (count == 0) return Triple(0, 0, 0)
-        if (plain.size != 5 + count * recSize + 3) return null
+        val expectedSize = 5 + count * recSize + 3
+        if (count == 0) return if (plain.size == expectedSize) Triple(0, 0, 0) else null
+        if (plain.size != expectedSize) return null
         return Triple(count, u16(plain, 3), u16(plain, plain.size - 3))
     }
 
@@ -570,25 +601,25 @@ object SibionicsV3Protocol {
         return Triple(b and 7, (b shr 3) and 1, b shr 4)
     }
 
-    private fun u16(b: ByteArray, off: Int): Int {
-        val lo = b.getOrElse(off) { 0 }.toInt() and 0xFF
-        val hi = b.getOrElse(off + 1) { 0 }.toInt() and 0xFF
-        return lo or (hi shl 8)
-    }
+    private fun u16(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
 
     private fun i32(b: ByteArray, off: Int): Int {
         var v = 0
         for (i in 3 downTo 0) {
-            v = (v shl 8) or (b.getOrElse(off + i) { 0 }.toInt() and 0xFF)
+            v = (v shl 8) or (b[off + i].toInt() and 0xFF)
         }
         return v
     }
 
-    private fun u16Le(v: Int): ByteArray =
-        byteArrayOf((v and 0xFF).toByte(), ((v ushr 8) and 0xFF).toByte())
+    private fun u16Le(v: Int): ByteArray {
+        require(v in 0..0xFFFF) { "u16 out of range: $v" }
+        return byteArrayOf(v.toByte(), (v ushr 8).toByte())
+    }
 
-    private fun u32Le(v: Long): ByteArray = ByteArray(4) { i ->
-        ((v ushr (i * 8)) and 0xFF).toByte()
+    private fun u32Le(v: Long): ByteArray {
+        require(v in 0..0xFFFFFFFFL) { "u32 out of range: $v" }
+        return ByteArray(4) { i -> ((v ushr (i * 8)) and 0xFF).toByte() }
     }
 
     private fun hex(s: String): ByteArray =

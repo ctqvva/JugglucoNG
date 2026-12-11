@@ -209,6 +209,8 @@ def apply_cipher(encrypted_flag, iv, plain):
 
 
 def derive_session_key(registration_hex, app_id):
+    if not app_id:
+        return None
     """Replicates sdk_register_key: hex-decode, RC4(master) decrypt,
     verify the trailing ASCII app id, return bytes [6:22] or None."""
     try:
@@ -379,10 +381,15 @@ def parse_dual_record(rec):
     }
 
 
+SYSINFO_MIN_FRAME_SIZES = {1: 8, 2: 5, 3: 20, 4: 9, 5: 20, 6: 37, 7: 13, 8: 8,
+                           9: 5, 10: 5, 11: 12, 12: 7, 13: 17, 14: 29, 15: 5,
+                           16: 5, 17: 5, 18: 40}
+
+
 def _parse_page(plain, dev_type, dual):
     count = plain[2]
     if count == 0:
-        return 0, None, []
+        return (0, None, []) if len(plain) == 8 else (-3, None, [])
     rec_size = 24 if dual else 16
     if len(plain) != 5 + count * rec_size + 2 + 1:
         return -3, None, []
@@ -443,7 +450,8 @@ def parse_sysinfo(plain):
     if sub == 12:
         return 0xC0CB, {"day": plain[p], "max_index": _u16(plain, p + 1)}
     if sub == 13:
-        return 0xC0DB, {"bind_state": plain[p], "ID": _cstr(plain, p + 1, 12)}
+        return 0xC0DB, {"bind_state": plain[p], "ID": _cstr(plain, p + 1, 12),
+                        "ID_raw": list(plain[p + 1:p + 13])}
     if sub == 14:
         return 0xC0EB, {"sn_exist": plain[p], "sn": _cstr(plain, p + 1, 24)}
     if sub == 15:
@@ -480,6 +488,8 @@ def parse_response(plain, device_type=1):
         if len(plain) < 4:
             return -3, 0, None
         sub = plain[2]
+        if len(plain) < SYSINFO_MIN_FRAME_SIZES.get(sub, 0):
+            return -3, 0xC00B + sub * 0x10, None
         if sub == 11 and device_type != 3:
             return 0, 0xC0BB, None
         if sub == 1 and device_type == 3:
@@ -704,6 +714,13 @@ def main():
     n, typ, fields = parse_response(frame(0xF0, bytes([1]) + b"1.27" + bytes(10)), 1)
     check("sub1 sens", fields["u16sens"], "1.27")
     check("sub1 dev3 rejected", parse_response(frame(0xF0, bytes([1]) + b"1.27"), 3)[0], 0)
+    check("truncated sub3 rejected", parse_response(frame(0xF0, bytes([3]))),
+          (-3, 0xC03B, None))
+    check("empty appId rejected", derive_session_key(
+        REGISTRATIONS["com.sisensing.sisensingcgm"], ""), None)
+    n13, typ13, fields13 = parse_response(
+        frame(0xF0, bytes([13, 1]) + bytes(range(0xA0, 0xAC))), device_type=1)
+    check("sub13 ID_raw", fields13["ID_raw"], list(range(0xA0, 0xAC)))
 
     # Encrypted end-to-end: REGISTERED ack frame through decrypt+parse
     wire = aes_ofb_xor(MASTER_KEY, IV, frame(0xE2, b"\x00\x00"))
