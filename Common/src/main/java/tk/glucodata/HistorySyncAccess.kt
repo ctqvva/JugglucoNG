@@ -279,15 +279,19 @@ object HistorySyncAccess {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun storeCurrentReadingAsync(
         timestamp: Long,
         valueMgdl: Float,
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String?,
+        observationMgdl: Float = valueMgdl,
     ) {
         if (timestamp <= 0L || sensorSerial.isNullOrBlank()) return
-        HistoryRepositoryAccess.storeCurrentReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial)
+        HistoryRepositoryAccess.storeCurrentReadingAsync(
+            timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+        )
     }
 
     @JvmStatic
@@ -392,6 +396,62 @@ object HistorySyncAccess {
             valuesMgdl,
             rawValuesMgdl,
             replacedIntervalsMs,
+        )
+    }
+
+    @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsAsync(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+    ): Boolean {
+        if (sensorSerial.isNullOrBlank()) return false
+        if (timestamps.isEmpty()) return true
+        return HistoryRepositoryAccess.storeHistoryBatchWithObservationsAsync(
+            sensorSerial,
+            timestamps,
+            valuesMgdl,
+            rawValuesMgdl,
+            observationsMgdl,
+        ) != HistoryWriteOutcome.FAILED
+    }
+
+    @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+    ): Boolean = storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial,
+        timestamps,
+        valuesMgdl,
+        rawValuesMgdl,
+        observationsMgdl,
+        GlucoseReadingSource.SENSOR,
+    )
+
+    @JvmStatic
+    fun storeSensorHistoryBatchWithObservationsBlocking(
+        sensorSerial: String?,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
+    ): Boolean {
+        if (sensorSerial.isNullOrBlank()) return false
+        if (timestamps.isEmpty()) return true
+        return HistoryRepositoryAccess.storeHistoryBatchWithObservationsBlocking(
+            sensorSerial,
+            timestamps,
+            valuesMgdl,
+            rawValuesMgdl,
+            observationsMgdl,
+            source,
         )
     }
 

@@ -143,16 +143,23 @@ internal class HistoryBatchJournal(private val file: File) {
     }.toByteArray(Charsets.UTF_8)
 
     private fun encodeLine(reading: HistoryReading): String {
-        val body = listOf(
+        val fields = mutableListOf(
             FORMAT,
             URLEncoder.encode(reading.sensorSerial, "UTF-8"),
-            reading.timestamp,
-            reading.value,
-            reading.rawValue,
-            reading.rate ?: "",
+            reading.timestamp.toString(),
+            reading.value.toString(),
+            reading.rawValue.toString(),
+            reading.rate?.toString() ?: "",
             URLEncoder.encode(reading.source, "UTF-8"),
-            reading.firstStoredAt,
-        ).joinToString("\t")
+            reading.firstStoredAt.toString(),
+        )
+        // The observation is the optional ninth field, written only when it
+        // carries something the value does not. A line without it re-encodes
+        // byte for byte, so an older journal entry still matches its reading.
+        if (reading.observationMgDl != reading.value) {
+            fields += reading.observationMgDl.toString()
+        }
+        val body = fields.joinToString("\t")
         return body + "\t" + checksum(body)
     }
 
@@ -160,12 +167,14 @@ internal class HistoryBatchJournal(private val file: File) {
         val body = line.substringBeforeLast('\t')
         require(checksum(body) == line.substringAfterLast('\t'))
         val fields = body.split('\t')
-        require(fields.size == 8 && fields[0] == FORMAT)
+        require((fields.size == 8 || fields.size == 9) && fields[0] == FORMAT)
+        val value = fields[3].toFloat()
         HistoryReading(
             timestamp = fields[2].toLong(),
             sensorSerial = URLDecoder.decode(fields[1], "UTF-8"),
-            value = fields[3].toFloat(),
+            value = value,
             rawValue = fields[4].toFloat(),
+            observationMgDl = fields.getOrNull(8)?.toFloat() ?: value,
             rate = fields[5].takeIf { it.isNotEmpty() }?.toFloat(),
             source = URLDecoder.decode(fields[6], "UTF-8"),
             firstStoredAt = fields[7].toLong(),

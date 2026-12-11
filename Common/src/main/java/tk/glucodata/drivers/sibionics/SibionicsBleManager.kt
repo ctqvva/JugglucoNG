@@ -57,6 +57,7 @@ class SibionicsBleManager(
         val sampleMs: Long,
         val glucoseMgdl: Float,
         val rawMgdl: Float,
+        val observationMgdl: Float = 0f,
         val temperatureC: Float,
         val impedance: Float,
         val index: Int,
@@ -1776,6 +1777,7 @@ class SibionicsBleManager(
             }
         }
         var uncertaintyMmol: tk.glucodata.GlucoseUncertainty? = null
+        var observationMmol: Float = Float.NaN
         val displayMmol = synchronized(algorithmLock) {
             if (index <= 1) algorithm.reset()
             val stockMmol = algorithm.processStock(
@@ -1798,6 +1800,7 @@ class SibionicsBleManager(
             // Read inside the lock: the posterior belongs to the sample just
             // processed, and another packet arriving first would replace it.
             uncertaintyMmol = algorithm.latestUncertaintyMmol()
+            observationMmol = algorithm.latestSensorObservation()?.calibratedMmol ?: Float.NaN
             value
         }
         if (live) lastLiveAlgorithmIndexSeen = index
@@ -1821,6 +1824,7 @@ class SibionicsBleManager(
             sampleMs = eventMs,
             glucoseMgdl = glucoseMgdl,
             rawMgdl = rawMgdl,
+            observationMgdl = if (observationMmol.isFinite() && observationMmol > 0f) observationMmol * SibionicsConstants.MGDL_PER_MMOLL else 0f,
             temperatureC = temperatureC,
             impedance = impedance,
             index = index,
@@ -2026,7 +2030,8 @@ class SibionicsBleManager(
         val timestamps = LongArray(result.readings.size) { result.readings[it].sampleMs }
         val values = FloatArray(result.readings.size) { result.readings[it].glucoseMgdl }
         val raws = FloatArray(result.readings.size) { result.readings[it].rawMgdl }
-        if (!HistorySyncAccess.storeSensorHistoryBatchBlocking(SerialNumber, timestamps, values, raws)) {
+        val observations = FloatArray(result.readings.size) { result.readings[it].observationMgdl }
+        if (!HistorySyncAccess.storeSensorHistoryBatchWithObservationsBlocking(SerialNumber, timestamps, values, raws, observations)) {
             Log.w(SibionicsConstants.TAG, "local algorithm rebuild could not replace Room history")
             return
         }
@@ -2142,6 +2147,7 @@ class SibionicsBleManager(
                     sampleMs = reading.sampleMs,
                     glucoseMgdl = reading.glucoseMgdl,
                     rawMgdl = reading.rawMgdl,
+                    observationMgdl = reading.observationMgdl,
                     temperatureC = reading.temperatureC,
                     impedance = reading.impedance,
                     index = reading.index,
@@ -2346,7 +2352,8 @@ class SibionicsBleManager(
             val timestamps = LongArray(history.size) { history[it].sampleMs }
             val values = FloatArray(history.size) { history[it].glucoseMgdl }
             val raws = FloatArray(history.size) { history[it].rawMgdl }
-            HistorySyncAccess.storeSensorHistoryBatchAsync(SerialNumber, timestamps, values, raws)
+            val observations = FloatArray(history.size) { history[it].observationMgdl }
+            HistorySyncAccess.storeSensorHistoryBatchWithObservationsAsync(SerialNumber, timestamps, values, raws, observations)
             storeUncertainty(history)
             // Native stream writes are minute-index-addressed and idempotent,
             // so replayed backfill batches are safe. Without this the sensor
@@ -2485,6 +2492,7 @@ class SibionicsBleManager(
             reading.rawMgdl,
             latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
             SerialNumber,
+            reading.observationMgdl,
         )
         // Stock lanes: software calibration is applied once, downstream, as for history.
         val displayReading = tk.glucodata.LiveReadingLanes.stock(

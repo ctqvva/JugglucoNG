@@ -366,6 +366,7 @@ object HistoryExporter {
                         sensorSerial = importSerial,
                         value = reading.valueMgDl,
                         rawValue = reading.rawValueMgDl,
+                        observationMgDl = reading.valueMgDl,
                         rate = 0f,
                         source = GlucoseReadingSource.IMPORT,
                     )

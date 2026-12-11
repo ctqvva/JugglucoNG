@@ -21,6 +21,7 @@ interface HistoryRepositoryBridge {
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
+        observationMgdl: Float,
     )
 
     fun storeCurrentReadingWithSourceAsync(
@@ -75,6 +76,25 @@ interface HistoryRepositoryBridge {
         rawValuesMgdl: FloatArray,
         replacedIntervalsMs: List<LongRange>,
     ): HistoryReplaceOutcome
+
+    fun storeHistoryBatchWithObservationsAsync(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
+        listener: HistoryWriteListener?,
+    ): HistoryWriteOutcome = HistoryWriteOutcome.SKIPPED
+
+    fun storeHistoryBatchWithObservationsBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
+    ): Boolean = false
 
     fun getLatestTimestampForSensorBlocking(sensorSerial: String): Long
 

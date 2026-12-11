@@ -1055,6 +1055,7 @@ object ExportPackageExporter {
             .put("sensorSerial", sensorSerial)
             .put("valueMgDl", value.toDouble())
             .put("rawValueMgDl", rawValue.toDouble())
+            .put("observationMgDl", observationMgDl.toDouble())
             .put("calibratedValueMgDl", calibratedMgDl?.toDouble() ?: JSONObject.NULL)
             .put("sealedMgDl", sealed?.displayMgdl?.toDouble() ?: JSONObject.NULL)
             .put("sealedViewMode", sealed?.viewMode ?: JSONObject.NULL)
@@ -1174,12 +1175,14 @@ object ExportPackageExporter {
         val sensorSerial = optString("sensorSerial", "").ifBlank { "imported" }
         val value = optDouble("valueMgDl", 0.0).toFloat()
         val rawValue = optDouble("rawValueMgDl", 0.0).toFloat()
+        val observationMgDl = optDouble("observationMgDl", 0.0).toFloat()
         if (timestamp <= 0L || value <= 0f) return null
         return HistoryReading(
             timestamp = timestamp,
             sensorSerial = sensorSerial,
             value = value,
             rawValue = rawValue,
+            observationMgDl = observationMgDl,
             rate = optNullableFloat("rate"),
             source = optString("source", GlucoseReadingSource.SENSOR)
                 .ifBlank { GlucoseReadingSource.SENSOR },

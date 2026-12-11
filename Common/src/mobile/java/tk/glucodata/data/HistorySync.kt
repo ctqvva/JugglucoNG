@@ -457,6 +457,7 @@ object HistorySync {
                         sensorSerial = roomSerial,
                         value = value,
                         rawValue = rawValue,
+                        observationMgDl = value,
                         rate = null,
                         source = readingSource,
                     )

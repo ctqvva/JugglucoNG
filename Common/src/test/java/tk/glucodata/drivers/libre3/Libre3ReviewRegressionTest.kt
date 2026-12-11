@@ -66,7 +66,7 @@ class Libre3ReviewRegressionTest {
             HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
         ) { _, method, args -> when (method.name) {
             "getHistoryTimestampsForSensorBlocking" -> timestamps
-            "storeHistoryBatchWithSourceBlocking" -> storeSucceeds.also { ok ->
+            "storeHistoryBatchWithSourceBlocking", "storeHistoryBatchWithObservationsBlocking" -> storeSucceeds.also { ok ->
                 if (ok) roomWrites.addAll((args!![1] as LongArray).toList())
             }
             "getHistoryForNotificationForSensor" -> emptyList<GlucosePoint>()

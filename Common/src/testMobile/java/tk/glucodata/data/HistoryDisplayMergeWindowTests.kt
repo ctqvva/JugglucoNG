@@ -45,7 +45,7 @@ class HistoryDisplayMergeWindowTests {
                     val jitter = if (jitterS == 0) 0L else random.nextInt(jitterS + 1) * 1000L
                     val ts = t + jitter
                     val value = if (random.nextInt(40) == 0) 0f else 80f + random.nextInt(120)
-                    rows.add(HistoryReading(id++, ts, serial, value, value - 2f, if (random.nextBoolean()) 0.1f else null))
+                    rows.add(HistoryReading(id = id++, timestamp = ts, sensorSerial = serial, value = value, rawValue = value - 2f, observationMgDl = value - 2f, rate = if (random.nextBoolean()) 0.1f else null))
                 }
                 t += cadenceMin * MINUTE_MS
             }
@@ -118,8 +118,8 @@ class HistoryDisplayMergeWindowTests {
     @Test
     fun aSingleSensorStoreTakesTheSingleSensorPathFromTheCoverageNotTheWindow() {
         val rows = (0 until 600).map { i ->
-            HistoryReading(i + 1L, ORIGIN + i * MINUTE_MS + (i % 3) * 1000L, "only", 100f, 98f, null)
-        } + listOf(HistoryReading(1000L, ORIGIN + 10 * MINUTE_MS + 20_000L, "only", 101f, 99f, null))
+            HistoryReading(id = i + 1L, timestamp = ORIGIN + i * MINUTE_MS + (i % 3) * 1000L, sensorSerial = "only", value = 100f, rawValue = 98f, rate = null)
+        } + listOf(HistoryReading(id = 1000L, timestamp = ORIGIN + 10 * MINUTE_MS + 20_000L, sensorSerial = "only", value = 101f, rawValue = 99f, rate = null))
         val store = Store(rows.sortedBy { it.timestamp })
         assertWindowAgrees(store, "only", ORIGIN, ORIGIN + 30 * MINUTE_MS)
         assertWindowAgrees(store, null, ORIGIN + 5 * HOUR_MS, ORIGIN + 6 * HOUR_MS)

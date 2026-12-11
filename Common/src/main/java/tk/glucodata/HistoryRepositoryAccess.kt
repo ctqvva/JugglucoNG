@@ -40,15 +40,20 @@ object HistoryRepositoryAccess {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun storeCurrentReadingAsync(
         timestamp: Long,
         valueMgdl: Float,
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
+        observationMgdl: Float = valueMgdl,
     ) {
-        runCatching { bridge?.storeCurrentReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial) }
-            .onFailure { Log.stack(TAG, "storeCurrentReadingAsync failed", it) }
+        runCatching {
+            bridge?.storeCurrentReadingAsync(
+                timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+            )
+        }.onFailure { Log.stack(TAG, "storeCurrentReadingAsync failed", it) }
     }
 
     @JvmStatic
@@ -137,6 +142,50 @@ object HistoryRepositoryAccess {
             )
         }.onFailure { Log.stack(TAG, "replaceHistoryIntervalsBlocking failed", it) }
             .getOrNull() ?: HistoryReplaceOutcome.FAILED
+
+    @JvmStatic
+    fun storeHistoryBatchWithObservationsAsync(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String = GlucoseReadingSource.SENSOR,
+        listener: HistoryWriteListener? = null,
+    ): HistoryWriteOutcome =
+        runCatching {
+            bridge?.storeHistoryBatchWithObservationsAsync(
+                sensorSerial,
+                timestamps,
+                valuesMgdl,
+                rawValuesMgdl,
+                observationsMgdl,
+                source,
+                listener,
+            ) ?: HistoryWriteOutcome.SKIPPED
+        }.onFailure { Log.stack(TAG, "storeHistoryBatchWithObservationsAsync failed", it) }
+            .getOrDefault(HistoryWriteOutcome.FAILED)
+
+    @JvmStatic
+    fun storeHistoryBatchWithObservationsBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String = GlucoseReadingSource.SENSOR,
+    ): Boolean =
+        runCatching {
+            bridge?.storeHistoryBatchWithObservationsBlocking(
+                sensorSerial,
+                timestamps,
+                valuesMgdl,
+                rawValuesMgdl,
+                observationsMgdl,
+                source,
+            )
+        }.onFailure { Log.stack(TAG, "storeHistoryBatchWithObservationsBlocking failed", it) }
+            .getOrNull() ?: false
 
     @JvmStatic
     fun getLatestTimestampForSensorBlocking(sensorSerial: String): Long =

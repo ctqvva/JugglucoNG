@@ -24,7 +24,10 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         rawValueMgdl: Float,
         rate: Float,
         sensorSerial: String,
-    ) = HistoryRepository.storeReadingAsync(timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial)
+        observationMgdl: Float,
+    ) = HistoryRepository.storeReadingAsync(
+        timestamp, valueMgdl, rawValueMgdl, rate, sensorSerial, observationMgdl,
+    )
 
     override fun storeCurrentReadingWithSourceAsync(
         timestamp: Long,
@@ -90,6 +93,40 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         valuesMgdl,
         rawValuesMgdl,
         replacedIntervalsMs,
+    )
+
+    override fun storeHistoryBatchWithObservationsAsync(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
+        listener: HistoryWriteListener?,
+    ): HistoryWriteOutcome = HistoryRepository.storeHistoryBatchWithObservationsAsync(
+        sensorSerial,
+        timestamps,
+        valuesMgdl,
+        rawValuesMgdl,
+        observationsMgdl,
+        source,
+        listener,
+    )
+
+    override fun storeHistoryBatchWithObservationsBlocking(
+        sensorSerial: String,
+        timestamps: LongArray,
+        valuesMgdl: FloatArray,
+        rawValuesMgdl: FloatArray,
+        observationsMgdl: FloatArray,
+        source: String,
+    ): Boolean = HistoryRepository.storeHistoryBatchWithObservationsBlocking(
+        sensorSerial,
+        timestamps,
+        valuesMgdl,
+        rawValuesMgdl,
+        observationsMgdl,
+        source,
     )
 
     override fun getLatestTimestampForSensorBlocking(sensorSerial: String): Long =

@@ -91,9 +91,9 @@ class SibionicsExportModeTests {
         // Exercise the production mirror entry point without BLE protocol traffic.
         SibionicsExportNative.modes.clear()
         val readingClass = Class.forName("tk.glucodata.drivers.sibionics.SibionicsBleManager\$EmittedReading")
-        val constructor = readingClass.declaredConstructors.single { it.parameterCount == 8 }
+        val constructor = readingClass.declaredConstructors.single { it.parameterCount == 9 }
             .apply { isAccessible = true }
-        val reading = constructor.newInstance(1_760_000_000_000L, 110f, 160f, 32f, 1000f, 1, true, null)
+        val reading = constructor.newInstance(1_760_000_000_000L, 110f, 160f, 0f, 32f, 1000f, 1, true, null)
         val mirror = SibionicsBleManager::class.java.getDeclaredMethod("mirrorReadingsIntoNative", List::class.java)
             .apply { isAccessible = true }
         assertEquals(true, mirror.invoke(restarted, listOf(reading)))

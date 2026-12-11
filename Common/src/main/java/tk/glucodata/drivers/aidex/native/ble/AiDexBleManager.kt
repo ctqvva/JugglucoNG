@@ -958,8 +958,9 @@ class AiDexBleManager(
         // The managed snapshot carries the live rate; historical rates are
         // derived from the selected history, as for replay batches.
         if (tk.glucodata.HistoryRepositoryAccess.isRegistered() &&
-            !tk.glucodata.HistorySyncAccess.storeSensorHistoryBatchBlocking(SerialNumber,
-                longArrayOf(row.source.timestampMs), floatArrayOf(row.glucoseMgDl), floatArrayOf(raw))) {
+            !tk.glucodata.HistorySyncAccess.storeSensorHistoryBatchWithObservationsBlocking(SerialNumber,
+                longArrayOf(row.source.timestampMs), floatArrayOf(row.glucoseMgDl), floatArrayOf(raw),
+                floatArrayOf(row.source.factoryMgDl.takeIf { it.isFinite() && it > 0f } ?: 0f))) {
             Log.e(TAG, "selected live Room write failed")
             algorithmRuntime.liveRoomWriteFailed()
         }

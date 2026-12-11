@@ -108,7 +108,7 @@ class Libre3GattSessionSimulationTest {
             HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
         ) { _, method, args -> when (method.name) {
             "getHistoryTimestampsForSensorBlocking" -> roomWrites.toLongArray()
-            "storeHistoryBatchWithSourceBlocking" -> true.also {
+            "storeHistoryBatchWithSourceBlocking", "storeHistoryBatchWithObservationsBlocking" -> true.also {
                 onRoomStore?.invoke()
                 roomWrites.addAll((args!![1] as LongArray).toList())
             }
