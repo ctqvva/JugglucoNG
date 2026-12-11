@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Tedavileri paylaş</string>
+    <string name="webserver_share_treatments_desc">İstemcilerin insülin, karbonhidrat ve notlar dahil günlük kayıtlarını ve miktarları okumasına izin ver</string>
+</resources>

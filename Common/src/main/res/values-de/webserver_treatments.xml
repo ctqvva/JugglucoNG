@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Therapieeinträge freigeben</string>
+    <string name="webserver_share_treatments_desc">Clients dürfen Tagebucheinträge und Mengen lesen, einschließlich Insulin, Kohlenhydraten und Notizen</string>
+</resources>

@@ -500,7 +500,8 @@ static bool mkhtml(recdata *outdata,std::string_view origin,std::string_view hea
     assert((endptr-startpage)==weblen);
     return true;
 }
-void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody=true) ;
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin);
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody);
  void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view origin) ;
 static bool givestatushtml(recdata *outdata) {
 static   constexpr const char statusstart[]="HTTP/1.1 200 OK\r\nX-Powered-By: Express\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET,PUT,POST,DELETE,OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Content-Length, X-Requested-With\r\nVary: Accept, Accept-Encoding\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 18\r\nDate: ";
@@ -2501,6 +2502,10 @@ void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outd
    outdata->start=startheader;
    outdata->len=totlen;
 
+   }
+
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin) {
+   mktypeheader(outstart,outiter,headonly,outdata,type,origin,true);
    }
 
 void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view origin)  {
