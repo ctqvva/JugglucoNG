@@ -52,6 +52,11 @@
        #include <unistd.h>
        #include <sys/syscall.h> 
 #include <map>
+#include <limits>
+#ifdef __ANDROID__
+#include <atomic>
+#include "fromjava.h"
+#endif
 //#include "myfdsan.h"
 #include "../netstuff.hpp"
 #include "destruct.hpp"
@@ -495,7 +500,8 @@ static bool mkhtml(recdata *outdata,std::string_view origin,std::string_view hea
     assert((endptr-startpage)==weblen);
     return true;
 }
-void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin) ;
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin);
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody);
  void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view origin) ;
 static bool givestatushtml(recdata *outdata) {
 static   constexpr const char statusstart[]="HTTP/1.1 200 OK\r\nX-Powered-By: Express\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET,PUT,POST,DELETE,OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Content-Length, X-Requested-With\r\nVary: Accept, Accept-Encoding\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 18\r\nDate: ";
@@ -1465,7 +1471,7 @@ const auto authv2size= authv2.size();
 
 static bool apiv3(const char *input,const char *inpend,std::string_view origin,recdata *outdata) ;
 
-static bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter=0);
+static bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter=0,bool history=false);
 
 static bool treatmenthistoryV3(const char *start,const char *ends,std::string_view origin,recdata *outdata) ;
 static bool apiv3(const char *input,const char *inpend,std::string_view origin,recdata *outdata) {
@@ -2455,7 +2461,7 @@ void wrongpath(std::string_view toget, recdata *outdata) {
 
 
 
-void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin)  {
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody)  {
    static constexpr const char httpok[]="HTTP/1.1 200 OK";
    static constexpr const char allowheader[]="\r\nAccess-Control-Allow-Origin: ";
    static constexpr const char contenttype[]="\r\nContent-Type: ";
@@ -2492,10 +2498,14 @@ void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outd
    else
        totlen=outiter-startheader;
    LOGARWEB("START:");
-   logwriter(startheader,400);
+   if(logBody) logwriter(startheader,400);
    outdata->start=startheader;
    outdata->len=totlen;
 
+   }
+
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin) {
+   mktypeheader(outstart,outiter,headonly,outdata,type,origin,true);
    }
 
 void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view origin)  {
@@ -2511,6 +2521,7 @@ class Sgvinterpret {
    int datnr;
    uint32_t lowerend=0,higherend=INT32_MAX;
    const char *event=nullptr;
+   std::string_view eventName;
    bool carb=false;
    bool insulin=false;
    bool mmol=settings->usemmolL();
@@ -2719,6 +2730,131 @@ static void toend(NumIter<T> *numiters,int maxnum) {
 extern char *writetreatment(char *outiter,const int numbase,const int pos,const Num*num,int border,int borderID);
 
 
+// The journal lives in Room, not in numdatas. Keep the existing native serializer
+// for legacy amounts, and merge its already-filtered array with the journal on
+// demand. No JNI calls from command-line builds.
+enum class JournalMerge { unchanged, merged, failed };
+
+#ifdef __ANDROID__
+static std::atomic<jclass> journalTreatmentProvider{nullptr};
+static JavaVM *journalTreatmentVm=nullptr;
+static jmethodID journalTreatmentMethod=nullptr;
+
+extern "C" JNIEXPORT jboolean JNICALL fromjava(registerJournalTreatmentServer)(
+    JNIEnv *env,jclass,jclass provider) {
+   if(journalTreatmentProvider.load(std::memory_order_acquire)) return JNI_TRUE;
+   JavaVM *vm=nullptr;
+   if(env->GetJavaVM(&vm)!=JNI_OK) return JNI_FALSE;
+   auto method=env->GetStaticMethodID(provider,"webTreatments","([BJJIZZZZZ[B)[B");
+   if(!method||env->ExceptionCheck()) {
+      if(env->ExceptionCheck()) env->ExceptionClear();
+      return JNI_FALSE;
+      }
+   auto global=static_cast<jclass>(env->NewGlobalRef(provider));
+   if(!global) {
+      if(env->ExceptionCheck()) env->ExceptionClear();
+      return JNI_FALSE;
+      }
+   journalTreatmentVm=vm;
+   journalTreatmentMethod=method;
+   journalTreatmentProvider.store(global,std::memory_order_release);
+   return JNI_TRUE;
+   }
+#endif
+
+static JournalMerge mergeJournalTreatments(
+      const char *legacy,size_t size,uint32_t lower,uint32_t upper,int count,
+      bool descending,bool carbs,bool insulin,bool mmol,bool v3,
+      const std::string_view *event,std::string &body,uint32_t &lastmodified) {
+#ifdef __ANDROID__
+   auto provider=journalTreatmentProvider.load(std::memory_order_acquire);
+   if(!provider||count<=0) return JournalMerge::unchanged;
+   auto vm=journalTreatmentVm;
+   JNIEnv *env=nullptr;
+   const auto state=vm->GetEnv(reinterpret_cast<void **>(&env),JNI_VERSION_1_6);
+   bool attached=false;
+   if(state==JNI_EDETACHED) {
+      if(vm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return JournalMerge::failed;
+      attached=true;
+      }
+   else if(state!=JNI_OK) return JournalMerge::failed;
+   // These workers are native-owned. Detach only if this invocation attached.
+   destruct detach([&]{if(attached) vm->DetachCurrentThread();});
+   if(env->PushLocalFrame(4)!=JNI_OK) {
+      if(env->ExceptionCheck()) env->ExceptionClear();
+      return JournalMerge::failed;
+      }
+   destruct locals([&]{env->PopLocalFrame(nullptr);});
+   auto failed=[&] {
+      if(env->ExceptionCheck()) env->ExceptionClear();
+      LOGARWEB("journal treatment query failed");
+      return JournalMerge::failed;
+      };
+   if(size>static_cast<size_t>(std::numeric_limits<jsize>::max())) return failed();
+   auto native=env->NewByteArray(static_cast<jsize>(size));
+   if(!native) return failed();
+   env->SetByteArrayRegion(native,0,static_cast<jsize>(size),reinterpret_cast<const jbyte *>(legacy));
+   if(env->ExceptionCheck()) return failed();
+   jbyteArray filter=nullptr;
+   if(event) {
+      filter=env->NewByteArray(static_cast<jsize>(event->size()));
+      if(!filter) return failed();
+      if(!event->empty())
+         env->SetByteArrayRegion(filter,0,static_cast<jsize>(event->size()),reinterpret_cast<const jbyte *>(event->data()));
+      if(env->ExceptionCheck()) return failed();
+      }
+   auto result=static_cast<jbyteArray>(env->CallStaticObjectMethod(
+      provider,journalTreatmentMethod,native,static_cast<jlong>(lower)*1000,
+      static_cast<jlong>(upper)*1000,static_cast<jint>(count),
+      static_cast<jboolean>(descending),static_cast<jboolean>(carbs),
+      static_cast<jboolean>(insulin),static_cast<jboolean>(mmol),
+      static_cast<jboolean>(v3),filter));
+   if(env->ExceptionCheck()) return failed();
+   if(!result) return JournalMerge::unchanged;
+   const auto length=env->GetArrayLength(result);
+   if(length<10||length>64*1024*1024) return failed();
+   jbyte stamp[8];
+   env->GetByteArrayRegion(result,0,8,stamp);
+   if(env->ExceptionCheck()) return failed();
+   uint64_t millis=0;
+   for(auto byte:stamp) millis=(millis<<8)|static_cast<uint8_t>(byte);
+   // Preserve the native list's modification watermark even if the combined
+   // count limit displaced its most recently edited row.
+   lastmodified=std::max(lastmodified,static_cast<uint32_t>(std::min<uint64_t>(millis/1000,UINT32_MAX)));
+   body.resize(length-8);
+   env->GetByteArrayRegion(result,8,length-8,reinterpret_cast<jbyte *>(body.data()));
+   if(env->ExceptionCheck()) return failed();
+   return JournalMerge::merged;
+#else
+   return JournalMerge::unchanged;
+#endif
+   }
+
+// Allocate for the actual UTF-8 response: journal titles and notes are not
+// bounded by the legacy serializer's fixed per-treatment size estimate.
+static char *replaceTreatmentBody(recdata *outdata,std::string_view origin,std::string_view body) {
+   const size_t headroom=512+origin.size();
+   auto buffer=new(std::nothrow) char[headroom+body.size()+512];
+   if(!buffer) return nullptr;
+   delete[] outdata->allbuf;
+   outdata->allbuf=buffer;
+   auto start=buffer+headroom;
+   memcpy(start,body.data(),body.size());
+   return start;
+   }
+
+// watchcommands passes the remainder of the HTTP request line, not just
+// the target. Strip the literal separator before percent-decoding (%20
+// inside an event name must remain part of that name).
+static constexpr size_t treatmentTargetLength(std::string_view raw) {
+   const auto end=raw.find_first_of(" \r\n");
+   return end==std::string_view::npos?raw.size():end;
+   }
+static_assert(treatmentTargetLength("?find[eventType]=Note HTTP/1.1\r")==sizeof("?find[eventType]=Note")-1);
+static_assert(treatmentTargetLength("?find[eventType]=Correction%20Bolus&count=1 HTTP/1.1\r")==sizeof("?find[eventType]=Correction%20Bolus&count=1")-1);
+static_assert(treatmentTargetLength("?count=30")==sizeof("?count=30")-1);
+static_assert(treatmentTargetLength(" HTTP/1.1\r")==0);
+
 static bool givetreatments(const char *args,int argslen, std::string_view origin,recdata *outdata)  {
    Sgvinterpret pret;
    pret.datnr=100;
@@ -2736,12 +2872,14 @@ static bool givetreatments(const char *args,int argslen, std::string_view origin
          }
       }
    
-   if(!pret.getargs(args,argslen)) {
+   argslen=static_cast<int>(treatmentTargetLength({args,static_cast<size_t>(argslen)}));
+   if(argslen&&!pret.getargs(args,argslen)) {
 
       wrongpath({args,(size_t)argslen},outdata);
       return false;
       }
    
+   if(pret.datnr>100000) return toolarge(outdata);
    const int basecount=numdatas.size();
    NumIter<Num> numiters[basecount];
    for(int i=0;i<basecount;i++) {
@@ -2791,9 +2929,28 @@ static bool givetreatments(const char *args,int argslen, std::string_view origin
       if(outiter[-1]==',') --outiter;
       }
     *outiter++=']';
+    if(settings->data()->saytreatments) {
+       std::string merged;
+       uint32_t modified=0;
+       auto result=mergeJournalTreatments(outstart,outiter-outstart,pret.lowerend,pret.higherend,
+          count,true,carb,insulin,pret.mmol,false,pret.event?&pret.eventName:nullptr,merged,modified);
+       if(result==JournalMerge::failed) {
+          delete[] outdata->allbuf;
+          return giveservererror(outdata);
+          }
+       if(result==JournalMerge::merged) {
+          auto start=replaceTreatmentBody(outdata,origin,merged);
+          if(!start) {
+             delete[] outdata->allbuf;
+             return outofmemory(outdata);
+             }
+          outstart=start;
+          outiter=start+merged.size();
+          }
+       }
     *outiter++='\n';
-       mkjsonheader(outstart,outiter, false,outdata,origin);
-       LOGGER("givetreatments nr=%d len=%d %.50s\n",i,outiter-outstart,outstart);
+       mktypeheader(outstart,outiter,false,outdata,"application/json; charset=utf-8",origin,false);
+       LOGGER("givetreatments len=%d\n",int(outiter-outstart));
        return true;
    }
 
@@ -2834,7 +2991,29 @@ $=%24
 #define LOGID "watchserver "
 
 #define toshort(str)  (str[0]|(str[1]<<8))
+// Validate before the in-place rewrite: the caller's range need not be
+// NUL-terminated, and an incomplete escape must not advance past its end.
+static constexpr bool urlHexDigit(char ch) {
+   return (ch>='0'&&ch<='9')||(ch>='a'&&ch<='f')||(ch>='A'&&ch<='F');
+   }
+static constexpr bool validPercentEscapes(std::string_view raw) {
+   for(size_t pos=0;(pos=raw.find('%',pos))!=std::string_view::npos;pos+=3) {
+      if(raw.size()-pos<3||!urlHexDigit(raw[pos+1])||!urlHexDigit(raw[pos+2]))
+         return false;
+      }
+   return true;
+   }
+static_assert(!validPercentEscapes("?count=1%"));
+static_assert(!validPercentEscapes("?count=1%2"));
+static_assert(!validPercentEscapes("?count=1%2 HTTP/1.1\r"));
+static_assert(!validPercentEscapes("?count=1%zz"));
+static_assert(!validPercentEscapes("?find%5BeventType%5D=Note%"));
+static_assert(validPercentEscapes("?find%5BeventType%5D=Correction%20Bolus"));
+static_assert(validPercentEscapes("?count=1"));
+static_assert(validPercentEscapes("%2f%25"));
+
 int rewriteperc(char *start,int len) {
+   if(len<0||!validPercentEscapes({start,static_cast<size_t>(len)})) return -1;
    char *ends=start+len;
    char *iter=start;
    char *uititer=start,*next;
@@ -2871,6 +3050,7 @@ int rewriteperc(char *start,int len) {
    }
   bool Sgvinterpret::getargs(const char *start,int lenin) {
     int    len=rewriteperc(const_cast<char *>(start),lenin);
+   if(len<0) return false;
    LOGGERWEB("after Sgvinterpret::getargs(%.*s#%d)\n",len,start,len);
 
    const char *ends=start+len;
@@ -2982,6 +3162,7 @@ int rewriteperc(char *start,int len) {
          if(!memcmp(iter,eventtype.data(),eventtype.size())) {
             iter+=eventtype.size();
             event=iter;
+            eventName={iter,static_cast<size_t>(std::find(iter,ends,'&')-iter)};
             continue;
             }
          std::string_view created="created_at][$";
@@ -3077,6 +3258,7 @@ public:
    }; 
   bool V3Args::getargs(const char *start,int lenin) {
     int    len=rewriteperc(const_cast<char *>(start),lenin);
+   if(len<0) return false;
    LOGGERWEB("after V3Args::getargs(%.*s#%d)\n",len,start,len);
 
    const char *ends=start+len;
@@ -3361,19 +3543,20 @@ char *        V3Args::treatmentlist(char *outstart,uint32_t minmodified,uint32_t
    char highbuf[26];
    int outlen=outiter-outstart;
        LOGGERWEB("treatmentlist %u %.24s to %u %.24s nr=%d len=%d\n",lowerend,ctime_r(&lowt,lowbuf),higherend,ctime_r(&hight,highbuf),i,outlen);
-       logprint(outstart,outlen);
+       // Treatment payloads may contain medical notes; do not dump them to logs.
        #endif
        return outiter;
    }
 
  void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata) ;
-bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter) {
+bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter,bool history) {
    V3Args args; 
    if(!args.getargs(input,inputlen)) {
       wrongpath({input,(size_t)inputlen},outdata);
       return false;
       }
 
+   if(args.datnr>100000) return toolarge(outdata);
    char *buffer=outdata->allbuf= new(std::nothrow) char[512+50+20+args.datnr*300];
    if(!buffer) {
       LOGARWEB("getv3treatments:");
@@ -3383,7 +3566,34 @@ bool       getv3treatments(const char *input,int inputlen,std::string_view origi
     char *outstart=outiter;
    addar(outiter,R"({"status":200,"result":)");
    uint32_t lastmodified=0;
-   outiter=args.treatmentlist(outiter,modifiedafter,&lastmodified);
+   auto arraystart=outiter;
+   if(settings->data()->saytreatments) {
+      outiter=args.treatmentlist(outiter,modifiedafter,&lastmodified);
+      // The incremental history endpoint needs its own durable deletion/modified
+      // cursor protocol. Do not mix a snapshot into that legacy change feed.
+      if(!history) {
+         std::string merged;
+         auto result=mergeJournalTreatments(arraystart,outiter-arraystart,args.lowerend,args.higherend,
+            args.datnr,args.decrease,false,false,settings->usemmolL(),true,nullptr,merged,lastmodified);
+         if(result==JournalMerge::failed) {
+            delete[] outdata->allbuf;
+            return giveservererror(outdata);
+            }
+         if(result==JournalMerge::merged) {
+            std::string wrapped=R"({"status":200,"result":)"+merged;
+            auto start=replaceTreatmentBody(outdata,origin,wrapped);
+            if(!start) {
+               delete[] outdata->allbuf;
+               return outofmemory(outdata);
+               }
+            outstart=start;
+            outiter=start+wrapped.size();
+            }
+         }
+      }
+   else {
+      addar(outiter,"[]");
+      }
 
     *outiter++='}';
     *outiter++='\n';
@@ -3391,7 +3601,7 @@ bool       getv3treatments(const char *input,int inputlen,std::string_view origi
    char buf[buflen];
    char *ptr=buf+snprintf(buf,buflen,"application/json; charset=utf-8\r\netag: W/\"%u000\"\r\nlast-modified: " ,lastmodified);
    ptr+=formattime(ptr,lastmodified);
-   mktypeheader(outstart,outiter,false,outdata, {buf,(size_t)(ptr-buf)},origin);
+   mktypeheader(outstart,outiter,false,outdata, {buf,(size_t)(ptr-buf)},origin,false);
        return true;
    }
 
@@ -3401,7 +3611,7 @@ bool treatmenthistoryV3(const char *start,const char *ends,std::string_view orig
       if(modifiedafter>10443596400LL)
          modifiedafter/=1000LL;
       LOGGER("history %ld %s\n",modifiedafter,ctime((time_t*)&modifiedafter));
-      return     getv3treatments(input,ends-input,origin,outdata,(uint32_t)modifiedafter);
+      return     getv3treatments(input,ends-input,origin,outdata,(uint32_t)modifiedafter,true);
       }
    else  {
       wrongpath({start,(size_t)(ends-start)},outdata);

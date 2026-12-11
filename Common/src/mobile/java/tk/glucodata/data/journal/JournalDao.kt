@@ -60,6 +60,30 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries WHERE timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp ASC, id ASC")
     suspend fun getEntriesBetween(startMillis: Long, endMillis: Long): List<JournalEntryEntity>
 
+    // Keyset pages over the timestamp index, without growing OFFSET scans.
+    // The cursor is exclusive and uses the ID to break timestamp ties.
+    @Query(
+        "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
+            "AND entryType IN (:entryTypes) AND timestamp <= :cursorTimestamp " +
+            "AND (timestamp < :cursorTimestamp OR id < :cursorId) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun getWebTreatmentsNewest(
+        startMillis: Long, endMillis: Long, entryTypes: List<String>,
+        cursorTimestamp: Long, cursorId: Long, limit: Int
+    ): List<JournalEntryEntity>
+
+    @Query(
+        "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
+            "AND entryType IN (:entryTypes) AND timestamp >= :cursorTimestamp " +
+            "AND (timestamp > :cursorTimestamp OR id > :cursorId) " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
+    suspend fun getWebTreatmentsOldest(
+        startMillis: Long, endMillis: Long, entryTypes: List<String>,
+        cursorTimestamp: Long, cursorId: Long, limit: Int
+    ): List<JournalEntryEntity>
+
     @Query(
         "SELECT * FROM journal_entries WHERE source = :source AND timestamp BETWEEN :startMillis AND :endMillis " +
             "ORDER BY timestamp ASC, id ASC"

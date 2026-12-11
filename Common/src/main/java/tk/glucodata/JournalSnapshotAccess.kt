@@ -1,5 +1,6 @@
 package tk.glucodata
 
+import androidx.annotation.Keep
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +55,33 @@ object JournalSnapshotAccess {
     fun noteForecastJournalReady() {
         _forecastJournalReady.update { it + 1L }
     }
+
+    /**
+     * Native HTTP worker entry point. Null means use the legacy response unchanged.
+     * Exceptions deliberately reach JNI so a failed database read is not reported as
+     * an authoritative empty journal. The result is eight big-endian bytes of
+     * last-modified milliseconds followed by the UTF-8 JSON array.
+     */
+    @Keep
+    @JvmStatic
+    fun webTreatments(
+        legacy: ByteArray,
+        startMillis: Long,
+        endExclusiveMillis: Long,
+        count: Int,
+        descending: Boolean,
+        carbs: Boolean,
+        insulin: Boolean,
+        useMmol: Boolean,
+        useV3: Boolean,
+        eventFilter: ByteArray?
+    ): ByteArray? = bridge?.webTreatments(
+        legacy,
+        WebTreatmentQuery(
+            startMillis, endExclusiveMillis, count, descending, carbs, insulin, useMmol, useV3,
+            eventFilter?.toString(Charsets.UTF_8)?.replace('+', ' ')
+        )
+    )
 
     /** Empty when there is no journal to serve, or the snapshot failed. */
     @JvmStatic

@@ -1,5 +1,18 @@
 package tk.glucodata
 
+/** Filters for one read of the local web-server treatment list. */
+data class WebTreatmentQuery(
+    val startMillis: Long,
+    val endExclusiveMillis: Long,
+    val count: Int,
+    val descending: Boolean,
+    val carbs: Boolean,
+    val insulin: Boolean,
+    val useMmol: Boolean,
+    val useV3: Boolean,
+    val eventType: String?
+)
+
 /**
  * The mobile-only journal/IOB snapshot provider, as the shared code needs it
  * (plan P1/Q1).
@@ -10,6 +23,9 @@ package tk.glucodata
  * see safe defaults (P2).
  */
 interface JournalSnapshotBridge {
+    /** Read-only local web-server treatment list; null on variants without journal data. */
+    fun webTreatments(legacy: ByteArray, query: WebTreatmentQuery): ByteArray? = null
+
     /** The {iob}/{cob}/{journal}/{journal_events} template snapshot, as JSON. */
     fun snapshotJson(timeMillis: Long): String
 

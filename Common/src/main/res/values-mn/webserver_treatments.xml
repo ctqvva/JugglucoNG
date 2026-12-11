@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Эмчилгээний бүртгэл хуваалцах</string>
+    <string name="webserver_share_treatments_desc">Клиентэд өдрийн тэмдэглэл болон инсулин, нүүрс усны хэмжээ, тэмдэглэл зэргийг уншихыг зөвшөөрөх</string>
+</resources>

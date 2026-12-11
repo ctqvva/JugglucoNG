@@ -51,6 +51,9 @@ object OutboundApiJournalSnapshot : JournalSnapshotBridge {
         }
     }
 
+    override fun webTreatments(legacy: ByteArray, query: WebTreatmentQuery): ByteArray? =
+        tk.glucodata.data.journal.JournalWebTreatments.read(legacy, query)
+
     private class BroadcastIobCache(val atMillis: Long, val values: FloatArray?)
 
     @Volatile

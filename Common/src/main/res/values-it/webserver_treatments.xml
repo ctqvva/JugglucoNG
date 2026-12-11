@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Condividi trattamenti</string>
+    <string name="webserver_share_treatments_desc">Consenti ai client di leggere voci del diario e quantità, inclusi insulina, carboidrati e note</string>
+</resources>

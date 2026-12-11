@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Compartilhar tratamentos</string>
+    <string name="webserver_share_treatments_desc">Permitir que os clientes leiam registros do diário e quantidades, incluindo insulina, carboidratos e notas</string>
+</resources>
