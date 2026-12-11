@@ -1370,7 +1370,8 @@ fun WebServerSettingsScreen(navController: NavController) {
 
             item("web_treatments") {
                 SettingsSwitchItem(
-                    title = stringResource(R.string.treatments),
+                    title = stringResource(R.string.webserver_share_treatments),
+                    searchAnchor = SettingsSearchAnchors.forRow(R.string.webserver_share_treatments),
                     subtitle = stringResource(R.string.webserver_share_treatments_desc),
                     checked = shareTreatments,
                     position = CardPosition.SINGLE,

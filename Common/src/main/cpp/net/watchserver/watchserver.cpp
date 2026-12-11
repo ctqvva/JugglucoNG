@@ -500,7 +500,7 @@ static bool mkhtml(recdata *outdata,std::string_view origin,std::string_view hea
     assert((endptr-startpage)==weblen);
     return true;
 }
-void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin) ;
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody=true) ;
  void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view origin) ;
 static bool givestatushtml(recdata *outdata) {
 static   constexpr const char statusstart[]="HTTP/1.1 200 OK\r\nX-Powered-By: Express\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET,PUT,POST,DELETE,OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Content-Length, X-Requested-With\r\nVary: Accept, Accept-Encoding\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 18\r\nDate: ";
@@ -1470,7 +1470,7 @@ const auto authv2size= authv2.size();
 
 static bool apiv3(const char *input,const char *inpend,std::string_view origin,recdata *outdata) ;
 
-static bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter=0);
+static bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter=0,bool history=false);
 
 static bool treatmenthistoryV3(const char *start,const char *ends,std::string_view origin,recdata *outdata) ;
 static bool apiv3(const char *input,const char *inpend,std::string_view origin,recdata *outdata) {
@@ -2460,7 +2460,7 @@ void wrongpath(std::string_view toget, recdata *outdata) {
 
 
 
-void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin)  {
+void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outdata,std::string_view type,std::string_view origin,bool logBody)  {
    static constexpr const char httpok[]="HTTP/1.1 200 OK";
    static constexpr const char allowheader[]="\r\nAccess-Control-Allow-Origin: ";
    static constexpr const char contenttype[]="\r\nContent-Type: ";
@@ -2497,7 +2497,7 @@ void mktypeheader(char *outstart,char *outiter,const bool headonly,recdata *outd
    else
        totlen=outiter-startheader;
    LOGARWEB("START:");
-   logwriter(startheader,400);
+   if(logBody) logwriter(startheader,400);
    outdata->start=startheader;
    outdata->len=totlen;
 
@@ -2929,7 +2929,7 @@ static bool givetreatments(const char *args,int argslen, std::string_view origin
           }
        }
     *outiter++='\n';
-       mkjsonheader(outstart,outiter, false,outdata,origin);
+       mktypeheader(outstart,outiter,false,outdata,"application/json; charset=utf-8",origin,false);
        LOGGER("givetreatments len=%d\n",int(outiter-outstart));
        return true;
    }
@@ -3499,13 +3499,13 @@ char *        V3Args::treatmentlist(char *outstart,uint32_t minmodified,uint32_t
    char highbuf[26];
    int outlen=outiter-outstart;
        LOGGERWEB("treatmentlist %u %.24s to %u %.24s nr=%d len=%d\n",lowerend,ctime_r(&lowt,lowbuf),higherend,ctime_r(&hight,highbuf),i,outlen);
-       logprint(outstart,outlen);
+       // Treatment payloads may contain medical notes; do not dump them to logs.
        #endif
        return outiter;
    }
 
  void mkjsonheader(char *outstart,char *outiter,const bool headonly,recdata *outdata) ;
-bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter) {
+bool       getv3treatments(const char *input,int inputlen,std::string_view origin,recdata *outdata,uint32_t modifiedafter,bool history) {
    V3Args args; 
    if(!args.getargs(input,inputlen)) {
       wrongpath({input,(size_t)inputlen},outdata);
@@ -3527,7 +3527,7 @@ bool       getv3treatments(const char *input,int inputlen,std::string_view origi
       outiter=args.treatmentlist(outiter,modifiedafter,&lastmodified);
       // The incremental history endpoint needs its own durable deletion/modified
       // cursor protocol. Do not mix a snapshot into that legacy change feed.
-      if(!modifiedafter) {
+      if(!history) {
          std::string merged;
          auto result=mergeJournalTreatments(arraystart,outiter-arraystart,args.lowerend,args.higherend,
             args.datnr,args.decrease,false,false,settings->usemmolL(),true,nullptr,merged,lastmodified);
@@ -3557,7 +3557,7 @@ bool       getv3treatments(const char *input,int inputlen,std::string_view origi
    char buf[buflen];
    char *ptr=buf+snprintf(buf,buflen,"application/json; charset=utf-8\r\netag: W/\"%u000\"\r\nlast-modified: " ,lastmodified);
    ptr+=formattime(ptr,lastmodified);
-   mktypeheader(outstart,outiter,false,outdata, {buf,(size_t)(ptr-buf)},origin);
+   mktypeheader(outstart,outiter,false,outdata, {buf,(size_t)(ptr-buf)},origin,false);
        return true;
    }
 
@@ -3567,7 +3567,7 @@ bool treatmenthistoryV3(const char *start,const char *ends,std::string_view orig
       if(modifiedafter>10443596400LL)
          modifiedafter/=1000LL;
       LOGGER("history %ld %s\n",modifiedafter,ctime((time_t*)&modifiedafter));
-      return     getv3treatments(input,ends-input,origin,outdata,(uint32_t)modifiedafter);
+      return     getv3treatments(input,ends-input,origin,outdata,(uint32_t)modifiedafter,true);
       }
    else  {
       wrongpath({start,(size_t)(ends-start)},outdata);

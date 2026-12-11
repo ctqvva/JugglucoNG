@@ -49,6 +49,18 @@ class JournalWebTreatmentsTests {
     }
 
     @Test
+    fun identicalDosesFromDifferentEntriesAreNotCollapsed() {
+        val first = JournalWebTreatments.document(entry(), null, null, false, false)!!
+        val second = JournalWebTreatments.document(entry().copy(id = 6, recoveryId = "other-id"), null, null, false, false)!!
+        val response = ByteBuffer.wrap(JournalWebTreatments.merge("[]".toByteArray(), listOf(first, second), query()))
+        response.long
+        val bytes = ByteArray(response.remaining()).also { response.get(it) }
+        val rows = JSONArray(bytes.toString(Charsets.UTF_8))
+        assertEquals(2, rows.length())
+        assertNotEquals(rows.getJSONObject(0).getString("_id"), rows.getJSONObject(1).getString("_id"))
+    }
+
+    @Test
     fun serializationUsesStableIdentityAndUtf8() {
         val original = entry()
         val first = JournalWebTreatments.document(original, null, null, false, true)!!

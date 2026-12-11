@@ -26,6 +26,16 @@ internal object JournalWebTreatments {
         if (query.count <= 0 || query.startMillis >= query.endExclusiveMillis) return null
         require(query.count <= MAX_COUNT)
         if (query.carbs && query.insulin) return null
+        // Known Nightscout event names narrow the SQL scan before serializing.
+        val eventEntryType = when (query.eventType) {
+            null, "Note" -> null // A basal injection can also serialize as Note.
+            "Correction Bolus" -> JournalEntryType.INSULIN.storageValue
+            "Carb Correction", "Meal Bolus" -> JournalEntryType.CARBS.storageValue
+            "BG Check" -> JournalEntryType.FINGERSTICK.storageValue
+            "Exercise" -> JournalEntryType.ACTIVITY.storageValue
+            "Temp Basal" -> JournalEntryType.TEMP_BASAL.storageValue
+            else -> return null
+        }
 
         return runBlocking(Dispatchers.IO) {
             val database = HistoryDatabase.getInstance(app)
@@ -36,7 +46,7 @@ internal object JournalWebTreatments {
                 val type = when {
                     query.carbs -> JournalEntryType.CARBS.storageValue
                     query.insulin -> JournalEntryType.INSULIN.storageValue
-                    else -> null
+                    else -> eventEntryType
                 }
                 val result = ArrayList<JSONObject>()
                 var offset = 0
@@ -50,7 +60,8 @@ internal object JournalWebTreatments {
                     if (page.isEmpty()) break
                     for (entry in page) {
                         val document = document(
-                            entry, presets[entry.insulinPresetId], foods[entry.foodId], query.useMmol, query.useV3
+                            entry, entry.insulinPresetId?.let { presets[it] }, entry.foodId?.let { foods[it] },
+                            query.useMmol, query.useV3
                         ) ?: continue
                         if (matches(document, query)) result.add(document)
                     }

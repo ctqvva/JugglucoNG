@@ -276,7 +276,8 @@
 <string name="newport">"new port ="</string>
 <string name="webserver">Web server</string>
 <string name="treatments">Give Amounts</string>
-    <string name="webserver_share_treatments_desc">Allow connected clients to read journal entries and legacy amounts, including insulin, carbs and notes.</string>
+    <string name="webserver_share_treatments">Share treatments</string>
+    <string name="webserver_share_treatments_desc">Allow clients to read journal entries and amounts, including insulin, carbs and notes</string>
 <string name="android13">Android</string>
     <string name="wentwrong">Something went wrong</string>
     <string name="dosis">" dose "</string>

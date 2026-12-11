@@ -44,7 +44,7 @@ public class Natives {
                                 try {
                                         if (!registerJournalTreatmentServer(JournalSnapshotAccess.class))
                                                 android.util.Log.e(LOG_ID, "Journal treatment server registration failed");
-                                } catch (LinkageError error) {
+                                } catch (Throwable error) {
                                         android.util.Log.e(LOG_ID, "Journal treatment server unavailable", error);
                                 }
                         }
