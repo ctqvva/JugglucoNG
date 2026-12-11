@@ -4,6 +4,7 @@ import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -330,6 +331,53 @@ class WearMirroredEstimateCurrentGlucoseTests {
         val reloaded = WearEstimateHistoryStore.getSince(futanSerial, authSec * 1000L)
         assertEquals(listOf(est1Sec * 1000L, est2Sec * 1000L), reloaded.map { it.timestampMs })
         assertEquals(listOf(123.0f, 125.5f), reloaded.map { it.valueMgdl })
+    }
+
+    @Test
+    fun failedEstimateWriteRetriesOriginalNativeRowsBeforeLaterChunk() {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val oldSec = nowSec - 1_800L
+        val newSec = nowSec - 300L
+        fun packet(time: Long, withEstimate: Boolean) = WearSync2.encodeChunk(
+            serial = futanSerial,
+            triples = longArrayOf(time, 1200L, 0L),
+            offset = 0,
+            count = 1,
+            final = !withEstimate,
+            libre3Grid = 0L,
+            includeSealedTrailer = false,
+            freezeEnabled = false,
+            sealedMgdl10 = null,
+            sealedViewModes = null,
+            estimates = if (withEstimate) listOf(WearSync2.EstimateWireEntry(time + 15L, 1230, 0)) else emptyList(),
+        )
+        val old = packet(oldSec, true)
+        val newer = packet(newSec, false)
+        val nativeImports = mutableListOf<Long>()
+        val chunks = DeferredWearHistoryChunks(
+            ingest = { data, peer ->
+                ShadowWearNatives.onNativeBatchWrite = {
+                    assertTrue(storeFile.isFile)
+                    nativeImports += if (data === old) oldSec else newSec
+                }
+                WearSync2.tryIngestWearChunk(data, peer, readsLocallyOverride = false)
+            },
+            replayFromPeer = { error("Two chunks should not overflow the backlog") },
+        )
+        val tempPath = File(storeFile.parentFile, "${storeFile.name}.tmp")
+        assertTrue(tempPath.mkdir())
+        try {
+            assertFalse(chunks.offer(old, null))
+            assertFalse(chunks.offer(newer, null))
+            assertFalse(chunks.drain())
+            assertTrue(nativeImports.isEmpty())
+        } finally {
+            tempPath.delete()
+        }
+
+        assertTrue(chunks.drain())
+        assertEquals(listOf(oldSec, newSec), nativeImports)
+        assertEquals(oldSec + 15L, WearEstimateHistoryStore.getLatest(futanSerial)!!.timestampMs / 1000L)
     }
 
     @Test

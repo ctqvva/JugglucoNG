@@ -1183,10 +1183,46 @@ object WearSync2 {
         return snapshot.size >= 6 && snapshot[0] == 2L && snapshot[5] == 0L
     }
 
+    // Owned by the existing sync executor. A failed estimate flush must also
+    // retain the authoritative rows from that packet, in arrival order.
+    private val deferredChunks = DeferredWearHistoryChunks(
+        ingest = { data, nodeId -> tryIngestWearChunk(data, nodeId) },
+        replayFromPeer = { requestSync(deep = true, force = true) },
+    )
+    private var deferredChunkRetry: ScheduledFuture<*>? = null
+
     /** Ingest a chunk into this device's history storage. */
     @JvmStatic
     fun onChunk(data: ByteArray?, nodeId: String? = null) {
-        executor.execute { handleChunkNow(data, nodeId = nodeId) }
+        if (data == null) return
+        executor.execute {
+            if (!Applic.isWearable) {
+                handleChunkNow(data, nodeId = nodeId)
+            } else if (!deferredChunks.offer(data, nodeId)) {
+                scheduleDeferredChunkRetry()
+            }
+        }
+    }
+
+    private fun scheduleDeferredChunkRetry() {
+        if (deferredChunkRetry != null) return
+        deferredChunkRetry = executor.schedule({
+            deferredChunkRetry = null
+            if (!deferredChunks.drain()) scheduleDeferredChunkRetry()
+        }, 10L, TimeUnit.SECONDS)
+    }
+
+    internal fun tryIngestWearChunk(
+        data: ByteArray,
+        nodeId: String?,
+        readsLocallyOverride: Boolean? = null,
+    ): Boolean {
+        var persisted = true
+        handleChunkNow(
+            data, readsLocallyOverride = readsLocallyOverride, nodeId = nodeId,
+            onEstimateFlushFailure = { persisted = false },
+        )
+        return persisted
     }
 
     internal fun handleChunkNow(
@@ -1194,6 +1230,7 @@ object WearSync2 {
         readsLocallyOverride: Boolean? = null,
         nodeId: String? = null,
         companionEnabledOverride: Boolean? = null,
+        onEstimateFlushFailure: () -> Unit = {},
         emitAuthoritativeExchange: (String, Long, Float) -> Unit = ::emitExchangeOutputsForSyncedReading,
     ) {
         runCatching {
@@ -1337,6 +1374,7 @@ object WearSync2 {
                 (trailers.estimateEntries.isNotEmpty() || CurrentGlucoseSource.supportsStoredEstimates(serial))
             if (mustFlushEstimates && !WearEstimateHistoryStore.flushBlocking()) {
                 Log.w(LOG_ID, "withheld native history advancement: Wear estimate persistence failed")
+                onEstimateFlushFailure()
                 if (sealedChanged || estimatesChanged) UiRefreshBus.requestSyncedDataRefresh()
                 return
             }

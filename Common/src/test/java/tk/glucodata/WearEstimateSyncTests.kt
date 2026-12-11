@@ -89,6 +89,31 @@ class WearEstimateSyncTests {
     }
 
     @Test
+    fun deferredWearChunksRequestOnePeerReplayAfterDrainingBoundedBacklog() {
+        var writable = false
+        var peerReplays = 0
+        val imports = mutableListOf<Int>()
+        val chunks = DeferredWearHistoryChunks(
+            ingest = { data, _ ->
+                if (writable) imports += data.single().toInt()
+                writable
+            },
+            replayFromPeer = { peerReplays++ },
+            byteLimit = 2,
+        )
+        for (marker in 1..4) assertFalse(chunks.offer(byteArrayOf(marker.toByte()), "peer"))
+        assertFalse(chunks.drain())
+        assertTrue(imports.isEmpty())
+        assertEquals(0, peerReplays)
+        writable = true
+        assertTrue(chunks.drain())
+        assertEquals(listOf(1, 2), imports)
+        assertEquals(1, peerReplays)
+        assertTrue(chunks.drain())
+        assertEquals(1, peerReplays)
+    }
+
+    @Test
     fun failedEstimateWriteLeavesDirtyStateForAnUnchangedReplay() {
         val timestamp = (System.currentTimeMillis() / 1000L - 60) * 1000L
         val older = WearEstimateHistoryStore.Entry(timestamp - 15_000L, 119f)
