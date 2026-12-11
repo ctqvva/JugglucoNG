@@ -281,8 +281,15 @@ by RX cmd (emulated): `00→0xC001, 04→0xC005, 10→0xC011, 11→0xC012,
 30→0xC031, 31→0xC032, 32→0xC031, 33→0xC032, 36→0xC031, 37→0xC032,
 39→0xC03A, 3A→0xC03B, E0→0xC0E1, E2→0xC0E3`.
 
-`error_code` is **not** the wire `arg` byte. When `result != 0` it is 0.
-When `result == 0` it is translated per reply type **[emu sweep]**:
+`error_code` is **not** the wire `arg` byte (the raw byte is preserved as
+`arg` in our parser). When `result != 0` it is 0. When `result == 0` it is
+translated per reply type **[emu sweep]**. Success polarity is per command
+in the vendor Java: auth and BindIn succeed only on `result == 1`; the
+history ACK (`0xC03A`) likewise treats `result == 1` as success and
+`result == 0` (translated error, e.g. arg 5 → error 5 "startIndex ahead
+of sensor data or session not released") as refusal **[static: vendor
+P9/Bd]**. GS3 EU firmware uses the opposite history polarity in #1053 —
+a genuine per-variant divergence (§13.1):
 
 | Reply type | arg → error_code |
 | --- | --- |
@@ -544,6 +551,7 @@ over them by merging code):
 | Numeric account-ID padding | BE u64 in bytes **[0..7]**, zeros after (`encode("12345")` = `…30 39 00 00 00 00`) | BE u64 in bytes **[4..11]**, zeros before. Direct conflict; #1053 tests are synthetic self-consistent, so treat theirs as unverified. If the sensor treats the 12 bytes as opaque, either works standalone — takeover/interop differs |
 | MAC byte order | caller-supplied bytes used verbatim for IV + auth payload | `E5.a(macString)` reverses pairs (protocol order) for both |
 | History 2nd u16 | always 0 ("mandatory") | Java passes a **count** (default 10) |
+| History ACK polarity | `status 0` = ended/ok, nonzero = refused | vendor Java: `result 1` = success, `0` = refusal with translated error (arg 5 → "startIndex ahead") |
 | Subtype-3 clock reply | strips a leading `0x03` byte on the 17+ byte form | vendor parser does **not** strip (values shift by one byte) [emu] — GS1 Pro firmware presumably sends the unprefixed form |
 | Info replies | accepts cmd `0xF1` then re-queries | vendor parser rejects `0xF1` (-3) [emu] |
 | Cached pages | cmd `0x36` pages | confirmed in vendor parser too (type `0xC036`) [emu] |

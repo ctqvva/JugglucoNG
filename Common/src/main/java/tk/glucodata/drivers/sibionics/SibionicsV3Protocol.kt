@@ -183,6 +183,7 @@ object SibionicsV3Protocol {
     fun sensCodeBytes(code: String): ByteArray? {
         val cleaned = code.trim().replace("0x", "").replace(" ", "").uppercase(Locale.ROOT)
         if (cleaned.length != 4) return null
+        if (cleaned.any { it !in '0'..'9' && it !in 'A'..'Z' }) return null
         return cleaned.toByteArray(Charsets.US_ASCII)
     }
 
@@ -285,7 +286,7 @@ object SibionicsV3Protocol {
     // ---- RX parsing (mirrors sdk_spilt_data on a decrypted frame) ----
 
     sealed class Message {
-        data class Ack(val replyType: Int, val result: Int, val errorCode: Int) : Message()
+        data class Ack(val replyType: Int, val result: Int, val errorCode: Int, val arg: Int) : Message()
         data class ActiveAck(
             val result: Int, val errorCode: Int, val itime: Int, val initTime: Int,
         ) : Message()
@@ -427,6 +428,7 @@ object SibionicsV3Protocol {
                     Message.Ack(
                         replyType = rtype, result = result,
                         errorCode = if (result == 0) translateError(rtype, arg) else 0,
+                        arg = arg,
                     ),
                 )
             }

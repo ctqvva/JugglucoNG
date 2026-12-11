@@ -56,8 +56,8 @@ class SibionicsGs1ProSession(
         raw.forEach { buffer.addLast(it) }
         val actions = ArrayList<Action>()
         while (true) {
-            val extracted = tryExtract() ?: break
-            actions += handleParsed(extracted)
+            val (extracted, cipherUsed) = tryExtract() ?: break
+            actions += handleParsed(extracted, cipherUsed)
             if (state == State.FAILED) break
         }
         if (buffer.isNotEmpty() && buffer.size > MAX_BUFFER_BYTES) {
@@ -94,18 +94,22 @@ class SibionicsGs1ProSession(
     // ---- frame extraction (stream-cipher prefix property) ----
 
     /** Next complete frame in the buffer, tried as REGISTERED then PLAIN. */
-    private fun tryExtract(): SibionicsV3Protocol.ParseResult? {
+    private fun tryExtract(): Pair<SibionicsV3Protocol.ParseResult, SibionicsV3Protocol.FrameCipher>? {
         // REGISTERED is a stream cipher: decrypting the whole buffered prefix
         // is valid once the frame is complete.
         val raw = ByteArray(buffer.size) { buffer[it] }
         val decrypted = SibionicsV3Protocol.decryptRegistered(raw, iv)
         frameCandidate(decrypted)?.let { (plainLen, _) ->
             consume(plainLen)
-            return SibionicsV3Protocol.parseResponse(decrypted.copyOf(plainLen), SibionicsV3Protocol.DeviceType.GS)
+            return SibionicsV3Protocol.parseResponse(
+                decrypted.copyOf(plainLen), SibionicsV3Protocol.DeviceType.GS,
+            ) to SibionicsV3Protocol.FrameCipher.REGISTERED
         }
         frameCandidate(raw)?.let { (plainLen, _) ->
             consume(plainLen)
-            return SibionicsV3Protocol.parseResponse(raw.copyOf(plainLen), SibionicsV3Protocol.DeviceType.GS)
+            return SibionicsV3Protocol.parseResponse(
+                raw.copyOf(plainLen), SibionicsV3Protocol.DeviceType.GS,
+            ) to SibionicsV3Protocol.FrameCipher.PLAIN
         }
         return null
     }
@@ -127,12 +131,15 @@ class SibionicsGs1ProSession(
 
     // ---- state handlers ----
 
-    private fun handleParsed(parsed: SibionicsV3Protocol.ParseResult): List<Action> {
+    private fun handleParsed(
+        parsed: SibionicsV3Protocol.ParseResult,
+        cipherUsed: SibionicsV3Protocol.FrameCipher,
+    ): List<Action> {
         val msg = parsed.message ?: return listOf(
             Action.Note("unparsed frame result=${parsed.result} type=0x${parsed.typeCode.toString(16)}"),
         )
         return when (state) {
-            State.AUTH -> onAuth(msg)
+            State.AUTH -> onAuth(msg, cipherUsed)
             State.CLOCK -> onClock(msg)
             State.ACTIVATE -> onActivate(msg)
             State.STREAMING -> onStreaming(msg)
@@ -140,13 +147,20 @@ class SibionicsGs1ProSession(
         }
     }
 
-    private fun onAuth(msg: SibionicsV3Protocol.Message): List<Action> {
+    private fun onAuth(
+        msg: SibionicsV3Protocol.Message,
+        cipherUsed: SibionicsV3Protocol.FrameCipher,
+    ): List<Action> {
         if (msg !is SibionicsV3Protocol.Message.Ack || msg.replyType != 0xC0E3) {
             return listOf(Action.Note("ignoring non-auth frame during AUTH: $msg"))
         }
         if (msg.result != 1) {
             return fail("auth refused result=${msg.result} error=${msg.errorCode}")
         }
+        // Adopt the cipher that actually carried the successful reply: a delayed
+        // REGISTERED ack arriving after the PLAIN retry must not leave the rest
+        // of the session speaking PLAIN to a REGISTERED-speaking sensor.
+        cipher = cipherUsed
         state = State.CLOCK
         return listOf(
             Action.Note("authenticated (cipher=$cipher)"),
@@ -174,9 +188,10 @@ class SibionicsGs1ProSession(
                     Action.Note("factory-new sensor; activating with sensitivity code"),
                     send(
                         "bindin-single",
+                        // Activation follows the cipher that authenticated, not a
+                        // hardcoded REGISTERED.
                         SibionicsV3Protocol.buildBindInSingleSens(
-                            SibionicsV3Protocol.FrameCipher.REGISTERED, iv,
-                            sentActivationSec, userIdBytes, sensCode,
+                            cipher, iv, sentActivationSec, userIdBytes, sensCode,
                         ),
                     ),
                 )
@@ -207,19 +222,30 @@ class SibionicsGs1ProSession(
         is SibionicsV3Protocol.Message.Ack -> {
             if (msg.replyType != 0xC03A) {
                 listOf(Action.Note("ack replyType=0x${msg.replyType.toString(16)} result=${msg.result}"))
-            } else if (msg.result != 0) {
-                listOf(Action.HistoryRefused(msg.errorCode))
-            } else {
+            } else if (msg.result == 1) {
+                // Vendor polarity (P9): result 1 is the success ACK for a history
+                // request. (GS3 EU firmware uses the opposite polarity — deliberate
+                // per-variant divergence; see spec §13.1.)
                 val first = nextFirst()
                 if (first == lastRequestedFirst) {
-                    listOf(Action.HistoryEnded(msg.errorCode))
+                    listOf(Action.HistoryEnded(msg.arg))
                 } else {
                     lastRequestedFirst = first
                     listOf(
-                        Action.HistoryEnded(msg.errorCode),
+                        Action.HistoryEnded(msg.arg),
                         send("history", historyFrame(first)),
                     )
                 }
+            } else {
+                val hint = if (msg.errorCode == 5) {
+                    " (startIndex ahead of sensor data or session not released)"
+                } else {
+                    ""
+                }
+                listOf(
+                    Action.Note("history ack refused result=${msg.result} arg=${msg.arg} error=${msg.errorCode}$hint"),
+                    Action.HistoryRefused(msg.errorCode),
+                )
             }
         }
 

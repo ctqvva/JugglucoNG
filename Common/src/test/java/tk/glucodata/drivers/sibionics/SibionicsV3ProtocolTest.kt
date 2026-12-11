@@ -81,6 +81,9 @@ class SibionicsV3ProtocolTest {
         )
         assertNull(SibionicsV3Protocol.sensCodeBytes("toolong!"))
         assertNull(SibionicsV3Protocol.sensCodeBytes("abc"))
+        // Non-ASCII / punctuation must not silently encode as '?' bytes.
+        assertNull(SibionicsV3Protocol.sensCodeBytes("ABéD"))
+        assertNull(SibionicsV3Protocol.sensCodeBytes("AB-D"))
     }
 
     @Test(expected = IllegalArgumentException::class)
