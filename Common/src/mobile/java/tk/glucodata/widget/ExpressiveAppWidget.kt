@@ -2,6 +2,7 @@ package tk.glucodata.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,7 +51,6 @@ import tk.glucodata.ui.util.GlucoseFormatter
 
 class ExpressiveAppWidget : GlanceAppWidget() {
     private companion object {
-        val HeaderHeight = 78.dp
         val CardGap = 10.dp
         val DividerHeight = 3.dp
         val DividerInset = 26.dp
@@ -224,42 +224,12 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                 .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(HeaderHeight)
-                    .background(GlanceTheme.colors.surface)
-                    .cornerRadius(24.dp)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = GlanceModifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = GlanceModifier.defaultWeight(),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Image(
-                            provider = ImageProvider(valueBitmap),
-                            contentDescription = (listOf(valueText) + peers.map { it.text }).joinToString(" "),
-                        )
-                    }
-                    if (deltaText.isNotEmpty()) {
-                        Text(deltaText, modifier = GlanceModifier.padding(start = 8.dp),
-                            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp),
-                            maxLines = 1)
-                    }
-                    if (trailingArrow != null) {
-                        Image(
-                            provider = ImageProvider(trailingArrow),
-                            contentDescription = null,
-                            modifier = GlanceModifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-            }
+            WidgetReadingHeader(
+                valueBitmap,
+                (listOf(valueText) + peers.map { it.text }).joinToString(" "),
+                deltaText,
+                trailingArrow,
+            )
 
             if (chartBitmap != null) {
                 Spacer(GlanceModifier.height(8.dp))
@@ -292,6 +262,51 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                         contentScale = androidx.glance.layout.ContentScale.FillBounds
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WidgetReadingHeader(
+    valueBitmap: Bitmap,
+    readingDescription: String,
+    deltaText: String,
+    trailingArrow: Bitmap?,
+) {
+    Box(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .height(78.dp)
+            .background(GlanceTheme.colors.surface)
+            .cornerRadius(24.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = GlanceModifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = GlanceModifier.defaultWeight(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Image(
+                    provider = ImageProvider(valueBitmap),
+                    contentDescription = readingDescription,
+                )
+            }
+            if (deltaText.isNotEmpty()) {
+                Text(deltaText, modifier = GlanceModifier.padding(start = 8.dp),
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp),
+                    maxLines = 1)
+            }
+            if (trailingArrow != null) {
+                Image(
+                    provider = ImageProvider(trailingArrow),
+                    contentDescription = null,
+                    modifier = GlanceModifier.padding(start = 8.dp),
+                )
             }
         }
     }
