@@ -45,6 +45,7 @@ import tk.glucodata.R
 import tk.glucodata.LEGACY_HEALTH_CONNECT_EXERCISE_TITLE
 import tk.glucodata.healthConnectExerciseLabel
 import tk.glucodata.healthConnectExerciseTitle
+import tk.glucodata.inferredHealthConnectWorkoutIntensity
 import tk.glucodata.data.journal.JournalChartMarker
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
@@ -70,12 +71,20 @@ internal val JournalEntry.healthConnectExerciseId: String?
 internal fun JournalEntry.isRibbonExercise(): Boolean =
     healthConnectExerciseId != null && (durationMinutes ?: 0) > 0
 
-/** Provider import infers effort from duration; only a user's saved effort belongs on the ribbon. */
-internal val JournalEntry.loggedActivityIntensity: JournalIntensity?
-    get() = intensity.takeIf {
-        type == JournalEntryType.ACTIVITY &&
-            (source == JournalEntrySource.MANUAL || originSource == JournalEntrySource.MANUAL)
-    }
+/**
+ * A local edit marks the entire row as manual, not necessarily its effort. For a provider
+ * workout, only a value differing from the original provider's default proves a saved effort.
+ * Missing provider evidence (or a saved value equal to its default) stays neutral.
+ */
+internal fun JournalEntry.loggedActivityIntensity(original: RibbonExercise? = null): JournalIntensity? {
+    if (type != JournalEntryType.ACTIVITY ||
+        source != JournalEntrySource.MANUAL && originSource != JournalEntrySource.MANUAL) return null
+    val workoutId = healthConnectExerciseId ?: return intensity
+    val duration = original?.takeIf { it.entryId == null && it.recordKey == workoutId }
+        ?.let { it.end - it.start }?.takeIf { it > 0L } ?: return null
+    val minutes = (duration / MINUTE_MS).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+    return intensity?.takeUnless { it == inferredHealthConnectWorkoutIntensity(minutes) }
+}
 
 internal val JournalChartMarker.activityEnd: Long?
     get() = when {
@@ -140,6 +149,7 @@ internal data class RibbonExercise(
     val durationLabel: String,
     val entryId: Long? = null,
     val exerciseType: Int? = null,
+    val loggedIntensity: JournalIntensity? = null,
 ) {
     val label: String get() = "$title · $durationLabel"
 }
@@ -165,7 +175,7 @@ internal fun mergeRibbonExercises(
         // label without moving the workout, and local edits stay visible after refresh.
         sessions[id] = RibbonExercise(
             entry.timestamp, entry.timestamp + minutes * MINUTE_MS, id, type, title,
-            formatDuration(minutes), entry.id, session?.exerciseType,
+            formatDuration(minutes), entry.id, session?.exerciseType, entry.loggedActivityIntensity(session),
         )
     }
     return sessions.values.sortedBy { it.start }

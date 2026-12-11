@@ -44,6 +44,7 @@ import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.ui.journal.buildDraft
 import tk.glucodata.ui.journal.buildJournalChartMarkers
+import tk.glucodata.ui.journal.toInput
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -204,17 +205,43 @@ class ChartWithoutReadingsTest {
     }
 
     @Test
-    fun importedEffortOnlyAppearsAfterAnExplicitUserEdit() {
-        val inferred = ribbonJournalEntry(120_000L).copy(intensity = JournalIntensity.MODERATE)
-        val inferredDraft = buildDraft(inferred, inferred.type, inferred.timestamp, "mmol/L")
-        val edited = inferred.copy(originSource = JournalEntrySource.MANUAL, intensity = JournalIntensity.INTENSE)
-        val editedDraft = buildDraft(edited, edited.type, edited.timestamp, "mmol/L")
+    fun metadataOnlyWorkoutEditPreservesForecastIntensityWithoutLoggingEffort() {
+        val imported = ribbonJournalEntry(120_000L).copy(durationMinutes = 90, intensity = JournalIntensity.INTENSE)
+        val provider = RibbonExercise(
+            imported.timestamp, imported.timestamp + 90 * 60_000L, requireNotNull(imported.sourceRecordId),
+            "Walking", "Park walk", "90 min",
+        )
+        val draft = buildDraft(imported, imported.type, imported.timestamp, "mmol/L", originalWorkout = provider)
+        assertEquals(null, draft.intensity)
+        val saved = requireNotNull(draft.copy(title = "Evening walk", note = "With a friend")
+            .toInput("mmol/L", null, emptyMap(), foodMacrosEnabled = false))
+        assertEquals(JournalIntensity.INTENSE, saved.intensity)
+        val edited = imported.copy(title = saved.title, note = saved.note, intensity = saved.intensity,
+            originSource = JournalEntrySource.MANUAL)
+        val ribbon = mergeRibbonExercises(listOf(provider), listOf(edited), "Workout") { "$it min" }.single()
+        assertEquals("Evening walk", ribbon.title)
+        assertEquals(3.dp, activityDurationHeight(ribbon.loggedIntensity))
+    }
 
-        assertEquals(null, inferredDraft.intensity)
-        assertEquals(JournalIntensity.INTENSE, editedDraft.intensity)
-        val markers = buildJournalChartMarkers(listOf(inferred, edited), emptyMap(), "mmol/L")
-        assertEquals(3.dp, activityDurationHeight(markers[0].loggedActivityIntensity))
-        assertEquals(11.dp, activityDurationHeight(markers[1].loggedActivityIntensity))
+    @Test
+    fun explicitlyChangedEffortUsesOriginalProviderIntervalButUnknownEffortStaysNeutral() {
+        val imported = ribbonJournalEntry(120_000L).copy(durationMinutes = 90, intensity = JournalIntensity.INTENSE)
+        val provider = RibbonExercise(
+            imported.timestamp, imported.timestamp + 90 * 60_000L, requireNotNull(imported.sourceRecordId),
+            "Walking", "Park walk", "90 min",
+        )
+        val draft = buildDraft(imported, imported.type, imported.timestamp, "mmol/L", originalWorkout = provider)
+        val saved = requireNotNull(draft.copy(durationText = "40", intensity = JournalIntensity.MODERATE)
+            .toInput("mmol/L", null, emptyMap(), foodMacrosEnabled = false))
+        assertEquals(JournalIntensity.MODERATE, saved.intensity)
+        val edited = imported.copy(durationMinutes = saved.durationMinutes, intensity = saved.intensity,
+            originSource = JournalEntrySource.MANUAL)
+        val editedDraft = buildDraft(edited, edited.type, edited.timestamp, "mmol/L", originalWorkout = provider)
+        assertEquals(JournalIntensity.MODERATE, editedDraft.intensity)
+        val ribbon = mergeRibbonExercises(listOf(provider), listOf(edited), "Workout") { "$it min" }.single()
+        val withoutProvider = mergeRibbonExercises(emptyList(), listOf(edited), "Workout") { "$it min" }.single()
+        assertEquals(8.dp, activityDurationHeight(ribbon.loggedIntensity))
+        assertEquals(3.dp, activityDurationHeight(withoutProvider.loggedIntensity))
     }
 
     @Test

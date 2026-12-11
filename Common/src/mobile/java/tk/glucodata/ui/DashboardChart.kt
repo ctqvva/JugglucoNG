@@ -187,6 +187,7 @@ import tk.glucodata.ui.journal.journalTypeColor
 import tk.glucodata.data.journal.JournalCurveEvidence
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.GlucosePredictionSeries
 import tk.glucodata.data.prediction.GlucosePredictionSeriesKind
@@ -1555,9 +1556,11 @@ fun InteractiveGlucoseChart(
             (exercise.entryId ?: Long.MIN_VALUE + index) to exercise
         }.toMap()
     }
+    fun ribbonIntensity(marker: JournalChartMarker): JournalIntensity? =
+        exerciseByChipId[marker.entryId]?.loggedIntensity ?: marker.loggedActivityIntensity
     val activityIntervals = remember(journalMarkers, ribbonExercises) {
         journalMarkers.mapNotNull { marker ->
-            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, marker.loggedActivityIntensity) }
+            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, ribbonIntensity(marker)) }
         } + ribbonExercises.filter { it.entryId == null }.map { ActivityRibbonInterval(it.start, it.end) }
     }
     val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
@@ -4099,7 +4102,7 @@ fun InteractiveGlucoseChart(
                             marker.activityEnd?.let { end ->
                                 val endX = timeToDataX(end).coerceIn(0f, dataWidth)
                                 clipRect(right = dataWidth) {
-                                    drawActivityDuration(markerX, endX, markerY, tint, marker.loggedActivityIntensity)
+                                    drawActivityDuration(markerX, endX, markerY, tint, ribbonIntensity(marker))
                                 }
                                 return@forEach
                             }
@@ -4694,7 +4697,7 @@ fun InteractiveGlucoseChart(
                         val (ribbonX, chipX) = activityConnectorX(
                             anchorX, endX, chipLeft, chipRight, connectorUnderlapPx,
                         )
-                        val halfRibbonHeight = activityDurationHeight(marker.loggedActivityIntensity).toPx() / 2f
+                        val halfRibbonHeight = activityDurationHeight(ribbonIntensity(marker)).toPx() / 2f
                         val chipAbove = chipY < anchorY
                         val ribbonEdgeY = (anchorY + if (chipAbove) -halfRibbonHeight else halfRibbonHeight)
                             .coerceIn(0f, chartHeightPx)
@@ -4763,7 +4766,7 @@ fun InteractiveGlucoseChart(
                 val providerOnly = exercise != null && exercise.entryId == null
                 val hasChipAction = !providerOnly || group != null && !inOpenGroup
                 val touchInsetX = if (hasChipAction) ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f) else 0f
-                val activityDescription = exercise?.label ?: marker.loggedActivityIntensity?.let {
+                val activityDescription = exercise?.label ?: ribbonIntensity(marker)?.let {
                     "${marker.title} · ${stringResource(it.labelRes())}"
                 }
                 key(marker.entryId) {
@@ -4779,7 +4782,7 @@ fun InteractiveGlucoseChart(
                         dimmed = hiddenInPile,
                         hiddenFromAccessibility = hiddenInPile,
                         icon = if (marker.type == JournalEntryType.ACTIVITY) {
-                            activityChipIcon(exercise?.exerciseType, marker.loggedActivityIntensity)
+                            activityChipIcon(exercise?.exerciseType, ribbonIntensity(marker))
                         } else {
                             null
                         },

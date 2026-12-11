@@ -153,6 +153,8 @@ import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.healthConnectExerciseId
 import tk.glucodata.ui.loggedActivityIntensity
+import tk.glucodata.ui.LocalActivityChartHistory
+import tk.glucodata.ui.RibbonExercise
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -187,7 +189,9 @@ data class JournalEntryDraft(
     val pairWithDose: Boolean = false,
     val pairedAmountText: String = "",
     val foodItems: List<JournalDraftFoodItem> = emptyList(),
-    val recordFoodUses: Boolean = false
+    val recordFoodUses: Boolean = false,
+    // Preserve the saved value the forecast uses even when the editor cannot prove it was chosen.
+    val unselectedImportedWorkoutIntensity: JournalIntensity? = null,
 )
 
 data class JournalDoseProfile(
@@ -265,7 +269,7 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
-            loggedActivityIntensity = entry.loggedActivityIntensity,
+            loggedActivityIntensity = entry.loggedActivityIntensity(),
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
@@ -406,6 +410,7 @@ fun JournalEntrySheet(
     val activeFoods = remember(foods) { foods.filter { !it.isArchived } }
     val foodPicker = rememberFoodPickerState(activeFoods)
     val foodSuggestions = remember(activeFoods) { FoodCatalog.suggestions(activeFoods) }
+    val providerWorkouts = LocalActivityChartHistory.current?.exercises?.value.orEmpty()
     val initialDraft = remember(
         existingEntry?.id,
         initialType,
@@ -423,7 +428,10 @@ fun JournalEntrySheet(
             unit = unit,
             suggestedGlucoseMgDl = suggestedGlucoseMgDl,
             suggestedChartAnchorGlucoseMgDl = suggestedChartAnchorGlucoseMgDl,
-            suggestedAmountFraction = suggestedAmountFraction
+            suggestedAmountFraction = suggestedAmountFraction,
+            originalWorkout = existingEntry?.healthConnectExerciseId?.let { key ->
+                providerWorkouts.firstOrNull { it.recordKey == key }
+            },
         )
     }
     var draft by remember(
@@ -1195,7 +1203,8 @@ internal fun buildDraft(
     unit: String,
     suggestedGlucoseMgDl: Float? = null,
     suggestedChartAnchorGlucoseMgDl: Float? = null,
-    suggestedAmountFraction: Float? = null
+    suggestedAmountFraction: Float? = null,
+    originalWorkout: RibbonExercise? = null,
 ): JournalEntryDraft {
     if (existingEntry == null) {
         return JournalEntryDraft(
@@ -1230,11 +1239,10 @@ internal fun buildDraft(
         glucoseText = existingEntry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty(),
         durationText = existingEntry.durationMinutes?.toString().orEmpty(),
         note = existingEntry.note.orEmpty(),
-        // An imported duration-derived guess is not a user selection. Do not
-        // turn it into explicit effort merely because the user edits another field.
         intensity = if (existingEntry.healthConnectExerciseId != null) {
-            existingEntry.loggedActivityIntensity
+            existingEntry.loggedActivityIntensity(originalWorkout)
         } else existingEntry.intensity,
+        unselectedImportedWorkoutIntensity = existingEntry.healthConnectExerciseId?.let { existingEntry.intensity },
         insulinPresetId = existingEntry.insulinPresetId,
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
@@ -1462,7 +1470,7 @@ internal fun JournalEntryDraft.toInput(
                 title = titleValue,
                 note = noteValue,
                 durationMinutes = duration,
-                intensity = intensity,
+                intensity = intensity ?: unselectedImportedWorkoutIntensity,
                 glucoseValueMgDl = chartAnchorGlucoseMgDl
             )
         }
