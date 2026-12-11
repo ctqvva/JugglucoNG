@@ -490,20 +490,21 @@ fun DashboardScreen(
     // Deliberately not keyed on glucoseHistory: the markers do not depend on it,
     // and keying on it rebuilt the list — and so recomposed the chart — on every
     // new reading, once a minute, for an identical result.
-    val journalRowMarkers = remember(journalEnabled, dashboardJournalEntries, journalPresetsById, journalFoodsById, unit) {
+    val journalMarkerLocales = LocalConfiguration.current.locales
+    val journalRowMarkers = remember(journalEnabled, dashboardJournalEntries, journalPresetsById, journalFoodsById, unit, context, journalMarkerLocales) {
         if (!journalEnabled || dashboardJournalEntries.isEmpty()) {
             emptyList()
         } else {
-            buildJournalChartMarkers(dashboardJournalEntries, journalPresetsById, unit, journalFoodsById)
+            buildJournalChartMarkers(dashboardJournalEntries, journalPresetsById, unit, journalFoodsById, context = context)
         }
     }
     // Temp basals pile up from AAPS every few minutes and are never pruned, so their
     // markers are built off the main thread. The previous markers stay up meanwhile.
-    val tempBasalMarkers by produceState(initialValue = emptyList<JournalChartMarker>(), dashboardTempBasals, unit) {
+    val tempBasalMarkers by produceState(initialValue = emptyList<JournalChartMarker>(), dashboardTempBasals, unit, context, journalMarkerLocales) {
         value = if (dashboardTempBasals.isEmpty()) {
             emptyList()
         } else {
-            withContext(Dispatchers.Default) { buildJournalChartMarkers(dashboardTempBasals, emptyMap(), unit) }
+            withContext(Dispatchers.Default) { buildJournalChartMarkers(dashboardTempBasals, emptyMap(), unit, context = context) }
         }
     }
     val journalChartMarkers = remember(journalRowMarkers, tempBasalMarkers) {
