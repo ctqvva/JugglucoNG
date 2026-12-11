@@ -58,6 +58,10 @@ class SibionicsGs1ProSession(
 
     val currentState: State get() = state
 
+    /** Sensor activation time (unix seconds) once known; 0 while unknown. */
+    var activationAnchorSec: Long = 0L
+        private set
+
     fun start(): List<Action> {
         if (state != State.NEW) return listOf(Action.Failed("session already started"))
         state = State.AUTH
@@ -213,6 +217,7 @@ class SibionicsGs1ProSession(
         val clockNote = Action.Note("clock fields=${msg.fields}")
         val activationSec = msg.fields["iactivation_time"] as? Int ?: return listOf(clockNote) +
             enterStreaming("clock reply without activation time, read only")
+        if (activationSec > 0) activationAnchorSec = activationSec.toLong()
         return when {
             activationSec != 0 -> listOf(clockNote) +
                 enterStreaming("already activated (iactivation_time=$activationSec)")
@@ -250,6 +255,7 @@ class SibionicsGs1ProSession(
         if (msg.result != 1) {
             return fail("activation rejected result=${msg.result} error=${msg.errorCode}")
         }
+        activationAnchorSec = msg.itime.takeIf { it > 0 }?.toLong() ?: sentActivationSec
         return enterStreaming(
             "activated itime=${msg.itime} init_time=${msg.initTime} sent=$sentActivationSec",
         )
@@ -318,7 +324,15 @@ class SibionicsGs1ProSession(
         state = State.STREAMING
         val first = nextFirst()
         markHistorySent(first)
-        return listOf(Action.Note(note), send("history", historyFrame(first)))
+        // Diagnostic serial confirmation for the field log: subtype 14 (SN
+        // string) and subtype 18 (NFC exam-info SN) once authenticated.
+        // Replies arrive as SysInfo messages in STREAMING and are logged.
+        return listOf(
+            Action.Note(note),
+            send("history", historyFrame(first)),
+            send("sysinfo14", SibionicsV3Protocol.buildSysInfoQuery(cipher, iv, 14)),
+            send("sysinfo18", SibionicsV3Protocol.buildSysInfoQuery(cipher, iv, 18)),
+        )
     }
 
     private fun nextFirst(): Int = if (cursor <= 0) 0 else minOf(cursor + 1, 0xFFFF)

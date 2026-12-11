@@ -478,11 +478,19 @@ a successful authentication under any circumstances.
 ### First-build protocol (experimental GS1 Pro driver)
 
 Implemented as `SibionicsGs1ProBleManager` + `SibionicsGs1ProSession`
-(variant `GS1PRO_CN`, Bluetooth-list setup only, CN registration pair as
-first trial, persistent generated userId, log-only output). The protocol
-below is what that build executes:
-
-The first hardware build should be **log-only and non-destructive**:
+(variant `GS1PRO_CN`, QR/Bluetooth setup, CN→EU→PLAIN registration
+candidates, persistent generated userId). Hardware round 1 confirmed:
+CN REGISTERED auth succeeds first attempt; advertised identity is the
+QR-derived `D22605TV9X`; 0x2A24 reports `GS1p-…`; 0x2A25 reports the
+protocol-order MAC (`B7:7F:87:E2:5A:F1`), **not** the UDI (21) serial —
+identity verification therefore uses advertised identity + model +
+protocol-MAC consistency, never (21) vs 0x2A25 equality. The sensor
+reported `iactivation_time=0` (factory-new) and refused history until
+activated. Display-field readings are stored to Room + native mirror
+for graphs with all three fields logged; nothing is live-published
+(snapshot stays null), so unvalidated values reach neither alarms
+nor automated insulin delivery. The protocol below is what that build
+executes:
 
 1. Generate a persistent random numeric userId once per sensor
    (stored with the sensor record; never regenerated per connection).

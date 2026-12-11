@@ -123,7 +123,7 @@ class SibionicsGs1ProSessionTest {
         val actions = session.onNotification(clockReply(1_699_000_000))
         assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("already activated") })
         val sends = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
-        assertEquals(listOf("history"), sends.map { it.label })
+        assertEquals(listOf("history", "sysinfo14", "sysinfo18"), sends.map { it.label })
         // No BindIn was sent.
         assertTrue(sends.none { it.label == "bindin-single" })
     }

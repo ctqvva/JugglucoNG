@@ -14,7 +14,9 @@ import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.UUID
 import tk.glucodata.Applic
+import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
+import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SuperGattCallback
@@ -28,10 +30,12 @@ import tk.glucodata.drivers.ManagedSensorUiSnapshot
 import tk.glucodata.drivers.ManagedSensorViewModeStore
 
 /**
- * Experimental managed driver for the Sibionics GS1 Pro (China). Log-only:
- * it completes the V3 connection/data sequence and records every decoded
- * field to the connection log, but publishes no glucose anywhere and
- * stores nothing beyond the history cursor and the binding identity.
+ * Experimental managed driver for the Sibionics GS1 Pro (China). It
+ * completes the V3 connection/data sequence, logs every decoded field,
+ * and stores the sensor's display field to Room history + the native
+ * mirror for graphs. Nothing is live-published: no readings reach
+ * alarms or automated insulin delivery, and the managed current
+ * snapshot stays null, until hardware validation justifies more.
  * Temperature/activation safeguards follow the GS3 EU clock-gated policy
  * (see docs/sibionics-gs1pro-protocol.md §12); do not add publishing
  * until hardware traces settle which record field is authoritative.
@@ -63,6 +67,9 @@ class SibionicsGs1ProBleManager(
         private const val STALE_DATA_CHECK_MS = 90_000L
         private const val STALE_DATA_DISCONNECT_MS = 180_000L
         private const val LINK_WATCHDOG_MS = 180_000L
+        private const val RECORD_INTERVAL_MS = 60_000L
+        private const val MAX_FUTURE_DRIFT_MS = 2L * 60L * 60L * 1000L
+        private const val NATIVE_STREAM_CAPACITY_MINUTES = 21 * 24 * 60
         private const val CONNECT_CALLBACK_TIMEOUT_MS = 20_000L
         private const val HIGH_PRIORITY_MAX_MS = 3_000L
         private const val PRIORITY_SETTLE_DELAY_MS = 500L
@@ -96,8 +103,17 @@ class SibionicsGs1ProBleManager(
     private var sensCode: ByteArray? = null
     private var expectedSerial: String? = null
     private var pendingAddress: String? = null
+    @Volatile private var matchedViaIdentity: Boolean = false
+    @Volatile private var activationAnchorMs: Long = 0L
+    @Volatile private var lastStoredIndex: Int = 0
+    private var nativeShellStartSec: Long = 0L
+    private val mirrorLock = Any()
+    private val storeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SibionicsGs1Pro-store")
+    }
     private var addressAtRestore: String? = null
     private var readSerial: String? = null
+    private var readModel: String? = null
 
     /**
      * Re-read the whole setup record by its current canonical id. Called at
@@ -187,6 +203,8 @@ class SibionicsGs1ProBleManager(
         // derived short codes are never treated as a sensitivity code.
         refreshSetupRecord(context)
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
+        activationAnchorMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+        lastStoredIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
         // Bounded registration candidates, tried CN first (this is a CN-market
         // sensor), then EU, then PLAIN with the CN key (session-side order).
         val cnKey = SibionicsV3Protocol.deriveSessionKey(
@@ -320,6 +338,7 @@ class SibionicsGs1ProBleManager(
 
     override fun close() {
         handler.removeCallbacksAndMessages(null)
+        storeExecutor.shutdown()
         runCatching { handlerThread.quitSafely() }
         super.close()
     }
@@ -329,7 +348,11 @@ class SibionicsGs1ProBleManager(
         val scanned = SibionicsConstants.normalizeBleAddress(address)
         if (isIncompatible(scanned)) return false
         val known = knownBleAddress()
-        if (known != null && scanned != null) return known.equals(scanned, ignoreCase = true)
+        if (known != null && scanned != null) {
+            val bound = known.equals(scanned, ignoreCase = true)
+            if (bound) matchedViaIdentity = true
+            return bound
+        }
         val name = SibionicsConstants.normalizeBleName(deviceName)
         val bleName = SibionicsConstants.normalizeBleName(
             record?.bleName ?: SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.bleName,
@@ -341,7 +364,10 @@ class SibionicsGs1ProBleManager(
         // token) to a different physical sensor. Unmatched candidates are
         // logged so field captures can confirm the advertised-name format.
         val matched = bleName.length >= 6 && name.contains(bleName, ignoreCase = true)
-        if (matched) return true
+        if (matched) {
+            matchedViaIdentity = true
+            return true
+        }
         // Unbound records (QR/manual setup without a selected device) have no
         // verified advertised name yet — and hardware shows GS1 Pro does not
         // advertise GS1P/GS1H names at all. Accept any named candidate for
@@ -352,6 +378,7 @@ class SibionicsGs1ProBleManager(
         if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
             expectedSerial != null && name.isNotBlank()
         ) {
+            matchedViaIdentity = false
             Log.i(
                 TAG,
                 "gs1pro unverified candidate name=$name address=$address serial=$SerialNumber",
@@ -580,6 +607,9 @@ class SibionicsGs1ProBleManager(
             if (characteristic.uuid == UUID_SERIAL_NUMBER && text.isNotEmpty()) {
                 readSerial = text
             }
+            if (characteristic.uuid == UUID_MODEL_NUMBER && text.isNotEmpty()) {
+                readModel = text
+            }
             Log.i(
                 TAG,
                 "device info ${characteristic.uuid} status=$status text='$text' " +
@@ -608,31 +638,63 @@ class SibionicsGs1ProBleManager(
      * the device is rejected, so a nearby different GS1 Pro can never capture
      * this record (or receive its sensitivity token at activation).
      */
+    /**
+     * Identity evidence, reconciled with hardware: the advertised name carries
+     * the QR-derived identity (D22605TV9X), 0x2A24 reports GS1p-…, and 0x2A25
+     * reports the protocol-order MAC (reversed BLE address) — NOT the UDI (21)
+     * serial. Verification therefore uses name match + model prefix + protocol
+     * MAC consistency; the (21) comparison is kept only as a diagnostic.
+     * Mismatched serial representations proceed unverified (diagnostic auth
+     * and read-only acquisition allowed, activation withheld by the session);
+     * only a device that matches nothing and is not even a GS1P/GS1H model is
+     * rejected outright.
+     */
+    private fun protocolMacFormatted(address: String?): String? {
+        val bytes = SibionicsV3Protocol.macStringToProtocolBytes(address ?: return null)
+        if (bytes.all { it == 0xFF.toByte() }) return null
+        return bytes.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+    }
+
+    private fun modelIsGs1Pro(): Boolean {
+        val model = readModel?.uppercase(java.util.Locale.US).orEmpty()
+        return model.startsWith("GS1P") || model.startsWith("GS1H")
+    }
+
+    private fun deviceSerialMatchesProtocolMac(): Boolean {
+        val expected = protocolMacFormatted(knownBleAddress()) ?: return false
+        val read = readSerial?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
+        return read.isNotEmpty() && read.equals(expected.replace(":", ""), ignoreCase = true)
+    }
+
     private fun verifyIdentityOrProceed(gatt: BluetoothGatt) {
-        // Verified = no label serial to contradict (explicit Bluetooth
-        // selection bound the address at setup), or label serial present and
-        // matched by the device read. Anything else proceeds unverified:
-        // diagnostic authentication/read-only acquisition is allowed, the
-        // candidate address is not persisted, and the session withholds
-        // activation (identityVerified=false at handshake).
-        val verified = expectedSerial == null ||
-            (readSerial != null && SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial))
-        if (verified) {
-            persistPendingAddress()
-        } else {
-            // Hardware finding: the 0x2A25 representation differs from the
-            // printed (21) serial on real GS1 Pro units, so a mismatch is
-            // logged with both representations rather than blocking the
-            // diagnostic connection.
-            val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
-            Log.w(
-                TAG,
-                "identity serial mismatch (proceeding unverified): label serial=$expectedSerial " +
-                    "device serial=$readSerial address=$connected serial=$SerialNumber",
-            )
+        val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+        val serial21Matches = readSerial != null &&
+            SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)
+        val macMatches = deviceSerialMatchesProtocolMac()
+        val modelOk = modelIsGs1Pro()
+        val nameMatched = matchedViaIdentity
+        Log.i(
+            TAG,
+            "identity evidence: nameMatched=$nameMatched model=$readModel modelOk=$modelOk " +
+                "serial21Matches=$serial21Matches macMatches=$macMatches " +
+                "labelSerial=$expectedSerial deviceSerial=$readSerial address=$connected " +
+                "serial=$SerialNumber",
+        )
+        val wrongDeviceType = readModel != null && !modelOk && !macMatches && !serial21Matches
+        if (wrongDeviceType) {
             pendingAddress = null
             mActiveDeviceAddress = addressAtRestore
-                ?: SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+            rejectIncompatibleDevice(gatt, "model mismatch")
+            return
+        }
+        // Persist the staged address only on verified identity evidence:
+        // bound-address/name match plus (serial match, MAC match, or no label
+        // serial to contradict). Pure candidates stay unpersisted.
+        if (nameMatched && (expectedSerial == null || serial21Matches || macMatches)) {
+            persistPendingAddress()
+        } else {
+            pendingAddress = null
+            if (addressAtRestore != null) mActiveDeviceAddress = addressAtRestore
         }
         enableNotifications(gatt)
     }
@@ -742,12 +804,20 @@ class SibionicsGs1ProBleManager(
         }
         lastFailure = ""
         val cursor = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, SerialNumber) } ?: 0
-        // Verified = user-selected device with no label serial to contradict,
-        // or label serial present and matched by the device read. A present
-        // label serial with no device read stays unverified: communication is
-        // allowed, activation is not (session-side gate).
-        val identityVerified = expectedSerial == null ||
-            (readSerial != null && SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial))
+        // Verified = explicit user selection with no label serial to contradict,
+        // a matched device serial, or a QR-scanned sensitivity token on a
+        // name/address-matched connection (explicit user confirmation of this
+        // physical sensor). Serial representation differences alone (hardware
+        // finding) no longer block activation in that last case.
+        val serialMatches = readSerial != null &&
+            SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)
+        // Verified = name/address-matched connection plus any of: no label
+        // serial to contradict (explicit Bluetooth selection), UDI (21) serial
+        // matched by the device read, or protocol-MAC consistency with the
+        // 0x2A25 read (hardware: 0x2A25 carries the reversed MAC, not (21)).
+        // Communication is allowed either way; activation is not.
+        val identityVerified = matchedViaIdentity &&
+            (expectedSerial == null || serialMatches || deviceSerialMatchesProtocolMac())
         val newSession = SibionicsGs1ProSession(
             macProtocol6 = macProtocol,
             sessionKeys = sessionKeys,
@@ -815,7 +885,7 @@ class SibionicsGs1ProBleManager(
                     phase = Phase.STREAMING
                     lastPageMs = System.currentTimeMillis()
                     scheduleStaleDataCheck()
-                    Log.i(TAG, "streaming (log-only) serial=$SerialNumber")
+                    Log.i(TAG, "streaming (experimental display, no live publish) serial=$SerialNumber")
                 }
                 setStatus(
                     if (lastPageMs > 0L && System.currentTimeMillis() - lastPageMs <= 120_000L) {
@@ -836,6 +906,8 @@ class SibionicsGs1ProBleManager(
         }
     }
 
+    private data class StoredReading(val index: Int, val sampleMs: Long, val mgdl: Float, val tempC: Float)
+
     private fun logPage(action: SibionicsGs1ProSession.Action.Page) {
         val arrivalMs = System.currentTimeMillis()
         Log.i(
@@ -843,9 +915,7 @@ class SibionicsGs1ProBleManager(
             "page cmd=0x${action.cmd.toString(16)} count=${action.records.size} arrivalMs=$arrivalMs " +
                 "serial=$SerialNumber",
         )
-        var maxIndex = -1
         for (rec in action.records) {
-            if (rec.index > maxIndex) maxIndex = rec.index
             val algoBytes = byteArrayOf(
                 (rec.algorithmGlucose and 0xFF).toByte(),
                 ((rec.algorithmGlucose shr 8) and 0xFF).toByte(),
@@ -862,14 +932,114 @@ class SibionicsGs1ProBleManager(
                     "arrivalMs=$arrivalMs serial=$SerialNumber",
             )
         }
-        if (maxIndex >= 0) {
-            // Monotonic: an overlapping older page must never regress the cursor.
-            Applic.app?.let { ctx ->
-                if (maxIndex > SibionicsRegistry.loadLastIndex(ctx, SerialNumber)) {
-                    SibionicsRegistry.saveLastIndex(ctx, SerialNumber, maxIndex)
-                }
+        storePage(action, arrivalMs)
+    }
+
+    /**
+     * Experimental display path: the sensor's display field (record +6) is
+     * stored to Room history and mirrored into the native shell for graphs.
+     * Nothing is live-published (no processExternalCurrentReading), and the
+     * managed current snapshot stays null, so unvalidated values reach
+     * neither alarms nor automated insulin delivery. All three fields stay
+     * in the log above for field comparison.
+     */
+    private fun storePage(action: SibionicsGs1ProSession.Action.Page, arrivalMs: Long) {
+        if (activationAnchorMs <= 0L) {
+            val anchorSec = session?.activationAnchorSec ?: 0L
+            if (anchorSec > 0L) {
+                activationAnchorMs = anchorSec * 1000L
+                Applic.app?.let { SibionicsRegistry.saveStartTimeMs(it, SerialNumber, activationAnchorMs) }
+                Log.i(TAG, "activation anchor from sensor clock=${activationAnchorMs}ms serial=$SerialNumber")
             }
         }
+        if (activationAnchorMs <= 0L) {
+            // Clock unavailable: estimate the anchor from the newest record in
+            // this page (index + reindex = last index the sensor holds).
+            val newest = action.records.minByOrNull { it.reindex } ?: return
+            val estimated = arrivalMs - (newest.index + newest.reindex) * RECORD_INTERVAL_MS
+            if (estimated <= 0L) return
+            activationAnchorMs = estimated
+            Applic.app?.let { SibionicsRegistry.saveStartTimeMs(it, SerialNumber, estimated) }
+            Log.i(TAG, "activation anchor estimated=${estimated}ms serial=$SerialNumber")
+        }
+        val readings = action.records
+            .filter { it.index > lastStoredIndex }
+            .mapNotNull { rec ->
+                val display = rec.displayGlucose
+                if (display <= 0 || display >= 0xFF00 || display > 500) {
+                    null
+                } else {
+                    val sampleMs = activationAnchorMs + rec.index * RECORD_INTERVAL_MS
+                    if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
+                        null
+                    } else {
+                        StoredReading(
+                            index = rec.index,
+                            sampleMs = sampleMs,
+                            mgdl = display / 10f * SibionicsConstants.MGDL_PER_MMOLL,
+                            tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
+                        )
+                    }
+                }
+            }
+            .sortedBy { it.index }
+        val skipped = action.records.size - readings.size
+        if (skipped > 0) {
+            Log.w(TAG, "page skipped $skipped record(s) serial=$SerialNumber")
+        }
+        if (readings.isEmpty()) return
+        storeExecutor.execute {
+            val mirrored = mirrorIntoNative(readings)
+            val storedRoom = runCatching {
+                HistorySyncAccess.storeSensorHistoryBatchBlocking(
+                    SerialNumber,
+                    LongArray(readings.size) { readings[it].sampleMs },
+                    FloatArray(readings.size) { readings[it].mgdl },
+                    FloatArray(readings.size) { readings[it].mgdl },
+                )
+            }.getOrDefault(false)
+            if (mirrored || storedRoom) {
+                synchronized(this) {
+                    val maxIndex = readings.maxOf { it.index }
+                    if (maxIndex > lastStoredIndex) {
+                        lastStoredIndex = maxIndex
+                        Applic.app?.let { SibionicsRegistry.saveLastIndex(it, SerialNumber, maxIndex) }
+                    }
+                }
+            }
+            Log.i(
+                TAG,
+                "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
+                    "serial=$SerialNumber",
+            )
+        }
+    }
+
+    private fun mirrorIntoNative(readings: List<StoredReading>): Boolean = synchronized(mirrorLock) {
+        val name = SerialNumber ?: return false
+        runCatching {
+            val startSec = (activationAnchorMs / 1000L).takeIf { it > 0L }
+                ?: (readings.first().sampleMs / 1000L - 3600L).coerceAtLeast(1L)
+            if (nativeShellStartSec == 0L) {
+                if (Natives.ensureSensorShellWithCapacity(name, startSec, NATIVE_STREAM_CAPACITY_MINUTES) == 0L) {
+                    Natives.ensureSensorShell(name, startSec)
+                }
+                Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.SIBIONICS.nativeCode)
+                if (!Natives.hasSensorStreamCapacity(name, NATIVE_STREAM_CAPACITY_MINUTES)) {
+                    Log.e(TAG, "native stream capacity unavailable for $name")
+                    return@runCatching false
+                }
+                nativeShellStartSec = startSec
+            }
+            // Native scales glucose x10 internally; callers pass mg/dL / 10.
+            val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
+            val values = FloatArray(readings.size) { readings[it].mgdl / 10f }
+            val raws = FloatArray(readings.size) { readings[it].mgdl }
+            val temperatures = FloatArray(readings.size) { readings[it].tempC }
+            Natives.addGlucoseStreamBatchWithRawTemp(times, values, raws, temperatures, name) == readings.size
+        }.onFailure {
+            Log.stack(TAG, "mirrorIntoNative", it)
+        }.getOrDefault(false)
     }
 
     private fun onSessionFailed(reason: String) {
@@ -1112,6 +1282,8 @@ class SibionicsGs1ProBleManager(
         infoReadsRemaining = 0
         pendingInfoReads.clear()
         readSerial = null
+        readModel = null
+        matchedViaIdentity = false
         handler.removeCallbacks(discoveryRetryRunnable)
         handler.removeCallbacks(infoReadTimeoutRunnable)
         handler.removeCallbacks(stepTimeoutRunnable)
@@ -1132,7 +1304,7 @@ class SibionicsGs1ProBleManager(
         closeGattTransport()
     }
 
-    // ---- maintenance / UI: log-only driver publishes no glucose ----
+    // ---- maintenance / UI: experimental driver publishes no live glucose ----
 
     override fun supportsResetAction(): Boolean = false
 
@@ -1160,7 +1332,7 @@ class SibionicsGs1ProBleManager(
             supportsManualCalibration = false,
             supportsHardwareReset = false,
             supportsClearCalibration = false,
-            sensorDetailTelemetry = "GS1 Pro experimental • log-only",
+            sensorDetailTelemetry = "GS1 Pro experimental • history only",
             isVendorPaired = true,
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
             sensorRemainingHours = -1,
