@@ -193,6 +193,7 @@ import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.journal.journalMealMacroText
 import tk.glucodata.ui.util.ExpressiveMotion
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.viewmodel.SensorColors
 import java.text.NumberFormat
@@ -4755,7 +4756,7 @@ fun InteractiveGlucoseChart(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                text = rememberDisplayDateFormat(dateSkeleton = "")
                                     .format(java.util.Date(actionTimestamp)),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4773,8 +4774,9 @@ fun InteractiveGlucoseChart(
             val isToday = headerDay == localDayIndex(now)
             val isRecent = abs(now - centerTime) < 4 * 60 * 60 * 1000L // 4 Hour buffer for "just started" days
             val showHeaderDate = !isToday && !isRecent
-            val headerDate = remember(headerDay) {
-                java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(java.util.Date(centerTime))
+            val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
+            val headerDate = remember(headerDay, headerDateFormatter) {
+                headerDateFormatter.format(java.util.Date(centerTime))
             }
 
             val dateTextBaselinePx = chartHeaderTextBaseline(headerDate, backdropAlpha)
@@ -4983,7 +4985,7 @@ fun InteractiveGlucoseChart(
                                 Text(
                                     text = stringResource(
                                         R.string.journal_active_insulin_until,
-                                        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                        rememberDisplayDateFormat(dateSkeleton = "")
                                             .format(java.util.Date(activeUntil))
                                     ),
                                     style = MaterialTheme.typography.bodySmall,

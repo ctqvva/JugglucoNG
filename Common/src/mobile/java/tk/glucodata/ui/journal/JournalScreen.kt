@@ -72,7 +72,8 @@ import tk.glucodata.ui.ascendingByTimestamp
 import tk.glucodata.ui.rowTrendHistory
 import tk.glucodata.ui.uniqueRowKeys
 import tk.glucodata.ui.util.ConnectedButtonGroup
-import java.text.SimpleDateFormat
+import tk.glucodata.ui.util.createDisplayDateFormat
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -162,8 +163,10 @@ fun JournalScreen(
     val filteredEntries = remember(journalEntries, selectedTypes) {
         journalEntries.filter { it.type in selectedTypes }
     }
-    val sections = remember(filteredEntries, sortedHistory, glucoseAnchors) {
-        buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors)
+    val sectionLocale = Locale.getDefault()
+    val sectionTimeZone = java.util.TimeZone.getDefault()
+    val sections = remember(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone) {
+        buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone)
     }
     // Not keyed on the history: the markers do not depend on it, and keying on
     // it rebuilt them — and so recomposed the chart — on every new reading.
@@ -520,7 +523,7 @@ private fun JournalMetricsPanel(
     val cobGrams = rememberJournalCob(nowMillis, entries)
     val iobUnits = activeInsulin?.iobUnits?.coerceAtLeast(0f) ?: 0f
     val eiobUnits = activeInsulin?.eiobUnits?.coerceAtLeast(0f) ?: 0f
-    val activeUntilFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val activeUntilFormatter = rememberDisplayDateFormat(dateSkeleton = "")
     val eiobText = if (showEiob) {
         stringResource(R.string.journal_metric_eiob, formatJournalIob(eiobUnits))
     } else {
@@ -772,10 +775,12 @@ private fun JournalTypeFilter(
 private fun buildJournalSections(
     entries: List<JournalEntry>,
     points: List<GlucosePoint>,
-    anchors: Map<Long, JournalGlucoseAnchor>?
+    anchors: Map<Long, JournalGlucoseAnchor>?,
+    locale: Locale,
+    timeZone: java.util.TimeZone,
 ): List<JournalDateSection> {
     if (entries.isEmpty()) return emptyList()
-    val formatter = SimpleDateFormat("MMM d", Locale.getDefault())
+    val formatter = createDisplayDateFormat("MMMd", null, locale, timeZone)
     val zone = ZoneId.systemDefault()
     val items = entries
         .groupBy { it.timestamp }
