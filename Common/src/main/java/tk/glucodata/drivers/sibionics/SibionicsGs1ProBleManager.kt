@@ -94,6 +94,24 @@ class SibionicsGs1ProBleManager(
 
     private var userId: String = ""
     private var sensCode: ByteArray? = null
+    private var expectedSerial: String? = null
+    private var addressAtRestore: String? = null
+    private var readSerial: String? = null
+
+    /**
+     * Re-read the persisted sensitivity token. Called at restore, at setup
+     * refresh (a label scanned after Bluetooth-only setup), and again at
+     * handshake, so a token saved after this callback was created is used
+     * instead of leaving a factory-new sensor read-only until restart.
+     */
+    fun refreshSensCode(context: Context) {
+        val resolved = SibionicsRegistry.loadGs1ProSensCode(context, SerialNumber)
+            ?.let { SibionicsV3Protocol.sensCodeBytes(it) }
+        if (sensCode.contentEquals(resolved) != true) {
+            sensCode = resolved
+            Log.i(TAG, "sens code refreshed present=${resolved != null} serial=$SerialNumber")
+        }
+    }
     private var sessionKey: ByteArray? = null
     private var sessionKeys: List<Pair<String, ByteArray>> = emptyList()
     private var infoReadsRemaining = 0
@@ -132,8 +150,9 @@ class SibionicsGs1ProBleManager(
         // Sensitivity only ever comes from the (240) field of a scanned UDI
         // label, persisted at setup with its provenance (see Registry). Name-
         // derived short codes are never treated as a sensitivity code.
-        sensCode = SibionicsRegistry.loadGs1ProSensCode(context, SerialNumber)
-            ?.let { SibionicsV3Protocol.sensCodeBytes(it) }
+        refreshSensCode(context)
+        expectedSerial = SibionicsRegistry.loadGs1ProSerial(context, SerialNumber)
+        addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         // Bounded registration candidates, tried CN first (this is a CN-market
         // sensor), then EU, then PLAIN with the CN key (session-side order).
         val cnKey = SibionicsV3Protocol.deriveSessionKey(
@@ -454,7 +473,7 @@ class SibionicsGs1ProBleManager(
         if (phase == Phase.READING_INFO) {
             Log.w(TAG, "device info read timed out; continuing serial=$SerialNumber")
             val gatt = mBluetoothGatt ?: return@Runnable
-            enableNotifications(gatt)
+            verifyIdentityOrProceed(gatt)
         }
     }
 
@@ -489,6 +508,9 @@ class SibionicsGs1ProBleManager(
         handler.post {
             if (gatt !== mBluetoothGatt || phase != Phase.READING_INFO) return@post
             val text = snapshot.toString(Charsets.UTF_8).trim { it <= ' ' }
+            if (characteristic.uuid == UUID_SERIAL_NUMBER && text.isNotEmpty()) {
+                readSerial = text
+            }
             Log.i(
                 TAG,
                 "device info ${characteristic.uuid} status=$status text='$text' " +
@@ -506,8 +528,46 @@ class SibionicsGs1ProBleManager(
                 return@post
             }
             handler.removeCallbacks(infoReadTimeoutRunnable)
-            enableNotifications(gatt)
+            verifyIdentityOrProceed(gatt)
         }
+    }
+
+    /**
+     * Before any handshake bytes or address binding stick: when the label
+     * carried a (21) serial and the connected device reported one, they must
+     * agree. On mismatch the address saved at connect time is reverted and
+     * the device is rejected, so a nearby different GS1 Pro can never capture
+     * this record (or receive its sensitivity token at activation).
+     */
+    private fun verifyIdentityOrProceed(gatt: BluetoothGatt) {
+        if (SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)) {
+            enableNotifications(gatt)
+            return
+        }
+        val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+        Log.w(
+            TAG,
+            "identity mismatch: label serial=$expectedSerial device serial=$readSerial " +
+                "address=$connected; refusing handshake serial=$SerialNumber",
+        )
+        val ctx = Applic.app
+        val rec = record
+        val previous = addressAtRestore
+        if (ctx != null && rec != null && connected != null &&
+            previous != null && !previous.equals(connected, ignoreCase = true)
+        ) {
+            SibionicsRegistry.ensureSensorRecord(
+                context = ctx,
+                rawInput = rec.displayName,
+                address = previous,
+                displayName = rec.displayName,
+                variant = rec.variant,
+                shortCodeOverride = rec.shortCode,
+                bleNameOverride = rec.bleName,
+            )
+            record = SibionicsRegistry.findRecord(ctx, SerialNumber)
+        }
+        rejectIncompatibleDevice(gatt, "serial mismatch")
     }
 
     @Suppress("DEPRECATION")
@@ -593,6 +653,7 @@ class SibionicsGs1ProBleManager(
 
     private fun startHandshake() {
         if (phase == Phase.HANDSHAKE || phase == Phase.STREAMING) return
+        Applic.app?.let { refreshSensCode(it) }
         handler.removeCallbacks(stepTimeoutRunnable)
         val address = knownBleAddress()
         if (address == null || sessionKeys.isEmpty()) {
@@ -976,6 +1037,7 @@ class SibionicsGs1ProBleManager(
         mtu = 23
         infoReadsRemaining = 0
         pendingInfoReads.clear()
+        readSerial = null
         handler.removeCallbacks(discoveryRetryRunnable)
         handler.removeCallbacks(infoReadTimeoutRunnable)
         handler.removeCallbacks(stepTimeoutRunnable)

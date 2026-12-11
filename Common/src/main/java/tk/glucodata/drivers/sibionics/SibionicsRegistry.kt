@@ -45,6 +45,7 @@ object SibionicsRegistry {
     private const val PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX = "sibionics_managed_calibration_baseline_"
     private const val PREF_GS1PRO_USER_ID_PREFIX = "sibionics_managed_gs1pro_user_id_"
     private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
+    private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -313,6 +314,7 @@ object SibionicsRegistry {
             if (sensToken != null) {
                 saveGs1ProSensCode(context, sensorId, sensToken)
             }
+            parseGs1ProUdi(rawInput)?.let { saveGs1ProSerial(context, sensorId, it.serial) }
         }
         if (identity.probeCode.isNotEmpty()) {
             prefs(context).edit().putString(PREF_PROBE_CODE_PREFIX + sensorId, identity.probeCode).apply()
@@ -377,6 +379,9 @@ object SibionicsRegistry {
         SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
             ?.filter { record.matchesId(it.SerialNumber) }
             ?.forEach { it.refreshProbeCalibration(context) }
+        SensorBluetooth.mygatts()?.filterIsInstance<SibionicsGs1ProBleManager>()
+            ?.filter { record.matchesId(it.SerialNumber) }
+            ?.forEach { it.refreshSensCode(context) }
         runCatching {
             if (tk.glucodata.Natives.getusebluetooth()) {
                 SensorBluetooth.updateDevices()
@@ -462,6 +467,7 @@ object SibionicsRegistry {
             if (!preserveResumeState) {
                 remove(PREF_GS1PRO_USER_ID_PREFIX + id)
                 remove(PREF_GS1PRO_SENS_PREFIX + id)
+                remove(PREF_GS1PRO_SERIAL_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -985,6 +991,27 @@ object SibionicsRegistry {
     fun saveGs1ProSensCode(context: Context, sensorId: String, sensCode: String) {
         if (sensCode.isBlank()) return
         prefs(context).edit().putString(PREF_GS1PRO_SENS_PREFIX + sensorId, sensCode).apply()
+    }
+
+    /** (21) serial from the scanned GS1 Pro label, for connected-device verification. */
+    fun loadGs1ProSerial(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_SERIAL_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProSerial(context: Context, sensorId: String, serial: String) {
+        if (serial.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_SERIAL_PREFIX + sensorId, serial).apply()
+    }
+
+    /**
+     * Whether a 0x2A25 serial read may be the scanned sensor. Absence on either
+     * side is not a mismatch (Bluetooth-bound records have no label serial);
+     * present-but-different on both sides is.
+     */
+    internal fun gs1ProSerialMatches(expected: String?, read: String?): Boolean {
+        val e = expected?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
+        val r = read?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
+        return e.isEmpty() || r.isEmpty() || e.equals(r, ignoreCase = true)
     }
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {

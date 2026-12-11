@@ -192,6 +192,14 @@ class SibionicsDeviceBindingTest {
     }
 
     @Test
+    fun gs1ProSerialMatchRequiresAgreementWhenBothPresent() {
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", "0d2s2260517fr79"))
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", null))
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches(null, "0D2S2260517FR79"))
+        assertFalse(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", "0D2S9999999ZZ99"))
+    }
+
+    @Test
     fun acceptsObservedGs1QrPayloadsAcrossManagedVariants() {
         val payloads = listOf(
             SibionicsConstants.Variant.EU to
