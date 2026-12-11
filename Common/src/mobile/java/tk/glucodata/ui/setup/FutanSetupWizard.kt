@@ -197,7 +197,7 @@ fun FutanSetupWizard(
                                 SensorType.FUTAN,
                                 title = stringResource(R.string.scan_sensor_qr_desc),
                                 subtitle = stringResource(R.string.sensor_type_futan),
-                                compact = rememberSensorHeroCompact(sharesScreen = false),
+                                compact = rememberSensorHeroCompact(sharesScreen = !failed),
                             )
 
                             Spacer(modifier = Modifier.height(ui.spacerMedium))
