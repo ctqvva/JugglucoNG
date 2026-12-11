@@ -1761,8 +1761,6 @@
     <string name="journal_insulin_chart_separate">Cada dose separadamente</string>
     <string name="notification_settings_title">Configurações de notificação</string>
     <string name="notification_settings_subtitle">Personalizar a área de notificações</string>
-    <string name="lock_screen_aod">Tela de bloqueio (AOD)</string>
-    <string name="aod_settings_title">Configurações de AOD</string>
     <string name="aod_show_on_lockscreen">Mostrar na tela de bloqueio</string>
     <string name="aod_show_on_lockscreen_desc">Mostrar também quando a tela está ligada e bloqueada</string>
     <string name="customize_always_on_display">Personalizar a tela sempre ativa</string>
