@@ -141,9 +141,44 @@ object SibionicsRegistry {
             if ((body.length - index) % 2 == 1) digit * 3 else digit
         }.sum()
         if ((10 - checksum % 10) % 10 != gtin.last().digitToInt()) return null
-        if (deriveNativeQrName(source) == null) return null
+        if (deriveNativeQrName(source) == null && parseGs1ProUdi(source) == null) return null
         return match
     }
+
+    /**
+     * GS1 Pro UDI fields (01) GTIN, (10) batch, (21) serial, (240) additional
+     * identifier. The (240) value ends with the printed 8-char connection code;
+     * the BLE identity observed in the field is batch[2..8] + connection-code
+     * head (e.g. batch LTD2260517B + GJ8TV9X458C -> D22605TV9X...TV9X...), which
+     * the legacy positional windows in [deriveNativeQrName] cannot reproduce
+     * once (240) is appended, so GS1 Pro gets structured extraction instead.
+     */
+    internal data class Gs1ProUdi(
+        val batch: String,
+        val serial: String,
+        val additional: String,
+    ) {
+        val connectionCode: String get() = additional.takeLast(8)
+        val sensToken: String get() = connectionCode.takeLast(4)
+
+        /** Candidate advertised identity: batch fragment + connection-code head. */
+        val bleIdentity: String get() = batch.drop(2).take(6) + connectionCode.take(4)
+    }
+
+    internal fun parseGs1ProUdi(source: String?): Gs1ProUdi? {
+        val cleaned = cleanQrPayload(source)
+        val match = GS1PRO_UDI_PATTERN.matchEntire(cleaned) ?: return null
+        val batch = match.groupValues[1]
+        val serial = match.groupValues[2]
+        val additional = match.groupValues[3]
+        if (batch.length < 8 || serial.length < 8 || additional.length < 8) return null
+        return Gs1ProUdi(batch, serial, additional)
+    }
+
+    private val GS1PRO_UDI_PATTERN = Regex(
+        "^\u001D?01\\d{14}\u001D?11\\d{6}\u001D?17\\d{6}\u001D?10([A-Z0-9]+?)" +
+            "\u001D?21([A-Z0-9]+?)\u001D?240([A-Z0-9]+)\u001D?$",
+    )
 
     @JvmStatic
     fun buildIdentity(
@@ -151,6 +186,20 @@ object SibionicsRegistry {
         bleName: String?,
         variant: SibionicsConstants.Variant,
     ): SetupIdentity {
+        if (variant == SibionicsConstants.Variant.GS1PRO_CN) {
+            parseGs1ProUdi(rawInput)?.let { udi ->
+                val advertised = deriveBleName(bleName)
+                    ?: SibionicsConstants.normalizeBleName(bleName).takeIf { it.isNotBlank() }
+                    ?: udi.bleIdentity
+                return SetupIdentity(
+                    sensorId = SibionicsConstants.canonicalSensorId(udi.bleIdentity),
+                    displayName = udi.bleIdentity,
+                    shortCode = udi.connectionCode,
+                    bleName = advertised,
+                    qrDerived = true,
+                )
+            }
+        }
         val normalizedBle = SibionicsConstants.normalizeBleName(bleName)
         val normalizedRaw = SibionicsConstants.normalizeBleName(rawInput)
         // The native V120 identity window is defined against the framed QR payload. Keep GS
@@ -260,8 +309,7 @@ object SibionicsRegistry {
             // scanned UDI label yields a sens token (its last 4 chars, the tail
             // of the printed connection code). Bluetooth-list and manual setups
             // carry no token, and activation stays disabled for them.
-            val sensToken = supportedQrMatch(rawInput)?.groupValues?.getOrNull(3)
-                ?.takeIf { it.length >= 4 }?.takeLast(4)
+            val sensToken = parseGs1ProUdi(rawInput)?.sensToken
             if (sensToken != null) {
                 saveGs1ProSensCode(context, sensorId, sensToken)
             }
