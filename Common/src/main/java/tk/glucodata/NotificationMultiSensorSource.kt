@@ -69,6 +69,15 @@ object NotificationMultiSensorSource {
         if (readingMillis > 0L) "$UNAVAILABLE_VALUE ${SensorReadingAge.format(context, readingMillis)}"
         else UNAVAILABLE_VALUE
 
+    /** One compact line per selected sensor, without age or raw/calibration lanes. */
+    @JvmStatic
+    fun statusIconPeerTexts(peers: List<NotificationChartDrawer.ValueItem?>?): List<String> =
+        peers.orEmpty().mapNotNull { peer ->
+            val text = peer?.text?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (text == UNAVAILABLE_VALUE || text.startsWith("$UNAVAILABLE_VALUE ")) UNAVAILABLE_VALUE
+            else text.substringBefore(" · ")
+        }
+
     /**
      * One selected peer (non-primary) sensor with its current snapshot.
      * [snapshot] is null when the peer has no fresh reading.
