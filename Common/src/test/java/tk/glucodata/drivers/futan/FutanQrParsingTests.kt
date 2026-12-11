@@ -14,6 +14,16 @@ class FutanQrParsingTests {
         "01$gtin" + "11261014" + "17271013" + "10CC26101401" + "21$serial"
 
     @Test
+    fun manualSerialUsesTheSameCredentialsAsTheBoxCode() {
+        val serial = "0000000000ABCD"
+        val manual = FutanQrCode.fromSerial("  ${serial.lowercase()}  ")
+        check(manual != null)
+        check(manual == FutanQrCode.parse(payload(serial)))
+        assertNull(FutanQrCode.fromSerial(serial.dropLast(1)))
+        assertNull(FutanQrCode.fromSerial("Z" + serial.drop(1)))
+    }
+
+    @Test
     fun theSerialIsTheLastFourteenCharacters() {
         assertEquals("0000000000ABCD", FutanQrCode.parse(payload("0000000000abcd"))!!.serialNumber)
     }

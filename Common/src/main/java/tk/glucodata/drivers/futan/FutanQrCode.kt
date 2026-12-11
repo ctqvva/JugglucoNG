@@ -19,7 +19,11 @@ object FutanQrCode {
     fun parse(raw: String): FutanQrPayload? {
         val code = raw.replace(GS_SEPARATOR, ' ').trim().uppercase()
         if (code.length < MIN_LENGTH) return null
-        val serial = code.takeLast(SERIAL_LENGTH)
+        return fromSerial(code.takeLast(SERIAL_LENGTH))
+    }
+
+    internal fun fromSerial(rawSerial: String): FutanQrPayload? {
+        val serial = rawSerial.trim().uppercase()
         if (!FutanPersistence.isValidSn(serial)) return null
         val head = serial.take(10).chunked(2).mapNotNull { it.toIntOrNull(16) }
         if (head.size != 5) return null

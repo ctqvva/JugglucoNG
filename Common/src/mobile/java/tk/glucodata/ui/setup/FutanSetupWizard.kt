@@ -36,7 +36,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tk.glucodata.Log
 import tk.glucodata.R
 import tk.glucodata.drivers.futan.FutanPersistence
@@ -77,6 +79,7 @@ fun FutanSetupWizard(
     var snInput by remember { mutableStateOf("") }
     var keyInput by remember { mutableStateOf("") }
     var macInput by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var scanRejection by remember { mutableStateOf(false) }
     var scannerTouched by remember { mutableStateOf(false) }
@@ -92,6 +95,7 @@ fun FutanSetupWizard(
         snInput = input.sn
         keyInput = input.key
         macInput = input.mac
+        showAdvanced = false
         entryMode = FutanSetupEntryMode.REVIEW_SCAN
         scannerTouched = false
         scanRejection = false
@@ -106,20 +110,28 @@ fun FutanSetupWizard(
     )
 
     val sn = snInput.trim()
-    val key = keyInput.trim().uppercase()
-    val mac = macInput.trim().uppercase()
-    val input = FutanInput(sn, key, mac)
+    val serialValid = FutanPersistence.isValidSn(sn)
+    val derived = remember(sn) { FutanQrCode.fromSerial(sn) }
+    val advancedVisible = serialValid && (showAdvanced || derived == null)
+    val key = (if (advancedVisible) keyInput.trim().uppercase() else "")
+        .ifEmpty { derived?.authKeyHex.orEmpty() }
+    val mac = (if (advancedVisible) macInput.trim().uppercase() else "")
+        .ifEmpty { derived?.mac.orEmpty() }
+    val input = FutanInput(derived?.serialNumber ?: sn, key, mac)
     val valid = input.isValid()
 
     fun attach(input: FutanInput) {
+        if (step != FutanSetupStep.ENTRY) return
         failed = false
         step = FutanSetupStep.CONNECTING
         scope.launch {
-            val sensorId = try {
-                FutanRegistry.addSensor(context, input.sn, input.key, input.mac)
-            } catch (t: Throwable) {
-                Log.stack(TAG, "addSensor", t)
-                null
+            val sensorId = withContext(Dispatchers.IO) {
+                try {
+                    FutanRegistry.addSensor(context.applicationContext, input.sn, input.key, input.mac)
+                } catch (t: Exception) {
+                    Log.stack(TAG, "addSensor", t)
+                    null
+                }
             }
             if (sensorId == null) {
                 failed = true
@@ -158,7 +170,7 @@ fun FutanSetupWizard(
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.futan_sensor),
-                onNavigateBack = onDismiss,
+                onNavigateBack = if (step == FutanSetupStep.CONNECTING) null else onDismiss,
                 navigationContentDescription = stringResource(R.string.cancel),
             )
         }
@@ -227,6 +239,10 @@ fun FutanSetupWizard(
                             value = snInput,
                             onValueChange = { input ->
                                 failed = false
+                                if (!snInput.trim().equals(input.trim(), ignoreCase = true)) {
+                                    keyInput = ""
+                                    macInput = ""
+                                }
                                 snInput = input
                             },
                             label = { Text(stringResource(R.string.serial_number_label)) },
@@ -237,37 +253,51 @@ fun FutanSetupWizard(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Spacer(modifier = Modifier.height(ui.spacerSmall))
+                        if (derived != null) {
+                            TextButton(
+                                onClick = { showAdvanced = !showAdvanced },
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(stringResource(R.string.advanced))
+                            }
+                        }
+                        if (advancedVisible) {
+                            Spacer(modifier = Modifier.height(ui.spacerSmall))
 
-                        OutlinedTextField(
-                            value = keyInput,
-                            onValueChange = { input ->
-                                failed = false
-                                keyInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(16).uppercase()
-                            },
-                            label = { Text(stringResource(R.string.futan_key_label)) },
-                            placeholder = { Text(stringResource(R.string.futan_key_hint)) },
-                            singleLine = true,
-                            isError = failed || (keyInput.isNotEmpty() && !FutanPersistence.isValidAuthKeyHex(key)),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            OutlinedTextField(
+                                value = keyInput,
+                                onValueChange = { input ->
+                                    failed = false
+                                    keyInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(16).uppercase()
+                                },
+                                label = { Text(stringResource(R.string.futan_key_label)) },
+                                placeholder = {
+                                    if (derived == null) Text(stringResource(R.string.futan_key_hint))
+                                },
+                                singleLine = true,
+                                isError = failed || (keyInput.isNotEmpty() && !FutanPersistence.isValidAuthKeyHex(key)),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
 
-                        Spacer(modifier = Modifier.height(ui.spacerSmall))
+                            Spacer(modifier = Modifier.height(ui.spacerSmall))
 
-                        OutlinedTextField(
-                            value = macInput,
-                            onValueChange = { input ->
-                                failed = false
-                                macInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }.take(17).uppercase()
-                            },
-                            label = { Text(stringResource(R.string.futan_mac_label)) },
-                            placeholder = { Text(stringResource(R.string.futan_mac_hint)) },
-                            singleLine = true,
-                            isError = failed || (macInput.isNotEmpty() && !mac.matches(macPattern)),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                            OutlinedTextField(
+                                value = macInput,
+                                onValueChange = { input ->
+                                    failed = false
+                                    macInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }.take(17).uppercase()
+                                },
+                                label = { Text(stringResource(R.string.futan_mac_label)) },
+                                placeholder = {
+                                    if (derived == null) Text(stringResource(R.string.futan_mac_hint))
+                                },
+                                singleLine = true,
+                                isError = failed || (macInput.isNotEmpty() && !mac.matches(macPattern)),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
 
