@@ -152,6 +152,7 @@ import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.healthConnectExerciseId
+import tk.glucodata.ui.loggedActivityIntensity
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -264,10 +265,7 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
-            loggedActivityIntensity = entry.intensity.takeIf {
-                entry.type == JournalEntryType.ACTIVITY && entry.healthConnectExerciseId == null &&
-                    (entry.source == JournalEntrySource.MANUAL || entry.originSource == JournalEntrySource.MANUAL)
-            },
+            loggedActivityIntensity = entry.loggedActivityIntensity,
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
@@ -1190,7 +1188,7 @@ internal fun restoredFoodItem(food: JournalFood, entry: JournalEntry): JournalDr
     return JournalDraftFoodItem(snapshot, tk.glucodata.data.food.FoodAmount(1f), rememberUse = false)
 }
 
-private fun buildDraft(
+internal fun buildDraft(
     existingEntry: JournalEntry?,
     initialType: JournalEntryType,
     selectedTimestamp: Long,
@@ -1232,7 +1230,11 @@ private fun buildDraft(
         glucoseText = existingEntry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty(),
         durationText = existingEntry.durationMinutes?.toString().orEmpty(),
         note = existingEntry.note.orEmpty(),
-        intensity = existingEntry.intensity,
+        // An imported duration-derived guess is not a user selection. Do not
+        // turn it into explicit effort merely because the user edits another field.
+        intensity = if (existingEntry.healthConnectExerciseId != null) {
+            existingEntry.loggedActivityIntensity
+        } else existingEntry.intensity,
         insulinPresetId = existingEntry.insulinPresetId,
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),

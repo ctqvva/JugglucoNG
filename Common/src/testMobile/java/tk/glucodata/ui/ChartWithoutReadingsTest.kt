@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -41,6 +42,7 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalIntensity
+import tk.glucodata.ui.journal.buildDraft
 import tk.glucodata.ui.journal.buildJournalChartMarkers
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
@@ -172,6 +174,47 @@ class ChartWithoutReadingsTest {
         chip.performTouchInput { click() }
         compose.onNodeWithContentDescription("Workout · 52 min").assertDoesNotExist()
         compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun providerOnlyWorkoutShowsItsNameWithoutAnEditAction() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val history = ActivityChartHistory().apply {
+            exercises.value = listOf(
+                RibbonExercise(
+                    entry.timestamp, entry.timestamp + 52 * 60_000L, requireNotNull(entry.sourceRecordId),
+                    "Walking", "Park walk", "52 min",
+                )
+            )
+            exercisesReadable.value = true
+        }
+        var entries by mutableStateOf(emptyList<JournalEntry>())
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityChartHistory provides history) {
+                WorkoutsChart(entries) {}
+            }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk · 52 min")
+        chip.assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("Park walk").assertIsDisplayed()
+
+        // Linking the row upgrades the existing label to an editable chip, not a second label.
+        compose.runOnIdle { entries = listOf(entry) }
+        chip.assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun importedEffortOnlyAppearsAfterAnExplicitUserEdit() {
+        val inferred = ribbonJournalEntry(120_000L).copy(intensity = JournalIntensity.MODERATE)
+        val inferredDraft = buildDraft(inferred, inferred.type, inferred.timestamp, "mmol/L")
+        val edited = inferred.copy(originSource = JournalEntrySource.MANUAL, intensity = JournalIntensity.INTENSE)
+        val editedDraft = buildDraft(edited, edited.type, edited.timestamp, "mmol/L")
+
+        assertEquals(null, inferredDraft.intensity)
+        assertEquals(JournalIntensity.INTENSE, editedDraft.intensity)
+        val markers = buildJournalChartMarkers(listOf(inferred, edited), emptyMap(), "mmol/L")
+        assertEquals(3.dp, activityDurationHeight(markers[0].loggedActivityIntensity))
+        assertEquals(11.dp, activityDurationHeight(markers[1].loggedActivityIntensity))
     }
 
     @Test

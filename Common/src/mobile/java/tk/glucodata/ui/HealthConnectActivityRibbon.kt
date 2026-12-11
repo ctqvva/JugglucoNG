@@ -70,9 +70,19 @@ internal val JournalEntry.healthConnectExerciseId: String?
 internal fun JournalEntry.isRibbonExercise(): Boolean =
     healthConnectExerciseId != null && (durationMinutes ?: 0) > 0
 
+/** Provider import infers effort from duration; only a user's saved effort belongs on the ribbon. */
+internal val JournalEntry.loggedActivityIntensity: JournalIntensity?
+    get() = intensity.takeIf {
+        type == JournalEntryType.ACTIVITY &&
+            (source == JournalEntrySource.MANUAL || originSource == JournalEntrySource.MANUAL)
+    }
+
 internal val JournalChartMarker.activityEnd: Long?
-    get() = durationMinutes?.takeIf { type == JournalEntryType.ACTIVITY && it > 0 }
-        ?.let { timestamp + it * MINUTE_MS }
+    get() = when {
+        type != JournalEntryType.ACTIVITY -> null
+        durationMinutes == null -> activeEndMillis?.takeIf { it > timestamp }
+        else -> durationMinutes.takeIf { it > 0 }?.let { timestamp + it * MINUTE_MS }
+    }
 
 /** Keep duration-backed activity controls visible after their real start scrolls offscreen. */
 internal fun JournalChartMarker.chipAnchorTime(
