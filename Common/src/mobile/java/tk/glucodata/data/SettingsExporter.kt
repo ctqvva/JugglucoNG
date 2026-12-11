@@ -27,8 +27,6 @@ import tk.glucodata.data.food.recordFoodRestoreCommit
 import tk.glucodata.data.journal.JournalFoodEntity
 import tk.glucodata.ManagedCurrentSensor
 import tk.glucodata.SensorIdentity
-import tk.glucodata.drivers.futan.FutanLogRedaction
-import tk.glucodata.drivers.futan.FutanPersistence
 import tk.glucodata.data.journal.JournalInsulinPresetEntity
 import java.io.File
 import java.io.OutputStreamWriter
@@ -313,11 +311,7 @@ object SettingsExporter {
                 .toSortedMap()
                 .forEach { (key, value) ->
                     val exportValue = if (name == MAIN_PREFERENCES && key == MANAGED_CURRENT_KEY && value is String) {
-                        if (FutanPersistence.isActiveSensor(context, value)) {
-                            FutanLogRedaction.exportAlias(value)
-                        } else {
-                            SensorIdentity.exportSafeSensorId(value)
-                        }
+                        SensorIdentity.exportSafeSensorId(value)
                     } else value
                     values.put(key, preferenceEntry(exportValue))
                 }
@@ -369,13 +363,12 @@ object SettingsExporter {
                 if (name == aidexName && historyKey(key)) return@valueLoop
                 val value = values.getJSONObject(key)
                 if (name == MAIN_PREFERENCES && key == MANAGED_CURRENT_KEY && value.optString("type") == "string" &&
-                    FutanLogRedaction.isExportAlias(value.optString("value"))
+                    SensorIdentity.isExportAlias(value.optString("value"))
                 ) {
                     // A backup is not a pairing transfer. Rebind the logical selection only
                     // when the same sensor is already paired locally.
-                    val localId = FutanPersistence.getSerialNumber(context)
-                    if (localId.isBlank() || !FutanLogRedaction.exportAlias(localId).equals(value.optString("value"), ignoreCase = true)
-                    ) return@valueLoop
+                    val localId = SensorIdentity.resolvePairedExportAlias(context, value.optString("value"))
+                        ?: return@valueLoop
                     editor.putString(key, localId)
                 } else {
                     putPreferenceValue(editor, key, value)

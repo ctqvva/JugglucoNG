@@ -36,6 +36,8 @@ object FutanIdentityAdapter : ManagedSensorIdentityAdapter {
     override fun resolveExportSafeSensorId(sensorId: String?): String? =
         if (FutanLogRedaction.isFutanIdentifier(sensorId)) FutanLogRedaction.exportAlias(sensorId) else null
 
+    override fun isExportAlias(sensorId: String): Boolean = FutanLogRedaction.isExportAlias(sensorId)
+
     override fun applyMirroredUpdateInterval(
         context: Context,
         exportSafeSensorId: String,

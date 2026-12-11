@@ -166,6 +166,14 @@ object SensorIdentity {
         }
     }
 
+    fun isExportAlias(sensorId: String): Boolean =
+        ManagedSensorIdentityRegistry.all.any { it.isExportAlias(sensorId) }
+
+    /** Restore selection only when the matching managed sensor is paired on this device. */
+    fun resolvePairedExportAlias(context: android.content.Context, alias: String): String? =
+        ManagedSensorIdentityRegistry.persistedSensorIds(context)
+            .firstOrNull { exportSafeSensorId(it).equals(alias, ignoreCase = true) }
+
     /**
      * One logical id for protocol/state keys.
      *

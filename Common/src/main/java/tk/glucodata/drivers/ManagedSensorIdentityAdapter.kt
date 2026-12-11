@@ -43,6 +43,9 @@ interface ManagedSensorIdentityAdapter {
      */
     fun resolveExportSafeSensorId(sensorId: String?): String? = null
 
+    /** Whether this is a logical export alias rather than a local pairing identifier. */
+    fun isExportAlias(sensorId: String): Boolean = false
+
     /**
      * Applies a phone-mirrored update interval on the sensor-owning device when
      * [exportSafeSensorId] matches an active sensor managed by this adapter.
