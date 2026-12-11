@@ -196,17 +196,33 @@ object CurrentDisplaySource {
         maxAgeMs: Long,
         isMmol: Boolean,
     ): CurrentGlucoseSource.Snapshot? {
-        val newest = history.lastOrNull {
-            it.timestamp > 0L && kotlin.math.abs(now - it.timestamp) <= maxAgeMs &&
-                (it.sensorSerial == null || SensorIdentity.matches(it.sensorSerial, sensorId)) &&
-                GlucoseValuePlausibility.isPlausibleDisplayValue(it.value, isMmol)
-        } ?: return current
-        if (newest.source != GlucoseReadingSource.SENSOR_ESTIMATE) return current
-        if (history.any {
-            it.source != GlucoseReadingSource.SENSOR_ESTIMATE &&
-                (it.sensorSerial == null || SensorIdentity.matches(it.sensorSerial, sensorId)) &&
+        fun matchesSensor(point: GlucosePoint): Boolean =
+            point.sensorSerial == null || SensorIdentity.matches(point.sensorSerial, sensorId)
+
+        fun eligible(point: GlucosePoint): Boolean =
+            point.timestamp > 0L && kotlin.math.abs(now - point.timestamp) <= maxAgeMs &&
+                matchesSensor(point) && GlucoseValuePlausibility.isPlausibleDisplayValue(point.value, isMmol)
+
+        fun preferMeasured(point: GlucosePoint): CurrentGlucoseSource.Snapshot? {
+            if (current?.source != GlucoseReadingSource.SENSOR_ESTIMATE || point.timestamp < current.timeMillis) {
+                return current
+            }
+            // Anchor to the stored measurement; replay's resolved value and rate belong to the old estimate.
+            return CurrentGlucoseSource.Snapshot(
+                point.timestamp, "", point.value, point.rawValue, rate = Float.NaN,
+                sensorId = sensorId, sensorGen = 0, index = 0, source = "history",
+            )
+        }
+
+        val newest = history.lastOrNull(::eligible) ?: return current
+        if (newest.source != GlucoseReadingSource.SENSOR_ESTIMATE) return preferMeasured(newest)
+        val nearbyMeasured = history.lastOrNull {
+            it.source != GlucoseReadingSource.SENSOR_ESTIMATE && matchesSensor(it) &&
                 it.timestamp > newest.timestamp - WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS
-        }) return current
+        }
+        if (nearbyMeasured != null) {
+            return if (eligible(nearbyMeasured)) preferMeasured(nearbyMeasured) else current
+        }
         if (current?.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
             return if (newest.timestamp > current.timeMillis) current.copy(
                 timeMillis = newest.timestamp,
