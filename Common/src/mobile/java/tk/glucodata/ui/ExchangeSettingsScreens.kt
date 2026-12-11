@@ -1342,6 +1342,7 @@ fun WebServerSettingsScreen(navController: NavController) {
         RevealSettingsSearchAnchor(
             listState,
             setOf(
+                SettingsSearchAnchors.forRow(R.string.webserver_share_treatments),
                 SettingsSearchAnchors.forRow(R.string.localonly),
                 SettingsSearchAnchors.forRow(R.string.port),
                 SettingsSearchAnchors.forRow(R.string.usessl),

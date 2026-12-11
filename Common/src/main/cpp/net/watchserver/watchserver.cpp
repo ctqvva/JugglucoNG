@@ -2991,7 +2991,29 @@ $=%24
 #define LOGID "watchserver "
 
 #define toshort(str)  (str[0]|(str[1]<<8))
+// Validate before the in-place rewrite: the caller's range need not be
+// NUL-terminated, and an incomplete escape must not advance past its end.
+static constexpr bool urlHexDigit(char ch) {
+   return (ch>='0'&&ch<='9')||(ch>='a'&&ch<='f')||(ch>='A'&&ch<='F');
+   }
+static constexpr bool validPercentEscapes(std::string_view raw) {
+   for(size_t pos=0;(pos=raw.find('%',pos))!=std::string_view::npos;pos+=3) {
+      if(raw.size()-pos<3||!urlHexDigit(raw[pos+1])||!urlHexDigit(raw[pos+2]))
+         return false;
+      }
+   return true;
+   }
+static_assert(!validPercentEscapes("?count=1%"));
+static_assert(!validPercentEscapes("?count=1%2"));
+static_assert(!validPercentEscapes("?count=1%2 HTTP/1.1\r"));
+static_assert(!validPercentEscapes("?count=1%zz"));
+static_assert(!validPercentEscapes("?find%5BeventType%5D=Note%"));
+static_assert(validPercentEscapes("?find%5BeventType%5D=Correction%20Bolus"));
+static_assert(validPercentEscapes("?count=1"));
+static_assert(validPercentEscapes("%2f%25"));
+
 int rewriteperc(char *start,int len) {
+   if(len<0||!validPercentEscapes({start,static_cast<size_t>(len)})) return -1;
    char *ends=start+len;
    char *iter=start;
    char *uititer=start,*next;
@@ -3028,6 +3050,7 @@ int rewriteperc(char *start,int len) {
    }
   bool Sgvinterpret::getargs(const char *start,int lenin) {
     int    len=rewriteperc(const_cast<char *>(start),lenin);
+   if(len<0) return false;
    LOGGERWEB("after Sgvinterpret::getargs(%.*s#%d)\n",len,start,len);
 
    const char *ends=start+len;
@@ -3235,6 +3258,7 @@ public:
    }; 
   bool V3Args::getargs(const char *start,int lenin) {
     int    len=rewriteperc(const_cast<char *>(start),lenin);
+   if(len<0) return false;
    LOGGERWEB("after V3Args::getargs(%.*s#%d)\n",len,start,len);
 
    const char *ends=start+len;

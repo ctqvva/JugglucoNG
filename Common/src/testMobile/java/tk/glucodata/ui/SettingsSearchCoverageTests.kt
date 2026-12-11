@@ -160,6 +160,15 @@ class SettingsSearchCoverageTests {
     }
 
     @Test
+    fun webServerTreatmentSearchCanRevealAnUncomposedRow() {
+        val screen = uiSources.single { it.name == "ExchangeSettingsScreens.kt" }.readText()
+            .substringAfter("fun WebServerSettingsScreen(")
+        val reveal = screen.substringBefore("LazyColumn(").substringAfter("RevealSettingsSearchAnchor(")
+        assertTrue("The web server must scroll to the treatment-sharing row before it composes",
+            reveal.contains("SettingsSearchAnchors.forRow(R.string.webserver_share_treatments)"))
+    }
+
+    @Test
     fun onlyAHiddenRowLeadsElsewhere() {
         val loose = SettingsSearchIndex.entries
             .filter { it.otherwise != null && (it.condition == null || it.anchor == null || it.otherwise == it.anchor) }
