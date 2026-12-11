@@ -194,7 +194,10 @@ Recovered from the rebuilt dexes **[static]**:
   `timestamp` = current/server-adjusted unix seconds.
 - **Sens fields** (0x38/0x34) = the 4 ASCII characters of the sensitivity
   code string (trimmed, `0x`/spaces stripped, upper-cased), exactly as
-  JugglucoNG's sensitivity short codes look; wrong length → `0000`.
+  JugglucoNG's sensitivity short codes look. The vendor substitutes
+  binary zeros for malformed codes; our core returns null instead —
+  reject invalid codes at the integration boundary, never activate
+  with a fabricated sensitivity.
 - **GS1 Pro activation is the with-sensitivity variant**: the flow checks
   the model number (from `0x2A25`) against prefixes `GS1P`/`GS1H`
   (`isGS1Pro`); GS1 Pro → single/dual-sensitivity BindIn, others → none.
@@ -307,8 +310,13 @@ The query (§5) and reply share cmd `0xF0`; the subtype is `frame[2]` and
 payload starts at `frame[3]`. A subtype-18 query
 (`03 F0 12 CRC`) is built by `sdk_nfctag_examinfo`. Reply type code is
 `0xC00B + subtype*0x10`. Field offsets below are absolute frame offsets
-**[emu]** (handlers tolerate trailing/zero padding; strings are
-NUL-terminated within their fields):
+**[emu]** (strings are NUL-terminated within their fields). The vendor
+parser zero-pads short frames; **our parser deliberately does not** — it
+enforces a per-subtype minimum frame size (highest field end + CRC) and
+rejects shorter frames as malformed, so a truncated subtype-3 can never
+fabricate `iactivation_time = 0` for clock-gated activation. Subtype 13
+additionally preserves the raw 12 binding-ID bytes (`ID_raw`) alongside
+the string form.
 
 | Sub | Fields (frame offsets) | Struct (vendor name) |
 | --- | --- | --- |
