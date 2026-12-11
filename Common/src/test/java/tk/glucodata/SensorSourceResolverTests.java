@@ -2,8 +2,10 @@ package tk.glucodata;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import tk.glucodata.drivers.ManagedSensorUiFamily;
 
 public class SensorSourceResolverTests {
     @Test
@@ -81,6 +83,41 @@ public class SensorSourceResolverTests {
         // Codes above 7 use the fourth family bit (the formerly reserved one).
         assertEquals(SensorSourceResolver.SENSOR_KIND_MEDTRUM, SensorSourceResolver.kindForSnapshot(libre2, 8));
         assertFalse(SensorSourceResolver.isLibreKind(SensorSourceResolver.kindForSnapshot(libre2, 5)));
+    }
+
+    @Test
+    public void uiIdentityPrefersPersistedKindWithoutConsultingLiveOrNative() {
+        assertTrue(SensorSourceResolver.isLibreKind(SensorSourceResolver.resolveUiKind(
+                SensorSourceResolver.SENSOR_KIND_LIBRE3,
+                () -> { throw new AssertionError("live driver lookup"); },
+                () -> { throw new AssertionError("native shell lookup"); })));
+        assertFalse(SensorSourceResolver.isLibreKind(SensorSourceResolver.resolveUiKind(
+                SensorSourceResolver.SENSOR_KIND_OTTAI,
+                () -> { throw new AssertionError("live driver lookup"); },
+                () -> { throw new AssertionError("native shell lookup"); })));
+    }
+
+    @Test
+    public void uiIdentityDoesNotMistakeUnregisteredManagedDriversForLibre() {
+        for (ManagedSensorUiFamily family : ManagedSensorUiFamily.values()) {
+            final int kind = SensorSourceResolver.resolveUiKind(
+                    SensorSourceResolver.SENSOR_KIND_UNKNOWN, () -> family,
+                    () -> { throw new AssertionError("managed ownership must outrank native shell"); });
+            assertEquals(family == ManagedSensorUiFamily.LIBRE3,
+                    SensorSourceResolver.isLibreKind(kind));
+        }
+    }
+
+    @Test
+    public void uiIdentityUsesNativeKindWhenNoManagedOwnerIsKnown() {
+        for (int kind : new int[] { SensorSourceResolver.SENSOR_KIND_LIBRE2,
+                SensorSourceResolver.SENSOR_KIND_LIBRE3, SensorSourceResolver.SENSOR_KIND_OTTAI,
+                SensorSourceResolver.SENSOR_KIND_UNKNOWN }) {
+            assertEquals(kind, SensorSourceResolver.resolveUiKind(
+                    SensorSourceResolver.SENSOR_KIND_UNKNOWN, () -> null, () -> kind));
+        }
+        assertEquals(SensorSourceResolver.SENSOR_KIND_LIBRE3,
+                SensorSourceResolver.kindForSnapshot(SensorSourceResolver.SENSOR_KIND_LIBRE2, 9));
     }
 
     @Test
