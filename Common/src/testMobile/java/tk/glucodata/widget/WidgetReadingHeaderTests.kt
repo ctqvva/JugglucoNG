@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -42,6 +43,7 @@ class WidgetReadingHeaderTests {
         assertEquals(px(78), root.height)
     }
 
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
     private fun render(description: String, bitmapWidth: Int, arrow: Bitmap?): ViewGroup = runBlocking {
         val bitmap = Bitmap.createBitmap(px(bitmapWidth), px(61), Bitmap.Config.ARGB_8888)
         val remoteViews = GlanceRemoteViews().compose(app, DpSize(256.dp, 78.dp)) {
