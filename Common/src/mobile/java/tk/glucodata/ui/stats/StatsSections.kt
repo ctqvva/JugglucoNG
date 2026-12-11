@@ -52,6 +52,8 @@ import tk.glucodata.R
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
+import tk.glucodata.ui.util.rememberDisplayDateFormat
+import java.util.Date
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -492,9 +494,8 @@ private fun EpisodeStatLine(label: String, value: String) {
 @Composable
 private fun EpisodeRow(episode: GlucoseEpisode, unit: GlucoseUnit) {
     val tone = if (episode.kind == EpisodeKind.LOW) TirVeryLowColor else TirVeryHighColor
-    val zone = ZoneId.systemDefault()
-    val formatter = remember { DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault()) }
-    val start = Instant.ofEpochMilli(episode.startMillis).atZone(zone)
+    val formatter = rememberDisplayDateFormat(dateSkeleton = "MMMEd")
+    val start = Date(episode.startMillis)
     Row(
         modifier = Modifier
             .fillMaxWidth()
