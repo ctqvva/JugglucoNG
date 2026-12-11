@@ -464,6 +464,11 @@ a successful authentication under any circumstances.
 
 ### First-build protocol (experimental GS1 Pro driver)
 
+Implemented as `SibionicsGs1ProBleManager` + `SibionicsGs1ProSession`
+(variant `GS1PRO_CN`, Bluetooth-list setup only, CN registration pair as
+first trial, persistent generated userId, log-only output). The protocol
+below is what that build executes:
+
 The first hardware build should be **log-only and non-destructive**:
 
 1. Generate a persistent random numeric userId once per sensor

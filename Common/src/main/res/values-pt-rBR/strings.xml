@@ -337,6 +337,7 @@
     <string name="scan_sensor_title">Escanear código QR</string>
     <string name="scan_sensor_instruction">Escaneie o código QR na caixa do sensor Sibionics genérico.</string>
     <string name="scan_sensor_instruction_sibionics2">Escaneie o código de conexão no transmissor Sibionics 2 ou escolha o transmissor via Bluetooth abaixo.</string>
+    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (China) emparelha por Bluetooth. Mantenha o sensor próximo e selecione-o na lista abaixo.</string>
     <string name="scan_qr_button">Escanear QR</string>
     <string name="select_gallery_button">Selecionar da galeria</string>
     <string name="skip_fake_sensor">Pular (usar sensor falso)</string>
@@ -899,6 +900,7 @@
     <string name="separate">Separado</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro (China)</string>
     <string name="speakalarms">Falar alarmes</string>
     <string name="speakglucose">Falar glicose</string>
     <string name="speakmessages">Falar mensagens</string>

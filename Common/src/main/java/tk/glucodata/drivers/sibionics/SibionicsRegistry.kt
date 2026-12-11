@@ -43,6 +43,7 @@ object SibionicsRegistry {
     private const val PREF_ALGORITHM_SENSITIVITY_PREFIX = "sibionics_managed_algorithm_sensitivity_"
     private const val PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX = "sibionics_managed_rebuild_fingerprint_"
     private const val PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX = "sibionics_managed_calibration_baseline_"
+    private const val PREF_GS1PRO_USER_ID_PREFIX = "sibionics_managed_gs1pro_user_id_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})\u001D?$",
@@ -123,6 +124,8 @@ object SibionicsRegistry {
         when (variant) {
             SibionicsConstants.Variant.SIBIONICS2 -> isV120Identity
             SibionicsConstants.Variant.GS3 -> false
+            // No label format is established for GS1 Pro: setup binds it from the Bluetooth list.
+            SibionicsConstants.Variant.GS1PRO_CN -> false
             else -> !isV120Identity
         }
 
@@ -374,6 +377,7 @@ object SibionicsRegistry {
             // An explicit wipe still removes every piece of resumable state.
             putStringSet(PREF_SENSORS, remainingSet)
             if (!preserveResumeState) {
+                remove(PREF_GS1PRO_USER_ID_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -872,7 +876,21 @@ object SibionicsRegistry {
 
     fun createRestoredCallback(context: Context, sensorId: String, dataptr: Long): SuperGattCallback? {
         val record = findRecord(context, sensorId) ?: return null
+        if (record.variant.usesGs1ProProtocol) {
+            return SibionicsGs1ProBleManager(record.sensorId, dataptr)
+                .also { it.restoreFromPersistence(context) }
+        }
         return SibionicsBleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
+    }
+
+    /** Persistent binding identity for GS1 Pro (generated once per sensor, then reused). */
+    fun loadGs1ProUserId(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_USER_ID_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProUserId(context: Context, sensorId: String, userId: String) {
+        if (userId.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_USER_ID_PREFIX + sensorId, userId).apply()
     }
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {
