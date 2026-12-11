@@ -9,7 +9,22 @@ package tk.glucodata
  * [Specific.registerBridges]. The watch registers nothing and the shared callers
  * see safe defaults (P2).
  */
+data class WebTreatmentQuery(
+    val startMillis: Long,
+    val endExclusiveMillis: Long,
+    val count: Int,
+    val descending: Boolean,
+    val carbs: Boolean,
+    val insulin: Boolean,
+    val useMmol: Boolean,
+    val useV3: Boolean,
+    val eventType: String?
+)
+
 interface JournalSnapshotBridge {
+    /** Read-only local web-server treatment list; null on variants without journal data. */
+    fun webTreatments(legacy: ByteArray, query: WebTreatmentQuery): ByteArray? = null
+
     /** The {iob}/{cob}/{journal}/{journal_events} template snapshot, as JSON. */
     fun snapshotJson(timeMillis: Long): String
 

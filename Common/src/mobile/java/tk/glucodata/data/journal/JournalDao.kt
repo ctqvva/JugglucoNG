@@ -60,6 +60,25 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries WHERE timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp ASC, id ASC")
     suspend fun getEntriesBetween(startMillis: Long, endMillis: Long): List<JournalEntryEntity>
 
+    // Limit each read; the web-server default date range spans the entire journal.
+    @Query(
+        "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
+            "AND (:entryType IS NULL OR entryType = :entryType) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getWebTreatmentsNewest(
+        startMillis: Long, endMillis: Long, entryType: String?, limit: Int, offset: Int
+    ): List<JournalEntryEntity>
+
+    @Query(
+        "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
+            "AND (:entryType IS NULL OR entryType = :entryType) " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getWebTreatmentsOldest(
+        startMillis: Long, endMillis: Long, entryType: String?, limit: Int, offset: Int
+    ): List<JournalEntryEntity>
+
     @Query(
         "SELECT * FROM journal_entries WHERE source = :source AND timestamp BETWEEN :startMillis AND :endMillis " +
             "ORDER BY timestamp ASC, id ASC"

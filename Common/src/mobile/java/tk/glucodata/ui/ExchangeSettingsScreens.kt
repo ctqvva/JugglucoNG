@@ -1072,6 +1072,7 @@ fun WebServerSettingsScreen(navController: NavController) {
     val uriHandler = LocalUriHandler.current
 
     var active by rememberSaveable { mutableStateOf(Natives.getusexdripwebserver()) }
+    var shareTreatments by rememberSaveable { mutableStateOf(Natives.getsaytreatments()) }
     var localOnly by rememberSaveable { mutableStateOf(Natives.getXdripServerLocal()) }
     var apiSecret by rememberSaveable { mutableStateOf(Natives.getApiSecret() ?: "") }
     var showSecret by rememberSaveable { mutableStateOf(false) }
@@ -1364,6 +1365,20 @@ fun WebServerSettingsScreen(navController: NavController) {
                         Natives.setusexdripwebserver(it)
                     },
                     icon = Symbols.LanguageFilled
+                )
+            }
+
+            item("web_treatments") {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.treatments),
+                    subtitle = stringResource(R.string.webserver_share_treatments_desc),
+                    checked = shareTreatments,
+                    position = CardPosition.SINGLE,
+                    enabled = childEnabled,
+                    onCheckedChange = {
+                        Natives.setsaytreatments(it)
+                        shareTreatments = it
+                    }
                 )
             }
 

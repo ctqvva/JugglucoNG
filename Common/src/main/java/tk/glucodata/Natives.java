@@ -38,6 +38,16 @@ public class Natives {
                         System.loadLibrary("g");
                         android.util.Log.d(LOG_ID, "after LoadLibrary");
                         Applic.Nativesloaded = true;
+                        // Register the callback while running on a Java thread with the app
+                        // class loader. Native HTTP workers must not FindClass app classes.
+                        if (BuildConfig.isWear != 1) {
+                                try {
+                                        if (!registerJournalTreatmentServer(JournalSnapshotAccess.class))
+                                                android.util.Log.e(LOG_ID, "Journal treatment server registration failed");
+                                } catch (LinkageError error) {
+                                        android.util.Log.e(LOG_ID, "Journal treatment server unavailable", error);
+                                }
+                        }
                 }
 
                 catch (Throwable error) {
@@ -87,6 +97,8 @@ public class Natives {
 
         // public static native void calccurvegegs();
         public static native void startthreads();
+
+        private static native boolean registerJournalTreatmentServer(Class<?> provider);
 
         public static native void startmeals();
 
