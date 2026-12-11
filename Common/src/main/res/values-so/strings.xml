@@ -611,7 +611,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="add_sensor_title">Kudar Sensor</string>
     
     <!-- Sensor Screen Strings -->
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Habraaca habaynta cabbirka</string>
     <string name="restart_autocal_title">Dib u bilow toosinta tooska ah?</string>
     <string name="restart_autocal_desc">Nadiifi dhammaan xogta is-habaynta-in-app-ka, dib u bilaw algorithm oo dib u xidh?</string>
     <string name="restart">Dib u bilow</string>
@@ -636,7 +636,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     
     <!-- Settings Strings -->
     <string name="theme_title">Dulucda</string>
-    <string name="theme_system">Nidaamka Default</string>
+    <string name="theme_system">Sida nidaamka</string>
     <string name="theme_light">Iftiin</string>
     <string name="theme_dark">Madow</string>
     

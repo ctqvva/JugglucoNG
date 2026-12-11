@@ -75,6 +75,10 @@ class LocalizationGuardrailTests {
         "reconnect_sensor_title", "reconnect_sensor_desc", "reset_sensor_title", "reset_sensor_desc",
         // On/off on the alert, journal, calibration and mirror screens.
         "enabled_status", "disabled_status",
+        // Existing settings and sensor management labels that still contained English.
+        "advanced_title", "calibration_algorithm", "forget_sensor_desc", "forget_sensor_title",
+        "keep_auto_calibration", "keep_data", "last_ble_status", "no_sensor_description",
+        "sensor_address", "theme_light", "theme_system", "theme_title", "unified_reset_desc",
     )
     private val sameAsEnglish = mapOf(
         "font_weight_medium" to setOf("nl", "sv"),

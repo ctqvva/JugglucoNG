@@ -904,7 +904,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insights">Рекомендации</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
+    <string name="keep_auto_calibration">Сохранить данные автокалибровки</string>
     <string name="last">"Last: "</string>
     <string name="libresetalllabels">First specify for each label what should be done with it.</string>
     <string name="lispro">Insulin Lispro/Humalog</string>
@@ -942,7 +942,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="min">Мин</string>
     <string name="min_glucose">Мин</string>
     <string name="newdata">"New data"</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Подключите датчик непрерывного мониторинга глюкозы, чтобы начать отслеживать её уровень.</string>
     <string name="no_sensor_title">Датчик не подключён</string>
     <string name="nonewdata">"No new data"</string>
     <string name="not">Not</string>
@@ -1015,7 +1015,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">По умолчанию: 3478 (UDP)</string>
     <string name="turn_required_for_stun">Сначала настройте TURN, чтобы использовать его для STUN</string>
     <string name="turnservers">TURN-серверы</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Датчик будет перезапущен, а алгоритм автокалибровки — сброшен.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>

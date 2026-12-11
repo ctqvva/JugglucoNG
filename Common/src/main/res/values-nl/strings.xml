@@ -775,7 +775,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="accuchek_scan_instruction">Scan de datamatrix op uw Accu-Chek SmartGuide-sensor</string>
     <string name="accuchek_setup_title">Accu-Chek-installatie</string>
     <string name="add_sensor">Sensor toevoegen</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Geavanceerd</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Verbonden!</string>
     <string name="aidex_connecting_to">Verbinding maken met %1$s…</string>
@@ -816,7 +816,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="auto_reset_title">Automatisch resetten</string>
     <string name="autoqr">Auto QR</string>
     <string name="avg">Gem</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Kalibratiealgoritme</string>
     <string name="caresens_air_scan_instruction">Scan de sensorcode op uw CareSens Air-pakket</string>
     <string name="caresens_air_setup_title">CareSens Air-installatie</string>
     <string name="chsibionics">Sibionics GS1 China</string>
@@ -861,8 +861,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="fiasp">Fiasp</string>
     <string name="finish_setup">Afwerking</string>
     <string name="floatglucoseshort">@string/floatglucose</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">De sensor wordt uit de lijst verwijderd. De sensor kan weer verschijnen als je deze opnieuw scant.</string>
+    <string name="forget_sensor_title">Sensor vergeten?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
@@ -879,10 +879,10 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="in_range">Binnen bereik</string>
     <string name="insights">Inzichten</string>
     <string name="interval">Interval</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Gegevens van automatische kalibratie behouden</string>
+    <string name="keep_data">Sensorinformatie behouden</string>
     <string name="remove_sensor_history">Glucosegeschiedenis verwijderen</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Laatste BLE-status</string>
     <string name="last_ble_error">Laatste BLE-fout</string>
     <string name="sensor_connection_log">Verbindingslogboek</string>
     <string name="libre_setup_done">Klaar</string>
@@ -937,7 +937,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="min_glucose">Min</string>
     <string name="mmolL">mmol/L</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Verbind een continue glucosemonitor om je glucosewaarden te volgen.</string>
     <string name="no_sensor_title">Geen sensor verbonden</string>
     <string name="nothing"></string>
     <string name="off">Off</string>
@@ -970,7 +970,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Accu-Chek scannen</string>
     <string name="scan_caresens_air">Scan CareSens Air</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adres</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Gestart</string>
@@ -986,9 +986,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="streamingnotenabled">" Streaming not enabled"</string>
     <string name="success">Success</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Licht</string>
+    <string name="theme_system">Systeemstandaard</string>
+    <string name="theme_title">Thema</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -1020,7 +1020,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="turn_udp_port_default">Standaard: 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN moet zijn ingesteld voordat het voor STUN gebruikt kan worden</string>
     <string name="turnservers">TURN-servers</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">De sensor wordt opnieuw gestart en het automatische kalibratiealgoritme wordt gereset.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="upload">Upload</string>

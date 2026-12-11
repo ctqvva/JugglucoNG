@@ -74,10 +74,7 @@ zh is being completed in #1048.
 
 Known mistranslations and untranslated values seen while doing this:
 
-- `theme_light` / `theme_system` are still the English "Light" / "System Default" in be, fr,
-  it, nl, pl, pt, sv, tr, uk and zh.
-- `calibration_algorithm` ("Calibration Algorithm") is English in be, fr, it, nl, pl, pt, so,
-  sv, tr, uk and zh.
+- Fixed in #1127: theme labels and calibration algorithm names no longer fall back to English in the affected locales.
 - `regular` / `medium` are now unused (the font weights have their own keys). Several of their
   translations meant "regular as in periodic" (be "Рэгулярны", nl "Regelmatig", tr "Düzenli",
   pl "Regularne"). Left in place so #1048 does not conflict; delete them after it merges.
@@ -96,10 +93,7 @@ Known mistranslations and untranslated values seen while doing this:
   chip borrowed "Disabled"; it now says "Paused" (`sensor_status_paused`), like the button. The Sensors tab read `sensor`, which several languages keep singular because
   the NFC scan message says "Sensor <name> ready in …", so it said "Sensor" over a screen titled
   "Sensory"; it now reads `sensors_title` like the screen.
-- The rest of that block of sensor strings is still English in the same ten locales:
-  `wipe_data`'s neighbours `keep_data`, `forget_sensor_*`, `unified_reset_desc`,
-  `keep_auto_calibration`, `last_ble_status`,
-  `sensor_address`, `no_sensor_description`, plus `theme_title` and `advanced_title`.
+- Fixed in #1127: the remaining sensor-management labels and descriptions in this block, including reset, forgetting a sensor, keeping calibration data, and the empty sensor screen, are translated across all shipped locales.
 
 ## Phone (`Common/src/mobile`)
 
