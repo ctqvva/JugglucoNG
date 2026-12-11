@@ -78,6 +78,7 @@ import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.data.ScheduledBackupSettings
 import tk.glucodata.data.ScheduledBackupWorker
 import tk.glucodata.drivers.ManagedSensorRuntime
+import tk.glucodata.drivers.libre3.Libre3BleManager
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.drivers.nightscout.NightscoutModePreference
 import tk.glucodata.ui.components.StyledSwitch
@@ -108,20 +109,21 @@ fun ExpressiveSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sensorStatusRevision by tk.glucodata.UiRefreshBus.revision.collectAsStateWithLifecycle()
-    val showMqAccount = remember(context, sensorStatusRevision) {
+    var settingsVisitRevision by remember { mutableIntStateOf(0) }
+    val showMqAccount = remember(context, sensorStatusRevision, settingsVisitRevision) {
         tk.glucodata.drivers.mq.MQRegistry.persistedRecords(context).isNotEmpty()
     }
     val showLibre3 = rememberLibre3SettingsAvailable(context)
     // LibreView is relevant whenever the account is already set up *or* a Libre-family
     // sensor is active — the account no longer has to be configured in the setup wizard first.
-    val showLibreView = remember {
+    val showLibreView = remember(context, sensorStatusRevision, settingsVisitRevision) {
         runCatching { Natives.getuselibreview() }.getOrDefault(false) ||
             runCatching { Natives.getlibreAccountIDnumber() }.getOrDefault(0L) > 0L ||
             hasActiveLibreSensorForLibreView()
     }
     // Dexcom Share follows the same rule as LibreView: shown once it is set up, or while a
     // Dexcom sensor is active.
-    val showDexcomShare = remember {
+    val showDexcomShare = remember(context, sensorStatusRevision, settingsVisitRevision) {
         runCatching { DexcomShareSettings.isSetUp(context) }.getOrDefault(false) ||
             hasActiveDexcomSensor()
     }
@@ -130,11 +132,11 @@ fun ExpressiveSettingsScreen(
     val showLumiflex = isRussianLanguage
     // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
     // or while a pending sign-in is waiting to finish discovery.
-    val showClarity = remember {
+    val showClarity = remember(context, sensorStatusRevision, settingsVisitRevision) {
         hasActiveDexcomSensor() ||
             runCatching { tk.glucodata.share.Clarity.hasAccountOrPendingLogin() }.getOrDefault(false)
     }
-    val showOttaiSettings = remember {
+    val showOttaiSettings = remember(context, sensorStatusRevision, settingsVisitRevision) {
         SensorBluetooth.mygatts().any { callback ->
             (callback as? tk.glucodata.drivers.ottai.OttaiDriver)?.isUiEnabled() == true
         }
@@ -180,9 +182,10 @@ fun ExpressiveSettingsScreen(
 
     // Auto-refresh data when screen becomes active (e.g. returning from Alerts screen)
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                settingsVisitRevision++
                 viewModel.refreshData()
                 floatingOverlayAllowed = android.provider.Settings.canDrawOverlays(context)
                 aodServiceEnabled = isAodAccessibilityEnabled(context)
@@ -223,9 +226,8 @@ fun ExpressiveSettingsScreen(
     val showAppTrend = PhoneAppsSettings.showsAppTrend(
         xdripEnabled, patchedLibreEnabled, glucodataBroadcastEnabled, broadcastComputedTrend, otherTrendConsumer
     )
-    // Read once per visit: the mode only changes on the Nightscout screen, and coming back
-    // from there composes this screen afresh.
-    val nightscoutUploadMode = remember(context) {
+    // Navigation may retain this composition when returning from a child settings screen.
+    val nightscoutUploadMode = remember(context, settingsVisitRevision) {
         NightscoutModePreference.load(
             context = context,
             legacyUploaderActive = Natives.getuseuploader(),
@@ -233,16 +235,16 @@ fun ExpressiveSettingsScreen(
         ) == NightscoutModePreference.Mode.UPLOAD
     }
     val journalQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
-    // Like the Nightscout mode, these only change on their own screen: once per visit is enough.
+    // Re-read conditional search rows when returning from child settings screens.
     val notificationChartEnabled by viewModel.notificationChartEnabled.collectAsStateWithLifecycle()
-    val notificationRows = remember(context) { SettingsSearchIndex.notificationRows(context) }
-    val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
+    val notificationRows = remember(context, settingsVisitRevision) { SettingsSearchIndex.notificationRows(context) }
+    val hiddenRows = remember(context, settingsVisitRevision) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
-        notificationChartEnabled, doseHints, chartDotsEnabled
+        notificationChartEnabled, doseHints, chartDotsEnabled, notificationRows, hiddenRows
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -1686,13 +1688,14 @@ private fun ConfirmActionDialog(
  * not AccuChek/Sibionics/Dexcom is reported as Libre), so Kotlin-driver sensors
  * such as Ottai — which have no native family flag but are mirrored into the
  * native glucose stream — come back as "Libre". Here we require a positive
- * LIBRE2/LIBRE3 kind and additionally drop any sensor claimed by a managed
- * Kotlin BLE driver.
+ * LIBRE2/LIBRE3 kind and additionally drop managed non-Libre drivers.
+ * The managed Libre 3 driver is itself a genuine Libre sensor.
  */
 private fun hasActiveLibreSensorForLibreView(): Boolean = runCatching {
     Natives.activeSensors()?.filterNotNull().orEmpty().any { sensorId ->
-        // Owned by a Kotlin BLE driver (Ottai, MQ, iCan, AiDex, Anytime, Sibionics) -> not Libre.
         val managed = runCatching { ManagedSensorRuntime.resolveDriver(sensorId) }.getOrNull()
+        if (managed is Libre3BleManager) return@any true
+        // Other managed drivers may still have old native mirror records labelled Libre.
         if (managed != null) return@any false
         val kind = runCatching {
             SensorSourceResolver.resolveSensorKind(sensorId, SensorSourceResolver.SENSOR_KIND_UNKNOWN)

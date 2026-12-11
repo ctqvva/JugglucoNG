@@ -114,6 +114,27 @@ class SettingsSearchCoverageTests {
     }
 
     @Test
+    fun settingsSearchInvalidatesConditionalRowsOnReturn() {
+        val source = uiSources.single { it.name == "ExpressiveSettingsScreen.kt" }.readText()
+        assertTrue(source.contains("settingsVisitRevision++"))
+        for (name in listOf("nightscoutUploadMode", "notificationRows", "hiddenRows")) {
+            assertTrue(name, source.contains("val $name = remember(context, settingsVisitRevision)"))
+        }
+        val cacheKeys = source.substringAfter("val searchCandidates = remember(").substringBefore(") {")
+        assertTrue(cacheKeys.contains("notificationRows"))
+        assertTrue(cacheKeys.contains("hiddenRows"))
+    }
+
+    @Test
+    fun managedLibre3IsNotExcludedFromLibreViewSettings() {
+        val source = uiSources.single { it.name == "ExpressiveSettingsScreen.kt" }.readText()
+        val predicate = source.substringAfter("private fun hasActiveLibreSensorForLibreView()").substringBefore("private fun hasActiveDexcomSensor()")
+        val libre = predicate.indexOf("if (managed is Libre3BleManager) return@any true")
+        val other = predicate.indexOf("if (managed != null) return@any false")
+        assertTrue(libre >= 0 && other > libre)
+    }
+
+    @Test
     fun everySettingsRowIsSearchableOrExcludedOnPurpose() {
         val missing = uiSources.flatMap { file ->
             rowCall.findAll(file.readText()).map { it.groupValues[1] }
