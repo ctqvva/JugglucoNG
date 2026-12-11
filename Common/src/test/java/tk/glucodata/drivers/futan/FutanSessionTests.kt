@@ -332,6 +332,33 @@ class FutanSessionTests {
     }
 
     @Test
+    fun retriesStartingLaterNeverExpandGapIntoPreviouslyReceivedHistory() {
+        for (emptyFinalReply in listOf(false, true)) {
+            val s = session(lastIndex = 99)
+            s.onPacket(FutanProtocol.Packet.AuthOk)
+            s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 180, 0))
+
+            fun history(orders: IntRange) = FutanProtocol.Packet.History(
+                orders.map { encryptedRecord(it) }, last = true,
+            )
+
+            val suffix = s.onPacket(history(110..149))
+            assertEquals(100, suffix.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+            repeat(FutanSession.MAX_GAP_REQUEST_ATTEMPTS - 1) {
+                val retry = s.onPacket(history(120..149))
+                assertTrue(retry.none { it is FutanSession.Action.GapUnrecoverable })
+                assertEquals(100, retry.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+            }
+            val exhausted = s.onPacket(history(if (emptyFinalReply) IntRange.EMPTY else 120..149))
+            assertEquals(
+                FutanSession.Action.GapUnrecoverable(100, 109),
+                exhausted.filterIsInstance<FutanSession.Action.GapUnrecoverable>().single(),
+            )
+            assertEquals(150, exhausted.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+        }
+    }
+
+    @Test
     fun repeatedMissingPrefixEndsAfterBoundedRetries() {
         val s = session(lastIndex = -1)
         s.onPacket(FutanProtocol.Packet.AuthOk)

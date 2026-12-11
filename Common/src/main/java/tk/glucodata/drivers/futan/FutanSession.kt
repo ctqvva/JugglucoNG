@@ -203,7 +203,9 @@ class FutanSession(
                 if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
                     // A completed batch can have lost its leading packet. Retry the missing
                     // prefix before continuing pagination or allowing the sink to skip it.
-                    val missingEnd = batchMin - 1
+                    // A retry can lose more of its leading packets than the original
+                    // batch did. It may shrink the gap but must never erase the old suffix.
+                    val missingEnd = if (gapEnd >= batchStart) minOf(batchMin - 1, gapEnd) else batchMin - 1
                     val retry = requestMissingHistory(batchStart, missingEnd, maxOf(continuationMax, batchMax))
                     if (retry.isNotEmpty()) {
                         actions += retry
