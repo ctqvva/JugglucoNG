@@ -88,6 +88,23 @@ class StatsLanguageLayoutTests {
         }
     }
 
+    @Test fun percentageUsesAppConfigurationEvenWhenProcessLocaleDiffers() {
+        Locale.setDefault(Locale.US)
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        var language by mutableStateOf("tr-TR")
+        compose.setContent {
+            val configuration = Configuration(base.resources.configuration).apply {
+                setLocales(LocaleList(Locale.forLanguageTag(language)))
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                androidx.compose.material3.Text(tk.glucodata.ui.util.formatUiPercent(92.5f, 1))
+            }
+        }
+        compose.onNodeWithText(formatDisplayPercent(92.5f, 1, Locale.forLanguageTag("tr-TR"))).assertExists()
+        compose.runOnIdle { language = "en-SE" }
+        compose.onNodeWithText(formatDisplayPercent(92.5f, 1, Locale.forLanguageTag("en-SE"))).assertExists()
+    }
+
     @Test fun shippingLanguagesKeepTheOverviewCompactAndTheWholeScreenAligned() {
         val base = ApplicationProvider.getApplicationContext<Context>()
         var language by mutableStateOf("en")

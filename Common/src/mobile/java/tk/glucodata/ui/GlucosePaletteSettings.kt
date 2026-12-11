@@ -1,6 +1,6 @@
 package tk.glucodata.ui
 
-import tk.glucodata.ui.util.formatDisplayPercent
+import tk.glucodata.ui.util.formatUiPercent
 
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -332,7 +332,7 @@ private fun LabeledColorSlider(
     Column(verticalArrangement = Arrangement.spacedBy(SliderHeaderGap)) {
         SliderHeader(
             label = label,
-            value = formatDisplayPercent((value * 100f).roundToInt().toFloat())
+            value = formatUiPercent((value * 100f).roundToInt().toFloat())
         )
         Slider(
             value = value,

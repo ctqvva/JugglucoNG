@@ -2,7 +2,7 @@
 
 package tk.glucodata.ui
 
-import tk.glucodata.ui.util.formatDisplayPercent
+import tk.glucodata.ui.util.formatUiPercent
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
@@ -183,14 +183,14 @@ fun NotificationSettingsScreen(
             }
             SettingsSlider(
                 title = stringResource(R.string.font_size_label),
-                valueText = formatDisplayPercent((fontSize * 100).roundToInt().toFloat()),
+                valueText = formatUiPercent((fontSize * 100).roundToInt().toFloat()),
                 value = fontSize,
                 onValueChange = { fontSize = it; save() },
                 range = 0.6f..1.5f
             )
             SettingsSlider(
                 title = stringResource(R.string.status_bar_icon_size_label),
-                valueText = formatDisplayPercent((statusIconScale * 100).roundToInt().toFloat()),
+                valueText = formatUiPercent((statusIconScale * 100).roundToInt().toFloat()),
                 value = statusIconScale,
                 onValueChange = { statusIconScale = it; save() },
                 range = 0f..1.25f
@@ -229,7 +229,7 @@ fun NotificationSettingsScreen(
                 SettingsControlsCard(position = CardPosition.BOTTOM) {
                     SettingsSlider(
                         title = stringResource(R.string.arrow_size_label),
-                        valueText = formatDisplayPercent((arrowSize * 100).roundToInt().toFloat()),
+                        valueText = formatUiPercent((arrowSize * 100).roundToInt().toFloat()),
                         value = arrowSize,
                         onValueChange = { arrowSize = it; save() },
                         range = 0.5f..1.5f
@@ -520,7 +520,7 @@ private fun GlucoseChartDotSettings() {
                     SettingsSlider(
                         title = stringResource(R.string.dashboard_glucose_chart_dot_size),
                         searchAnchor = SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dot_size),
-                        valueText = formatDisplayPercent((scale * 100).roundToInt().toFloat()),
+                        valueText = formatUiPercent((scale * 100).roundToInt().toFloat()),
                         value = scale,
                         onValueChange = GlucoseChartDots::setScale,
                         range = GlucoseChartDots.scaleRange,
@@ -625,7 +625,7 @@ fun FloatingGlucoseSettingsScreen(
                     )
                     SettingsSlider(
                         title = stringResource(R.string.background_opacity_label),
-                        valueText = formatDisplayPercent((opacity * 100).roundToInt().toFloat()),
+                        valueText = formatUiPercent((opacity * 100).roundToInt().toFloat()),
                         value = opacity,
                         onValueChange = { repository.setBackgroundOpacity(it) },
                         range = 0.1f..1.0f,
@@ -994,14 +994,14 @@ fun AodSettingsScreen(navController: NavController) {
             SettingsControlsCard(position = CardPosition.BOTTOM) {
                 SettingsSlider(
                     title = stringResource(R.string.opacity_label),
-                    valueText = formatDisplayPercent((opacity * 100).roundToInt().toFloat()),
+                    valueText = formatUiPercent((opacity * 100).roundToInt().toFloat()),
                     value = opacity,
                     onValueChange = { opacity = it; save() },
                     range = 0.1f..1.0f
                 )
                 SettingsSlider(
                     title = stringResource(R.string.text_size_label),
-                    valueText = formatDisplayPercent((textScale * 100).roundToInt().toFloat()),
+                    valueText = formatUiPercent((textScale * 100).roundToInt().toFloat()),
                     value = textScale,
                     onValueChange = { textScale = it; save() },
                     range = 0.5f..6.0f
@@ -1009,7 +1009,7 @@ fun AodSettingsScreen(navController: NavController) {
                 if (showChart) {
                     SettingsSlider(
                         title = stringResource(R.string.chart_size_label),
-                        valueText = formatDisplayPercent((chartScale * 100).roundToInt().toFloat()),
+                        valueText = formatUiPercent((chartScale * 100).roundToInt().toFloat()),
                         value = chartScale,
                         onValueChange = { chartScale = it; save() },
                         range = 0.5f..2.0f
@@ -1018,7 +1018,7 @@ fun AodSettingsScreen(navController: NavController) {
                 if (showArrow) {
                     SettingsSlider(
                         title = stringResource(R.string.arrow_size_label),
-                        valueText = formatDisplayPercent((arrowScale * 100).roundToInt().toFloat()),
+                        valueText = formatUiPercent((arrowScale * 100).roundToInt().toFloat()),
                         value = arrowScale,
                         onValueChange = { arrowScale = it; save() },
                         range = 0.5f..2.0f

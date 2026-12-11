@@ -554,7 +554,8 @@ internal object StatsReportCharts {
         goalMetText: String,
         belowGoalText: String,
         belowSummaryText: String,
-        aboveSummaryText: String
+        aboveSummaryText: String,
+        locale: Locale = Locale.getDefault()
     ) {
         data class TirRow(
             val label: String,
@@ -572,11 +573,11 @@ internal object StatsReportCharts {
         val showVeryLowGoal = matchesClinicalVeryLow(targets)
 
         val rows = listOf(
-            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, if (showVeryHighGoal) "< ${formatLocalePercent(5f)}" else "", 1),
+            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, if (showVeryHighGoal) "< ${formatLocalePercent(5f, locale = locale)}" else "", 1),
             TirRow(bandLabels[1], "${formatGlucose(targets.highMgDl)}–${formatGlucose(targets.veryHighMgDl)}", tir.highPercent, palette.tirHigh, "", 0),
-            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, if (showTargetGoal) "≥ ${formatLocalePercent(70f)}" else "", 0),
+            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, if (showTargetGoal) "≥ ${formatLocalePercent(70f, locale = locale)}" else "", 0),
             TirRow(bandLabels[3], "${formatGlucose(targets.veryLowMgDl)}–${formatGlucose(targets.lowMgDl)}", tir.lowPercent, palette.tirLow, "", 0),
-            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, if (showVeryLowGoal) "< ${formatLocalePercent(1f)}" else "", 2)
+            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, if (showVeryLowGoal) "< ${formatLocalePercent(1f, locale = locale)}" else "", 2)
         )
 
         val summaryFooterHeight = 40f
@@ -724,14 +725,14 @@ internal object StatsReportCharts {
             firstRow = 0,
             lastRow = 1,
             combinedPct = tir.aboveRangePercent,
-            goalText = if (showAboveGoal) "< ${formatLocalePercent(25f)}" else null,
+            goalText = if (showAboveGoal) "< ${formatLocalePercent(25f, locale = locale)}" else null,
             goalExceeded = tir.aboveRangePercent >= 25f
         )
         drawCombinedBracket(
             firstRow = 3,
             lastRow = 4,
             combinedPct = tir.belowRangePercent,
-            goalText = if (showBelowGoal) "< ${formatLocalePercent(4f)}" else null,
+            goalText = if (showBelowGoal) "< ${formatLocalePercent(4f, locale = locale)}" else null,
             goalExceeded = tir.belowRangePercent >= 4f
         )
 
@@ -1054,7 +1055,8 @@ internal object StatsReportCharts {
         bounds: RectF,
         hourlyStats: List<HourlyGlucoseStats>,
         palette: ReportRenderPalette,
-        typefaces: ReportTypefaces
+        typefaces: ReportTypefaces,
+        locale: Locale = Locale.getDefault()
     ) {
         val byHour = hourlyStats.associateBy { it.hour }
         val plotRect = RectF(bounds.left + 64f, bounds.top + 6f, bounds.right - 66f, bounds.bottom - 24f)
@@ -1110,8 +1112,8 @@ internal object StatsReportCharts {
 
         // Left Y-axis 100% / 0% reference
         val yPaint = tabularPaint(typefaces.bodyRegular, 11.5f, palette.inkMuted, Paint.Align.RIGHT)
-        canvas.drawText(formatLocalePercent(100f), plotRect.left - 8f, plotRect.top + 10f, yPaint)
-        canvas.drawText(formatLocalePercent(0f), plotRect.left - 8f, plotRect.bottom, yPaint)
+        canvas.drawText(formatLocalePercent(100f, locale = locale), plotRect.left - 8f, plotRect.top + 10f, yPaint)
+        canvas.drawText(formatLocalePercent(0f, locale = locale), plotRect.left - 8f, plotRect.bottom, yPaint)
 
         // Bottom hour labels matching AGP above
         val xPaint = tabularPaint(typefaces.bodyRegular, 12f, palette.inkMuted, Paint.Align.CENTER)
@@ -1141,7 +1143,8 @@ internal object StatsReportCharts {
         typefaces: ReportTypefaces,
         formatGlucose: (Float) -> String,
         tirStripLabel: String,
-        emptyText: String
+        emptyText: String,
+        locale: Locale = Locale.getDefault()
     ) {
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = palette.surface }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = palette.ruleStrong }
@@ -1278,7 +1281,7 @@ internal object StatsReportCharts {
         canvas.drawRect(stripRect, borderPaint)
 
         // X-axis date labels (evenly sampled, max 7 labels so never overlapping)
-        val dateFmt = localizedStatsDateFormatter("MMMd")
+        val dateFmt = localizedStatsDateFormatter("MMMd", locale)
         val maxLabels = min(n, 7)
         val labelIndices = if (n <= maxLabels) {
             (0 until n).toList()

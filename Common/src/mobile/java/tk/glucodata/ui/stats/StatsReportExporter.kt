@@ -501,11 +501,12 @@ object StatsReportExporter {
         private val summary = uiState.summary
         private val isMmol = uiState.unit == GlucoseUnit.MMOL
         private val unitLabel = context.getString(if (isMmol) R.string.unit_mmol else R.string.unit_mg)
-        private val generatedAt = SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date())
-        private val generatedShort = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "yMMMd"), Locale.getDefault()).format(Date())
+        private val displayLocale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        private val generatedAt = SimpleDateFormat("MMM d, yyyy · HH:mm", displayLocale).format(Date())
+        private val generatedShort = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(displayLocale, "yMMMd"), displayLocale).format(Date())
         private val zone = ZoneId.systemDefault()
-        private val dayHeaderFmt = localizedStatsDateFormatter("MMMEd")
-        private val shortDateFmt = localizedStatsDateFormatter("yMMMd")
+        private val dayHeaderFmt = localizedStatsDateFormatter("MMMEd", displayLocale)
+        private val shortDateFmt = localizedStatsDateFormatter("yMMMd", displayLocale)
         private val isoDateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
         private val windowSpanText: String = buildWindowSpanText()
@@ -534,7 +535,7 @@ object StatsReportExporter {
 
         private fun formatGlucose(mgDl: Float, withUnit: Boolean = false): String {
             val num = if (isMmol) {
-                String.format(Locale.getDefault(), "%.1f", GlucoseFormatter.mgToMmol(mgDl))
+                String.format(displayLocale, "%.1f", GlucoseFormatter.mgToMmol(mgDl))
             } else {
                 mgDl.roundToInt().toString()
             }
@@ -545,7 +546,7 @@ object StatsReportExporter {
             val sign = if (deltaMgDl > 0f) "+" else if (deltaMgDl < 0f) "−" else ""
             val mag = abs(deltaMgDl)
             val formatted = if (isMmol) {
-                String.format(Locale.getDefault(), "%.1f", GlucoseFormatter.mgToMmol(mag))
+                String.format(displayLocale, "%.1f", GlucoseFormatter.mgToMmol(mag))
             } else {
                 mag.roundToInt().toString()
             }
@@ -553,7 +554,7 @@ object StatsReportExporter {
         }
 
         private fun formatPercent(value: Float, decimals: Int = 1): String =
-            formatLocalePercent(value, fractionDigits = decimals)
+            formatLocalePercent(value, fractionDigits = decimals, locale = displayLocale)
 
         private fun formatDailyDuration(percent: Float): String {
             val totalMin = (24f * 60f * (percent.coerceIn(0f, 100f) / 100f)).roundToInt().coerceAtLeast(0)
@@ -672,7 +673,7 @@ object StatsReportExporter {
             val titlePaint = paint(typefaces.displayBold, 31f, palette.ink)
             canvas.drawText(fitSingleLine(headlineText, leftColMaxW, titlePaint), contentLeft, topY + 42f, titlePaint)
 
-            val formattedReadings = NumberFormat.getIntegerInstance(Locale.getDefault()).format(summary.readingCount)
+            val formattedReadings = NumberFormat.getIntegerInstance(displayLocale).format(summary.readingCount)
             val metaLine = cleanStr(
                 R.string.report_masthead_meta,
                 windowSpanText,
@@ -845,6 +846,7 @@ object StatsReportExporter {
             )
             StatsReportCharts.drawTirDistributionBlock(
                 canvas = canvas,
+                locale = displayLocale,
                 bounds = RectF(rightColLeft, rightBodyTop, contentRight, y + dashboardHeight),
                 tir = summary.tir,
                 targets = uiState.targets,
@@ -919,6 +921,7 @@ object StatsReportExporter {
             )
             StatsReportCharts.drawHourlyExposureRibbonChart(
                 canvas = canvas,
+                locale = displayLocale,
                 bounds = RectF(contentLeft, y, contentRight, y + exposureBlockHeight),
                 hourlyStats = summary.hourlyStats,
                 palette = palette,
@@ -995,7 +998,7 @@ object StatsReportExporter {
                     label = cleanStr(R.string.gri_title),
                     sublabel = cleanStr(summary.gri.zone.labelResId),
                     value = summary.gri.value.roundToInt().toString(),
-                    delta = comp?.let { String.format(Locale.getDefault(), "%+.0f", it.griDelta) }
+                    delta = comp?.let { String.format(displayLocale, "%+.0f", it.griDelta) }
                 ),
                 MetricRow(
                     label = cleanStr(R.string.report_data_density),
@@ -1096,6 +1099,7 @@ object StatsReportExporter {
             )
             StatsReportCharts.drawDailyTrendCompositeChart(
                 canvas = canvas,
+                locale = displayLocale,
                 bounds = RectF(contentLeft, y, contentRight, y + trendHeight),
                 days = summary.days,
                 targets = uiState.targets,
@@ -1149,7 +1153,7 @@ object StatsReportExporter {
             )
             val weekdayItems = summary.weekdays.map { wd ->
                 HorizontalTirRowItem(
-                    label = wd.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    label = wd.dayOfWeek.getDisplayName(TextStyle.SHORT, displayLocale),
                     averageText = formatGlucose(wd.averageMgDl, false),
                     tir = wd.tir,
                     sampleCount = wd.readingCount
@@ -1216,7 +1220,7 @@ object StatsReportExporter {
                 cleanStr(R.string.stats_metric_mage) to if (summary.mageMgDl > 0f) formatGlucose(summary.mageMgDl, true) else "—",
                 cleanStr(R.string.stats_metric_modd) to if (summary.moddMgDl > 0f) formatGlucose(summary.moddMgDl, true) else "—",
                 cleanStr(R.string.stats_metric_dawn) to if (summary.dawnRiseMgDl != 0f) formatDeltaGlucose(summary.dawnRiseMgDl) + " $unitLabel" else "—",
-                cleanStr(R.string.gvi) to String.format(Locale.getDefault(), "%.2f · %s %s", summary.gvi.value, cleanStr(R.string.stability), formatPercent(summary.gvi.stability, 0)),
+                cleanStr(R.string.gvi) to String.format(displayLocale, "%.2f · %s %s", summary.gvi.value, cleanStr(R.string.stability), formatPercent(summary.gvi.stability, 0)),
                 cleanStr(R.string.report_psg_baseline) to "${formatGlucose(summary.psg.baselineMgDl, true)} (${formatPercent(summary.psg.confidence, 0)})",
                 cleanStr(R.string.report_min_max_glucose) to "${formatGlucose(summary.minMgDl)} – ${formatGlucose(summary.maxMgDl, true)}",
                 cleanStr(R.string.stats_metric_streak) to "${summary.bestStreakDays} ${cleanStr(R.string.stats_metric_streak_meta)}",
@@ -1256,8 +1260,8 @@ object StatsReportExporter {
                 gri = summary.gri,
                 palette = palette,
                 typefaces = typefaces,
-                lowLabel = cleanStr(R.string.gri_from_lows, String.format(Locale.getDefault(), "%.0f", summary.gri.hypoComponent)),
-                highLabel = cleanStr(R.string.gri_from_highs, String.format(Locale.getDefault(), "%.0f", summary.gri.hyperComponent))
+                lowLabel = cleanStr(R.string.gri_from_lows, String.format(displayLocale, "%.0f", summary.gri.hypoComponent)),
+                highLabel = cleanStr(R.string.gri_from_highs, String.format(displayLocale, "%.0f", summary.gri.hyperComponent))
             )
             y += gaugeH + 14f
 
@@ -1269,14 +1273,14 @@ object StatsReportExporter {
                 canvas = canvas,
                 rect = RectF(bounds.left, y, bounds.left + riskBoxW, y + riskBoxH),
                 label = cleanStr(R.string.lbgi),
-                value = String.format(Locale.getDefault(), "%.2f", summary.risk.lbgi),
+                value = String.format(displayLocale, "%.2f", summary.risk.lbgi),
                 rating = lbgiRating(summary.risk.lbgi)
             )
             drawRiskIndexBox(
                 canvas = canvas,
                 rect = RectF(bounds.left + riskBoxW + riskBoxGap, y, bounds.right, y + riskBoxH),
                 label = cleanStr(R.string.hbgi),
-                value = String.format(Locale.getDefault(), "%.2f", summary.risk.hbgi),
+                value = String.format(displayLocale, "%.2f", summary.risk.hbgi),
                 rating = hbgiRating(summary.risk.hbgi)
             )
             y += riskBoxH + 16f
@@ -1346,7 +1350,7 @@ object StatsReportExporter {
                 return
             }
 
-            val perDayStr = String.format(Locale.getDefault(), "%.1f", ep.perDay)
+            val perDayStr = String.format(displayLocale, "%.1f", ep.perDay)
             val countHeadline = "${ep.count} (${cleanStr(R.string.report_avg_per_day, perDayStr)})" +
                 if (ep.severeCount > 0) " · ${cleanStr(R.string.episodes_severe_count, ep.severeCount)}" else ""
             canvas.drawText(countHeadline, right, top + 14f, countPaint)
@@ -1641,8 +1645,8 @@ object StatsReportExporter {
                 canvas.drawCircle(xThresh + 4f, ry + rowH * 0.5f, 3.8f, dotPaint)
                 canvas.drawText(row.thresholdLabel, xThresh + 14f, ty, valL)
                 canvas.drawText(row.totalEpisodes.toString(), xTotal, ty, valR)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.eventsPerDay), xEventsDay, ty, valR)
-                canvas.drawText(String.format(Locale.getDefault(), "%.2f", row.hoursPerDay), xHoursDay, ty, valR)
+                canvas.drawText(String.format(displayLocale, "%.2f", row.eventsPerDay), xEventsDay, ty, valR)
+                canvas.drawText(String.format(displayLocale, "%.2f", row.hoursPerDay), xHoursDay, ty, valR)
                 val durText = if (row.totalEpisodes > 0) formatMinutes(row.avgDurationMinutes.roundToInt()) else "—"
                 canvas.drawText(durText, xAvgDur, ty, valR)
             }

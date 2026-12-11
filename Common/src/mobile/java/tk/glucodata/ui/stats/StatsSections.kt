@@ -58,6 +58,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import tk.glucodata.ui.util.formatUiPercent
+import tk.glucodata.ui.util.displayUiLocale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
@@ -634,7 +636,8 @@ internal fun DayDetailSheet(
         )
     }
     var selectedHour by remember(day.date) { mutableStateOf(-1) }
-    val titleFormatter = remember(Locale.getDefault()) { localizedStatsDateFormatter("EEEEMMMMd") }
+    val displayLocale = displayUiLocale()
+    val titleFormatter = remember(displayLocale) { localizedStatsDateFormatter("EEEEMMMMd", displayLocale) }
 
     StableModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -660,7 +663,7 @@ internal fun DayDetailSheet(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = formatLocalePercent(day.tir.inRangePercent),
+                    text = formatUiPercent(day.tir.inRangePercent),
                     style = MaterialTheme.typography.headlineSmallEmphasized.copy(
                         fontFeatureSettings = "tnum"
                     ),
@@ -744,7 +747,7 @@ internal fun DayDetailSheet(
                                     "%02d:00 · %s · %s %s",
                                     hour.hour,
                                     formatMgDl(hour.averageMgDl, unit),
-                                    formatLocalePercent(hour.tir.inRangePercent),
+                                    formatUiPercent(hour.tir.inRangePercent),
                                     stringResource(R.string.tir)
                                 ),
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
@@ -837,7 +840,7 @@ internal fun DayPartPatterns(
                         "%02d:00–%02d:00 · %s",
                         part.part.startHour,
                         part.part.startHour + 6,
-                        formatLocalePercent(part.tir.inRangePercent)
+                        formatUiPercent(part.tir.inRangePercent)
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),

@@ -361,7 +361,7 @@ fun StatsDateRangeSheet(
                 )
                 Text(
                     text = if (dayCount > 0) {
-                        val span = formatPickerHeadline(startUtc, endUtc).orEmpty()
+                        val span = formatPickerHeadline(startUtc, endUtc, LocalConfiguration.current.locales[0] ?: Locale.getDefault()).orEmpty()
                         "$span · ${stringResource(R.string.stats_span_days, dayCount)}"
                     } else {
                         stringResource(R.string.stats_custom_range_hint)

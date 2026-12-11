@@ -2,7 +2,7 @@
 
 package tk.glucodata.ui.journal
 
-import tk.glucodata.ui.util.formatDisplayPercent
+import tk.glucodata.ui.util.formatUiPercent
 
 import tk.glucodata.data.journal.JournalActionOrder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -2773,9 +2773,9 @@ private fun JournalInsulinActivityCurve(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatDisplayPercent(100f), style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text(formatDisplayPercent(50f), style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text(formatDisplayPercent(0f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(100f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(50f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(0f), style = MaterialTheme.typography.labelSmall, color = axisColor)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Canvas(
