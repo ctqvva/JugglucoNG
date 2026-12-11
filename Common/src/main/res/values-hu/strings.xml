@@ -3485,6 +3485,16 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="floating_layout_camera_desc">A fölötte lévő elemek a kamera elé, a többi mögé kerül</string>
     <string name="floating_layout_hidden">Rejtett</string>
     <string name="floating_layout_order_desc">Húzzon egy fogantyút az elem áthelyezéséhez</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Adja meg a szenzorra nyomtatott sorozatszámot, 8 bájtos kulcsot és MAC-címet</string>
+    <string name="futan_serial_hint">14 karakteres sorozatszám</string>
+    <string name="futan_key_label">8 bájtos kulcs (hexadecimális)</string>
+    <string name="futan_mac_label">MAC-cím</string>
+    <string name="futan_setup_failed">A szenzort nem sikerült menteni. Ellenőrizze a sorozatszámot, a kulcsot és a MAC-címet.</string>
+    <string name="futan_setup_saved_title">Szenzor mentve</string>
+    <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>
+    <string name="futan_scan_rejected">Ez a QR-kód nem egy Futan szenzorkód.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth és autóhang</string>
     <string name="voice_bt_audio_desc">Értékek automatikus felolvasása autó- vagy Bluetooth-hang csatlakozásakor</string>
@@ -3539,7 +3549,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="voice_bt_announce_delay_value">%1$d mp</string>
     <string name="voice_bt_media_stream_title">Médiahang csatorna használata</string>
     <string name="voice_bt_media_stream_desc">Lejátszás az autó médiahangján, hogy a némított értesítések ne hallgattassák el</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Vevőazonosító és kapcsolati adatok</string>
@@ -3575,7 +3584,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="libre3_status_lingo_identity_missing">Nincs importált Lingo alkalmazásazonosság</string>
     <string name="libre3_status_identity_rejected">A szenzor nem fogadta el az alkalmazásazonosságot</string>
     <string name="libre3_managed_receiver_save_failed">Nem sikerült menteni a vevőazonosítót. Ellenőrizze az eszköz tárhelyét, majd próbálja újra. Az NFC-párosítás az azonosító mentéséig le van tiltva.</string>
-
     <string name="font_weight_light">Vékony</string>
     <string name="font_weight_regular">Normál</string>
     <string name="font_weight_medium">Közepes</string>

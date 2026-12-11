@@ -186,17 +186,22 @@ internal class VirtualSensorNativeMirror(
         windowMinutes: Int,
         allowRebase: Boolean,
     ): Long {
+        val loggedSerial = if (logLabel.equals("Futan", ignoreCase = true)) {
+            tk.glucodata.drivers.futan.FutanLogRedaction.redactSerial(sensorSerial)
+        } else {
+            tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
+        }
         val existing = readShellStartSeconds(sensorSerial)
         if (existing <= 0L) {
             val start = maxOf(oldestSeconds - 60L, newestSeconds - windowMinutes * 60L + 60L).coerceAtLeast(1L)
             if (start <= 0L) return 0L
             openShell(sensorSerial, start, windowMinutes)
-            Log.i(TAG, "Opened native $logLabel mirror for $sensorSerial at $start")
+            Log.i(TAG, "Opened native $logLabel mirror for $loggedSerial at $start")
         } else if (allowRebase && newestSeconds >= existing + windowMinutes * 60L) {
             val rebased = rebasedStartSeconds(newestSeconds)
             Log.w(
                 TAG,
-                "Rebasing native $logLabel mirror of $sensorSerial from $existing to $rebased; " +
+                "Rebasing native $logLabel mirror of $loggedSerial from $existing to $rebased; " +
                     "the window it held is cleared"
             )
             rebaseShell(sensorSerial, rebased)

@@ -3421,6 +3421,16 @@
     <string name="floating_layout_camera_desc">上方的项目位于摄像头之前，其余位于之后</string>
     <string name="floating_layout_hidden">已隐藏</string>
     <string name="floating_layout_order_desc">拖动手柄以移动项目</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">输入传感器上印的序列号、8 字节密钥和 MAC 地址</string>
+    <string name="futan_serial_hint">14 位序列号</string>
+    <string name="futan_key_label">8 字节密钥（十六进制）</string>
+    <string name="futan_mac_label">MAC 地址</string>
+    <string name="futan_setup_failed">无法保存传感器。请检查序列号、密钥和 MAC 地址。</string>
+    <string name="futan_setup_saved_title">传感器已保存</string>
+    <string name="futan_setup_searching">尚未连接。传感器进入范围后会自动连接。</string>
+    <string name="futan_scan_rejected">此二维码不是 Futan 传感器代码。</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">蓝牙与车载音频</string>
     <string name="voice_bt_audio_desc">连接车载或蓝牙音频时自动语音播报血糖</string>

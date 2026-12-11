@@ -3686,6 +3686,16 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="floating_layout_camera_desc">Los elementos de arriba van antes de la cámara; el resto, después</string>
     <string name="floating_layout_hidden">Oculto</string>
     <string name="floating_layout_order_desc">Arrastra un asa para mover un elemento</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor_desc">Introduce el número de serie, la clave de 8 bytes y la MAC impresos en el sensor</string>
+    <string name="futan_serial_hint">Número de serie de 14 caracteres</string>
+    <string name="futan_key_label">Clave de 8 bytes (hexadecimal)</string>
+    <string name="futan_mac_label">Dirección MAC</string>
+    <string name="futan_setup_failed">No se pudo guardar el sensor. Comprueba el número de serie, la clave y la dirección MAC.</string>
+    <string name="futan_setup_saved_title">Sensor guardado</string>
+    <string name="futan_setup_searching">Aún no conectado. El sensor se conecta solo cuando está al alcance.</string>
+    <string name="futan_scan_rejected">Este código QR no es un código de sensor Futan.</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth y audio del coche</string>
     <string name="voice_bt_audio_desc">Leer valores automáticamente al conectar el coche o audio Bluetooth</string>
@@ -3740,7 +3750,6 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="voice_bt_announce_delay_value">%1$d s</string>
     <string name="voice_bt_media_stream_title">Usar canal multimedia</string>
     <string name="voice_bt_media_stream_desc">Reproducir por el audio multimedia del coche para que las notificaciones silenciadas no lo bloqueen</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID del receptor y credenciales de conexión</string>
@@ -3774,7 +3783,6 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="libre3_status_lingo_identity_missing">No se ha importado ninguna identidad de la aplicación Lingo</string>
     <string name="libre3_status_identity_rejected">El sensor no ha aceptado la identidad de la aplicación</string>
     <string name="libre3_managed_receiver_save_failed">No se ha podido guardar el ID del receptor. Comprueba el almacenamiento del dispositivo y vuelve a intentarlo. El emparejamiento NFC está bloqueado hasta que se guarde el ID.</string>
-
     <string name="font_weight_light">Ligera</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Media</string>

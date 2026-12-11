@@ -51,7 +51,8 @@ enum class ManagedSensorUiFamily(
     SIBIONICS(6),
     NIGHTSCOUT(7),
     MEDTRUM(8),
-    LIBRE3(9);
+    LIBRE3(9),
+    FUTAN(10);
 
     companion object {
         fun fromNativeCode(code: Int): ManagedSensorUiFamily =

@@ -18,6 +18,7 @@ enum class SensorVendor(
     ISENS(R.string.sensor_vendor_isens),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM(R.string.sensor_vendor_medtrum),
+    FUTAN(R.string.sensor_vendor_futan),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -33,6 +34,7 @@ enum class SensorVendor(
             ManagedSensorUiFamily.SIBIONICS -> SIBIONICS
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM
+            ManagedSensorUiFamily.FUTAN -> FUTAN
             ManagedSensorUiFamily.LIBRE3 -> ABBOTT
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
@@ -96,6 +98,7 @@ fun sensorBadge(
         SensorVendor.ISENS -> SensorBadge("CARE", model)
         SensorVendor.NIGHTSCOUT -> SensorBadge("NIGHT", "SCOUT")
         SensorVendor.MEDTRUM -> SensorBadge("MT", model)
+        SensorVendor.FUTAN -> SensorBadge("FT", model)
         SensorVendor.UNKNOWN -> SensorBadge("", "")
     }
     val brand = vendorBrand.trim().uppercase()
@@ -156,6 +159,7 @@ enum class SensorTypeName(
     OTTAI_CGM(R.string.sensor_type_ottai),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM_EASYSENSE(R.string.medtrum_sensor),
+    FUTAN_CGM(R.string.sensor_type_futan),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -178,6 +182,7 @@ enum class SensorTypeName(
             }
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM_EASYSENSE
+            ManagedSensorUiFamily.FUTAN -> FUTAN_CGM
             ManagedSensorUiFamily.LIBRE3 ->
                 if (vendorModel.equals("Lingo", ignoreCase = true)) LINGO else LIBRE_3
             ManagedSensorUiFamily.GENERIC -> UNKNOWN

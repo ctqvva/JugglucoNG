@@ -1124,6 +1124,19 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_sensor" translatable="false">Ottai / Syai</string>
     <string name="ottai_sensor_desc" translatable="false">M8, X1</string>
     <string name="medtrum_sensor" translatable="false">Medtrum TouchCare</string>
+    <string name="sensor_vendor_futan">Futan</string>
+    <string name="sensor_type_futan">Futan CGM</string>
+    <string name="futan_sensor" translatable="false">Futan CGM</string>
+    <string name="futan_sensor_desc">Enter the serial number, 8-byte key and MAC printed on the sensor</string>
+    <string name="futan_serial_hint">14-character serial number</string>
+    <string name="futan_key_label">8-byte key (hexadecimal)</string>
+    <string name="futan_key_hint" translatable="false">0011223344556677</string>
+    <string name="futan_mac_label">MAC address</string>
+    <string name="futan_mac_hint" translatable="false">AA:BB:CC:DD:EE:FF</string>
+    <string name="futan_setup_failed">Could not save the sensor. Check the serial number, key and MAC address.</string>
+    <string name="futan_setup_saved_title">Sensor saved</string>
+    <string name="futan_setup_searching">Not connected yet. The sensor connects on its own when it is in range.</string>
+    <string name="futan_scan_rejected">This QR code is not a Futan sensor code.</string>
     <string name="medtrum_sensor_models" translatable="false">S9 MD3660</string>
     <string name="medtrum_sensor_desc">Enter the serial number printed on the transmitter (hexadecimal)</string>
     <string name="medtrum_setup_saved_title">Sensor saved</string>
