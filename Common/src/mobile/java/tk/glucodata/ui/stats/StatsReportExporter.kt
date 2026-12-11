@@ -253,7 +253,9 @@ object StatsReportExporter {
                 options = options
             )
             val cacheDir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
-            val targetFile = createUniqueShareFile(cacheDir, reportDays, uiState.activeRange)
+            // Rolling windows can touch N+1 calendar dates. Use the same requested
+            // period as the report header and Save PDF filename.
+            val targetFile = createUniqueShareFile(cacheDir, reportDays)
             FileOutputStream(targetFile).use { out -> writePdf(renderer, out) }
             pruneStaleShareFiles(cacheDir, keepFile = targetFile)
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
@@ -265,11 +267,10 @@ object StatsReportExporter {
     internal fun createUniqueShareFile(
         cacheDir: File,
         reportDays: Int,
-        dateRange: StatsDateRange? = null,
         nowMillis: Long = System.currentTimeMillis()
     ): File {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date(nowMillis))
-        val span = (dateRange?.daySpan ?: reportDays).coerceAtLeast(1)
+        val span = reportDays.coerceAtLeast(1)
         val nonce = java.util.UUID.randomUUID().toString().substring(0, 6)
         return File(cacheDir, "${SHARE_FILE_PREFIX}${span}d_${stamp}_${nonce}.pdf")
     }

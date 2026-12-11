@@ -273,19 +273,20 @@ fun StatsScreen(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         val request = pendingExportRequest ?: return@rememberLauncherForActivityResult
+        pendingExportRequest = null
         if (uri == null) return@rememberLauncherForActivityResult
         coroutineScope.launch {
-            isExportingPdf = true
-            val reportState = resolveReportState(request)
-            val result = StatsReportExporter.exportComprehensivePdf(
-                context = context,
-                uri = uri,
-                uiState = reportState,
-                reportDays = request.reportDays,
-                patientInfo = request.patientInfo,
-                options = request.options
-            )
-            isExportingPdf = false
+            val result = runStatsExport({ isExportingPdf = it }) {
+                val reportState = resolveReportState(request)
+                StatsReportExporter.exportComprehensivePdf(
+                    context = context,
+                    uri = uri,
+                    uiState = reportState,
+                    reportDays = request.reportDays,
+                    patientInfo = request.patientInfo,
+                    options = request.options
+                )
+            }
             result.onSuccess {
                 showShareSheet = false
                 exportedReportUri = uri
@@ -506,16 +507,16 @@ fun StatsScreen(
                     if (isExportingPdf) return@StatsExportSheet
                     persistExportRequest(request)
                     coroutineScope.launch {
-                        isExportingPdf = true
-                        val reportState = resolveReportState(request)
-                        val result = StatsReportExporter.exportPdfToShareCache(
-                            context = context,
-                            uiState = reportState,
-                            reportDays = request.reportDays,
-                            patientInfo = request.patientInfo,
-                            options = request.options
-                        )
-                        isExportingPdf = false
+                        val result = runStatsExport({ isExportingPdf = it }) {
+                            val reportState = resolveReportState(request)
+                            StatsReportExporter.exportPdfToShareCache(
+                                context = context,
+                                uiState = reportState,
+                                reportDays = request.reportDays,
+                                patientInfo = request.patientInfo,
+                                options = request.options
+                            )
+                        }
                         result.onSuccess { shareUri ->
                             showShareSheet = false
                             sharePdfReport(context, shareUri)
