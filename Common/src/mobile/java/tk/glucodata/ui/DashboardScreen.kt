@@ -302,7 +302,7 @@ fun DashboardScreen(
     val chartDataBounds = remember(timelineExtents, glucoseHistory.isEmpty()) {
         timelineExtents?.takeIf { glucoseHistory.isNotEmpty() }?.let { ChartDataBounds(it.earliestMs, it.latestMs) }
     }
-    val multiSensorDisplay by viewModel.multiSensorDisplay.collectAsStateWithLifecycle()
+    val observedMultiSensorDisplay by viewModel.multiSensorDisplay.collectAsStateWithLifecycle()
     val mainSensorOwnership by viewModel.mainSensorOwnership.collectAsStateWithLifecycle()
     val peerCurrentReadings by viewModel.peerCurrentReadings.collectAsStateWithLifecycle()
     val selectedSensorIds by viewModel.selectedSensorIds.collectAsStateWithLifecycle()
@@ -311,6 +311,17 @@ fun DashboardScreen(
     // stable across new readings, so per-row tinting never flashes uncolored.
     val multiSensorActive = selectedSensorIds.size > 1
     val unit by viewModel.unit.collectAsStateWithLifecycle()
+    val selectedSensorHistory = observedMultiSensorDisplay.takeIf { it.unit == unit }
+        ?: MultiSensorDisplayData.EMPTY
+    val multiSensorDisplay = remember(selectedSensorHistory, selectedSensorIds, sensorName) {
+        selectedSensorHistory.takeIf { data ->
+            data.primarySeries?.let { sensorName.isNotBlank() && SensorIdentity.matches(it.sensorId, sensorName) } != false &&
+                data.series.all { series ->
+                    selectedSensorIds.any { SensorIdentity.matches(series.sensorId, it) } &&
+                        (sensorName.isBlank() || !SensorIdentity.matches(series.sensorId, sensorName))
+                }
+        } ?: MultiSensorDisplayData.EMPTY
+    }
     val graphLow by viewModel.graphLow.collectAsStateWithLifecycle()
     val graphHigh by viewModel.graphHigh.collectAsStateWithLifecycle()
     val targetLow by viewModel.targetLow.collectAsStateWithLifecycle()
@@ -570,11 +581,13 @@ fun DashboardScreen(
             evaluationCollapseMinutes = evaluationCollapseMinutes
         )
     }
-    // The peers' counterpart of [consumerHistory]: what the reading rows pair with the
-    // main value and what each peer's forecast extends. The chart keeps the unsmoothed
-    // [multiSensorDisplay] and applies its own window, as it does for the main line.
-    val consumerPeerDisplay = remember(multiSensorDisplay, evaluationSmoothingMinutes) {
-        buildSmoothedPeerReadings(multiSensorDisplay, evaluationSmoothingMinutes)
+    val consumerSensorHistory = remember(selectedSensorHistory, evaluationSmoothingMinutes) {
+        buildSmoothedPeerReadings(selectedSensorHistory, evaluationSmoothingMinutes)
+    }
+    val consumerPeerDisplay = if (multiSensorDisplay === selectedSensorHistory) {
+        consumerSensorHistory
+    } else {
+        MultiSensorDisplayData.EMPTY
     }
     // Read off the current state, not off the far end of the forecast: the hint answers
     // "what does the value need right now", which is a question the last point of a curve
@@ -647,11 +660,20 @@ fun DashboardScreen(
             }
         }
     }
+    val primaryPredictionHistory = remember(consumerHistory, consumerPeerDisplay, sensorName) {
+        consumerPeerDisplay.primarySeries?.points ?: consumerHistory.filter {
+            sensorName.isNotBlank() && SensorIdentity.matches(it.sensorSerial, sensorName)
+        }
+    }
+    val predictionFreshnessCutoff = journalNow - tk.glucodata.GlucoseChartGap.THRESHOLD_MS
+    val primaryPredictionFresh =
+        (primaryPredictionHistory.lastOrNull()?.timestamp ?: 0L) >= predictionFreshnessCutoff
     val predictionSeries = remember(
         hasSensorContext,
         journalEnabled,
         predictionSettings,
-        consumerHistory,
+        primaryPredictionHistory,
+        primaryPredictionFresh,
         viewMode,
         calibrationRevision,
         predictionHideInitial,
@@ -663,11 +685,11 @@ fun DashboardScreen(
     ) {
         // A forecast continues a sensor's readings, so with none connected there is nothing
         // for it to continue.
-        if (!hasSensorContext) {
+        if (!hasSensorContext || !primaryPredictionFresh) {
             emptyList()
         } else {
             buildPredictionSeriesForChart(
-                points = consumerHistory,
+                points = primaryPredictionHistory,
                 journalEntries = if (journalEnabled) scopedJournalEntries else emptyList(),
                 insulinPresetsById = journalPresetsById,
                 unit = unit,
@@ -686,8 +708,11 @@ fun DashboardScreen(
     // Per-peer prediction series so the simulation extends every drawn line,
     // not just the primary. Same journal/settings (same person), each peer's
     // own points + view mode.
+    val freshPredictionPeers = consumerPeerDisplay.series.filter {
+        (it.points.lastOrNull()?.timestamp ?: 0L) >= predictionFreshnessCutoff
+    }
     val peerPredictionSeries = remember(
-        consumerPeerDisplay,
+        freshPredictionPeers,
         journalEnabled,
         predictionSettings,
         calibrationRevision,
@@ -698,27 +723,10 @@ fun DashboardScreen(
         targetLow,
         targetHigh
     ) {
-        if (consumerPeerDisplay.isEmpty || !predictionSettings.enabled) {
+        if (!predictionSettings.enabled) {
             emptyMap()
         } else {
-            // Only series that are still running get a prediction.
-            //
-            // A prediction extends a line forward from its last point, so a
-            // series that stopped in the past projects a curve out of the middle
-            // of the chart — a simulation of a future that has already happened.
-            // Any retired sensor could do this; what made it routine is the
-            // historical fragment drawn for a swapped-in main sensor, which by
-            // construction ends at the grace-window boundary, so the leftover
-            // curves appeared exactly an hour back every time.
-            //
-            // The chart's own gap rule is the freshness test: a series whose
-            // last point is further behind than the chart would bridge is not
-            // producing readings, and nothing should be extrapolated from it.
-            val predictionFreshnessCutoff =
-                System.currentTimeMillis() - tk.glucodata.GlucoseChartGap.THRESHOLD_MS
-            consumerPeerDisplay.series.filter { peer ->
-                (peer.points.lastOrNull()?.timestamp ?: 0L) >= predictionFreshnessCutoff
-            }.associate { peer ->
+            freshPredictionPeers.associate { peer ->
                 peer.sensorId to buildPredictionSeriesForChart(
                     points = peer.points,
                     journalEntries = if (journalEnabled) scopedJournalEntries else emptyList(),
@@ -785,10 +793,10 @@ fun DashboardScreen(
         }
     }
 
-    LaunchedEffect(journalEnabled, lifecycleOwner) {
+    LaunchedEffect(journalEnabled, predictionSettings.enabled, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             journalNow = System.currentTimeMillis()
-            if (journalEnabled) {
+            if (journalEnabled || predictionSettings.enabled) {
                 while (true) {
                     delay(30_000L)
                     journalNow = System.currentTimeMillis()
@@ -1057,8 +1065,9 @@ fun DashboardScreen(
             val reachSensor = sensorName.ifBlank { activeSensorList.firstOrNull().orEmpty() }
             // The chart can browse other sensors' history. The hero's fallback and
             // trend must still belong to the configured sensor.
-            val heroHistory = remember(glucoseHistory, reachSensor) {
-                if (reachSensor.isBlank()) emptyList() else glucoseHistory.filter {
+            val heroHistory = remember(glucoseHistory, reachSensor, multiSensorDisplay.primarySeries) {
+                multiSensorDisplay.primarySeries?.points?.takeLast(TREND_HISTORY_LIMIT)
+                    ?: if (reachSensor.isBlank()) emptyList() else glucoseHistory.filter {
                     SensorIdentity.matches(it.sensorSerial, reachSensor)
                 }
             }
@@ -1441,55 +1450,43 @@ fun DashboardScreen(
             // --- REUSABLE UI SECTIONS ---
 
 
-            val recentReadings = remember(consumerHistory) {
-                buildDisplayReadings(consumerHistory, limit = 10)
-            }
-            // Rows drawn vs points the row arrows regress over — see buildTrendHistory.
-            // recentReadings stays an exact prefix of this, which is what keeps
-            // ReadingRow's `history.drop(index)` aligned to the displayed rows.
-            val recentReadingsTrendHistory = remember(consumerHistory) {
-                buildTrendHistory(consumerHistory)
-            }
-            val recentReadingPeers = remember(recentReadings, consumerPeerDisplay) {
-                recentReadings.map { reading -> consumerPeerDisplay.peersAt(reading.timestamp) }
-            }
-            // Per-row Δ: the hero's delta computation anchored at each row's
-            // timestamp — over the same unsmoothed history the hero reads, so the
-            // newest row and the hero can never disagree.
-            // The rows' movement is read once and used twice: the Δ text, and the rate the
-            // row's arrow turns by. Only where the number is actually shown, though: with the
-            // column off there is nothing for the arrow to contradict, and rebasing it anyway
-            // would let a display setting quietly decide what an arrow means.
-            //
-            // Over [consumerHistory], which is the reading as the app reasons with it. Read
-            // from the stored series instead, this Δ was the one number on the screen that
-            // ignored the smoothing setting, so the row could state a fall the notification
-            // and the delta alarms — computed from the smoothed reading — did not agree with.
-            val recentReadingDeltas = remember(
-                dashboardRowsShowDelta, recentReadings, consumerHistory, unit, deltaIntervalMinutes, viewMode
-            ) {
-                if (dashboardRowsShowDelta) {
-                    readingDeltas(
-                        recentReadings.map { it.timestamp },
-                        consumerHistory,
-                        tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
-                        deltaIntervalMinutes,
-                        useRaw = viewMode == 1 || viewMode == 3
-                    )
+            val sensorRows = remember(consumerSensorHistory, selectedSensorIds) {
+                if (multiSensorActive) {
+                    // One extra row gives journal grouping a real boundary below the card.
+                    MultiSensorDisplay.recentRows(consumerSensorHistory, selectedSensorIds, limit = 11)
                 } else {
                     emptyList()
                 }
             }
-            val recentReadingDeltaTexts = remember(recentReadingDeltas) {
-                recentReadingDeltas.map { it?.text }
+            val recentReadings = remember(sensorRows, consumerHistory) {
+                if (sensorRows.isEmpty()) buildDisplayReadings(consumerHistory)
+                else sensorRows.take(10).map { it.first().point }
             }
-            // The row's peer arrows regress over these points, so they read the same
-            // smoothed series as the peer values beside them.
-            val peerSeriesById = remember(consumerPeerDisplay) {
-                consumerPeerDisplay.series.associateBy { it.sensorId }
+            val recentReadingsTrendHistory = remember(consumerHistory) {
+                buildTrendHistory(consumerHistory)
             }
-            val recentReadingJournalEntries = remember(recentReadings, consumerHistory, dashboardJournalEntries) {
-                groupJournalEntriesByReading(recentReadings, dashboardJournalEntries, history = consumerHistory)
+            val peerSeriesById = remember(consumerSensorHistory) {
+                (listOfNotNull(consumerSensorHistory.primarySeries) + consumerSensorHistory.series)
+                    .associateBy { it.sensorId }
+            }
+            val recentReadingDeltas = remember(
+                dashboardRowsShowDelta, recentReadings, consumerHistory, sensorRows,
+                isMmolUnit, deltaIntervalMinutes, viewMode, multiSensorActive
+            ) {
+                when {
+                    !dashboardRowsShowDelta || (multiSensorActive && sensorRows.isEmpty()) -> emptyList()
+                    sensorRows.isEmpty() -> readingDeltas(
+                        recentReadings.map { it.timestamp }, consumerHistory, isMmolUnit,
+                        deltaIntervalMinutes, useRaw = viewMode == 1 || viewMode == 3
+                    )
+                    else -> sensorRows.take(10).map { it.first().delta(isMmolUnit, deltaIntervalMinutes) }
+                }
+            }
+            val recentReadingJournalEntries = remember(
+                recentReadings, consumerHistory, sensorRows, dashboardJournalEntries
+            ) {
+                val timeline = if (sensorRows.isEmpty()) consumerHistory else sensorRows.map { it.first().point }
+                groupJournalEntriesByReading(recentReadings, dashboardJournalEntries, history = timeline)
             }
             val journalOnlyRows = remember(recentReadings, recentReadingJournalEntries, dashboardJournalEntries) {
                 journalRowsAfterReadings(
@@ -1758,19 +1755,24 @@ fun DashboardScreen(
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
                         ) { index, item ->
+                            val series = sensorRows.getOrNull(index)?.firstOrNull()?.series
+                            val rowViewMode = series?.viewMode ?: viewMode
                             ReadingRow(
                                 point = item,
                                 unit = unit,
-                                viewMode = viewMode,
+                                viewMode = rowViewMode,
                                 index = index,
                                 totalCount = recentReadings.size,
-                                history = recentReadingsTrendHistory,
-                                deltaText = recentReadingDeltaTexts.getOrNull(index),
+                                history = series?.let {
+                                    MultiSensorDisplay.recentWindow(it.points, item.timestamp, TREND_HISTORY_LIMIT)
+                                } ?: recentReadingsTrendHistory,
+                                historyStartsAtReading = series != null,
+                                deltaText = recentReadingDeltas.getOrNull(index)?.text,
                                 deltaRateMgdlPerMinute = recentReadingDeltas.getOrNull(index)?.rateMgdlPerMinute,
-                                peerReadings = recentReadingPeers.getOrNull(index).orEmpty(),
+                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty().map { it.point },
                                 peerSeries = peerSeriesById,
                                 multiSensorActive = multiSensorActive,
-                                sensorId = sensorName,
+                                sensorId = series?.sensorId ?: sensorName,
                                 calibrations = calibrations,
                                 journalEntries = recentReadingJournalEntries[item.timestamp].orEmpty(),
                                 journalPresetsById = journalPresetsById,
@@ -1808,7 +1810,8 @@ fun DashboardScreen(
                                             item.value,
                                             item.rawValue,
                                             item.timestamp,
-                                            item.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName
+                                            item.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName,
+                                            viewModeOverride = rowViewMode
                                         )
                                     )
                                 },
@@ -2264,19 +2267,24 @@ fun DashboardScreen(
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
                         ) { index, item ->
+                            val series = sensorRows.getOrNull(index)?.firstOrNull()?.series
+                            val rowViewMode = series?.viewMode ?: viewMode
                             ReadingRow(
                                 point = item,
                                 unit = unit,
-                                viewMode = viewMode,
+                                viewMode = rowViewMode,
                                 index = index,
                                 totalCount = recentReadings.size,
-                                history = recentReadingsTrendHistory,
-                                deltaText = recentReadingDeltaTexts.getOrNull(index),
+                                history = series?.let {
+                                    MultiSensorDisplay.recentWindow(it.points, item.timestamp, TREND_HISTORY_LIMIT)
+                                } ?: recentReadingsTrendHistory,
+                                historyStartsAtReading = series != null,
+                                deltaText = recentReadingDeltas.getOrNull(index)?.text,
                                 deltaRateMgdlPerMinute = recentReadingDeltas.getOrNull(index)?.rateMgdlPerMinute,
-                                peerReadings = recentReadingPeers.getOrNull(index).orEmpty(),
+                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty().map { it.point },
                                 peerSeries = peerSeriesById,
                                 multiSensorActive = multiSensorActive,
-                                sensorId = sensorName,
+                                sensorId = series?.sensorId ?: sensorName,
                                 calibrations = calibrations,
                                 journalEntries = recentReadingJournalEntries[item.timestamp].orEmpty(),
                                 journalPresetsById = journalPresetsById,
@@ -2314,7 +2322,8 @@ fun DashboardScreen(
                                             item.value,
                                             item.rawValue,
                                             item.timestamp,
-                                            item.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName
+                                            item.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName,
+                                            viewModeOverride = rowViewMode
                                         )
                                     )
                                 },
