@@ -194,6 +194,7 @@ import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.journal.journalMealMacroText
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.GlucoseFormatter
+import tk.glucodata.ui.util.formatUiPercent
 import tk.glucodata.ui.viewmodel.SensorColors
 import java.text.NumberFormat
 import kotlin.math.abs
@@ -4974,7 +4975,7 @@ fun InteractiveGlucoseChart(
                                     R.string.journal_active_insulin_summary,
                                     summary.activeEntryCount,
                                     totalUnitsLabel,
-                                    summary.weightedActivityPercent
+                                    formatUiPercent(summary.weightedActivityPercent.toFloat())
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

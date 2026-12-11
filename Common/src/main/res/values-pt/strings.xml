@@ -1745,7 +1745,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulina hoje</string>
     <string name="journal_metric_activity_today">Atividade hoje</string>
     <string name="journal_no_active_insulin">Sem insulina ativa</string>
-    <string name="journal_active_now_percent">%1$d%% ativo</string>
+    <string name="journal_active_now_percent">%1$s ativo</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Hidratos ativos %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1994,7 +1994,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Conta para IOB e previsões</string>
     <string name="journal_use_for_calculation">Usar nos cálculos</string>
     <string name="journal_use_for_calculation_subtitle">Permite sugestões de dose e carboidratos</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% agora</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s agora</string>
     <string name="journal_active_insulin_until">Ativa até %1$s</string>
     <string name="alert_delivery_notification">Notificação</string>
     <string name="alert_delivery_alarm">Alarme</string>
@@ -2343,7 +2343,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Baixo</string>
     <string name="risk_moderate">Moderado</string>
     <string name="risk_high">Alto</string>
-    <string name="stats_coverage_active">Ativo %1$d%%</string>
+    <string name="stats_coverage_active">Ativo %1$s</string>
     <string name="stats_tight_range_chip">Estreito %1$d%%</string>
     <string name="stats_tight_range">Intervalo estreito</string>
     <string name="stats_tight_range_description">Tempo dentro de %1$s — um grau mais exigente do que o seu intervalo-alvo, para acompanhar o quanto o dia se mantém perto de valores não diabéticos.</string>

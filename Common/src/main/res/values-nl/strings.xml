@@ -1786,7 +1786,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_metric_insulin_today">Insuline vandaag</string>
     <string name="journal_metric_activity_today">Activiteit vandaag</string>
     <string name="journal_no_active_insulin">Geen actieve insuline</string>
-    <string name="journal_active_now_percent">%1$d%% actief</string>
+    <string name="journal_active_now_percent">%1$s actief</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Actieve koolhydraten %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2035,7 +2035,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_active_insulin_subtitle">Telt mee voor IOB en voorspellingen</string>
     <string name="journal_use_for_calculation">Gebruiken voor berekeningen</string>
     <string name="journal_use_for_calculation_subtitle">Staat dosis- en koolhydraatsuggesties toe</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s E · nu %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s E · nu %3$s</string>
     <string name="journal_active_insulin_until">Actief tot %1$s</string>
     <string name="alert_delivery_notification">Melding</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2384,7 +2384,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="risk_low">Laag</string>
     <string name="risk_moderate">Matig</string>
     <string name="risk_high">Hoog</string>
-    <string name="stats_coverage_active">Actief %1$d%%</string>
+    <string name="stats_coverage_active">Actief %1$s</string>
     <string name="stats_tight_range_chip">Strak %1$d%%</string>
     <string name="stats_tight_range">Strak bereik</string>
     <string name="stats_tight_range_description">Tijd binnen %1$s — één stap strakker dan je streefbereik, om te volgen hoe dicht de dag bij niet-diabetische waarden blijft.</string>

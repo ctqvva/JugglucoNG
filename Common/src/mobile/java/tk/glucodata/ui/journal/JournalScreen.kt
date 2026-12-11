@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.util.formatUiPercent
+
 import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.IconButtonDefaults
 import android.view.HapticFeedbackConstants
@@ -533,7 +535,7 @@ private fun JournalMetricsPanel(
         stringResource(R.string.journal_no_active_insulin)
     } else {
         listOfNotNull(eiobText, untilText).joinToString(" · ")
-            .ifEmpty { stringResource(R.string.journal_active_now_percent, activeInsulin.weightedActivityPercent) }
+            .ifEmpty { stringResource(R.string.journal_active_now_percent, formatUiPercent(activeInsulin.weightedActivityPercent.toFloat())) }
     }
     val foodToday = todaysEntries
         .filter { it.type == JournalEntryType.CARBS }
@@ -625,7 +627,7 @@ private fun JournalMetricsPanel(
                                 R.string.journal_active_insulin_summary,
                                 summary.activeEntryCount,
                                 formatJournalDose(summary.totalUnits),
-                                summary.weightedActivityPercent
+                                formatUiPercent(summary.weightedActivityPercent.toFloat())
                             ),
                             style = MaterialTheme.typography.titleSmall
                         )
