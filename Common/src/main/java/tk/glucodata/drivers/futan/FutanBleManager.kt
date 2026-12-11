@@ -332,10 +332,7 @@ class FutanBleManager(
                 linkUp = false
                 connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
                 resetTransport()
-                handler.post {
-                    sink.flushPending().filterNot { it.isHistory }
-                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
-                }
+                flushPendingAfterLinkLoss()
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
                 if (!wasUp || setupIncomplete) {
@@ -359,16 +356,7 @@ class FutanBleManager(
                     return@synchronized
                 }
                 Log.w(TAG, "GATT setup timed out before notification subscriptions completed")
-                // A missing callback may include the disconnect callback itself. Retire this
-                // transport directly so a late callback cannot advance the replacement link.
-                closeGattTransport()
-                linkUp = false
-                connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
-                resetTransport()
-                if (!deviceRejected && !authRejected) {
-                    recordFailedConnectAttempt(scheduleFastRetry = true, reason = "GATT setup timeout")
-                }
-                UiRefreshBus.requestStatusRefresh()
+                retireTimedOutGatt(gatt, "GATT setup timeout")
             }
         }
         gattSetupTimeout = timeout
@@ -385,10 +373,28 @@ class FutanBleManager(
     private fun completeGattSetup(gatt: BluetoothGatt): Boolean {
         if (mBluetoothGatt !== gatt || stop || stopped || paused || gattSetupTimeout == null) return false
         cancelGattSetupTimeout()
-        failedAttempts = 0
-        exhaustedBursts = 0
-        reconnectCooldownUntilMs = 0L
         return true
+    }
+
+    @Synchronized
+    private fun retireTimedOutGatt(gatt: BluetoothGatt, reason: String) {
+        if (mBluetoothGatt !== gatt || stopped || stop || paused) return
+        // Android may omit STATE_DISCONNECTED too. Clear the active handle before a
+        // late callback can race the replacement, then use the normal retry budget.
+        closeGattTransport()
+        linkUp = false
+        connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
+        resetTransport()
+        flushPendingAfterLinkLoss()
+        recordFailedConnectAttempt(scheduleFastRetry = true, reason = reason)
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    private fun flushPendingAfterLinkLoss() {
+        handler.post {
+            sink.flushPending().filterNot { it.isHistory }
+                .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+        }
     }
 
     override fun onClosingGattTransport() {
@@ -668,10 +674,7 @@ class FutanBleManager(
                     UiRefreshBus.requestStatusRefresh()
                 }
                 FutanSession.Action.HistoryTimeout -> {
-                    cancelHandshakeResponseTimeout()
-                    cancelHistoryResponseTimeout()
-                    Log.w(TAG, "history response timed out; disconnecting to recover on a fresh connection")
-                    mBluetoothGatt?.let { runCatching { it.disconnect() } }
+                    mBluetoothGatt?.let { retireTimedOutGatt(it, "history response timeout") }
                 }
                 is FutanSession.Action.Interval -> {
                     Applic.app?.let { FutanPersistence.setIntervalSecondsForSensor(it, SerialNumber, action.seconds) }
@@ -709,6 +712,7 @@ class FutanBleManager(
                     }
                 }
                 FutanSession.Action.HistoryComplete -> {
+                    val completedSession = session
                     cancelHandshakeResponseTimeout()
                     cancelHistoryResponseTimeout()
                     sink.flushPending().filterNot { it.isHistory }
@@ -727,7 +731,17 @@ class FutanBleManager(
                         "History download complete received=${session?.receivedOrder ?: -1} " +
                             "processed=${sink.processedOrder()} persisted=${sink.persistedOrder()}",
                     )
-                    historyCompleted = true
+                    synchronized(this) {
+                        if (completedSession != null && session === completedSession && mBluetoothGatt != null &&
+                            !stopped && !stop && !paused
+                        ) {
+                            historyCompleted = true
+                            // Subscriptions alone are not progress for an auth/history timeout.
+                            failedAttempts = 0
+                            exhaustedBursts = 0
+                            reconnectCooldownUntilMs = 0L
+                        }
+                    }
                     scheduleSubCurrentPolling(ignorePreviousCadence = false)
                 }
             }
@@ -820,13 +834,7 @@ class FutanBleManager(
             }
         }
         if (!timedOut) return
-        cancelHandshakeResponseTimeout()
-        cancelHistoryResponseTimeout()
-        handler.removeCallbacks(subCurrentTimeoutRunnable)
-        subCurrentInFlight = false
-        subCurrentSentAtMs = 0L
-        Log.w(TAG, "write completion timeout after ${WRITE_COMPLETION_TIMEOUT_MS}ms; disconnecting")
-        runCatching { gatt.disconnect() }
+        retireTimedOutGatt(gatt, "write completion timeout after ${WRITE_COMPLETION_TIMEOUT_MS}ms")
     }
 
     private fun armHandshakeResponseTimeout(gatt: BluetoothGatt, current: FutanSession) {
@@ -851,8 +859,7 @@ class FutanBleManager(
         }
         handshakeTimeoutRunnable = null
         handshakeTimeoutGeneration++
-        Log.w(TAG, "handshake/settings response timeout after ${HANDSHAKE_RESPONSE_TIMEOUT_MS}ms; disconnecting to recover")
-        runCatching { gatt.disconnect() }
+        retireTimedOutGatt(gatt, "handshake/settings response timeout after ${HANDSHAKE_RESPONSE_TIMEOUT_MS}ms")
     }
 
     private fun armHistoryResponseTimeout(gatt: BluetoothGatt, current: FutanSession) {
@@ -869,6 +876,7 @@ class FutanBleManager(
         historyTimeoutGeneration++
     }
 
+    @Synchronized
     private fun onHistoryResponseTimeout(gatt: BluetoothGatt, current: FutanSession, generation: Long) {
         if (stopped || mBluetoothGatt !== gatt || session !== current ||
             historyTimeoutGeneration != generation || !current.historyInFlight

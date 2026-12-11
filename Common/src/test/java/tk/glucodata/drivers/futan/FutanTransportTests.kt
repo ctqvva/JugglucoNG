@@ -271,7 +271,9 @@ class FutanTransportTests {
         assertTrue(
             "onWriteCompletionTimeout must guard against stale GATT/generation and recover",
             source.contains("if (stopped || mBluetoothGatt !== gatt || !txInFlight || txGeneration != generation)") &&
-                source.contains("runCatching { gatt.disconnect() }"),
+                source.substringAfter("private fun onWriteCompletionTimeout(")
+                    .substringBefore("private fun armHandshakeResponseTimeout(")
+                    .contains("retireTimedOutGatt(gatt,"),
         )
     }
 
