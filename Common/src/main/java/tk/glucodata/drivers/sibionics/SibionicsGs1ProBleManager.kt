@@ -118,6 +118,8 @@ class SibionicsGs1ProBleManager(
     @Volatile private var activationAnchorMs: Long = 0L
     @Volatile private var latestReadingTimeMs: Long = 0L
     @Volatile private var latestGlucoseMgdl: Float = Float.NaN
+    @Volatile private var latestRawMgdl: Float = Float.NaN
+    @Volatile private var latestHasRaw: Boolean = false
     @Volatile private var latestRateMgdlPerMin: Float = Float.NaN
     @Volatile private var latestIndex: Int = -1
     @Volatile private var lastStoredIndex: Int = 0
@@ -226,10 +228,14 @@ class SibionicsGs1ProBleManager(
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         lastStoredIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
-        SibionicsRegistry.loadLastReading(context, SerialNumber).let { (timeMs, mgdl, _) ->
+        SibionicsRegistry.loadLastReading(context, SerialNumber).let { (timeMs, mgdl, rawMgdl) ->
             if (timeMs > 0L && mgdl.isFinite() && mgdl > 0f) {
                 latestReadingTimeMs = timeMs
                 latestGlucoseMgdl = mgdl
+                if (rawMgdl.isFinite() && rawMgdl > 0f) {
+                    latestRawMgdl = rawMgdl
+                    latestHasRaw = true
+                }
             }
         }
         // Bounded registration candidates, tried CN first (this is a CN-market
@@ -943,7 +949,31 @@ class SibionicsGs1ProBleManager(
         }
     }
 
-    private data class StoredReading(val index: Int, val sampleMs: Long, val mgdl: Float, val tempC: Float)
+    /** AES-OFB glucose layer (spec §10.1) applied to a little-endian u16
+     *  field. Proven for algorithm_glucose; reuse for current is the
+     *  provisional Raw interpretation [hw] (hardware idx=2 record:
+     *  current 0x2C8A -> 118, algorithm 0x2CFC -> 0). */
+    private fun decryptGlucoseField(value: Int): Int {
+        val bytes = byteArrayOf(
+            (value and 0xFF).toByte(),
+            ((value shr 8) and 0xFF).toByte(),
+        )
+        val decoded = SibionicsV3Protocol.decryptAlgorithmGlucose(bytes)
+        return (decoded[0].toInt() and 0xFF) or ((decoded[1].toInt() and 0xFF) shl 8)
+    }
+
+    private data class StoredReading(
+        val index: Int,
+        val sampleMs: Long,
+        /** Auto lane: display field converted to mg/dL. */
+        val mgdl: Float,
+        /** Raw lane: decrypted current field converted to mg/dL (provisional
+         *  interpretation, [hw]); falls back to [mgdl] when invalid so stored
+         *  lanes never carry fabricated zeros. [hasRaw] says which. */
+        val rawMgdl: Float,
+        val hasRaw: Boolean,
+        val tempC: Float,
+    )
 
     private fun logPage(action: SibionicsGs1ProSession.Action.Page) {
         val arrivalMs = System.currentTimeMillis()
@@ -953,16 +983,13 @@ class SibionicsGs1ProBleManager(
                 "serial=$SerialNumber",
         )
         for (rec in action.records) {
-            val algoBytes = byteArrayOf(
-                (rec.algorithmGlucose and 0xFF).toByte(),
-                ((rec.algorithmGlucose shr 8) and 0xFF).toByte(),
-            )
-            val algoDecoded = SibionicsV3Protocol.decryptAlgorithmGlucose(algoBytes)
-            val algoU16 = (algoDecoded[0].toInt() and 0xFF) or ((algoDecoded[1].toInt() and 0xFF) shl 8)
+            val algoU16 = decryptGlucoseField(rec.algorithmGlucose)
+            val currentDecoded = decryptGlucoseField(rec.current)
             Log.i(
                 TAG,
                 "record idx=${rec.index} reindex=${rec.reindex} tempRaw=${rec.temp} dumpRaw=${rec.dump} " +
-                    "current=${rec.current} display=${rec.displayGlucose} algorithmRaw=${rec.algorithmGlucose} " +
+                    "current=${rec.current} currentDecoded=$currentDecoded display=${rec.displayGlucose} " +
+                    "algorithmRaw=${rec.algorithmGlucose} " +
                     "algorithmDecoded=$algoU16 trend=${rec.trend} presentCstate=${rec.presentCstate} " +
                     "algorithmCstate=${rec.algorithmCstate} tstate=${rec.tstate} dstate=${rec.dstate} " +
                     "reserved=${rec.algorithmReserved} ce=${rec.ceVoltage} re=${rec.reVoltage} " +
@@ -1022,10 +1049,23 @@ class SibionicsGs1ProBleManager(
                     if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
                         null
                     } else {
+                        val mgdl = display / 10f * SibionicsConstants.MGDL_PER_MMOLL
+                        // Raw lane candidate: decrypted current field. Same
+                        // plausible-range gate as display; until hardware
+                        // traces settle its semantics it stays provisional
+                        // and publication remains validation-gated.
+                        val rawDecoded = decryptGlucoseField(rec.current)
+                        val hasRaw = rawDecoded in 10 until 0xFF00
                         StoredReading(
                             index = rec.index,
                             sampleMs = sampleMs,
-                            mgdl = display / 10f * SibionicsConstants.MGDL_PER_MMOLL,
+                            mgdl = mgdl,
+                            rawMgdl = if (hasRaw) {
+                                rawDecoded / 10f * SibionicsConstants.MGDL_PER_MMOLL
+                            } else {
+                                mgdl
+                            },
+                            hasRaw = hasRaw,
                             tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
                         )
                     }
@@ -1060,7 +1100,7 @@ class SibionicsGs1ProBleManager(
                     SerialNumber,
                     LongArray(readings.size) { readings[it].sampleMs },
                     FloatArray(readings.size) { readings[it].mgdl },
-                    FloatArray(readings.size) { readings[it].mgdl },
+                    FloatArray(readings.size) { readings[it].rawMgdl },
                 )
             }.getOrDefault(false)
             if (mirrored && storedRoom) {
@@ -1127,6 +1167,8 @@ class SibionicsGs1ProBleManager(
         val previousValue = latestGlucoseMgdl
         latestReadingTimeMs = reading.sampleMs
         latestGlucoseMgdl = reading.mgdl
+        latestRawMgdl = reading.rawMgdl
+        latestHasRaw = reading.hasRaw
         latestIndex = reading.index
         latestRateMgdlPerMin = if (previousTime > 0L && previousValue.isFinite() &&
             reading.sampleMs > previousTime
@@ -1136,13 +1178,16 @@ class SibionicsGs1ProBleManager(
             Float.NaN
         }
         Applic.app?.let {
-            SibionicsRegistry.saveLastReading(it, SerialNumber, reading.sampleMs, reading.mgdl, reading.mgdl)
+            SibionicsRegistry.saveLastReading(
+                it, SerialNumber, reading.sampleMs, reading.mgdl,
+                if (reading.hasRaw) reading.rawMgdl else Float.NaN,
+            )
         }
         markLocalReadingAccepted(reading.sampleMs)
         HistorySyncAccess.storeCurrentReadingAsync(
             reading.sampleMs,
             reading.mgdl,
-            reading.mgdl,
+            reading.rawMgdl,
             latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
             SerialNumber,
         )
@@ -1153,9 +1198,17 @@ class SibionicsGs1ProBleManager(
             } else {
                 latestRateMgdlPerMin
             }
+            // Stock lanes carry Auto (display) + Raw (decrypted current,
+            // provisional) so the established Auto/Raw/Auto+Raw view modes
+            // compare them through the normal UI. Raw stays out of
+            // treatment automation until validated: publication itself is
+            // validation-gated above.
             SuperGattCallback.processExternalCurrentReading(
                 SerialNumber,
-                tk.glucodata.LiveReadingLanes.stock(toDisplay(reading.mgdl), Float.NaN),
+                tk.glucodata.LiveReadingLanes.stock(
+                    toDisplay(reading.mgdl),
+                    if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN,
+                ),
                 displayRate.takeIf { it.isFinite() } ?: 0f,
                 reading.sampleMs,
                 SibionicsConstants.SENSOR_GEN,
@@ -1194,11 +1247,9 @@ class SibionicsGs1ProBleManager(
             // the next page without a reconnect).
             Natives.setSensorNoExternalOutput(name, !validationGateOpen())
             // Native scales glucose x10 internally; callers pass mg/dL / 10.
-            // Raw lane mirrors the display mg/dL until the decrypted
-            // algorithm field's semantics are settled on hardware [hw].
             val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
             val values = FloatArray(readings.size) { readings[it].mgdl / 10f }
-            val raws = FloatArray(readings.size) { readings[it].mgdl }
+            val raws = FloatArray(readings.size) { readings[it].rawMgdl }
             val temperatures = FloatArray(readings.size) { readings[it].tempC }
             Natives.addGlucoseStreamBatchWithRawTemp(times, values, raws, temperatures, name) == readings.size
         }.onFailure {
@@ -1477,6 +1528,8 @@ class SibionicsGs1ProBleManager(
 
     // ---- maintenance / UI: snapshot + validation-gated live path ----
 
+    override fun supportsDisplayModes(): Boolean = true
+
     override fun supportsResetAction(): Boolean = false
 
     override fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? {
@@ -1493,7 +1546,7 @@ class SibionicsGs1ProBleManager(
         return ManagedSensorCurrentSnapshot(
             timeMillis = time,
             glucoseValue = toDisplay(glucose),
-            rawGlucoseValue = Float.NaN,
+            rawGlucoseValue = if (latestHasRaw) toDisplay(latestRawMgdl) else Float.NaN,
             calibratedGlucoseValue = Float.NaN,
             rate = displayRate,
             sensorGen = SibionicsConstants.SENSOR_GEN,
@@ -1518,7 +1571,7 @@ class SibionicsGs1ProBleManager(
             rssi = readrssi,
             dataptr = 0L,
             viewMode = viewMode,
-            supportsDisplayModes = false,
+            supportsDisplayModes = supportsDisplayModes(),
             supportsManualCalibration = false,
             supportsHardwareReset = false,
             supportsClearCalibration = false,

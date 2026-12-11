@@ -221,6 +221,22 @@ class SibionicsV3ProtocolTest {
     }
 
     @Test
+    fun glucoseLayerHardwareVectors() {
+        // First hardware record (idx=2, warm-up): current 0x2C8A decrypts to
+        // 118 (11.8 mmol/L candidate), algorithm 0x2CFC decrypts to 0 —
+        // pins the shared keystream (FC 2C) both lanes rely on.
+        val p = SibionicsV3Protocol
+        fun dec(value: Int): Int {
+            val d = p.decryptAlgorithmGlucose(
+                byteArrayOf((value and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte()),
+            )
+            return (d[0].toInt() and 0xFF) or ((d[1].toInt() and 0xFF) shl 8)
+        }
+        assertEquals(118, dec(0x2C8A))
+        assertEquals(0, dec(0x2CFC))
+    }
+
+    @Test
     fun ackErrorTranslation() {
         val p = SibionicsV3Protocol
         fun err(cmd: Int, arg: Int): Int {
