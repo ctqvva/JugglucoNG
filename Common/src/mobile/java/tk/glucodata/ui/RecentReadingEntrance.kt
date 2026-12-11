@@ -2,12 +2,14 @@ package tk.glucodata.ui
 
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.SensorOwnershipRuntime
+import tk.glucodata.WearSync2
 
 internal fun recentReadingArrivalMs(reading: GlucosePoint): Long? =
     if (reading.source == GlucoseReadingSource.SENSOR) {
-        // Live and recovered local samples have the same storage source. Only
-        // an accepted live callback can prove this head arrived live.
+        // Live and recovered samples have the same storage source. Require an
+        // accepted local callback or an explicitly marked watch live arrival.
         SensorOwnershipRuntime.localReadingArrivalMs(reading.sensorSerial, reading.timestamp)
+            ?: WearSync2.watchReadingArrivalMs(reading.sensorSerial, reading.timestamp)
     } else {
         // Remote and imported pipelines do not report local BLE receipt time.
         reading.timestamp

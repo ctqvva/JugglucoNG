@@ -381,6 +381,13 @@ object SensorOwnershipRuntime {
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
     }
 
+    /** Wear's wire drops milliseconds; do not identify a different row in the same minute. */
+    internal fun hasRecentLocalReadingAtWireTime(serial: String, sampleSec: Long, maxAgeMs: Long): Boolean {
+        val receipt = localReadingSeenAt[key(serial)] ?: return false
+        return receipt.sampleTimeMs / 1000L == sampleSec &&
+            System.currentTimeMillis() - receipt.arrivalTimeMs in 0L..maxAgeMs
+    }
+
     /** Receipt for the same reading, allowing Room's minute-aligned timestamp. */
     internal fun localReadingArrivalMs(serial: String?, sampleTimeMs: Long): Long? {
         val id = serial?.takeIf { it.isNotBlank() } ?: return null
