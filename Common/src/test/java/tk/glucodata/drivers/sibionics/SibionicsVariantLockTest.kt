@@ -10,6 +10,7 @@ class SibionicsVariantLockTest {
     private val sibionics2 = SibionicsConstants.Variant.SIBIONICS2
     private val hematonix = SibionicsConstants.Variant.HEMATONIX
     private val chinese = SibionicsConstants.Variant.CHINESE
+    private val gs1ProCn = SibionicsConstants.Variant.GS1PRO_CN
 
     @Test
     fun theSetupRecordWinsOverACachedCopyThatDisagrees() {
@@ -75,8 +76,12 @@ class SibionicsVariantLockTest {
             order.size,
             order.distinctBy { it.appId + it.registrationKeyHex }.size,
         )
+        // GS1PRO_CN shares the CN appId + registration material by construction
+        // (experimental first candidate pair), so it is unreachable in the V120
+        // key order for the same reason CHINESE is; its own manager derives the
+        // session key directly and never consults this order.
         SibionicsConstants.Variant.entries
-            .filter { it != chinese }
+            .filter { it != chinese && it != gs1ProCn }
             .forEach { assertTrue(it.id, order.contains(it)) }
     }
 
