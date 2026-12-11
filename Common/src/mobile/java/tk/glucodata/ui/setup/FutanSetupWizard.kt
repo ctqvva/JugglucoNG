@@ -113,9 +113,9 @@ fun FutanSetupWizard(
     val serialValid = FutanPersistence.isValidSn(sn)
     val derived = remember(sn) { FutanQrCode.fromSerial(sn) }
     val advancedVisible = serialValid && (showAdvanced || derived == null)
-    val key = (if (advancedVisible) keyInput.trim().uppercase() else "")
+    val key = keyInput.trim().uppercase()
         .ifEmpty { derived?.authKeyHex.orEmpty() }
-    val mac = (if (advancedVisible) macInput.trim().uppercase() else "")
+    val mac = macInput.trim().uppercase()
         .ifEmpty { derived?.mac.orEmpty() }
     val input = FutanInput(derived?.serialNumber ?: sn, key, mac)
     val valid = input.isValid()
