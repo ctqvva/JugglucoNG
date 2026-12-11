@@ -1069,13 +1069,14 @@ fun DashboardScreen(
                 refreshRevision,
                 sensorName,
                 activeSensorList,
-                latestPoint?.timestamp,
+                latestPoint,
                 viewMode
             ) {
                 val startedMs = android.os.SystemClock.elapsedRealtime()
-                CurrentDisplaySource.resolveCurrent(
+                CurrentDisplaySource.resolveDashboardCurrent(
                     maxAgeMillis = Notify.glucosetimeout,
-                    preferredSensorId = sensorName.ifBlank { activeSensorList.firstOrNull() }
+                    preferredSensorId = sensorName.ifBlank { activeSensorList.firstOrNull() },
+                    latestStored = latestPoint
                 ) to android.os.SystemClock.elapsedRealtime() - startedMs
             }
             // Diagnostics: the reading the dashboard shows once this composition is applied.
