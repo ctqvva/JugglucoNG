@@ -523,8 +523,9 @@ private fun JournalMetricsPanel(
     val iobUnits = activeInsulin?.iobUnits?.coerceAtLeast(0f) ?: 0f
     val eiobUnits = activeInsulin?.eiobUnits?.coerceAtLeast(0f) ?: 0f
     val activeUntilFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val eiobText = if (showEiob) {
-        stringResource(R.string.journal_metric_eiob, formatJournalIob(eiobUnits))
+        stringResource(R.string.journal_metric_eiob, formatJournalIob(eiobUnits, quantityLocale))
     } else {
         null
     }
@@ -554,7 +555,7 @@ private fun JournalMetricsPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             JournalMetricCard(
                 title = stringResource(R.string.journal_metric_iob),
-                value = stringResource(R.string.unit_insulin_value, formatJournalIob(iobUnits)),
+                value = stringResource(R.string.unit_insulin_value, formatJournalIob(iobUnits, quantityLocale)),
                 detail = activeInsulinDetail,
                 icon = Symbols.VaccinesFilled,
                 type = JournalEntryType.INSULIN,
@@ -569,13 +570,13 @@ private fun JournalMetricsPanel(
                 title = stringResource(R.string.journal_type_food),
                 value = stringResource(
                     R.string.unit_carbs_value,
-                    formatJournalMetric(foodToday, wholeNumber = true)
+                    formatJournalMetric(foodToday, wholeNumber = true, locale = quantityLocale)
                 ),
                 detail = listOfNotNull(
                     cobGrams?.let { grams ->
                         stringResource(
                             R.string.journal_cob_value,
-                            stringResource(R.string.unit_carbs_value, formatJournalMetric(grams))
+                            stringResource(R.string.unit_carbs_value, formatJournalMetric(grams, locale = quantityLocale))
                         )
                     },
                     stringResource(
@@ -607,7 +608,7 @@ private fun JournalMetricsPanel(
                                 append(
                                     stringResource(
                                         R.string.journal_iob_expanded,
-                                        formatJournalIob(summary.iobUnits.coerceAtLeast(0f))
+                                        formatJournalIob(summary.iobUnits.coerceAtLeast(0f), quantityLocale)
                                     )
                                 )
                                 if (showEiob) {
@@ -615,7 +616,7 @@ private fun JournalMetricsPanel(
                                     append(
                                         stringResource(
                                             R.string.journal_eiob_expanded,
-                                            formatJournalIob(summary.eiobUnits.coerceAtLeast(0f))
+                                            formatJournalIob(summary.eiobUnits.coerceAtLeast(0f), quantityLocale)
                                         )
                                     )
                                 }
@@ -626,7 +627,7 @@ private fun JournalMetricsPanel(
                             text = stringResource(
                                 R.string.journal_active_insulin_summary,
                                 summary.activeEntryCount,
-                                formatJournalDose(summary.totalUnits),
+                                formatJournalDose(summary.totalUnits, quantityLocale),
                                 summary.weightedActivityPercent
                             ),
                             style = MaterialTheme.typography.titleSmall
@@ -655,7 +656,7 @@ private fun JournalMetricsPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             JournalMetricCard(
                 title = stringResource(R.string.journal_metric_insulin_today),
-                value = stringResource(R.string.unit_insulin_value, formatJournalDose(insulinToday)),
+                value = stringResource(R.string.unit_insulin_value, formatJournalDose(insulinToday, quantityLocale)),
                 detail = stringResource(R.string.journal_type_insulin),
                 icon = Symbols.VaccinesFilled,
                 type = JournalEntryType.INSULIN,
@@ -843,20 +844,20 @@ private fun findClosestPoint(
 }
 
 /** Doses are entered in 0.1 U or finer steps, so a total keeps its decimals (10.5 stays 10.5). */
-internal fun formatJournalDose(value: Float): String =
-    java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols(Locale.getDefault())).format(value.toDouble())
+internal fun formatJournalDose(value: Float, locale: Locale = Locale.getDefault()): String =
+    java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols(locale)).format(value.toDouble())
 
 /** Insulin on board is a small fractional quantity; one decimal at every size, never whole units. */
-internal fun formatJournalIob(value: Float): String =
-    String.format(Locale.getDefault(), "%.1f", value)
+internal fun formatJournalIob(value: Float, locale: Locale = Locale.getDefault()): String =
+    String.format(locale, "%.1f", value)
 
-private fun formatJournalMetric(value: Float, wholeNumber: Boolean = false): String {
+private fun formatJournalMetric(value: Float, wholeNumber: Boolean = false, locale: Locale): String {
     val pattern = when {
         wholeNumber -> "%.0f"
         kotlin.math.abs(value) >= 10f -> "%.0f"
         else -> "%.1f"
     }
-    return String.format(Locale.getDefault(), pattern, value)
+    return String.format(locale, pattern, value)
 }
 
 private class JournalDateSectionBuilder(

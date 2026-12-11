@@ -4474,7 +4474,7 @@ fun InteractiveGlucoseChart(
             chipGroups.forEach { group ->
                 val front = group[0]
                 val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
-                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount) ?: return@forEach
+                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount, journalChipContext) ?: return@forEach
                 val macros = journalMealMacroText(summary.mealMacros, compact = true, context = journalChipContext)
                 val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
@@ -4786,11 +4786,12 @@ fun InteractiveGlucoseChart(
             var activeInsulinPillWidthPx by remember { mutableIntStateOf(0) }
             if (activeInsulinPillShown) {
                 val summary = activeInsulinSummary
+                val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
                 val unitsLabel = { units: Float ->
                     if (units % 1f < 0.05f) {
-                        units.roundToInt().toString()
+                        String.format(quantityLocale, "%d", units.roundToInt())
                     } else {
-                        String.format(java.util.Locale.getDefault(), "%.1f", units)
+                        String.format(quantityLocale, "%.1f", units)
                     }
                 }
                 val iobValue = summary?.let { stringResource(R.string.unit_insulin_value, unitsLabel(it.iobUnits)) }
@@ -4800,9 +4801,9 @@ fun InteractiveGlucoseChart(
                     LocalContext.current,
                     summary?.activeUntil?.minus(System.currentTimeMillis())
                 )
-                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount) {
+                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount, quantityLocale) {
                     stateDoseHint?.let { hint ->
-                        NumberFormat.getNumberInstance().apply {
+                        NumberFormat.getNumberInstance(quantityLocale).apply {
                             minimumFractionDigits =
                                 if (hint.kind == StateDoseHintKind.INSULIN) 1 else 0
                             maximumFractionDigits = minimumFractionDigits
