@@ -47,6 +47,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
     private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
     private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
+    private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -494,6 +495,7 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_SENS_PREFIX + id)
                 remove(PREF_GS1PRO_SERIAL_PREFIX + id)
                 remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
+                remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -1041,6 +1043,19 @@ object SibionicsRegistry {
     fun saveGs1ProAnchorSec(context: Context, sensorId: String, anchorSec: Long) {
         if (anchorSec <= 0L) return
         prefs(context).edit().putLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, anchorSec).apply()
+    }
+
+    /**
+     * Explicit validation gate for external publication of GS1 Pro
+     * readings. False (default) while unvalidated: readings reach
+     * on-device presentation only. True enables the standard live path
+     * (alarms, broadcasts, Nightscout, outbound) with no driver changes.
+     */
+    fun isGs1ProValidated(context: Context, sensorId: String): Boolean =
+        prefs(context).getBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, false)
+
+    fun setGs1ProValidated(context: Context, sensorId: String, validated: Boolean) {
+        prefs(context).edit().putBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, validated).apply()
     }
 
     /**

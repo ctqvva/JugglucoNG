@@ -15,6 +15,7 @@ import java.util.ArrayDeque
 import java.util.UUID
 import tk.glucodata.Applic
 import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.NightscoutUploadWake
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -31,20 +32,22 @@ import tk.glucodata.drivers.ManagedSensorUiSnapshot
 import tk.glucodata.drivers.ManagedSensorViewModeStore
 
 /**
- * Experimental managed driver for the Sibionics GS1 Pro (China). It
- * completes the V3 connection/data sequence, logs every decoded field,
- * and stores the sensor's display field to Room history + the native
- * mirror for graphs. Nothing is live-published: no readings reach
- * alarms or automated insulin delivery, and the managed current
- * snapshot stays null, until hardware validation justifies more. The
- * native shell carries the per-sensor no-external-output flag: every
- * native history consumer (Nightscout uploader, web feed/server,
- * LibreView, exports) skips this sensor, so unvalidated readings stay
- * on-device (Room history + native mirror for graphs) and never reach
- * external integrations, alarms or automated insulin delivery.
+ * Managed driver for the Sibionics GS1 Pro (China), following the
+ * established Sibionics lifecycle: identity-verified connection, V3
+ * authentication, clock-gated activation, history acquisition with
+ * cursor recovery, Room history + native mirror, current snapshot
+ * and (once validated) the standard live path. Every decoded field
+ * stays in the connection log for hardware validation.
+ *
+ * Validation gate: while [SibionicsRegistry.isGs1ProValidated] is
+ * false (default), valid readings reach on-device presentation only
+ * (dashboard/cards/graphs/history) — the native shell carries the
+ * per-sensor no-external-output flag and nothing is live-published,
+ * so unvalidated readings reach neither alarms/AID nor external
+ * integrations. Opening the gate enables the standard paths.
  * Temperature/activation safeguards follow the GS3 EU clock-gated policy
- * (see docs/sibionics-gs1pro-protocol.md §12); do not add publishing
- * until hardware traces settle which record field is authoritative.
+ * (see docs/sibionics-gs1pro-protocol.md §12). Forwarded field is the
+ * display field (GS3 EU practice); traces settle cadence/flags [hw].
  */
 @SuppressLint("MissingPermission")
 class SibionicsGs1ProBleManager(
@@ -113,6 +116,10 @@ class SibionicsGs1ProBleManager(
     /** Positively identified on this connection (see startHandshake); storage is gated on it. */
     @Volatile private var identityVerifiedForStorage: Boolean = false
     @Volatile private var activationAnchorMs: Long = 0L
+    @Volatile private var latestReadingTimeMs: Long = 0L
+    @Volatile private var latestGlucoseMgdl: Float = Float.NaN
+    @Volatile private var latestRateMgdlPerMin: Float = Float.NaN
+    @Volatile private var latestIndex: Int = -1
     @Volatile private var lastStoredIndex: Int = 0
     private var nativeShellStartSec: Long = 0L
     private val mirrorLock = Any()
@@ -219,6 +226,12 @@ class SibionicsGs1ProBleManager(
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         lastStoredIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
+        SibionicsRegistry.loadLastReading(context, SerialNumber).let { (timeMs, mgdl, _) ->
+            if (timeMs > 0L && mgdl.isFinite() && mgdl > 0f) {
+                latestReadingTimeMs = timeMs
+                latestGlucoseMgdl = mgdl
+            }
+        }
         // Bounded registration candidates, tried CN first (this is a CN-market
         // sensor), then EU, then PLAIN with the CN key (session-side order).
         val cnKey = SibionicsV3Protocol.deriveSessionKey(
@@ -960,12 +973,11 @@ class SibionicsGs1ProBleManager(
     }
 
     /**
-     * Experimental display path: the sensor's display field (record +6) is
-     * stored to Room history and mirrored into the native shell for graphs.
-     * Nothing is live-published (no processExternalCurrentReading), and the
-     * managed current snapshot stays null, so unvalidated values reach
-     * neither alarms nor automated insulin delivery. All three fields stay
-     * in the log above for field comparison.
+     * History path: valid display-field records (record +6) are stored to
+     * Room history and mirrored into the native shell; on success the
+     * newest is published through the standard live path, which the
+     * validation gate holds to on-device presentation while unvalidated.
+     * All three glucose fields stay in the log above for comparison.
      */
     private fun storePage(action: SibionicsGs1ProSession.Action.Page, arrivalMs: Long) {
         if (!identityVerifiedForStorage) {
@@ -996,7 +1008,14 @@ class SibionicsGs1ProBleManager(
             .filter { it.index > lastStoredIndex }
             .mapNotNull { rec ->
                 val display = rec.displayGlucose
-                if (display <= 0 || display >= 0xFF00 || display > 500) {
+                // Forwarding validity (GS3 EU capture-derived gates, spec
+                // §13.1; provisional for GS1 Pro until captures settle the
+                // flags): display is mmol/L x10, >= 0xFF00 is the
+                // none/warm-up sentinel, < 10 is below the plausible floor,
+                // and presentCstate marks records not to forward. Invalid
+                // records are logged above but never stored or published —
+                // never substituted with another field.
+                if (display < 10 || display >= 0xFF00 || rec.presentCstate != 0) {
                     null
                 } else {
                     val sampleMs = activationAnchorMs + rec.index * RECORD_INTERVAL_MS
@@ -1057,6 +1076,10 @@ class SibionicsGs1ProBleManager(
                     "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
                         "serial=$SerialNumber",
                 )
+                val newest = readings.maxByOrNull { it.index }
+                if (newest != null) {
+                    handler.post { publishLiveReading(newest) }
+                }
             } else {
                 // Block this generation: later pages must not advance the
                 // cursor past this failed one. Cursor stays at the persisted
@@ -1081,6 +1104,71 @@ class SibionicsGs1ProBleManager(
         }
     }
 
+    /**
+     * Explicit validation gate for external publication. Closed (default)
+     * while readings are unvalidated: on-device presentation (snapshot,
+     * native graph mirror, Room history) works normally, but nothing is
+     * live-published to alarms/broadcasts/outbound/AID and the native
+     * no-external-output flag stays set. Opening the gate (after hardware
+     * validation) enables the standard paths with no further changes.
+     */
+    private fun validationGateOpen(): Boolean =
+        Applic.app?.let { SibionicsRegistry.isGs1ProValidated(it, SerialNumber) } ?: false
+
+    private fun toDisplay(mgdl: Float): Float =
+        if (Applic.unit == 1) mgdl / SibionicsConstants.MGDL_PER_MMOLL else mgdl
+
+    /** Standard managed-driver live path (cf. SibionicsBleManager): current
+     *  Room row + external current reading. The native mirror and history
+     *  batch already succeeded before this runs. */
+    private fun publishLiveReading(reading: StoredReading) {
+        if (stop || (reading.index <= latestIndex && latestReadingTimeMs > 0L)) return
+        val previousTime = latestReadingTimeMs
+        val previousValue = latestGlucoseMgdl
+        latestReadingTimeMs = reading.sampleMs
+        latestGlucoseMgdl = reading.mgdl
+        latestIndex = reading.index
+        latestRateMgdlPerMin = if (previousTime > 0L && previousValue.isFinite() &&
+            reading.sampleMs > previousTime
+        ) {
+            (reading.mgdl - previousValue) / ((reading.sampleMs - previousTime) / 60_000f)
+        } else {
+            Float.NaN
+        }
+        Applic.app?.let {
+            SibionicsRegistry.saveLastReading(it, SerialNumber, reading.sampleMs, reading.mgdl, reading.mgdl)
+        }
+        markLocalReadingAccepted(reading.sampleMs)
+        HistorySyncAccess.storeCurrentReadingAsync(
+            reading.sampleMs,
+            reading.mgdl,
+            reading.mgdl,
+            latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
+            SerialNumber,
+        )
+        if (validationGateOpen()) {
+            NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs1pro", reading.sampleMs)
+            val displayRate = if (Applic.unit == 1) {
+                latestRateMgdlPerMin / SibionicsConstants.MGDL_PER_MMOLL
+            } else {
+                latestRateMgdlPerMin
+            }
+            SuperGattCallback.processExternalCurrentReading(
+                SerialNumber,
+                tk.glucodata.LiveReadingLanes.stock(toDisplay(reading.mgdl), Float.NaN),
+                displayRate.takeIf { it.isFinite() } ?: 0f,
+                reading.sampleMs,
+                SibionicsConstants.SENSOR_GEN,
+            )
+        }
+        setStatus(getDetailedBleStatus())
+        Log.i(
+            TAG,
+            "live idx=${reading.index} mgdl=${reading.mgdl} validated=${validationGateOpen()} " +
+                "serial=$SerialNumber",
+        )
+    }
+
     private fun mirrorIntoNative(readings: List<StoredReading>): Boolean = synchronized(mirrorLock) {
         val name = SerialNumber ?: return false
         runCatching {
@@ -1094,14 +1182,20 @@ class SibionicsGs1ProBleManager(
                 // Unvalidated readings stay on-device: every native history
                 // consumer (Nightscout, web feed/server, LibreView, exports)
                 // skips sensors carrying this per-sensor flag.
-                Natives.setSensorNoExternalOutput(name, true)
+                Natives.setSensorNoExternalOutput(name, !validationGateOpen())
                 if (!Natives.hasSensorStreamCapacity(name, NATIVE_STREAM_CAPACITY_MINUTES)) {
                     Log.e(TAG, "native stream capacity unavailable for $name")
                     return@runCatching false
                 }
                 nativeShellStartSec = startSec
             }
+            // Keep the external-output flag in step with the validation
+            // gate even after the shell exists (gate flips take effect on
+            // the next page without a reconnect).
+            Natives.setSensorNoExternalOutput(name, !validationGateOpen())
             // Native scales glucose x10 internally; callers pass mg/dL / 10.
+            // Raw lane mirrors the display mg/dL until the decrypted
+            // algorithm field's semantics are settled on hardware [hw].
             val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
             val values = FloatArray(readings.size) { readings[it].mgdl / 10f }
             val raws = FloatArray(readings.size) { readings[it].mgdl }
@@ -1381,11 +1475,30 @@ class SibionicsGs1ProBleManager(
         closeGattTransport()
     }
 
-    // ---- maintenance / UI: experimental driver publishes no live glucose ----
+    // ---- maintenance / UI: snapshot + validation-gated live path ----
 
     override fun supportsResetAction(): Boolean = false
 
-    override fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? = null
+    override fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? {
+        val time = latestReadingTimeMs
+        val glucose = latestGlucoseMgdl
+        if (time <= 0L || !glucose.isFinite() || glucose <= 0f) return null
+        if (kotlin.math.abs(System.currentTimeMillis() - time) > maxAgeMillis) return null
+        val displayRate = if (latestRateMgdlPerMin.isFinite()) {
+            if (Applic.unit == 1) latestRateMgdlPerMin / SibionicsConstants.MGDL_PER_MMOLL
+            else latestRateMgdlPerMin
+        } else {
+            Float.NaN
+        }
+        return ManagedSensorCurrentSnapshot(
+            timeMillis = time,
+            glucoseValue = toDisplay(glucose),
+            rawGlucoseValue = Float.NaN,
+            calibratedGlucoseValue = Float.NaN,
+            rate = displayRate,
+            sensorGen = SibionicsConstants.SENSOR_GEN,
+        )
+    }
 
     override fun getManagedUiSnapshot(activeSensorId: String?): ManagedSensorUiSnapshot =
         ManagedSensorUiSnapshot(
@@ -1397,9 +1510,9 @@ class SibionicsGs1ProBleManager(
             detailedStatus = getDetailedBleStatus(),
             subtitleStatus = getDetailedBleStatus().ifBlank { constatstatusstr.orEmpty() },
             showConnectionStatusInDetails = true,
-            startTimeMs = 0L,
-            officialEndMs = 0L,
-            expectedEndMs = 0L,
+            startTimeMs = activationAnchorMs,
+            officialEndMs = officialEndMs(),
+            expectedEndMs = expectedEndMs(),
             isUiEnabled = !stop,
             isActive = SensorIdentity.matches(activeSensorId, SerialNumber),
             rssi = readrssi,
@@ -1409,11 +1522,15 @@ class SibionicsGs1ProBleManager(
             supportsManualCalibration = false,
             supportsHardwareReset = false,
             supportsClearCalibration = false,
-            sensorDetailTelemetry = "GS1 Pro experimental • history only",
+            sensorDetailTelemetry = if (validationGateOpen()) {
+                "GS1 Pro experimental"
+            } else {
+                "GS1 Pro experimental • unvalidated"
+            },
             isVendorPaired = true,
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
-            sensorRemainingHours = -1,
-            sensorAgeHours = -1,
+            sensorRemainingHours = remainingHours(),
+            sensorAgeHours = ageHours(),
             batteryPercent = -1,
             vendorModel = "Sibionics GS1 Pro",
         )
@@ -1427,7 +1544,9 @@ class SibionicsGs1ProBleManager(
             Phase.READING_INFO -> ManagedSensorStatusText.get(R.string.sensor_status_discovering, "Discovering")
             Phase.ENABLING_NOTIFY -> ManagedSensorStatusText.get(R.string.sensor_status_subscribing, "Subscribing")
             Phase.HANDSHAKE -> session?.currentState?.let { handshakeLabel(it) } ?: "Authenticating"
-            Phase.STREAMING -> if (lastPageMs > 0L &&
+            Phase.STREAMING -> if (latestReadingTimeMs <= 0L && activationAnchorMs > 0L) {
+                ManagedSensorStatusText.get(R.string.sensor_warming_up, "Warming up")
+            } else if (lastPageMs > 0L &&
                 System.currentTimeMillis() - lastPageMs <= 120_000L
             ) {
                 connectedStatus()
@@ -1463,6 +1582,34 @@ class SibionicsGs1ProBleManager(
     private fun waitingForDataStatus(): String =
         runCatching { Applic.app.getString(R.string.status_waiting_for_data) }
             .getOrDefault("Connected, waiting for data...")
+
+    private fun officialEndMs(): Long =
+        if (activationAnchorMs > 0L) {
+            activationAnchorMs + SibionicsConstants.Variant.GS1PRO_CN.officialLifetimeMs
+        } else {
+            0L
+        }
+
+    private fun expectedEndMs(): Long =
+        if (activationAnchorMs > 0L) {
+            activationAnchorMs + SibionicsConstants.Variant.GS1PRO_CN.expectedLifetimeMs
+        } else {
+            0L
+        }
+
+    private fun remainingHours(): Int {
+        val end = expectedEndMs()
+        if (end <= 0L) return -1
+        val remaining = end - System.currentTimeMillis()
+        return if (remaining <= 0L) 0 else (remaining / 3_600_000L).toInt()
+    }
+
+    private fun ageHours(): Int =
+        if (activationAnchorMs <= 0L) {
+            -1
+        } else {
+            ((System.currentTimeMillis() - activationAnchorMs) / 3_600_000L).toInt()
+        }
 
     private fun setStatus(status: String) {
         constatstatusstr = status

@@ -487,9 +487,13 @@ identity verification therefore uses advertised identity + model +
 protocol-MAC consistency, never (21) vs 0x2A25 equality. The sensor
 reported `iactivation_time=0` (factory-new) and refused history until
 activated. Display-field readings are stored to Room + native mirror
-for graphs with all three fields logged; nothing is live-published
-(snapshot stays null), so unvalidated values reach neither alarms
-nor automated insulin delivery. Storage is gated on positively
+for graphs with all three fields logged. The driver follows the
+established Sibionics lifecycle (current snapshot, Room current row,
+standard live path); an explicit validation gate
+(`isGs1ProValidated`, default false) holds unvalidated readings to
+on-device presentation only — no alarms/AID/external publication,
+native `noExternalOutput` flag set — until hardware validation opens
+it. Storage is gated on positively
 verified identity (advertised-identity/bound-address match plus
 serial or protocol-MAC consistency): unverified connections are
 diagnostic/read-only only, and there is no automatic discovery
