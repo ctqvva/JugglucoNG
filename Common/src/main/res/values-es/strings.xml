@@ -2331,6 +2331,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_source_api">Recibido vía API</string>
      <string name="journal_source_health_connect">De Health Connect</string>
      <string name="journal_source_meter">Del medidor</string>
+    <string name="journal_source_reader">Del lector Libre</string>
      <string name="journal_note_label">Nota</string>
      <string name="journal_onset_label">Inicio</string>
      <string name="journal_add_preset">Añadir tipo de insulina</string>
@@ -3894,4 +3895,23 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_warning">No oficial: JugglucoNG inicia sesión y sube datos igual que la propia app de Dexcom. Dexcom puede cambiarlo o bloquearlo en cualquier momento.</string>
     <string name="dashboard_glucose_chart_dots">Mostrar las lecturas de glucosa como puntos</string>
     <string name="dashboard_glucose_chart_dot_size">Tamaño de los puntos del gráfico de glucosa</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Lector Libre 2</string>
+    <string name="libre_reader_connecting">Conectando con el lector… Justo después de conectarlo puede tardar hasta un minuto.</string>
+    <string name="libre_reader_nothing_body">No hay entradas nuevas en el lector desde la última descarga.</string>
+    <string name="libre_reader_failed">La descarga falló: %1$s</string>
+    <string name="libre_reader_permission_denied">No se concedió acceso USB al lector.</string>
+    <string name="libre_reader_unplugged">Se desconectó el lector.</string>
+    <string name="libre_reader_journal_from">Lector Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Insulina rápida (sin dosis)</string>
+    <string name="libre_reader_note_long_nodose">Insulina de acción prolongada (sin dosis)</string>
+    <string name="libre_reader_note_meal_nodose">Comida (sin carbohidratos)</string>
+    <string name="libre_reader_note_medication">Medicación</string>
+    <string name="libre_reader_reading">Leyendo el lector…</string>
+    <string name="libre_reader_glucose">Lecturas de glucosa para el gráfico: %1$d</string>
+    <string name="libre_reader_rapid">Insulina de acción rápida</string>
+    <string name="libre_reader_long">Insulina de acción prolongada</string>
+    <string name="libre_reader_done">Se añadieron %1$d lecturas de glucosa y %2$d entradas del diario.</string>
+    <string name="libre_reader_merged">%1$d de ellas sustituyeron entradas que habías escrito tú.</string>
+    <string name="libre_reader_some_failed">%1$d no se pudieron guardar y se ofrecerán de nuevo la próxima vez.</string>
 </resources>

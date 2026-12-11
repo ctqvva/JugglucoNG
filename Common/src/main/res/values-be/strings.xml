@@ -1848,6 +1848,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_source_api">Атрымана праз API</string>
     <string name="journal_source_health_connect">З Health Connect</string>
     <string name="journal_source_meter">З глюкометра</string>
+    <string name="journal_source_reader">З рыдара Libre</string>
     <string name="journal_note_label">Нататка</string>
     <string name="journal_onset_label">Пачатак дзеяння</string>
     <string name="journal_add_preset">Дадаць тып інсуліну</string>
@@ -3718,4 +3719,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Неафіцыйна: JugglucoNG уваходзіць і запампоўвае даныя гэтак жа, як праграма Dexcom. Dexcom можа змяніць або заблакаваць гэта ў любы момант.</string>
     <string name="dashboard_glucose_chart_dots">Паказваць паказанні глюкозы кропкамі</string>
     <string name="dashboard_glucose_chart_dot_size">Памер кропак на графіку глюкозы</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Рыдар Libre 2</string>
+    <string name="libre_reader_connecting">Падключэнне да рыдара… Адразу пасля падключэння гэта можа заняць да хвіліны.</string>
+    <string name="libre_reader_nothing_body">З апошняй загрузкі ў рыдары няма новых запісаў.</string>
+    <string name="libre_reader_failed">Не ўдалося загрузіць: %1$s</string>
+    <string name="libre_reader_permission_denied">Доступ да рыдара праз USB не дадзены.</string>
+    <string name="libre_reader_unplugged">Рыдар адключаны.</string>
+    <string name="libre_reader_journal_from">Рыдар Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Хуткі інсулін (без дозы)</string>
+    <string name="libre_reader_note_long_nodose">Доўгі інсулін (без дозы)</string>
+    <string name="libre_reader_note_meal_nodose">Ежа (без вугляводаў)</string>
+    <string name="libre_reader_note_medication">Лекі</string>
+    <string name="libre_reader_reading">Чытанне рыдара…</string>
+    <string name="libre_reader_glucose">Паказанні глюкозы для графіка: %1$d</string>
+    <string name="libre_reader_rapid">Інсулін хуткага дзеяння</string>
+    <string name="libre_reader_long">Інсулін працяглага дзеяння</string>
+    <string name="libre_reader_done">Дададзена паказанняў глюкозы: %1$d, запісаў у дзённіку: %2$d.</string>
+    <string name="libre_reader_merged">%1$d з іх замянілі запісы, унесеныя вамі ўручную.</string>
+    <string name="libre_reader_some_failed">Не ўдалося захаваць: %1$d. Наступным разам іх будзе прапанавана зноў.</string>
 </resources>

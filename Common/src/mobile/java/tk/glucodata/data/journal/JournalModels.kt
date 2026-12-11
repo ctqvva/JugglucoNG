@@ -59,7 +59,9 @@ enum class JournalEntrySource(val storageValue: String) {
     API("api"),
     CLONE("clone"),
     CLONE_LOCAL_ICE("clone_local_ice"),
-    CLONE_TURN("clone_turn");
+    CLONE_TURN("clone_turn"),
+    /** FreeStyle Libre 2 handheld reader over USB. */
+    READER("libre_reader");
 
     companion object {
         fun fromStorage(value: String?): JournalEntrySource {

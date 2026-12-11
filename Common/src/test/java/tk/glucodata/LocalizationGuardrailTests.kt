@@ -74,6 +74,11 @@ class LocalizationGuardrailTests {
         "reconnect_sensor_title", "reconnect_sensor_desc", "reset_sensor_title", "reset_sensor_desc",
         // On/off on the alert, journal, calibration and mirror screens.
         "enabled_status", "disabled_status",
+        "libre_reader_title", "libre_reader_connecting", "libre_reader_reading", "libre_reader_nothing_body",
+        "libre_reader_failed", "libre_reader_permission_denied", "libre_reader_unplugged", "libre_reader_journal_from",
+        "libre_reader_note_rapid_nodose", "libre_reader_note_long_nodose", "libre_reader_note_meal_nodose",
+        "libre_reader_note_medication", "libre_reader_glucose", "libre_reader_rapid", "libre_reader_long",
+        "libre_reader_done", "libre_reader_merged", "libre_reader_some_failed", "journal_source_reader",
     )
     private val sameAsEnglish = mapOf(
         "font_weight_medium" to setOf("nl", "sv"),
