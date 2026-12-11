@@ -45,6 +45,8 @@ class SibionicsGs1ProSession(
     private var cipher: SibionicsV3Protocol.FrameCipher = SibionicsV3Protocol.FrameCipher.REGISTERED
     private var authAttempt = 0
     private var cursor = initialCursor.coerceIn(0, 0xFFFF)
+    /** Highest index the sensor is known to hold (page index+reindex), -1 unknown. */
+    private var sensorLastIndex: Int = -1
     private var lastRequestedFirst: Int? = null
     private var sentActivationSec: Long = 0L
     private var awaitingReply = false
@@ -91,25 +93,26 @@ class SibionicsGs1ProSession(
         if (state != State.STREAMING) return emptyList()
         if (awaitingReply) {
             // The previous request was never answered (lost write or dropped
-            // reply): bounded retry of the same cursor instead of waiting
+            // reply): bounded retry from the current cursor instead of waiting
             // forever for a page that cannot arrive.
             if (nowSec() - lastSentSec < HISTORY_RETRY_AFTER_SEC) return emptyList()
-            val first = lastRequestedFirst ?: nextFirst()
+            val first = pollFirst()
             markHistorySent(first)
             return listOf(Action.Note("retrying unanswered history request"), send("history", historyFrame(first)))
         }
         if (historyRefusedTerminal) return emptyList()
         if (historyEnded) {
             // Caught up: keep polling for new measurements at a bounded cadence
-            // instead of waiting forever for an unsolicited page. The same first
-            // index is re-asked deliberately here.
+            // instead of waiting forever for an unsolicited page. The poll
+            // re-asks the last known index (never cursor+1 past the sensor's
+            // end, which it refuses with error 5).
             if (nowSec() - historyEndedAtSec < HISTORY_RETRY_AFTER_SEC) return emptyList()
             historyEnded = false
-            val first = nextFirst()
+            val first = pollFirst()
             markHistorySent(first)
             return listOf(Action.Note("polling for new history"), send("history", historyFrame(first)))
         }
-        val first = nextFirst()
+        val first = pollFirst()
         if (first == lastRequestedFirst) return emptyList()
         markHistorySent(first)
         return listOf(Action.Note("requesting next page"), send("history", historyFrame(first)))
@@ -263,18 +266,45 @@ class SibionicsGs1ProSession(
 
     private fun onStreaming(msg: SibionicsV3Protocol.Message): List<Action> = when (msg) {
         is SibionicsV3Protocol.Message.GlucosePage -> {
-            awaitingReply = false
+            val actions = ArrayList<Action>()
+            actions += Action.Page(msg.cmd, msg.records)
             if (msg.records.isNotEmpty()) {
-                historyEnded = false
                 cursor = minOf(maxOf(cursor, msg.records.maxOf { it.index }), 0xFFFF)
-            } else {
-                // An empty page at this cursor is the sensor saying there is
-                // nothing (more) here right now; resume polling after a delay
-                // (requestNextPage) instead of looping immediately.
+                sensorLastIndex = maxOf(
+                    sensorLastIndex,
+                    msg.records.maxOf { it.index + it.reindex },
+                )
+                if (msg.cmd == HISTORY_CMD) {
+                    // History response: chain the next batch immediately while
+                    // the sensor holds more than we have (no reindex==0 record
+                    // yet and cursor below the known end). Deciding this on
+                    // the ACK instead raced ahead of split pages and stranded
+                    // the middle of the history (hardware log 2026-12-12:
+                    // ack at cursor=0, pages 1..10, then nothing until live 60).
+                    awaitingReply = false
+                    val caughtUp = msg.records.any { it.reindex == 0 } || cursor >= sensorLastIndex
+                    if (!caughtUp) {
+                        val first = nextFirst()
+                        markHistorySent(first)
+                        actions += Action.Note("history page received; requesting next from $first")
+                        actions += send("history", historyFrame(first))
+                    } else {
+                        historyEnded = true
+                        historyEndedAtSec = nowSec()
+                    }
+                } else {
+                    // Live push (0x32): cursor advanced; history polling
+                    // resumes from there via requestNextPage.
+                    awaitingReply = false
+                }
+            } else if (msg.cmd == HISTORY_CMD) {
+                // An empty history page at this cursor means caught up;
+                // resume polling after a delay instead of looping.
+                awaitingReply = false
                 historyEnded = true
                 historyEndedAtSec = nowSec()
             }
-            listOf(Action.Page(msg.cmd, msg.records))
+            actions
         }
 
         is SibionicsV3Protocol.Message.Ack -> {
@@ -283,33 +313,35 @@ class SibionicsGs1ProSession(
             } else if (msg.result == 1) {
                 // Vendor polarity (P9): result 1 is the success ACK for a history
                 // request. (GS3 EU firmware uses the opposite polarity — deliberate
-                // per-variant divergence; see spec §13.1.)
+                // per-variant divergence; see spec §13.1.) The ACK only means
+                // "accepted": pages follow (possibly split), and chaining is
+                // driven by GlucosePage handling above.
                 awaitingReply = false
-                val first = nextFirst()
-                if (first == lastRequestedFirst) {
-                    historyEnded = true
-                    historyEndedAtSec = nowSec()
-                    listOf(Action.HistoryEnded(msg.arg))
-                } else {
-                    historyEnded = false
-                    markHistorySent(first)
-                    listOf(
-                        Action.HistoryEnded(msg.arg),
-                        send("history", historyFrame(first)),
-                    )
-                }
+                listOf(Action.Note("history ack accepted arg=${msg.arg}"))
+            } else if (msg.errorCode == 5) {
+                // startIndex ahead of sensor data: transient (e.g. resume poll
+                // issued before the next minute landed), NOT terminal. Learn
+                // the bound and poll again after the delay; live pushes are
+                // unaffected either way.
+                awaitingReply = false
+                val asked = lastRequestedFirst ?: pollFirst()
+                sensorLastIndex = maxOf(cursor, asked - 1)
+                historyEnded = true
+                historyEndedAtSec = nowSec()
+                listOf(
+                    Action.Note(
+                        "history ack refused result=${msg.result} arg=${msg.arg} error=5" +
+                            " (startIndex ahead; will re-poll at bound)",
+                    ),
+                    Action.HistoryRefused(msg.errorCode),
+                )
             } else {
                 awaitingReply = false
                 historyEnded = true
                 historyRefusedTerminal = true
                 historyEndedAtSec = nowSec()
-                val hint = if (msg.errorCode == 5) {
-                    " (startIndex ahead of sensor data or session not released)"
-                } else {
-                    ""
-                }
                 listOf(
-                    Action.Note("history ack refused result=${msg.result} arg=${msg.arg} error=${msg.errorCode}$hint"),
+                    Action.Note("history ack refused result=${msg.result} arg=${msg.arg} error=${msg.errorCode}"),
                     Action.HistoryRefused(msg.errorCode),
                 )
             }
@@ -322,7 +354,7 @@ class SibionicsGs1ProSession(
 
     private fun enterStreaming(note: String): List<Action> {
         state = State.STREAMING
-        val first = nextFirst()
+        val first = pollFirst()
         markHistorySent(first)
         // Diagnostic serial confirmation for the field log: subtype 14 (SN
         // string) and subtype 18 (NFC exam-info SN) once authenticated.
@@ -336,6 +368,18 @@ class SibionicsGs1ProSession(
     }
 
     private fun nextFirst(): Int = if (cursor <= 0) 0 else minOf(cursor + 1, 0xFFFF)
+
+    /**
+     * First index for a fresh poll request. Never ahead of the sensor's
+     * known end (it refuses with error 5): backfill uses cursor+1 only
+     * while the sensor is known to hold more; otherwise re-ask the last
+     * known index (the manager filters the duplicate by cursor).
+     */
+    private fun pollFirst(): Int = when {
+        cursor <= 0 -> 0
+        cursor < sensorLastIndex -> nextFirst()
+        else -> cursor
+    }
 
     private fun historyFrame(first: Int): ByteArray =
         SibionicsV3Protocol.buildGetSingleData(cipher, iv, effective = true, first, HISTORY_COUNT)
@@ -407,6 +451,8 @@ class SibionicsGs1ProSession(
                 oldSerial != newSerial ||
                 oldUserId != newUserId
 
+        /** Effective history-request response command (live pushes are 0x32). */
+        const val HISTORY_CMD = 0x39
         const val HISTORY_COUNT = 10
         const val HISTORY_RETRY_AFTER_SEC = 30L
         const val MAX_BUFFER_BYTES = 1024

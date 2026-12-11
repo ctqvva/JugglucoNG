@@ -74,6 +74,7 @@ class SibionicsGs1ProBleManager(
         private const val AUTH_STEP_TIMEOUT_MS = 5_000L
         private const val HANDSHAKE_STEP_TIMEOUT_MS = 15_000L
         private const val STALE_DATA_CHECK_MS = 90_000L
+        private const val LIVE_PAGE_GAP_MS = 75_000L
         private const val STALE_DATA_DISCONNECT_MS = 180_000L
         private const val LINK_WATCHDOG_MS = 180_000L
         private const val RECORD_INTERVAL_MS = 60_000L
@@ -120,8 +121,10 @@ class SibionicsGs1ProBleManager(
     @Volatile private var latestGlucoseMgdl: Float = Float.NaN
     @Volatile private var latestRawMgdl: Float = Float.NaN
     @Volatile private var latestHasRaw: Boolean = false
+    @Volatile private var latestRawIndex: Int = -1
     @Volatile private var latestRateMgdlPerMin: Float = Float.NaN
     @Volatile private var latestIndex: Int = -1
+    @Volatile private var lastBatteryPercent: Int = -1
     @Volatile private var lastStoredIndex: Int = 0
     private var nativeShellStartSec: Long = 0L
     private val mirrorLock = Any()
@@ -647,7 +650,8 @@ class SibionicsGs1ProBleManager(
                     "hex=${SibionicsProtocol.toHex(snapshot)} serial=$SerialNumber",
             )
             if (characteristic.uuid == UUID_BATTERY_LEVEL && snapshot.isNotEmpty()) {
-                Log.i(TAG, "battery level=${snapshot[0].toInt() and 0xFF}% serial=$SerialNumber")
+                lastBatteryPercent = snapshot[0].toInt() and 0xFF
+                Log.i(TAG, "battery level=$lastBatteryPercent% serial=$SerialNumber")
             }
             infoReadsRemaining--
             pendingInfoReads.remove(characteristic)
@@ -965,15 +969,27 @@ class SibionicsGs1ProBleManager(
     private data class StoredReading(
         val index: Int,
         val sampleMs: Long,
-        /** Auto lane: display field converted to mg/dL. */
-        val mgdl: Float,
+        /** Auto lane: display field converted to mg/dL, NaN when the record
+         *  carries no new display value (0xFF01 sentinel between the
+         *  sensor's five-minute display updates). */
+        val autoMgdl: Float,
         /** Raw lane: decrypted current field converted to mg/dL (provisional
-         *  interpretation, [hw]); falls back to [mgdl] when invalid so stored
-         *  lanes never carry fabricated zeros. [hasRaw] says which. */
+         *  interpretation, [hw]), NaN when implausible. */
         val rawMgdl: Float,
-        val hasRaw: Boolean,
         val tempC: Float,
-    )
+    ) {
+        val hasAuto: Boolean get() = autoMgdl.isFinite()
+        val hasRaw: Boolean get() = rawMgdl.isFinite()
+        /** Stored-lane fallbacks: a missing lane borrows the other lane's
+         *  value only as the companion lane of the same row (Room/native
+         *  row model), never as a published Auto measurement. */
+        val storedAutoMgdl: Float get() = if (hasAuto) autoMgdl else 0f
+        val storedRawMgdl: Float get() = when {
+            hasRaw -> rawMgdl
+            hasAuto -> autoMgdl
+            else -> 0f
+        }
+    }
 
     private fun logPage(action: SibionicsGs1ProSession.Action.Page) {
         val arrivalMs = System.currentTimeMillis()
@@ -1034,38 +1050,38 @@ class SibionicsGs1ProBleManager(
         val readings = action.records
             .filter { it.index > lastStoredIndex }
             .mapNotNull { rec ->
+                // Independent lane validity (hardware 2026-12-12): the sensor
+                // transmits every minute but carries a new display value only
+                // every five minutes (0xFF01 sentinel between updates, also
+                // throughout warm-up); decrypted current changes every minute.
+                // A record is stored when either lane is valid; neither lane
+                // is ever substituted into the other as a measurement.
+                // Auto gate (GS3 EU capture-derived, spec §13.1, provisional
+                // [hw]): display mmol/L x10 in [10, 0xFF00), presentCstate==0.
                 val display = rec.displayGlucose
-                // Forwarding validity (GS3 EU capture-derived gates, spec
-                // §13.1; provisional for GS1 Pro until captures settle the
-                // flags): display is mmol/L x10, >= 0xFF00 is the
-                // none/warm-up sentinel, < 10 is below the plausible floor,
-                // and presentCstate marks records not to forward. Invalid
-                // records are logged above but never stored or published —
-                // never substituted with another field.
-                if (display < 10 || display >= 0xFF00 || rec.presentCstate != 0) {
+                val autoValid = display in 10 until 0xFF00 && rec.presentCstate == 0
+                val rawDecoded = decryptGlucoseField(rec.current)
+                val rawValid = rawDecoded in 10 until 0xFF00
+                if (!autoValid && !rawValid) {
                     null
                 } else {
                     val sampleMs = activationAnchorMs + rec.index * RECORD_INTERVAL_MS
                     if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
                         null
                     } else {
-                        val mgdl = display / 10f * SibionicsConstants.MGDL_PER_MMOLL
-                        // Raw lane candidate: decrypted current field. Same
-                        // plausible-range gate as display; until hardware
-                        // traces settle its semantics it stays provisional
-                        // and publication remains validation-gated.
-                        val rawDecoded = decryptGlucoseField(rec.current)
-                        val hasRaw = rawDecoded in 10 until 0xFF00
                         StoredReading(
                             index = rec.index,
                             sampleMs = sampleMs,
-                            mgdl = mgdl,
-                            rawMgdl = if (hasRaw) {
+                            autoMgdl = if (autoValid) {
+                                display / 10f * SibionicsConstants.MGDL_PER_MMOLL
+                            } else {
+                                Float.NaN
+                            },
+                            rawMgdl = if (rawValid) {
                                 rawDecoded / 10f * SibionicsConstants.MGDL_PER_MMOLL
                             } else {
-                                mgdl
+                                Float.NaN
                             },
-                            hasRaw = hasRaw,
                             tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
                         )
                     }
@@ -1099,8 +1115,8 @@ class SibionicsGs1ProBleManager(
                 HistorySyncAccess.storeSensorHistoryBatchBlocking(
                     SerialNumber,
                     LongArray(readings.size) { readings[it].sampleMs },
-                    FloatArray(readings.size) { readings[it].mgdl },
-                    FloatArray(readings.size) { readings[it].rawMgdl },
+                    FloatArray(readings.size) { readings[it].storedAutoMgdl },
+                    FloatArray(readings.size) { readings[it].storedRawMgdl },
                 )
             }.getOrDefault(false)
             if (mirrored && storedRoom) {
@@ -1116,9 +1132,15 @@ class SibionicsGs1ProBleManager(
                     "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
                         "serial=$SerialNumber",
                 )
-                val newest = readings.maxByOrNull { it.index }
-                if (newest != null) {
-                    handler.post { publishLiveReading(newest) }
+                readings.filter { it.hasRaw }.maxByOrNull { it.index }?.let {
+                    noteRaw(it.index, it.rawMgdl)
+                }
+                // Live publication follows the Auto lane only: raw-only
+                // minutes update history/graph/snapshot-raw, never the
+                // current Auto measurement.
+                val newestAuto = readings.filter { it.hasAuto }.maxByOrNull { it.index }
+                if (newestAuto != null) {
+                    handler.post { publishLiveReading(newestAuto) }
                 }
             } else {
                 // Block this generation: later pages must not advance the
@@ -1158,36 +1180,48 @@ class SibionicsGs1ProBleManager(
     private fun toDisplay(mgdl: Float): Float =
         if (Applic.unit == 1) mgdl / SibionicsConstants.MGDL_PER_MMOLL else mgdl
 
+    /** Newest Raw-lane value for the snapshot; index-guarded so a delayed
+     *  Auto publish cannot rewind a fresher raw-only update. */
+    private fun noteRaw(index: Int, rawMgdl: Float) {
+        synchronized(storeLock) {
+            if (index > latestRawIndex) {
+                latestRawIndex = index
+                latestRawMgdl = rawMgdl
+                latestHasRaw = true
+            }
+        }
+    }
+
     /** Standard managed-driver live path (cf. SibionicsBleManager): current
      *  Room row + external current reading. The native mirror and history
      *  batch already succeeded before this runs. */
     private fun publishLiveReading(reading: StoredReading) {
+        if (!reading.hasAuto) return
         if (stop || (reading.index <= latestIndex && latestReadingTimeMs > 0L)) return
         val previousTime = latestReadingTimeMs
         val previousValue = latestGlucoseMgdl
         latestReadingTimeMs = reading.sampleMs
-        latestGlucoseMgdl = reading.mgdl
-        latestRawMgdl = reading.rawMgdl
-        latestHasRaw = reading.hasRaw
+        latestGlucoseMgdl = reading.autoMgdl
+        if (reading.hasRaw) noteRaw(reading.index, reading.rawMgdl)
         latestIndex = reading.index
         latestRateMgdlPerMin = if (previousTime > 0L && previousValue.isFinite() &&
             reading.sampleMs > previousTime
         ) {
-            (reading.mgdl - previousValue) / ((reading.sampleMs - previousTime) / 60_000f)
+            (reading.autoMgdl - previousValue) / ((reading.sampleMs - previousTime) / 60_000f)
         } else {
             Float.NaN
         }
         Applic.app?.let {
             SibionicsRegistry.saveLastReading(
-                it, SerialNumber, reading.sampleMs, reading.mgdl,
+                it, SerialNumber, reading.sampleMs, reading.autoMgdl,
                 if (reading.hasRaw) reading.rawMgdl else Float.NaN,
             )
         }
         markLocalReadingAccepted(reading.sampleMs)
         HistorySyncAccess.storeCurrentReadingAsync(
             reading.sampleMs,
-            reading.mgdl,
-            reading.rawMgdl,
+            reading.autoMgdl,
+            reading.storedRawMgdl,
             latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
             SerialNumber,
         )
@@ -1206,7 +1240,7 @@ class SibionicsGs1ProBleManager(
             SuperGattCallback.processExternalCurrentReading(
                 SerialNumber,
                 tk.glucodata.LiveReadingLanes.stock(
-                    toDisplay(reading.mgdl),
+                    toDisplay(reading.autoMgdl),
                     if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN,
                 ),
                 displayRate.takeIf { it.isFinite() } ?: 0f,
@@ -1217,7 +1251,7 @@ class SibionicsGs1ProBleManager(
         setStatus(getDetailedBleStatus())
         Log.i(
             TAG,
-            "live idx=${reading.index} mgdl=${reading.mgdl} validated=${validationGateOpen()} " +
+            "live idx=${reading.index} mgdl=${reading.autoMgdl} validated=${validationGateOpen()} " +
                 "serial=$SerialNumber",
         )
     }
@@ -1248,8 +1282,8 @@ class SibionicsGs1ProBleManager(
             Natives.setSensorNoExternalOutput(name, !validationGateOpen())
             // Native scales glucose x10 internally; callers pass mg/dL / 10.
             val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
-            val values = FloatArray(readings.size) { readings[it].mgdl / 10f }
-            val raws = FloatArray(readings.size) { readings[it].rawMgdl }
+            val values = FloatArray(readings.size) { readings[it].storedAutoMgdl / 10f }
+            val raws = FloatArray(readings.size) { readings[it].storedRawMgdl }
             val temperatures = FloatArray(readings.size) { readings[it].tempC }
             Natives.addGlucoseStreamBatchWithRawTemp(times, values, raws, temperatures, name) == readings.size
         }.onFailure {
@@ -1398,7 +1432,11 @@ class SibionicsGs1ProBleManager(
             reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
             return@Runnable
         }
-        apply(current.requestNextPage())
+        // Live pages push every minute; poll only when they stop arriving
+        // (recovery), instead of re-asking the sensor every cycle.
+        if (System.currentTimeMillis() - lastPageMs > LIVE_PAGE_GAP_MS) {
+            apply(current.requestNextPage())
+        }
         scheduleStaleDataCheck()
     }
 
@@ -1584,7 +1622,7 @@ class SibionicsGs1ProBleManager(
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
             sensorRemainingHours = remainingHours(),
             sensorAgeHours = ageHours(),
-            batteryPercent = -1,
+            batteryPercent = lastBatteryPercent,
             vendorModel = "Sibionics GS1 Pro",
         )
 
