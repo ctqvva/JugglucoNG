@@ -1,7 +1,6 @@
 package tk.glucodata
 
 import android.content.Context
-import android.text.format.DateUtils
 
 object WidgetDisplaySource {
     const val CHART_WINDOW_MS = 6L * 60L * 60L * 1000L
@@ -107,21 +106,11 @@ object WidgetDisplaySource {
             .getOrDefault(emptyList())
 
     /** Widgets do not tick during an outage. A fixed date and time cannot become a stale age. */
-    fun unavailableValue(context: Context, readingMillis: Long): String {
-        val missing = NotificationMultiSensorSource.UNAVAILABLE_VALUE
-        if (readingMillis <= 0L) return missing
-        val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME
-        return "$missing ${DateUtils.formatDateTime(context, readingMillis, flags)}"
-    }
+    fun unavailableValue(context: Context, readingMillis: Long): String =
+        NotificationMultiSensorSource.unavailableTimestampValue(context, readingMillis)
 
     fun peerValueItems(context: Context, peers: List<NotificationMultiSensorSource.PeerCurrent>) =
-        peers.map { peer ->
-            NotificationChartDrawer.ValueItem(
-                peer.snapshot?.fullFormatted ?: unavailableValue(context, peer.latestTimestampMillis),
-                peer.colorArgb,
-                peer.snapshot?.rate ?: Float.NaN
-            )
-        }
+        NotificationMultiSensorSource.timestampedValueItems(context, peers)
 
     @JvmStatic
     fun resolveDisplaySnapshot(

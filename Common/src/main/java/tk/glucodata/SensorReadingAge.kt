@@ -4,6 +4,7 @@ import android.content.Context
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import android.text.format.DateUtils
 
 enum class SensorReadingAgeUnit {
     SECONDS, MINUTES, HOURS, DAYS
@@ -40,6 +41,20 @@ data class SensorReadingAge(
         @JvmStatic
         fun format(context: Context, readingMillis: Long): String =
             sensorReadingAge(System.currentTimeMillis(), readingMillis).format(context)
+
+        /** An absolute last-reading time for surfaces without an ongoing clock. */
+        fun formatTimestamp(context: Context, readingMillis: Long): String {
+            val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME
+            return DateUtils.formatDateTime(context, readingMillis, flags)
+        }
+
+        @JvmStatic
+        fun timestampStatus(context: Context, readingMillis: Long): String =
+            if (readingMillis > 0L) {
+                "${context.getString(R.string.nonewvalue).trimEnd()} ${formatTimestamp(context, readingMillis)}"
+            } else {
+                context.getString(R.string.no_data_available)
+            }
 
         @JvmStatic
         fun unavailableStatus(context: Context, readingMillis: Long): String =

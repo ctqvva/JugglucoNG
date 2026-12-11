@@ -1652,7 +1652,7 @@ public class Notify {
         final boolean showStale = unavailableSlots == null && !primaryLost && presentGlucose && effective != null
                 && !NotificationRefreshPolicy.isFresh(effective.getTimeMillis(), now, glucosetimeout);
         final CharSequence status = unavailableSlots != null ? app.getString(R.string.no_data_available)
-                : showStale ? staleReadingStatus(effective.getTimeMillis())
+                : showStale ? foregroundStaleReadingStatus(effective.getTimeMillis())
                 : notificationUnavailableStatus(activeSensorSerial, effective, primaryLost);
         final Notification statusNotification = showStale ? makeStaleReadingNotification(effective)
                 : makeRestoreStatusNotification(status, unavailableSlots);
@@ -1685,7 +1685,7 @@ public class Notify {
 
         final long latest = latestNotificationReadingMillis(serial, snapshot);
         if (latest > 0L && !NotificationRefreshPolicy.isFresh(latest, System.currentTimeMillis(), glucosetimeout)) {
-            return staleReadingStatus(latest);
+            return foregroundStaleReadingStatus(latest);
         }
 
         String legacyStatus = "";
@@ -1709,8 +1709,12 @@ public class Notify {
         return NotificationMultiSensorSource.latestReadingMillis(serial, latest);
     }
 
+    private static String foregroundStaleReadingStatus(long readingMillis) {
+        return SensorReadingAge.timestampStatus(Applic.getContext(), readingMillis);
+    }
+
     private String unavailableNotificationValue(long readingMillis) {
-        return NotificationMultiSensorSource.unavailableValue(app, readingMillis);
+        return NotificationMultiSensorSource.unavailableTimestampValue(app, readingMillis);
     }
 
     private CharSequence unavailableNotificationSlots(String serial, CurrentDisplaySource.Snapshot primary,
@@ -4639,7 +4643,7 @@ public class Notify {
             }
         }
         final List<NotificationChartDrawer.ValueItem> peerValueItems =
-                customPhone ? NotificationMultiSensorSource.valueItems(peerCurrents, true, true)
+                customPhone ? NotificationMultiSensorSource.timestampedValueItems(app, peerCurrents)
                         : NotificationMultiSensorSource.valueItems(peerCurrents);
 
         boolean hasSelectedPeerSensors = !peerCurrents.isEmpty();
@@ -5476,7 +5480,7 @@ public class Notify {
     static String signalLossStatus(long lastReadingMillis) {
         final String loss = Applic.getContext().getString(R.string.lossofsignal);
         if (lastReadingMillis <= 0L) return loss;
-        return loss + " (" + staleReadingStatus(lastReadingMillis) + ")";
+        return loss + " (" + foregroundStaleReadingStatus(lastReadingMillis) + ")";
     }
 
     @SuppressWarnings("deprecation")
@@ -5581,7 +5585,7 @@ public class Notify {
      */
     private Notification makeStaleReadingNotification(CurrentDisplaySource.Snapshot stale) {
         final long actualMillis = stale != null ? stale.getTimeMillis() : 0L;
-        final String status = staleReadingStatus(actualMillis);
+        final String status = foregroundStaleReadingStatus(actualMillis);
         final Notification.Builder builder = mkbuilder(GLUCOSENOTIFICATION);
         builder.setSmallIcon(R.drawable.novalue).setOnlyAlertOnce(true)
                 .setContentTitle(status)
