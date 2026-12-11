@@ -3681,4 +3681,7 @@
     <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
     <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
     <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
+    <string name="anytime_setup_qr_invalid">Este não é um código QR de calibração Anytime válido. Limpe o campo para continuar sem código QR ou escaneie o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Parece ser uma etiqueta de produto/UDI, e não um código QR de calibração. Limpe o campo para continuar sem código QR ou escaneie o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_accepted">Código QR de calibração aceito · K=%1$s R=%2$s · %3$d d</string>
 </resources>
