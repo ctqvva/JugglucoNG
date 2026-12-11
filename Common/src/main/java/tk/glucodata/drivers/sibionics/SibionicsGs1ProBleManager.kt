@@ -343,14 +343,19 @@ class SibionicsGs1ProBleManager(
         val matched = bleName.length >= 6 && name.contains(bleName, ignoreCase = true)
         if (matched) return true
         // Unbound records (QR/manual setup without a selected device) have no
-        // verified advertised name yet: accept GS1P/GS1H candidates for
-        // connection only. They stay unverified (no address persistence, no
-        // activation) until serial verification or explicit selection binds
-        // them; candidates are logged so field captures show real names.
+        // verified advertised name yet — and hardware shows GS1 Pro does not
+        // advertise GS1P/GS1H names at all. Accept any named candidate for
+        // connection only: the FF30 discovery gate still applies, the address
+        // is not persisted, and activation stays withheld (unverified) until
+        // serial verification or explicit selection binds the device.
+        // Candidates are logged so field captures show real names/addresses.
         if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
-            (name.startsWith("GS1P") || name.startsWith("GS1H"))
+            expectedSerial != null && name.isNotBlank()
         ) {
-            Log.i(TAG, "gs1pro unverified candidate name=$name address=$address serial=$SerialNumber")
+            Log.i(
+                TAG,
+                "gs1pro unverified candidate name=$name address=$address serial=$SerialNumber",
+            )
             return true
         }
         return false
