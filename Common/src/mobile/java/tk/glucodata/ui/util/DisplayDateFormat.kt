@@ -35,7 +35,7 @@ internal fun rememberDisplayDateFormat(
 ): SimpleDateFormat {
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val locale = Locale.getDefault()
+    val locale = configuration.locales[0] ?: Locale.getDefault()
     val timeZone = TimeZone.getDefault()
     val use24Hour = if (includeTime) DateFormat.is24HourFormat(context) else null
     return remember(configuration, dateSkeleton, use24Hour, locale, timeZone) {

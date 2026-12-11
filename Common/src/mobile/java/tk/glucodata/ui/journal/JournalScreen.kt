@@ -163,7 +163,7 @@ fun JournalScreen(
     val filteredEntries = remember(journalEntries, selectedTypes) {
         journalEntries.filter { it.type in selectedTypes }
     }
-    val sectionLocale = Locale.getDefault()
+    val sectionLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
     val sectionTimeZone = java.util.TimeZone.getDefault()
     val sections = remember(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone) {
         buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone)
