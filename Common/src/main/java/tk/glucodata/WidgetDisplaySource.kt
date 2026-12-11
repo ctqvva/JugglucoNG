@@ -1,5 +1,8 @@
 package tk.glucodata
 
+import android.content.Context
+import android.text.format.DateUtils
+
 object WidgetDisplaySource {
     const val CHART_WINDOW_MS = 6L * 60L * 60L * 1000L
 
@@ -95,13 +98,30 @@ object WidgetDisplaySource {
     ): List<GlucosePoint> {
         val activeSensorSerial = current?.sensorId ?: resolveActiveSensorSerial()
         val startTimeMs = (System.currentTimeMillis() - historyWindowMs).coerceAtLeast(0L)
-        val baseHistory = try {
-            NotificationHistorySource.getDisplayHistory(startTimeMs, Applic.unit == 1, activeSensorSerial)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val baseHistory = loadMeasuredHistory(startTimeMs, Applic.unit == 1, activeSensorSerial)
         return DisplayTrendSource.augmentHistory(baseHistory, current, activeSensorSerial, startTimeMs)
     }
+
+    fun loadMeasuredHistory(startTimeMs: Long, isMmol: Boolean, sensorId: String?): List<GlucosePoint> =
+        runCatching { NotificationHistorySource.getDisplayHistory(startTimeMs, isMmol, sensorId) }
+            .getOrDefault(emptyList())
+
+    /** Widgets do not tick during an outage. A fixed date and time cannot become a stale age. */
+    fun unavailableValue(context: Context, readingMillis: Long): String {
+        val missing = NotificationMultiSensorSource.UNAVAILABLE_VALUE
+        if (readingMillis <= 0L) return missing
+        val flags = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME
+        return "$missing ${DateUtils.formatDateTime(context, readingMillis, flags)}"
+    }
+
+    fun peerValueItems(context: Context, peers: List<NotificationMultiSensorSource.PeerCurrent>) =
+        peers.map { peer ->
+            NotificationChartDrawer.ValueItem(
+                peer.snapshot?.fullFormatted ?: unavailableValue(context, peer.latestTimestampMillis),
+                peer.colorArgb,
+                peer.snapshot?.rate ?: Float.NaN
+            )
+        }
 
     @JvmStatic
     fun resolveDisplaySnapshot(
