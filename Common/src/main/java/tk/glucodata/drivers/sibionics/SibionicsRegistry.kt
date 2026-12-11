@@ -51,6 +51,11 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
     private const val PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX = "sibionics_managed_gs1pro_first_display_idx_"
     private const val PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX = "sibionics_managed_gs1pro_first_display_anchor_"
+    private const val PREF_GS1PRO_LATEST_TIME_PREFIX = "sibionics_managed_gs1pro_latest_time_"
+    private const val PREF_GS1PRO_LATEST_AUTO_PREFIX = "sibionics_managed_gs1pro_latest_auto_"
+    private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
+    private const val PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_auto_idx_"
+    private const val PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_raw_idx_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -502,6 +507,11 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
                 remove(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + id)
                 remove(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_TIME_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_AUTO_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_RAW_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -1087,6 +1097,33 @@ object SibionicsRegistry {
 
     fun loadGs1ProFirstDisplayAnchorSec(context: Context, sensorId: String): Long =
         prefs(context).getLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, 0L)
+
+    data class Gs1ProLatestReading(
+        val timeMs: Long,
+        val autoMgdl: Float,
+        val rawMgdl: Float,
+        val autoIndex: Int,
+        val rawIndex: Int,
+    )
+
+    fun saveGs1ProLatestReading(context: Context, sensorId: String, reading: Gs1ProLatestReading) {
+        prefs(context).edit().apply {
+            putLong(PREF_GS1PRO_LATEST_TIME_PREFIX + sensorId, reading.timeMs)
+            putFloat(PREF_GS1PRO_LATEST_AUTO_PREFIX + sensorId, reading.autoMgdl)
+            putFloat(PREF_GS1PRO_LATEST_RAW_PREFIX + sensorId, reading.rawMgdl)
+            putInt(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + sensorId, reading.autoIndex)
+            putInt(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + sensorId, reading.rawIndex)
+        }.apply()
+    }
+
+    fun loadGs1ProLatestReading(context: Context, sensorId: String): Gs1ProLatestReading =
+        Gs1ProLatestReading(
+            timeMs = prefs(context).getLong(PREF_GS1PRO_LATEST_TIME_PREFIX + sensorId, 0L),
+            autoMgdl = prefs(context).getFloat(PREF_GS1PRO_LATEST_AUTO_PREFIX + sensorId, Float.NaN),
+            rawMgdl = prefs(context).getFloat(PREF_GS1PRO_LATEST_RAW_PREFIX + sensorId, Float.NaN),
+            autoIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + sensorId, -1),
+            rawIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + sensorId, -1),
+        )
 
     fun saveGs1ProFirstDisplay(context: Context, sensorId: String, anchorSec: Long, firstIndex: Int) {
         if (anchorSec <= 0L || firstIndex < 0) return
