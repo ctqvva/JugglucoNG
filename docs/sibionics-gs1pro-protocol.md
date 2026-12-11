@@ -259,7 +259,7 @@ flow for a glucose-only sensor **[hw]**.
 | `0x34`/`0x35`/`0x38` (len 9) | active-ACK (§8) | `0xC038`/`0xC039`/`0xC045` | 1 (else -3, type preset) |
 | `0xE1` (len 16) | device check (§8) | `0xC035` | 1 (else -3, type preset) |
 | `0xF0` | SysInfo reply (§9), subtype at `frame[2]` | `0xC00B + subtype*0x10` | 1 |
-| `0x30`/`0x32`/`0x39` (len > 4) | glucose page (§10), deviceType 1/2 | `0xC033`/`0xC133`/`0xC135` | record count |
+| `0x30`/`0x32`/`0x36`/`0x39` (len > 4) | glucose page (§10), deviceType 1/2 (`0x36` = cached) | `0xC033`/`0xC133`/`0xC036`/`0xC135` | record count |
 | `0x3A` (len > 4) | dual glucose+ketone page (§10), deviceType 3 only | `0xC136` | record count |
 | `0x31`/`0x33`/`0x37` (len > 4) | — | — | 0 |
 | anything else (incl. `0xE3`, `0xF1`) | — | — | -3 |
@@ -351,7 +351,7 @@ Page frame: `[len] [cmd] [count] [start u16] [records…] [trailer u16] [crc]`,
 the newest, `reindex 0` = current) **[emu]**. One record per minute is the
 family assumption **[GS3]**.
 
-**GS record (deviceType 1/2, cmd 0x30/0x32/0x39, 16 bytes):**
+**GS record (deviceType 1/2, cmd 0x30/0x32/0x36/0x39, 16 bytes):**
 
 | Offset | Field | Meaning |
 | --- | --- | --- |
@@ -449,6 +449,34 @@ a successful authentication under any circumstances.
    carry SN/key material, or only trigger the flow?).
 8. **MTU/fragmentation**: the 38-byte auth write and page reassembly over
    the default 23-byte MTU (stream ciphers make prefix decryption valid).
+9. **GS3 EU divergences** (§13.1): numeric account-ID padding, subtype-3
+   prefix byte, F1 info replies, history second-field semantics, record
+   cadence/forwarding gates — settle each against GS1 Pro captures
+   before adopting GS3 EU session policy wholesale.
+
+### First-build protocol (experimental GS1 Pro driver)
+
+The first hardware build should be **log-only and non-destructive**:
+
+1. Generate a persistent random numeric userId once per sensor
+   (stored with the sensor record; never regenerated per connection).
+2. Read software revision + model number; log them, gate nothing yet.
+3. Register trial (blob, appId) pairs (§12.1) and send AuthId
+   (REGISTERED first, PLAIN fallback logged); record accept/reject
+   per pair. No retries with different identities in one session.
+4. Query SysInfo subtype 3 (clock) **before** any BindIn. If
+   `iactivation_time != 0`, treat the sensor as activated: attach
+   read-only, do **not** rebind or reactivate.
+5. Only on a factory-new sensor (`iactivation_time == 0`): BindIn
+   single-sens (0x38) with the stored userIdBytes and the sensitivity
+   code from the user's label/QR — never an invented default. If no
+   sensitivity code is available, stop and log; do not activate blind.
+6. Stream pages logging **all three** glucose fields (`current`,
+   `display`, decrypted `algorithm`) plus index/reindex/flags and
+   wall-clock arrival times, publishing nothing externally. From this,
+   settle cadence (index vs. time), which field is authoritative,
+   sentinel values, and warmup behaviour before any values are shown
+   as glucose.
 
 ## 13. Comparison with the GS3 CN work (`feature/GS3`)
 
@@ -457,8 +485,9 @@ older CN app's Java) describe the same fundamental protocol — this build's
 `sdk_*` cluster *is* that protocol's native implementation, now also
 exposed to GS1 Pro via `V3ProtocolJNI`. Shared, verified here:
 len/cmd/CRC framing, REGISTERED_V3 (master-key AES-OFB, MAC IV), session
-derivation and CN session key, fixed nonce, glucose key, AuthId frame
-shape, BindIn 0x35, SysInfo query shape, GetData-effective 0x39.
+derivation and CN session key, userIdBytes identity derivation (§5.1),
+glucose key, AuthId frame shape, BindIn 0x35, SysInfo query shape,
+GetData-effective 0x39.
 
 Differences found (native GS1 Pro build vs. GS3 CN Java notes):
 
@@ -477,6 +506,43 @@ Whether the GS3 CN *firmware* record layout genuinely differs from
 GS1 Pro's, or the older Java parse was simply reading a different
 firmware's records, is exactly hardware-checklist item 5. Do not merge
 the two drivers' record parsers until a GS1 Pro capture settles it.
+
+### 13.1 Comparison with GS3 EU (#1053)
+
+PR #1053 is a managed AES-OFB V3 implementation for GS3 EU (derived from
+the independent SibionicsKit captures, not from the vendor Java). Its
+core (`drivers/sibionics/gs3/`, unwired at head) corroborates most of
+this spec — same transport key, same frame, same AuthId/BindIn shapes,
+same 16-byte record layout, auth ACK requiring status 1, and an
+XOR `0x2CFC` algorithm mask that is exactly the first two AES-OFB
+keystream bytes of §10.1. Session policy there is capture-derived:
+firmware-generation gate (`_V3.` in software revision), clock-gated
+activation (activate only when subtype-3 `activationSeconds == 0` and
+none known; otherwise attach read-only; clock timeout also attaches
+read-only), history cursor handling, and forwarding gates
+(`display < 0xFF00`, `display >= 10`, not `presentCState`,
+`index % 5 == 0`, warmup/wear windows, `mmol = display/10`).
+
+Discrepancies to settle on hardware before consolidating (do not paper
+over them by merging code):
+
+| Area | #1053 (GS3 EU) | Vendor Java / this build (GS1 Pro) |
+| --- | --- | --- |
+| Numeric account-ID padding | BE u64 in bytes **[0..7]**, zeros after (`encode("12345")` = `…30 39 00 00 00 00`) | BE u64 in bytes **[4..11]**, zeros before. Direct conflict; #1053 tests are synthetic self-consistent, so treat theirs as unverified. If the sensor treats the 12 bytes as opaque, either works standalone — takeover/interop differs |
+| MAC byte order | caller-supplied bytes used verbatim for IV + auth payload | `E5.a(macString)` reverses pairs (protocol order) for both |
+| History 2nd u16 | always 0 ("mandatory") | Java passes a **count** (default 10) |
+| Subtype-3 clock reply | strips a leading `0x03` byte on the 17+ byte form | vendor parser does **not** strip (values shift by one byte) [emu] — GS1 Pro firmware presumably sends the unprefixed form |
+| Info replies | accepts cmd `0xF1` then re-queries | vendor parser rejects `0xF1` (-3) [emu] |
+| Cached pages | cmd `0x36` pages | confirmed in vendor parser too (type `0xC036`) [emu] |
+| Glucose forwarded | **display** field (record +6), sentinel `>= 0xFF00` = none | GS1 Pro: [hw] — log all three fields first (§12) |
+| Record cadence | value every 5th record (`index % 5`), 60 s/record timestamps | [hw] for GS1 Pro — do not adopt the %5 gate blindly |
+| mmol→mg/dL | `18.01559` | JugglucoNG family factor is `18.0` — pick deliberately at integration time |
+
+Consolidation shape that falls out of this: one shared V3 codec core
+(this file's Kotlin implementation), variant-specific registration
+material, session policy (clock-gated activation, forwarding gates),
+and glucose-field choice. BLE managers stay separate until the
+discrepancies above are settled by captures.
 
 ## Appendix: key test vectors
 
