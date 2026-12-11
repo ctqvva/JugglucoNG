@@ -95,8 +95,13 @@ class ManagedSensorFamilyTests {
                 manager.contains("ManagedSensorUiFamily.SIBIONICS.nativeCode"),
         )
         assertTrue(
-            "GS1 Pro manager must set the no-external-output flag on its shell",
-            manager.contains("Natives.setSensorNoExternalOutput(name, true)"),
+            "GS1 Pro manager must drive the no-external-output flag from the validation gate",
+            manager.contains("Natives.setSensorNoExternalOutput(name, !validationGateOpen())"),
+        )
+        assertTrue(
+            "GS1 Pro manager must publish through the standard live path behind the gate",
+            manager.contains("SuperGattCallback.processExternalCurrentReading(") &&
+                manager.contains("fun validationGateOpen()"),
         )
         assertTrue(
             "GS1 Pro manager must not persist estimated activation anchors",
