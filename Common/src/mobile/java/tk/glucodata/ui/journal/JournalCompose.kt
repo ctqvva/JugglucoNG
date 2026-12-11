@@ -2771,9 +2771,9 @@ private fun JournalInsulinActivityCurve(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("100%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("50%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("0%", style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatDisplayPercent(100f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatDisplayPercent(50f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatDisplayPercent(0f), style = MaterialTheme.typography.labelSmall, color = axisColor)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Canvas(

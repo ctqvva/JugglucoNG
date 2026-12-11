@@ -1166,7 +1166,7 @@ private fun PatternsCard(
     }
     val selectedAgpBin = agpByHour.getOrNull(selectedAgpHour.coerceIn(0, 23))
     val selectedDaily = dailyStats.getOrNull(selectedDailyIndex.coerceIn(0, dailyStats.lastIndex.coerceAtLeast(0)))
-    val dayFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val dayFormatter = remember(Locale.getDefault()) { localizedStatsDateFormatter("MMMd") }
     val selectedHourly = hourlyStats.getOrNull(selectedAgpHour.coerceIn(0, 23))
     val bestWeekday = weekdays.filter { it.readingCount > 0 }.maxByOrNull { it.tir.inRangePercent }
     val headerPrimary = when (selectedTab) {
@@ -1220,21 +1220,22 @@ private fun PatternsCard(
         }
 
         PatternTab.DAILY -> selectedDaily?.let { day ->
-            String.format(Locale.getDefault(), "%.0f%% TIR", day.inRangePercent)
+            "${formatLocalePercent(day.inRangePercent)} ${stringResource(R.string.tir)}"
         } ?: contextLabel
 
         PatternTab.TIME_OF_DAY -> selectedHourly?.takeIf { it.sampleCount > 0 }?.let { hourly ->
             String.format(
                 Locale.getDefault(),
-                "%.0f%% TIR · %.0f%% %s",
-                hourly.tir.inRangePercent,
-                hourly.tir.belowRangePercent,
+                "%s %s · %s %s",
+                formatLocalePercent(hourly.tir.inRangePercent),
+                stringResource(R.string.tir),
+                formatLocalePercent(hourly.tir.belowRangePercent),
                 stringResource(R.string.low_range)
             )
         } ?: contextLabel
 
         PatternTab.WEEKDAY -> bestWeekday?.let { weekday ->
-            String.format(Locale.getDefault(), "%.0f%% TIR", weekday.tir.inRangePercent)
+            "${formatLocalePercent(weekday.tir.inRangePercent)} ${stringResource(R.string.tir)}"
         } ?: contextLabel
     }
 
@@ -1777,7 +1778,7 @@ private fun DailyTrendSparkline(
         if (dailyStats.size <= 1) listOf(0)
         else listOf(0, dailyStats.lastIndex / 2, dailyStats.lastIndex).distinct()
     }
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val dateFormatter = remember(Locale.getDefault()) { localizedStatsDateFormatter("MMMd") }
 
     val indexFromX = { x: Float ->
         if (chartSize.width <= 0 || dailyStats.size <= 1) 0

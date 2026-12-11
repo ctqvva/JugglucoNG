@@ -418,7 +418,7 @@ private fun DayPartStrip(
             val (tir, count) = windowTir(hourly, block)
             val hasData = count > 0
             val checked = mask != 0 && mask and block == block
-            val value = if (hasData) String.format(Locale.getDefault(), "%.0f%%", tir.inRangePercent) else "–"
+            val value = if (hasData) formatLocalePercent(tir.inRangePercent, fractionDigits = 0) else "–"
             val name = stringResource(part.labelResId)
             val description = "$name, ${formatWindow(block)}, $value $inRangeWord"
             val wash by animateFloatAsState(
@@ -858,7 +858,7 @@ private fun BandRow(
     showTime: Boolean = true
 ) {
     // Hours with no readings have no split to show, rather than a row of zeroes.
-    val percentText = if (noData) "–" else String.format(Locale.getDefault(), "%.1f%%", row.percent)
+    val percentText = if (noData) "–" else formatLocalePercent(row.percent, fractionDigits = 1)
     val minutes = (row.percent.coerceIn(0f, 100f) / 100f * spanMinutes).roundToInt()
     val time = if (!showTime || row.empty || (multiDay && row.band == TirBand.IN_RANGE)) null else bandDurationText(minutes)
     // An empty band steps right back: it has nothing to say beyond its threshold.
@@ -1283,9 +1283,10 @@ private fun RangeRing(
     val labelStyle = MaterialTheme.typography.titleSmall
     val detailStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val separator = " · "
-    val needs = remember(rows, times, density, labelStyle, detailStyle) {
+    val widestPercent = formatLocalePercent(100f, fractionDigits = 1)
+    val needs = remember(rows, times, density, labelStyle, detailStyle, widestPercent) {
         fun w(text: String, style: TextStyle) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
-        val percentWidth = w(String.format(Locale.getDefault(), "%.1f%%", 100f), labelStyle.copy(fontFeatureSettings = "tnum"))
+        val percentWidth = w(widestPercent, labelStyle.copy(fontFeatureSettings = "tnum"))
         // The row's 12dp padding either side and the 12dp before its percentage.
         val chrome = with(density) { 36.dp.roundToPx() }
         fun need(withTimes: Boolean) = rows.indices.maxOf { i ->
@@ -1422,7 +1423,7 @@ private fun RingDial(
 
     // The old ring's centre: time in range under "TIR", only the number in the heat colour.
     val caption = stringResource(R.string.tir)
-    val value = if (noData) "–" else String.format(Locale.getDefault(), "%.0f%%", inRange)
+    val value = if (noData) "–" else formatLocalePercent(inRange, fractionDigits = 0)
     val number = if (noData) "" else NumberFormat.getIntegerInstance().format(inRange.roundToInt())
     val tone = tirHeatColor(inRange)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

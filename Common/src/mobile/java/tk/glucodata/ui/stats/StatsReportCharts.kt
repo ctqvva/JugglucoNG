@@ -11,7 +11,6 @@ import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.util.GlucoseFormatter
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -573,11 +572,11 @@ internal object StatsReportCharts {
         val showVeryLowGoal = matchesClinicalVeryLow(targets)
 
         val rows = listOf(
-            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, if (showVeryHighGoal) "< 5%" else "", 1),
+            TirRow(bandLabels[0], "> ${formatGlucose(targets.veryHighMgDl)}", tir.veryHighPercent, palette.tirVeryHigh, if (showVeryHighGoal) "< ${formatLocalePercent(5f)}" else "", 1),
             TirRow(bandLabels[1], "${formatGlucose(targets.highMgDl)}–${formatGlucose(targets.veryHighMgDl)}", tir.highPercent, palette.tirHigh, "", 0),
-            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, if (showTargetGoal) "≥ 70%" else "", 0),
+            TirRow(bandLabels[2], "${formatGlucose(targets.lowMgDl)}–${formatGlucose(targets.highMgDl)}", tir.inRangePercent, palette.tirInRange, if (showTargetGoal) "≥ ${formatLocalePercent(70f)}" else "", 0),
             TirRow(bandLabels[3], "${formatGlucose(targets.veryLowMgDl)}–${formatGlucose(targets.lowMgDl)}", tir.lowPercent, palette.tirLow, "", 0),
-            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, if (showVeryLowGoal) "< 1%" else "", 2)
+            TirRow(bandLabels[4], "< ${formatGlucose(targets.veryLowMgDl)}", tir.veryLowPercent, palette.tirVeryLow, if (showVeryLowGoal) "< ${formatLocalePercent(1f)}" else "", 2)
         )
 
         val summaryFooterHeight = 40f
@@ -725,14 +724,14 @@ internal object StatsReportCharts {
             firstRow = 0,
             lastRow = 1,
             combinedPct = tir.aboveRangePercent,
-            goalText = if (showAboveGoal) "< 25%" else null,
+            goalText = if (showAboveGoal) "< ${formatLocalePercent(25f)}" else null,
             goalExceeded = tir.aboveRangePercent >= 25f
         )
         drawCombinedBracket(
             firstRow = 3,
             lastRow = 4,
             combinedPct = tir.belowRangePercent,
-            goalText = if (showBelowGoal) "< 4%" else null,
+            goalText = if (showBelowGoal) "< ${formatLocalePercent(4f)}" else null,
             goalExceeded = tir.belowRangePercent >= 4f
         )
 
@@ -1111,8 +1110,8 @@ internal object StatsReportCharts {
 
         // Left Y-axis 100% / 0% reference
         val yPaint = tabularPaint(typefaces.bodyRegular, 11.5f, palette.inkMuted, Paint.Align.RIGHT)
-        canvas.drawText("100%", plotRect.left - 8f, plotRect.top + 10f, yPaint)
-        canvas.drawText("0%", plotRect.left - 8f, plotRect.bottom, yPaint)
+        canvas.drawText(formatLocalePercent(100f), plotRect.left - 8f, plotRect.top + 10f, yPaint)
+        canvas.drawText(formatLocalePercent(0f), plotRect.left - 8f, plotRect.bottom, yPaint)
 
         // Bottom hour labels matching AGP above
         val xPaint = tabularPaint(typefaces.bodyRegular, 12f, palette.inkMuted, Paint.Align.CENTER)
@@ -1279,7 +1278,7 @@ internal object StatsReportCharts {
         canvas.drawRect(stripRect, borderPaint)
 
         // X-axis date labels (evenly sampled, max 7 labels so never overlapping)
-        val dateFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+        val dateFmt = localizedStatsDateFormatter("MMMd")
         val maxLabels = min(n, 7)
         val labelIndices = if (n <= maxLabels) {
             (0 until n).toList()

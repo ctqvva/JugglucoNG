@@ -2610,7 +2610,7 @@ fun SensorCard(
                     ).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { sensor.deviceAddress }
                     // The one figure worth seeing without opening: how much battery is left.
                     val batterySummary = when {
-                        sensor.batteryPercent >= 0 -> "${sensor.batteryPercent}%"
+                        sensor.batteryPercent >= 0 -> formatDisplayPercent(sensor.batteryPercent.toFloat())
                         sensor.batteryMillivolts > 0 -> String.format(java.util.Locale.getDefault(), "%.2f V", sensor.batteryMillivolts / 1000.0)
                         else -> null
                     }
@@ -2856,7 +2856,7 @@ fun SensorCard(
                             // health-critical metric (low-battery cutoff is 4.05 V on CT3).
                             val voltsText = String.format(java.util.Locale.getDefault(), "%.2f V", sensor.batteryMillivolts / 1000.0)
                             val combined = if (sensor.batteryPercent >= 0) {
-                                "${sensor.batteryPercent}% · $voltsText"
+                                "${formatDisplayPercent(sensor.batteryPercent.toFloat())} · $voltsText"
                             } else {
                                 voltsText
                             }
@@ -2873,7 +2873,7 @@ fun SensorCard(
                             }
                             DataRow(
                                 label = stringResource(R.string.sensor_battery_voltage),
-                                value = "${sensor.batteryPercent}%",
+                                value = formatDisplayPercent(sensor.batteryPercent.toFloat()),
                                 onClick = refreshBattery,
                                 valueAnimationKey = if (sensor.isSibionics) batteryRefreshAnimation else null,
                             )

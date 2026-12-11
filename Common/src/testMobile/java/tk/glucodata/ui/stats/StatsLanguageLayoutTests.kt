@@ -46,7 +46,13 @@ class StatsLanguageLayoutTests {
     private val originalLocale = Locale.getDefault()
     @After fun restoreLocale() { Locale.setDefault(originalLocale) }
 
-    private val tags = listOf("en", "be", "de", "fr", "hu", "it", "mn", "nl", "pl", "pt", "ru", "so", "sv", "tr", "uk", "zh")
+    private val tags = listOf("en", "en-SE", "be", "de", "fr", "hu", "it", "mn", "nl", "pl", "pt", "ru", "so", "sv", "tr", "uk", "zh")
+    private fun expectedPercent(percent: Float): String = java.text.NumberFormat.getPercentInstance(Locale.getDefault()).apply {
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+        roundingMode = java.math.RoundingMode.HALF_UP
+    }.format(percent / 100.0)
+
     private val percentages = listOf(0.7f, 1.9f, 75.2f, 8.2f, 14.6f)
     private val labels = listOf(R.string.very_high, R.string.high_range, R.string.in_range, R.string.low_range, R.string.very_low)
     private val range = StatsDateRange(
@@ -131,7 +137,7 @@ class StatsLanguageLayoutTests {
             assertTrue("overview too tall in $tag $scale $u: ${overview.height}", overview.height <= if (scale > 1f) 520f else 380f)
             var right: Float? = null
             for (p in percentages) {
-                val node = compose.onNode(hasText(String.format(Locale.getDefault(), "%.1f%%", p)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true)
+                val node = compose.onNode(hasText(expectedPercent(p)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true)
                 node.assertFits()
                 val end = node.fetchSemanticsNode().boundsInRoot.right
                 right?.let { assertEquals("percent column drift in $tag", it, end, 0.5f) }
@@ -149,7 +155,7 @@ class StatsLanguageLayoutTests {
                 assertEquals(AppTypography.titleMediumEmphasized.fontSize, avgTitleStyle.fontSize)
                 assertEquals(AppTypography.titleMediumEmphasized.fontWeight, avgTitleStyle.fontWeight)
                 assertEquals(AppTypography.headlineMediumEmphasized.fontSize,
-                    compose.onNodeWithText(String.format(Locale.getDefault(), "%.1f%%", 75.2f), useUnmergedTree = true).layout().layoutInput.style.fontSize)
+                    compose.onNodeWithText(expectedPercent(75.2f), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.titleLargeEmphasized.fontSize,
                     compose.onNode(hasText(context.getString(R.string.in_range)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.bodyMedium.fontSize,
@@ -201,7 +207,7 @@ class StatsLanguageLayoutTests {
                 val bounds = row.fetchSemanticsNode().boundsInRoot
                 assertTrue("row outside the card at $w/$d/$s", bounds.left >= card.left && bounds.right <= card.right && bounds.bottom <= card.bottom)
             }
-            for (p in percentages) compose.onNodeWithText(String.format(Locale.getDefault(), "%.1f%%", p), useUnmergedTree = true).assertFits()
+            for (p in percentages) compose.onNodeWithText(expectedPercent(p), useUnmergedTree = true).assertFits()
         }
         compose.onNodeWithText("High", useUnmergedTree = true).performClick()
         compose.runOnIdle { assertEquals(TirBand.HIGH, selected) }

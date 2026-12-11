@@ -90,7 +90,7 @@ import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.util.AdaptiveWindowWidthClass
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
-import java.text.NumberFormat
+import tk.glucodata.ui.util.formatDisplayPercent
 import java.util.Locale
 import tk.glucodata.ui.symbols.Symbols
 
@@ -552,10 +552,7 @@ internal fun rememberScoreTileNeedsOwnRow(
  * "%7,0" in Turkish. A literal "%" after the number is wrong in those.
  */
 internal fun formatLocalePercent(percent: Float, fractionDigits: Int = 0): String =
-    NumberFormat.getPercentInstance(Locale.getDefault()).apply {
-        minimumFractionDigits = fractionDigits
-        maximumFractionDigits = fractionDigits
-    }.format(percent / 100.0)
+    formatDisplayPercent(percent, fractionDigits)
 
 @Composable
 internal fun metricSpec(
@@ -604,7 +601,7 @@ internal fun metricSpec(
 
     return when (metric) {
         StatsMetric.TIME_IN_RANGE -> spec(
-            value = String.format(Locale.getDefault(), "%.0f%%", summary.tir.inRangePercent),
+            value = formatLocalePercent(summary.tir.inRangePercent, fractionDigits = 0),
             status = if (summary.tir.inRangePercent >= 70f) onTargetWord else belowTargetWord,
             meta = targetRange,
             tone = tirHeatColor(summary.tir.inRangePercent)
@@ -622,7 +619,7 @@ internal fun metricSpec(
             // number "target" and colour it like the worst one at the same time.
             val band = GmiBand.of(summary.gmiPercent)
             spec(
-                value = String.format(Locale.getDefault(), "%.1f%%", summary.gmiPercent),
+                value = formatLocalePercent(summary.gmiPercent, fractionDigits = 1),
                 status = if (band == GmiBand.AT_TARGET) targetWord else highWord,
                 meta = "<${formatLocalePercent(GmiBand.TARGET_PERCENT, fractionDigits = 1)}",
                 tone = when (band) {
@@ -634,7 +631,7 @@ internal fun metricSpec(
         }
 
         StatsMetric.CV -> spec(
-            value = String.format(Locale.getDefault(), "%.1f%%", summary.cvPercent),
+            value = formatLocalePercent(summary.cvPercent, fractionDigits = 1),
             status = when {
                 summary.cvPercent < 32f -> steadyWord
                 summary.cvPercent < 40f -> middlingWord
@@ -656,7 +653,7 @@ internal fun metricSpec(
             val (low, high) = StatsAnalytics.tightRangeBounds(targets)
             val bounds = "${formatMgDl(low, unit)}–${formatMgDl(high, unit)}"
             spec(
-                value = String.format(Locale.getDefault(), "%.0f%%", summary.tightRangePercent),
+                value = formatLocalePercent(summary.tightRangePercent, fractionDigits = 0),
                 status = if (summary.tightRangePercent >= 50f) onTargetWord else belowTargetWord,
                 meta = bounds,
                 tone = when {
@@ -728,7 +725,7 @@ internal fun metricSpec(
         )
 
         StatsMetric.COVERAGE -> spec(
-            value = String.format(Locale.getDefault(), "%.0f%%", summary.coverage.percent),
+            value = formatLocalePercent(summary.coverage.percent, fractionDigits = 0),
             status = if (summary.coverage.percent >= 85f) onTargetWord else belowTargetWord,
             meta = stringResource(R.string.stats_metric_readings, summary.coverage.readingCount),
             tone = when {

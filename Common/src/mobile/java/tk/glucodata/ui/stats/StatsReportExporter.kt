@@ -502,10 +502,10 @@ object StatsReportExporter {
         private val isMmol = uiState.unit == GlucoseUnit.MMOL
         private val unitLabel = context.getString(if (isMmol) R.string.unit_mmol else R.string.unit_mg)
         private val generatedAt = SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault()).format(Date())
-        private val generatedShort = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date())
+        private val generatedShort = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "yMMMd"), Locale.getDefault()).format(Date())
         private val zone = ZoneId.systemDefault()
-        private val dayHeaderFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
-        private val shortDateFmt = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+        private val dayHeaderFmt = localizedStatsDateFormatter("MMMEd")
+        private val shortDateFmt = localizedStatsDateFormatter("yMMMd")
         private val isoDateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
 
         private val windowSpanText: String = buildWindowSpanText()
@@ -553,11 +553,7 @@ object StatsReportExporter {
         }
 
         private fun formatPercent(value: Float, decimals: Int = 1): String =
-            if (decimals == 0) {
-                String.format(Locale.getDefault(), "%.0f%%", value)
-            } else {
-                String.format(Locale.getDefault(), "%.1f%%", value)
-            }
+            formatLocalePercent(value, fractionDigits = decimals)
 
         private fun formatDailyDuration(percent: Float): String {
             val totalMin = (24f * 60f * (percent.coerceIn(0f, 100f) / 100f)).roundToInt().coerceAtLeast(0)
@@ -979,15 +975,15 @@ object StatsReportExporter {
                 ),
                 MetricRow(
                     label = cleanStr(R.string.a1c_gmi_label),
-                    sublabel = "${cleanStr(R.string.report_estimated_a1c)} · < 7.0%",
+                    sublabel = "${cleanStr(R.string.report_estimated_a1c)} · < ${formatPercent(GmiBand.TARGET_PERCENT, 1)}",
                     value = formatPercent(summary.gmiPercent, 1),
                     toneColor = gmiStatusColor
                 ),
                 MetricRow(
                     label = "${cleanStr(R.string.variability)} (${cleanStr(R.string.cv)})",
-                    sublabel = "${cleanStr(R.string.std_dev_short)} ${formatGlucose(summary.stdDevMgDl, true)} · ≤ 36%",
+                    sublabel = "${cleanStr(R.string.std_dev_short)} ${formatGlucose(summary.stdDevMgDl, true)} · ≤ ${formatPercent(36f, 0)}",
                     value = formatPercent(summary.cvPercent, 1),
-                    delta = comp?.let { String.format(Locale.getDefault(), "%+.1f%%", it.cvDelta) },
+                    delta = comp?.let { (if (it.cvDelta >= 0f) "+" else "") + formatPercent(it.cvDelta, 1) },
                     toneColor = cvStatusColor
                 ),
                 MetricRow(
@@ -1220,8 +1216,8 @@ object StatsReportExporter {
                 cleanStr(R.string.stats_metric_mage) to if (summary.mageMgDl > 0f) formatGlucose(summary.mageMgDl, true) else "—",
                 cleanStr(R.string.stats_metric_modd) to if (summary.moddMgDl > 0f) formatGlucose(summary.moddMgDl, true) else "—",
                 cleanStr(R.string.stats_metric_dawn) to if (summary.dawnRiseMgDl != 0f) formatDeltaGlucose(summary.dawnRiseMgDl) + " $unitLabel" else "—",
-                cleanStr(R.string.gvi) to String.format(Locale.getDefault(), "%.2f · %s %.0f%%", summary.gvi.value, cleanStr(R.string.stability), summary.gvi.stability),
-                cleanStr(R.string.report_psg_baseline) to "${formatGlucose(summary.psg.baselineMgDl, true)} (${String.format(Locale.getDefault(), "%.0f%%", summary.psg.confidence)})",
+                cleanStr(R.string.gvi) to String.format(Locale.getDefault(), "%.2f · %s %s", summary.gvi.value, cleanStr(R.string.stability), formatPercent(summary.gvi.stability, 0)),
+                cleanStr(R.string.report_psg_baseline) to "${formatGlucose(summary.psg.baselineMgDl, true)} (${formatPercent(summary.psg.confidence, 0)})",
                 cleanStr(R.string.report_min_max_glucose) to "${formatGlucose(summary.minMgDl)} – ${formatGlucose(summary.maxMgDl, true)}",
                 cleanStr(R.string.stats_metric_streak) to "${summary.bestStreakDays} ${cleanStr(R.string.stats_metric_streak_meta)}",
                 cleanStr(R.string.report_very_low_high) to "< ${formatGlucose(uiState.targets.veryLowMgDl)} / > ${formatGlucose(uiState.targets.veryHighMgDl, true)}"
