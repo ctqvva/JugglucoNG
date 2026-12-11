@@ -1436,6 +1436,13 @@ public class NotificationChartDrawer {
             boolean useSystemFont,
             int secondaryColor,
             int tertiaryColor) {
+        return drawGlucoseText(context, text, color, fontSizeScale, fontWeight, useSystemFont,
+                secondaryColor, tertiaryColor, true);
+    }
+
+    private static Bitmap drawGlucoseText(Context context, String text, int color, float fontSizeScale,
+            int fontWeight, boolean useSystemFont, int secondaryColor, int tertiaryColor,
+            boolean compactUnavailableLabel) {
         float density = context.getResources().getDisplayMetrics().density * 2.0f; // 2x Resolution (Safe for Binder)
         float textSize = 22f * density * fontSizeScale;
 
@@ -1474,8 +1481,9 @@ public class NotificationChartDrawer {
             }
         }
 
-        // Match notification proportions and fit both lines inside the normal value
-        // height. An hours/days label must not enlarge the glucose strip.
+        // Keep both lines inside the normal value height. Notifications also
+        // constrain the width of elapsed ages; widgets must leave enough width
+        // for the localized absolute timestamp instead.
         String unavailable = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
         String unavailablePrefix = unavailable + " ";
         if (text.equals(unavailable) || text.startsWith(unavailablePrefix)) {
@@ -1485,7 +1493,7 @@ public class NotificationChartDrawer {
             paint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_DASH_SCALE);
             Paint agePaint = new Paint(paint);
             agePaint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_AGE_SCALE);
-            if (!age.isEmpty() && agePaint.measureText(age) > slotWidth) {
+            if (compactUnavailableLabel && !age.isEmpty() && agePaint.measureText(age) > slotWidth) {
                 agePaint.setTextSize(agePaint.getTextSize() * slotWidth / agePaint.measureText(age));
             }
             Paint.FontMetrics dashMetrics = paint.getFontMetrics();
@@ -1695,6 +1703,25 @@ public class NotificationChartDrawer {
             int secondaryColor, int tertiaryColor, List<ValueItem> peerValues, float fontSizeScale,
             int fontWeight, boolean useSystemFont, float primaryArrowRate, boolean isMmol,
             float arrowSizeFactor, boolean drawArrows, int primaryArrowColor) {
+        return drawMultiGlucoseText(context, primaryText, primaryColor, secondaryColor, tertiaryColor, peerValues,
+                fontSizeScale, fontWeight, useSystemFont, primaryArrowRate, isMmol, arrowSizeFactor, drawArrows,
+                primaryArrowColor, true);
+    }
+
+    /** Widget strip: absolute outage timestamps can use their natural width. */
+    public static Bitmap drawWidgetGlucoseText(Context context, String primaryText, int primaryColor,
+            int secondaryColor, int tertiaryColor, List<ValueItem> peerValues, float fontSizeScale,
+            int fontWeight, boolean useSystemFont, float primaryArrowRate, boolean isMmol,
+            float arrowSizeFactor, boolean drawArrows, int primaryArrowColor) {
+        return drawMultiGlucoseText(context, primaryText, primaryColor, secondaryColor, tertiaryColor, peerValues,
+                fontSizeScale, fontWeight, useSystemFont, primaryArrowRate, isMmol, arrowSizeFactor, drawArrows,
+                primaryArrowColor, false);
+    }
+
+    private static Bitmap drawMultiGlucoseText(Context context, String primaryText, int primaryColor,
+            int secondaryColor, int tertiaryColor, List<ValueItem> peerValues, float fontSizeScale,
+            int fontWeight, boolean useSystemFont, float primaryArrowRate, boolean isMmol,
+            float arrowSizeFactor, boolean drawArrows, int primaryArrowColor, boolean compactUnavailableLabel) {
         if (peerValues == null) peerValues = java.util.Collections.emptyList();
 
         float density = context.getResources().getDisplayMetrics().density;
@@ -1707,7 +1734,7 @@ public class NotificationChartDrawer {
         ArrayList<Integer> alignmentHeights = new ArrayList<>();
 
         Bitmap primaryBitmap = drawGlucoseText(context, primaryText, primaryColor, fontSizeScale, fontWeight,
-                useSystemFont, secondaryColor, tertiaryColor);
+                useSystemFont, secondaryColor, tertiaryColor, compactUnavailableLabel);
         bitmaps.add(primaryBitmap);
         isArrow.add(false);
         alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * fontSizeScale)));
@@ -1736,7 +1763,10 @@ public class NotificationChartDrawer {
                             || item.text.startsWith(NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ")
                             ? fontSizeScale : fontSizeScale * 0.72f,
                     fontWeight,
-                    useSystemFont);
+                    useSystemFont,
+                    defaultSecondaryValueTextColor(context),
+                    defaultTertiaryValueTextColor(context),
+                    compactUnavailableLabel);
             bitmaps.add(peerBitmap);
             isArrow.add(false);
             alignmentHeights.add(peerBitmap.getHeight());
