@@ -80,7 +80,7 @@ object AlertRuntimeManager {
      */
     fun onDisplayCalibrationChanged() {
         val currentReadingTimeMs = try {
-            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)?.timeMillis ?: 0L
+            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)?.timeMillis ?: 0L
         } catch (t: Throwable) {
             0L
         }
@@ -267,7 +267,7 @@ object AlertRuntimeManager {
 
     private fun syncCurrentReadingLocked() {
         val latest = try {
-            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
+            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)
         } catch (t: Throwable) {
             null
         } ?: return
@@ -984,7 +984,7 @@ object AlertRuntimeManager {
             return
         }
         val latest = try {
-            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
+            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)
         } catch (t: Throwable) {
             null
         } ?: return

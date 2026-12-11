@@ -67,6 +67,15 @@ object CurrentDisplaySource {
         maxAgeMillis, preferredSensorId, historyWindowMs, localSmoothingMode()
     )
 
+    /** Keep local alert calibration/smoothing without treating intermediate readings as samples. */
+    internal fun resolveCurrentForAlerts(
+        maxAgeMillis: Long = Notify.glucosetimeout,
+        preferredSensorId: String? = null,
+    ): Snapshot? = resolveCurrentInternal(
+        maxAgeMillis, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS, localSmoothingMode(),
+        allowEstimates = false,
+    )?.snapshot
+
     @JvmStatic
     @JvmOverloads
     fun resolveCurrentForExchange(
