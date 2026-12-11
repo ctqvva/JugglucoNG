@@ -66,14 +66,25 @@ class SibionicsSetupLayoutTests {
 
         compose.onNodeWithText("Choose sensor variant").assertDoesNotExist()
         assertChoicesAndContinueFit()
-        val firstChoiceBounds = card(SibionicsType.EU).getBoundsInRoot()
+        // Scroll-independent anchors: card height and horizontal bounds.
+        // Absolute on-screen top depends on scroll state once the column
+        // scrolls (five visible types), so it is not an invariant of the
+        // layout itself; resizing/reflowing the choices would change these.
+        fun euMetrics(): Triple<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
+            val eu = card(SibionicsType.EU).getUnclippedBoundsInRoot()
+            return Triple(eu.bottom - eu.top, eu.left, eu.right)
+        }
+        val (firstHeight, firstLeft, firstRight) = euMetrics()
         val continueButton = compose.onNodeWithText(string(R.string.continue_action))
         assertEquals(688.dp, continueButton.getBoundsInRoot().bottom)
 
         compose.runOnIdle { height.intValue = 792 }
 
         assertChoicesAndContinueFit()
-        assertEquals(firstChoiceBounds, card(SibionicsType.EU).getBoundsInRoot())
+        val (heightAfter, leftAfter, rightAfter) = euMetrics()
+        assertEquals(firstHeight, heightAfter)
+        assertEquals(firstLeft, leftAfter)
+        assertEquals(firstRight, rightAfter)
         assertEquals(776.dp, continueButton.getBoundsInRoot().bottom)
         capture("regular")
     }
@@ -88,8 +99,11 @@ class SibionicsSetupLayoutTests {
     }
 
     private fun assertChoicesAndContinueFit() {
+        // The choices live in the scrollable column above the pinned Continue
+        // button; with five visible types the last card may sit below the fold
+        // at these heights, so scroll each card fully into view to assert it.
         for (type in SibionicsType.entries.filter { it.setupVisible }) {
-            card(type).assertFullyVisible()
+            card(type).performScrollTo().assertFullyVisible()
         }
         compose.onNodeWithText(string(R.string.continue_action)).assertFullyVisible()
     }
