@@ -55,6 +55,7 @@ class WearMirroredEstimateCurrentGlucoseTests {
         companion object {
             var selectedSensor: String? = null
             var latestGlobal: strGlucose? = null
+            val fullNames = LinkedHashMap<String, String>()
             val latestBySensor = LinkedHashMap<String, strGlucose>()
             val historyBySensor = LinkedHashMap<String, LongArray>()
             var onNativeBatchWrite: (() -> Unit)? = null
@@ -62,6 +63,7 @@ class WearMirroredEstimateCurrentGlucoseTests {
             fun reset() {
                 selectedSensor = null
                 latestGlobal = null
+                fullNames.clear()
                 latestBySensor.clear()
                 historyBySensor.clear()
                 onNativeBatchWrite = null
@@ -71,6 +73,7 @@ class WearMirroredEstimateCurrentGlucoseTests {
             @JvmStatic @Implementation fun lastsensorname(): String? = selectedSensor
             @JvmStatic @Implementation fun activeSensors(): Array<String> =
                 listOfNotNull(selectedSensor).toTypedArray()
+            @JvmStatic @Implementation fun resolveFullSensorName(serial: String): String? = fullNames[serial]
             @JvmStatic @Implementation fun lastglucose(): strGlucose? = latestGlobal
             @JvmStatic @Implementation fun lastglucoseForSensor(serial: String?): strGlucose? =
                 if (serial == null) null else latestBySensor[serial]
@@ -146,6 +149,32 @@ class WearMirroredEstimateCurrentGlucoseTests {
         SensorIdentity.invalidateCaches()
         Applic.unit = previousUnit
         Applic.app = previousApp
+    }
+
+    @Test
+    fun shortenedNativeIdFindsStoredEstimateForCurrentAndHistory() {
+        val authMs = (System.currentTimeMillis() / 1000L - 180L) * 1000L
+        val estimateMs = authMs + 120_000L
+        val short = futanSerial.takeLast(8)
+        ShadowWearNatives.fullNames[short] = futanSerial
+        ShadowWearNatives.selectedSensor = short
+        val native = strGlucose(authMs, "120", short, 0f, 1, 0)
+        ShadowWearNatives.latestGlobal = native
+        ShadowWearNatives.latestBySensor[short] = native
+        ShadowWearNatives.historyBySensor[short] = longArrayOf(authMs / 1000L, 1200L, 0L)
+        WearEstimateHistoryStore.record(futanSerial, estimateMs, 142f)
+
+        assertEquals(estimateMs, CurrentGlucoseSource.getFresh(900_000L)?.timeMillis)
+        val current = requireNotNull(CurrentGlucoseSource.getFresh(900_000L, short))
+        assertEquals(estimateMs, current.timeMillis)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, current.source)
+        val history = NotificationHistorySource.getDisplayHistory(authMs, false, short)
+        assertEquals(estimateMs, history.last().timestamp)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, history.last().source)
+        assertEquals(authMs, CurrentGlucoseSource.getFresh(900_000L, short, includeEstimates = false)?.timeMillis)
+
+        assertFalse(CurrentGlucoseSource.supportsStoredEstimates(otherSerial))
+        assertFalse(CurrentGlucoseSource.supportsStoredEstimates("UNMAPPED"))
     }
 
     @Test

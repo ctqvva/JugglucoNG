@@ -215,8 +215,18 @@ object CurrentGlucoseSource {
         }
     }
 
-    internal fun supportsStoredEstimates(sensorId: String?): Boolean =
-        FutanLogRedaction.isExportAlias(sensorId) || FutanLogRedaction.isFutanIdentifier(sensorId)
+    internal fun supportsStoredEstimates(sensorId: String?): Boolean {
+        if (sensorId.isNullOrBlank()) return false
+        fun isFutan(id: String): Boolean =
+            FutanLogRedaction.isExportAlias(id) || FutanLogRedaction.isFutanIdentifier(id)
+        if (isFutan(sensorId)) return true
+        // Companion Wear may receive a shortened native name. Use the same
+        // canonical identity as the estimate store; never guess from a suffix
+        // or open the estimate store just to classify another sensor.
+        return Applic.isWearable && SensorIdentity.canonicalSensorId(sensorId)
+            ?.takeUnless { it.equals(sensorId, ignoreCase = true) }
+            ?.let(::isFutan) == true
+    }
 
     // On the phone, CurrentDisplaySource considers persisted estimates in the history
     // it already loaded for display. This lookup must stay free of Room reads.
