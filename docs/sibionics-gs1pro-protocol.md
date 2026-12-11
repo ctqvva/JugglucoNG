@@ -308,7 +308,7 @@ is the wire byte only when `result == 0`, else 0 **[emu]**.
 
 **Device check** (cmd `0xE1`, len 16, reply to `03 E1 00 CRC`):
 `current1 u16@f2, temp u16@f4, dump u16@f6, ce_voltage u16@f8,
-re_voltage u16@f10, current2 u16@f12, result u8@f13, errocode u8@f14`
+re_voltage u16@f10, current2 u16@f12, result u8@f14, errocode u8@f15`
 (CRC at f16; note `result`/`errocode` field names are the vendor's).
 
 ## 9. SysInfo replies (cmd 0xF0)
@@ -360,8 +360,8 @@ subtype-18 struct and `sdk_nfctag_examinfo` (a query builder, §6).
 ## 10. Glucose pages
 
 Page frame: `[len] [cmd] [count] [start u16] [records…] [trailer u16] [crc]`,
-`len = 5 + count*recordSize + 2 - 1` in frame terms (total
-`count*recordSize + 8` bytes for the 16-byte record). Record `i` has
+`len = count*recordSize + 7` (only the CRC byte is excluded from
+`len`; total frame size is `count*recordSize + 8` bytes for the 16-byte record). Record `i` has
 `index = start + i` and `reindex = trailer + count - 1 - i` (records from
 the newest, `reindex 0` = current) **[emu]**. One record per minute is the
 family assumption **[GS3]**.

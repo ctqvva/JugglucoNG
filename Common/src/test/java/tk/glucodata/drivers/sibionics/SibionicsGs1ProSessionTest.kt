@@ -224,6 +224,33 @@ class SibionicsGs1ProSessionTest {
     }
 
     @Test
+    fun unansweredHistoryRequestIsRetriedAfterDelay() {
+        var now = nowSec
+        val session = SibionicsGs1ProSession(
+            macProtocol, sessionKey, userIdBytes, sens, { now }, 0,
+        )
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // streaming; history sent at start=0
+        // Immediate stale check: still awaiting, no resend yet.
+        assertTrue(session.requestNextPage().isEmpty())
+        // After the retry delay the same cursor is re-asked.
+        now += 31
+        val retry = session.requestNextPage()
+        assertEquals(1, retry.filterIsInstance<SibionicsGs1ProSession.Action.Send>().size)
+    }
+
+    @Test
+    fun emptyPageEndsHistoryRetries() {
+        val session = newSession()
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000))
+        val empty = p.frame(0x39, byteArrayOf(0) + u16le(0) + u16le(0))
+        session.onNotification(enc(empty))
+        // Ended: stale checks must not loop re-asking the same cursor.
+        assertTrue(session.requestNextPage().isEmpty())
+    }
+
+    @Test
     fun garbageDuringAuthDoesNotAdvance() {
         val session = newSession()
         session.start()

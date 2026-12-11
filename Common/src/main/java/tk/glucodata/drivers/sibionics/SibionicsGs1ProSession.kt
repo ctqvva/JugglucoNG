@@ -37,6 +37,9 @@ class SibionicsGs1ProSession(
     private var cursor = initialCursor.coerceIn(0, 0xFFFF)
     private var lastRequestedFirst: Int? = null
     private var sentActivationSec: Long = 0L
+    private var awaitingReply = false
+    private var historyEnded = false
+    private var lastSentSec: Long = 0L
 
     private val iv = SibionicsV3Protocol.registeredIv(macProtocol6)
     private val buffer = ArrayDeque<Byte>()
@@ -70,10 +73,26 @@ class SibionicsGs1ProSession(
     /** Ask for the next history page (streaming stale-check path). */
     fun requestNextPage(): List<Action> {
         if (state != State.STREAMING) return emptyList()
+        if (awaitingReply) {
+            // The previous request was never answered (lost write or dropped
+            // reply): bounded retry of the same cursor instead of waiting
+            // forever for a page that cannot arrive.
+            if (nowSec() - lastSentSec < HISTORY_RETRY_AFTER_SEC) return emptyList()
+            val first = lastRequestedFirst ?: nextFirst()
+            markHistorySent(first)
+            return listOf(Action.Note("retrying unanswered history request"), send("history", historyFrame(first)))
+        }
+        if (historyEnded) return emptyList()
         val first = nextFirst()
         if (first == lastRequestedFirst) return emptyList()
-        lastRequestedFirst = first
+        markHistorySent(first)
         return listOf(Action.Note("requesting next page"), send("history", historyFrame(first)))
+    }
+
+    private fun markHistorySent(first: Int) {
+        lastRequestedFirst = first
+        awaitingReply = true
+        lastSentSec = nowSec()
     }
 
     fun onStepTimeout(): List<Action> = when (state) {
@@ -213,8 +232,14 @@ class SibionicsGs1ProSession(
 
     private fun onStreaming(msg: SibionicsV3Protocol.Message): List<Action> = when (msg) {
         is SibionicsV3Protocol.Message.GlucosePage -> {
+            awaitingReply = false
             if (msg.records.isNotEmpty()) {
+                historyEnded = false
                 cursor = minOf(maxOf(cursor, msg.records.maxOf { it.index }), 0xFFFF)
+            } else {
+                // An empty page at this cursor is the sensor saying there is
+                // nothing (more) here; do not loop re-asking for it.
+                historyEnded = true
             }
             listOf(Action.Page(msg.cmd, msg.records))
         }
@@ -226,17 +251,22 @@ class SibionicsGs1ProSession(
                 // Vendor polarity (P9): result 1 is the success ACK for a history
                 // request. (GS3 EU firmware uses the opposite polarity — deliberate
                 // per-variant divergence; see spec §13.1.)
+                awaitingReply = false
                 val first = nextFirst()
                 if (first == lastRequestedFirst) {
+                    historyEnded = true
                     listOf(Action.HistoryEnded(msg.arg))
                 } else {
-                    lastRequestedFirst = first
+                    historyEnded = false
+                    markHistorySent(first)
                     listOf(
                         Action.HistoryEnded(msg.arg),
                         send("history", historyFrame(first)),
                     )
                 }
             } else {
+                awaitingReply = false
+                historyEnded = true
                 val hint = if (msg.errorCode == 5) {
                     " (startIndex ahead of sensor data or session not released)"
                 } else {
@@ -257,7 +287,7 @@ class SibionicsGs1ProSession(
     private fun enterStreaming(note: String): List<Action> {
         state = State.STREAMING
         val first = nextFirst()
-        lastRequestedFirst = first
+        markHistorySent(first)
         return listOf(Action.Note(note), send("history", historyFrame(first)))
     }
 
@@ -280,6 +310,7 @@ class SibionicsGs1ProSession(
 
     private companion object {
         const val HISTORY_COUNT = 10
+        const val HISTORY_RETRY_AFTER_SEC = 30L
         const val MAX_BUFFER_BYTES = 1024
     }
 }

@@ -291,6 +291,31 @@ object SibionicsRegistry {
             bleNameOverride = bleName,
             variantIsUserChoice = true,
         )
+        // A setup retype can move a sensor across protocol families (e.g. GS1 CN
+        // -> GS1 Pro). updateDevices would keep the existing callback by sensor
+        // id, so replace it here when its driver class no longer matches the
+        // recorded variant; updateDevices below recreates the right one.
+        val expectedManager = if (record.variant.usesGs1ProProtocol) {
+            SibionicsGs1ProBleManager::class
+        } else {
+            SibionicsBleManager::class
+        }
+        SensorBluetooth.mygatts()?.filter { record.matchesId(it.SerialNumber) }
+            ?.filter { !expectedManager.java.isInstance(it) }
+            ?.forEach { stale ->
+                Log.w(
+                    SibionicsConstants.TAG,
+                    "replacing ${stale.javaClass.simpleName} with ${expectedManager.simpleName} " +
+                        "for retyped ${record.sensorId} (${record.variant.id})",
+                )
+                runCatching {
+                    (stale as? tk.glucodata.drivers.ManagedBluetoothSensorDriver)?.softDisconnect()
+                }
+                synchronized(SensorBluetooth.gattcallbacks) {
+                    SensorBluetooth.gattcallbacks.remove(stale)
+                }
+                runCatching { stale.close() }
+            }
         SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
             ?.filter { record.matchesId(it.SerialNumber) }
             ?.forEach { it.refreshProbeCalibration(context) }

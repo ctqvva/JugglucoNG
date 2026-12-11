@@ -98,6 +98,7 @@ class SibionicsGs1ProBleManager(
     private class PendingWrite(val bytes: ByteArray, val label: String, val sensitive: Boolean)
 
     private val writeQueue = ArrayDeque<PendingWrite>()
+    private val writeLock = Any()
     private var writeInFlight = false
     private var writeAttempts = 0
 
@@ -119,12 +120,11 @@ class SibionicsGs1ProBleManager(
         userId = storedUserId ?: generateUserId().also {
             SibionicsRegistry.saveGs1ProUserId(context, SerialNumber, it)
         }
-        val shortCode = restored?.shortCode.orEmpty()
-        sensCode = if (shortCode.length == 8 && SibionicsSensitivity.tryDecode(shortCode) != null) {
-            SibionicsV3Protocol.sensCodeBytes(shortCode.takeLast(4))
-        } else {
-            null
-        }
+        // No trusted sensitivity source exists for Bluetooth-list-bound sensors:
+        // the short code is derived from the BLE name, and its suffix is not a
+        // factory sensitivity code. Activation stays disabled (sensCode = null,
+        // attach read-only) until a label/QR sensitivity source is confirmed.
+        sensCode = null
         sessionKey = SibionicsV3Protocol.deriveSessionKey(
             SibionicsConstants.Variant.GS1PRO_CN.registrationKeyHex,
             SibionicsConstants.Variant.GS1PRO_CN.appId,
@@ -132,6 +132,7 @@ class SibionicsGs1ProBleManager(
         Log.i(
             TAG,
             "restored gs1pro userIdFp=${userId.hashCode()} sens=${sensCode != null} " +
+                "shortCode=${restored?.shortCode.orEmpty()} " +
                 "sessionKey=${sessionKey != null} address=$mActiveDeviceAddress serial=$SerialNumber",
         )
         constatstatusstr = disconnectedStatus()
@@ -722,7 +723,7 @@ class SibionicsGs1ProBleManager(
     private fun enqueueWrite(send: SibionicsGs1ProSession.Action.Send) {
         val sensitive = send.label == "auth" || send.label == "bindin-single"
         Log.i(TAG, "queue ${send.label} ${loggable(send.wire, sensitive)} serial=$SerialNumber")
-        writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive))
+        synchronized(writeLock) { writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive)) }
         pumpWrites()
     }
 
@@ -735,8 +736,8 @@ class SibionicsGs1ProBleManager(
         }
 
     private fun pumpWrites() {
-        if (writeInFlight) return
-        val pending = writeQueue.peekFirst() ?: return
+        if (stop || writeInFlight) return
+        val pending = synchronized(writeLock) { writeQueue.peekFirst() } ?: return
         val gatt = mBluetoothGatt
         val ch = writeChar
         if (gatt == null || ch == null) {
@@ -751,10 +752,16 @@ class SibionicsGs1ProBleManager(
         val chunked = noResponse && pending.bytes.size > maxChunk
         val chunk = if (chunked) pending.bytes.copyOf(maxChunk) else pending.bytes
         if (issueWrite(gatt, ch, chunk)) {
-            writeQueue.removeFirst()
-            if (chunked) {
-                val tail = pending.bytes.copyOfRange(maxChunk, pending.bytes.size)
-                writeQueue.addFirst(PendingWrite(tail, pending.label, pending.sensitive))
+            synchronized(writeLock) {
+                // The queue may have been cleared by a concurrent softDisconnect:
+                // only consume the head if it is still the frame just written.
+                if (writeQueue.peekFirst() === pending) {
+                    writeQueue.removeFirst()
+                    if (chunked) {
+                        val tail = pending.bytes.copyOfRange(maxChunk, pending.bytes.size)
+                        writeQueue.addFirst(PendingWrite(tail, pending.label, pending.sensitive))
+                    }
+                }
             }
             writeAttempts = 0
             writeInFlight = true
@@ -766,7 +773,9 @@ class SibionicsGs1ProBleManager(
         writeAttempts++
         if (writeAttempts >= WRITE_RETRY_MAX_ATTEMPTS) {
             Log.w(TAG, "write ${pending.label} gave up after $writeAttempts attempts")
-            writeQueue.removeFirst()
+            synchronized(writeLock) {
+                if (writeQueue.peekFirst() === pending) writeQueue.removeFirst()
+            }
             writeAttempts = 0
             handler.post(::pumpWrites)
         } else {
@@ -901,8 +910,10 @@ class SibionicsGs1ProBleManager(
         discoveryRetries = 0
         notifyChar = null
         writeChar = null
-        writeQueue.clear()
-        writeInFlight = false
+        synchronized(writeLock) {
+            writeQueue.clear()
+            writeInFlight = false
+        }
         writeAttempts = 0
         mtu = 23
         infoReadsRemaining = 0
