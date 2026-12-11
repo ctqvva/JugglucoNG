@@ -77,8 +77,6 @@ import tk.glucodata.alerts.SensorHandoverRuntime
 import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.data.ScheduledBackupSettings
 import tk.glucodata.data.ScheduledBackupWorker
-import tk.glucodata.drivers.ManagedSensorRuntime
-import tk.glucodata.drivers.libre3.Libre3BleManager
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.drivers.nightscout.NightscoutModePreference
 import tk.glucodata.ui.components.StyledSwitch
@@ -1680,27 +1678,10 @@ private fun ConfirmActionDialog(
     )
 }
 
-/**
- * True when a currently active sensor is genuinely a Libre 2 / Libre 3.
- *
- * Deliberately does NOT reuse the native Libre check used for NFC readiness:
- * native `isLibre2()`/`isLibre3()` are defined by *exclusion* (anything that is
- * not AccuChek/Sibionics/Dexcom is reported as Libre), so Kotlin-driver sensors
- * such as Ottai — which have no native family flag but are mirrored into the
- * native glucose stream — come back as "Libre". Here we require a positive
- * LIBRE2/LIBRE3 kind and additionally drop managed non-Libre drivers.
- * The managed Libre 3 driver is itself a genuine Libre sensor.
- */
+/** True when a currently active sensor is identified as Libre by the shared resolver. */
 private fun hasActiveLibreSensorForLibreView(): Boolean = runCatching {
     Natives.activeSensors()?.filterNotNull().orEmpty().any { sensorId ->
-        val managed = runCatching { ManagedSensorRuntime.resolveDriver(sensorId) }.getOrNull()
-        if (managed is Libre3BleManager) return@any true
-        // Other managed drivers may still have old native mirror records labelled Libre.
-        if (managed != null) return@any false
-        val kind = runCatching {
-            SensorSourceResolver.resolveSensorKind(sensorId, SensorSourceResolver.SENSOR_KIND_UNKNOWN)
-        }.getOrDefault(SensorSourceResolver.SENSOR_KIND_UNKNOWN)
-        kind == SensorSourceResolver.SENSOR_KIND_LIBRE2 || kind == SensorSourceResolver.SENSOR_KIND_LIBRE3
+        SensorSourceResolver.isLibreKind(SensorSourceResolver.resolveSensorKindForUi(sensorId))
     }
 }.getOrDefault(false)
 

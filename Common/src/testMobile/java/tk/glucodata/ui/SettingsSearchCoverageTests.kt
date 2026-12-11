@@ -126,12 +126,12 @@ class SettingsSearchCoverageTests {
     }
 
     @Test
-    fun managedLibre3IsNotExcludedFromLibreViewSettings() {
+    fun libreViewEligibilityUsesSharedSensorIdentity() {
         val source = uiSources.single { it.name == "ExpressiveSettingsScreen.kt" }.readText()
         val predicate = source.substringAfter("private fun hasActiveLibreSensorForLibreView()").substringBefore("private fun hasActiveDexcomSensor()")
-        val libre = predicate.indexOf("if (managed is Libre3BleManager) return@any true")
-        val other = predicate.indexOf("if (managed != null) return@any false")
-        assertTrue(libre >= 0 && other > libre)
+        assertTrue(predicate.contains("SensorSourceResolver.resolveSensorKindForUi("))
+        assertTrue(predicate.contains("SensorSourceResolver.isLibreKind("))
+        assertTrue(!predicate.contains("Libre3BleManager"))
     }
 
     @Test

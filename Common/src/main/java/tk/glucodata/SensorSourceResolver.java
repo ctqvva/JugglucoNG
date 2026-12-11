@@ -1,6 +1,12 @@
 package tk.glucodata;
 
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
+
+import tk.glucodata.drivers.ManagedBluetoothSensorDriver;
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry;
+import tk.glucodata.drivers.ManagedSensorRuntime;
+import tk.glucodata.drivers.ManagedSensorUiSnapshot;
 import tk.glucodata.drivers.ManagedSensorUiFamily;
 
 public final class SensorSourceResolver {
@@ -85,6 +91,50 @@ public final class SensorSourceResolver {
             return snapshotKind;
         }
         return fallbackKindFromSensorGen(fallbackSensorGen);
+    }
+
+    /**
+     * UI-only resolution: an unregistered live managed driver is still stronger
+     * evidence than an old native shell labelled Libre by elimination. Keep live
+     * driver lookups off the per-reading broadcast path.
+     */
+    public static int resolveSensorKindForUi(String sensorId) {
+        if (sensorId == null || sensorId.isEmpty()) {
+            return SENSOR_KIND_UNKNOWN;
+        }
+        try {
+            return resolveUiKind(resolvePersistedDriverKind(sensorId), () -> {
+                final ManagedBluetoothSensorDriver driver = ManagedSensorRuntime.resolveDriver(sensorId);
+                if (driver == null) {
+                    return null;
+                }
+                try {
+                    final ManagedSensorUiSnapshot snapshot = driver.getManagedUiSnapshot(sensorId);
+                    return snapshot != null ? snapshot.getUiFamily() : ManagedSensorUiFamily.GENERIC;
+                } catch (Throwable th) {
+                    Log.stack("SensorSourceResolver", "resolveLiveDriverFamily", th);
+                    return ManagedSensorUiFamily.GENERIC;
+                }
+            }, () -> resolveSnapshotSensorKind(sensorId));
+        } catch (Throwable th) {
+            Log.stack("SensorSourceResolver", "resolveSensorKindForUi", th);
+            return SENSOR_KIND_UNKNOWN;
+        }
+    }
+
+    // A null live family means no driver claimed the sensor. GENERIC means
+    // ownership was established but the actual sensor family is unknown.
+    static int resolveUiKind(int persistedKind, Supplier<ManagedSensorUiFamily> liveFamily,
+                             IntSupplier nativeKind) {
+        if (persistedKind != SENSOR_KIND_UNKNOWN) {
+            return persistedKind;
+        }
+        final ManagedSensorUiFamily family = liveFamily.get();
+        if (family != null) {
+            final int kind = kindForManagedFamily(family);
+            return kind != SENSOR_KIND_UNKNOWN ? kind : SENSOR_KIND_EXTERNAL;
+        }
+        return nativeKind.getAsInt();
     }
 
     public static boolean isLibreKind(int sensorKind) {
