@@ -1788,6 +1788,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_source_api">API-аар хүлээн авсан</string>
     <string name="journal_source_health_connect">Health Connect-оос</string>
     <string name="journal_source_meter">Хэмжигчээс</string>
+    <string name="journal_source_reader">Libre уншигчаас</string>
     <string name="journal_note_label">Note</string>
     <string name="journal_onset_label">Onset</string>
     <string name="journal_add_preset">Add insulin type</string>
@@ -3727,4 +3728,23 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
     <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
     <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 уншигч</string>
+    <string name="libre_reader_connecting">Уншигчтай холбогдож байна… Залгасны дараахан нэг минут хүртэл үргэлжилж болно.</string>
+    <string name="libre_reader_nothing_body">Сүүлийн татлагаас хойш уншигчид шинэ бичлэг алга.</string>
+    <string name="libre_reader_failed">Татаж чадсангүй: %1$s</string>
+    <string name="libre_reader_permission_denied">Уншигчид USB хандалт олгоогүй.</string>
+    <string name="libre_reader_unplugged">Уншигчийг салгасан.</string>
+    <string name="libre_reader_journal_from">Libre 2 уншигч %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Түргэн инсулин (тунгүй)</string>
+    <string name="libre_reader_note_long_nodose">Удаан инсулин (тунгүй)</string>
+    <string name="libre_reader_note_meal_nodose">Хоол (нүүрс усгүй)</string>
+    <string name="libre_reader_note_medication">Эм</string>
+    <string name="libre_reader_reading">Уншигчийг уншиж байна…</string>
+    <string name="libre_reader_glucose">Графикт оруулах глюкозын хэмжилт: %1$d</string>
+    <string name="libre_reader_rapid">Түргэн үйлчилгээтэй инсулин</string>
+    <string name="libre_reader_long">Удаан үйлчилгээтэй инсулин</string>
+    <string name="libre_reader_done">%1$d глюкозын хэмжилт, %2$d тэмдэглэл нэмэгдлээ.</string>
+    <string name="libre_reader_merged">Үүнээс %1$d нь таны гараар оруулсан бичлэгийг орлосон.</string>
+    <string name="libre_reader_some_failed">%1$d хадгалагдсангүй, дараагийн удаа дахин санал болгоно.</string>
 </resources>

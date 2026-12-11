@@ -139,6 +139,10 @@ class JournalRepositoryIdentityPolicyTests {
             "remote-treatment-id",
             nightscoutDeleteRemoteId(JournalEntrySource.MANUAL.storageValue, "remote-treatment-id"),
         )
+        assertEquals(
+            "remote-treatment-id",
+            nightscoutDeleteRemoteId(JournalEntrySource.READER.storageValue, "remote-treatment-id"),
+        )
     }
 
     @Test

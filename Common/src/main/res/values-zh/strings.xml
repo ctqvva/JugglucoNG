@@ -1787,6 +1787,7 @@
     <string name="journal_source_api">通过 API 接收</string>
     <string name="journal_source_health_connect">来自 Health Connect</string>
     <string name="journal_source_meter">来自血糖仪</string>
+    <string name="journal_source_reader">来自 Libre 读取器</string>
     <string name="journal_note_label">备注</string>
     <string name="journal_onset_label">起效时间</string>
     <string name="journal_add_preset">添加胰岛素类型</string>
@@ -3788,4 +3789,23 @@
     <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
     <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
     <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 读取器</string>
+    <string name="libre_reader_connecting">正在连接读取器… 刚插入时最多可能需要一分钟。</string>
+    <string name="libre_reader_nothing_body">自上次下载以来，读取器中没有新记录。</string>
+    <string name="libre_reader_failed">下载失败：%1$s</string>
+    <string name="libre_reader_permission_denied">未授予读取器的 USB 访问权限。</string>
+    <string name="libre_reader_unplugged">读取器已拔出。</string>
+    <string name="libre_reader_journal_from">Libre 2 读取器 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">速效胰岛素（无剂量）</string>
+    <string name="libre_reader_note_long_nodose">长效胰岛素（无剂量）</string>
+    <string name="libre_reader_note_meal_nodose">餐食（无碳水）</string>
+    <string name="libre_reader_note_medication">药物</string>
+    <string name="libre_reader_reading">正在读取读取器…</string>
+    <string name="libre_reader_glucose">用于图表的血糖读数：%1$d</string>
+    <string name="libre_reader_rapid">速效胰岛素</string>
+    <string name="libre_reader_long">长效胰岛素</string>
+    <string name="libre_reader_done">已添加 %1$d 条血糖读数和 %2$d 条日志条目。</string>
+    <string name="libre_reader_merged">其中 %1$d 条取代了您手动写的条目。</string>
+    <string name="libre_reader_some_failed">%1$d 条未能保存，下次会再次提供。</string>
 </resources>

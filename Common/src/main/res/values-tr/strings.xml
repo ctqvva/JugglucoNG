@@ -1799,6 +1799,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_source_api">API üzerinden alındı</string>
     <string name="journal_source_health_connect">Health Connect\'ten</string>
     <string name="journal_source_meter">Ölçüm cihazından</string>
+    <string name="journal_source_reader">Libre okuyucudan</string>
     <string name="journal_note_label">Not</string>
     <string name="journal_onset_label">Etki başlangıcı</string>
     <string name="journal_add_preset">İnsülin türü ekle</string>
@@ -3653,4 +3654,23 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
     <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
     <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 okuyucu</string>
+    <string name="libre_reader_connecting">Okuyucuya bağlanılıyor… Takıldıktan hemen sonra bu bir dakikaya kadar sürebilir.</string>
+    <string name="libre_reader_nothing_body">Son indirmeden bu yana okuyucuda yeni kayıt yok.</string>
+    <string name="libre_reader_failed">İndirme başarısız: %1$s</string>
+    <string name="libre_reader_permission_denied">Okuyucuya USB erişimi verilmedi.</string>
+    <string name="libre_reader_unplugged">Okuyucu çıkarıldı.</string>
+    <string name="libre_reader_journal_from">Libre 2 okuyucu %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Hızlı etkili insülin (doz yok)</string>
+    <string name="libre_reader_note_long_nodose">Uzun etkili insülin (doz yok)</string>
+    <string name="libre_reader_note_meal_nodose">Öğün (karbonhidrat yok)</string>
+    <string name="libre_reader_note_medication">İlaç</string>
+    <string name="libre_reader_reading">Okuyucu okunuyor…</string>
+    <string name="libre_reader_glucose">Grafik için glikoz ölçümleri: %1$d</string>
+    <string name="libre_reader_rapid">Hızlı etkili insülin</string>
+    <string name="libre_reader_long">Uzun etkili insülin</string>
+    <string name="libre_reader_done">%1$d glikoz ölçümü ve %2$d günlük kaydı eklendi.</string>
+    <string name="libre_reader_merged">Bunların %1$d tanesi elle yazdığınız kayıtların yerini aldı.</string>
+    <string name="libre_reader_some_failed">%1$d kaydedilemedi, bir dahaki sefere yeniden sunulacak.</string>
 </resources>

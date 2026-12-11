@@ -1957,6 +1957,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="journal_source_api">Über API empfangen</string>
     <string name="journal_source_health_connect">Aus Health Connect</string>
     <string name="journal_source_meter">Vom Messgerät</string>
+    <string name="journal_source_reader">Vom Libre-Lesegerät</string>
     <string name="journal_note_label">Notiz</string>
     <string name="journal_onset_label">Wirkbeginn</string>
     <string name="journal_add_preset">Insulintyp hinzufügen</string>
@@ -3739,4 +3740,23 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="clarity_warning">Inoffiziell: JugglucoNG meldet sich an und lädt hoch wie die Dexcom-App selbst. Dexcom kann dies jederzeit ändern oder sperren.</string>
     <string name="dashboard_glucose_chart_dots">Glukosewerte als Punkte anzeigen</string>
     <string name="dashboard_glucose_chart_dot_size">Punktgröße im Glukosediagramm</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre-2-Lesegerät</string>
+    <string name="libre_reader_connecting">Verbinde mit dem Lesegerät… Direkt nach dem Anstecken kann das bis zu einer Minute dauern.</string>
+    <string name="libre_reader_nothing_body">Seit dem letzten Herunterladen keine neuen Einträge im Lesegerät.</string>
+    <string name="libre_reader_failed">Herunterladen fehlgeschlagen: %1$s</string>
+    <string name="libre_reader_permission_denied">USB-Zugriff auf das Lesegerät wurde nicht erlaubt.</string>
+    <string name="libre_reader_unplugged">Das Lesegerät wurde abgesteckt.</string>
+    <string name="libre_reader_journal_from">Libre-2-Lesegerät %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Schnell wirkendes Insulin (ohne Dosis)</string>
+    <string name="libre_reader_note_long_nodose">Langzeitinsulin (ohne Dosis)</string>
+    <string name="libre_reader_note_meal_nodose">Mahlzeit (ohne Kohlenhydrate)</string>
+    <string name="libre_reader_note_medication">Medikamente</string>
+    <string name="libre_reader_reading">Lesegerät wird gelesen…</string>
+    <string name="libre_reader_glucose">Glukosewerte für das Diagramm: %1$d</string>
+    <string name="libre_reader_rapid">Schnell wirkendes Insulin</string>
+    <string name="libre_reader_long">Lang wirkendes Insulin</string>
+    <string name="libre_reader_done">%1$d Glukosewerte und %2$d Journaleinträge hinzugefügt.</string>
+    <string name="libre_reader_merged">%1$d davon haben selbst geschriebene Einträge übernommen.</string>
+    <string name="libre_reader_some_failed">%1$d konnten nicht gespeichert werden und werden beim nächsten Mal erneut angeboten.</string>
 </resources>

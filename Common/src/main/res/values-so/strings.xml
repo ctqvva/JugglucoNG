@@ -2034,6 +2034,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="journal_source_api">Lagu helay API</string>
     <string name="journal_source_health_connect">Ka yimid Health Connect</string>
     <string name="journal_source_meter">Ka yimid qalabka cabbirka</string>
+    <string name="journal_source_reader">Laga keenay akhriyaha Libre</string>
     <string name="journal_note_label">Ogow</string>
     <string name="journal_onset_label">Bilawga</string>
     <string name="journal_add_preset">Ku dar nooca insulin</string>
@@ -3811,4 +3812,23 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="clarity_warning">Aan rasmi ahayn: JugglucoNG wuxuu u galaa oo u soo raraa sida app-ka Dexcom laftiisa. Dexcom wuu beddeli karaa ama xannibi karaa wakhti kasta.</string>
     <string name="dashboard_glucose_chart_dots">U muuji cabbirrada gulukoosta sida dhibco</string>
     <string name="dashboard_glucose_chart_dot_size">Cabbirka dhibcaha garaafka gulukoosta</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Akhriyaha Libre 2</string>
+    <string name="libre_reader_connecting">Waxaa lagu xirayaa akhriyaha… Isla markiiba la xiro kadib waxay qaadan kartaa ilaa hal daqiiqo.</string>
+    <string name="libre_reader_nothing_body">Tan iyo soo dejintii u dambeysay akhriyaha ma laha qoraal cusub.</string>
+    <string name="libre_reader_failed">Soo dejintu way guuldareysatay: %1$s</string>
+    <string name="libre_reader_permission_denied">Ogolaanshaha USB ee akhriyaha lama bixin.</string>
+    <string name="libre_reader_unplugged">Akhriyaha waa la furay.</string>
+    <string name="libre_reader_journal_from">Akhriyaha Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Insuliin degdeg ah (qiyaas la\'aan)</string>
+    <string name="libre_reader_note_long_nodose">Insuliin muddo dheer (qiyaas la\'aan)</string>
+    <string name="libre_reader_note_meal_nodose">Cunto (karbohaydreet la\'aan)</string>
+    <string name="libre_reader_note_medication">Daawo</string>
+    <string name="libre_reader_reading">Waxaa la akhrinayaa akhriyaha…</string>
+    <string name="libre_reader_glucose">Akhrinta gulukooska ee jaantuska: %1$d</string>
+    <string name="libre_reader_rapid">Insuliin degdeg u shaqeeya</string>
+    <string name="libre_reader_long">Insuliin muddo dheer shaqeeya</string>
+    <string name="libre_reader_done">Waxaa lagu daray %1$d akhrin gulukoos iyo %2$d qoraal xusuus-qor.</string>
+    <string name="libre_reader_merged">%1$d ka mid ah waxay beddeleen qoraallo aad adigu gacanta ku qortay.</string>
+    <string name="libre_reader_some_failed">%1$d lama kaydin karin, waxaana mar kale la soo bandhigi doonaa marka xigta.</string>
 </resources>

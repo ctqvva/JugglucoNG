@@ -32,6 +32,7 @@ class JournalSourceRecordDeletePolicyTests {
     @Test
     fun anOwnRowAmongTheDeletedStillWakesThem() {
         assertTrue(sourceRecordDeleteWakesUploads(listOf(JournalEntrySource.PEN)))
+        assertTrue(sourceRecordDeleteWakesUploads(listOf(JournalEntrySource.READER)))
         assertTrue(
             sourceRecordDeleteWakesUploads(listOf(JournalEntrySource.NIGHTSCOUT, JournalEntrySource.MANUAL))
         )

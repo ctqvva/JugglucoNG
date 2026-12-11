@@ -2215,6 +2215,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="journal_source_api">API-n keresztül érkezett</string>
     <string name="journal_source_health_connect">Health Connect rendszerből</string>
     <string name="journal_source_meter">Vércukormérőből</string>
+    <string name="journal_source_reader">Libre leolvasóból</string>
     <string name="journal_note_label">Megjegyzés</string>
     <string name="journal_onset_label">Hatáskezdet</string>
     <string name="journal_add_preset">Inzulintípus hozzáadása</string>
@@ -3695,4 +3696,23 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
     <string name="dashboard_glucose_chart_dots">Glükózértékek megjelenítése pontokként</string>
     <string name="dashboard_glucose_chart_dot_size">Pontméret a glükózgrafikonon</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 leolvasó</string>
+    <string name="libre_reader_connecting">Csatlakozás a leolvasóhoz… Közvetlenül a csatlakoztatás után ez akár egy percig is tarthat.</string>
+    <string name="libre_reader_nothing_body">Az utolsó letöltés óta nincs új bejegyzés a leolvasón.</string>
+    <string name="libre_reader_failed">A letöltés nem sikerült: %1$s</string>
+    <string name="libre_reader_permission_denied">Nem kapott USB-hozzáférést a leolvasóhoz.</string>
+    <string name="libre_reader_unplugged">A leolvasót kihúzták.</string>
+    <string name="libre_reader_journal_from">Libre 2 leolvasó %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Gyors hatású inzulin (adag nélkül)</string>
+    <string name="libre_reader_note_long_nodose">Hosszú hatású inzulin (adag nélkül)</string>
+    <string name="libre_reader_note_meal_nodose">Étkezés (szénhidrát nélkül)</string>
+    <string name="libre_reader_note_medication">Gyógyszer</string>
+    <string name="libre_reader_reading">Leolvasó olvasása…</string>
+    <string name="libre_reader_glucose">Glükózértékek a grafikonhoz: %1$d</string>
+    <string name="libre_reader_rapid">Gyors hatású inzulin</string>
+    <string name="libre_reader_long">Hosszú hatású inzulin</string>
+    <string name="libre_reader_done">%1$d glükózérték és %2$d naplóbejegyzés hozzáadva.</string>
+    <string name="libre_reader_merged">Ezek közül %1$d átvette a kézzel beírt bejegyzéseket.</string>
+    <string name="libre_reader_some_failed">%1$d nem menthető, ezeket legközelebb újra felajánljuk.</string>
 </resources>

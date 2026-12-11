@@ -70,6 +70,8 @@ Browse [all releases](https://github.com/ctqvva/JugglucoNG/releases) for older v
 
 Follower sources: Nightscout and the HTTP API.
 
+Handheld readers: the FreeStyle Libre 2 reader can be [imported over a USB OTG cable](docs/libre2-reader-usb.md) into the glucose history and the journal.
+
 Multiple direct sensors can run at the same time. An opt-in handover mode starts the next sensor automatically when the current one reaches its official expiry. Bluetooth fingerstick meters can log readings straight into the journal.
 
 Support for individual sensors is community-developed and may change or stop working as manufacturers update firmware, protocols, or online services.

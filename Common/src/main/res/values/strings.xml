@@ -2462,6 +2462,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_source_api">Received via API</string>
     <string name="journal_source_health_connect">From Health Connect</string>
     <string name="journal_source_meter">From meter</string>
+    <string name="journal_source_reader">From Libre reader</string>
     <string name="journal_note_label">Note</string>
     <string name="journal_onset_label">Onset</string>
     <string name="journal_add_preset">Add insulin type</string>
@@ -3950,4 +3951,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Cannot save Clarity settings</string>
     <string name="clarity_unavailable">Clarity upload is not available in this build</string>
     <string name="clarity_warning">Unofficial: JugglucoNG signs in and uploads the way Dexcom\'s own app does. Dexcom may change or block this at any time.</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 reader</string>
+    <string name="libre_reader_connecting">Connecting to the reader… Right after plugging in this can take up to a minute.</string>
+    <string name="libre_reader_nothing_body">No new entries on the reader since the last download.</string>
+    <string name="libre_reader_failed">Download failed: %1$s</string>
+    <string name="libre_reader_permission_denied">USB access to the reader was not granted.</string>
+    <string name="libre_reader_unplugged">The reader was unplugged.</string>
+    <string name="libre_reader_journal_from">Libre 2 reader %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Rapid-acting insulin (no dose entered)</string>
+    <string name="libre_reader_note_long_nodose">Long-acting insulin (no dose entered)</string>
+    <string name="libre_reader_note_meal_nodose">Meal (no carbs entered)</string>
+    <string name="libre_reader_note_medication">Medication</string>
+    <string name="libre_reader_reading">Reading the reader…</string>
+    <string name="libre_reader_glucose">Glucose readings for the chart: %1$d</string>
+    <string name="libre_reader_rapid">Rapid-acting insulin</string>
+    <string name="libre_reader_long">Long-acting insulin</string>
+    <string name="libre_reader_done">Added %1$d glucose readings and %2$d journal entries.</string>
+    <string name="libre_reader_merged">%1$d of them took over entries you had written yourself.</string>
+    <string name="libre_reader_some_failed">%1$d could not be saved and will be offered again next time.</string>
 </resources>

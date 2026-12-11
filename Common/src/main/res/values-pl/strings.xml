@@ -1806,6 +1806,7 @@
     <string name="journal_source_api">Odebrano przez API</string>
     <string name="journal_source_health_connect">Z Health Connect</string>
     <string name="journal_source_meter">Z glukometru</string>
+    <string name="journal_source_reader">Z czytnika Libre</string>
     <string name="journal_note_label">Notatka</string>
     <string name="journal_onset_label">Początek działania</string>
     <string name="journal_add_preset">Dodaj typ insuliny</string>
@@ -3687,4 +3688,23 @@
     <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
     <string name="dashboard_glucose_chart_dots">Wyświetlaj odczyty glukozy jako punkty</string>
     <string name="dashboard_glucose_chart_dot_size">Rozmiar punktów na wykresie glukozy</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Czytnik Libre 2</string>
+    <string name="libre_reader_connecting">Łączenie z czytnikiem… Zaraz po wpięciu może to potrwać do minuty.</string>
+    <string name="libre_reader_nothing_body">Od ostatniego zgrania w czytniku nie ma nowych wpisów.</string>
+    <string name="libre_reader_failed">Zgrywanie nie powiodło się: %1$s</string>
+    <string name="libre_reader_permission_denied">Nie udzielono dostępu USB do czytnika.</string>
+    <string name="libre_reader_unplugged">Czytnik został odłączony.</string>
+    <string name="libre_reader_journal_from">Czytnik Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Szybka insulina (bez dawki)</string>
+    <string name="libre_reader_note_long_nodose">Insulina długodziałająca (bez dawki)</string>
+    <string name="libre_reader_note_meal_nodose">Posiłek (bez węglowodanów)</string>
+    <string name="libre_reader_note_medication">Leki</string>
+    <string name="libre_reader_reading">Odczytywanie czytnika…</string>
+    <string name="libre_reader_glucose">Odczyty glukozy na wykres: %1$d</string>
+    <string name="libre_reader_rapid">Insulina szybkodziałająca</string>
+    <string name="libre_reader_long">Insulina długodziałająca</string>
+    <string name="libre_reader_done">Dodano odczyty glukozy: %1$d, wpisy w dzienniku: %2$d.</string>
+    <string name="libre_reader_merged">%1$d z nich przejęło wpisy dodane przez ciebie ręcznie.</string>
+    <string name="libre_reader_some_failed">Nie udało się zapisać: %1$d. Zostaną zaproponowane ponownie następnym razem.</string>
 </resources>

@@ -1778,6 +1778,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_source_api">Reçu via l\'API</string>
     <string name="journal_source_health_connect">Depuis Health Connect</string>
     <string name="journal_source_meter">Depuis le lecteur</string>
+    <string name="journal_source_reader">Du lecteur Libre</string>
     <string name="journal_note_label">Note</string>
     <string name="journal_onset_label">Début d\'action</string>
     <string name="journal_add_preset">Ajouter un type d\'insuline</string>
@@ -3633,4 +3634,23 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Non officiel : JugglucoNG se connecte et envoie les données comme l\'application Dexcom elle-même. Dexcom peut modifier ou bloquer cela à tout moment.</string>
     <string name="dashboard_glucose_chart_dots">Afficher les mesures de glucose sous forme de points</string>
     <string name="dashboard_glucose_chart_dot_size">Taille des points du graphique de glucose</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Lecteur Libre 2</string>
+    <string name="libre_reader_connecting">Connexion au lecteur… Juste après le branchement, cela peut prendre jusqu\'à une minute.</string>
+    <string name="libre_reader_nothing_body">Aucune nouvelle entrée dans le lecteur depuis le dernier téléchargement.</string>
+    <string name="libre_reader_failed">Échec du téléchargement : %1$s</string>
+    <string name="libre_reader_permission_denied">L\'accès USB au lecteur n\'a pas été accordé.</string>
+    <string name="libre_reader_unplugged">Le lecteur a été débranché.</string>
+    <string name="libre_reader_journal_from">Lecteur Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Insuline rapide (sans dose)</string>
+    <string name="libre_reader_note_long_nodose">Insuline lente (sans dose)</string>
+    <string name="libre_reader_note_meal_nodose">Repas (sans glucides)</string>
+    <string name="libre_reader_note_medication">Médicaments</string>
+    <string name="libre_reader_reading">Lecture du lecteur…</string>
+    <string name="libre_reader_glucose">Mesures de glucose pour la courbe : %1$d</string>
+    <string name="libre_reader_rapid">Insuline à action rapide</string>
+    <string name="libre_reader_long">Insuline à action lente</string>
+    <string name="libre_reader_done">%1$d mesures de glucose et %2$d entrées du journal ajoutées.</string>
+    <string name="libre_reader_merged">%1$d ont repris des entrées que vous aviez saisies vous-même.</string>
+    <string name="libre_reader_some_failed">%1$d n\'ont pas pu être enregistrées et seront proposées à nouveau la prochaine fois.</string>
 </resources>

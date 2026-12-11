@@ -1814,6 +1814,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_source_api">Ontvangen via API</string>
     <string name="journal_source_health_connect">Uit Health Connect</string>
     <string name="journal_source_meter">Van meter</string>
+    <string name="journal_source_reader">Van Libre-lezer</string>
     <string name="journal_note_label">Notitie</string>
     <string name="journal_onset_label">Werking start</string>
     <string name="journal_add_preset">Insulinetype toevoegen</string>
@@ -3668,4 +3669,23 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_warning">Onofficieel: JugglucoNG meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
     <string name="dashboard_glucose_chart_dots">Glucosemetingen als stippen weergeven</string>
     <string name="dashboard_glucose_chart_dot_size">Grootte van de stippen in de glucosegrafiek</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2-lezer</string>
+    <string name="libre_reader_connecting">Verbinden met de lezer… Vlak na het aansluiten kan dit tot een minuut duren.</string>
+    <string name="libre_reader_nothing_body">Geen nieuwe gegevens op de lezer sinds de vorige download.</string>
+    <string name="libre_reader_failed">Downloaden mislukt: %1$s</string>
+    <string name="libre_reader_permission_denied">USB-toegang tot de lezer is niet toegestaan.</string>
+    <string name="libre_reader_unplugged">De lezer is losgekoppeld.</string>
+    <string name="libre_reader_journal_from">Libre 2-lezer %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Snelwerkende insuline (zonder dosis)</string>
+    <string name="libre_reader_note_long_nodose">Langwerkende insuline (zonder dosis)</string>
+    <string name="libre_reader_note_meal_nodose">Maaltijd (zonder koolhydraten)</string>
+    <string name="libre_reader_note_medication">Medicatie</string>
+    <string name="libre_reader_reading">Lezer wordt uitgelezen…</string>
+    <string name="libre_reader_glucose">Glucosewaarden voor de grafiek: %1$d</string>
+    <string name="libre_reader_rapid">Snelwerkende insuline</string>
+    <string name="libre_reader_long">Langwerkende insuline</string>
+    <string name="libre_reader_done">%1$d glucosewaarden en %2$d dagboekitems toegevoegd.</string>
+    <string name="libre_reader_merged">%1$d daarvan namen items over die je zelf had ingevoerd.</string>
+    <string name="libre_reader_some_failed">%1$d konden niet worden opgeslagen en worden de volgende keer opnieuw aangeboden.</string>
 </resources>
