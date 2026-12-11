@@ -208,22 +208,25 @@ class SibionicsGs1ProSession(
         if (msg !is SibionicsV3Protocol.Message.SysInfo || msg.subtype != 3) {
             return listOf(Action.Note("ignoring non-clock frame during CLOCK"))
         }
-        val activationSec = msg.fields["iactivation_time"] as? Int ?: return enterStreaming(
-            "clock reply without activation time, read only",
-        )
+        // Full clock fields for the field log (activation/curren​t/last times,
+        // last index, startover cycles) before the activation decision.
+        val clockNote = Action.Note("clock fields=${msg.fields}")
+        val activationSec = msg.fields["iactivation_time"] as? Int ?: return listOf(clockNote) +
+            enterStreaming("clock reply without activation time, read only")
         return when {
-            activationSec != 0 -> enterStreaming("already activated (iactivation_time=$activationSec)")
-            sensCode == null -> enterStreaming(
+            activationSec != 0 -> listOf(clockNote) +
+                enterStreaming("already activated (iactivation_time=$activationSec)")
+            sensCode == null -> listOf(clockNote) + enterStreaming(
                 "factory-new sensor but no sensitivity code; not activating",
             )
-            !identityVerified -> enterStreaming(
+            !identityVerified -> listOf(clockNote) + enterStreaming(
                 "factory-new sensor but identity unverified; activation withheld",
             )
 
             else -> {
                 state = State.ACTIVATE
                 sentActivationSec = nowSec()
-                listOf(
+                listOf(clockNote) + listOf(
                     Action.Note("factory-new sensor; activating with sensitivity code"),
                     send(
                         "bindin-single",
