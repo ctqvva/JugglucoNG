@@ -107,6 +107,9 @@ class SibionicsGs1ProBleManager(
      * used instead of stale fields keyed by this callback's original id.
      */
     fun refreshSetupRecord(context: Context) {
+        val oldSens = sensCode
+        val oldSerial = expectedSerial
+        val oldUserId = userId
         val rec = SibionicsRegistry.findRecord(context, SerialNumber)
         if (rec != null) record = rec
         val canonicalId = rec?.sensorId ?: SerialNumber
@@ -122,6 +125,26 @@ class SibionicsGs1ProBleManager(
             userId = storedUserId
             SibionicsRegistry.saveGs1ProUserId(context, SerialNumber, storedUserId)
             Log.i(TAG, "binding identity refreshed from current record serial=$SerialNumber")
+        }
+        // A live session was constructed with the previous values; if setup
+        // materially changed while connected (e.g. a label scanned after
+        // Bluetooth-only setup), restart the connection so the next handshake
+        // uses them. Cursor and binding identity persist in prefs, so the
+        // restarted session resumes where this one left off.
+        if (session != null &&
+            (phase == Phase.HANDSHAKE || phase == Phase.STREAMING) &&
+            SibionicsGs1ProSession.activationSetupChanged(
+                oldSens, sensCode, oldSerial, expectedSerial, oldUserId, userId,
+            )
+        ) {
+            handler.post {
+                if (!stop && session != null &&
+                    (phase == Phase.HANDSHAKE || phase == Phase.STREAMING)
+                ) {
+                    Log.i(TAG, "setup changed; restarting session serial=$SerialNumber")
+                    reconnectNow("setup changed", 0L)
+                }
+            }
         }
     }
     private var sessionKey: ByteArray? = null
