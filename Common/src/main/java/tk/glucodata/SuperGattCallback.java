@@ -935,8 +935,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 // just to build the message doubled a per-reading JNI sweep
                 // (Natives.activeSensors + mygatts) for every non-main reading.
                 Log.i(LOG_ID, "Multi-sensor: Skipping notifications/broadcasts for non-main sensor "
-                        + SerialNumber + " (liveMain=" + resolvedMainName
-                        + ", selectedMain=" + Natives.lastsensorname() + ")");
+                        + logSerial() + " (liveMain=" + SensorIdentity.logSafeSensorId(resolvedMainName)
+                        + ", selectedMain=" + SensorIdentity.logSafeSensorId(Natives.lastsensorname()) + ")");
             }
             // Still update the screen so charts/history reflect all sensors
             Applic.updatescreen();

@@ -910,7 +910,7 @@ public class SensorBluetooth {
         if (resolved != null && !resolved.isEmpty()) {
             setCurrentSensorSelection(resolved);
             if (doLog) {
-                Log.i(LOG_ID, "ensureCurrentSensorSelection -> " + resolved);
+                Log.i(LOG_ID, "ensureCurrentSensorSelection -> " + SensorIdentity.logSafeSensorId(resolved));
             }
         }
     }
@@ -923,7 +923,7 @@ public class SensorBluetooth {
         if ((current == null || current.isEmpty()) && ManagedCurrentSensor.get() == null) {
             setCurrentSensorSelection(serial);
             if (doLog) {
-                Log.i(LOG_ID, "adoptCurrentSensorIfBlank -> " + serial);
+                Log.i(LOG_ID, "adoptCurrentSensorIfBlank -> " + SensorIdentity.logSafeSensorId(serial));
             }
         }
     }
@@ -1067,8 +1067,8 @@ public class SensorBluetooth {
         final String replacement = resolveReplacementSensorSerial(removedSerial, preferredCandidates);
         setCurrentSensorSelection(replacement != null ? replacement : "");
         if (doLog) {
-            Log.i(LOG_ID, "rehomeCurrentSensorAfterRemoval " + removedSerial + " -> "
-                    + (replacement != null ? replacement : "<cleared>"));
+            Log.i(LOG_ID, "rehomeCurrentSensorAfterRemoval " + SensorIdentity.logSafeSensorId(removedSerial) + " -> "
+                    + (replacement != null ? SensorIdentity.logSafeSensorId(replacement) : "<cleared>"));
         }
     }
 
@@ -1086,7 +1086,7 @@ public class SensorBluetooth {
                 final String removedSerial = gatt.SerialNumber;
                 {
                     if (doLog) {
-                        Log.i(LOG_ID, "removeDevice " + removedSerial);
+                        Log.i(LOG_ID, "removeDevice " + SensorIdentity.logSafeSensorId(removedSerial));
                     }
                     ;
                 }
@@ -1116,7 +1116,7 @@ public class SensorBluetooth {
         }
         {
             if (doLog) {
-                Log.i(LOG_ID, "removeDevice: didn't remove" + str);
+                Log.i(LOG_ID, "removeDevice: didn't remove " + SensorIdentity.logSafeSensorId(str));
             }
             ;
         }
@@ -1751,7 +1751,7 @@ public class SensorBluetooth {
                 final SuperGattCallback removed = gattcallbacks.get(weg);
                 final String removedSerial = removed.SerialNumber;
                 if (doLog) {
-                    Log.i(LOG_ID, "remove " + removedSerial + removalReason(removed));
+                    Log.i(LOG_ID, "remove " + removed.logSerial() + removalReason(removed));
                 }
                 gattcallbacks.get(weg).free();
                 gattcallbacks.remove(weg);
