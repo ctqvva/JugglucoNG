@@ -3428,6 +3428,7 @@
     <string name="futan_setup_saved_title">传感器已保存</string>
     <string name="futan_setup_searching">尚未连接。传感器进入范围后会自动连接。</string>
     <string name="futan_scan_rejected">此二维码不是 Cofoe Futan 传感器代码。</string>
+    <string name="futan_scan_confirm_title">已扫描传感器代码</string>
     <string name="futan_update_interval_title">更新间隔</string>
     <string name="futan_update_interval_desc">控制传感器 5 分钟记录之间实时血糖的更新频率。权威的 5 分钟算法状态、校准和历史记录始终保持不变。</string>
     <string name="futan_update_interval_15s">15 秒</string>

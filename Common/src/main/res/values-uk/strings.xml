@@ -3518,6 +3518,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Сенсор збережено</string>
     <string name="futan_setup_searching">Поки не під’єднано. Сенсор під’єднається сам, коли буде поруч.</string>
     <string name="futan_scan_rejected">Цей QR-код не є кодом сенсора Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Код сенсора відскановано</string>
     <string name="futan_update_interval_title">Інтервал оновлення</string>
     <string name="futan_update_interval_desc">Визначає, як часто оновлюється поточна глюкоза між 5-хвилинними записами сенсора. Основний 5-хвилинний стан алгоритму, калібрування та історія завжди зберігаються.</string>
     <string name="futan_update_interval_15s">15 секунд</string>

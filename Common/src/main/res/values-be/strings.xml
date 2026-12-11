@@ -3513,6 +3513,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Сэнсар захаваны</string>
     <string name="futan_setup_searching">Пакуль не падключаны. Сэнсар падключыцца сам, калі будзе побач.</string>
     <string name="futan_scan_rejected">Гэты QR-код не з’яўляецца кодам сэнсара Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Код датчыка адсканіраваны</string>
     <string name="futan_update_interval_title">Інтэрвал абнаўлення</string>
     <string name="futan_update_interval_desc">Вызначае, як часта абнаўляецца бягучая глюкоза паміж 5-хвіліннымі запісамі сэнсара. Асноўны 5-хвілінны стан алгарытму, каліброўка і гісторыя заўсёды захоўваюцца.</string>
     <string name="futan_update_interval_15s">15 секунд</string>

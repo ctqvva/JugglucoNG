@@ -3423,6 +3423,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Sensorn sparad</string>
     <string name="futan_setup_searching">Inte ansluten än. Sensorn ansluter av sig själv när den är inom räckhåll.</string>
     <string name="futan_scan_rejected">Denna QR-kod är ingen Cofoe Futan-sensorkod.</string>
+    <string name="futan_scan_confirm_title">Sensorkoden har skannats</string>
     <string name="futan_update_interval_title">Uppdateringsintervall</string>
     <string name="futan_update_interval_desc">Styr hur ofta liveglukos uppdateras mellan sensorns 5-minutersposter. Det auktoritativa 5-minutersalgoritmtillståndet, kalibreringen och historiken bevaras alltid.</string>
     <string name="futan_update_interval_15s">15 sekunder</string>

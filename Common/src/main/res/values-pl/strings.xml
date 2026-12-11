@@ -3484,6 +3484,7 @@
     <string name="futan_setup_saved_title">Sensor zapisany</string>
     <string name="futan_setup_searching">Jeszcze nie połączono. Sensor połączy się sam, gdy będzie w zasięgu.</string>
     <string name="futan_scan_rejected">Ten kod QR nie jest kodem sensora Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Zeskanowano kod czujnika</string>
     <string name="futan_update_interval_title">Interwał aktualizacji</string>
     <string name="futan_update_interval_desc">Określa, jak często odświeżany jest bieżący odczyt glukozy między 5-minutowymi rekordami sensora. Podstawowy 5-minutowy stan algorytmu, kalibracja i historia są zawsze zachowywane.</string>
     <string name="futan_update_interval_15s">15 sekund</string>

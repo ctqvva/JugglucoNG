@@ -3414,6 +3414,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Sensore salvato</string>
     <string name="futan_setup_searching">Non ancora connesso. Il sensore si connetterà da solo quando sarà nel raggio d\'azione.</string>
     <string name="futan_scan_rejected">Questo codice QR non è un codice sensore Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Codice del sensore scansionato</string>
     <string name="futan_update_interval_title">Intervallo di aggiornamento</string>
     <string name="futan_update_interval_desc">Controlla la frequenza di aggiornamento della glicemia in tempo reale tra i record da 5 minuti del sensore. Lo stato dell’algoritmo a 5 minuti, la calibrazione e la cronologia vengono sempre preservati.</string>
     <string name="futan_update_interval_15s">15 secondi</string>

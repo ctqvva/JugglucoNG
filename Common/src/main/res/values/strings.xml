@@ -1137,6 +1137,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Sensor saved</string>
     <string name="futan_setup_searching">Not connected yet. The sensor connects on its own when it is in range.</string>
     <string name="futan_scan_rejected">This QR code is not a Cofoe Futan sensor code.</string>
+    <string name="futan_scan_confirm_title">Sensor code scanned</string>
     <string name="futan_update_interval_title">Update interval</string>
     <string name="futan_update_interval_desc">Controls how often live glucose updates between the sensor’s 5-minute records. Authoritative 5-minute algorithm state, calibration and history are always preserved.</string>
     <string name="futan_update_interval_15s">15 seconds</string>

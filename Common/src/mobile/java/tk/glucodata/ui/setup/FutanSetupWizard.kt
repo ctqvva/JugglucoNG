@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +53,12 @@ private const val TAG = "FutanSetupWizard"
 
 private enum class FutanSetupStep { ENTRY, CONNECTING, SAVED }
 
-private data class FutanInput(val sn: String, val key: String, val mac: String)
+internal enum class FutanSetupEntryMode { SCAN_OR_ENTER, REVIEW_SCAN, EDIT_SCAN }
+
+private data class FutanInput(val sn: String, val key: String, val mac: String) {
+    fun isValid(): Boolean =
+        FutanPersistence.isValidSn(sn) && FutanPersistence.isValidAuthKeyHex(key) && mac.matches(macPattern)
+}
 
 private val macPattern = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
@@ -67,6 +73,7 @@ fun FutanSetupWizard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf(FutanSetupStep.ENTRY) }
+    var entryMode by remember { mutableStateOf(FutanSetupEntryMode.SCAN_OR_ENTER) }
     var snInput by remember { mutableStateOf("") }
     var keyInput by remember { mutableStateOf("") }
     var macInput by remember { mutableStateOf("") }
@@ -76,13 +83,17 @@ fun FutanSetupWizard(
     var pending by remember { mutableStateOf<FutanInput?>(null) }
 
     fun applyScanned(raw: String): Boolean {
-        val payload = FutanQrCode.parse(raw) ?: run {
+        val payload = FutanQrCode.parse(raw)
+        val input = payload?.let { FutanInput(it.serialNumber, it.authKeyHex, it.mac) }
+        if (input == null || !input.isValid()) {
             scanRejection = true
             return false
         }
-        snInput = payload.serialNumber
-        keyInput = payload.authKeyHex
-        macInput = payload.mac
+        snInput = input.sn
+        keyInput = input.key
+        macInput = input.mac
+        entryMode = FutanSetupEntryMode.REVIEW_SCAN
+        scannerTouched = false
         scanRejection = false
         failed = false
         return true
@@ -97,9 +108,8 @@ fun FutanSetupWizard(
     val sn = snInput.trim()
     val key = keyInput.trim().uppercase()
     val mac = macInput.trim().uppercase()
-    val valid = FutanPersistence.isValidSn(sn) &&
-        FutanPersistence.isValidAuthKeyHex(key) &&
-        mac.matches(macPattern)
+    val input = FutanInput(sn, key, mac)
+    val valid = input.isValid()
 
     fun attach(input: FutanInput) {
         failed = false
@@ -169,109 +179,95 @@ fun FutanSetupWizard(
                 ) {
                     Spacer(modifier = Modifier.height(ui.spacerMedium))
 
-                    tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
-
-                    Spacer(modifier = Modifier.height(ui.spacerMedium))
-
-                    SensorWizardHero(
-                        SensorType.FUTAN,
-                        title = stringResource(R.string.scan_sensor_qr_desc),
-                        subtitle = stringResource(R.string.sensor_type_futan),
-                        compact = rememberSensorHeroCompact(sharesScreen = false),
-                    )
-
-                    Spacer(modifier = Modifier.height(ui.spacerMedium))
-
-                    InlineQrScannerCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(if (ui.compact) 240.dp else 280.dp),
-                        scannerEnabled = !failed,
-                        onScanResult = { raw -> applyScanned(raw) },
-                        onManualFallback = launchFullscreenScan,
-                        manualFallbackLabel = stringResource(R.string.scan_qr_button),
-                        onTouchInteractionChanged = { scannerTouched = it },
-                    )
-
-                    if (scanRejection) {
-                        Spacer(modifier = Modifier.height(ui.spacerSmall))
-                        Text(
-                            text = stringResource(R.string.futan_scan_rejected),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(ui.spacerMedium))
-
-                    OutlinedTextField(
-                        value = snInput,
-                        onValueChange = { input ->
-                            failed = false
-                            snInput = input
-                        },
-                        label = { Text(stringResource(R.string.serial_number_label)) },
-                        placeholder = { Text(stringResource(R.string.futan_serial_hint)) },
-                        singleLine = true,
-                        isError = failed || (snInput.isNotEmpty() && !FutanPersistence.isValidSn(sn)),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Spacer(modifier = Modifier.height(ui.spacerSmall))
-
-                    OutlinedTextField(
-                        value = keyInput,
-                        onValueChange = { input ->
-                            failed = false
-                            keyInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(16).uppercase()
-                        },
-                        label = { Text(stringResource(R.string.futan_key_label)) },
-                        placeholder = { Text(stringResource(R.string.futan_key_hint)) },
-                        singleLine = true,
-                        isError = failed || (keyInput.isNotEmpty() && !FutanPersistence.isValidAuthKeyHex(key)),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Spacer(modifier = Modifier.height(ui.spacerSmall))
-
-                    OutlinedTextField(
-                        value = macInput,
-                        onValueChange = { input ->
-                            failed = false
-                            macInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }.take(17).uppercase()
-                        },
-                        label = { Text(stringResource(R.string.futan_mac_label)) },
-                        placeholder = { Text(stringResource(R.string.futan_mac_hint)) },
-                        singleLine = true,
-                        isError = failed || (macInput.isNotEmpty() && !mac.matches(macPattern)),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    if (failed) {
-                        Spacer(modifier = Modifier.height(ui.spacerSmall))
-                        Text(
-                            text = stringResource(R.string.futan_setup_failed),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(ui.spacerMedium))
-
-                    Button(
-                        onClick = {
-                            if (valid) requestPermissionsAndAttach(FutanInput(sn, key, mac))
-                        },
-                        enabled = valid,
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = ui.buttonHeight),
+                    FutanSetupEntryBody(
+                        ui = ui,
+                        mode = entryMode,
+                        valid = valid,
+                        failed = failed,
+                        onConfirm = { if (valid) requestPermissionsAndAttach(input) },
+                        onEdit = { entryMode = FutanSetupEntryMode.EDIT_SCAN },
+                        onRescan = launchFullscreenScan,
                     ) {
-                        Text(stringResource(R.string.confirm))
+                        if (entryMode == FutanSetupEntryMode.SCAN_OR_ENTER) {
+                            tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
+
+                            Spacer(modifier = Modifier.height(ui.spacerMedium))
+
+                            SensorWizardHero(
+                                SensorType.FUTAN,
+                                title = stringResource(R.string.scan_sensor_qr_desc),
+                                subtitle = stringResource(R.string.sensor_type_futan),
+                                compact = rememberSensorHeroCompact(sharesScreen = false),
+                            )
+
+                            Spacer(modifier = Modifier.height(ui.spacerMedium))
+
+                            InlineQrScannerCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(if (ui.compact) 240.dp else 280.dp),
+                                scannerEnabled = !failed,
+                                onScanResult = { raw -> applyScanned(raw) },
+                                onManualFallback = launchFullscreenScan,
+                                manualFallbackLabel = stringResource(R.string.scan_qr_button),
+                                onTouchInteractionChanged = { scannerTouched = it },
+                            )
+                            Spacer(modifier = Modifier.height(ui.spacerMedium))
+                        }
+                        if (scanRejection) {
+                            Spacer(modifier = Modifier.height(ui.spacerSmall))
+                            Text(
+                                text = stringResource(R.string.futan_scan_rejected),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = snInput,
+                            onValueChange = { input ->
+                                failed = false
+                                snInput = input
+                            },
+                            label = { Text(stringResource(R.string.serial_number_label)) },
+                            placeholder = { Text(stringResource(R.string.futan_serial_hint)) },
+                            singleLine = true,
+                            isError = failed || (snInput.isNotEmpty() && !FutanPersistence.isValidSn(sn)),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Spacer(modifier = Modifier.height(ui.spacerSmall))
+
+                        OutlinedTextField(
+                            value = keyInput,
+                            onValueChange = { input ->
+                                failed = false
+                                keyInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(16).uppercase()
+                            },
+                            label = { Text(stringResource(R.string.futan_key_label)) },
+                            placeholder = { Text(stringResource(R.string.futan_key_hint)) },
+                            singleLine = true,
+                            isError = failed || (keyInput.isNotEmpty() && !FutanPersistence.isValidAuthKeyHex(key)),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Spacer(modifier = Modifier.height(ui.spacerSmall))
+
+                        OutlinedTextField(
+                            value = macInput,
+                            onValueChange = { input ->
+                                failed = false
+                                macInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }.take(17).uppercase()
+                            },
+                            label = { Text(stringResource(R.string.futan_mac_label)) },
+                            placeholder = { Text(stringResource(R.string.futan_mac_hint)) },
+                            singleLine = true,
+                            isError = failed || (macInput.isNotEmpty() && !mac.matches(macPattern)),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
 
@@ -308,6 +304,61 @@ fun FutanSetupWizard(
                     Spacer(modifier = Modifier.height(ui.spacerLarge))
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun FutanSetupEntryBody(
+    ui: WizardUiMetrics,
+    mode: FutanSetupEntryMode,
+    valid: Boolean,
+    failed: Boolean,
+    onConfirm: () -> Unit,
+    onEdit: () -> Unit,
+    onRescan: () -> Unit,
+    manualEntry: @Composable () -> Unit,
+) {
+    if (mode == FutanSetupEntryMode.REVIEW_SCAN) {
+        SensorWizardHero(
+            SensorType.FUTAN,
+            title = stringResource(R.string.futan_scan_confirm_title),
+            subtitle = stringResource(R.string.sensor_type_futan),
+            compact = true,
+        )
+    } else {
+        manualEntry()
+    }
+
+    if (failed) {
+        Spacer(modifier = Modifier.height(ui.spacerSmall))
+        Text(
+            text = stringResource(R.string.futan_setup_failed),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(ui.spacerMedium))
+    Button(
+        onClick = onConfirm,
+        enabled = valid,
+        shapes = ButtonDefaults.shapes(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = ui.buttonHeight),
+    ) {
+        Text(stringResource(R.string.confirm))
+    }
+
+    if (mode != FutanSetupEntryMode.SCAN_OR_ENTER) {
+        Spacer(modifier = Modifier.height(ui.spacerSmall))
+        TextButton(
+            onClick = if (mode == FutanSetupEntryMode.REVIEW_SCAN) onEdit else onRescan,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = ui.buttonHeight),
+        ) {
+            val label = if (mode == FutanSetupEntryMode.REVIEW_SCAN) R.string.edit else R.string.scan_qr_button
+            Text(stringResource(label))
         }
     }
 }

@@ -3606,6 +3606,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="futan_setup_saved_title">Dareemaha waa la keydiyay</string>
     <string name="futan_setup_searching">Weli lama xiriirin. Dareemaha wuu isku xiri doonaa marka uu u dhow yahay.</string>
     <string name="futan_scan_rejected">Koodhkan QR-ku ma aha koodhka dareemaha Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Koodhka dareemaha waa la sawiray</string>
     <string name="futan_update_interval_title">Muddada cusboonaysiinta</string>
     <string name="futan_update_interval_desc">Waxay maamushaa inta jeer ee gulukoosta tooska ah la cusboonaysiiyo inta u dhaxaysa diiwaannada 5-daqiiqo ee dareemaha. Xaaladda algorithm-ka 5-daqiiqo, cabbirka iyo taariikhda mar walba waa la ilaaliyaa.</string>
     <string name="futan_update_interval_15s">15 ilbiriqsi</string>

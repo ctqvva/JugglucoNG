@@ -3599,6 +3599,7 @@
     <string name="futan_setup_saved_title">Sensor salvo</string>
     <string name="futan_setup_searching">Ainda não conectado. O sensor se conecta sozinho quando estiver ao alcance.</string>
     <string name="futan_scan_rejected">Este código QR não é um código de sensor Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Código do sensor lido</string>
     <string name="futan_update_interval_title">Intervalo de atualização</string>
     <string name="futan_update_interval_desc">Controla a frequência com que a glicemia ao vivo é atualizada entre os registros de 5 minutos do sensor. O estado do algoritmo de 5 minutos, a calibração e o histórico são sempre preservados.</string>
     <string name="futan_update_interval_15s">15 segundos</string>

@@ -3490,6 +3490,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="futan_setup_saved_title">Szenzor mentve</string>
     <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>
     <string name="futan_scan_rejected">Ez a QR-kód nem egy Cofoe Futan szenzorkód.</string>
+    <string name="futan_scan_confirm_title">A szenzor kódja beolvasva</string>
     <string name="futan_update_interval_title">Frissítési időköz</string>
     <string name="futan_update_interval_desc">Meghatározza, milyen gyakran frissül az élő glükózérték a szenzor 5 perces mérései között. A hiteles 5 perces algoritmusállapot, a kalibráció és az előzmények mindig megmaradnak.</string>
     <string name="futan_update_interval_15s">15 másodperc</string>

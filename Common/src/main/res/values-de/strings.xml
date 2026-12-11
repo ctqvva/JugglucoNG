@@ -3534,6 +3534,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="futan_setup_saved_title">Sensor gespeichert</string>
     <string name="futan_setup_searching">Noch nicht verbunden. Der Sensor verbindet sich selbst, sobald er in Reichweite ist.</string>
     <string name="futan_scan_rejected">Dieser QR-Code ist kein Cofoe Futan-Sensorcode.</string>
+    <string name="futan_scan_confirm_title">Sensorcode gescannt</string>
     <string name="futan_update_interval_title">Aktualisierungsintervall</string>
     <string name="futan_update_interval_desc">Legt fest, wie oft der Live-Glukosewert zwischen den 5-Minuten-Datensätzen des Sensors aktualisiert wird. Maßgeblicher 5-Minuten-Algorithmuszustand, Kalibrierung und Verlauf bleiben immer erhalten.</string>
     <string name="futan_update_interval_15s">15 Sekunden</string>

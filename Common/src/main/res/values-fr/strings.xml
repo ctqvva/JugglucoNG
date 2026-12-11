@@ -3430,6 +3430,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="futan_setup_saved_title">Capteur enregistré</string>
     <string name="futan_setup_searching">Pas encore connecté. Le capteur se connectera seul dès qu\'il sera à portée.</string>
     <string name="futan_scan_rejected">Ce code QR n’est pas un code de capteur Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Code du capteur scanné</string>
     <string name="futan_update_interval_title">Intervalle de mise à jour</string>
     <string name="futan_update_interval_desc">Définit la fréquence de mise à jour de la glycémie en direct entre les mesures de 5 minutes du capteur. L’état de l’algorithme de 5 minutes, l’étalonnage et l’historique sont toujours préservés.</string>
     <string name="futan_update_interval_15s">15 secondes</string>
