@@ -20,6 +20,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import kotlin.math.roundToInt
+import tk.glucodata.NotificationMultiSensorSource.PeerCurrent
+import tk.glucodata.WidgetDisplaySource
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -41,6 +43,20 @@ class WidgetReadingHeaderTests {
         val strip = root.allImages().single { it.contentDescription == "5,8 4,8" }
         assertEquals(px(18), root.boundsOf(strip).left)
         assertEquals(px(78), root.height)
+    }
+
+    @Test fun missingWidgetSlotsUseTheLastReadingTimestampNotAnElapsedAge() {
+        val timestamp = 1_731_927_600_000L
+        val first = WidgetDisplaySource.unavailableValue(app, timestamp)
+        val later = WidgetDisplaySource.unavailableValue(app, timestamp + 86_400_000L)
+        assertTrue(first.startsWith("— "))
+        assertTrue(first != later)
+        val slots = WidgetDisplaySource.peerValueItems(app, listOf(
+            PeerCurrent("known", null, 0xff116677.toInt(), timestamp),
+            PeerCurrent("unknown", null, 0xff885533.toInt()),
+        ))
+        assertEquals(listOf(first, "—"), slots.map { it.text })
+        assertTrue(slots.all { it.rate.isNaN() })
     }
 
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
