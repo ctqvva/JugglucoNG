@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Promenad</string>
+    <string name="activity_ribbon_running">Löpning</string>
+    <string name="activity_ribbon_cycling">Cykling</string>
+    <string name="activity_ribbon_swimming">Simning</string>
+    <string name="activity_ribbon_strength">Styrketräning</string>
+    <string name="activity_ribbon_workout">Träningspass</string>
+</resources>

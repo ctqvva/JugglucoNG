@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Socod</string>
+    <string name="activity_ribbon_running">Orod</string>
+    <string name="activity_ribbon_cycling">Baaskiil wadid</string>
+    <string name="activity_ribbon_swimming">Dabaal</string>
+    <string name="activity_ribbon_strength">Jimicsiga xoogga</string>
+    <string name="activity_ribbon_workout">Jimicsi</string>
+</resources>

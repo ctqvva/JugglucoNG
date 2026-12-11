@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Marche</string>
+    <string name="activity_ribbon_running">Course</string>
+    <string name="activity_ribbon_cycling">Vélo</string>
+    <string name="activity_ribbon_swimming">Natation</string>
+    <string name="activity_ribbon_strength">Musculation</string>
+    <string name="activity_ribbon_workout">Entraînement</string>
+</resources>
