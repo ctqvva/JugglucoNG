@@ -20,6 +20,12 @@ class SibionicsGs1ProSession(
     private val sensCode: ByteArray?,
     private val nowSec: () -> Long,
     initialCursor: Int = 0,
+    /**
+     * Whether the connected device is verified as the scanned/selected sensor.
+     * Communication is allowed either way; only BindIn activation is gated:
+     * an unverified sensor is interrogated read-only, never activated.
+     */
+    private val identityVerified: Boolean = true,
 ) {
     init {
         require(sessionKeys.isNotEmpty()) { "at least one session key candidate is required" }
@@ -209,6 +215,9 @@ class SibionicsGs1ProSession(
             activationSec != 0 -> enterStreaming("already activated (iactivation_time=$activationSec)")
             sensCode == null -> enterStreaming(
                 "factory-new sensor but no sensitivity code; not activating",
+            )
+            !identityVerified -> enterStreaming(
+                "factory-new sensor but identity unverified; activation withheld",
             )
 
             else -> {
