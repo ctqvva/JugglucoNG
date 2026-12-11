@@ -119,4 +119,33 @@ class ICanHealthHistoryPolicyTests {
         assertTrue(ICanHealthHistoryPolicy.timezoneRepairIntervals(slots(0..18, 360_000L), 360_000L).isEmpty())
         assertTrue(ICanHealthHistoryPolicy.timezoneRepairIntervals(slots(0..58, 60_000L), 60_000L).isEmpty())
     }
+
+    @Test
+    fun dueRecentGapIsIndependentOfAnOldSlotsDeadline() {
+        val candidates = sequenceOf(3, 480, 483, 486)
+        assertEquals(483, ICanHealthHistoryPolicy.dueRecoveryStart(candidates, 3, 489) {
+            it !in setOf(3, 480)
+        })
+        assertEquals(480, ICanHealthHistoryPolicy.dueRecoveryStart(candidates, 3, 489) { true })
+        assertEquals(3, ICanHealthHistoryPolicy.dueRecoveryStart(candidates, 3, 489) { it == 3 })
+        assertNull(ICanHealthHistoryPolicy.dueRecoveryStart(candidates, 3, 489) { false })
+    }
+
+    @Test
+    fun recentAndOldSlotsHaveSeparateBoundedRetryBudgets() {
+        val recent = (1..9).map { ICanHealthHistoryPolicy.slotRetryDelayMs(483, 489, it, false) }
+        val old = (1..9).map { ICanHealthHistoryPolicy.slotRetryDelayMs(3, 489, it, false) }
+        assertEquals(listOf(60_000L, 120_000L, 240_000L, 300_000L), recent.take(4))
+        assertEquals(300_000L, recent.last())
+        assertEquals(listOf(30 * 60_000L, 60 * 60_000L, 120 * 60_000L), old.take(3))
+        assertEquals(24 * 60 * 60_000L, old.last())
+    }
+
+    @Test
+    fun transientUnanchoredSlotsGetTwoShortChancesEvenWhenOld() {
+        val recent = (1..4).map { ICanHealthHistoryPolicy.slotRetryDelayMs(483, 489, it, true) }
+        val old = (1..4).map { ICanHealthHistoryPolicy.slotRetryDelayMs(3, 489, it, true) }
+        assertEquals(listOf(60_000L, 300_000L, 300_000L, 300_000L), recent)
+        assertEquals(listOf(60_000L, 300_000L, 120 * 60_000L, 240 * 60_000L), old)
+    }
 }
