@@ -33,6 +33,32 @@ class CurrentDisplaySourceTests {
     }
 
     @Test
+    fun newerStoredEstimateDoesNotReuseThePreviousReplayValue() {
+        val firstAt = 1_700_000_000_000L
+        val secondAt = firstAt + 30_000L
+        val replay = CurrentGlucoseSource.Snapshot.of(
+            LiveReadingLanes.resolvedEstimate(135f), firstAt, "", Float.NaN, "futan", 0, 0, "incoming",
+        )
+        val newer = GlucosePoint(secondAt, 152f, Float.NaN, source = GlucoseReadingSource.SENSOR_ESTIMATE)
+        val same = newer.copy(timestamp = firstAt, value = 135f)
+        assertEquals(replay, CurrentDisplaySource.currentWithStoredEstimate(
+            replay, listOf(same), "futan", secondAt, 60_000L, false,
+        ))
+
+        val promoted = requireNotNull(CurrentDisplaySource.currentWithStoredEstimate(
+            replay, listOf(same, newer), "futan", secondAt, 60_000L, false,
+        ))
+        assertEquals(secondAt, promoted.timeMillis)
+        assertTrue(promoted.calibratedNumericValue.isNaN())
+        val resolved = requireNotNull(CurrentDisplaySource.resolveReading(
+            current = promoted, recentPoints = listOf(same, newer), historyStart = firstAt,
+            viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED, sensorId = "futan",
+        ))
+        assertEquals(152f, resolved.snapshot.primaryValue, 0.01f)
+        assertTrue(resolved.snapshot.replayLanes().isEstimate)
+    }
+
+    @Test
     fun resolveFromLive_keepsDisplayLocalizedButSpeechDotDelimitedInMmol() {
         val originalLocale = Locale.getDefault()
         try {

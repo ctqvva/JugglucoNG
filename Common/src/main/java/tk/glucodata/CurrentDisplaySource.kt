@@ -209,7 +209,12 @@ object CurrentDisplaySource {
         }) return current
         if (current?.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
             return if (newest.timestamp > current.timeMillis) current.copy(
-                timeMillis = newest.timestamp, valueText = "", numericValue = newest.value, rawNumericValue = newest.rawValue,
+                timeMillis = newest.timestamp,
+                valueText = "",
+                numericValue = newest.value,
+                rawNumericValue = newest.rawValue,
+                // A resolved replay value belongs to the previous estimate, not the new sample.
+                calibratedNumericValue = Float.NaN,
             ) else current
         }
         val estimate = CurrentGlucoseSource.Snapshot(
