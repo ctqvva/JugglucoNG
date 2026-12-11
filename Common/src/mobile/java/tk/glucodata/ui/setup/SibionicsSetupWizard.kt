@@ -256,8 +256,14 @@ fun ManualSensorEntryDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(batch + serial) },
-                enabled = batchValid && serialValid,
+                // GS1 Pro manual identity is the (21) serial alone: the parser
+                // rejects the batch+serial concatenation other types use
+                // (26 chars, outside the serial window), which fabricated a
+                // wrong identity. The batch field is informational there.
+                onClick = {
+                    onConfirm(if (type == SibionicsType.GS1PRO_CN) serial else batch + serial)
+                },
+                enabled = serialValid && (batchValid || type == SibionicsType.GS1PRO_CN),
                 shapes = ButtonDefaults.shapes(),
                 contentPadding = ButtonDefaults.TextButtonContentPadding
             ) {

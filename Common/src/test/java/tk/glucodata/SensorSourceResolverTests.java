@@ -48,8 +48,6 @@ public class SensorSourceResolverTests {
                 SensorSourceResolver.kindForManagedFamily(tk.glucodata.drivers.ManagedSensorUiFamily.NIGHTSCOUT));
         assertEquals(SensorSourceResolver.SENSOR_KIND_MEDTRUM,
                 SensorSourceResolver.kindForManagedFamily(tk.glucodata.drivers.ManagedSensorUiFamily.MEDTRUM));
-        assertEquals(SensorSourceResolver.SENSOR_KIND_SIBIONICS,
-                SensorSourceResolver.kindForManagedFamily(tk.glucodata.drivers.ManagedSensorUiFamily.GS1PRO));
     }
 
     @Test

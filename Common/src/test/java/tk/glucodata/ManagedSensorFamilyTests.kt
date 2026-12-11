@@ -37,7 +37,6 @@ class ManagedSensorFamilyTests {
         // Code 8 is the first that needs the formerly reserved fourth bit.
         assertEquals(8, ManagedSensorUiFamily.MEDTRUM.nativeCode)
         assertEquals(9, ManagedSensorUiFamily.LIBRE3.nativeCode)
-        assertEquals(10, ManagedSensorUiFamily.GS1PRO.nativeCode)
         assertTrue(ManagedSensorUiFamily.entries.all { it.nativeCode in 0..15 })
         assertEquals(ManagedSensorUiFamily.entries.size, ManagedSensorUiFamily.entries.map { it.nativeCode }.toSet().size)
         for (family in ManagedSensorUiFamily.entries) {
@@ -81,31 +80,57 @@ class ManagedSensorFamilyTests {
     }
 
     @Test
-    fun gs1ProStampsItsOwnFamilyAndTheNativeUploaderSkipsIt() {
+    fun gs1ProKeepsSibionicsFamilyAndBlocksExternalOutputPerSensor() {
         // GS1 Pro readings are unvalidated: they may show on-device (native
-        // mirror + Room history) but must never reach Nightscout. The shell
-        // carries the GS1PRO family code and every native upload sweep
-        // (sensor-start treatments, both glucose uploaders) skips family 10.
+        // mirror + Room history) but must never leave the device. That is a
+        // per-sensor property (noExternalOutput in the native info block),
+        // independent of managed family: the shell keeps the SIBIONICS
+        // family, and every native history consumer consults the flag.
         val manager = source(
             "Common/src/main/java/tk/glucodata/drivers/sibionics/SibionicsGs1ProBleManager.kt",
         )
         assertTrue(
-            "GS1 Pro manager must stamp the GS1PRO family on its native shell",
+            "GS1 Pro manager must stamp the SIBIONICS family on its native shell",
             manager.contains("Natives.setSensorManagedFamily(") &&
-                manager.contains("ManagedSensorUiFamily.GS1PRO.nativeCode"),
+                manager.contains("ManagedSensorUiFamily.SIBIONICS.nativeCode"),
         )
         assertTrue(
-            "GS1 Pro manager must not stamp the plain SIBIONICS family",
-            !manager.contains("ManagedSensorUiFamily.SIBIONICS.nativeCode"),
+            "GS1 Pro manager must set the no-external-output flag on its shell",
+            manager.contains("Natives.setSensorNoExternalOutput(name, true)"),
+        )
+        assertTrue(
+            "GS1 Pro manager must not persist estimated activation anchors",
+            !manager.contains("saveStartTimeMs") && !manager.contains("activation anchor estimated"),
+        )
+        val info = source("Common/src/main/cpp/SensorGlucoseData.hpp")
+        assertTrue(
+            "info block must carry the per-sensor noExternalOutput bit",
+            info.contains("uint8_t noExternalOutput : 1;") &&
+                info.contains("bool externalOutputBlocked()"),
         )
         val uploader = source("Common/src/main/cpp/net/watchserver/uploader.cpp")
         assertTrue(
-            "native uploader must exclude the GS1PRO family (10) from Nightscout",
-            uploader.contains("info->managedFamilyCode()==10u"),
+            "native Nightscout uploader must skip external-output-blocked sensors",
+            uploader.contains("sens->externalOutputBlocked()"),
         )
         assertTrue(
             "all Nightscout sweeps must go through the exclusion check",
             uploader.split("isNightscoutExcludedSensor(sens)").size - 1 >= 3,
+        )
+        val webfeed = source("Common/src/main/cpp/net/watchserver/getitems.hpp")
+        assertTrue(
+            "web feed sensor selection must skip external-output-blocked sensors",
+            webfeed.contains("!sens->externalOutputBlocked()"),
+        )
+        val libreviewExport = source("Common/src/main/cpp/export/libreviewexport.cpp")
+        assertTrue(
+            "LibreView-format web export must skip external-output-blocked sensors",
+            libreviewExport.contains("sens->externalOutputBlocked()"),
+        )
+        val exports = source("Common/src/main/cpp/export/exports.cpp")
+        assertTrue(
+            "multi-sensor exports must skip external-output-blocked sensors",
+            exports.contains("hist->externalOutputBlocked()"),
         )
     }
 

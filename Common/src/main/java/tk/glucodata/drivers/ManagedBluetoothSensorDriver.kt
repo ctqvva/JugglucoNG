@@ -51,11 +51,7 @@ enum class ManagedSensorUiFamily(
     SIBIONICS(6),
     NIGHTSCOUT(7),
     MEDTRUM(8),
-    LIBRE3(9),
-    /** Sibionics GS1 Pro (experimental, unvalidated): same vendor/UI as
-     *  SIBIONICS, but the distinct code lets the native Nightscout uploader
-     *  skip this sensor entirely while readings are unvalidated. */
-    GS1PRO(10);
+    LIBRE3(9);
 
     companion object {
         fun fromNativeCode(code: Int): ManagedSensorUiFamily =
