@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import tk.glucodata.data.journal.JournalActionOrder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.TimePickerDefaults
