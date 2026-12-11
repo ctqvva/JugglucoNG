@@ -89,6 +89,32 @@ class WearEstimateSyncTests {
     }
 
     @Test
+    fun failedEstimateWriteLeavesDirtyStateForAnUnchangedReplay() {
+        val timestamp = (System.currentTimeMillis() / 1000L - 60) * 1000L
+        val older = WearEstimateHistoryStore.Entry(timestamp - 15_000L, 119f)
+        val newer = WearEstimateHistoryStore.Entry(timestamp, 128f)
+        assertTrue(WearEstimateHistoryStore.recordBatch(serial, listOf(older)))
+        assertTrue(WearEstimateHistoryStore.flushBlocking())
+        val originalBytes = storeFile.readBytes()
+
+        val tempPath = File(storeFile.parentFile, "${storeFile.name}.tmp")
+        assertTrue(tempPath.mkdir())
+        try {
+            assertTrue(WearEstimateHistoryStore.recordBatch(serial, listOf(newer)))
+            assertFalse(WearEstimateHistoryStore.flushBlocking())
+            assertEquals(1, WearEstimateHistoryStore.writeCountForTests)
+            assertTrue(originalBytes.contentEquals(storeFile.readBytes()))
+            assertFalse(WearEstimateHistoryStore.recordBatch(serial, listOf(newer)))
+        } finally {
+            tempPath.delete()
+        }
+
+        assertTrue(WearEstimateHistoryStore.flushBlocking())
+        assertEquals(2, WearEstimateHistoryStore.writeCountForTests)
+        assertFalse(originalBytes.contentEquals(storeFile.readBytes()))
+    }
+
+    @Test
     fun interruptedHighDensitySyncResumesFromNativeCursorWithoutSkippingEstimates() {
         // 23h20m of steady 5-minute authoritative readings (280) and 15-second estimates (5,320),
         // strictly inside the 24h WearEstimateHistoryStore retention horizon.

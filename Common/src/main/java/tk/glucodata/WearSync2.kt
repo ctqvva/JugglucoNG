@@ -1329,9 +1329,16 @@ object WearSync2 {
                     preserveExistingLocal = localOwner,
                     persistNow = written == 0 && final,
                 )
-                if (written > 0 && estimatesChanged) {
-                    WearEstimateHistoryStore.flushBlocking()
-                }
+            }
+            // Even a replay (recordBatch returned false) may contain estimates that
+            // are still dirty after a disk failure. Do not let a later Futan chunk
+            // without an EST1 trailer move native history past them either.
+            val mustFlushEstimates = Applic.isWearable && !repair && written > 0 &&
+                (trailers.estimateEntries.isNotEmpty() || CurrentGlucoseSource.supportsStoredEstimates(serial))
+            if (mustFlushEstimates && !WearEstimateHistoryStore.flushBlocking()) {
+                Log.w(LOG_ID, "withheld native history advancement: Wear estimate persistence failed")
+                if (sealedChanged || estimatesChanged) UiRefreshBus.requestSyncedDataRefresh()
+                return
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {

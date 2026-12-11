@@ -242,30 +242,27 @@ object WearEstimateHistoryStore {
      * leave native history ahead of unsaved estimates. Never call from BLE
      * GATT callbacks.
      */
-    fun flushBlocking() {
+    fun flushBlocking(): Boolean {
         val future = synchronized(lock) {
-            if (dirty) {
-                pendingFlush?.cancel(false)
-                pendingFlush = null
-            }
-            // Always submit onto persistExecutor so even an already in-flight
-            // disk write completes its atomic rename before returning.
-            persistExecutor.submit { flushPending() }
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+            // Serialize with an in-flight write so its success or restored dirty
+            // state is visible before a native history cursor can advance.
+            persistExecutor.submit<Boolean> { flushPending() }
         }
-        runCatching { future.get() }
-            .onFailure { Log.w(TAG, "flushBlocking failed: ${it.message}") }
+        return try {
+            future.get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Log.w(TAG, "flushBlocking failed: ${e.message}")
+            false
+        }
     }
 
     internal fun flushForTests() {
-        val snapshotToPersist: Map<String, List<Entry>>?
-        synchronized(lock) {
-            pendingFlush?.cancel(false)
-            pendingFlush = null
-            if (!dirty) return
-            dirty = false
-            snapshotToPersist = snapshotLocked()
-        }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        check(flushBlocking())
     }
 
     internal fun clearForTests() {
@@ -378,15 +375,20 @@ object WearEstimateHistoryStore {
         }
     }
 
-    private fun flushPending() {
-        val snapshotToPersist: Map<String, List<Entry>>?
-        synchronized(lock) {
+    private fun flushPending(): Boolean {
+        val snapshot = synchronized(lock) {
             pendingFlush = null
-            if (!dirty) return
+            if (!dirty) return true
             dirty = false
-            snapshotToPersist = snapshotLocked()
+            snapshotLocked()
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        if (persistSnapshot(snapshot)) return true
+        synchronized(lock) {
+            // Retry the latest in-memory state, never the older failed snapshot.
+            dirty = true
+            scheduleFlushLocked(immediate = false)
+        }
+        return false
     }
 
     private fun snapshotLocked(): Map<String, List<Entry>> {
@@ -442,13 +444,13 @@ object WearEstimateHistoryStore {
         }
     }
 
-    private fun persistSnapshot(snapshot: Map<String, List<Entry>>) {
-        val file = storeFile() ?: return
-        runCatching {
+    private fun persistSnapshot(snapshot: Map<String, List<Entry>>): Boolean {
+        val file = storeFile() ?: return false
+        return runCatching {
             if (snapshot.isEmpty()) {
-                if (file.exists()) file.delete()
+                check(!file.exists() || file.delete()) { "failed to clear ${file.name}" }
                 writeCountForTests++
-                return
+                return true
             }
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -484,17 +486,15 @@ object WearEstimateHistoryStore {
                 }
                 out.flush()
             }
+            // On Android this replaces the destination atomically. Never delete
+            // the last good snapshot to make a second replacement attempt.
             if (!tmp.renameTo(file)) {
-                if (file.exists()) file.delete()
-                if (!tmp.renameTo(file)) {
-                    tmp.delete()
-                    Log.w(TAG, "failed to replace ${file.name}")
-                    return
-                }
+                tmp.delete()
+                error("failed to replace ${file.name}")
             }
             writeCountForTests++
         }.onFailure {
             Log.w(TAG, "failed saving wear estimate history store: ${it.message}")
-        }
+        }.isSuccess
     }
 }
