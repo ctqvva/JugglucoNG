@@ -26,8 +26,8 @@ class CustomGlucoseNotificationTests {
     private fun values(expanded: Boolean = true, rate: Float = 0f,
         peers: List<NotificationChartDrawer.ValueItem> = listOf(NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)),
         scale: Float = 1f, enabled: Boolean = true, systemFont: Boolean = true, weight: Int = 400,
-        status: CharSequence = "") =
-        CustomGlucoseNotification.values(app, expanded, "5,7", 0xffeeeeee.toInt(), 0xffcccccc.toInt(),
+        status: CharSequence = "", primary: CharSequence = "5,7") =
+        CustomGlucoseNotification.values(app, expanded, primary, 0xffeeeeee.toInt(), 0xffcccccc.toInt(),
             0xffaaaaaa.toInt(), peers, rate, 0xffff0000.toInt(), true, scale, weight, systemFont, false, enabled, 1f, status, true)
 
     @Test fun supportingLineSurvivesParcelAndFontSwitchWithoutRetainingOldContent() {
@@ -98,6 +98,116 @@ class CustomGlucoseNotificationTests {
         values(peers = emptyList()).reapply(app, root)
         assertEquals(0, root.findViewById<ViewGroup>(R.id.notification_peers).childCount)
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
+    }
+
+    @Test fun statusIconKeepsUnavailablePeerSlotsWithoutAgeOrExtraLanes() {
+        val color = 0xff81a9f6.toInt()
+        val stale = NotificationChartDrawer.ValueItem("— 5d 18h", color, Float.NaN)
+        val fresh = NotificationChartDrawer.ValueItem("5,5 · 5,7", color, 0f)
+        assertEquals(listOf("—", "5,5"), Notify.statusIconPeerTexts(listOf(stale, fresh)))
+        assertEquals(listOf("5,5", "—"), Notify.statusIconPeerTexts(listOf(fresh, stale)))
+    }
+
+    @Test fun anUnavailableSlotKeepsItsPositionColorAndNoArrow() {
+        val peerColor = 0xff81a9f6.toInt()
+        val missing = NotificationMultiSensorSource.PeerCurrent("peer", null, peerColor)
+        val missingItems = NotificationMultiSensorSource.valueItems(listOf(missing), true)
+        val root = values(peers = missingItems).apply(app, null)
+        val primary = root.findViewById<TextView>(R.id.notification_glucose)
+        assertEquals("5,7", primary.text.toString())
+        assertEquals("—", root.findViewById<TextView>(R.id.notification_peer_value).text.toString())
+        assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+        val color = root.findViewById<TextView>(R.id.notification_peer_value).currentTextColor
+        assertTrue(NotificationMultiSensorSource.valueItems(listOf(missing)).isEmpty())
+
+        values(rate = Float.NaN, primary = NotificationMultiSensorSource.UNAVAILABLE_VALUE,
+            peers = listOf(NotificationChartDrawer.ValueItem("5,5", peerColor, 0f))).reapply(app, root)
+        assertEquals("—", primary.text.toString())
+        val peer = root.findViewById<TextView>(R.id.notification_peer_value)
+        assertEquals("5,5", peer.text.toString())
+        assertEquals(color, peer.currentTextColor)
+        assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+    }
+
+    @Test fun unavailableAgeFitsInsideTheExistingReadingRow() {
+        val color = 0xffeeeeee.toInt()
+        val live = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
+        val withoutAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "—", color, listOf(live), 1f, 400, true, Float.NaN, true, 1f
+        )
+        val withAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "— 16m", color, listOf(live), 1f, 400, true, Float.NaN, true, 1f
+        )
+        assertEquals(withoutAge.height, withAge.height)
+        val stalePeer = NotificationChartDrawer.ValueItem("— 5d 6h", live.color, Float.NaN)
+        val dashPeer = NotificationChartDrawer.ValueItem("—", live.color, Float.NaN)
+        val withPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "5,5", color, listOf(stalePeer), 1f, 400, true
+        )
+        val withoutPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "5,5", color, listOf(dashPeer), 1f, 400, true
+        )
+        assertEquals(withoutPeerAge.height, withPeerAge.height)
+        assertEquals("—", NotificationMultiSensorSource.unavailableValue(app, 0L))
+    }
+
+    @Test fun unavailableAgeSitsUnderItsDashInBothLayouts() {
+        val unavailable = "— 5d 6h"
+        val livePeer = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
+        val stalePeer = NotificationChartDrawer.ValueItem(unavailable, livePeer.color, Float.NaN)
+        for (expanded in listOf(false, true)) {
+            val primaryMissing = values(expanded = expanded, rate = Float.NaN,
+                primary = unavailable, peers = listOf(livePeer)).apply(app, null)
+            val peerMissing = values(expanded = expanded,
+                peers = listOf(stalePeer)).apply(app, null)
+            val ageSizes = listOf(
+                primaryMissing to R.id.notification_glucose,
+                peerMissing to R.id.notification_peer_value,
+            ).map { (root, staleViewId) ->
+                val value = root.findViewById<TextView>(staleViewId)
+                val text = value.text as android.text.Spanned
+                assertEquals("—\n5d 6h", text.toString())
+                val age = text.getSpans(2, text.length, android.text.style.RelativeSizeSpan::class.java).single()
+                assertEquals(2, text.getSpanStart(age))
+                val color = text.getSpans(2, text.length, android.text.style.ForegroundColorSpan::class.java).single()
+                assertEquals(
+                    (android.graphics.Color.alpha(value.currentTextColor) * SensorVisuals.UNAVAILABLE_AGE_ALPHA)
+                        .let { Math.round(it) },
+                    android.graphics.Color.alpha(color.foregroundColor)
+                )
+                root.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                assertEquals(2, value.lineCount)
+                assertEquals(View.GONE, root.findViewById<TextView>(R.id.notification_status).visibility)
+                value.textSize * age.sizeChange
+            }
+            assertEquals(ageSizes[0], ageSizes[1], 0.1f)
+            values(expanded = expanded, peers = listOf(livePeer)).reapply(app, primaryMissing)
+            assertEquals(1, primaryMissing.findViewById<TextView>(R.id.notification_glucose).maxLines)
+        }
+    }
+
+    @Test fun bundledFontRendersTheAgeBelowTheDashWithinTheCompactHeight() {
+        val root = values(expanded = false, primary = "— 5d 6h", rate = Float.NaN,
+            scale = 1.5f, systemFont = false).apply(app, null)
+        val unavailable = root.findViewById<ImageView>(R.id.notification_glucose_image)
+        val bitmap = (unavailable.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+        assertEquals("—\n5d 6h", unavailable.contentDescription.toString())
+        val density = app.resources.displayMetrics.density
+        val dashOnly = NotificationValueBitmap.draw(app, "—", 0xffeeeeee.toInt(), 16f * density, 400, false, 1)
+        assertTrue(bitmap.height > dashOnly.height)
+        root.measure(View.MeasureSpec.makeMeasureSpec((300 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        assertTrue(root.measuredHeight <= 48 * density + 1)
+    }
+
+    @Test fun unavailableReadingUsesTheSharedCompactAge() {
+        val now = 1_700_000_000_000L
+        assertEquals("42s", sensorReadingAge(now, now - 42_000L).format(app))
+        assertEquals("8m", sensorReadingAge(now, now - 8L * 60_000L).format(app))
+        assertEquals("3h 12m", sensorReadingAge(now, now - 192L * 60_000L).format(app))
+        assertEquals("4d 21h", sensorReadingAge(now, now - 117L * 3_600_000L).format(app))
     }
 
     @Test fun directionAndDoubleHeadThresholdUseTheSharedRateConvention() {

@@ -1,11 +1,13 @@
 package tk.glucodata.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import tk.glucodata.ui.overlay.nextOverlayFreshnessCheckDelay
 import tk.glucodata.ui.overlay.overlayDisplayPoint
+import tk.glucodata.ui.overlay.overlayPeerOnlyContent
 
 /**
  * The floating overlay only recomposes on new data, so its own clock is the only
@@ -78,5 +80,23 @@ class FloatingOverlayFreshnessTests {
         val reading = point(start - window - 60_000L)
         assertNull(shown(reading, start))
         assertNull(nextOverlayFreshnessCheckDelay(reading.timestamp, start, window))
+    }
+
+    @Test
+    fun anUnavailablePrimaryLeavesTheFreshPeerVisibleInItsOwnSlot() {
+        val peer = PeerCurrentReading("peer", "4,7", "4,8", 1.5f, start)
+        val content = overlayPeerOnlyContent("primary", listOf(peer), start + 60_000L,
+            showArrow = true)
+        assertEquals("—", content.primary)
+        assertEquals("4,7", content.secondary)
+        assertNull(content.delta)
+        assertEquals(1.5f, content.trend!!.velocity)
+        assertTrue(content.trendForSecondary)
+
+        val expired = overlayPeerOnlyContent("primary", listOf(peer), start + window + 1,
+            showArrow = true)
+        assertEquals("—", expired.primary)
+        assertEquals("—", expired.secondary)
+        assertNull(expired.trend)
     }
 }

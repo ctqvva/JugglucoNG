@@ -189,7 +189,7 @@ class DashboardViewModel(
         const val ARROW_FORECAST_COLORS_KEY = "glucose_arrow_forecast_colors_enabled"
         const val CHART_RANGE_COLORS_KEY = "glucose_chart_range_colors_enabled"
         const val APP_CHART_RANGE_COLORS_KEY = "glucose_app_chart_range_colors_enabled"
-        const val DASHBOARD_SHOW_DELTA_KEY = "dashboard_show_delta"
+        const val DASHBOARD_SHOW_DELTA_KEY = tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
@@ -1936,6 +1936,7 @@ class DashboardViewModel(
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
         prefs.edit().putBoolean(DASHBOARD_SHOW_DELTA_KEY, enabled).apply()
         _dashboardShowDelta.value = enabled
+        tk.glucodata.GlucoseUpdateBroadcaster.sendNow(context)
     }
 
     fun setDashboardRowsShowDelta(enabled: Boolean) {

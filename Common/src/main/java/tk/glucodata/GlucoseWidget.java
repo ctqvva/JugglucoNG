@@ -135,8 +135,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
          final var now = System.currentTimeMillis();
          final var time = current.getTimeMillis();
          if ((now - time) > oldage) {
-            final String tformat = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(time));
-            String message = "\n  " + context.getString(R.string.nonewvalue) + tformat;
+            String message = "\n  " + SensorReadingAge.unavailableStatus(context, time);
             views = remoteMessage(message);
             id = R.id.content;
          } else {
@@ -158,7 +157,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
 static private WidgetDisplaySource.Frame loadFrame() {
    final var prefs = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE);
    return WidgetDisplaySource.resolveWidgetFrame(glucosetimeout,
-         prefs.getBoolean(DisplayDeltaSource.WIDGET_ENABLED, false),
+         prefs.getBoolean(DisplayDeltaSource.DASHBOARD_ENABLED, false),
          prefs.getInt(DisplayDeltaSource.INTERVAL, GlucoseDelta.DEFAULT_INTERVAL_MINUTES));
 }
 

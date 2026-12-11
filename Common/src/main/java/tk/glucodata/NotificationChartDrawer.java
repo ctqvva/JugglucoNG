@@ -1474,6 +1474,53 @@ public class NotificationChartDrawer {
             }
         }
 
+        // Match notification proportions and fit both lines inside the normal value
+        // height. An hours/days label must not enlarge the glucose strip.
+        String unavailable = NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+        String unavailablePrefix = unavailable + " ";
+        if (text.equals(unavailable) || text.startsWith(unavailablePrefix)) {
+            String age = text.equals(unavailable) ? "" : text.substring(unavailablePrefix.length());
+            int height = Math.max(1, (int) (28 * density * fontSizeScale));
+            float slotWidth = paint.measureText("8,8");
+            paint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_DASH_SCALE);
+            Paint agePaint = new Paint(paint);
+            agePaint.setTextSize(textSize * CustomGlucoseNotification.UNAVAILABLE_AGE_SCALE);
+            if (!age.isEmpty() && agePaint.measureText(age) > slotWidth) {
+                agePaint.setTextSize(agePaint.getTextSize() * slotWidth / agePaint.measureText(age));
+            }
+            Paint.FontMetrics dashMetrics = paint.getFontMetrics();
+            Paint.FontMetrics ageMetrics = agePaint.getFontMetrics();
+            float dashHeight = dashMetrics.descent - dashMetrics.ascent;
+            float ageHeight = age.isEmpty() ? 0f : ageMetrics.descent - ageMetrics.ascent;
+            float gap = age.isEmpty() ? 0f : textSize * 0.02f;
+            float totalHeight = dashHeight + gap + ageHeight;
+            float fit = Math.min(1f, height / totalHeight);
+            if (fit < 1f) {
+                paint.setTextSize(paint.getTextSize() * fit);
+                agePaint.setTextSize(agePaint.getTextSize() * fit);
+                dashMetrics = paint.getFontMetrics();
+                ageMetrics = agePaint.getFontMetrics();
+                dashHeight = dashMetrics.descent - dashMetrics.ascent;
+                ageHeight = age.isEmpty() ? 0f : ageMetrics.descent - ageMetrics.ascent;
+                gap *= fit;
+                totalHeight = dashHeight + gap + ageHeight;
+            }
+            paint.setColor(color);
+            agePaint.setColor(color);
+            agePaint.setAlpha(Math.round(Color.alpha(color) * SensorVisuals.UNAVAILABLE_AGE_ALPHA));
+            int width = Math.max(1, (int) Math.ceil(Math.max(paint.measureText(unavailable), agePaint.measureText(age))) + 1);
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            float top = (height - totalHeight) / 2f;
+            canvas.drawText(unavailable, (width - paint.measureText(unavailable)) / 2f,
+                    top - dashMetrics.ascent, paint);
+            if (!age.isEmpty()) {
+                canvas.drawText(age, (width - agePaint.measureText(age)) / 2f,
+                        top + dashHeight + gap - ageMetrics.ascent, agePaint);
+            }
+            return bitmap;
+        }
+
         // Parse up to 3 parts: "Primary · Secondary · Tertiary" (hero card format)
         String part1 = text;
         String part2 = null;
@@ -1657,17 +1704,21 @@ public class NotificationChartDrawer {
 
         ArrayList<Bitmap> bitmaps = new ArrayList<>();
         ArrayList<Boolean> isArrow = new ArrayList<>();
+        ArrayList<Integer> alignmentHeights = new ArrayList<>();
 
         Bitmap primaryBitmap = drawGlucoseText(context, primaryText, primaryColor, fontSizeScale, fontWeight,
                 useSystemFont, secondaryColor, tertiaryColor);
         bitmaps.add(primaryBitmap);
         isArrow.add(false);
+        alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * fontSizeScale)));
         if (drawArrows && !Float.isNaN(primaryArrowRate)) {
             // drawArrow renders at 20dp * scale; size the arrow relative to the
             // value bitmap (text renders at 2x density internally).
             float arrowScale = (primaryBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-            bitmaps.add(drawArrow(context, primaryArrowRate, isMmol, primaryArrowColor, arrowScale));
+            Bitmap arrow = drawArrow(context, primaryArrowRate, isMmol, primaryArrowColor, arrowScale);
+            bitmaps.add(arrow);
             isArrow.add(true);
+            alignmentHeights.add(arrow.getHeight());
         }
 
         for (ValueItem item : peerValues) {
@@ -1681,15 +1732,20 @@ public class NotificationChartDrawer {
                     context,
                     item.text,
                     subtleColor,
-                    fontSizeScale * 0.72f,
+                    item.text.equals(NotificationMultiSensorSource.UNAVAILABLE_VALUE)
+                            || item.text.startsWith(NotificationMultiSensorSource.UNAVAILABLE_VALUE + " ")
+                            ? fontSizeScale : fontSizeScale * 0.72f,
                     fontWeight,
                     useSystemFont);
             bitmaps.add(peerBitmap);
             isArrow.add(false);
+            alignmentHeights.add(peerBitmap.getHeight());
             if (drawArrows && !Float.isNaN(item.rate)) {
                 float arrowScale = (peerBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-                bitmaps.add(drawArrow(context, item.rate, isMmol, subtleColor, arrowScale));
+                Bitmap arrow = drawArrow(context, item.rate, isMmol, subtleColor, arrowScale);
+                bitmaps.add(arrow);
                 isArrow.add(true);
+                alignmentHeights.add(arrow.getHeight());
             }
         }
         if (bitmaps.size() <= 1) {
@@ -1701,7 +1757,9 @@ public class NotificationChartDrawer {
         // Gaps are measured up front: each bitmap is recycled once drawn.
         int[] gaps = new int[bitmaps.size()];
         int totalWidth = 0;
-        int maxHeight = 1;
+        int rowHeight = 1;
+        for (int height : alignmentHeights) rowHeight = Math.max(rowHeight, height);
+        int maxHeight = rowHeight;
         for (int i = 0; i < bitmaps.size(); i++) {
             Bitmap bitmap = bitmaps.get(i);
             totalWidth += bitmap.getWidth();
@@ -1709,7 +1767,7 @@ public class NotificationChartDrawer {
                 gaps[i] = isArrow.get(i) ? arrowGap(bitmaps.get(i - 1)) : gap;
                 totalWidth += gaps[i];
             }
-            maxHeight = Math.max(maxHeight, bitmap.getHeight());
+            maxHeight = Math.max(maxHeight, (int) Math.ceil((rowHeight - alignmentHeights.get(i)) / 2f) + bitmap.getHeight());
         }
         Bitmap output = Bitmap.createBitmap(Math.max(1, totalWidth), maxHeight, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(output);
@@ -1719,7 +1777,7 @@ public class NotificationChartDrawer {
             if (i > 0) {
                 x += gaps[i];
             }
-            float y = (maxHeight - bitmap.getHeight()) / 2.0f;
+            float y = (rowHeight - alignmentHeights.get(i)) / 2.0f;
             canvas.drawBitmap(bitmap, x, y, null);
             x += bitmap.getWidth();
             if (!bitmap.isRecycled()) {
@@ -1841,6 +1899,14 @@ public class NotificationChartDrawer {
         boolean compactMode = (heightHint > 0 && heightHint < 150);
         return drawChartInternal(context, data, widthHint, heightHint, isMmol, viewMode, showTargetRange,
                 hasCalibration, compactMode, calibrationSensorId, DEFAULT_CHART_DURATION_MS, true);
+    }
+
+    public static Bitmap drawChart(Context context, List<GlucosePoint> data, int widthHint, int heightHint,
+            boolean isMmol, int viewMode, boolean showTargetRange, boolean hasCalibration, boolean compactMode,
+            String calibrationSensorId, long durationMs, List<PeerSeries> peers,
+            tk.glucodata.chart.HistoryChartModel model) {
+        return drawChartInternal(context, data, widthHint, heightHint, isMmol, viewMode, showTargetRange,
+                hasCalibration, compactMode, calibrationSensorId, durationMs, false, peers, model);
     }
 
     public static Bitmap drawChartWithPrediction(Context context, List<GlucosePoint> data, int widthHint, int heightHint,

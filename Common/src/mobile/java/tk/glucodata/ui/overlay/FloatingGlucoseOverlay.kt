@@ -116,14 +116,19 @@ internal fun FloatingGlucoseOverlay(
     val requestedSensorId = SensorIdentity.resolveMainSensor()
     val selectionRevision by MultiSensorSelection.revision.collectAsState()
     val readings by rememberOverlayReadings(
-        requestedSensorId, showSecondary, listOf(refreshRevision, selectionRevision, history, showDelta, deltaIntervalMinutes),
-    ) { sensorId, includePeer ->
+        requestedSensorId, listOf(refreshRevision, selectionRevision, history, showDelta, deltaIntervalMinutes),
+    ) { sensorId ->
         withContext(Dispatchers.IO) {
             val snapshot = CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensorId)
             val resolvedSensorId = snapshot?.sensorId ?: sensorId
-            val peers = if (includePeer && snapshot?.secondaryStr.isNullOrBlank()) {
-                SecondarySensorDisplay.resolvePeers(SecondarySensorDisplay.selectedPeers(resolvedSensorId))
-            } else emptyList()
+            val selectedPeers = SecondarySensorDisplay.selectedPeers(resolvedSensorId)
+            val freshPeers = SecondarySensorDisplay.resolvePeers(selectedPeers)
+            val peers = selectedPeers.map { id ->
+                freshPeers.firstOrNull { it.sensorId == id } ?: PeerCurrentReading(
+                    id, tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE, null, Float.NaN, 0L,
+                    available = false,
+                )
+            }
             val deltaText = tk.glucodata.DisplayDeltaSource.resolve(showDelta, snapshot, deltaIntervalMinutes)
             OverlayReadings(resolvedSensorId, snapshot, peers, deltaText, deltaIntervalMinutes)
         }
@@ -268,7 +273,7 @@ internal fun FloatingGlucoseOverlay(
         }
         val secondaryText = dvs.secondaryStr ?: SecondarySensorDisplay.fallback(
             dvs, currentSensorId, peerReadings, freshnessNow
-        )?.primaryStr
+        )?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { peerReadings.isNotEmpty() }
         FloatingOverlayContent(
             primary = dvs.primaryStr,
             secondary = secondaryText?.takeIf { showSecondary && it.isNotEmpty() },
@@ -277,7 +282,7 @@ internal fun FloatingGlucoseOverlay(
             trend = trendResult.takeIf { showArrow },
         )
     } else {
-        FloatingOverlayContent(primary = "---", secondary = null, delta = null, trend = null)
+        overlayPeerOnlyContent(currentSensorId, peerReadings, freshnessNow, showArrow)
     }
 
     // Clip and click the pill itself, never a wrapper around it: the island's offset
@@ -335,6 +340,7 @@ internal data class FloatingOverlayContent(
     val secondary: String?,
     val delta: String?,
     val trend: TrendEngine.TrendResult?,
+    val trendForSecondary: Boolean = false,
 )
 
 /** The overlay's look, from its appearance and typography settings. */
@@ -468,7 +474,7 @@ internal fun FloatingOverlayBody(
     fun blocks(items: List<FloatingLayoutItem>) = floatingLayoutBlocks(
         items,
         showSecondary = content.secondary != null,
-        showArrow = content.trend != null,
+        showArrow = content.trend != null && !content.trendForSecondary,
         showDelta = content.delta != null,
     )
 
@@ -581,6 +587,28 @@ private fun FloatingLayoutBlockContent(
         )
     }
     val secondaryColor = style.textColor.copy(alpha = 0.7f)
+    val secondaryReading: @Composable (String, TextAlign) -> Unit = { value, align ->
+        val peerTrend = content.trend.takeIf { content.trendForSecondary }
+        if (peerTrend == null) {
+            text(value, secondaryFontSize, secondaryColor, align)
+        } else {
+            // The configured primary arrow position is irrelevant when the
+            // only live trend belongs to a peer. Keep that arrow with its value.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((fontSize * 0.18f).coerceIn(2f, 6f).dp)
+            ) {
+                text(value, secondaryFontSize, secondaryColor, align)
+                TrendIndicator(
+                    trendResult = peerTrend,
+                    modifier = Modifier.size((secondaryFontSize * 0.9f).coerceIn(10f, 34f).dp),
+                    color = secondaryColor,
+                    outlineColor = style.arrowOutlineColor,
+                    shadowColor = style.arrowShadowColor
+                )
+            }
+        }
+    }
     val delta = content.delta
     val deltaText: @Composable () -> Unit = {
         if (delta != null) text(delta, fontSize * 0.65f, style.textColor, TextAlign.Center)
@@ -595,13 +623,13 @@ private fun FloatingLayoutBlockContent(
                     val spacing = (fontSize * 0.08f).coerceIn(1f, 4f).dp
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (secondary != null && block.secondaryFirst) {
-                            text(secondary, secondaryFontSize, secondaryColor, TextAlign.Center)
+                            secondaryReading(secondary, TextAlign.Center)
                             Spacer(Modifier.height(spacing))
                         }
                         text(content.primary, fontSize, style.textColor, TextAlign.Center)
                         if (secondary != null && !block.secondaryFirst) {
                             Spacer(Modifier.height(spacing))
-                            text(secondary, secondaryFontSize, secondaryColor, TextAlign.Center)
+                            secondaryReading(secondary, TextAlign.Center)
                         }
                     }
                 } else {
@@ -610,7 +638,7 @@ private fun FloatingLayoutBlockContent(
                         if (deltaUnderSecondary) {
                             DeltaBeneath(stackLimit, inlineSpacing, { text(value, secondaryFontSize, secondaryColor, TextAlign.Center) }, deltaText)
                         } else {
-                            text(value, secondaryFontSize, secondaryColor, TextAlign.Start)
+                            secondaryReading(value, TextAlign.Start)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -627,7 +655,7 @@ private fun FloatingLayoutBlockContent(
                 }
             }
             is FloatingLayoutBlock.Secondary -> content.secondary?.let { secondary ->
-                text(secondary, secondaryFontSize, secondaryColor, if (stacked) TextAlign.Center else TextAlign.Start)
+                secondaryReading(secondary, if (stacked) TextAlign.Center else TextAlign.Start)
             }
             is FloatingLayoutBlock.Arrow -> content.trend?.let { trend ->
                 val arrowSize = if (stacked) (fontSize * 0.78f).coerceIn(10f, 34f) else (fontSize * 0.9f).coerceIn(12f, 42f)
@@ -871,4 +899,22 @@ internal fun overlayDisplayPoint(
         nowMillis = nowMillis
     ).isFresh
     return latestPoint?.takeIf { isFresh }
+}
+
+internal fun overlayPeerOnlyContent(
+    primarySensorId: String?,
+    peers: List<PeerCurrentReading>,
+    nowMillis: Long,
+    showArrow: Boolean,
+): FloatingOverlayContent {
+    val peer = SecondarySensorDisplay.peerForHero(primarySensorId, peers, nowMillis)
+    return FloatingOverlayContent(
+        primary = tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE,
+        secondary = peer?.primaryStr ?: tk.glucodata.NotificationMultiSensorSource.UNAVAILABLE_VALUE.takeIf { peers.isNotEmpty() },
+        delta = null,
+        trend = peer?.rate?.takeIf { showArrow && it.isFinite() }?.let {
+            TrendEngine.TrendResult(TrendEngine.TrendState.Unknown, it, 0f, 0f, 0f)
+        },
+        trendForSecondary = true,
+    )
 }
