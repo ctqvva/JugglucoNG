@@ -1,0 +1,1001 @@
+package tk.glucodata.drivers.sibionics
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import java.security.SecureRandom
+import java.util.ArrayDeque
+import java.util.UUID
+import tk.glucodata.Applic
+import tk.glucodata.Log
+import tk.glucodata.R
+import tk.glucodata.SensorIdentity
+import tk.glucodata.SuperGattCallback
+import tk.glucodata.UiRefreshBus
+import tk.glucodata.drivers.ManagedBluetoothSensorDriver
+import tk.glucodata.drivers.ManagedSensorCurrentSnapshot
+import tk.glucodata.drivers.ManagedSensorMaintenanceDriver
+import tk.glucodata.drivers.ManagedSensorUiFamily
+import tk.glucodata.drivers.ManagedSensorUiSnapshot
+import tk.glucodata.drivers.ManagedSensorViewModeStore
+
+/**
+ * Experimental managed driver for the Sibionics GS1 Pro (China). Log-only:
+ * it completes the V3 connection/data sequence and records every decoded
+ * field to the connection log, but publishes no glucose anywhere and
+ * stores nothing beyond the history cursor and the binding identity.
+ * Temperature/activation safeguards follow the GS3 EU clock-gated policy
+ * (see docs/sibionics-gs1pro-protocol.md §12); do not add publishing
+ * until hardware traces settle which record field is authoritative.
+ */
+@SuppressLint("MissingPermission")
+class SibionicsGs1ProBleManager(
+    serial: String,
+    dataptr: Long,
+) : SuperGattCallback(serial, dataptr, SibionicsConstants.SENSOR_GEN),
+    ManagedBluetoothSensorDriver,
+    ManagedSensorMaintenanceDriver {
+
+    private enum class Phase {
+        IDLE, CONNECTING, DISCOVERING, READING_INFO, ENABLING_NOTIFY, HANDSHAKE, STREAMING, ERROR,
+    }
+
+    companion object {
+        private const val TAG = SibionicsConstants.TAG
+        private const val RECONNECT_DELAY_MS = 8_000L
+        private const val FAILED_RECONNECT_DELAY_MS = 60_000L
+        private const val DISCOVERY_RETRY_MS = 3_000L
+        private const val DISCOVERY_MAX_RETRIES = 2
+        private const val WRITE_CALLBACK_TIMEOUT_MS = 4_000L
+        private const val WRITE_RETRY_DELAY_MS = 120L
+        private const val WRITE_RETRY_MAX_ATTEMPTS = 25
+        private const val INFO_READ_TIMEOUT_MS = 4_000L
+        private const val AUTH_STEP_TIMEOUT_MS = 5_000L
+        private const val HANDSHAKE_STEP_TIMEOUT_MS = 15_000L
+        private const val STALE_DATA_CHECK_MS = 90_000L
+        private const val STALE_DATA_DISCONNECT_MS = 180_000L
+        private const val LINK_WATCHDOG_MS = 180_000L
+        private const val CONNECT_CALLBACK_TIMEOUT_MS = 20_000L
+        private const val HIGH_PRIORITY_MAX_MS = 3_000L
+        private const val PRIORITY_SETTLE_DELAY_MS = 500L
+        private val UUID_DEVICE_INFO = UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
+        private val UUID_MODEL_NUMBER = UUID.fromString("00002a24-0000-1000-8000-00805f9b34fb")
+        private val UUID_SERIAL_NUMBER = UUID.fromString("00002a25-0000-1000-8000-00805f9b34fb")
+    }
+
+    @Volatile private var record: SibionicsRegistry.SensorRecord? = null
+    @Volatile private var retiredGatt: BluetoothGatt? = null
+    private var notifyChar: BluetoothGattCharacteristic? = null
+    private var writeChar: BluetoothGattCharacteristic? = null
+    private var session: SibionicsGs1ProSession? = null
+    private var phase = Phase.IDLE
+    private var discoveryRetries = 0
+    private var connectionPrioritySettled = false
+    private var highPriorityCapArmed = false
+    @Volatile private var mtu = 23
+    @Volatile private var lastFailure: String = ""
+    @Volatile private var lastFrameMs: Long = 0L
+    @Volatile private var lastPageMs: Long = 0L
+    @Volatile private var preserveResumeStateOnRemoval: Boolean = false
+    @Volatile private var incompatibleAddress: String? = null
+
+    private val handlerThread = HandlerThread("SibionicsGs1Pro-$serial").also { it.start() }
+    private val handler = Handler(handlerThread.looper)
+
+    private var userId: String = ""
+    private var sensCode: ByteArray? = null
+    private var sessionKey: ByteArray? = null
+    private var infoReadsRemaining = 0
+
+    private class PendingWrite(val bytes: ByteArray, val label: String, val sensitive: Boolean)
+
+    private val writeQueue = ArrayDeque<PendingWrite>()
+    private var writeInFlight = false
+    private var writeAttempts = 0
+
+    private var viewModeValue: Int = ManagedSensorViewModeStore.read(Applic.app, serial, 0)
+
+    override var viewMode: Int
+        get() = viewModeValue
+        set(value) {
+            val normalized = ManagedSensorViewModeStore.sanitize(value)
+            viewModeValue = normalized
+            ManagedSensorViewModeStore.write(Applic.app, SerialNumber, normalized)
+        }
+
+    fun restoreFromPersistence(context: Context) {
+        val restored = SibionicsRegistry.findRecord(context, SerialNumber)
+        record = restored
+        restored?.let { mActiveDeviceAddress = it.address.ifBlank { null } }
+        val storedUserId = SibionicsRegistry.loadGs1ProUserId(context, SerialNumber)
+        userId = storedUserId ?: generateUserId().also {
+            SibionicsRegistry.saveGs1ProUserId(context, SerialNumber, it)
+        }
+        val shortCode = restored?.shortCode.orEmpty()
+        sensCode = if (shortCode.length == 8 && SibionicsSensitivity.tryDecode(shortCode) != null) {
+            SibionicsV3Protocol.sensCodeBytes(shortCode.takeLast(4))
+        } else {
+            null
+        }
+        sessionKey = SibionicsV3Protocol.deriveSessionKey(
+            SibionicsConstants.Variant.GS1PRO_CN.registrationKeyHex,
+            SibionicsConstants.Variant.GS1PRO_CN.appId,
+        )
+        Log.i(
+            TAG,
+            "restored gs1pro userIdFp=${userId.hashCode()} sens=${sensCode != null} " +
+                "sessionKey=${sessionKey != null} address=$mActiveDeviceAddress serial=$SerialNumber",
+        )
+        constatstatusstr = disconnectedStatus()
+    }
+
+    private fun generateUserId(): String {
+        val bytes = ByteArray(8)
+        SecureRandom().nextBytes(bytes)
+        var value = 0UL
+        for (byte in bytes) value = (value shl 8) or byte.toUByte().toULong()
+        return value.toString()
+    }
+
+    // ---- ManagedBluetoothSensorDriver ----
+
+    override fun getService(): UUID = SibionicsConstants.SERVICE_FF30
+
+    override fun canConnectWithoutDataptr(): Boolean = true
+
+    override fun hasNativeSensorBacking(): Boolean = false
+
+    override fun shouldUseNativeHistorySync(): Boolean = false
+
+    override fun managesLiveRoomStorage(): Boolean = false
+
+    override fun shouldUseSharedCurrentSensorHandoffOnTerminate(): Boolean = false
+
+    override fun isManagedOutsideNativeActiveSet(): Boolean = true
+
+    override fun shouldShowSearchingStatusWhenIdle(): Boolean = true
+
+    override fun matchesManagedSensorId(sensorId: String?): Boolean =
+        SibionicsConstants.matchesId(SerialNumber, sensorId) ||
+            record?.matchesId(sensorId) == true ||
+            SibionicsRegistry.findRecord(Applic.app, sensorId)?.matchesId(SerialNumber) == true
+
+    override fun mygetDeviceName(): String =
+        SibionicsConstants.stripManagedPrefix(
+            record?.displayName?.takeIf { it.isNotBlank() } ?: SerialNumber,
+        )
+
+    @Synchronized
+    override fun connectDevice(delayMillis: Long): Boolean {
+        if (stop) return false
+        if (isIncompatible(knownBleAddress())) {
+            phase = Phase.ERROR
+            setStatus(lastFailure)
+            return true
+        }
+        if (phase != Phase.IDLE && phase != Phase.ERROR && mBluetoothGatt != null) {
+            return true
+        }
+        if (mActiveBluetoothDevice == null) hydrateBluetoothDeviceFromAddress()
+        if (mActiveBluetoothDevice == null) {
+            phase = Phase.IDLE
+            return false
+        }
+        phase = Phase.CONNECTING
+        setStatus(connectingStatus())
+        val scheduled = super.connectDevice(delayMillis)
+        if (scheduled) {
+            armConnectCallbackTimeout(delayMillis)
+        } else if (phase == Phase.CONNECTING) {
+            phase = Phase.IDLE
+        }
+        return scheduled
+    }
+
+    @Synchronized
+    override fun softDisconnect() {
+        stop = true
+        handler.removeCallbacksAndMessages(null)
+        resetConnectionState()
+        runCatching { mBluetoothGatt?.disconnect() }
+        runCatching { mBluetoothGatt?.close() }
+        mBluetoothGatt = null
+        mActiveBluetoothDevice = null
+        phase = Phase.IDLE
+        setStatus(disconnectedStatus())
+    }
+
+    @Synchronized
+    override fun softReconnect() {
+        stop = false
+        incompatibleAddress = null
+        lastFailure = ""
+        phase = Phase.IDLE
+        connectDevice(0)
+    }
+
+    override fun onBluetoothAdapterUnavailable() {
+        handler.removeCallbacks(reconnectRunnable)
+        prepareForReconnect()
+        constatstatusstr = Applic.getContext().getString(R.string.status_bluetooth_off)
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    override fun terminateManagedSensor(wipeData: Boolean) {
+        Log.i(TAG, "terminateManagedSensor serial=$SerialNumber wipeData=$wipeData")
+        preserveResumeStateOnRemoval = !wipeData
+        softDisconnect()
+        Applic.app?.let {
+            SibionicsRegistry.removeSensor(it, SerialNumber, preserveResumeState = preserveResumeStateOnRemoval)
+        }
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    override fun removeManagedPersistence(context: Context) {
+        SibionicsRegistry.removeSensor(context, SerialNumber, preserveResumeState = preserveResumeStateOnRemoval)
+    }
+
+    override fun close() {
+        handler.removeCallbacksAndMessages(null)
+        runCatching { handlerThread.quitSafely() }
+        super.close()
+    }
+
+    /** Only the bound address or the recorded BLE name is ours. */
+    override fun matchDeviceName(deviceName: String?, address: String?): Boolean {
+        val scanned = SibionicsConstants.normalizeBleAddress(address)
+        if (isIncompatible(scanned)) return false
+        val known = knownBleAddress()
+        if (known != null && scanned != null) return known.equals(scanned, ignoreCase = true)
+        val name = SibionicsConstants.normalizeBleName(deviceName)
+        val bleName = SibionicsConstants.normalizeBleName(
+            record?.bleName ?: SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.bleName,
+        )
+        return name.length >= 6 && name.equals(bleName, ignoreCase = true)
+    }
+
+    override fun setDeviceAddress(address: String?) {
+        super.setDeviceAddress(address)
+        val normalized = SibionicsConstants.normalizeBleAddress(address) ?: return
+        val ctx = Applic.app ?: return
+        val rec = record ?: SibionicsRegistry.findRecord(ctx, SerialNumber) ?: return
+        if (rec.address.equals(normalized, ignoreCase = true)) return
+        record = SibionicsRegistry.ensureSensorRecord(
+            context = ctx,
+            rawInput = rec.displayName,
+            address = normalized,
+            displayName = rec.displayName,
+            variant = rec.variant,
+            shortCodeOverride = rec.shortCode,
+            bleNameOverride = rec.bleName,
+        )
+    }
+
+    // ---- GATT callbacks ----
+
+    override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        noteFirstGattCallback("onConnectionStateChange", gatt)
+        super.onConnectionStateChange(gatt, status, newState)
+        handler.post { handleConnectionStateChange(gatt, status, newState) }
+    }
+
+    private fun handleConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        if (stop) return
+        if (gatt === retiredGatt) {
+            retiredGatt = null
+            runCatching { gatt.close() }
+            return
+        }
+        if (mBluetoothGatt != null && gatt !== mBluetoothGatt) {
+            runCatching { gatt.close() }
+            return
+        }
+        when (newState) {
+            BluetoothProfile.STATE_CONNECTED -> {
+                handler.removeCallbacks(connectCallbackTimeoutRunnable)
+                mBluetoothGatt = gatt
+                mActiveBluetoothDevice = gatt.device
+                gatt.device?.address?.let { setDeviceAddress(it) }
+                connectTime = System.currentTimeMillis()
+                resetConnectionState()
+                connectionPrioritySettled = false
+                highPriorityCapArmed = false
+                lastFrameMs = System.currentTimeMillis()
+                armLinkWatchdog()
+                phase = Phase.DISCOVERING
+                setStatus(connectingStatus())
+                runCatching { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) }
+                handler.postDelayed({ startDiscovery(gatt) }, 250L)
+                UiRefreshBus.requestStatusRefresh()
+            }
+
+            BluetoothProfile.STATE_DISCONNECTED -> {
+                Log.i(TAG, "disconnected status=$status phase=$phase serial=$SerialNumber")
+                handler.removeCallbacks(connectCallbackTimeoutRunnable)
+                resetConnectionState()
+                phase = Phase.IDLE
+                runCatching { gatt.close() }
+                mBluetoothGatt = null
+                mActiveBluetoothDevice = null
+                setStatus(lastFailure.ifBlank { disconnectedStatus() })
+                if (!stop) scheduleReconnect("disconnect status=$status")
+                UiRefreshBus.requestStatusRefresh()
+            }
+        }
+    }
+
+    private fun startDiscovery(gatt: BluetoothGatt) {
+        if (stop || gatt !== mBluetoothGatt || phase != Phase.DISCOVERING) return
+        handler.removeCallbacks(discoveryRetryRunnable)
+        handler.postDelayed(discoveryRetryRunnable, DISCOVERY_RETRY_MS)
+        if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
+            Log.w(TAG, "discoverServices refused serial=$SerialNumber")
+        }
+    }
+
+    private val discoveryRetryRunnable = Runnable {
+        val gatt = mBluetoothGatt ?: return@Runnable
+        if (phase != Phase.DISCOVERING) return@Runnable
+        if (discoveryRetries < DISCOVERY_MAX_RETRIES) {
+            discoveryRetries++
+            Log.w(TAG, "service discovery retry $discoveryRetries serial=$SerialNumber")
+            startDiscovery(gatt)
+        } else {
+            Log.w(TAG, "service discovery failed; disconnecting serial=$SerialNumber")
+            reconnectNow("service discovery failed")
+        }
+    }
+
+    override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+        if (!isCurrentGatt(gatt)) return
+        handler.post { handleServicesDiscovered(gatt, status) }
+    }
+
+    private fun handleServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+        if (stop || gatt !== mBluetoothGatt || phase != Phase.DISCOVERING) return
+        val service = if (status == BluetoothGatt.GATT_SUCCESS) gatt.getService(SibionicsConstants.SERVICE_FF30) else null
+        notifyChar = service?.getCharacteristic(SibionicsConstants.CHAR_NOTIFY_FF31)
+        writeChar = service?.getCharacteristic(SibionicsConstants.CHAR_WRITE_FF32)
+        if (notifyChar == null || writeChar == null) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                rejectIncompatibleDevice(gatt, if (service == null) "FF30 missing" else "FF31/FF32 missing")
+            } else {
+                Log.w(TAG, "service discovery status=$status serial=$SerialNumber")
+            }
+            return
+        }
+        handler.removeCallbacks(discoveryRetryRunnable)
+        // Diagnostics only: log model/serial strings; identity for auth is the BLE
+        // address (vendor E5 semantics), never these values, in this build.
+        val infoService = gatt.getService(UUID_DEVICE_INFO)
+        val modelChar = infoService?.getCharacteristic(UUID_MODEL_NUMBER)
+        val serialChar = infoService?.getCharacteristic(UUID_SERIAL_NUMBER)
+        val queue = listOfNotNull(modelChar, serialChar)
+        if (queue.isNotEmpty()) {
+            phase = Phase.READING_INFO
+            infoReadsRemaining = queue.size
+            Log.i(
+                TAG,
+                "device info model=${modelChar != null} serial=${serialChar != null} serial=$SerialNumber",
+            )
+            handler.postDelayed(infoReadTimeoutRunnable, INFO_READ_TIMEOUT_MS)
+            queue.firstOrNull()?.let { runCatching { gatt.readCharacteristic(it) } }
+        } else {
+            enableNotifications(gatt)
+        }
+    }
+
+    private fun rejectIncompatibleDevice(gatt: BluetoothGatt, reason: String) {
+        val address = SibionicsConstants.normalizeBleAddress(gatt.device?.address) ?: knownBleAddress()
+        incompatibleAddress = address
+        lastFailure = "Not a Sibionics GS1 Pro sensor ($reason)"
+        Log.w(TAG, "rejecting $address: $reason; not reconnecting serial=$SerialNumber")
+        handler.removeCallbacks(reconnectRunnable)
+        prepareForReconnect()
+        phase = Phase.ERROR
+        setStatus(lastFailure)
+    }
+
+    private fun isIncompatible(address: String?): Boolean {
+        val rejected = incompatibleAddress ?: return false
+        return SibionicsConstants.normalizeBleAddress(address)?.equals(rejected, ignoreCase = true) == true
+    }
+
+    private val infoReadTimeoutRunnable = Runnable {
+        if (phase == Phase.READING_INFO) {
+            Log.w(TAG, "device info read timed out; continuing serial=$SerialNumber")
+            val gatt = mBluetoothGatt ?: return@Runnable
+            enableNotifications(gatt)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+        handleCharacteristicRead(gatt, characteristic, characteristic.value ?: ByteArray(0), status)
+    }
+
+    override fun onCharacteristicRead(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        status: Int,
+    ) {
+        handleCharacteristicRead(gatt, characteristic, value, status)
+    }
+
+    private fun handleCharacteristicRead(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        status: Int,
+    ) {
+        if (characteristic.uuid != UUID_MODEL_NUMBER && characteristic.uuid != UUID_SERIAL_NUMBER) return
+        if (!isCurrentGatt(gatt)) return
+        val snapshot = value.copyOf()
+        handler.post {
+            if (gatt !== mBluetoothGatt || phase != Phase.READING_INFO) return@post
+            val text = snapshot.toString(Charsets.UTF_8).trim { it <= ' ' }
+            Log.i(
+                TAG,
+                "device info ${characteristic.uuid} status=$status text='$text' " +
+                    "hex=${SibionicsProtocol.toHex(snapshot)} serial=$SerialNumber",
+            )
+            infoReadsRemaining--
+            val infoService = gatt.getService(UUID_DEVICE_INFO)
+            val next = if (characteristic.uuid == UUID_MODEL_NUMBER) {
+                infoService?.getCharacteristic(UUID_SERIAL_NUMBER)
+            } else {
+                null
+            }
+            if (next != null && infoReadsRemaining > 0 &&
+                runCatching { gatt.readCharacteristic(next) }.getOrDefault(false)
+            ) {
+                return@post
+            }
+            handler.removeCallbacks(infoReadTimeoutRunnable)
+            enableNotifications(gatt)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableNotifications(gatt: BluetoothGatt) {
+        val ch = notifyChar ?: return reconnectNow("notify characteristic lost")
+        phase = Phase.ENABLING_NOTIFY
+        gatt.setCharacteristicNotification(ch, true)
+        val descriptor = ch.getDescriptor(SibionicsConstants.CCCD)
+        if (descriptor == null) {
+            startHandshake()
+            return
+        }
+        descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        if (!runCatching { gatt.writeDescriptor(descriptor) }.getOrDefault(false)) {
+            Log.w(TAG, "CCCD write refused; starting handshake anyway serial=$SerialNumber")
+            startHandshake()
+        } else {
+            armStepTimeout("cccd", HANDSHAKE_STEP_TIMEOUT_MS)
+        }
+    }
+
+    override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+        if (!isCurrentGatt(gatt)) return
+        if (descriptor.characteristic?.uuid != SibionicsConstants.CHAR_NOTIFY_FF31) return
+        handler.post {
+            if (gatt !== mBluetoothGatt || phase != Phase.ENABLING_NOTIFY) return@post
+            if (status != BluetoothGatt.GATT_SUCCESS) Log.w(TAG, "CCCD write status=$status serial=$SerialNumber")
+            startHandshake()
+        }
+    }
+
+    override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+        if (!isCurrentGatt(gatt)) return
+        if (status == BluetoothGatt.GATT_SUCCESS) this.mtu = mtu
+        Log.i(TAG, "MTU changed mtu=$mtu status=$status serial=$SerialNumber")
+    }
+
+    override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+        if (status != BluetoothGatt.GATT_SUCCESS) Log.w(TAG, "write ${characteristic.uuid} status=$status")
+        if (!isCurrentGatt(gatt) || characteristic.uuid != SibionicsConstants.CHAR_WRITE_FF32) return
+        handler.post {
+            if (gatt !== mBluetoothGatt || !writeInFlight) return@post
+            handler.removeCallbacks(writeCallbackTimeoutRunnable)
+            writeInFlight = false
+            pumpWrites()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+        if (!isCurrentGatt(gatt)) return
+        if (characteristic.uuid == SibionicsConstants.CHAR_NOTIFY_FF31) {
+            val bytes = characteristic.value ?: ByteArray(0)
+            handler.post { handleIncoming(bytes) }
+        }
+    }
+
+    override fun onCharacteristicChanged(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+    ) {
+        if (!isCurrentGatt(gatt)) return
+        if (characteristic.uuid == SibionicsConstants.CHAR_NOTIFY_FF31) {
+            handler.post { handleIncoming(value) }
+        }
+    }
+
+    private fun isCurrentGatt(gatt: BluetoothGatt): Boolean {
+        val active = mBluetoothGatt
+        return gatt !== retiredGatt && (active == null || gatt === active)
+    }
+
+    // ---- handshake / session driving ----
+
+    private fun startHandshake() {
+        if (phase == Phase.HANDSHAKE || phase == Phase.STREAMING) return
+        handler.removeCallbacks(stepTimeoutRunnable)
+        val address = knownBleAddress()
+        val key = sessionKey
+        if (address == null || key == null) {
+            lastFailure = "GS1 Pro identity/session key unavailable"
+            Log.w(TAG, "no BLE address or session key; not handshaking serial=$SerialNumber")
+            phase = Phase.ERROR
+            setStatus(lastFailure)
+            scheduleReconnect("identity unavailable", FAILED_RECONNECT_DELAY_MS)
+            return
+        }
+        val macProtocol = SibionicsV3Protocol.macStringToProtocolBytes(address)
+        if (macProtocol.all { it == 0xFF.toByte() }) {
+            lastFailure = "GS1 Pro identity unavailable"
+            Log.w(TAG, "invalid identity MAC from address=$address; not handshaking")
+            phase = Phase.ERROR
+            setStatus(lastFailure)
+            scheduleReconnect("identity unavailable", FAILED_RECONNECT_DELAY_MS)
+            return
+        }
+        lastFailure = ""
+        val cursor = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, SerialNumber) } ?: 0
+        val newSession = SibionicsGs1ProSession(
+            macProtocol6 = macProtocol,
+            sessionKey = key,
+            userIdBytes = SibionicsV3Protocol.userIdBytes(userId),
+            sensCode = sensCode,
+            nowSec = { System.currentTimeMillis() / 1000L },
+            initialCursor = cursor,
+        )
+        session = newSession
+        phase = Phase.HANDSHAKE
+        setStatus("Authenticating")
+        Log.i(
+            TAG,
+            "handshake address=$address mac=${SibionicsProtocol.toHex(macProtocol)} " +
+                "sens=${sensCode != null} cursor=$cursor mtu=$mtu serial=$SerialNumber",
+        )
+        apply(newSession.start())
+    }
+
+    private fun handleIncoming(bytes: ByteArray) {
+        val current = session ?: return
+        if (stop) return
+        lastFrameMs = System.currentTimeMillis()
+        armHighPriorityCap()
+        Log.i(
+            TAG,
+            "rx ${bytes.size}B ${bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }} serial=$SerialNumber",
+        )
+        apply(current.onNotification(bytes))
+    }
+
+    private fun apply(actions: List<SibionicsGs1ProSession.Action>) {
+        val current = session
+        var sentAny = false
+        for (action in actions) {
+            if (action is SibionicsGs1ProSession.Action.Send) sentAny = true
+            when (action) {
+                is SibionicsGs1ProSession.Action.Send -> enqueueWrite(action)
+                is SibionicsGs1ProSession.Action.Note ->
+                    Log.i(TAG, "session: ${action.text} serial=$SerialNumber")
+
+                is SibionicsGs1ProSession.Action.Page -> {
+                    lastPageMs = System.currentTimeMillis()
+                    logPage(action)
+                }
+
+                is SibionicsGs1ProSession.Action.HistoryEnded ->
+                    Log.i(TAG, "history ended detail=${action.detail} serial=$SerialNumber")
+
+                is SibionicsGs1ProSession.Action.HistoryRefused ->
+                    Log.w(TAG, "history refused detail=${action.detail} serial=$SerialNumber")
+
+                is SibionicsGs1ProSession.Action.Failed -> {
+                    onSessionFailed(action.reason)
+                    return
+                }
+            }
+        }
+        if (current == null || current !== session) return
+        when (current.currentState) {
+            SibionicsGs1ProSession.State.STREAMING -> {
+                handler.removeCallbacks(stepTimeoutRunnable)
+                if (phase != Phase.STREAMING) {
+                    phase = Phase.STREAMING
+                    lastPageMs = System.currentTimeMillis()
+                    scheduleStaleDataCheck()
+                    Log.i(TAG, "streaming (log-only) serial=$SerialNumber")
+                }
+                setStatus(waitingForDataStatus())
+            }
+
+            SibionicsGs1ProSession.State.AUTH ->
+                if (sentAny) armStepTimeout("auth", AUTH_STEP_TIMEOUT_MS)
+
+            SibionicsGs1ProSession.State.CLOCK, SibionicsGs1ProSession.State.ACTIVATE ->
+                if (sentAny) armStepTimeout(current.currentState.name, HANDSHAKE_STEP_TIMEOUT_MS)
+
+            else -> Unit
+        }
+    }
+
+    private fun logPage(action: SibionicsGs1ProSession.Action.Page) {
+        val arrivalMs = System.currentTimeMillis()
+        Log.i(
+            TAG,
+            "page cmd=0x${action.cmd.toString(16)} count=${action.records.size} arrivalMs=$arrivalMs " +
+                "serial=$SerialNumber",
+        )
+        var maxIndex = -1
+        for (rec in action.records) {
+            if (rec.index > maxIndex) maxIndex = rec.index
+            val algoBytes = byteArrayOf(
+                (rec.algorithmGlucose and 0xFF).toByte(),
+                ((rec.algorithmGlucose shr 8) and 0xFF).toByte(),
+            )
+            val algoDecoded = SibionicsV3Protocol.decryptAlgorithmGlucose(algoBytes)
+            val algoU16 = (algoDecoded[0].toInt() and 0xFF) or ((algoDecoded[1].toInt() and 0xFF) shl 8)
+            Log.i(
+                TAG,
+                "record idx=${rec.index} reindex=${rec.reindex} tempRaw=${rec.temp} dumpRaw=${rec.dump} " +
+                    "current=${rec.current} display=${rec.displayGlucose} algorithmRaw=${rec.algorithmGlucose} " +
+                    "algorithmDecoded=$algoU16 trend=${rec.trend} presentCstate=${rec.presentCstate} " +
+                    "algorithmCstate=${rec.algorithmCstate} tstate=${rec.tstate} dstate=${rec.dstate} " +
+                    "reserved=${rec.algorithmReserved} ce=${rec.ceVoltage} re=${rec.reVoltage} " +
+                    "arrivalMs=$arrivalMs serial=$SerialNumber",
+            )
+        }
+        if (maxIndex >= 0) {
+            Applic.app?.let { SibionicsRegistry.saveLastIndex(it, SerialNumber, maxIndex) }
+        }
+    }
+
+    private fun onSessionFailed(reason: String) {
+        Log.w(TAG, "session failed: $reason serial=$SerialNumber")
+        lastFailure = "GS1 Pro: $reason"
+        phase = Phase.ERROR
+        setStatus(lastFailure)
+        reconnectNow(reason, FAILED_RECONNECT_DELAY_MS)
+    }
+
+    private var stepTimeoutKey: String = ""
+
+    private fun armStepTimeout(key: String, delayMs: Long) {
+        if (key == stepTimeoutKey) return
+        stepTimeoutKey = key
+        handler.removeCallbacks(stepTimeoutRunnable)
+        handler.postDelayed(stepTimeoutRunnable, delayMs)
+    }
+
+    private val stepTimeoutRunnable = Runnable {
+        stepTimeoutKey = ""
+        val current = session
+        if (current == null) {
+            if (phase == Phase.ENABLING_NOTIFY) {
+                Log.w(TAG, "CCCD write never confirmed; starting handshake serial=$SerialNumber")
+                startHandshake()
+            }
+            return@Runnable
+        }
+        Log.w(TAG, "step timeout state=${current.currentState} serial=$SerialNumber")
+        apply(current.onStepTimeout())
+    }
+
+    // ---- writes ----
+
+    private fun enqueueWrite(send: SibionicsGs1ProSession.Action.Send) {
+        val sensitive = send.label == "auth" || send.label == "bindin-single"
+        Log.i(TAG, "queue ${send.label} ${loggable(send.wire, sensitive)} serial=$SerialNumber")
+        writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive))
+        pumpWrites()
+    }
+
+    /** Auth/BindIn frames carry session-key material; log only header + length. */
+    private fun loggable(bytes: ByteArray, sensitive: Boolean): String =
+        if (sensitive) {
+            "${bytes.copyOf(minOf(3, bytes.size)).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }} …(${bytes.size} bytes, redacted)"
+        } else {
+            bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        }
+
+    private fun pumpWrites() {
+        if (writeInFlight) return
+        val pending = writeQueue.peekFirst() ?: return
+        val gatt = mBluetoothGatt
+        val ch = writeChar
+        if (gatt == null || ch == null) {
+            writeQueue.clear()
+            return
+        }
+        if (issueWrite(gatt, ch, pending.bytes)) {
+            writeQueue.removeFirst()
+            writeAttempts = 0
+            writeInFlight = true
+            handler.removeCallbacks(writeCallbackTimeoutRunnable)
+            handler.postDelayed(writeCallbackTimeoutRunnable, WRITE_CALLBACK_TIMEOUT_MS)
+            Log.i(TAG, "write ${pending.label} ${loggable(pending.bytes, pending.sensitive)}")
+            return
+        }
+        writeAttempts++
+        if (writeAttempts >= WRITE_RETRY_MAX_ATTEMPTS) {
+            Log.w(TAG, "write ${pending.label} gave up after $writeAttempts attempts")
+            writeQueue.removeFirst()
+            writeAttempts = 0
+            handler.post(::pumpWrites)
+        } else {
+            handler.removeCallbacks(writeRetryRunnable)
+            handler.postDelayed(writeRetryRunnable, WRITE_RETRY_DELAY_MS)
+        }
+    }
+
+    private val writeRetryRunnable = Runnable { pumpWrites() }
+
+    private val writeCallbackTimeoutRunnable = Runnable {
+        if (writeInFlight && mBluetoothGatt != null) {
+            Log.w(TAG, "write callback timeout; reconnecting serial=$SerialNumber")
+            reconnectNow("write callback timeout")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun issueWrite(gatt: BluetoothGatt, ch: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
+        ch.writeType = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) {
+            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        } else {
+            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        }
+        ch.value = bytes
+        return runCatching { gatt.writeCharacteristic(ch) }.getOrDefault(false)
+    }
+
+    // ---- timers / reconnect ----
+
+    private fun scheduleStaleDataCheck() {
+        handler.removeCallbacks(staleDataRunnable)
+        handler.postDelayed(staleDataRunnable, STALE_DATA_CHECK_MS)
+    }
+
+    private val staleDataRunnable = Runnable {
+        val current = session ?: return@Runnable
+        if (stop || phase != Phase.STREAMING) return@Runnable
+        if (System.currentTimeMillis() - lastPageMs > STALE_DATA_DISCONNECT_MS) {
+            reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
+            return@Runnable
+        }
+        apply(current.requestNextPage())
+        scheduleStaleDataCheck()
+    }
+
+    private fun armLinkWatchdog() {
+        handler.removeCallbacks(linkWatchdogRunnable)
+        handler.postDelayed(linkWatchdogRunnable, LINK_WATCHDOG_MS)
+    }
+
+    private val linkWatchdogRunnable = Runnable {
+        if (stop || mBluetoothGatt == null) return@Runnable
+        if (System.currentTimeMillis() - lastFrameMs >= LINK_WATCHDOG_MS) {
+            reconnectNow("link watchdog (phase=$phase)")
+        } else {
+            armLinkWatchdog()
+        }
+    }
+
+    private fun armConnectCallbackTimeout(requestedDelayMs: Long) {
+        handler.removeCallbacks(connectCallbackTimeoutRunnable)
+        handler.postDelayed(
+            connectCallbackTimeoutRunnable,
+            SibionicsSessionPolicy.connectCallbackTimeoutDelayMs(
+                requestedDelayMs = requestedDelayMs,
+                callbackTimeoutMs = CONNECT_CALLBACK_TIMEOUT_MS,
+            ),
+        )
+    }
+
+    private val connectCallbackTimeoutRunnable = Runnable {
+        if (!SibionicsSessionPolicy.shouldRecoverSetupTimeout(
+                isPending = phase == Phase.CONNECTING,
+                isStopped = stop,
+                isPaused = false,
+            )
+        ) {
+            return@Runnable
+        }
+        Log.w(TAG, "connectGatt callback timeout serial=$SerialNumber")
+        prepareForReconnect()
+        setStatus(connectingStatus())
+        scheduleReconnect("connectGatt callback timeout")
+    }
+
+    private fun armHighPriorityCap() {
+        if (connectionPrioritySettled || highPriorityCapArmed) return
+        highPriorityCapArmed = true
+        handler.postDelayed(highPriorityCapRunnable, HIGH_PRIORITY_MAX_MS)
+    }
+
+    private val highPriorityCapRunnable = Runnable {
+        if (!stop && mBluetoothGatt != null) settleConnectionPriority()
+    }
+
+    private fun settleConnectionPriority() {
+        handler.removeCallbacks(highPriorityCapRunnable)
+        if (connectionPrioritySettled) return
+        connectionPrioritySettled = true
+        val connectedGatt = mBluetoothGatt ?: return
+        handler.postDelayed({
+            if (!stop && mBluetoothGatt === connectedGatt) {
+                runCatching { connectedGatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
+                Log.d(TAG, "settled BLE priority serial=$SerialNumber")
+            }
+        }, PRIORITY_SETTLE_DELAY_MS)
+    }
+
+    private val reconnectRunnable = Runnable {
+        if (!stop) {
+            prepareForReconnect()
+            connectDevice(0)
+        }
+    }
+
+    private fun scheduleReconnect(reason: String, delayMs: Long = RECONNECT_DELAY_MS) {
+        if (stop) return
+        Log.i(TAG, "reconnect in ${delayMs}ms: $reason serial=$SerialNumber")
+        handler.removeCallbacks(reconnectRunnable)
+        handler.postDelayed(reconnectRunnable, delayMs.coerceAtLeast(0L))
+    }
+
+    private fun reconnectNow(reason: String, delayMs: Long = RECONNECT_DELAY_MS) {
+        prepareForReconnect()
+        scheduleReconnect(reason, delayMs)
+    }
+
+    private fun resetConnectionState() {
+        session = null
+        stepTimeoutKey = ""
+        discoveryRetries = 0
+        notifyChar = null
+        writeChar = null
+        writeQueue.clear()
+        writeInFlight = false
+        writeAttempts = 0
+        mtu = 23
+        infoReadsRemaining = 0
+        handler.removeCallbacks(discoveryRetryRunnable)
+        handler.removeCallbacks(infoReadTimeoutRunnable)
+        handler.removeCallbacks(stepTimeoutRunnable)
+        handler.removeCallbacks(staleDataRunnable)
+        handler.removeCallbacks(linkWatchdogRunnable)
+        handler.removeCallbacks(writeRetryRunnable)
+        handler.removeCallbacks(writeCallbackTimeoutRunnable)
+        handler.removeCallbacks(highPriorityCapRunnable)
+    }
+
+    @Synchronized
+    private fun prepareForReconnect() {
+        handler.removeCallbacks(connectCallbackTimeoutRunnable)
+        resetConnectionState()
+        retiredGatt = mBluetoothGatt
+        mActiveBluetoothDevice = null
+        phase = Phase.IDLE
+        closeGattTransport()
+    }
+
+    // ---- maintenance / UI: log-only driver publishes no glucose ----
+
+    override fun supportsResetAction(): Boolean = false
+
+    override fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? = null
+
+    override fun getManagedUiSnapshot(activeSensorId: String?): ManagedSensorUiSnapshot =
+        ManagedSensorUiSnapshot(
+            serial = SerialNumber,
+            displayName = mygetDeviceName(),
+            deviceAddress = mActiveDeviceAddress ?: record?.address ?: "Unknown",
+            uiFamily = ManagedSensorUiFamily.SIBIONICS,
+            connectionStatus = if (phase == Phase.STREAMING) connectedStatus() else constatstatusstr.orEmpty(),
+            detailedStatus = getDetailedBleStatus(),
+            subtitleStatus = getDetailedBleStatus().ifBlank { constatstatusstr.orEmpty() },
+            showConnectionStatusInDetails = true,
+            startTimeMs = 0L,
+            officialEndMs = 0L,
+            expectedEndMs = 0L,
+            isUiEnabled = !stop,
+            isActive = SensorIdentity.matches(activeSensorId, SerialNumber),
+            rssi = readrssi,
+            dataptr = 0L,
+            viewMode = viewMode,
+            supportsDisplayModes = false,
+            supportsManualCalibration = false,
+            supportsHardwareReset = false,
+            supportsClearCalibration = false,
+            sensorDetailTelemetry = "GS1 Pro experimental • log-only",
+            isVendorPaired = true,
+            isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
+            sensorRemainingHours = -1,
+            sensorAgeHours = -1,
+            batteryPercent = -1,
+            vendorModel = "Sibionics GS1 Pro",
+        )
+
+    override fun getDetailedBleStatus(): String {
+        if (stop) return disconnectedStatus()
+        return when (phase) {
+            Phase.IDLE -> lastFailure.ifBlank { disconnectedStatus() }
+            Phase.CONNECTING -> connectingStatus()
+            Phase.DISCOVERING -> "Discovering"
+            Phase.READING_INFO -> "Reading device info"
+            Phase.ENABLING_NOTIFY -> "Subscribing"
+            Phase.HANDSHAKE -> session?.currentState?.let { handshakeLabel(it) } ?: "Authenticating"
+            Phase.STREAMING -> waitingForDataStatus()
+            Phase.ERROR -> lastFailure.ifBlank { "Error" }
+        }
+    }
+
+    private fun handshakeLabel(state: SibionicsGs1ProSession.State): String = when (state) {
+        SibionicsGs1ProSession.State.AUTH -> "Authenticating"
+        SibionicsGs1ProSession.State.CLOCK -> "Reading clock"
+        SibionicsGs1ProSession.State.ACTIVATE -> "Activating"
+        SibionicsGs1ProSession.State.STREAMING -> waitingForDataStatus()
+        else -> "Requesting data"
+    }
+
+    private fun connectedStatus(): String =
+        runCatching { Applic.app.getString(R.string.status_connected) }.getOrDefault("Connected")
+
+    private fun disconnectedStatus(): String =
+        runCatching { Applic.app.getString(R.string.status_disconnected) }.getOrDefault("Disconnected")
+
+    private fun connectingStatus(): String =
+        runCatching { Applic.app.getString(R.string.connecting) }.getOrDefault("Connecting...")
+
+    private fun waitingForDataStatus(): String =
+        runCatching { Applic.app.getString(R.string.status_waiting_for_data) }
+            .getOrDefault("Connected, waiting for data...")
+
+    private fun setStatus(status: String) {
+        constatstatusstr = status
+        UiRefreshBus.requestStatusRefresh()
+    }
+
+    private fun knownBleAddress(): String? =
+        SibionicsConstants.normalizeBleAddress(mActiveDeviceAddress)
+            ?: SibionicsConstants.normalizeBleAddress(record?.address)
+            ?: SibionicsConstants.normalizeBleAddress(SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.address)
+
+    @Suppress("DEPRECATION")
+    private fun hydrateBluetoothDeviceFromAddress(): Boolean {
+        val address = knownBleAddress() ?: return false
+        mActiveDeviceAddress = address
+        if (mActiveBluetoothDevice?.address?.equals(address, ignoreCase = true) == true) return true
+        val adapter = runCatching {
+            (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+                ?: BluetoothAdapter.getDefaultAdapter()
+        }.getOrNull() ?: return false
+        mActiveBluetoothDevice = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
+        return mActiveBluetoothDevice != null
+    }
+}

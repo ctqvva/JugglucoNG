@@ -1,0 +1,186 @@
+package tk.glucodata.drivers.sibionics
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SibionicsGs1ProSessionTest {
+    private val p = SibionicsV3Protocol
+    private val macProtocol = hex("B77F87E25AF1")
+    private val iv = p.registeredIv(macProtocol)
+    private val sessionKey = "GKSHGDU0TYA456G4".toByteArray(Charsets.US_ASCII)
+    private val userIdBytes = p.userIdBytes("123456789")
+    private val sens = p.sensCodeBytes("1A2B")
+    private val nowSec = 1_700_000_000L
+
+    private fun hex(s: String): ByteArray =
+        ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    private fun newSession(sensCode: ByteArray? = sens, cursor: Int = 0) =
+        SibionicsGs1ProSession(macProtocol, sessionKey, userIdBytes, sensCode, { nowSec }, cursor)
+
+    private fun enc(plain: ByteArray): ByteArray =
+        p.applyCipher(SibionicsV3Protocol.FrameCipher.REGISTERED, iv, plain)
+
+    private fun u16le(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())
+
+    private fun i32le(v: Int) = ByteArray(4) { i -> ((v ushr (i * 8)) and 0xFF).toByte() }
+
+    private fun clockReply(activationSec: Int): ByteArray {
+        val payload = byteArrayOf(3) + u16le(7) + i32le(activationSec) +
+            i32le(1_700_000_100) + i32le(1_699_999_000.toInt()) + u16le(42)
+        return enc(p.frame(0xF0, payload))
+    }
+
+    private fun authOk(session: SibionicsGs1ProSession) {
+        session.start()
+        val actions = session.onNotification(enc(p.frame(0xE2, byteArrayOf(1, 0))))
+        assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Send && it.label == "clock-query" })
+    }
+
+    @Test
+    fun startSendsRegisteredAuth() {
+        val actions = newSession().start()
+        assertEquals(1, actions.size)
+        val send = actions[0] as SibionicsGs1ProSession.Action.Send
+        assertEquals("auth", send.label)
+        val plain = p.decryptRegistered(send.wire, iv)
+        assertEquals(0xE2, plain[1].toInt() and 0xFF)
+        assertEquals(38, plain.size)
+    }
+
+    @Test
+    fun authRefusedFailsWithTranslatedError() {
+        val session = newSession()
+        session.start()
+        val actions = session.onNotification(enc(p.frame(0xE2, byteArrayOf(0, 4))))
+        val failed = actions.filterIsInstance<SibionicsGs1ProSession.Action.Failed>()
+        assertEquals(1, failed.size)
+        assertTrue(failed[0].reason.contains("error=25"))
+    }
+
+    @Test
+    fun authPlainFallbackOnTimeout() {
+        val session = newSession()
+        session.start()
+        val retry = session.onStepTimeout()
+        val send = retry.filterIsInstance<SibionicsGs1ProSession.Action.Send>().single()
+        assertEquals("auth", send.label)
+        // Plain wire frame is readable without decryption.
+        assertEquals(0xE2, send.wire[1].toInt() and 0xFF)
+        // Plain ACK completes auth and keeps PLAIN cipher for the clock query.
+        val actions = session.onNotification(p.frame(0xE2, byteArrayOf(1, 0)))
+        val clockSend = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().single()
+        assertEquals("clock-query", clockSend.label)
+        assertEquals(
+            "03 F0 03 0A",
+            clockSend.wire.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) },
+        )
+    }
+
+    @Test
+    fun secondAuthTimeoutFails() {
+        val session = newSession()
+        session.start()
+        session.onStepTimeout()
+        val failed = session.onStepTimeout().filterIsInstance<SibionicsGs1ProSession.Action.Failed>()
+        assertEquals(1, failed.size)
+    }
+
+    @Test
+    fun alreadyActivatedAttachesReadOnly() {
+        val session = newSession()
+        authOk(session)
+        val actions = session.onNotification(clockReply(1_699_000_000))
+        assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("already activated") })
+        val sends = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+        assertEquals(listOf("history"), sends.map { it.label })
+        // No BindIn was sent.
+        assertTrue(sends.none { it.label == "bindin-single" })
+    }
+
+    @Test
+    fun factoryNewWithSensActivatesThenStreams() {
+        val session = newSession()
+        authOk(session)
+        val actions = session.onNotification(clockReply(0))
+        val bindin = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().single()
+        assertEquals("bindin-single", bindin.label)
+        val plain = p.decryptRegistered(bindin.wire, iv)
+        assertEquals(0x38, plain[1].toInt() and 0xFF)
+        assertEquals(23, plain.size)
+
+        val ack = p.frame(
+            0x38,
+            byteArrayOf(1, 0) + i32le(nowSec.toInt()) + byteArrayOf(3),
+        )
+        val after = session.onNotification(enc(ack))
+        assertTrue(after.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("activated itime=") })
+        assertTrue(after.filterIsInstance<SibionicsGs1ProSession.Action.Send>().any { it.label == "history" })
+    }
+
+    @Test
+    fun factoryNewWithoutSensStaysReadOnly() {
+        val session = newSession(sensCode = null)
+        authOk(session)
+        val actions = session.onNotification(clockReply(0))
+        assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("not activating") })
+        assertTrue(actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().none { it.label == "bindin-single" })
+    }
+
+    @Test
+    fun clockTimeoutAttachesReadOnly() {
+        val session = newSession()
+        authOk(session)
+        val actions = session.onStepTimeout()
+        assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Send && it.label == "history" })
+    }
+
+    @Test
+    fun activationRejectedFails() {
+        val session = newSession()
+        authOk(session)
+        session.onNotification(clockReply(0))
+        val ack = p.frame(0x38, byteArrayOf(0, 2) + i32le(0) + byteArrayOf(0))
+        val actions = session.onNotification(enc(ack))
+        assertTrue(actions.filterIsInstance<SibionicsGs1ProSession.Action.Failed>().isNotEmpty())
+    }
+
+    @Test
+    fun fragmentedPageReassemblyAndCursorAdvance() {
+        val session = newSession()
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // -> streaming, history sent
+
+        val rec = ByteArray(16) { it.toByte() }
+        val payload = byteArrayOf(2) + u16le(100) + rec + rec + u16le(7)
+        val wire = enc(p.frame(0x39, payload))
+        // Feed in three fragments; only the last completes the frame.
+        val a1 = session.onNotification(wire.copyOfRange(0, 5))
+        val a2 = session.onNotification(wire.copyOfRange(5, 20))
+        assertTrue(a1.filterIsInstance<SibionicsGs1ProSession.Action.Page>().isEmpty())
+        assertTrue(a2.filterIsInstance<SibionicsGs1ProSession.Action.Page>().isEmpty())
+        val a3 = session.onNotification(wire.copyOfRange(20, wire.size))
+        val pages = a3.filterIsInstance<SibionicsGs1ProSession.Action.Page>()
+        assertEquals(1, pages.size)
+        assertEquals(2, pages[0].records.size)
+        assertEquals(100, pages[0].records[0].index)
+        assertEquals(8, pages[0].records[0].reindex)
+
+        // History ACK with cursor advanced -> next request at cursor+1.
+        val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(0, 0))))
+        val sends = ack.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+        assertEquals(1, sends.size)
+        val plain = p.decryptRegistered(sends[0].wire, iv)
+        assertEquals(102, plain[2].toInt() and 0xFF or ((plain[3].toInt() and 0xFF) shl 8))
+    }
+
+    @Test
+    fun garbageDuringAuthDoesNotAdvance() {
+        val session = newSession()
+        session.start()
+        val actions = session.onNotification(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        assertTrue(actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().isEmpty())
+        assertEquals(SibionicsGs1ProSession.State.AUTH, session.currentState)
+    }
+}
