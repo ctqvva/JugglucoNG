@@ -35,7 +35,11 @@ import tk.glucodata.drivers.ManagedSensorViewModeStore
  * and stores the sensor's display field to Room history + the native
  * mirror for graphs. Nothing is live-published: no readings reach
  * alarms or automated insulin delivery, and the managed current
- * snapshot stays null, until hardware validation justifies more.
+ * snapshot stays null, until hardware validation justifies more. The
+ * native shell is stamped with the GS1PRO family code (10) so the native
+ * Nightscout uploader explicitly skips this sensor: unvalidated readings
+ * stay on-device (Room history + native mirror for graphs) and never
+ * reach Nightscout, alarms or automated insulin delivery.
  * Temperature/activation safeguards follow the GS3 EU clock-gated policy
  * (see docs/sibionics-gs1pro-protocol.md §12); do not add publishing
  * until hardware traces settle which record field is authoritative.
@@ -104,6 +108,8 @@ class SibionicsGs1ProBleManager(
     private var expectedSerial: String? = null
     private var pendingAddress: String? = null
     @Volatile private var matchedViaIdentity: Boolean = false
+    /** Positively identified on this connection (see startHandshake); storage is gated on it. */
+    @Volatile private var identityVerifiedForStorage: Boolean = false
     @Volatile private var activationAnchorMs: Long = 0L
     @Volatile private var lastStoredIndex: Int = 0
     private var nativeShellStartSec: Long = 0L
@@ -297,6 +303,7 @@ class SibionicsGs1ProBleManager(
         stop = true
         handler.removeCallbacksAndMessages(null)
         resetConnectionState()
+        matchedViaIdentity = false
         runCatching { mBluetoothGatt?.disconnect() }
         runCatching { mBluetoothGatt?.close() }
         mBluetoothGatt = null
@@ -368,22 +375,18 @@ class SibionicsGs1ProBleManager(
             matchedViaIdentity = true
             return true
         }
-        // Unbound records (QR/manual setup without a selected device) have no
-        // verified advertised name yet — and hardware shows GS1 Pro does not
-        // advertise GS1P/GS1H names at all. Accept any named candidate for
-        // connection only: the FF30 discovery gate still applies, the address
-        // is not persisted, and activation stays withheld (unverified) until
-        // serial verification or explicit selection binds the device.
-        // Candidates are logged so field captures show real names/addresses.
-        if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
-            expectedSerial != null && name.isNotBlank()
-        ) {
-            matchedViaIdentity = false
+        // No fallback: a record whose identity cannot be derived (e.g. manual
+        // serial entry with no Bluetooth selection) must never capture an
+        // arbitrary nearby sensor — its readings would fill this record's
+        // graph and history. Such a record connects only after the user
+        // explicitly selects the device in Bluetooth setup, which records
+        // its name/address for the matches above. Unmatched candidates are
+        // logged for field diagnostics only.
+        if (name.isNotBlank()) {
             Log.i(
                 TAG,
-                "gs1pro unverified candidate name=$name address=$address serial=$SerialNumber",
+                "gs1pro unmatched candidate name=$name address=$address serial=$SerialNumber",
             )
-            return true
         }
         return false
     }
@@ -472,6 +475,7 @@ class SibionicsGs1ProBleManager(
                 Log.i(TAG, "disconnected status=$status phase=$phase serial=$SerialNumber")
                 handler.removeCallbacks(connectCallbackTimeoutRunnable)
                 resetConnectionState()
+                matchedViaIdentity = false
                 phase = Phase.IDLE
                 runCatching { gatt.close() }
                 mBluetoothGatt = null
@@ -632,20 +636,14 @@ class SibionicsGs1ProBleManager(
     }
 
     /**
-     * Before any handshake bytes or address binding stick: when the label
-     * carried a (21) serial and the connected device reported one, they must
-     * agree. On mismatch the address saved at connect time is reverted and
-     * the device is rejected, so a nearby different GS1 Pro can never capture
-     * this record (or receive its sensitivity token at activation).
-     */
-    /**
      * Identity evidence, reconciled with hardware: the advertised name carries
      * the QR-derived identity (D22605TV9X), 0x2A24 reports GS1p-…, and 0x2A25
      * reports the protocol-order MAC (reversed BLE address) — NOT the UDI (21)
      * serial. Verification therefore uses name match + model prefix + protocol
      * MAC consistency; the (21) comparison is kept only as a diagnostic.
      * Mismatched serial representations proceed unverified (diagnostic auth
-     * and read-only acquisition allowed, activation withheld by the session);
+     * and read-only acquisition allowed, but activation is withheld by the
+     * session and readings are not stored);
      * only a device that matches nothing and is not even a GS1P/GS1H model is
      * rejected outright.
      */
@@ -666,16 +664,31 @@ class SibionicsGs1ProBleManager(
         return read.isNotEmpty() && read.equals(expected.replace(":", ""), ignoreCase = true)
     }
 
+    /** Persisted record address only — never mActiveDeviceAddress, which the
+     *  superclass sets to whatever just connected. */
+    private fun boundRecordAddress(): String? =
+        SibionicsConstants.normalizeBleAddress(record?.address)
+            ?: SibionicsConstants.normalizeBleAddress(
+                SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.address,
+            )
+
+    private fun connectedMatchesBoundAddress(connected: String?): Boolean {
+        val bound = boundRecordAddress() ?: return false
+        return SibionicsConstants.normalizeBleAddress(connected)
+            ?.equals(bound, ignoreCase = true) == true
+    }
+
     private fun verifyIdentityOrProceed(gatt: BluetoothGatt) {
         val connected = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
         val serial21Matches = readSerial != null &&
             SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)
         val macMatches = deviceSerialMatchesProtocolMac()
         val modelOk = modelIsGs1Pro()
-        val nameMatched = matchedViaIdentity
+        val boundMatches = connectedMatchesBoundAddress(connected)
+        val nameMatched = matchedViaIdentity || boundMatches
         Log.i(
             TAG,
-            "identity evidence: nameMatched=$nameMatched model=$readModel modelOk=$modelOk " +
+            "identity evidence: nameMatched=$nameMatched boundMatches=$boundMatches model=$readModel modelOk=$modelOk " +
                 "serial21Matches=$serial21Matches macMatches=$macMatches " +
                 "labelSerial=$expectedSerial deviceSerial=$readSerial address=$connected " +
                 "serial=$SerialNumber",
@@ -816,8 +829,10 @@ class SibionicsGs1ProBleManager(
         // matched by the device read, or protocol-MAC consistency with the
         // 0x2A25 read (hardware: 0x2A25 carries the reversed MAC, not (21)).
         // Communication is allowed either way; activation is not.
-        val identityVerified = matchedViaIdentity &&
+        val connectedAddress = mBluetoothGatt?.device?.address ?: mActiveBluetoothDevice?.address
+        val identityVerified = (matchedViaIdentity || connectedMatchesBoundAddress(connectedAddress)) &&
             (expectedSerial == null || serialMatches || deviceSerialMatchesProtocolMac())
+        identityVerifiedForStorage = identityVerified
         val newSession = SibionicsGs1ProSession(
             macProtocol6 = macProtocol,
             sessionKeys = sessionKeys,
@@ -944,6 +959,14 @@ class SibionicsGs1ProBleManager(
      * in the log above for field comparison.
      */
     private fun storePage(action: SibionicsGs1ProSession.Action.Page, arrivalMs: Long) {
+        if (!identityVerifiedForStorage) {
+            // Diagnostic read-only acquisition is allowed on unverified
+            // connections (records stay in the log), but nothing is stored:
+            // an unverified sensor's readings must never enter this record's
+            // history or graph.
+            Log.w(TAG, "page not stored: sensor identity unverified serial=$SerialNumber")
+            return
+        }
         if (activationAnchorMs <= 0L) {
             val anchorSec = session?.activationAnchorSec ?: 0L
             if (anchorSec > 0L) {
@@ -998,7 +1021,7 @@ class SibionicsGs1ProBleManager(
                     FloatArray(readings.size) { readings[it].mgdl },
                 )
             }.getOrDefault(false)
-            if (mirrored || storedRoom) {
+            if (mirrored && storedRoom) {
                 synchronized(this) {
                     val maxIndex = readings.maxOf { it.index }
                     if (maxIndex > lastStoredIndex) {
@@ -1006,12 +1029,29 @@ class SibionicsGs1ProBleManager(
                         Applic.app?.let { SibionicsRegistry.saveLastIndex(it, SerialNumber, maxIndex) }
                     }
                 }
+                Log.i(
+                    TAG,
+                    "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
+                        "serial=$SerialNumber",
+                )
+            } else {
+                // Cursor stays at the persisted index: the restarted session
+                // re-requests this page instead of silently losing the half
+                // that failed to store.
+                Log.e(
+                    TAG,
+                    "storage incomplete mirrored=$mirrored room=$storedRoom; cursor not advanced " +
+                        "serial=$SerialNumber",
+                )
+                handler.post {
+                    if (!stop) {
+                        reconnectNow(
+                            "history storage failed mirrored=$mirrored room=$storedRoom",
+                            FAILED_RECONNECT_DELAY_MS,
+                        )
+                    }
+                }
             }
-            Log.i(
-                TAG,
-                "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
-                    "serial=$SerialNumber",
-            )
         }
     }
 
@@ -1024,7 +1064,9 @@ class SibionicsGs1ProBleManager(
                 if (Natives.ensureSensorShellWithCapacity(name, startSec, NATIVE_STREAM_CAPACITY_MINUTES) == 0L) {
                     Natives.ensureSensorShell(name, startSec)
                 }
-                Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.SIBIONICS.nativeCode)
+                // GS1PRO family (10), not SIBIONICS: the native Nightscout
+                // uploader skips family 10 so unvalidated readings stay on-device.
+                Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.GS1PRO.nativeCode)
                 if (!Natives.hasSensorStreamCapacity(name, NATIVE_STREAM_CAPACITY_MINUTES)) {
                     Log.e(TAG, "native stream capacity unavailable for $name")
                     return@runCatching false
@@ -1283,7 +1325,11 @@ class SibionicsGs1ProBleManager(
         pendingInfoReads.clear()
         readSerial = null
         readModel = null
-        matchedViaIdentity = false
+        // matchedViaIdentity is deliberately NOT cleared here: the scan set it
+        // for this connection and resetConnectionState runs on CONNECTED,
+        // before the handshake that consumes it. It is cleared on disconnect
+        // paths (STATE_DISCONNECTED, softDisconnect, prepareForReconnect).
+        identityVerifiedForStorage = false
         handler.removeCallbacks(discoveryRetryRunnable)
         handler.removeCallbacks(infoReadTimeoutRunnable)
         handler.removeCallbacks(stepTimeoutRunnable)
@@ -1298,6 +1344,7 @@ class SibionicsGs1ProBleManager(
     private fun prepareForReconnect() {
         handler.removeCallbacks(connectCallbackTimeoutRunnable)
         resetConnectionState()
+        matchedViaIdentity = false
         retiredGatt = mBluetoothGatt
         mActiveBluetoothDevice = null
         phase = Phase.IDLE

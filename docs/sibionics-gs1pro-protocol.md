@@ -489,7 +489,17 @@ reported `iactivation_time=0` (factory-new) and refused history until
 activated. Display-field readings are stored to Room + native mirror
 for graphs with all three fields logged; nothing is live-published
 (snapshot stays null), so unvalidated values reach neither alarms
-nor automated insulin delivery. The protocol below is what that build
+nor automated insulin delivery. Storage is gated on positively
+verified identity (advertised-identity/bound-address match plus
+serial or protocol-MAC consistency): unverified connections are
+diagnostic/read-only only, and there is no automatic discovery
+fallback — a record with no derivable identity (manual serial entry)
+connects only after explicit Bluetooth selection. The storage
+cursor advances only when both the native mirror and Room writes
+succeed; any failure reconnects without advancing. The native shell
+carries managed family GS1PRO (code 10), which the native Nightscout
+uploader explicitly skips (glucose and sensor-start treatments), so
+unvalidated readings cannot reach Nightscout via the mirror. The protocol below is what that build
 executes:
 
 1. Generate a persistent random numeric userId once per sensor

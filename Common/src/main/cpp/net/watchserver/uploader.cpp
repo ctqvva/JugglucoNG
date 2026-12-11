@@ -582,6 +582,10 @@ static void uploadIobDeviceStatus() {
 
 static bool isNightscoutFollowerSensor(const SensorGlucoseData *sens);
 
+/* ManagedSensorUiFamily.GS1PRO (10): Sibionics GS1 Pro readings are unvalidated
+   and stay on-device; the uploader must never post them to Nightscout. */
+static bool isNightscoutExcludedSensor(const SensorGlucoseData *sens);
+
 //"Sensor Start" treatments so Nightscout's sage plugin shows the sensor age. One per sensor
 //started in the last 30 days. It's fine to send this treatment repeatedly since Nightscout
 //deduplicates it.
@@ -619,7 +623,7 @@ static void uploadSensorStarts(const bool useV3) {
     for(int checked=0,sensorid=nextSensorStartIndex;checked<=last;
         ++checked,sensorid=sensorid>0?sensorid-1:last) {
         const SensorGlucoseData *sens=sensors->getSensorData(sensorid);
-        if(!sens || !sens->getinfo() || isNightscoutFollowerSensor(sens))
+        if(!sens || !sens->getinfo() || isNightscoutExcludedSensor(sens))
             continue;
         const auto *info=sens->getinfo();
         const unsigned family=info->managedFamilyCode();
@@ -1020,6 +1024,15 @@ static bool isNightscoutFollowerSensor(const SensorGlucoseData *sens) {
     return sens && isNightscoutFollowerName(sens->sensid());
     }
 
+/* GS1 Pro (family 10) readings are unvalidated and stay on-device: never post them to Nightscout. */
+static bool isNightscoutExcludedSensor(const SensorGlucoseData *sens) {
+    if(isNightscoutFollowerSensor(sens))
+        return true;
+    const auto *info=sens?sens->getinfo():nullptr;
+    // 10 == ManagedSensorUiFamily.GS1PRO.nativeCode (experimental, unvalidated).
+    return info && info->managedFamilyCode()==10u;
+    }
+
 static nightscout_backlog::SensorSlotMeta inspectNightSensorSlot(const int sensorid) {
     nightscout_backlog::SensorSlotMeta meta{};
     if(sensorid<0||sensorid>sensors->last())
@@ -1253,8 +1266,8 @@ static nightscout_backlog::Pass uploadCGM3(const bool prioritizeRecent=false,con
             diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
             }
-        if(isNightscoutFollowerSensor(sens)) {
-            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
+        if(isNightscoutExcludedSensor(sens)) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,isNightscoutFollowerSensor(sens)?"follower":"excluded");
             return Turn::idle;
             }
         const auto batch=beginNightHistory(sens,sensorid);
@@ -1366,8 +1379,8 @@ static nightscout_backlog::Pass uploadCGM(const bool prioritizeRecent=false,cons
             diag.recordVisited(sensorid,sens,-1,0,-1,"unreadable");
             return Turn::idle;
             }
-        if(isNightscoutFollowerSensor(sens)) {
-            diag.recordVisited(sensorid,sens,-1,0,-1,"follower");
+        if(isNightscoutExcludedSensor(sens)) {
+            diag.recordVisited(sensorid,sens,-1,0,-1,isNightscoutFollowerSensor(sens)?"follower":"excluded");
             return Turn::idle;
             }
         const auto batch=beginNightHistory(sens,sensorid);

@@ -144,6 +144,7 @@ public final class SensorSourceResolver {
         return switch (family) {
             case AIDEX -> SENSOR_KIND_AIDEX;
             case SIBIONICS -> SENSOR_KIND_SIBIONICS;
+            case GS1PRO -> SENSOR_KIND_SIBIONICS;
             case MQ -> SENSOR_KIND_MQ;
             case ICAN -> SENSOR_KIND_ICAN;
             case ANYTIME -> SENSOR_KIND_ANYTIME;
