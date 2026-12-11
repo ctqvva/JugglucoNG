@@ -444,7 +444,7 @@
     <string name="scan_sensor_title">扫描二维码</string>
     <string name="scan_sensor_instruction">扫描 Sibionics 传感器包装盒上的二维码。</string>
     <string name="scan_sensor_instruction_sibionics2">扫描 Sibionics 2 发射器上的连接码，或在下方通过蓝牙选择发射器。</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro（中国版）通过蓝牙配对。请让传感器靠近手机，并在下方列表中选择它。实验版：仅记录诊断日志，不产生血糖读数或警报。</string>
+    <string name="scan_sensor_instruction_gs1procn">扫描 GS1 Pro 标签码，或从下方蓝牙列表选择传感器。实验版：仅记录诊断日志，不产生血糖读数或警报。</string>
     <string name="scan_qr_button">扫描二维码</string>
     <string name="select_gallery_button">从图库选择</string>
     <string name="skip_fake_sensor">跳过 (使用模拟传感器)</string>

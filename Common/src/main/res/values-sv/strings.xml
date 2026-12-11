@@ -437,7 +437,7 @@
     <string name="scan_sensor_title">Skanna QR-kod</string>
     <string name="scan_sensor_instruction">Skanna QR-koden på förpackningen till din Sibionics-sensor.</string>
     <string name="scan_sensor_instruction_sibionics2">Skanna anslutningskoden på Sibionics 2-sändaren, eller välj sändaren via Bluetooth nedan.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (Kina) paras ihop via Bluetooth. Håll sensorn nära och välj den i listan nedan. Experimentellt: endast diagnostikloggar; inga glukosvärden eller larm.</string>
+    <string name="scan_sensor_instruction_gs1procn">Skanna GS1 Pro-etikettkoden eller välj sensorn via Bluetooth nedan. Experimentellt: endast diagnostikloggar; inga glukosvärden eller larm.</string>
     <string name="scan_qr_button">Skanna QR</string>
     <string name="select_gallery_button">Välj från Galleri</string>
     <string name="skip_fake_sensor">Hoppa över (Använd falsk sensor)</string>

@@ -16,8 +16,14 @@ class SibionicsGs1ProSessionTest {
     private fun hex(s: String): ByteArray =
         ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
-    private fun newSession(sensCode: ByteArray? = sens, cursor: Int = 0) =
-        SibionicsGs1ProSession(macProtocol, sessionKey, userIdBytes, sensCode, { nowSec }, cursor)
+    private val sessionEu = "THE544U0TYITE461".toByteArray(Charsets.US_ASCII)
+
+    private fun newSession(
+        sensCode: ByteArray? = sens,
+        cursor: Int = 0,
+        keys: List<Pair<String, ByteArray>> = listOf("cn" to sessionKey),
+        now: () -> Long = { nowSec },
+    ) = SibionicsGs1ProSession(macProtocol, keys, userIdBytes, sensCode, now, cursor)
 
     private fun enc(plain: ByteArray): ByteArray =
         p.applyCipher(SibionicsV3Protocol.FrameCipher.REGISTERED, iv, plain)
@@ -41,8 +47,7 @@ class SibionicsGs1ProSessionTest {
     @Test
     fun startSendsRegisteredAuth() {
         val actions = newSession().start()
-        assertEquals(1, actions.size)
-        val send = actions[0] as SibionicsGs1ProSession.Action.Send
+        val send = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().single()
         assertEquals("auth", send.label)
         val plain = p.decryptRegistered(send.wire, iv)
         assertEquals(0xE2, plain[1].toInt() and 0xFF)
@@ -50,13 +55,36 @@ class SibionicsGs1ProSessionTest {
     }
 
     @Test
-    fun authRefusedFailsWithTranslatedError() {
+    fun authRefusedAdvancesToNextCandidateThenFails() {
         val session = newSession()
         session.start()
-        val actions = session.onNotification(enc(p.frame(0xE2, byteArrayOf(0, 4))))
-        val failed = actions.filterIsInstance<SibionicsGs1ProSession.Action.Failed>()
+        // CN REGISTERED refused (arg 4 -> translated error 25): advance to PLAIN.
+        val first = session.onNotification(enc(p.frame(0xE2, byteArrayOf(0, 4))))
+        assertTrue(first.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("error=25") })
+        val sends = first.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+        assertEquals(1, sends.size)
+        assertEquals("auth", sends[0].label)
+        assertEquals(0xE2, sends[0].wire[1].toInt() and 0xFF) // PLAIN retry: cmd readable
+        // Plain refusal exhausts the candidates.
+        val second = session.onNotification(p.frame(0xE2, byteArrayOf(0, 4)))
+        val failed = second.filterIsInstance<SibionicsGs1ProSession.Action.Failed>()
         assertEquals(1, failed.size)
-        assertTrue(failed[0].reason.contains("error=25"))
+        assertTrue(failed[0].reason.contains("exhausted"))
+    }
+
+    @Test
+    fun cnRefusalAdvancesToEuKey() {
+        val session = newSession(keys = listOf("cn" to sessionKey, "eu" to sessionEu))
+        session.start()
+        val actions = session.onNotification(enc(p.frame(0xE2, byteArrayOf(0, 4))))
+        val send = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().single()
+        assertEquals("auth", send.label)
+        val plain = p.decryptRegistered(send.wire, iv)
+        // Session-key field (frame[9..25]) now carries the EU session key.
+        assertTrue(plain.copyOfRange(9, 25).contentEquals(sessionEu))
+        // EU ack succeeds and the session proceeds on REGISTERED.
+        val after = session.onNotification(enc(p.frame(0xE2, byteArrayOf(1, 0))))
+        assertTrue(after.any { it is SibionicsGs1ProSession.Action.Send && it.label == "clock-query" })
     }
 
     @Test
@@ -227,7 +255,7 @@ class SibionicsGs1ProSessionTest {
     fun unansweredHistoryRequestIsRetriedAfterDelay() {
         var now = nowSec
         val session = SibionicsGs1ProSession(
-            macProtocol, sessionKey, userIdBytes, sens, { now }, 0,
+            macProtocol, listOf("cn" to sessionKey), userIdBytes, sens, { now }, 0,
         )
         authOk(session)
         session.onNotification(clockReply(1_699_000_000)) // streaming; history sent at start=0
@@ -240,14 +268,21 @@ class SibionicsGs1ProSessionTest {
     }
 
     @Test
-    fun emptyPageEndsHistoryRetries() {
-        val session = newSession()
+    fun emptyPageEndsHistoryRetriesUntilPollDelay() {
+        var now = nowSec
+        val session = newSession(now = { now })
         authOk(session)
         session.onNotification(clockReply(1_699_000_000))
         val empty = p.frame(0x39, byteArrayOf(0) + u16le(0) + u16le(0))
         session.onNotification(enc(empty))
-        // Ended: stale checks must not loop re-asking the same cursor.
+        // Ended: no immediate re-ask loop...
         assertTrue(session.requestNextPage().isEmpty())
+        // ...but polling for new measurements resumes after the retry delay.
+        now += 31
+        assertEquals(
+            1,
+            session.requestNextPage().filterIsInstance<SibionicsGs1ProSession.Action.Send>().size,
+        )
     }
 
     @Test

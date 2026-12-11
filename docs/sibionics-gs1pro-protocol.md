@@ -197,7 +197,13 @@ Recovered from the rebuilt dexes **[static]**:
   JugglucoNG's sensitivity short codes look. The vendor substitutes
   binary zeros for malformed codes; our core returns null instead —
   reject invalid codes at the integration boundary, never activate
-  with a fabricated sensitivity.
+  with a fabricated sensitivity. Provenance in our driver: only the
+  `(240)` field of a scanned UDI label (its last 4 characters — the
+  tail of the printed connection code, e.g. `TV9X**458C**` → `458C`)
+  is persisted as the sens token at setup; Bluetooth-list and manual
+  setups carry none, so activation stays disabled for them. The token
+  is passed through as ASCII without requiring the legacy numeric
+  sensitivity decoder to accept it.
 - **GS1 Pro activation is the with-sensitivity variant**: the flow checks
   the model number (from `0x2A25`) against prefixes `GS1P`/`GS1H`
   (`isGS1Pro`); GS1 Pro → single/dual-sensitivity BindIn, others → none.

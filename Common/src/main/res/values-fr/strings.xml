@@ -394,7 +394,7 @@
     <string name="scan_sensor_title">Scanner le code QR</string>
     <string name="scan_sensor_instruction">Scannez le code QR sur votre boîte de capteur Sibionics générique.</string>
     <string name="scan_sensor_instruction_sibionics2">Scannez le code de connexion sur le transmetteur Sibionics 2, ou choisissez le transmetteur via Bluetooth ci-dessous.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (Chine) s\'apparie par Bluetooth. Gardez le capteur à proximité et sélectionnez-le dans la liste ci-dessous. Expérimental : journaux de diagnostic uniquement ; aucune mesure de glucose ni alarme.</string>
+    <string name="scan_sensor_instruction_gs1procn">Scannez le code d\'étiquette GS1 Pro ou sélectionnez le capteur par Bluetooth ci-dessous. Expérimental : journaux de diagnostic uniquement ; aucune mesure de glucose ni alarme.</string>
     <string name="scan_qr_button">Scanner Code QR</string>
     <string name="select_gallery_button">Sélectionner depuis la Galerie</string>
     <string name="skip_fake_sensor">Ignorer (Utiliser faux capteur)</string>

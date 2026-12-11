@@ -380,7 +380,7 @@
     <string name="scan_sensor_title">Сканаваць QR-код</string>
     <string name="scan_sensor_instruction">Скайнуйце QR-код на скрынцы вашага сэнсара Sibionics.</string>
     <string name="scan_sensor_instruction_sibionics2">Адсканіруйце код падлучэння на перадатчыку Sibionics 2 або выберыце перадатчык праз Bluetooth ніжэй.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (Кітай) падключаецца па Bluetooth. Трымайце датчык побач і абярыце яго са спісу ніжэй. Эксперыментальна: толькі дыягнастычныя журналы; без паказанняў глюкозы і трывог.</string>
+    <string name="scan_sensor_instruction_gs1procn">Адсканіруйце код этыкеткі GS1 Pro або абярыце датчык па Bluetooth ніжэй. Эксперыментальна: толькі дыягнастычныя журналы; без паказанняў глюкозы і трывог.</string>
     <string name="scan_qr_button">Сканаваць QR</string>
     <string name="select_gallery_button">Выбраць з Галерэі</string>
     <string name="skip_fake_sensor">Прапусціць (Вык. фіктыўны сэнсар)</string>

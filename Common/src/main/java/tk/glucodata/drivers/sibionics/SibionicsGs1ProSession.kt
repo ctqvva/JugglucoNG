@@ -6,7 +6,8 @@ package tk.glucodata.drivers.sibionics
  * executes the returned actions.
  *
  * Sequence (vendor Java + clock-gated activation policy):
- * AuthId (REGISTERED, PLAIN fallback once) -> SysInfo subtype-3 clock query
+ * AuthId over bounded registration candidates (each REGISTERED, then PLAIN
+ * with the first key) -> SysInfo subtype-3 clock query
  * -> already-activated sensors attach read-only; only a factory-new sensor
  * (`iactivation_time == 0`) with a sensitivity code is BindIn-activated
  * -> history requests + pages. A clock timeout also attaches read-only:
@@ -14,12 +15,15 @@ package tk.glucodata.drivers.sibionics
  */
 class SibionicsGs1ProSession(
     private val macProtocol6: ByteArray,
-    private val sessionKey: ByteArray,
+    private val sessionKeys: List<Pair<String, ByteArray>>,
     private val userIdBytes: ByteArray,
     private val sensCode: ByteArray?,
     private val nowSec: () -> Long,
     initialCursor: Int = 0,
 ) {
+    init {
+        require(sessionKeys.isNotEmpty()) { "at least one session key candidate is required" }
+    }
     sealed class Action {
         data class Send(val label: String, val wire: ByteArray) : Action()
         data class Note(val text: String) : Action()
@@ -33,12 +37,14 @@ class SibionicsGs1ProSession(
 
     private var state = State.NEW
     private var cipher: SibionicsV3Protocol.FrameCipher = SibionicsV3Protocol.FrameCipher.REGISTERED
-    private var triedPlainAuth = false
+    private var authAttempt = 0
     private var cursor = initialCursor.coerceIn(0, 0xFFFF)
     private var lastRequestedFirst: Int? = null
     private var sentActivationSec: Long = 0L
     private var awaitingReply = false
     private var historyEnded = false
+    private var historyRefusedTerminal = false
+    private var historyEndedAtSec: Long = 0L
     private var lastSentSec: Long = 0L
 
     private val iv = SibionicsV3Protocol.registeredIv(macProtocol6)
@@ -49,7 +55,7 @@ class SibionicsGs1ProSession(
     fun start(): List<Action> {
         if (state != State.NEW) return listOf(Action.Failed("session already started"))
         state = State.AUTH
-        return listOf(authSend())
+        return listOf(authAttemptNote(), authSend())
     }
 
     fun onNotification(raw: ByteArray): List<Action> {
@@ -82,7 +88,17 @@ class SibionicsGs1ProSession(
             markHistorySent(first)
             return listOf(Action.Note("retrying unanswered history request"), send("history", historyFrame(first)))
         }
-        if (historyEnded) return emptyList()
+        if (historyRefusedTerminal) return emptyList()
+        if (historyEnded) {
+            // Caught up: keep polling for new measurements at a bounded cadence
+            // instead of waiting forever for an unsolicited page. The same first
+            // index is re-asked deliberately here.
+            if (nowSec() - historyEndedAtSec < HISTORY_RETRY_AFTER_SEC) return emptyList()
+            historyEnded = false
+            val first = nextFirst()
+            markHistorySent(first)
+            return listOf(Action.Note("polling for new history"), send("history", historyFrame(first)))
+        }
         val first = nextFirst()
         if (first == lastRequestedFirst) return emptyList()
         markHistorySent(first)
@@ -96,14 +112,7 @@ class SibionicsGs1ProSession(
     }
 
     fun onStepTimeout(): List<Action> = when (state) {
-        State.AUTH -> if (!triedPlainAuth) {
-            triedPlainAuth = true
-            cipher = SibionicsV3Protocol.FrameCipher.PLAIN
-            buffer.clear()
-            listOf(Action.Note("auth timeout; retrying PLAIN"), authSend())
-        } else {
-            fail("auth timeout (plain also unanswered)")
-        }
+        State.AUTH -> advanceAuthAttempt("auth timeout")
 
         State.CLOCK -> enterStreaming("clock unavailable, read only")
         State.ACTIVATE -> fail("activation timeout")
@@ -160,7 +169,7 @@ class SibionicsGs1ProSession(
         return when (state) {
             State.AUTH -> onAuth(msg, cipherUsed)
             State.CLOCK -> onClock(msg)
-            State.ACTIVATE -> onActivate(msg)
+            State.ACTIVATE -> onActivate(msg, parsed.typeCode)
             State.STREAMING -> onStreaming(msg)
             else -> listOf(Action.Failed("frame in $state"))
         }
@@ -174,7 +183,9 @@ class SibionicsGs1ProSession(
             return listOf(Action.Note("ignoring non-auth frame during AUTH: $msg"))
         }
         if (msg.result != 1) {
-            return fail("auth refused result=${msg.result} error=${msg.errorCode}")
+            return advanceAuthAttempt(
+                "auth refused result=${msg.result} error=${msg.errorCode} arg=${msg.arg}",
+            )
         }
         // Adopt the cipher that actually carried the successful reply: a delayed
         // REGISTERED ack arriving after the PLAIN retry must not leave the rest
@@ -218,9 +229,11 @@ class SibionicsGs1ProSession(
         }
     }
 
-    private fun onActivate(msg: SibionicsV3Protocol.Message): List<Action> {
-        if (msg !is SibionicsV3Protocol.Message.ActiveAck) {
-            return listOf(Action.Note("ignoring non-activation-ack during ACTIVATE"))
+    private fun onActivate(msg: SibionicsV3Protocol.Message, typeCode: Int): List<Action> {
+        if (msg !is SibionicsV3Protocol.Message.ActiveAck || typeCode != 0xC045) {
+            return listOf(
+                Action.Note("ignoring non-single-sens-activation-ack during ACTIVATE type=0x${typeCode.toString(16)}"),
+            )
         }
         if (msg.result != 1) {
             return fail("activation rejected result=${msg.result} error=${msg.errorCode}")
@@ -238,8 +251,10 @@ class SibionicsGs1ProSession(
                 cursor = minOf(maxOf(cursor, msg.records.maxOf { it.index }), 0xFFFF)
             } else {
                 // An empty page at this cursor is the sensor saying there is
-                // nothing (more) here; do not loop re-asking for it.
+                // nothing (more) here right now; resume polling after a delay
+                // (requestNextPage) instead of looping immediately.
                 historyEnded = true
+                historyEndedAtSec = nowSec()
             }
             listOf(Action.Page(msg.cmd, msg.records))
         }
@@ -255,6 +270,7 @@ class SibionicsGs1ProSession(
                 val first = nextFirst()
                 if (first == lastRequestedFirst) {
                     historyEnded = true
+                    historyEndedAtSec = nowSec()
                     listOf(Action.HistoryEnded(msg.arg))
                 } else {
                     historyEnded = false
@@ -267,6 +283,8 @@ class SibionicsGs1ProSession(
             } else {
                 awaitingReply = false
                 historyEnded = true
+                historyRefusedTerminal = true
+                historyEndedAtSec = nowSec()
                 val hint = if (msg.errorCode == 5) {
                     " (startIndex ahead of sensor data or session not released)"
                 } else {
@@ -296,10 +314,47 @@ class SibionicsGs1ProSession(
     private fun historyFrame(first: Int): ByteArray =
         SibionicsV3Protocol.buildGetSingleData(cipher, iv, effective = true, first, HISTORY_COUNT)
 
-    private fun authSend(): Action.Send = send(
-        "auth",
-        SibionicsV3Protocol.buildAuthId(cipher, iv, 0, macProtocol6, userIdBytes, sessionKey),
-    )
+    /** Bounded candidate list: each key REGISTERED, then PLAIN with the first key. */
+    private fun authAttempts(): List<Pair<String, Pair<SibionicsV3Protocol.FrameCipher, ByteArray>>> =
+        sessionKeys.map { (label, key) -> label to (SibionicsV3Protocol.FrameCipher.REGISTERED to key) } +
+            listOf(
+                "${sessionKeys.first().first}-plain" to
+                    (SibionicsV3Protocol.FrameCipher.PLAIN to sessionKeys.first().second),
+            )
+
+    private fun authSend(): Action.Send {
+        val (_, attemptCipher, key) = currentAuthAttempt()
+        cipher = attemptCipher
+        return send(
+            "auth",
+            SibionicsV3Protocol.buildAuthId(attemptCipher, iv, 0, macProtocol6, userIdBytes, key),
+        )
+    }
+
+    private fun authAttemptNote(): Action.Note {
+        val (label, attemptCipher, _) = currentAuthAttempt()
+        return Action.Note("auth attempt $label cipher=$attemptCipher")
+    }
+
+    private fun currentAuthAttempt(): Triple<String, SibionicsV3Protocol.FrameCipher, ByteArray> {
+        val (label, pair) = authAttempts()[authAttempt]
+        return Triple(label, pair.first, pair.second)
+    }
+
+    private fun advanceAuthAttempt(reason: String): List<Action> {
+        buffer.clear()
+        authAttempt++
+        val attempts = authAttempts()
+        if (authAttempt >= attempts.size) {
+            return fail("$reason (all ${attempts.size} auth candidates exhausted)")
+        }
+        val (label, attemptCipher, _) = currentAuthAttempt()
+        cipher = attemptCipher
+        return listOf(
+            Action.Note("$reason; trying auth candidate $label cipher=$attemptCipher"),
+            authSend(),
+        )
+    }
 
     private fun send(label: String, wire: ByteArray): Action.Send = Action.Send(label, wire)
 

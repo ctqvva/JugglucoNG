@@ -44,9 +44,10 @@ object SibionicsRegistry {
     private const val PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX = "sibionics_managed_rebuild_fingerprint_"
     private const val PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX = "sibionics_managed_calibration_baseline_"
     private const val PREF_GS1PRO_USER_ID_PREFIX = "sibionics_managed_gs1pro_user_id_"
+    private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
-        "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})\u001D?$",
+        "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
     )
 
     data class IntegratedCalibrationBaseline(
@@ -124,8 +125,6 @@ object SibionicsRegistry {
         when (variant) {
             SibionicsConstants.Variant.SIBIONICS2 -> isV120Identity
             SibionicsConstants.Variant.GS3 -> false
-            // No label format is established for GS1 Pro: setup binds it from the Bluetooth list.
-            SibionicsConstants.Variant.GS1PRO_CN -> false
             else -> !isV120Identity
         }
 
@@ -256,6 +255,17 @@ object SibionicsRegistry {
         writeRecords(context, records)
         saveVariant(context, sensorId, lockedVariant)
         saveShortCode(context, sensorId, shortCode)
+        if (lockedVariant == SibionicsConstants.Variant.GS1PRO_CN) {
+            // Sensitivity provenance: only the (240) additional identifier of a
+            // scanned UDI label yields a sens token (its last 4 chars, the tail
+            // of the printed connection code). Bluetooth-list and manual setups
+            // carry no token, and activation stays disabled for them.
+            val sensToken = supportedQrMatch(rawInput)?.groupValues?.getOrNull(3)
+                ?.takeIf { it.length >= 4 }?.takeLast(4)
+            if (sensToken != null) {
+                saveGs1ProSensCode(context, sensorId, sensToken)
+            }
+        }
         if (identity.probeCode.isNotEmpty()) {
             prefs(context).edit().putString(PREF_PROBE_CODE_PREFIX + sensorId, identity.probeCode).apply()
         } else if (lockedVariant != SibionicsConstants.Variant.SIBIONICS2) {
@@ -403,6 +413,7 @@ object SibionicsRegistry {
             putStringSet(PREF_SENSORS, remainingSet)
             if (!preserveResumeState) {
                 remove(PREF_GS1PRO_USER_ID_PREFIX + id)
+                remove(PREF_GS1PRO_SENS_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -916,6 +927,16 @@ object SibionicsRegistry {
     fun saveGs1ProUserId(context: Context, sensorId: String, userId: String) {
         if (userId.isBlank()) return
         prefs(context).edit().putString(PREF_GS1PRO_USER_ID_PREFIX + sensorId, userId).apply()
+    }
+
+    /** Sensitivity token from the GS1 Pro UDI (240) field, persisted at setup. */
+    fun loadGs1ProSensCode(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_SENS_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProSensCode(context: Context, sensorId: String, sensCode: String) {
+        if (sensCode.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_SENS_PREFIX + sensorId, sensCode).apply()
     }
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {

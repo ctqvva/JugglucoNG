@@ -59,7 +59,6 @@ import tk.glucodata.ui.symbols.Symbols
 
 /**
  * @param codeSetup whether the sensor can be added from its QR code or printed label.
- * GS1 Pro (China) is added only by picking it from the Bluetooth list.
  */
 enum class SibionicsType(
     val displayNameRes: Int,
@@ -76,7 +75,6 @@ enum class SibionicsType(
     GS1PRO_CN(
         R.string.gs1procn,
         subtype = -1,
-        codeSetup = false,
         managedVariant = SibionicsConstants.Variant.GS1PRO_CN,
     );
 
@@ -692,7 +690,7 @@ fun ScanSensorStep(
                     ?: when {
                         selectedType == SibionicsType.SIBIONICS2 ->
                             stringResource(R.string.scan_sensor_instruction_sibionics2)
-                        !selectedType.codeSetup ->
+                        selectedType == SibionicsType.GS1PRO_CN ->
                             stringResource(R.string.scan_sensor_instruction_gs1procn)
                         else -> stringResource(R.string.scan_sensor_instruction)
                     },
