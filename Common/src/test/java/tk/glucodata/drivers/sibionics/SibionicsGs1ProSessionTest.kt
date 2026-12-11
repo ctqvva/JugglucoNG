@@ -193,7 +193,7 @@ class SibionicsGs1ProSessionTest {
 
     @Test
     fun fragmentedPageReassemblyAndCursorAdvance() {
-        val session = newSession()
+        val session = newSession(cursor = 99)
         authOk(session)
         session.onNotification(clockReply(1_699_000_000)) // -> streaming, history sent
 
@@ -311,9 +311,11 @@ class SibionicsGs1ProSessionTest {
         // Page 1: idx 0..1 of 60 known (reindex 59..58) -> chain from 2.
         val a1 = session.onNotification(historyPage(start = 0, count = 2, trailer = 58))
         assertEquals(2, sentHistoryFirst(a1))
-        // Page 2: idx 58..59 with reindex 1..0 -> newest reached, no chain.
+        // Page 2 jumps to the newest records (reindex 1..0), but the
+        // contiguous watermark is still 1: chaining must go back to the
+        // oldest gap (first=2), not stop at the newest record.
         val a2 = session.onNotification(historyPage(start = 58, count = 2, trailer = 0))
-        assertEquals(null, sentHistoryFirst(a2))
+        assertEquals(2, sentHistoryFirst(a2))
     }
 
     @Test
