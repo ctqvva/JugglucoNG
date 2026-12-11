@@ -55,6 +55,8 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val DividerHeight = 3.dp
         val DividerInset = 26.dp
         const val ChartReservedHeightDp = 122f
+        const val ReadingSizeMultiplier = 1.10f
+        const val ArrowSizeMultiplier = 1.35f
     }
 
     override val sizeMode = SizeMode.Exact
@@ -166,11 +168,11 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         }
 
         val isMmol = GlucoseFormatter.isMmolApp()
-        val fontSize = prefs.getFloat("notification_font_size", 1.0f)
+        val fontSize = prefs.getFloat("notification_font_size", 1.0f) * ReadingSizeMultiplier
         val fontWeight = prefs.getInt("notification_font_weight", 400)
         val useSystemFont = prefs.getInt("notification_font_family", 0) == 1
         val showArrow = prefs.getBoolean("notification_show_arrow", true)
-        val arrowScale = prefs.getFloat("notification_arrow_size", 1.0f)
+        val arrowScale = prefs.getFloat("notification_arrow_size", 1.0f) * ArrowSizeMultiplier
 
         val displayValue = currentDisplay?.primaryValue ?: 0f
         val glucoseColor = remember(displayValue, isMmol) {
@@ -178,6 +180,9 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         }
         val valueText = currentDisplay?.fullFormatted ?: unavailableText
         val rate = currentDisplay?.rate ?: Float.NaN
+        // Keep one trend arrow at the trailing edge for a single sensor; only
+        // multisensor readings need inline arrows to preserve their association.
+        val inlineArrows = peers.isNotEmpty()
         val valueBitmap = remember(valueText, glucoseColor, peers, fontSize, fontWeight, useSystemFont,
             showArrow, rate, arrowScale, isMmol, currentDisplay != null, activeSensorSerial) {
             val color = if (currentDisplay != null) glucoseColor else
@@ -186,8 +191,14 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                 context, valueText, color,
                 NotificationChartDrawer.notificationChartSecondaryValueColor(context),
                 NotificationChartDrawer.notificationChartTertiaryValueColor(context),
-                peers, fontSize, fontWeight, useSystemFont, rate, isMmol, arrowScale, showArrow, color,
+                peers, fontSize, fontWeight, useSystemFont, rate, isMmol, arrowScale, showArrow && inlineArrows, color,
             )
+        }
+
+        val trailingArrow = remember(inlineArrows, showArrow, rate, isMmol, glucoseColor, arrowScale) {
+            if (!inlineArrows && showArrow && rate.isFinite()) {
+                NotificationChartDrawer.drawArrow(context, rate, isMmol, glucoseColor, arrowScale)
+            } else null
         }
 
         val showChart = (history.size >= 2 || peerSeries.isNotEmpty()) && size.height >= 144.dp
@@ -219,22 +230,33 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                     .height(HeaderHeight)
                     .background(GlanceTheme.colors.surface)
                     .cornerRadius(24.dp)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     modifier = GlanceModifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(
-                        provider = ImageProvider(valueBitmap),
-                        contentDescription = (listOf(valueText) + peers.map { it.text }).joinToString(" "),
+                    Box(
                         modifier = GlanceModifier.defaultWeight(),
-                    )
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Image(
+                            provider = ImageProvider(valueBitmap),
+                            contentDescription = (listOf(valueText) + peers.map { it.text }).joinToString(" "),
+                        )
+                    }
                     if (deltaText.isNotEmpty()) {
                         Text(deltaText, modifier = GlanceModifier.padding(start = 8.dp),
                             style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 14.sp),
                             maxLines = 1)
+                    }
+                    if (trailingArrow != null) {
+                        Image(
+                            provider = ImageProvider(trailingArrow),
+                            contentDescription = null,
+                            modifier = GlanceModifier.padding(start = 8.dp),
+                        )
                     }
                 }
             }
