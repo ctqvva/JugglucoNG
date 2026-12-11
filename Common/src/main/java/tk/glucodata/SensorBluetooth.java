@@ -1933,6 +1933,9 @@ public class SensorBluetooth {
     }
 
     SuperGattCallback getGattCallback(String name, long dataptr) {
+        if (name.startsWith("G9-")) {
+            return tk.glucodata.drivers.aidex.cgm3.Cgm3Registry.createBleManager(name, dataptr);
+        }
         if (name.startsWith("X-")) {
             return tk.glucodata.drivers.aidex.AiDexNativeFactory.createBleManager(name, dataptr);
         }
