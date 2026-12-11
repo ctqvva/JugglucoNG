@@ -760,17 +760,20 @@ void JCurve::showlineScan(NVGcontext *avg, const ScanData *low,
   uint32_t late = 0;
   float startx = -1000, starty = -1000;
   for (const ScanData *it = low; it != high; it++) {
-    if (it->valid()) {
+    uint16_t raw = 0;
+    if (rawLow) {
+      raw = (rawLow + (it - low))->raw;
+    }
+    // The Raw lane is an independent series: a poll row whose Auto value is
+    // absent this minute (e.g. GS1 Pro between its 5-minute display updates)
+    // still carries a drawable raw sample. Auto keeps the valid() gate.
+    const bool usable = useRaw
+        ? (raw != 0 && it->t > 1598911200u && it->t < 2145909600u)
+        : it->valid();
+    if (usable) {
       const uint32_t tim = it->t;
 
-      uint16_t raw = 0;
-      if (rawLow) {
-        raw = (rawLow + (it - low))->raw;
-      }
-
       const auto glu = useRaw ? (raw * convfactordL) : (it->getmgdL() * 10);
-      if (useRaw && raw == 0)
-        continue;
       const auto posx = transx(tim), posy = transy(glu);
       /*#ifndef NOLOG
       time_t ttim=tim;

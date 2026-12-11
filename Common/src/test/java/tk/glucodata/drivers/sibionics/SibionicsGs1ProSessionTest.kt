@@ -212,12 +212,16 @@ class SibionicsGs1ProSessionTest {
         assertEquals(100, pages[0].records[0].index)
         assertEquals(8, pages[0].records[0].reindex)
 
-        // History ACK result=1 (vendor polarity) with cursor advanced -> next request.
-        val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
-        val sends = ack.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
-        assertEquals(1, sends.size)
-        val plain = p.decryptRegistered(sends[0].wire, iv)
+        // The history page itself chains the next request (cursor 101 of
+        // known-bad 108): hardware showed the ACK can arrive before split
+        // pages, so chaining on the ACK stranded the middle of history.
+        val chained = a3.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+        assertEquals(1, chained.size)
+        val plain = p.decryptRegistered(chained[0].wire, iv)
         assertEquals(102, plain[2].toInt() and 0xFF or ((plain[3].toInt() and 0xFF) shl 8))
+        // The success ACK afterwards is a no-op (pages drive the cursor).
+        val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
+        assertTrue(ack.filterIsInstance<SibionicsGs1ProSession.Action.Send>().isEmpty())
     }
 
     @Test
@@ -282,6 +286,60 @@ class SibionicsGs1ProSessionTest {
         now += 31
         val retry = session.requestNextPage()
         assertEquals(1, retry.filterIsInstance<SibionicsGs1ProSession.Action.Send>().size)
+    }
+
+    private fun historyPage(start: Int, count: Int, trailer: Int): ByteArray {
+        val rec = ByteArray(16) { it.toByte() }
+        var payload = byteArrayOf(count.toByte()) + u16le(start)
+        repeat(count) { payload += rec }
+        payload += u16le(trailer)
+        return enc(p.frame(0x39, payload))
+    }
+
+    private fun sentHistoryFirst(actions: List<SibionicsGs1ProSession.Action>): Int? {
+        val send = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+            .firstOrNull { it.label == "history" } ?: return null
+        val plain = p.decryptRegistered(send.wire, iv)
+        return plain[2].toInt() and 0xFF or ((plain[3].toInt() and 0xFF) shl 8)
+    }
+
+    @Test
+    fun historyPagesChainUntilNewestRecord() {
+        val session = newSession()
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // streaming; history at 0
+        // Page 1: idx 0..1 of 60 known (reindex 59..58) -> chain from 2.
+        val a1 = session.onNotification(historyPage(start = 0, count = 2, trailer = 58))
+        assertEquals(2, sentHistoryFirst(a1))
+        // Page 2: idx 58..59 with reindex 1..0 -> newest reached, no chain.
+        val a2 = session.onNotification(historyPage(start = 58, count = 2, trailer = 0))
+        assertEquals(null, sentHistoryFirst(a2))
+    }
+
+    @Test
+    fun resumePollReasksLastIndexNeverAhead() {
+        val session = newSession(cursor = 60)
+        authOk(session)
+        val actions = session.onNotification(clockReply(1_699_000_000))
+        // First poll on resume re-asks index 60 (<= sensor end), not 61
+        // which the sensor refuses with error 5 before the next minute lands.
+        assertEquals(60, sentHistoryFirst(actions))
+    }
+
+    @Test
+    fun historyError5IsTransientNotTerminal() {
+        var now = nowSec
+        val session = newSession(cursor = 60, now = { now })
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000))
+        val actions = session.onNotification(enc(p.frame(0x39, byteArrayOf(0, 5))))
+        val refused = actions.filterIsInstance<SibionicsGs1ProSession.Action.HistoryRefused>()
+        assertEquals(1, refused.size)
+        assertEquals(5, refused[0].detail)
+        // Not terminal: after the poll delay a fresh request goes out.
+        now += 31
+        val poll = session.requestNextPage()
+        assertEquals(60, sentHistoryFirst(poll))
     }
 
     @Test
