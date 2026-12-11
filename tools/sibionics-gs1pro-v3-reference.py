@@ -519,7 +519,7 @@ def parse_response(plain, device_type=1):
         err = translate_error(rtype, arg) if result == 0 else 0
         return 1, TYPE_ACK_GENERIC, {"u16reply_ack_type": rtype,
                                       "u8reply_ack_resule": result,
-                                      "u8error_code": err}
+                                      "u8error_code": err, "u8reply_ack_arg": arg}
     if cmd in (0x30, 0x32, 0x36, 0x39) and len(plain) > 5:
         if device_type not in (1, 2):
             return 0, 0, None
@@ -641,7 +641,7 @@ def main():
           "1D 9C EA 69 A0")
     check("captured 5-byte parse", parse_response(dec5),
           (1, 0xC00D, {"u16reply_ack_type": 0xC001, "u8reply_ack_resule": 0,
-                        "u8error_code": 11}))
+                        "u8error_code": 11, "u8reply_ack_arg": 0}))
 
     # Algorithm-glucose layer vector
     check("glucose layer enc", hx(aes_ofb_xor(GLUCOSE_KEY, ZERO_IV, b"\x37\x00")), "CB 2C")
@@ -650,7 +650,7 @@ def main():
     # ACK parsing + error translation
     check("ack E2 arg4", parse_response(frame(0xE2, b"\x00\x04")),
           (1, 0xC00D, {"u16reply_ack_type": 0xC0E3, "u8reply_ack_resule": 0,
-                        "u8error_code": 25}))
+                        "u8error_code": 25, "u8reply_ack_arg": 4}))
     check("ack E2 arg0", parse_response(frame(0xE2, b"\x00\x00"))[2]["u8error_code"], 255)
     check("ack E0 arg4", parse_response(frame(0xE0, b"\x00\x04"))[2]["u8error_code"], 18)
     check("ack 10 arg5", parse_response(frame(0x10, b"\x00\x05"))[2]["u8error_code"], 6)

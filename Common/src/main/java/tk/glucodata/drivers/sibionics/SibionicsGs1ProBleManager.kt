@@ -20,6 +20,7 @@ import tk.glucodata.SensorIdentity
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver
+import tk.glucodata.drivers.ManagedSensorStatusText
 import tk.glucodata.drivers.ManagedSensorCurrentSnapshot
 import tk.glucodata.drivers.ManagedSensorMaintenanceDriver
 import tk.glucodata.drivers.ManagedSensorUiFamily
@@ -214,6 +215,7 @@ class SibionicsGs1ProBleManager(
 
     @Synchronized
     override fun softReconnect() {
+        handler.removeCallbacks(reconnectRunnable)
         stop = false
         incompatibleAddress = null
         lastFailure = ""
@@ -300,6 +302,8 @@ class SibionicsGs1ProBleManager(
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
                 handler.removeCallbacks(connectCallbackTimeoutRunnable)
+                handler.removeCallbacks(reconnectRunnable)
+                runCatching { gatt.requestMtu(247) }
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { setDeviceAddress(it) }
@@ -501,12 +505,19 @@ class SibionicsGs1ProBleManager(
     }
 
     override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-        if (status != BluetoothGatt.GATT_SUCCESS) Log.w(TAG, "write ${characteristic.uuid} status=$status")
         if (!isCurrentGatt(gatt) || characteristic.uuid != SibionicsConstants.CHAR_WRITE_FF32) return
         handler.post {
             if (gatt !== mBluetoothGatt || !writeInFlight) return@post
             handler.removeCallbacks(writeCallbackTimeoutRunnable)
             writeInFlight = false
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                // The frame never reached the sensor; reconnecting restarts the
+                // session from the persisted cursor instead of silently losing it
+                // (the session would otherwise wait on a reply that cannot come).
+                Log.w(TAG, "write failed status=$status; reconnecting serial=$SerialNumber")
+                reconnectNow("write failed status=$status")
+                return@post
+            }
             pumpWrites()
         }
     }
@@ -732,13 +743,24 @@ class SibionicsGs1ProBleManager(
             writeQueue.clear()
             return
         }
-        if (issueWrite(gatt, ch, pending.bytes)) {
+        // NO_RESPONSE writes cannot use the stack's long-write split, so an
+        // over-MTU frame must be chunked here; WITH-response writes are split
+        // by the Android stack (ATT prepare/execute) and need no chunking.
+        val noResponse = ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0
+        val maxChunk = (mtu - 3).coerceAtLeast(20)
+        val chunked = noResponse && pending.bytes.size > maxChunk
+        val chunk = if (chunked) pending.bytes.copyOf(maxChunk) else pending.bytes
+        if (issueWrite(gatt, ch, chunk)) {
             writeQueue.removeFirst()
+            if (chunked) {
+                val tail = pending.bytes.copyOfRange(maxChunk, pending.bytes.size)
+                writeQueue.addFirst(PendingWrite(tail, pending.label, pending.sensitive))
+            }
             writeAttempts = 0
             writeInFlight = true
             handler.removeCallbacks(writeCallbackTimeoutRunnable)
             handler.postDelayed(writeCallbackTimeoutRunnable, WRITE_CALLBACK_TIMEOUT_MS)
-            Log.i(TAG, "write ${pending.label} ${loggable(pending.bytes, pending.sensitive)}")
+            Log.i(TAG, "write ${pending.label} ${loggable(chunk, pending.sensitive)}")
             return
         }
         writeAttempts++
@@ -946,9 +968,9 @@ class SibionicsGs1ProBleManager(
         return when (phase) {
             Phase.IDLE -> lastFailure.ifBlank { disconnectedStatus() }
             Phase.CONNECTING -> connectingStatus()
-            Phase.DISCOVERING -> "Discovering"
-            Phase.READING_INFO -> "Reading device info"
-            Phase.ENABLING_NOTIFY -> "Subscribing"
+            Phase.DISCOVERING -> ManagedSensorStatusText.get(R.string.sensor_status_discovering, "Discovering")
+            Phase.READING_INFO -> ManagedSensorStatusText.get(R.string.sensor_status_discovering, "Discovering")
+            Phase.ENABLING_NOTIFY -> ManagedSensorStatusText.get(R.string.sensor_status_subscribing, "Subscribing")
             Phase.HANDSHAKE -> session?.currentState?.let { handshakeLabel(it) } ?: "Authenticating"
             Phase.STREAMING -> waitingForDataStatus()
             Phase.ERROR -> lastFailure.ifBlank { "Error" }
@@ -956,9 +978,14 @@ class SibionicsGs1ProBleManager(
     }
 
     private fun handshakeLabel(state: SibionicsGs1ProSession.State): String = when (state) {
-        SibionicsGs1ProSession.State.AUTH -> "Authenticating"
-        SibionicsGs1ProSession.State.CLOCK -> "Reading clock"
-        SibionicsGs1ProSession.State.ACTIVATE -> "Activating"
+        SibionicsGs1ProSession.State.AUTH ->
+            ManagedSensorStatusText.get(R.string.sensor_status_authenticating, "Authenticating")
+
+        SibionicsGs1ProSession.State.CLOCK ->
+            ManagedSensorStatusText.get(R.string.sensor_status_syncing_time, "Syncing time")
+
+        SibionicsGs1ProSession.State.ACTIVATE ->
+            ManagedSensorStatusText.get(R.string.sensor_status_handshaking, "Handshaking")
         SibionicsGs1ProSession.State.STREAMING -> waitingForDataStatus()
         else -> "Requesting data"
     }

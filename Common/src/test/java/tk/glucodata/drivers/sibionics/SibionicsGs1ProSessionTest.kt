@@ -167,12 +167,60 @@ class SibionicsGs1ProSessionTest {
         assertEquals(100, pages[0].records[0].index)
         assertEquals(8, pages[0].records[0].reindex)
 
-        // History ACK with cursor advanced -> next request at cursor+1.
-        val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(0, 0))))
+        // History ACK result=1 (vendor polarity) with cursor advanced -> next request.
+        val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
         val sends = ack.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
         assertEquals(1, sends.size)
         val plain = p.decryptRegistered(sends[0].wire, iv)
         assertEquals(102, plain[2].toInt() and 0xFF or ((plain[3].toInt() and 0xFF) shl 8))
+    }
+
+    @Test
+    fun delayedRegisteredAckAfterPlainRetryAdoptsRegistered() {
+        val session = newSession()
+        session.start()
+        session.onStepTimeout() // PLAIN auth sent
+        // The delayed REGISTERED ack arrives afterwards and must win: the clock
+        // query goes out REGISTERED, not PLAIN.
+        val actions = session.onNotification(enc(p.frame(0xE2, byteArrayOf(1, 0))))
+        val clockSend = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+            .single { it.label == "clock-query" }
+        val plain = p.decryptRegistered(clockSend.wire, iv)
+        assertEquals(0xF0, plain[1].toInt() and 0xFF)
+        assertEquals(3, plain[2].toInt() and 0xFF)
+    }
+
+    @Test
+    fun plainAuthNegotiatesPlainBindIn() {
+        val session = newSession()
+        session.start()
+        session.onStepTimeout()
+        session.onNotification(p.frame(0xE2, byteArrayOf(1, 0))) // PLAIN ack
+        val actions = session.onNotification(clockReplyPlainFactoryNew())
+        val bindin = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+            .single { it.label == "bindin-single" }
+        // Sent PLAIN: cmd byte readable without decryption.
+        assertEquals(0x38, bindin.wire[1].toInt() and 0xFF)
+        assertEquals(23, bindin.wire.size)
+    }
+
+    private fun clockReplyPlainFactoryNew(): ByteArray {
+        val payload = byteArrayOf(3) + u16le(7) + i32le(0) +
+            i32le(1_700_000_100) + i32le(1_699_999_000.toInt()) + u16le(42)
+        return p.frame(0xF0, payload)
+    }
+
+    @Test
+    fun historyAckRefusedCarriesTranslatedError() {
+        val session = newSession()
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000))
+        // result=0, arg=5 -> translated error 5 ("startIndex ahead" in vendor logs).
+        val actions = session.onNotification(enc(p.frame(0x39, byteArrayOf(0, 5))))
+        val refused = actions.filterIsInstance<SibionicsGs1ProSession.Action.HistoryRefused>()
+        assertEquals(1, refused.size)
+        assertEquals(5, refused[0].detail)
+        assertTrue(actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().isEmpty())
     }
 
     @Test
