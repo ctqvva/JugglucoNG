@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import kotlin.math.roundToInt
+import tk.glucodata.NotificationChartDrawer
 import tk.glucodata.NotificationMultiSensorSource.PeerCurrent
 import tk.glucodata.WidgetDisplaySource
 
@@ -57,6 +58,30 @@ class WidgetReadingHeaderTests {
         ))
         assertEquals(listOf(first, "—"), slots.map { it.text })
         assertTrue(slots.all { it.rate.isNaN() })
+    }
+
+    @Test fun widgetTimestampsHaveRoomInBothSensorSlotsWithoutIncreasingStripHeight() {
+        val color = 0xffeeeeee.toInt()
+        val timestamp = "— Dec 11, 23:59"
+        val stalePeer = NotificationChartDrawer.ValueItem(timestamp, color, Float.NaN)
+        for ((primary, peers) in listOf(
+            timestamp to emptyList(),
+            "5,8" to listOf(stalePeer),
+        )) {
+            val compact = NotificationChartDrawer.drawMultiGlucoseText(
+                app, primary, color, color, color, peers, 1f, 400, true, Float.NaN, true, 1f, false, color,
+            )
+            val widget = NotificationChartDrawer.drawWidgetGlucoseText(
+                app, primary, color, color, color, peers, 1f, 400, true, Float.NaN, true, 1f, false, color,
+            )
+            try {
+                assertTrue(widget.width > compact.width)
+                assertEquals(compact.height, widget.height)
+            } finally {
+                compact.recycle()
+                widget.recycle()
+            }
+        }
     }
 
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)

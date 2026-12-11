@@ -190,7 +190,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             showArrow, rate, arrowScale, isMmol, currentDisplay != null, activeSensorSerial) {
             val color = if (currentDisplay != null) glucoseColor else
                 NotificationChartDrawer.notificationChartPrimaryValueColor(context, Float.NaN, isMmol, activeSensorSerial, peers.isNotEmpty())
-            NotificationChartDrawer.drawMultiGlucoseText(
+            NotificationChartDrawer.drawWidgetGlucoseText(
                 context, valueText, color,
                 NotificationChartDrawer.notificationChartSecondaryValueColor(context),
                 NotificationChartDrawer.notificationChartTertiaryValueColor(context),
