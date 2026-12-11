@@ -449,11 +449,11 @@ class NotificationStartupRestoreTests {
         assertEquals(now - 400_000L, whenOf(status))
     }
 
-    @Test fun nullSnapshotWithStaleHistoryYieldsTimestampedStatus() {
+    @Test fun nullSnapshotWithCachedStaleTimestampYieldsStatus() {
         val h = harness()
         val now = System.currentTimeMillis()
         set(h, "cannedSnapshot", null)
-        set(h, "history", arrayListOf(pointAt(now - 600_000L)))
+        set(h, "cachedPrimaryReadingMillis", now - 600_000L)
         val svc = newService(h)
         foregroundno(h, svc)
         assertTrue(drainOne(h))
@@ -514,15 +514,16 @@ class NotificationStartupRestoreTests {
         assertEquals("No sensors connected", titleOf(lastServiceNotification(svc)))
     }
 
-    @Test fun historyFailurePropagatesLoggedWithPlaceholderKept() {
+    @Test fun blockedHistoryDoesNotPreventWaitingStatus() {
         val h = harness()
         set(h, "cannedSnapshot", null)
         set(h, "historyThrow", true)
         val svc = newService(h)
         foregroundno(h, svc)
         assertTrue(drainOne(h))
-        assertTrue("failure must be logged, not swallowed", (get(h, "stackCalls") as Int) > 0)
-        assertEquals("no status or reading post on failure", 1, serviceCalls(svc).size)
+        assertEquals("startup must not query history synchronously", 0, get(h, "historyCalls"))
+        assertEquals(0, get(h, "renderCalls"))
+        assertEquals("Waiting for a reading", titleOf(lastServiceNotification(svc)))
     }
 
     private fun visualGeneration(): Long {
@@ -1005,6 +1006,7 @@ class NotificationStartupRestoreTests {
                     public CurrentDisplaySource.Snapshot subsequentSnapshot = null;
                     public long renderedSnapshotTime;
                     public List<GlucosePoint> history = new ArrayList<>();
+                    public long cachedPrimaryReadingMillis;
                     public int historyCalls = 0;
                     public boolean historyThrow = false;
                     public boolean renderEntered = false;
@@ -1214,7 +1216,10 @@ class NotificationStartupRestoreTests {
                     static class NotificationMultiSensorSource {
                         static final String UNAVAILABLE_VALUE = "—";
                         static long latestReadingMillis(String serial, long knownMillis) {
-                            return serial == null || serial.isBlank() ? 0L : knownMillis;
+                            if (serial == null || serial.isBlank()) return 0L;
+                            return serial.equals(onenot.sensorSerial)
+                                ? Math.max(knownMillis, onenot.cachedPrimaryReadingMillis)
+                                : knownMillis;
                         }
                         static String unavailableValue(TestApp app, long readingMillis) {
                             return readingMillis > 0L
