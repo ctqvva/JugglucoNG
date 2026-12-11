@@ -549,7 +549,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="scan_sensor_title">QR-Code scannen</string>
     <string name="scan_sensor_instruction">Scannen Sie den QR-Code auf Ihrer generischen Sibionics-Sensorbox.</string>
     <string name="scan_sensor_instruction_sibionics2">Scannen Sie den Verbindungscode auf dem Sibionics 2 Transmitter oder wählen Sie den Transmitter unten über Bluetooth.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (China) koppelt per Bluetooth. Halte den Sensor nah und wähle ihn aus der Liste unten. Experimentell: nur Diagnoseprotokolle; keine Glukosewerte oder Alarme.</string>
+    <string name="scan_sensor_instruction_gs1procn">Scannen Sie den GS1 Pro-Etikettencode oder wählen Sie den Sensor unten per Bluetooth. Experimentell: nur Diagnoseprotokolle; keine Glukosewerte oder Alarme.</string>
     <string name="scan_qr_button">QR-Code scannen</string>
     <string name="select_gallery_button">Aus Galerie auswählen</string>
     <string name="skip_fake_sensor">Überspringen (simulierten Sensor verwenden)</string>

@@ -1033,7 +1033,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="scan_sensor_title">Scan QR Code</string>
     <string name="scan_sensor_instruction">Scan the QR code on your generic Sibionics sensor box.</string>
     <string name="scan_sensor_instruction_sibionics2">Scan the connection code on the Sibionics 2 transmitter, or pick the transmitter from Bluetooth below.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (China) pairs over Bluetooth. Keep the sensor close and pick it from the list below. Experimental: diagnostics logging only — no glucose readings or alarms.</string>
+    <string name="scan_sensor_instruction_gs1procn">Scan the GS1 Pro label code or pick the sensor from Bluetooth below. Experimental: diagnostics logging only — no glucose readings or alarms.</string>
     <string name="scan_qr_button">Scan QR code</string>
     <string name="select_gallery_button">Select from Gallery</string>
     <string name="skip_fake_sensor">Skip (Use Fake Sensor)</string>

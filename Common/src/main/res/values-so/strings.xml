@@ -958,7 +958,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="scan_sensor_title">Sawir code-ka QR</string>
     <string name="scan_sensor_instruction">Ka sawir koodka QR ee sanduuqa dareenka guud ee Sibionics.</string>
     <string name="scan_sensor_instruction_sibionics2">Sawir koodhka isku xirka ee ku yaal gudbiyaha Sibionics 2, ama hoos kaga dooro gudbiyaha Bluetooth-ka.</string>
-    <string name="scan_sensor_instruction_gs1procn">Sibionics GS1 Pro (Shiinaha) waxay ku lammaanaysaa Bluetooth. Hay dareemaha u dhow oo ka dooro liiska hoose. Tijaabo: diiwaanka ogaanshaha oo keliya; wax akhrin oo glucose ah ma jiro, digniinna ma jiro.</string>
+    <string name="scan_sensor_instruction_gs1procn">Skan gareyso koodhka summada GS1 Pro ama ka dooro dareemaha Bluetoothka hoose. Tijaabo: diiwaanka ogaanshaha oo keliya; wax akhrin oo glucose ah ma jiro, digniinna ma jiro.</string>
     <string name="scan_qr_button">Sawir code-ka QR</string>
     <string name="select_gallery_button">Ka dooro Gallery</string>
     <string name="skip_fake_sensor">Ka bood (Isticmaal sensor been abuur ah)</string>

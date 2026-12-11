@@ -66,6 +66,8 @@ class SibionicsGs1ProBleManager(
         private const val CONNECT_CALLBACK_TIMEOUT_MS = 20_000L
         private const val HIGH_PRIORITY_MAX_MS = 3_000L
         private const val PRIORITY_SETTLE_DELAY_MS = 500L
+        private val UUID_BATTERY_SERVICE = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        private val UUID_BATTERY_LEVEL = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         private val UUID_DEVICE_INFO = UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
         private val UUID_MODEL_NUMBER = UUID.fromString("00002a24-0000-1000-8000-00805f9b34fb")
         private val UUID_SERIAL_NUMBER = UUID.fromString("00002a25-0000-1000-8000-00805f9b34fb")
@@ -93,7 +95,9 @@ class SibionicsGs1ProBleManager(
     private var userId: String = ""
     private var sensCode: ByteArray? = null
     private var sessionKey: ByteArray? = null
+    private var sessionKeys: List<Pair<String, ByteArray>> = emptyList()
     private var infoReadsRemaining = 0
+    private val pendingInfoReads = ArrayDeque<BluetoothGattCharacteristic>()
 
     private class PendingWrite(val bytes: ByteArray, val label: String, val sensitive: Boolean)
 
@@ -120,15 +124,26 @@ class SibionicsGs1ProBleManager(
         userId = storedUserId ?: generateUserId().also {
             SibionicsRegistry.saveGs1ProUserId(context, SerialNumber, it)
         }
-        // No trusted sensitivity source exists for Bluetooth-list-bound sensors:
-        // the short code is derived from the BLE name, and its suffix is not a
-        // factory sensitivity code. Activation stays disabled (sensCode = null,
-        // attach read-only) until a label/QR sensitivity source is confirmed.
-        sensCode = null
-        sessionKey = SibionicsV3Protocol.deriveSessionKey(
+        // Sensitivity only ever comes from the (240) field of a scanned UDI
+        // label, persisted at setup with its provenance (see Registry). Name-
+        // derived short codes are never treated as a sensitivity code.
+        sensCode = SibionicsRegistry.loadGs1ProSensCode(context, SerialNumber)
+            ?.let { SibionicsV3Protocol.sensCodeBytes(it) }
+        // Bounded registration candidates, tried CN first (this is a CN-market
+        // sensor), then EU, then PLAIN with the CN key (session-side order).
+        val cnKey = SibionicsV3Protocol.deriveSessionKey(
             SibionicsConstants.Variant.GS1PRO_CN.registrationKeyHex,
             SibionicsConstants.Variant.GS1PRO_CN.appId,
         )
+        val euKey = SibionicsV3Protocol.deriveSessionKey(
+            SibionicsConstants.Variant.EU.registrationKeyHex,
+            SibionicsConstants.Variant.EU.appId,
+        )
+        sessionKeys = listOfNotNull(
+            cnKey?.let { "cn" to it },
+            euKey?.let { "eu" to it },
+        )
+        sessionKey = cnKey
         Log.i(
             TAG,
             "restored gs1pro userIdFp=${userId.hashCode()} sens=${sensCode != null} " +
@@ -261,7 +276,18 @@ class SibionicsGs1ProBleManager(
         val bleName = SibionicsConstants.normalizeBleName(
             record?.bleName ?: SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.bleName,
         )
-        return name.length >= 6 && name.equals(bleName, ignoreCase = true)
+        if (name.length >= 6 && name.equals(bleName, ignoreCase = true)) return true
+        // QR-bound records may have no recorded BLE name yet. The vendor device
+        // table identifies GS1 Pro advertisements by GS1P/GS1H name prefixes;
+        // accept those here (address binding pins the sensor on first connect)
+        // and log every candidate seen so the field capture can confirm it.
+        if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
+            (name.startsWith("GS1P") || name.startsWith("GS1H"))
+        ) {
+            Log.i(TAG, "gs1pro candidate name=$name address=$address serial=$SerialNumber")
+            return true
+        }
+        return false
     }
 
     override fun setDeviceAddress(address: String?) {
@@ -382,13 +408,18 @@ class SibionicsGs1ProBleManager(
         val infoService = gatt.getService(UUID_DEVICE_INFO)
         val modelChar = infoService?.getCharacteristic(UUID_MODEL_NUMBER)
         val serialChar = infoService?.getCharacteristic(UUID_SERIAL_NUMBER)
-        val queue = listOfNotNull(modelChar, serialChar)
+        val batteryChar = gatt.getService(UUID_BATTERY_SERVICE)
+            ?.getCharacteristic(UUID_BATTERY_LEVEL)
+        val queue = listOfNotNull(modelChar, serialChar, batteryChar)
         if (queue.isNotEmpty()) {
             phase = Phase.READING_INFO
+            pendingInfoReads.clear()
+            pendingInfoReads.addAll(queue)
             infoReadsRemaining = queue.size
             Log.i(
                 TAG,
-                "device info model=${modelChar != null} serial=${serialChar != null} serial=$SerialNumber",
+                "device info model=${modelChar != null} serial=${serialChar != null} " +
+                    "battery=${batteryChar != null} serial=$SerialNumber",
             )
             handler.postDelayed(infoReadTimeoutRunnable, INFO_READ_TIMEOUT_MS)
             queue.firstOrNull()?.let { runCatching { gatt.readCharacteristic(it) } }
@@ -442,7 +473,11 @@ class SibionicsGs1ProBleManager(
         value: ByteArray,
         status: Int,
     ) {
-        if (characteristic.uuid != UUID_MODEL_NUMBER && characteristic.uuid != UUID_SERIAL_NUMBER) return
+        if (characteristic.uuid != UUID_MODEL_NUMBER && characteristic.uuid != UUID_SERIAL_NUMBER &&
+            characteristic.uuid != UUID_BATTERY_LEVEL
+        ) {
+            return
+        }
         if (!isCurrentGatt(gatt)) return
         val snapshot = value.copyOf()
         handler.post {
@@ -453,13 +488,12 @@ class SibionicsGs1ProBleManager(
                 "device info ${characteristic.uuid} status=$status text='$text' " +
                     "hex=${SibionicsProtocol.toHex(snapshot)} serial=$SerialNumber",
             )
-            infoReadsRemaining--
-            val infoService = gatt.getService(UUID_DEVICE_INFO)
-            val next = if (characteristic.uuid == UUID_MODEL_NUMBER) {
-                infoService?.getCharacteristic(UUID_SERIAL_NUMBER)
-            } else {
-                null
+            if (characteristic.uuid == UUID_BATTERY_LEVEL && snapshot.isNotEmpty()) {
+                Log.i(TAG, "battery level=${snapshot[0].toInt() and 0xFF}% serial=$SerialNumber")
             }
+            infoReadsRemaining--
+            pendingInfoReads.remove(characteristic)
+            val next = pendingInfoReads.peekFirst()
             if (next != null && infoReadsRemaining > 0 &&
                 runCatching { gatt.readCharacteristic(next) }.getOrDefault(false)
             ) {
@@ -555,8 +589,7 @@ class SibionicsGs1ProBleManager(
         if (phase == Phase.HANDSHAKE || phase == Phase.STREAMING) return
         handler.removeCallbacks(stepTimeoutRunnable)
         val address = knownBleAddress()
-        val key = sessionKey
-        if (address == null || key == null) {
+        if (address == null || sessionKeys.isEmpty()) {
             lastFailure = "GS1 Pro identity/session key unavailable"
             Log.w(TAG, "no BLE address or session key; not handshaking serial=$SerialNumber")
             phase = Phase.ERROR
@@ -577,7 +610,7 @@ class SibionicsGs1ProBleManager(
         val cursor = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, SerialNumber) } ?: 0
         val newSession = SibionicsGs1ProSession(
             macProtocol6 = macProtocol,
-            sessionKey = key,
+            sessionKeys = sessionKeys,
             userIdBytes = SibionicsV3Protocol.userIdBytes(userId),
             sensCode = sensCode,
             nowSec = { System.currentTimeMillis() / 1000L },
@@ -643,7 +676,13 @@ class SibionicsGs1ProBleManager(
                     scheduleStaleDataCheck()
                     Log.i(TAG, "streaming (log-only) serial=$SerialNumber")
                 }
-                setStatus(waitingForDataStatus())
+                setStatus(
+                    if (lastPageMs > 0L && System.currentTimeMillis() - lastPageMs <= 120_000L) {
+                        connectedStatus()
+                    } else {
+                        waitingForDataStatus()
+                    },
+                )
             }
 
             SibionicsGs1ProSession.State.AUTH ->
@@ -917,6 +956,7 @@ class SibionicsGs1ProBleManager(
         writeAttempts = 0
         mtu = 23
         infoReadsRemaining = 0
+        pendingInfoReads.clear()
         handler.removeCallbacks(discoveryRetryRunnable)
         handler.removeCallbacks(infoReadTimeoutRunnable)
         handler.removeCallbacks(stepTimeoutRunnable)
@@ -983,7 +1023,13 @@ class SibionicsGs1ProBleManager(
             Phase.READING_INFO -> ManagedSensorStatusText.get(R.string.sensor_status_discovering, "Discovering")
             Phase.ENABLING_NOTIFY -> ManagedSensorStatusText.get(R.string.sensor_status_subscribing, "Subscribing")
             Phase.HANDSHAKE -> session?.currentState?.let { handshakeLabel(it) } ?: "Authenticating"
-            Phase.STREAMING -> waitingForDataStatus()
+            Phase.STREAMING -> if (lastPageMs > 0L &&
+                System.currentTimeMillis() - lastPageMs <= 120_000L
+            ) {
+                connectedStatus()
+            } else {
+                waitingForDataStatus()
+            }
             Phase.ERROR -> lastFailure.ifBlank { "Error" }
         }
     }
