@@ -30,6 +30,7 @@ class FutanBleManager(
     companion object {
         private const val TAG = "FutanBLE"
         private const val DISCOVERY_DELAY_MS = 250L
+        private const val GATT_SETUP_TIMEOUT_MS = 15_000L
         internal const val MAX_FAILED_ATTEMPTS = 5
         internal const val FAST_RETRY_DELAY_MS = 3_000L
         internal const val INITIAL_COOLDOWN_MS = 30_000L
@@ -93,6 +94,7 @@ class FutanBleManager(
     private var authWrite: BluetoothGattCharacteristic? = null
     private var session: FutanSession? = null
     private var notifyIndex = 0
+    private var gattSetupTimeout: Runnable? = null
     private var portableSerialRequested = false
     private var notificationsStarted = false
     private val mtuFallbackRunnable = Runnable { mBluetoothGatt?.let { startNotifications(it) } }
@@ -289,6 +291,7 @@ class FutanBleManager(
         return super.connectDevice(delayMillis)
     }
 
+    @Synchronized
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         noteFirstGattCallback("onConnectionStateChange", gatt)
         if (stop || stopped) {
@@ -307,11 +310,6 @@ class FutanBleManager(
             BluetoothProfile.STATE_CONNECTED -> {
                 linkUp = true
                 authRejected = false
-                synchronized(this) {
-                    failedAttempts = 0
-                    exhaustedBursts = 0
-                    reconnectCooldownUntilMs = 0L
-                }
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { address ->
@@ -320,6 +318,7 @@ class FutanBleManager(
                 }
                 connectionStatus = ManagedSensorStatusText.get(R.string.status_connected, "Connected")
                 handler.removeCallbacks(reconnectRunnable)
+                armGattSetupTimeout(gatt)
                 handler.postDelayed({
                     if (!stopped && mBluetoothGatt === gatt && !gatt.discoverServices()) {
                         runCatching { gatt.disconnect() }
@@ -328,6 +327,7 @@ class FutanBleManager(
             }
 
             BluetoothProfile.STATE_DISCONNECTED -> {
+                val setupIncomplete = gattSetupTimeout != null
                 val wasUp = linkUp
                 linkUp = false
                 connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
@@ -338,8 +338,8 @@ class FutanBleManager(
                 }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
-                if (!wasUp) {
-                    recordFailedConnectAttempt(scheduleFastRetry = true, reason = "connect failed status=$status")
+                if (!wasUp || setupIncomplete) {
+                    recordFailedConnectAttempt(scheduleFastRetry = true, reason = "connect/setup failed status=$status")
                 } else if (!stopped && !paused && !stop && !deviceRejected && !authRejected) {
                     handler.removeCallbacks(reconnectRunnable)
                     handler.postDelayed(reconnectRunnable, FAST_RETRY_DELAY_MS)
@@ -347,6 +347,52 @@ class FutanBleManager(
             }
         }
         UiRefreshBus.requestStatusRefresh()
+    }
+
+    /** Bound discovery, MTU negotiation and the entire notification subscription chain. */
+    @Synchronized
+    private fun armGattSetupTimeout(gatt: BluetoothGatt) {
+        cancelGattSetupTimeout()
+        val timeout = object : Runnable {
+            override fun run() = synchronized(this@FutanBleManager) {
+                if (gattSetupTimeout !== this || mBluetoothGatt !== gatt || stop || stopped || paused) {
+                    return@synchronized
+                }
+                Log.w(TAG, "GATT setup timed out before notification subscriptions completed")
+                // A missing callback may include the disconnect callback itself. Retire this
+                // transport directly so a late callback cannot advance the replacement link.
+                closeGattTransport()
+                linkUp = false
+                connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
+                resetTransport()
+                if (!deviceRejected && !authRejected) {
+                    recordFailedConnectAttempt(scheduleFastRetry = true, reason = "GATT setup timeout")
+                }
+                UiRefreshBus.requestStatusRefresh()
+            }
+        }
+        gattSetupTimeout = timeout
+        handler.postDelayed(timeout, GATT_SETUP_TIMEOUT_MS)
+    }
+
+    @Synchronized
+    private fun cancelGattSetupTimeout() {
+        gattSetupTimeout?.let(handler::removeCallbacks)
+        gattSetupTimeout = null
+    }
+
+    @Synchronized
+    private fun completeGattSetup(gatt: BluetoothGatt): Boolean {
+        if (mBluetoothGatt !== gatt || stop || stopped || paused || gattSetupTimeout == null) return false
+        cancelGattSetupTimeout()
+        failedAttempts = 0
+        exhaustedBursts = 0
+        reconnectCooldownUntilMs = 0L
+        return true
+    }
+
+    override fun onClosingGattTransport() {
+        cancelGattSetupTimeout()
     }
 
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -406,6 +452,7 @@ class FutanBleManager(
     private fun enableNextNotification(gatt: BluetoothGatt) {
         if (stopped || mBluetoothGatt !== gatt) return
         if (notifyIndex >= NOTIFY_UUIDS.size) {
+            if (!completeGattSetup(gatt)) return
             val context = Applic.app
             if (context != null) {
                 sink.reloadFromPersistence()
@@ -866,6 +913,7 @@ class FutanBleManager(
     }
 
     private fun resetTransport() {
+        cancelGattSetupTimeout()
         session = null
         subCurrentScheduler.reset()
         historyCompleted = false
