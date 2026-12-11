@@ -168,6 +168,30 @@ class SibionicsDeviceBindingTest {
     }
 
     @Test
+    fun gs1ProUdiYieldsStructuredIdentityAndSensToken() {
+        // Packaging values (GS1 Data Matrix UDI): (01) GTIN, (11) 260521,
+        // (17) 271120, (10) batch LTD2260517B, (21) serial 0D2S2260517FR79,
+        // (240) GJ8TV9X458C ending in the printed connection code TV9X458C.
+        val qr = "\u001D01069728316429921126052117271120" +
+            "10LTD2260517B\u001D210D2S2260517FR79\u001D240GJ8TV9X458C"
+        val identity = SibionicsRegistry.buildIdentity(
+            rawInput = qr,
+            bleName = null,
+            variant = SibionicsConstants.Variant.GS1PRO_CN,
+        )
+
+        assertEquals("D22605TV9X", identity.displayName)
+        assertEquals("SIBI:D22605TV9X", identity.sensorId)
+        assertEquals("TV9X458C", identity.shortCode)
+        assertEquals("D22605TV9X", identity.bleName)
+        assertTrue(identity.qrDerived)
+        assertEquals("458C", SibionicsRegistry.parseGs1ProUdi(qr)?.sensToken)
+        assertTrue(
+            SibionicsRegistry.isSupportedQrPayload(qr, SibionicsConstants.Variant.GS1PRO_CN),
+        )
+    }
+
+    @Test
     fun acceptsObservedGs1QrPayloadsAcrossManagedVariants() {
         val payloads = listOf(
             SibionicsConstants.Variant.EU to

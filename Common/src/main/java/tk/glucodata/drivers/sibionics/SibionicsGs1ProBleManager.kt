@@ -281,18 +281,19 @@ class SibionicsGs1ProBleManager(
         val bleName = SibionicsConstants.normalizeBleName(
             record?.bleName ?: SibionicsRegistry.findRecord(Applic.app, SerialNumber)?.bleName,
         )
-        if (name.length >= 6 && name.equals(bleName, ignoreCase = true)) return true
-        // QR-bound records may have no recorded BLE name yet. The vendor device
-        // table identifies GS1 Pro advertisements by GS1P/GS1H name prefixes;
-        // accept those here (address binding pins the sensor on first connect)
-        // and log every candidate seen so the field capture can confirm it.
-        if (record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
+        // Identity match only: exact recorded name, or the recorded identity as
+        // a substring of the advertised name (advertised names may carry a
+        // model prefix around the identity). A bare GS1P/GS1H model prefix is
+        // NOT a match — it must never bind this record (and its sensitivity
+        // token) to a different physical sensor. Unmatched candidates are
+        // logged so field captures can confirm the advertised-name format.
+        val matched = bleName.length >= 6 && name.contains(bleName, ignoreCase = true)
+        if (!matched && record?.variant == SibionicsConstants.Variant.GS1PRO_CN &&
             (name.startsWith("GS1P") || name.startsWith("GS1H"))
         ) {
-            Log.i(TAG, "gs1pro candidate name=$name address=$address serial=$SerialNumber")
-            return true
+            Log.i(TAG, "gs1pro unmatched candidate name=$name address=$address serial=$SerialNumber")
         }
-        return false
+        return matched
     }
 
     override fun setDeviceAddress(address: String?) {
@@ -727,7 +728,12 @@ class SibionicsGs1ProBleManager(
             )
         }
         if (maxIndex >= 0) {
-            Applic.app?.let { SibionicsRegistry.saveLastIndex(it, SerialNumber, maxIndex) }
+            // Monotonic: an overlapping older page must never regress the cursor.
+            Applic.app?.let { ctx ->
+                if (maxIndex > SibionicsRegistry.loadLastIndex(ctx, SerialNumber)) {
+                    SibionicsRegistry.saveLastIndex(ctx, SerialNumber, maxIndex)
+                }
+            }
         }
     }
 
