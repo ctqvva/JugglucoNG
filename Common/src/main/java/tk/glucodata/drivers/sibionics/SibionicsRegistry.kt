@@ -46,6 +46,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_USER_ID_PREFIX = "sibionics_managed_gs1pro_user_id_"
     private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
     private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
+    private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -492,6 +493,7 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_USER_ID_PREFIX + id)
                 remove(PREF_GS1PRO_SENS_PREFIX + id)
                 remove(PREF_GS1PRO_SERIAL_PREFIX + id)
+                remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -1025,6 +1027,20 @@ object SibionicsRegistry {
     fun saveGs1ProSerial(context: Context, sensorId: String, serial: String) {
         if (serial.isBlank()) return
         prefs(context).edit().putString(PREF_GS1PRO_SERIAL_PREFIX + sensorId, serial).apply()
+    }
+
+    /**
+     * Authoritative activation anchor (unix seconds) from the sensor clock
+     * or activation ACK only. Estimated anchors are never persisted here:
+     * an estimate written at first connection would permanently override
+     * the sensor's own timestamp once it becomes available.
+     */
+    fun loadGs1ProAnchorSec(context: Context, sensorId: String): Long =
+        prefs(context).getLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, 0L)
+
+    fun saveGs1ProAnchorSec(context: Context, sensorId: String, anchorSec: Long) {
+        if (anchorSec <= 0L) return
+        prefs(context).edit().putLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, anchorSec).apply()
     }
 
     /**

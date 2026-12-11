@@ -582,8 +582,9 @@ static void uploadIobDeviceStatus() {
 
 static bool isNightscoutFollowerSensor(const SensorGlucoseData *sens);
 
-/* ManagedSensorUiFamily.GS1PRO (10): Sibionics GS1 Pro readings are unvalidated
-   and stay on-device; the uploader must never post them to Nightscout. */
+/* Sensors whose readings must never leave the device (per-sensor
+   noExternalOutput flag, e.g. unvalidated experimental GS1 Pro): the
+   uploader must never post them (or a sensor-start treatment) to Nightscout. */
 static bool isNightscoutExcludedSensor(const SensorGlucoseData *sens);
 
 //"Sensor Start" treatments so Nightscout's sage plugin shows the sensor age. One per sensor
@@ -1024,13 +1025,9 @@ static bool isNightscoutFollowerSensor(const SensorGlucoseData *sens) {
     return sens && isNightscoutFollowerName(sens->sensid());
     }
 
-/* GS1 Pro (family 10) readings are unvalidated and stay on-device: never post them to Nightscout. */
 static bool isNightscoutExcludedSensor(const SensorGlucoseData *sens) {
-    if(isNightscoutFollowerSensor(sens))
-        return true;
-    const auto *info=sens?sens->getinfo():nullptr;
-    // 10 == ManagedSensorUiFamily.GS1PRO.nativeCode (experimental, unvalidated).
-    return info && info->managedFamilyCode()==10u;
+    return isNightscoutFollowerSensor(sens) ||
+        (sens && sens->externalOutputBlocked());
     }
 
 static nightscout_backlog::SensorSlotMeta inspectNightSensorSlot(const int sensorid) {

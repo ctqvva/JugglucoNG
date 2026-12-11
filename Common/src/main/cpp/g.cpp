@@ -2186,6 +2186,31 @@ extern "C" JNIEXPORT void JNICALL fromjava(setSensorManagedFamily)(
   env->ReleaseStringUTFChars(sensorId, str);
 }
 
+// Per-sensor external-output opt-out: drivers with unvalidated readings
+// (experimental GS1 Pro) set this on their shell; every native history
+// consumer (Nightscout uploader, web server/feed, LibreView, exports)
+// skips the sensor. Independent of managed family.
+extern "C" JNIEXPORT void JNICALL fromjava(setSensorNoExternalOutput)(
+    JNIEnv *env, jclass cl, jstring sensorId, jboolean blocked) {
+  if (!sensors || !sensorId)
+    return;
+  const char *str = env->GetStringUTFChars(sensorId, NULL);
+  if (!str)
+    return;
+  if (SensorGlucoseData *hist = ensureDirectStreamShellForId(str, 0)) {
+    if (!hist->error()) {
+      if (auto *info = hist->getinfo()) {
+        const uint8_t want = blocked ? 1u : 0u;
+        if (info->noExternalOutput != want) {
+          info->noExternalOutput = want;
+          LOGGER("setSensorNoExternalOutput: %s blocked=%d\n", str, blocked ? 1 : 0);
+        }
+      }
+    }
+  }
+  env->ReleaseStringUTFChars(sensorId, str);
+}
+
 // The activation the Libre 3 driver counts lifeCount from, so the LibreView
 // upload can number five-minute history the way the sensor does. Only a
 // managed Libre 3 shell takes it (SensorGlucoseData::managedLibre3Activation).

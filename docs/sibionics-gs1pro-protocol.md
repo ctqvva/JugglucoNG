@@ -496,10 +496,17 @@ diagnostic/read-only only, and there is no automatic discovery
 fallback — a record with no derivable identity (manual serial entry)
 connects only after explicit Bluetooth selection. The storage
 cursor advances only when both the native mirror and Room writes
-succeed; any failure reconnects without advancing. The native shell
-carries managed family GS1PRO (code 10), which the native Nightscout
-uploader explicitly skips (glucose and sensor-start treatments), so
-unvalidated readings cannot reach Nightscout via the mirror. The protocol below is what that build
+succeed; any failure reconnects without advancing, and a failed
+generation blocks later pages so no page can advance the cursor past
+an earlier failure (on Wear, which has no Room bridge, the native
+mirror alone is the store). Only authoritative sensor-clock anchors
+(clock `iactivation_time` / activation ACK) are used and persisted —
+estimated anchors are never committed. The native shell carries the
+per-sensor `noExternalOutput` flag (independent of managed family,
+which stays SIBIONICS): every native history consumer — Nightscout
+uploader, web feed/server, LibreView predicates, multi-sensor
+exports — skips flagged sensors, so unvalidated readings cannot
+leave the device via the mirror or Room-side native history. The protocol below is what that build
 executes:
 
 1. Generate a persistent random numeric userId once per sensor

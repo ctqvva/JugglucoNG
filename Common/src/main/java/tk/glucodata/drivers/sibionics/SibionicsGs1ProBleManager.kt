@@ -14,6 +14,7 @@ import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.UUID
 import tk.glucodata.Applic
+import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -36,10 +37,11 @@ import tk.glucodata.drivers.ManagedSensorViewModeStore
  * mirror for graphs. Nothing is live-published: no readings reach
  * alarms or automated insulin delivery, and the managed current
  * snapshot stays null, until hardware validation justifies more. The
- * native shell is stamped with the GS1PRO family code (10) so the native
- * Nightscout uploader explicitly skips this sensor: unvalidated readings
- * stay on-device (Room history + native mirror for graphs) and never
- * reach Nightscout, alarms or automated insulin delivery.
+ * native shell carries the per-sensor no-external-output flag: every
+ * native history consumer (Nightscout uploader, web feed/server,
+ * LibreView, exports) skips this sensor, so unvalidated readings stay
+ * on-device (Room history + native mirror for graphs) and never reach
+ * external integrations, alarms or automated insulin delivery.
  * Temperature/activation safeguards follow the GS3 EU clock-gated policy
  * (see docs/sibionics-gs1pro-protocol.md §12); do not add publishing
  * until hardware traces settle which record field is authoritative.
@@ -117,6 +119,12 @@ class SibionicsGs1ProBleManager(
     private val storeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SibionicsGs1Pro-store")
     }
+    /** Bumped per handshake; store tasks from older generations are dropped,
+     *  and a failed generation blocks later pages so no successful page can
+     *  advance the cursor past an earlier failed one. */
+    @Volatile private var sessionGeneration: Int = 0
+    @Volatile private var failedGeneration: Int = -1
+    private val storeLock = Any()
     private var addressAtRestore: String? = null
     private var readSerial: String? = null
     private var readModel: String? = null
@@ -209,7 +217,7 @@ class SibionicsGs1ProBleManager(
         // derived short codes are never treated as a sensitivity code.
         refreshSetupRecord(context)
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
-        activationAnchorMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+        activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         lastStoredIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
         // Bounded registration candidates, tried CN first (this is a CN-market
         // sensor), then EU, then PLAIN with the CN key (session-side order).
@@ -833,6 +841,7 @@ class SibionicsGs1ProBleManager(
         val identityVerified = (matchedViaIdentity || connectedMatchesBoundAddress(connectedAddress)) &&
             (expectedSerial == null || serialMatches || deviceSerialMatchesProtocolMac())
         identityVerifiedForStorage = identityVerified
+        synchronized(storeLock) { sessionGeneration++ }
         val newSession = SibionicsGs1ProSession(
             macProtocol6 = macProtocol,
             sessionKeys = sessionKeys,
@@ -971,19 +980,17 @@ class SibionicsGs1ProBleManager(
             val anchorSec = session?.activationAnchorSec ?: 0L
             if (anchorSec > 0L) {
                 activationAnchorMs = anchorSec * 1000L
-                Applic.app?.let { SibionicsRegistry.saveStartTimeMs(it, SerialNumber, activationAnchorMs) }
+                Applic.app?.let { SibionicsRegistry.saveGs1ProAnchorSec(it, SerialNumber, anchorSec) }
                 Log.i(TAG, "activation anchor from sensor clock=${activationAnchorMs}ms serial=$SerialNumber")
             }
         }
         if (activationAnchorMs <= 0L) {
-            // Clock unavailable: estimate the anchor from the newest record in
-            // this page (index + reindex = last index the sensor holds).
-            val newest = action.records.minByOrNull { it.reindex } ?: return
-            val estimated = arrivalMs - (newest.index + newest.reindex) * RECORD_INTERVAL_MS
-            if (estimated <= 0L) return
-            activationAnchorMs = estimated
-            Applic.app?.let { SibionicsRegistry.saveStartTimeMs(it, SerialNumber, estimated) }
-            Log.i(TAG, "activation anchor estimated=${estimated}ms serial=$SerialNumber")
+            // No authoritative sensor-clock anchor yet: records stay in the
+            // log only. An estimated anchor must never be committed (or
+            // persisted) — it would override the sensor's own activation
+            // timestamp permanently once the clock answers.
+            Log.w(TAG, "page not stored: no authoritative activation anchor serial=$SerialNumber")
+            return
         }
         val readings = action.records
             .filter { it.index > lastStoredIndex }
@@ -1011,9 +1018,25 @@ class SibionicsGs1ProBleManager(
             Log.w(TAG, "page skipped $skipped record(s) serial=$SerialNumber")
         }
         if (readings.isEmpty()) return
+        val generation = sessionGeneration
         storeExecutor.execute {
+            synchronized(storeLock) {
+                if (generation != sessionGeneration || failedGeneration == generation) {
+                    Log.w(
+                        TAG,
+                        "page dropped gen=$generation current=$sessionGeneration " +
+                            "failedGen=$failedGeneration serial=$SerialNumber",
+                    )
+                    return@execute
+                }
+            }
             val mirrored = mirrorIntoNative(readings)
-            val storedRoom = runCatching {
+            // The watch registers no Room bridge (it keeps no Room history),
+            // so there the native mirror IS the store: requiring Room there
+            // would fail every page and never advance the cursor. On mobile
+            // both stores must succeed before the cursor moves.
+            val roomRequired = HistoryRepositoryAccess.isRegistered()
+            val storedRoom = !roomRequired || runCatching {
                 HistorySyncAccess.storeSensorHistoryBatchBlocking(
                     SerialNumber,
                     LongArray(readings.size) { readings[it].sampleMs },
@@ -1022,7 +1045,7 @@ class SibionicsGs1ProBleManager(
                 )
             }.getOrDefault(false)
             if (mirrored && storedRoom) {
-                synchronized(this) {
+                synchronized(storeLock) {
                     val maxIndex = readings.maxOf { it.index }
                     if (maxIndex > lastStoredIndex) {
                         lastStoredIndex = maxIndex
@@ -1035,9 +1058,12 @@ class SibionicsGs1ProBleManager(
                         "serial=$SerialNumber",
                 )
             } else {
-                // Cursor stays at the persisted index: the restarted session
-                // re-requests this page instead of silently losing the half
-                // that failed to store.
+                // Block this generation: later pages must not advance the
+                // cursor past this failed one. Cursor stays at the persisted
+                // index; the restarted session re-requests from there.
+                synchronized(storeLock) {
+                    if (generation == sessionGeneration) failedGeneration = generation
+                }
                 Log.e(
                     TAG,
                     "storage incomplete mirrored=$mirrored room=$storedRoom; cursor not advanced " +
@@ -1064,9 +1090,11 @@ class SibionicsGs1ProBleManager(
                 if (Natives.ensureSensorShellWithCapacity(name, startSec, NATIVE_STREAM_CAPACITY_MINUTES) == 0L) {
                     Natives.ensureSensorShell(name, startSec)
                 }
-                // GS1PRO family (10), not SIBIONICS: the native Nightscout
-                // uploader skips family 10 so unvalidated readings stay on-device.
-                Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.GS1PRO.nativeCode)
+                Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.SIBIONICS.nativeCode)
+                // Unvalidated readings stay on-device: every native history
+                // consumer (Nightscout, web feed/server, LibreView, exports)
+                // skips sensors carrying this per-sensor flag.
+                Natives.setSensorNoExternalOutput(name, true)
                 if (!Natives.hasSensorStreamCapacity(name, NATIVE_STREAM_CAPACITY_MINUTES)) {
                     Log.e(TAG, "native stream capacity unavailable for $name")
                     return@runCatching false
@@ -1095,7 +1123,9 @@ class SibionicsGs1ProBleManager(
     private var stepTimeoutKey: String = ""
 
     private fun armStepTimeout(key: String, delayMs: Long) {
-        if (key == stepTimeoutKey) return
+        // Restart on every send: each attempt (e.g. each registration
+        // candidate) gets its own full deadline instead of sharing the
+        // first attempt's. Sends only happen on replies/state changes.
         stepTimeoutKey = key
         handler.removeCallbacks(stepTimeoutRunnable)
         handler.postDelayed(stepTimeoutRunnable, delayMs)
