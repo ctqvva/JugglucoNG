@@ -697,8 +697,8 @@ private fun validateAnytimeSetupQr(context: Context, raw: String): AnytimeQrSetu
         error = null,
         summary = context.getString(
             R.string.anytime_setup_qr_accepted,
-            "%.2f".format(parsed.k),
-            "%.1f".format(parsed.r),
+            String.format(tk.glucodata.util.getlocale(), "%.2f", parsed.k),
+            String.format(tk.glucodata.util.getlocale(), "%.1f", parsed.r),
             parsed.lifeTime,
         ),
     )
