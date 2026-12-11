@@ -321,7 +321,10 @@ fun ReadingRow(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
-                    if (tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(point.timestamp, isRawModeRR)) {
+                    if (tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(
+                            point.timestamp, isRawModeRR, calibrationSensorId
+                        )
+                    ) {
                         Icon(
                             imageVector = Symbols.WaterDropFilled,
                             contentDescription = null,
