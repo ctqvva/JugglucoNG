@@ -1,5 +1,7 @@
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
@@ -174,7 +176,7 @@ class StatsLanguageLayoutTests {
             assertEquals(1, patterns.layout().lineCount)
             for (choice in StatsTimeRange.entries) compose.onNodeWithText(context.getString(choice.labelResId), useUnmergedTree = true).assertFits()
             compose.onNodeWithText(formatStatsDateRange(range, Locale.forLanguageTag(tag))!!, useUnmergedTree = true).assertFits()
-            val active = context.getString(R.string.stats_coverage_active, 97).replace(' ', '\u00A0')
+            val active = context.getString(R.string.stats_coverage_active, formatDisplayPercent(97f, locale = Locale.forLanguageTag(tag))).replace(' ', '\u00A0')
             compose.onNode(hasText(active, substring = true), useUnmergedTree = true).assertFits()
 
         }

@@ -1760,7 +1760,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_metric_insulin_today">Өнөөдрийн инсулин</string>
     <string name="journal_metric_activity_today">Өнөөдрийн идэвх</string>
     <string name="journal_no_active_insulin">Идэвхтэй инсулин байхгүй</string>
-    <string name="journal_active_now_percent">%1$d%% идэвхтэй</string>
+    <string name="journal_active_now_percent">%1$s идэвхтэй</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Идэвхтэй нүүрс ус %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1821,7 +1821,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_active_insulin_subtitle">Counts toward IOB and predictions</string>
     <string name="journal_use_for_calculation">Use for calculation</string>
     <string name="journal_use_for_calculation_subtitle">Allows dose and carbohydrate suggestions</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% now</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s now</string>
     <string name="journal_active_insulin_until">Running until %1$s</string>
     <string name="journal_preset_nph">Intermediate / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultra long basal</string>
@@ -2450,7 +2450,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="risk_low">Бага</string>
     <string name="risk_moderate">Дунд</string>
     <string name="risk_high">Өндөр</string>
-    <string name="stats_coverage_active">Идэвхтэй %1$d%%</string>
+    <string name="stats_coverage_active">Идэвхтэй %1$s</string>
     <string name="stats_tight_range_chip">Нарийн %1$d%%</string>
     <string name="stats_tight_range">Нарийн муж</string>
     <string name="stats_tight_range_description">%1$s хооронд байсан хугацаа — таны зорилтот мужаас нэг шат нарийн бөгөөд өдөр чихрийн шижингүй утгад хэр ойр байгааг харуулна.</string>

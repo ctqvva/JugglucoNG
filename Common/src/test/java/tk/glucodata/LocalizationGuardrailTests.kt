@@ -45,6 +45,28 @@ class LocalizationGuardrailTests {
             .toList()
 
     @Test
+    fun percentagePhrasesAcceptACompleteLocalizedPercentage() {
+        val expected = mapOf(
+            "stats_coverage_active" to listOf("%1\$s"),
+            "journal_active_now_percent" to listOf("%1\$s"),
+            "journal_active_insulin_summary" to listOf("%1\$d", "%2\$s", "%3\$s"),
+        )
+        val placeholders = Regex("%[0-9]+\\$[ds]")
+        for ((language, file) in localeStrings + ("en" to defaultStrings)) {
+            for ((key, arguments) in expected) {
+                val phrase = value(file, key)
+                assertNotNull("values-$language: missing $key", phrase)
+                assertEquals(
+                    "values-$language: $key argument types",
+                    arguments.sorted(),
+                    placeholders.findAll(phrase!!).map { it.value }.toList().sorted(),
+                )
+                assertTrue("values-$language: $key hardcodes a percent sign", "%%" !in phrase)
+            }
+        }
+    }
+
+    @Test
     fun localesConfigListsExactlyTheShippedTranslations() {
         // The picker offers locales_config.xml, so a translation missing from it is never
         // offered, and an entry without a translation would switch the app to English.

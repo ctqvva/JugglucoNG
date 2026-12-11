@@ -1759,7 +1759,7 @@
     <string name="journal_metric_insulin_today">今日胰岛素</string>
     <string name="journal_metric_activity_today">今日活动</string>
     <string name="journal_no_active_insulin">无活跃胰岛素</string>
-    <string name="journal_active_now_percent">%1$d%% 活跃</string>
+    <string name="journal_active_now_percent">%1$s 活跃</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">活性碳水 %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2010,7 +2010,7 @@
     <string name="journal_active_insulin_subtitle">计入 IOB 和预测</string>
     <string name="journal_use_for_calculation">用于计算</string>
     <string name="journal_use_for_calculation_subtitle">允许提供剂量和碳水建议</string>
-    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$s</string>
     <string name="journal_active_insulin_until">持续到 %1$s</string>
     <string name="alert_delivery_notification">通知</string>
     <string name="alert_delivery_alarm">闹钟</string>
@@ -2359,7 +2359,7 @@
     <string name="risk_low">低</string>
     <string name="risk_moderate">中等</string>
     <string name="risk_high">高</string>
-    <string name="stats_coverage_active">覆盖率 %1$d%%</string>
+    <string name="stats_coverage_active">覆盖率 %1$s</string>
     <string name="stats_tight_range_chip">严格 %1$d%%</string>
     <string name="stats_tight_range">严格范围</string>
     <string name="stats_tight_range_description">处于 %1$s 之间的时间，比你的目标范围更严格一档，用来衡量一天有多接近非糖尿病水平。</string>

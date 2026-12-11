@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.AnimatedContent
@@ -238,7 +240,7 @@ fun StatsRangeSelectorControl(
                     JoinedOrStackedText(
                         first = countText,
                         second = coveragePercent?.let {
-                            stringResource(R.string.stats_coverage_active, it.roundToInt()).replace(' ', '\u00A0')
+                            stringResource(R.string.stats_coverage_active, formatDisplayPercent(it.roundToInt().toFloat(), locale = locale)).replace(' ', '\u00A0')
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
