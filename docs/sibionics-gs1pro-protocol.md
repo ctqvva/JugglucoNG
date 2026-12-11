@@ -590,7 +590,7 @@ over them by merging code):
 | Subtype-3 clock reply | strips a leading `0x03` byte on the 17+ byte form | vendor parser does **not** strip (values shift by one byte) [emu] — GS1 Pro firmware presumably sends the unprefixed form |
 | Info replies | accepts cmd `0xF1` then re-queries | vendor parser rejects `0xF1` (-3) [emu] |
 | Cached pages | cmd `0x36` pages | confirmed in vendor parser too (type `0xC036`) [emu] |
-| Glucose forwarded | **display** field (record +6), sentinel `>= 0xFF00` = none | Confirmed on hardware (2026-12-12): display valid every 5th record, `0xFF01` sentinel between updates (not only warm-up); decrypted `current` changes every minute (Raw lane, provisional); decrypted `algorithm` repeats the last display value |
+| Glucose forwarded | **display** field (record +6), sentinel `>= 0xFF00` = none | Hardware (2026-12-12): display valid every 5th record (`0xFF01` between); decrypted `current` ("finished glucose" at +4, AES-layered like GS3 CN) changes every minute and tracks display within ~0.5 mmol/L — forwarded as the one-minute Auto lane; display is the secondary series; decrypted `algorithm` repeats the last display value. Warm-up ends at the first valid display (learned threshold gates Auto) |
 | Record cadence | value every 5th record (`index % 5`), 60 s/record timestamps | Confirmed on hardware: 60 s packets (59.5–60.5 s), display every 5th record, anchor + index×60 s agrees with arrival within <1 s |
 | mmol→mg/dL | `18.01559` | JugglucoNG family factor is `18.0` — pick deliberately at integration time |
 

@@ -48,6 +48,9 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
     private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
     private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
+    private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
+    private const val PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX = "sibionics_managed_gs1pro_first_display_idx_"
+    private const val PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX = "sibionics_managed_gs1pro_first_display_anchor_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -496,6 +499,9 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_SERIAL_PREFIX + id)
                 remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
                 remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
+                remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
+                remove(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + id)
+                remove(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -1056,6 +1062,38 @@ object SibionicsRegistry {
 
     fun setGs1ProValidated(context: Context, sensorId: String, validated: Boolean) {
         prefs(context).edit().putBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, validated).apply()
+    }
+
+    /**
+     * Contiguous stored watermark: every index <= watermark is stored.
+     * (The shared last-index pref is a max-stored index and must not be
+     * used as a backfill cursor — a live jump would strand older gaps.)
+     */
+    fun loadGs1ProWatermark(context: Context, sensorId: String): Int =
+        prefs(context).getInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, 0)
+
+    fun saveGs1ProWatermark(context: Context, sensorId: String, watermark: Int) {
+        if (watermark < 0) return
+        prefs(context).edit().putInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, watermark).apply()
+    }
+
+    /** First index with a valid display value for this activation anchor:
+     *  the firmware's warm-up-end signal. -1 when not yet learned. */
+    fun loadGs1ProFirstDisplayIndex(context: Context, sensorId: String): Int {
+        val anchorSec = prefs(context).getLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, 0L)
+        if (anchorSec <= 0L) return -1
+        return prefs(context).getInt(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + sensorId, -1)
+    }
+
+    fun loadGs1ProFirstDisplayAnchorSec(context: Context, sensorId: String): Long =
+        prefs(context).getLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, 0L)
+
+    fun saveGs1ProFirstDisplay(context: Context, sensorId: String, anchorSec: Long, firstIndex: Int) {
+        if (anchorSec <= 0L || firstIndex < 0) return
+        prefs(context).edit()
+            .putLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, anchorSec)
+            .putInt(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + sensorId, firstIndex)
+            .apply()
     }
 
     /**

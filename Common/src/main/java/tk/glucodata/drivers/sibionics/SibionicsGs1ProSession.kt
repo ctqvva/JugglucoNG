@@ -47,6 +47,10 @@ class SibionicsGs1ProSession(
     private var cursor = initialCursor.coerceIn(0, 0xFFFF)
     /** Highest index the sensor is known to hold (page index+reindex), -1 unknown. */
     private var sensorLastIndex: Int = -1
+    /** Indexes received above [cursor] (out-of-order live/backfill pages);
+     *  [cursor] is the contiguous watermark: every index <= cursor received.
+     *  A live jump to a newer index must not strand the gap below it. */
+    private val receivedAboveCursor = mutableSetOf<Int>()
     private var lastRequestedFirst: Int? = null
     private var sentActivationSec: Long = 0L
     private var awaitingReply = false
@@ -269,7 +273,9 @@ class SibionicsGs1ProSession(
             val actions = ArrayList<Action>()
             actions += Action.Page(msg.cmd, msg.records)
             if (msg.records.isNotEmpty()) {
-                cursor = minOf(maxOf(cursor, msg.records.maxOf { it.index }), 0xFFFF)
+                for (rec in msg.records) receivedAboveCursor.add(rec.index)
+                while (receivedAboveCursor.remove(cursor + 1)) cursor++
+                receivedAboveCursor.removeAll { it <= cursor }
                 sensorLastIndex = maxOf(
                     sensorLastIndex,
                     msg.records.maxOf { it.index + it.reindex },
@@ -282,7 +288,10 @@ class SibionicsGs1ProSession(
                     // the middle of the history (hardware log 2026-12-12:
                     // ack at cursor=0, pages 1..10, then nothing until live 60).
                     awaitingReply = false
-                    val caughtUp = msg.records.any { it.reindex == 0 } || cursor >= sensorLastIndex
+                    // Caught up only when the contiguous watermark reaches the
+                    // sensor's known end; a newest-record page with a gap
+                    // below it still chains backfill from watermark+1.
+                    val caughtUp = cursor >= sensorLastIndex
                     if (!caughtUp) {
                         val first = nextFirst()
                         markHistorySent(first)
