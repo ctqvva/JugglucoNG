@@ -12,9 +12,17 @@ Source material: the unpacked vendor build
 method:
 
 - `classes.dex` is packer-protected (NetEase NeSEC): the dex header declares
-  30 classes / ~64 KiB with a 46 MB encrypted payload appended, so jadx
-  cannot decompile it. Java-side sequencing (order of commands, timers,
-  deviceType selection) is therefore **not** recovered here.
+  30 classes / ~64 KiB with a 46 MB payload appended. The payload is seven
+  appended dexes whose **only encrypted parts are the 112-byte header and
+  the string_id table**; every other section (including `string_data` and
+  each dex's tail `map_list`) is plaintext. `tools/sibionics-v3-oracle/
+  rebuild_packed_dex.py` rebuilds valid dexes from the map + a rescan of
+  `string_data`, after which jadx decompiles them (the `com.sisensing.
+  cxmsdk.*` classes in dex4 have additionally corrupted `class_data`
+  offsets and do not decode — callers still do). Java-side findings from
+  the recovered dexes are collected in §4.1/§5.1; full session sequencing
+  (timers, step order in the connection manager) is only partially
+  recovered.
 - `lib/arm64-v8a/libcxm_protocol.so` is **not** packed and exports full
   symbols (`sdk_*` builders, `sdk_spilt_data` parser, `V3ProtocolJNI`
   wrappers, cJSON converters). The protocol below comes from disassembly of
@@ -51,8 +59,11 @@ or from the advertisement (manufacturer `0x55AA` / service `0x5347`).
 For the captured GS1 Pro in the field log (BLE `F1:5A:E2:87:7F:B7`) the IV
 that decrypts its responses is the **reversed BLE address**
 `B7 7F 87 E2 5A F1` + 10 zero bytes **[emu, §11]** — i.e. the same byte
-order the V120 auth packet uses for the MAC. Whether `0x2A25` returns those
-bytes directly is **[hw]**.
+order the V120 auth packet uses for the MAC. The recovered Java confirms
+the mechanism: both IV and auth MAC come from `E5.a(macAddressString)`,
+which strips separators and reverses the byte pairs (§5.1). The MAC
+string is the SDK's stored device MAC; whether it is ever replaced by a
+`0x2A25` identity on GS1 Pro is **[hw]**.
 
 The standard Battery Service characteristic (`0x180F`/`0x2A19`) answers on
 GS1 Pro before authentication (100 % in the log) — usable pre-auth, as with
@@ -113,13 +124,32 @@ Known flavour examples (already in `SibionicsConstants`): CN
 (`com.sisensing.sisensingcgm`) → session `GKSHGDU0TYA456G4`; EU
 (`com.sisensing.sijoy`) → `THE544U0TYITE461` **[emu]**.
 
-**The GS1 Pro flavour's registration blob and app id are not recovered.**
-They are passed from the packed Java layer, are not present as plain
-strings in the dex, and are per-flavour in this product line (this build is
-`com.sibionics.gstoc`, not the CN `com.sisensing.sisensingcgm` build).
-Recovering them needs a runtime dex dump or hooking
-`V3ProtocolJNI.nativeRegisterKey` arguments in the official app **[hw]**.
-Everything else in this document is independent of that blob.
+**The GS1 Pro flavour's registration blob is not recovered.** The Java
+flow (recovered dexes) is **[emu-like static]**:
+
+- The hex blob ("appKey") is selected from the SDK config list by
+  **product-line + region code** (`DeviceProductLineMatcher`), where the
+  product line is the device model number and the region is the last
+  `-`/` `/`_`-separated token of the device name/record. The config
+  (`SdkConfig`, ACCESS_TOKEN auth mode, expiring) is fetched from the
+  vendor backend and cached locally (`StorageManager`); no appKey values
+  exist as plaintext in the APK. Whether the cached/seeded form
+  (`assets/nedata.db`) can be decrypted offline is unresolved — its
+  reader classes are among the undecodable `cxmsdk.*` set.
+- The `appId` argument is simply the **running app's package name**
+  (`com.sibionics.gstoc` in this build; SDK fallback
+  `com.sibionics.cxmsdk`).
+- The IV argument is the device MAC string with separators stripped,
+  hex-parsed **in reverse byte order**, zero-padded to 16 bytes
+  (the same bytes that go into the auth packet, §5.1) **[static]**.
+
+So the machinery is flavour-parameterised by (blob, packageName), and a
+future experimental build must obtain a (blob, appId) pair the GS1 Pro
+firmware accepts — most plausibly by capturing the official app's
+`nativeRegisterKey` arguments (Frida; no account login is obviously
+required for the SDK to reach registration) or by trying a known pair
+and observing the sensor's reply **[hw]**. Everything else in this
+document is independent of that blob.
 
 ## 5. TX builders (JNI-exposed in this build)
 
@@ -131,7 +161,7 @@ read from the §4 global, not passed in.
 
 | Builder (JNI) | Plaintext frame | Notes |
 | --- | --- | --- |
-| `nativeBuildAuthIdCommand` → `sdk_authid(flag, subarg, mac6, nonce, nonceLen, out, cap)` | `25 E2 <subarg> <mac6> <session16> <nonce12> CRC` (38 B) | `nonceLen ≤ 12` (else `-2`), zero-padded to 12. `subarg` is one payload byte (0 in the GS3 CN flow). The JNI layer requires `len(mac)==6` and `len(nonce)<13` |
+| `nativeBuildAuthIdCommand` → `sdk_authid(flag, subarg, mac6, nonce, nonceLen, out, cap)` | `25 E2 <subarg> <mac6> <session16> <nonce12> CRC` (38 B) | `nonceLen ≤ 12` (else `-2`), zero-padded to 12. The JNI layer requires `len(mac)==6` and `len(nonce)<13`. See §5.1 for what the vendor Java actually passes |
 | `nativeBuildActivateCommand` → `sdk_active(flag, time32, nonce, nonceLen, sensA4, sensB4, out, cap)` | `1A 34 <time32> <nonce12> <sensA4> <sensB4> CRC` (27 B) | "dual-sens" BindIn variant |
 | `nativeBuildActivateSingleSensCommand` → `sdk_active_single_sens(flag, time32, nonce, nonceLen, sens4, out, cap)` | `16 38 <time32> <nonce12> <sens4> CRC` (23 B) | |
 | `nativeBuildActivateNoSensCommand` → `sdk_active_nosens(flag, time32, nonce, nonceLen, out, cap)` | `12 35 <time32> <nonce12> CRC` (19 B) | the GS3 CN "BindIn" **[GS3]** |
@@ -140,11 +170,40 @@ read from the §4 global, not passed in.
 | `nativeBuildGetSingleDataCommand` → `sdk_get_single_data(flag, a, b, out, cap)` | `06 30 <a u16LE> <b u16LE> CRC` (7 B) | `a` = start index; `b` semantics **[hw]** (0 in the GS3 CN flow) |
 | `nativeBuildGetSingleEffectiveDataCommand` → `sdk_get_single_effective_data(flag, a, b, out, cap)` | `06 39 <a u16LE> <b u16LE> CRC` (7 B) | the GS3 CN "GetData V3" **[GS3]** |
 
-The fixed 12-byte nonce used by the vendor app on every auth/bind is
-`1C 7C 8B DB 4E 02 00 00 00 00 00 00` **[GS3]** (a Java constant; not in
-the native library). The two 4-byte "sens" fields in the 0x34/0x38 BindIn
-variants are sensitivity payloads whose semantics the packed Java layer
-owns **[hw]**.
+### 5.1 What the vendor Java actually passes
+
+Recovered from the rebuilt dexes **[static]**:
+
+- **Auth `subarg`** = the Java `deviceType` parameter; the production
+  GS1 Pro flow passes **0**. (The GS3 CN doc's byte-2 `0x00` matches.)
+- **Auth mac** = device MAC string parsed by `E5.a`: separators stripped,
+  12 hex chars → 6 bytes **reversed** (protocol order, same bytes as the
+  §4 IV head). Invalid MAC → `0xFF`×6.
+- **Auth nonce / BindIn identity** = `userIdBytes(userId)`:
+  - all-digits userId parsing as `long` → 12-byte big-endian zero-padded u64;
+  - otherwise → first 12 bytes of `SHA-256(userId UTF-8)`;
+  - empty userId → exception.
+  (The GS3 CN doc's "fixed nonce `1C7C8BDB4E02…`" is superseded by this
+  derivation — it must have been one captured userId's output. Note the
+  trailing zeros in that constant fit neither branch cleanly, so treat
+  the doc value as unverified.)
+- **Auth success criterion** (vendor parser): `u16reply_ack_type == 0xC0E3`
+  **and** `u8reply_ack_resule == 1`. The captured cmd-0 frame fails both.
+- **BindIn identity field** = the same `userIdBytes(userId)` (the Java
+  parameter is named `deviceId` but carries these bytes), with
+  `timestamp` = current/server-adjusted unix seconds.
+- **Sens fields** (0x38/0x34) = the 4 ASCII characters of the sensitivity
+  code string (trimmed, `0x`/spaces stripped, upper-cased), exactly as
+  JugglucoNG's sensitivity short codes look; wrong length → `0000`.
+- **GS1 Pro activation is the with-sensitivity variant**: the flow checks
+  the model number (from `0x2A25`) against prefixes `GS1P`/`GS1H`
+  (`isGS1Pro`); GS1 Pro → single/dual-sensitivity BindIn, others → none.
+  The single-sens coroutine (cmd 0x38) is fully recovered; the dual path
+  (cmd 0x34, both sens required) exists in the dispatcher.
+- **GetData-effective**: `startIndex` (default 0) and `count`
+  (default 10; `count == 0` is displayed as 65535 by the vendor logger).
+  The second u16 in `06 39 …` is therefore a **count**, despite the GS3
+  CN doc's `00 00` observation.
 
 ## 6. TX builders (library-only; no JNI entry in this build)
 
@@ -363,18 +422,24 @@ a successful authentication under any circumstances.
 
 ## 12. To confirm on hardware
 
-1. **Identity MAC source/order.** IV bytes for the captured sensor were
-   the reversed BLE address. Confirm what `0x2A25`/advertisement return
-   on GS1 Pro and their order (the GS3 CN notes left this open).
-2. **Registration blob + app id** for the GS1 Pro flavour (§4), and which
-   app id this `com.sibionics.gstoc` build passes.
-3. **Java session sequence**: order of AuthId → BindIn variant (0x35 vs
-   0x38 vs 0x34 — which the GS1 Pro app uses, and what the 4-byte sens
-   fields contain) → SysInfo subtypes queried → GetData cmd (0x30 vs
-   0x39) and its second u16 field. Timers likewise (packed dex).
-4. **Which cipher the sensor accepts first** (REGISTERED_V3 vs PLAIN
+1. **Registration pair the firmware accepts.** The Java side is now
+   known (§4): appKey from SdkConfig by productLine+region, appId =
+   package name. Still unknown: the GS1 Pro appKey value, and whether
+   the firmware derives its expected session key from that same
+   (blob, appId) pair or from a fixed flavour pair. Capture via Frida
+   on `nativeRegisterKey` (likely pre-login) or trial against hardware.
+2. **Java session sequence beyond activation**: SysInfo subtypes queried
+   during connect, when BindIn runs vs. AuthId (the recovered activation
+   coroutine checks "already activated" state first), GetData cmd
+   (0x30 vs 0x39) and timers. The connection-manager dex is only
+   partially recovered.
+3. **Which cipher the sensor accepts first** (REGISTERED_V3 vs PLAIN
    fallback) and whether it ever expects the V2/RC4 fallback the GS3 CN
    Java flow has — the native parser here cannot read RC4 replies at all.
+4. **userId choice for a third-party driver.** Auth nonce and BindIn
+   identity are both `userIdBytes(userId)` (§5.1). A JugglucoNG driver
+   must pick a stable userId; whether the sensor accepts first-bind from
+   an arbitrary userId (and rejects rebind to a different one) is [hw].
 5. **Glucose record interpretation on GS1 Pro firmware** (§13): the
    native parser's 16-byte layout vs. the GS3 CN Java layout, and which
    of `current` / decrypted `algorithm_glucose` is the finished value.
@@ -406,6 +471,7 @@ Differences found (native GS1 Pro build vs. GS3 CN Java notes):
 | SysInfo replies | subtypes 15/1/7 only; cmd F0 or F1 accepted | subtypes 1..18 (§9); cmd F0 only (F1 rejected) |
 | BindIn variants | 0x35 only | also 0x38 (1 sens field) and 0x34 (2 sens fields) |
 | GetData | 0x39 (V3) / 0x14 (V2) | 0x39 effective / 0x30 single / 0x31+0x3A double (library-only) |
+| Auth/BindIn identity field | fixed nonce `1C7C8BDB4E02…` | `userIdBytes(userId)` derivation (§5.1); auth success = reply `0xC0E3` + result **1** |
 
 Whether the GS3 CN *firmware* record layout genuinely differs from
 GS1 Pro's, or the older Java parse was simply reading a different
@@ -416,6 +482,12 @@ the two drivers' record parsers until a GS1 Pro capture settles it.
 
 Generated by emulating the vendor library; the reference script asserts
 all of them (and more) — `python3 tools/sibionics-gs1pro-v3-reference.py`.
+The emulation harness itself is preserved in `tools/sibionics-v3-oracle/`
+(`regenerate_vectors.py` re-derives these vectors from a supplied
+`libcxm_protocol.so`; `rebuild_packed_dex.py` recovers the Java dexes
+from a packed `classes.dex`). The Kotlin core in
+`SibionicsV3Protocol.kt` is tested against the same vectors by
+`SibionicsV3ProtocolTest` (mobile + wear unit tests).
 Test inputs: MAC `F1:5A:E2:87:7F:B7`, IV = reversed MAC + 10 zero bytes,
 CN session key, nonce `1C7C8BDB4E02000000000000`.
 
