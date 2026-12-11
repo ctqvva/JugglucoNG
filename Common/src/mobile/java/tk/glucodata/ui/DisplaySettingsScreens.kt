@@ -5,6 +5,7 @@ package tk.glucodata.ui
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,9 +40,9 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +93,24 @@ private val aodAlignmentOptions = listOf(
     "RIGHT" to R.string.alignment_right
 )
 
+// These controls persist immediately: the preferences, not saved UI state, own the values.
+@Composable
+private fun rememberDisplayPreferenceRevision(prefs: SharedPreferences, prefix: String, extraKey: String? = null): Int {
+    var revision by remember(prefs, prefix, extraKey) { mutableIntStateOf(0) }
+    DisposableEffect(prefs, prefix, extraKey) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key.startsWith(prefix) || key == extraKey) revision++
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        // Catch a change between initial composition and listener registration.
+        revision++
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    // Older Android versions do not notify listeners for a clear() without a put().
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { revision++ }
+    return revision
+}
+
 @Composable
 fun NotificationSettingsScreen(
     navController: NavController,
@@ -104,42 +123,26 @@ fun NotificationSettingsScreen(
     val notificationChartEnabled by viewModel.notificationChartEnabled.collectAsStateWithLifecycle()
     val deltaIntervalMinutes by viewModel.deltaIntervalMinutes.collectAsStateWithLifecycle()
 
-    var fontSize by rememberSaveable { mutableFloatStateOf(prefs.getFloat("notification_font_size", 1.0f)) }
-    var fontType by rememberSaveable { mutableIntStateOf(prefs.getInt("notification_font_family", 0)) }
-    var fontWeight by rememberSaveable { mutableIntStateOf(prefs.getInt("notification_font_weight", 400)) }
-    var showArrow by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_arrow", true)) }
-    var largeArrow by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_large_trend_arrow", false)) }
-    var arrowSize by rememberSaveable { mutableFloatStateOf(prefs.getFloat("notification_arrow_size", 1.0f)) }
-    var collapsedChart by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_chart_collapsed", true)) }
-    var pauseChartScreenOff by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_chart_pause_screen_off", false)) }
-    var showTargetRange by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_chart_target_range", true)) }
-    var showIob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_iob", false)) }
-    var showCob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_cob", false)) }
-    var showDelta by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_show_delta", false)) }
-    var widgetShowDelta by rememberSaveable { mutableStateOf(prefs.getBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, false)) }
-    var iobCobRiskColored by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_iob_cob_risk_colored", false)) }
-    var iobRiskWithoutCob by rememberSaveable { mutableStateOf(prefs.getBoolean("notification_iob_risk_without_cob", false)) }
-    var statusIconScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("notification_status_icon_scale", 1.0f)) }
+    val preferenceRevision = rememberDisplayPreferenceRevision(prefs, "notification_", tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED)
+    val fontSize = remember(prefs, preferenceRevision) { prefs.getFloat("notification_font_size", 1.0f) }
+    val fontType = remember(prefs, preferenceRevision) { prefs.getInt("notification_font_family", 0) }
+    val fontWeight = remember(prefs, preferenceRevision) { prefs.getInt("notification_font_weight", 400) }
+    val showArrow = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_show_arrow", true) }
+    val largeArrow = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_large_trend_arrow", false) }
+    val arrowSize = remember(prefs, preferenceRevision) { prefs.getFloat("notification_arrow_size", 1.0f) }
+    val collapsedChart = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_chart_collapsed", true) }
+    val pauseChartScreenOff = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_chart_pause_screen_off", false) }
+    val showTargetRange = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_chart_target_range", true) }
+    val showIob = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_show_iob", false) }
+    val showCob = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_show_cob", false) }
+    val showDelta = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_show_delta", false) }
+    val widgetShowDelta = remember(prefs, preferenceRevision) { prefs.getBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, false) }
+    val iobCobRiskColored = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_iob_cob_risk_colored", false) }
+    val iobRiskWithoutCob = remember(prefs, preferenceRevision) { prefs.getBoolean("notification_iob_risk_without_cob", false) }
+    val statusIconScale = remember(prefs, preferenceRevision) { prefs.getFloat("notification_status_icon_scale", 1.0f) }
 
-    fun save() {
-        prefs.edit()
-            .putFloat("notification_font_size", fontSize)
-            .putInt("notification_font_family", fontType)
-            .putInt("notification_font_weight", fontWeight)
-            .putBoolean("notification_show_arrow", showArrow)
-            .putBoolean("notification_large_trend_arrow", largeArrow)
-            .putFloat("notification_arrow_size", arrowSize)
-            .putBoolean("notification_chart_collapsed", collapsedChart)
-            .putBoolean("notification_chart_pause_screen_off", pauseChartScreenOff)
-            .putBoolean("notification_chart_target_range", showTargetRange)
-            .putBoolean("notification_show_iob", showIob)
-            .putBoolean("notification_show_cob", showCob)
-            .putBoolean("notification_show_delta", showDelta)
-            .putBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, widgetShowDelta)
-            .putBoolean("notification_iob_cob_risk_colored", iobCobRiskColored)
-            .putBoolean("notification_iob_risk_without_cob", iobRiskWithoutCob)
-            .putFloat("notification_status_icon_scale", statusIconScale)
-            .apply()
+    fun save(change: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(change).apply()
         viewModel.refreshNotificationSurfaces()
     }
 
@@ -163,7 +166,7 @@ fun NotificationSettingsScreen(
                     stringResource(R.string.font_system_google_sans)
                 ),
                 selectedOption = fontType,
-                onOptionSelected = { fontType = it; save() }
+                onOptionSelected = { save { putInt("notification_font_family", it) } }
             )
             if (showFontWeight) {
                 SettingsChoice(
@@ -176,21 +179,21 @@ fun NotificationSettingsScreen(
                         stringResource(R.string.font_weight_medium)
                     ),
                     selectedOption = fontWeight,
-                    onOptionSelected = { fontWeight = it; save() }
+                    onOptionSelected = { save { putInt("notification_font_weight", it) } }
                 )
             }
             SettingsSlider(
                 title = stringResource(R.string.font_size_label),
                 valueText = stringResource(R.string.percentage_format, (fontSize * 100).roundToInt()),
                 value = fontSize,
-                onValueChange = { fontSize = it; save() },
+                onValueChange = { save { putFloat("notification_font_size", it) } },
                 range = 0.6f..1.5f
             )
             SettingsSlider(
                 title = stringResource(R.string.status_bar_icon_size_label),
                 valueText = stringResource(R.string.percentage_format, (statusIconScale * 100).roundToInt()),
                 value = statusIconScale,
-                onValueChange = { statusIconScale = it; save() },
+                onValueChange = { save { putFloat("notification_status_icon_scale", it) } },
                 range = 0f..1.25f
             )
         }
@@ -206,7 +209,7 @@ fun NotificationSettingsScreen(
             SettingsSwitchItem(
                 title = stringResource(R.string.show_trend_arrow),
                 checked = showArrow,
-                onCheckedChange = { showArrow = it; save() },
+                onCheckedChange = { save { putBoolean("notification_show_arrow", it) } },
                 position = CardPosition.TOP,
                 searchAnchor = SettingsSearchAnchors.NOTIFICATION_ARROW
             )
@@ -215,7 +218,7 @@ fun NotificationSettingsScreen(
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.notification_large_arrow_title),
                 subtitle = stringResource(R.string.notification_large_arrow_desc),
                 checked = largeArrow,
-                onCheckedChange = { largeArrow = it; save() },
+                onCheckedChange = { save { putBoolean("notification_large_trend_arrow", it) } },
                 position = if (showArrow) CardPosition.MIDDLE else CardPosition.BOTTOM,
                 animatePosition = true
             )
@@ -229,7 +232,7 @@ fun NotificationSettingsScreen(
                         title = stringResource(R.string.arrow_size_label),
                         valueText = stringResource(R.string.percentage_format, (arrowSize * 100).roundToInt()),
                         value = arrowSize,
-                        onValueChange = { arrowSize = it; save() },
+                        onValueChange = { save { putFloat("notification_arrow_size", it) } },
                         range = 0.5f..1.5f
                     )
                 }
@@ -258,7 +261,7 @@ fun NotificationSettingsScreen(
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.show_chart_collapsed),
                 subtitle = stringResource(R.string.show_chart_collapsed_desc),
                 checked = collapsedChart,
-                onCheckedChange = { collapsedChart = it; save() },
+                onCheckedChange = { save { putBoolean("notification_chart_collapsed", it) } },
                 position = if (showAnyChart) CardPosition.MIDDLE else CardPosition.BOTTOM
             )
             AnimatedVisibility(
@@ -272,7 +275,7 @@ fun NotificationSettingsScreen(
                         searchAnchor = SettingsSearchAnchors.forRow(R.string.show_target_range),
                         subtitle = stringResource(R.string.show_target_range_desc),
                         checked = showTargetRange,
-                        onCheckedChange = { showTargetRange = it; save() },
+                        onCheckedChange = { save { putBoolean("notification_chart_target_range", it) } },
                         position = CardPosition.MIDDLE
                     )
                     SettingsSwitchItem(
@@ -280,7 +283,7 @@ fun NotificationSettingsScreen(
                         searchAnchor = SettingsSearchAnchors.forRow(R.string.notification_chart_pause_screen_off),
                         subtitle = stringResource(R.string.notification_chart_pause_screen_off_summary),
                         checked = pauseChartScreenOff,
-                        onCheckedChange = { pauseChartScreenOff = it; save() },
+                        onCheckedChange = { save { putBoolean("notification_chart_pause_screen_off", it) } },
                         position = CardPosition.BOTTOM
                     )
                 }
@@ -300,7 +303,7 @@ fun NotificationSettingsScreen(
                 title = stringResource(R.string.notification_show_delta_title),
                 subtitle = stringResource(R.string.notification_show_delta_minutes_desc, deltaIntervalMinutes),
                 checked = showDelta,
-                onCheckedChange = { showDelta = it; save() },
+                onCheckedChange = { save { putBoolean("notification_show_delta", it) } },
                 position = CardPosition.TOP,
                 searchAnchor = SettingsSearchAnchors.NOTIFICATION_DELTA
             )
@@ -309,8 +312,7 @@ fun NotificationSettingsScreen(
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.widget_show_delta_title),
                 checked = widgetShowDelta,
                 onCheckedChange = {
-                    widgetShowDelta = it
-                    save()
+                    save { putBoolean(tk.glucodata.DisplayDeltaSource.WIDGET_ENABLED, it) }
                     tk.glucodata.GlucoseUpdateBroadcaster.sendNow(context)
                 },
                 position = CardPosition.MIDDLE
@@ -319,7 +321,7 @@ fun NotificationSettingsScreen(
                 title = stringResource(R.string.notification_show_iob_title),
                 subtitle = stringResource(R.string.notification_show_iob_desc),
                 checked = showIob,
-                onCheckedChange = { showIob = it; save() },
+                onCheckedChange = { save { putBoolean("notification_show_iob", it) } },
                 position = CardPosition.MIDDLE,
                 searchAnchor = SettingsSearchAnchors.NOTIFICATION_IOB
             )
@@ -328,7 +330,7 @@ fun NotificationSettingsScreen(
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.notification_show_cob_title),
                 subtitle = stringResource(R.string.notification_show_cob_desc),
                 checked = showCob,
-                onCheckedChange = { showCob = it; save() },
+                onCheckedChange = { save { putBoolean("notification_show_cob", it) } },
                 position = if (showRiskOptions) CardPosition.MIDDLE else CardPosition.BOTTOM
             )
             AnimatedVisibility(
@@ -341,7 +343,7 @@ fun NotificationSettingsScreen(
                     searchAnchor = SettingsSearchAnchors.forRow(R.string.notification_iob_cob_risk_title),
                     subtitle = stringResource(R.string.notification_iob_cob_risk_desc),
                     checked = iobCobRiskColored,
-                    onCheckedChange = { iobCobRiskColored = it; save() },
+                    onCheckedChange = { save { putBoolean("notification_iob_cob_risk_colored", it) } },
                     position = if (iobCobRiskColored) CardPosition.MIDDLE else CardPosition.BOTTOM
                 )
             }
@@ -355,7 +357,7 @@ fun NotificationSettingsScreen(
                     searchAnchor = SettingsSearchAnchors.forRow(R.string.notification_iob_risk_without_cob_title),
                     subtitle = stringResource(R.string.notification_iob_risk_without_cob_desc),
                     checked = iobRiskWithoutCob,
-                    onCheckedChange = { iobRiskWithoutCob = it; save() },
+                    onCheckedChange = { save { putBoolean("notification_iob_risk_without_cob", it) } },
                     position = CardPosition.BOTTOM
                 )
             }
@@ -807,43 +809,28 @@ fun AodSettingsScreen(navController: NavController) {
     }
     var serviceEnabled by remember { mutableStateOf(isAodAccessibilityEnabled(context)) }
 
-    var opacity by rememberSaveable { mutableFloatStateOf(prefs.getFloat("aod_opacity", 1.0f)) }
-    var textScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("aod_text_scale", 1.5f)) }
-    var chartScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("aod_chart_scale", 1.5f)) }
-    var showChart by rememberSaveable { mutableStateOf(prefs.getBoolean("aod_show_chart", true)) }
-    var showArrow by rememberSaveable { mutableStateOf(prefs.getBoolean("aod_show_arrow", true)) }
-    var showSecondary by rememberSaveable { mutableStateOf(prefs.getBoolean("aod_show_secondary", false)) }
-    var showDelta by rememberSaveable { mutableStateOf(prefs.getBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, false)) }
-    var arrowScale by rememberSaveable { mutableFloatStateOf(prefs.getFloat("aod_arrow_scale", 1.0f)) }
-    var positions by rememberSaveable { mutableStateOf(prefs.getStringSet("aod_positions", setOf("TOP")) ?: setOf("TOP")) }
-    var alignment by rememberSaveable { mutableStateOf(prefs.getString("aod_alignment", "CENTER") ?: "CENTER") }
-    var fontSource by rememberSaveable { mutableStateOf(prefs.getString("aod_font_source", "APP") ?: "APP") }
-    var fontWeight by rememberSaveable { mutableIntStateOf(prefs.getInt("aod_font_weight", 400)) }
-    var showOnLockscreen by rememberSaveable {
-        mutableStateOf(
-            prefs.getBoolean(
-                AODOverlayService.PREF_SHOW_ON_LOCKSCREEN,
-                AODOverlayService.DEFAULT_SHOW_ON_LOCKSCREEN
-            )
+    val preferenceRevision = rememberDisplayPreferenceRevision(prefs, "aod_")
+    val opacity = remember(prefs, preferenceRevision) { prefs.getFloat("aod_opacity", 1.0f) }
+    val textScale = remember(prefs, preferenceRevision) { prefs.getFloat("aod_text_scale", 1.5f) }
+    val chartScale = remember(prefs, preferenceRevision) { prefs.getFloat("aod_chart_scale", 1.5f) }
+    val showChart = remember(prefs, preferenceRevision) { prefs.getBoolean("aod_show_chart", true) }
+    val showArrow = remember(prefs, preferenceRevision) { prefs.getBoolean("aod_show_arrow", true) }
+    val showSecondary = remember(prefs, preferenceRevision) { prefs.getBoolean("aod_show_secondary", false) }
+    val showDelta = remember(prefs, preferenceRevision) { prefs.getBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, false) }
+    val arrowScale = remember(prefs, preferenceRevision) { prefs.getFloat("aod_arrow_scale", 1.0f) }
+    val positions = remember(prefs, preferenceRevision) { prefs.getStringSet("aod_positions", setOf("TOP")) ?: setOf("TOP") }
+    val alignment = remember(prefs, preferenceRevision) { prefs.getString("aod_alignment", "CENTER") ?: "CENTER" }
+    val fontSource = remember(prefs, preferenceRevision) { prefs.getString("aod_font_source", "APP") ?: "APP" }
+    val fontWeight = remember(prefs, preferenceRevision) { prefs.getInt("aod_font_weight", 400) }
+    val showOnLockscreen = remember(prefs, preferenceRevision) {
+        prefs.getBoolean(
+            AODOverlayService.PREF_SHOW_ON_LOCKSCREEN,
+            AODOverlayService.DEFAULT_SHOW_ON_LOCKSCREEN
         )
     }
 
-    fun save() {
-        prefs.edit()
-            .putFloat("aod_opacity", opacity)
-            .putFloat("aod_text_scale", textScale)
-            .putFloat("aod_chart_scale", chartScale)
-            .putBoolean("aod_show_chart", showChart)
-            .putBoolean("aod_show_arrow", showArrow)
-            .putBoolean("aod_show_secondary", showSecondary)
-            .putBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, showDelta)
-            .putFloat("aod_arrow_scale", arrowScale)
-            .putStringSet("aod_positions", positions)
-            .putString("aod_alignment", alignment)
-            .putString("aod_font_source", fontSource)
-            .putInt("aod_font_weight", fontWeight)
-            .putBoolean(AODOverlayService.PREF_SHOW_ON_LOCKSCREEN, showOnLockscreen)
-            .apply()
+    fun save(change: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(change).apply()
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -875,8 +862,7 @@ fun AodSettingsScreen(navController: NavController) {
             subtitle = stringResource(R.string.aod_show_on_lockscreen_desc),
             checked = showOnLockscreen,
             onCheckedChange = {
-                showOnLockscreen = it
-                save()
+                save { putBoolean(AODOverlayService.PREF_SHOW_ON_LOCKSCREEN, it) }
                 context.sendBroadcast(
                     Intent(AODOverlayService.ACTION_IMMEDIATE_REFRESH).setPackage(context.packageName)
                 )
@@ -898,7 +884,7 @@ fun AodSettingsScreen(navController: NavController) {
                 options = listOf("APP", "SYSTEM"),
                 labels = listOf(stringResource(R.string.font_app_plex), stringResource(R.string.font_system_google_sans)),
                 selectedOption = fontSource,
-                onOptionSelected = { fontSource = it; save() }
+                onOptionSelected = { save { putString("aod_font_source", it) } }
             )
             SettingsChoice(
                 title = stringResource(R.string.font_weight_label),
@@ -910,7 +896,7 @@ fun AodSettingsScreen(navController: NavController) {
                     stringResource(R.string.font_weight_medium)
                 ),
                 selectedOption = fontWeight,
-                onOptionSelected = { fontWeight = it; save() }
+                onOptionSelected = { save { putInt("aod_font_weight", it) } }
             )
         }
 
@@ -928,14 +914,13 @@ fun AodSettingsScreen(navController: NavController) {
                 multiSelect = true,
                 onOptionSelected = { pos ->
                     // At least one position stays on.
-                    val newSet = positions.toMutableSet()
+                    val newSet = (prefs.getStringSet("aod_positions", setOf("TOP")) ?: setOf("TOP")).toMutableSet()
                     if (newSet.contains(pos)) {
                         if (newSet.size > 1) newSet.remove(pos)
                     } else {
                         newSet.add(pos)
                     }
-                    positions = newSet
-                    save()
+                    save { putStringSet("aod_positions", newSet) }
                 }
             )
             SettingsChoice(
@@ -944,7 +929,7 @@ fun AodSettingsScreen(navController: NavController) {
                 options = aodAlignmentOptions.map { it.first },
                 labels = aodAlignmentOptions.map { stringResource(it.second) },
                 selectedOption = alignment,
-                onOptionSelected = { alignment = it; save() }
+                onOptionSelected = { save { putString("aod_alignment", it) } }
             )
         }
 
@@ -962,20 +947,20 @@ fun AodSettingsScreen(navController: NavController) {
                 title = stringResource(R.string.show_chart),
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.show_chart),
                 checked = showChart,
-                onCheckedChange = { showChart = it; save() },
+                onCheckedChange = { save { putBoolean("aod_show_chart", it) } },
                 position = CardPosition.TOP
             )
             SettingsSwitchItem(
                 title = stringResource(R.string.show_trend_arrow),
                 checked = showArrow,
-                onCheckedChange = { showArrow = it; save() },
+                onCheckedChange = { save { putBoolean("aod_show_arrow", it) } },
                 position = CardPosition.MIDDLE
             )
             SettingsSwitchItem(
                 title = stringResource(R.string.display_secondary_values),
                 subtitle = stringResource(R.string.display_secondary_values_desc),
                 checked = showSecondary,
-                onCheckedChange = { showSecondary = it; save() },
+                onCheckedChange = { save { putBoolean("aod_show_secondary", it) } },
                 position = CardPosition.MIDDLE
             )
             SettingsSwitchItem(
@@ -983,8 +968,7 @@ fun AodSettingsScreen(navController: NavController) {
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.display_show_delta_title),
                 checked = showDelta,
                 onCheckedChange = {
-                    showDelta = it
-                    save()
+                    save { putBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, it) }
                     context.sendBroadcast(Intent(AODOverlayService.ACTION_IMMEDIATE_REFRESH).setPackage(context.packageName))
                 },
                 position = CardPosition.MIDDLE
@@ -994,14 +978,14 @@ fun AodSettingsScreen(navController: NavController) {
                     title = stringResource(R.string.opacity_label),
                     valueText = stringResource(R.string.percentage_format, (opacity * 100).roundToInt()),
                     value = opacity,
-                    onValueChange = { opacity = it; save() },
+                    onValueChange = { save { putFloat("aod_opacity", it) } },
                     range = 0.1f..1.0f
                 )
                 SettingsSlider(
                     title = stringResource(R.string.text_size_label),
                     valueText = stringResource(R.string.percentage_format, (textScale * 100).roundToInt()),
                     value = textScale,
-                    onValueChange = { textScale = it; save() },
+                    onValueChange = { save { putFloat("aod_text_scale", it) } },
                     range = 0.5f..6.0f
                 )
                 if (showChart) {
@@ -1009,7 +993,7 @@ fun AodSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.chart_size_label),
                         valueText = stringResource(R.string.percentage_format, (chartScale * 100).roundToInt()),
                         value = chartScale,
-                        onValueChange = { chartScale = it; save() },
+                        onValueChange = { save { putFloat("aod_chart_scale", it) } },
                         range = 0.5f..2.0f
                     )
                 }
@@ -1018,7 +1002,7 @@ fun AodSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.arrow_size_label),
                         valueText = stringResource(R.string.percentage_format, (arrowScale * 100).roundToInt()),
                         value = arrowScale,
-                        onValueChange = { arrowScale = it; save() },
+                        onValueChange = { save { putFloat("aod_arrow_scale", it) } },
                         range = 0.5f..2.0f
                     )
                 }
