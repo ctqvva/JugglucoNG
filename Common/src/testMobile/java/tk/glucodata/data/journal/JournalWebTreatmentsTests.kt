@@ -1,5 +1,6 @@
 package tk.glucodata.data.journal
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -46,6 +47,48 @@ class JournalWebTreatmentsTests {
         assertFalse(JournalWebTreatments.matches(insulin, query().copy(endExclusiveMillis = 3000)))
         assertTrue(JournalWebTreatments.matches(insulin, query().copy(eventType = "Correction Bolus")))
         assertFalse(JournalWebTreatments.matches(insulin, query().copy(eventType = "Meal Bolus")))
+    }
+
+    @Test
+    fun noteCandidatesIncludeBasalInsulinButExcludeAapsTempBasals() {
+        val note = query().copy(eventType = "Note")
+        assertEquals(listOf("note", "insulin"), JournalWebTreatments.candidateTypes(note))
+        assertEquals(listOf("insulin"), JournalWebTreatments.candidateTypes(note.copy(insulin = true)))
+        assertTrue(JournalWebTreatments.candidateTypes(note.copy(carbs = true)).isEmpty())
+        assertTrue(JournalWebTreatments.candidateTypes(query().copy(insulin = true, carbs = true)).isEmpty())
+        assertTrue(JournalWebTreatments.candidateTypes(query().copy(eventType = "Unknown")).isEmpty())
+    }
+
+    @Test
+    fun rareEventUsesFullKeysetPagesAndDoesNotSkipTimestampTies() = runBlocking {
+        // All 513 entries share one timestamp. Only the last one in each
+        // traversal matches Note; count=1 must not trigger one query per row.
+        val entries = (1L..513L).map { id -> entry().copy(id = id) }
+        for (descending in listOf(false, true)) {
+            val target = if (descending) 1L else 513L
+            val cursors = mutableListOf<JournalWebTreatments.Cursor>()
+            val documents = JournalWebTreatments.collectDocuments(
+                query(descending, 1).copy(eventType = "Note"),
+                loadPage = { cursor, limit ->
+                    assertEquals(256, limit)
+                    cursors.add(cursor)
+                    val sorted = if (descending) entries.asReversed() else entries
+                    sorted.filter {
+                        if (descending) it.timestamp < cursor.timestamp ||
+                            (it.timestamp == cursor.timestamp && it.id < cursor.id)
+                        else it.timestamp > cursor.timestamp ||
+                            (it.timestamp == cursor.timestamp && it.id > cursor.id)
+                    }.take(limit)
+                },
+                serialize = { e ->
+                    row(e.id.toString(), e.timestamp).put("eventType", if (e.id == target) "Note" else "Correction Bolus")
+                }
+            )
+            assertEquals(3, cursors.size)
+            assertEquals(listOf(if (descending) 258L else 256L, if (descending) 2L else 512L),
+                cursors.drop(1).map { it.id })
+            assertEquals(target.toString(), documents.single().getString("identifier"))
+        }
     }
 
     @Test

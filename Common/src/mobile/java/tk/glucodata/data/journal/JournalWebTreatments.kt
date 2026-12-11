@@ -1,7 +1,6 @@
 package tk.glucodata.data.journal
 
 import android.content.Context
-import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -25,53 +24,94 @@ internal object JournalWebTreatments {
         if (!prefs.getBoolean("dashboard_journal_enabled", true)) return null
         if (query.count <= 0 || query.startMillis >= query.endExclusiveMillis) return null
         require(query.count <= MAX_COUNT)
-        if (query.carbs && query.insulin) return null
-        // Known Nightscout event names narrow the SQL scan before serializing.
-        val eventEntryType = when (query.eventType) {
-            null, "Note" -> null // A basal injection can also serialize as Note.
-            "Correction Bolus" -> JournalEntryType.INSULIN.storageValue
-            "Carb Correction", "Meal Bolus" -> JournalEntryType.CARBS.storageValue
-            "BG Check" -> JournalEntryType.FINGERSTICK.storageValue
-            "Exercise" -> JournalEntryType.ACTIVITY.storageValue
-            "Temp Basal" -> JournalEntryType.TEMP_BASAL.storageValue
-            else -> return null
-        }
+        val types = candidateTypes(query)
+        if (types.isEmpty()) return null
 
         return runBlocking(Dispatchers.IO) {
-            val database = HistoryDatabase.getInstance(app)
-            val documents = database.withTransaction {
-                val dao = database.journalDao()
-                val presets = dao.getInsulinPresets().associateBy { it.id }
-                val foods = dao.getFoods().associateBy { it.id }
-                val type = when {
-                    query.carbs -> JournalEntryType.CARBS.storageValue
-                    query.insulin -> JournalEntryType.INSULIN.storageValue
-                    else -> eventEntryType
-                }
-                val result = ArrayList<JSONObject>()
-                var offset = 0
-                while (result.size < query.count) {
-                    val limit = minOf(PAGE_SIZE, query.count - result.size)
-                    val page = if (query.descending) {
-                        dao.getWebTreatmentsNewest(query.startMillis, query.endExclusiveMillis, type, limit, offset)
+            val dao = HistoryDatabase.getInstance(app).journalDao()
+            val presets = dao.getInsulinPresets().associateBy { it.id }
+            val foods = dao.getFoods().associateBy { it.id }
+            // Each SELECT has its own short read lifetime. Do not hold Room's
+            // transaction executor (also used for glucose writes) across pages
+            // or JSON serialization. A multi-page read is best-effort while
+            // entries are edited; the next poll sees the current database.
+            val documents = collectDocuments(
+                query,
+                loadPage = { cursor, limit ->
+                    if (query.descending) {
+                        dao.getWebTreatmentsNewest(
+                            query.startMillis, query.endExclusiveMillis, types, cursor.timestamp, cursor.id, limit
+                        )
                     } else {
-                        dao.getWebTreatmentsOldest(query.startMillis, query.endExclusiveMillis, type, limit, offset)
+                        dao.getWebTreatmentsOldest(
+                            query.startMillis, query.endExclusiveMillis, types, cursor.timestamp, cursor.id, limit
+                        )
                     }
-                    if (page.isEmpty()) break
-                    for (entry in page) {
-                        val document = document(
-                            entry, entry.insulinPresetId?.let { presets[it] }, entry.foodId?.let { foods[it] },
-                            query.useMmol, query.useV3
-                        ) ?: continue
-                        if (matches(document, query)) result.add(document)
-                    }
-                    offset += page.size
-                    if (page.size < limit) break
+                },
+                serialize = { entry ->
+                    document(
+                        entry, entry.insulinPresetId?.let { presets[it] }, entry.foodId?.let { foods[it] },
+                        query.useMmol, query.useV3
+                    )
                 }
-                result
-            }
+            )
             if (documents.isEmpty()) null else merge(legacy, documents, query)
         }
+    }
+
+    /** Narrow candidate rows in SQL; the serializer is still the final event-type authority. */
+    internal fun candidateTypes(query: WebTreatmentQuery): List<String> {
+        val eventTypes = when (query.eventType) {
+            null -> JournalEntryType.entries
+            "Note" -> listOf(JournalEntryType.NOTE, JournalEntryType.INSULIN) // Basal injections are Notes.
+            "Correction Bolus" -> listOf(JournalEntryType.INSULIN)
+            "Carb Correction", "Meal Bolus" -> listOf(JournalEntryType.CARBS)
+            "BG Check" -> listOf(JournalEntryType.FINGERSTICK)
+            "Exercise" -> listOf(JournalEntryType.ACTIVITY)
+            "Temp Basal" -> listOf(JournalEntryType.TEMP_BASAL)
+            else -> emptyList()
+        }
+        return eventTypes.filter {
+            (!query.carbs || it == JournalEntryType.CARBS) &&
+                (!query.insulin || it == JournalEntryType.INSULIN)
+        }.map { it.storageValue }
+    }
+
+    internal data class Cursor(val timestamp: Long, val id: Long)
+
+    /**
+     * Keyset pagination, with a fixed page size even when most candidates are
+     * rejected by serialization. Including the ID avoids skipping entries
+     * with identical timestamps. An edit moving a row across the cursor must
+     * not make the same local entry appear twice in a single response.
+     */
+    internal suspend fun collectDocuments(
+        query: WebTreatmentQuery,
+        loadPage: suspend (Cursor, Int) -> List<JournalEntryEntity>,
+        serialize: (JournalEntryEntity) -> JSONObject?
+    ): List<JSONObject> {
+        val result = ArrayList<JSONObject>()
+        val seen = HashSet<Long>()
+        var cursor = if (query.descending) Cursor(query.endExclusiveMillis, Long.MIN_VALUE)
+            else Cursor(query.startMillis, Long.MIN_VALUE)
+        val pageSize = if (query.eventType != null || query.carbs || query.insulin) PAGE_SIZE
+            else minOf(PAGE_SIZE, maxOf(32, query.count))
+
+        while (result.size < query.count) {
+            val page = loadPage(cursor, pageSize)
+            if (page.isEmpty()) break
+            for (entry in page) {
+                val document = serialize(entry) ?: continue
+                if (matches(document, query) && seen.add(entry.id)) {
+                    result.add(document)
+                    if (result.size == query.count) return result
+                }
+            }
+            if (page.size < pageSize) break
+            val last = page.last()
+            cursor = Cursor(last.timestamp, last.id)
+        }
+        return result
     }
 
     /** Stable across timestamp/amount edits and, where available, backup and Clone recovery. */

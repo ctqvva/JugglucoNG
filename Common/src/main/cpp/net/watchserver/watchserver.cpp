@@ -2818,7 +2818,9 @@ static JournalMerge mergeJournalTreatments(
    if(env->ExceptionCheck()) return failed();
    uint64_t millis=0;
    for(auto byte:stamp) millis=(millis<<8)|static_cast<uint8_t>(byte);
-   lastmodified=static_cast<uint32_t>(std::min<uint64_t>(millis/1000,UINT32_MAX));
+   // Preserve the native list's modification watermark even if the combined
+   // count limit displaced its most recently edited row.
+   lastmodified=std::max(lastmodified,static_cast<uint32_t>(std::min<uint64_t>(millis/1000,UINT32_MAX)));
    body.resize(length-8);
    env->GetByteArrayRegion(result,8,length-8,reinterpret_cast<jbyte *>(body.data()));
    if(env->ExceptionCheck()) return failed();
@@ -2841,6 +2843,18 @@ static char *replaceTreatmentBody(recdata *outdata,std::string_view origin,std::
    return start;
    }
 
+// watchcommands passes the remainder of the HTTP request line, not just
+// the target. Strip the literal separator before percent-decoding (%20
+// inside an event name must remain part of that name).
+static constexpr size_t treatmentTargetLength(std::string_view raw) {
+   const auto end=raw.find_first_of(" \r\n");
+   return end==std::string_view::npos?raw.size():end;
+   }
+static_assert(treatmentTargetLength("?find[eventType]=Note HTTP/1.1\r")==sizeof("?find[eventType]=Note")-1);
+static_assert(treatmentTargetLength("?find[eventType]=Correction%20Bolus&count=1 HTTP/1.1\r")==sizeof("?find[eventType]=Correction%20Bolus&count=1")-1);
+static_assert(treatmentTargetLength("?count=30")==sizeof("?count=30")-1);
+static_assert(treatmentTargetLength(" HTTP/1.1\r")==0);
+
 static bool givetreatments(const char *args,int argslen, std::string_view origin,recdata *outdata)  {
    Sgvinterpret pret;
    pret.datnr=100;
@@ -2858,7 +2872,8 @@ static bool givetreatments(const char *args,int argslen, std::string_view origin
          }
       }
    
-   if(!pret.getargs(args,argslen)) {
+   argslen=static_cast<int>(treatmentTargetLength({args,static_cast<size_t>(argslen)}));
+   if(argslen&&!pret.getargs(args,argslen)) {
 
       wrongpath({args,(size_t)argslen},outdata);
       return false;

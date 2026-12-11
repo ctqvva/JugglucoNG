@@ -1,14 +1,6 @@
 package tk.glucodata
 
-/**
- * The mobile-only journal/IOB snapshot provider, as the shared code needs it
- * (plan P1/Q1).
- *
- * The journal's Room layer only exists in the mobile source set, so the phone
- * registers its implementation ([tk.glucodata.OutboundApiJournalSnapshot]) from
- * [Specific.registerBridges]. The watch registers nothing and the shared callers
- * see safe defaults (P2).
- */
+/** Filters for one read of the local web-server treatment list. */
 data class WebTreatmentQuery(
     val startMillis: Long,
     val endExclusiveMillis: Long,
@@ -21,6 +13,15 @@ data class WebTreatmentQuery(
     val eventType: String?
 )
 
+/**
+ * The mobile-only journal/IOB snapshot provider, as the shared code needs it
+ * (plan P1/Q1).
+ *
+ * The journal's Room layer only exists in the mobile source set, so the phone
+ * registers its implementation ([tk.glucodata.OutboundApiJournalSnapshot]) from
+ * [Specific.registerBridges]. The watch registers nothing and the shared callers
+ * see safe defaults (P2).
+ */
 interface JournalSnapshotBridge {
     /** Read-only local web-server treatment list; null on variants without journal data. */
     fun webTreatments(legacy: ByteArray, query: WebTreatmentQuery): ByteArray? = null

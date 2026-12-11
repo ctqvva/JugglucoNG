@@ -60,23 +60,28 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries WHERE timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp ASC, id ASC")
     suspend fun getEntriesBetween(startMillis: Long, endMillis: Long): List<JournalEntryEntity>
 
-    // Limit each read; the web-server default date range spans the entire journal.
+    // Keyset pages over the timestamp index, without growing OFFSET scans.
+    // The cursor is exclusive and uses the ID to break timestamp ties.
     @Query(
         "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
-            "AND (:entryType IS NULL OR entryType = :entryType) " +
-            "ORDER BY timestamp DESC, id DESC LIMIT :limit OFFSET :offset"
+            "AND entryType IN (:entryTypes) AND timestamp <= :cursorTimestamp " +
+            "AND (timestamp < :cursorTimestamp OR id < :cursorId) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
     )
     suspend fun getWebTreatmentsNewest(
-        startMillis: Long, endMillis: Long, entryType: String?, limit: Int, offset: Int
+        startMillis: Long, endMillis: Long, entryTypes: List<String>,
+        cursorTimestamp: Long, cursorId: Long, limit: Int
     ): List<JournalEntryEntity>
 
     @Query(
         "SELECT * FROM journal_entries WHERE timestamp >= :startMillis AND timestamp < :endMillis " +
-            "AND (:entryType IS NULL OR entryType = :entryType) " +
-            "ORDER BY timestamp ASC, id ASC LIMIT :limit OFFSET :offset"
+            "AND entryType IN (:entryTypes) AND timestamp >= :cursorTimestamp " +
+            "AND (timestamp > :cursorTimestamp OR id > :cursorId) " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
     )
     suspend fun getWebTreatmentsOldest(
-        startMillis: Long, endMillis: Long, entryType: String?, limit: Int, offset: Int
+        startMillis: Long, endMillis: Long, entryTypes: List<String>,
+        cursorTimestamp: Long, cursorId: Long, limit: Int
     ): List<JournalEntryEntity>
 
     @Query(

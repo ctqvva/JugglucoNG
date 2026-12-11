@@ -1376,6 +1376,7 @@ fun WebServerSettingsScreen(navController: NavController) {
                     checked = shareTreatments,
                     position = CardPosition.SINGLE,
                     enabled = childEnabled,
+                    modifier = Modifier.alpha(childAlpha),
                     onCheckedChange = {
                         Natives.setsaytreatments(it)
                         shareTreatments = it
