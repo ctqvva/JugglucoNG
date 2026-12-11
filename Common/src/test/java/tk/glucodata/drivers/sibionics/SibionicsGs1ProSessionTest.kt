@@ -23,7 +23,8 @@ class SibionicsGs1ProSessionTest {
         cursor: Int = 0,
         keys: List<Pair<String, ByteArray>> = listOf("cn" to sessionKey),
         now: () -> Long = { nowSec },
-    ) = SibionicsGs1ProSession(macProtocol, keys, userIdBytes, sensCode, now, cursor)
+        identityVerified: Boolean = true,
+    ) = SibionicsGs1ProSession(macProtocol, keys, userIdBytes, sensCode, now, cursor, identityVerified)
 
     private fun enc(plain: ByteArray): ByteArray =
         p.applyCipher(SibionicsV3Protocol.FrameCipher.REGISTERED, iv, plain)
@@ -154,6 +155,22 @@ class SibionicsGs1ProSessionTest {
         val actions = session.onNotification(clockReply(0))
         assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Note && it.text.contains("not activating") })
         assertTrue(actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>().none { it.label == "bindin-single" })
+    }
+
+    @Test
+    fun factoryNewUnverifiedSensorIsNotActivated() {
+        val session = newSession(identityVerified = false)
+        authOk(session)
+        val actions = session.onNotification(clockReply(0))
+        assertTrue(
+            actions.any {
+                it is SibionicsGs1ProSession.Action.Note &&
+                    it.text.contains("identity unverified")
+            },
+        )
+        val sends = actions.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
+        assertTrue(sends.none { it.label == "bindin-single" })
+        assertTrue(sends.any { it.label == "history" })
     }
 
     @Test

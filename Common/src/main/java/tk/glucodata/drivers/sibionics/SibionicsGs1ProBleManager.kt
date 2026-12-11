@@ -95,21 +95,33 @@ class SibionicsGs1ProBleManager(
     private var userId: String = ""
     private var sensCode: ByteArray? = null
     private var expectedSerial: String? = null
+    private var pendingAddress: String? = null
     private var addressAtRestore: String? = null
     private var readSerial: String? = null
 
     /**
-     * Re-read the persisted sensitivity token. Called at restore, at setup
-     * refresh (a label scanned after Bluetooth-only setup), and again at
-     * handshake, so a token saved after this callback was created is used
-     * instead of leaving a factory-new sensor read-only until restart.
+     * Re-read the whole setup record by its current canonical id. Called at
+     * restore, at setup refresh (a label scanned after Bluetooth-only setup),
+     * and again at handshake — so a sensitivity token or serial saved after
+     * this callback was created (possibly under a retyped canonical id) is
+     * used instead of stale fields keyed by this callback's original id.
      */
-    fun refreshSensCode(context: Context) {
-        val resolved = SibionicsRegistry.loadGs1ProSensCode(context, SerialNumber)
+    fun refreshSetupRecord(context: Context) {
+        val rec = SibionicsRegistry.findRecord(context, SerialNumber)
+        if (rec != null) record = rec
+        val canonicalId = rec?.sensorId ?: SerialNumber
+        expectedSerial = SibionicsRegistry.loadGs1ProSerial(context, canonicalId)
+        val resolvedSens = SibionicsRegistry.loadGs1ProSensCode(context, canonicalId)
             ?.let { SibionicsV3Protocol.sensCodeBytes(it) }
-        if (sensCode.contentEquals(resolved) != true) {
-            sensCode = resolved
-            Log.i(TAG, "sens code refreshed present=${resolved != null} serial=$SerialNumber")
+        if (sensCode.contentEquals(resolvedSens) != true) {
+            sensCode = resolvedSens
+            Log.i(TAG, "sens code refreshed present=${resolvedSens != null} serial=$SerialNumber")
+        }
+        val storedUserId = SibionicsRegistry.loadGs1ProUserId(context, canonicalId)
+        if (storedUserId != null && storedUserId != userId) {
+            userId = storedUserId
+            SibionicsRegistry.saveGs1ProUserId(context, SerialNumber, storedUserId)
+            Log.i(TAG, "binding identity refreshed from current record serial=$SerialNumber")
         }
     }
     private var sessionKey: ByteArray? = null
@@ -150,8 +162,7 @@ class SibionicsGs1ProBleManager(
         // Sensitivity only ever comes from the (240) field of a scanned UDI
         // label, persisted at setup with its provenance (see Registry). Name-
         // derived short codes are never treated as a sensitivity code.
-        refreshSensCode(context)
-        expectedSerial = SibionicsRegistry.loadGs1ProSerial(context, SerialNumber)
+        refreshSetupRecord(context)
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         // Bounded registration candidates, tried CN first (this is a CN-market
         // sensor), then EU, then PLAIN with the CN key (session-side order).
@@ -320,16 +331,39 @@ class SibionicsGs1ProBleManager(
         val normalized = SibionicsConstants.normalizeBleAddress(address) ?: return
         val ctx = Applic.app ?: return
         val rec = record ?: SibionicsRegistry.findRecord(ctx, SerialNumber) ?: return
-        if (rec.address.equals(normalized, ignoreCase = true)) return
+        if (rec.address.equals(normalized, ignoreCase = true)) {
+            pendingAddress = null
+            return
+        }
+        // Stage only: persistence waits until identity verification passes
+        // (verifyIdentityOrProceed), so an unverified candidate can never
+        // capture this record's stored address.
+        if (pendingAddress != normalized) {
+            pendingAddress = normalized
+            Log.i(
+                TAG,
+                "candidate address $normalized staged (persists after identity verification) " +
+                    "serial=$SerialNumber",
+            )
+        }
+    }
+
+    private fun persistPendingAddress() {
+        val pending = pendingAddress ?: return
+        pendingAddress = null
+        val ctx = Applic.app ?: return
+        val rec = record ?: SibionicsRegistry.findRecord(ctx, SerialNumber) ?: return
+        if (rec.address.equals(pending, ignoreCase = true)) return
         record = SibionicsRegistry.ensureSensorRecord(
             context = ctx,
             rawInput = rec.displayName,
-            address = normalized,
+            address = pending,
             displayName = rec.displayName,
             variant = rec.variant,
             shortCodeOverride = rec.shortCode,
             bleNameOverride = rec.bleName,
         )
+        Log.i(TAG, "persisted verified address $pending serial=$SerialNumber")
     }
 
     // ---- GATT callbacks ----
@@ -541,6 +575,7 @@ class SibionicsGs1ProBleManager(
      */
     private fun verifyIdentityOrProceed(gatt: BluetoothGatt) {
         if (SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial)) {
+            persistPendingAddress()
             enableNotifications(gatt)
             return
         }
@@ -550,23 +585,10 @@ class SibionicsGs1ProBleManager(
             "identity mismatch: label serial=$expectedSerial device serial=$readSerial " +
                 "address=$connected; refusing handshake serial=$SerialNumber",
         )
-        val ctx = Applic.app
-        val rec = record
-        val previous = addressAtRestore
-        if (ctx != null && rec != null && connected != null &&
-            previous != null && !previous.equals(connected, ignoreCase = true)
-        ) {
-            SibionicsRegistry.ensureSensorRecord(
-                context = ctx,
-                rawInput = rec.displayName,
-                address = previous,
-                displayName = rec.displayName,
-                variant = rec.variant,
-                shortCodeOverride = rec.shortCode,
-                bleNameOverride = rec.bleName,
-            )
-            record = SibionicsRegistry.findRecord(ctx, SerialNumber)
-        }
+        // Nothing was persisted for the candidate, so rejection is just dropping
+        // the staged address and restoring the in-memory active address.
+        pendingAddress = null
+        mActiveDeviceAddress = addressAtRestore
         rejectIncompatibleDevice(gatt, "serial mismatch")
     }
 
@@ -653,7 +675,7 @@ class SibionicsGs1ProBleManager(
 
     private fun startHandshake() {
         if (phase == Phase.HANDSHAKE || phase == Phase.STREAMING) return
-        Applic.app?.let { refreshSensCode(it) }
+        Applic.app?.let { refreshSetupRecord(it) }
         handler.removeCallbacks(stepTimeoutRunnable)
         val address = knownBleAddress()
         if (address == null || sessionKeys.isEmpty()) {
@@ -675,6 +697,12 @@ class SibionicsGs1ProBleManager(
         }
         lastFailure = ""
         val cursor = Applic.app?.let { SibionicsRegistry.loadLastIndex(it, SerialNumber) } ?: 0
+        // Verified = user-selected device with no label serial to contradict,
+        // or label serial present and matched by the device read. A present
+        // label serial with no device read stays unverified: communication is
+        // allowed, activation is not (session-side gate).
+        val identityVerified = expectedSerial == null ||
+            (readSerial != null && SibionicsRegistry.gs1ProSerialMatches(expectedSerial, readSerial))
         val newSession = SibionicsGs1ProSession(
             macProtocol6 = macProtocol,
             sessionKeys = sessionKeys,
@@ -682,6 +710,7 @@ class SibionicsGs1ProBleManager(
             sensCode = sensCode,
             nowSec = { System.currentTimeMillis() / 1000L },
             initialCursor = cursor,
+            identityVerified = identityVerified,
         )
         session = newSession
         phase = Phase.HANDSHAKE
@@ -689,7 +718,7 @@ class SibionicsGs1ProBleManager(
         Log.i(
             TAG,
             "handshake address=$address mac=${SibionicsProtocol.toHex(macProtocol)} " +
-                "sens=${sensCode != null} cursor=$cursor mtu=$mtu serial=$SerialNumber",
+                "sens=${sensCode != null} identityVerified=$identityVerified cursor=$cursor mtu=$mtu serial=$SerialNumber",
         )
         apply(newSession.start())
     }

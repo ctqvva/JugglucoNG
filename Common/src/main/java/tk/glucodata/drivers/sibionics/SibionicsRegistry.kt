@@ -381,7 +381,7 @@ object SibionicsRegistry {
             ?.forEach { it.refreshProbeCalibration(context) }
         SensorBluetooth.mygatts()?.filterIsInstance<SibionicsGs1ProBleManager>()
             ?.filter { record.matchesId(it.SerialNumber) }
-            ?.forEach { it.refreshSensCode(context) }
+            ?.forEach { it.refreshSetupRecord(context) }
         runCatching {
             if (tk.glucodata.Natives.getusebluetooth()) {
                 SensorBluetooth.updateDevices()
