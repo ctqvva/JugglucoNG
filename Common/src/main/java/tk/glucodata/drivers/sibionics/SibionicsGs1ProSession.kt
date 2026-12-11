@@ -122,6 +122,17 @@ class SibionicsGs1ProSession(
         return listOf(Action.Note("requesting next page"), send("history", historyFrame(first)))
     }
 
+    /**
+     * True while history recovery is owed: a request is in flight, or the
+     * contiguous watermark lags the sensor's known newest index (e.g. a
+     * live jump stranded older records). The manager polls recovery on this
+     * independently of live-page inactivity; a caught-up sensor reports
+     * false and is not polled.
+     */
+    fun hasPendingHistory(): Boolean =
+        state == State.STREAMING && !historyRefusedTerminal &&
+            (awaitingReply || (sensorLastIndex >= 0 && cursor < sensorLastIndex))
+
     private fun markHistorySent(first: Int) {
         lastRequestedFirst = first
         awaitingReply = true

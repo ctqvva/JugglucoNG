@@ -49,8 +49,6 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
     private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
     private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
-    private const val PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX = "sibionics_managed_gs1pro_first_display_idx_"
-    private const val PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX = "sibionics_managed_gs1pro_first_display_anchor_"
     private const val PREF_GS1PRO_LATEST_TIME_PREFIX = "sibionics_managed_gs1pro_latest_time_"
     private const val PREF_GS1PRO_LATEST_AUTO_PREFIX = "sibionics_managed_gs1pro_latest_auto_"
     private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
@@ -505,8 +503,6 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
                 remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
                 remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
-                remove(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + id)
-                remove(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_TIME_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_AUTO_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_RAW_PREFIX + id)
@@ -1087,17 +1083,6 @@ object SibionicsRegistry {
         prefs(context).edit().putInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, watermark).apply()
     }
 
-    /** First index with a valid display value for this activation anchor:
-     *  the firmware's warm-up-end signal. -1 when not yet learned. */
-    fun loadGs1ProFirstDisplayIndex(context: Context, sensorId: String): Int {
-        val anchorSec = prefs(context).getLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, 0L)
-        if (anchorSec <= 0L) return -1
-        return prefs(context).getInt(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + sensorId, -1)
-    }
-
-    fun loadGs1ProFirstDisplayAnchorSec(context: Context, sensorId: String): Long =
-        prefs(context).getLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, 0L)
-
     data class Gs1ProLatestReading(
         val timeMs: Long,
         val autoMgdl: Float,
@@ -1124,14 +1109,6 @@ object SibionicsRegistry {
             autoIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + sensorId, -1),
             rawIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + sensorId, -1),
         )
-
-    fun saveGs1ProFirstDisplay(context: Context, sensorId: String, anchorSec: Long, firstIndex: Int) {
-        if (anchorSec <= 0L || firstIndex < 0) return
-        prefs(context).edit()
-            .putLong(PREF_GS1PRO_FIRST_DISPLAY_ANCHOR_PREFIX + sensorId, anchorSec)
-            .putInt(PREF_GS1PRO_FIRST_DISPLAY_INDEX_PREFIX + sensorId, firstIndex)
-            .apply()
-    }
 
     /**
      * Whether a 0x2A25 serial read may be the scanned sensor. Absence on either

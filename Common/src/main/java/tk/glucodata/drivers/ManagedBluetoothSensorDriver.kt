@@ -137,6 +137,14 @@ interface ManagedBluetoothSensorDriver {
 
     fun managesLiveRoomStorage(): Boolean = false
 
+    /**
+     * Whether this driver's readings may leave the device (alarms,
+     * broadcasts, outbound integrations, automation). False while a
+     * driver's readings are unvalidated; on-device presentation via this
+     * snapshot is unaffected. Defaults to true for established drivers.
+     */
+    fun allowsExternalPublication(): Boolean = true
+
     fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? = null
 
     fun getManagedUiSnapshot(activeSensorId: String? = null): ManagedSensorUiSnapshot? = null

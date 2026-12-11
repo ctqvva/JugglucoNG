@@ -1,6 +1,7 @@
 package tk.glucodata.drivers.sibionics
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -342,6 +343,33 @@ class SibionicsGs1ProSessionTest {
         now += 31
         val poll = session.requestNextPage()
         assertEquals(60, sentHistoryFirst(poll))
+    }
+
+    @Test
+    fun liveJumpLeavesPendingHistoryRecoverable() {
+        val session = newSession(cursor = 10)
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // streaming; poll at 10
+        // Unsolicited live page jumps to 60 while 11..59 are missing.
+        val rec = ByteArray(16) { it.toByte() }
+        val live = p.frame(0x32, byteArrayOf(1) + u16le(60) + rec + u16le(0))
+        session.onNotification(enc(live))
+        // Recovery is owed even though live pages keep arriving: the next
+        // poll goes out immediately from watermark+1.
+        assertTrue(session.hasPendingHistory())
+        val poll = session.requestNextPage()
+        assertEquals(11, sentHistoryFirst(poll))
+    }
+
+    @Test
+    fun caughtUpSensorReportsNoPendingHistory() {
+        val session = newSession(cursor = 60)
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000))
+        val rec = ByteArray(16) { it.toByte() }
+        val live = p.frame(0x32, byteArrayOf(1) + u16le(60) + rec + u16le(0))
+        session.onNotification(enc(live))
+        assertFalse(session.hasPendingHistory())
     }
 
     @Test

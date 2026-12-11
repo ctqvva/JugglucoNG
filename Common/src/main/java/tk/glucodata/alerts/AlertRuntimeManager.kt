@@ -12,6 +12,7 @@ import tk.glucodata.Log
 import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.SuperGattCallback
+import tk.glucodata.drivers.ManagedSensorRuntime
 
 data class AlertRuntimeEvaluation(
     val standardGlucoseAlertHandled: Boolean = false,
@@ -129,6 +130,13 @@ object AlertRuntimeManager {
         readingTimeMs: Long,
         sensorGen: Int
     ): AlertRuntimeEvaluation {
+        if (!externalPublicationAllowed(sensorId)) {
+            synchronized(lock) {
+                lastReadingTimeMs = maxOf(lastReadingTimeMs, readingTimeMs)
+                SensorHandoverRuntime.onReading(sensorId)
+            }
+            return AlertRuntimeEvaluation()
+        }
         val snapshot = try {
             CurrentDisplaySource.resolveIncomingReading(
                 reading = reading,
@@ -265,6 +273,18 @@ object AlertRuntimeManager {
         return standardAlertEvaluation
     }
 
+    /**
+     * Validation gate at the alarm/external boundary: drivers whose
+     * readings are unvalidated (allowsExternalPublication() == false)
+     * still feed on-device presentation, but must not adopt values here
+     * for alert evaluation or re-publication. Loss-of-signal time
+     * tracking is unaffected (times only).
+     */
+    private fun externalPublicationAllowed(sensorId: String?): Boolean =
+        runCatching {
+            ManagedSensorRuntime.resolveDriver(sensorId)?.allowsExternalPublication() ?: true
+        }.getOrDefault(true)
+
     private fun syncCurrentReadingLocked() {
         val latest = try {
             CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
@@ -275,12 +295,16 @@ object AlertRuntimeManager {
         if (latest.timeMillis <= 0L || !latest.primaryValue.isFinite()) {
             return
         }
+        val allowed = externalPublicationAllowed(latest.sensorId)
         if (latest.timeMillis >= lastReadingTimeMs || !lastGlucoseValue.isFinite()) {
             lastReadingTimeMs = latest.timeMillis
-            lastGlucoseValue = latest.primaryValue
-            lastRate = latest.rate
-            lastDisplaySnapshot = latest
+            if (allowed) {
+                lastGlucoseValue = latest.primaryValue
+                lastRate = latest.rate
+                lastDisplaySnapshot = latest
+            }
         }
+        if (!allowed) return
 
         if (latest.timeMillis <= lastDeliveredReadingTimeMs) {
             return
@@ -996,13 +1020,15 @@ object AlertRuntimeManager {
         if (lastDeliveredReadingTimeMs <= 0L) {
             lastDeliveredReadingTimeMs = latest.timeMillis
         }
-        if (!lastGlucoseValue.isFinite()) {
-            lastGlucoseValue = latest.primaryValue
+        if (externalPublicationAllowed(latest.sensorId)) {
+            if (!lastGlucoseValue.isFinite()) {
+                lastGlucoseValue = latest.primaryValue
+            }
+            if (!lastRate.isFinite()) {
+                lastRate = latest.rate
+            }
+            lastDisplaySnapshot = latest
         }
-        if (!lastRate.isFinite()) {
-            lastRate = latest.rate
-        }
-        lastDisplaySnapshot = latest
     }
 
     private fun currentGlucoseValueLocked(): Float? {
