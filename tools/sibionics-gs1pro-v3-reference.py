@@ -510,11 +510,11 @@ def parse_response(plain, device_type=1):
         return 1, TYPE_ACK_GENERIC, {"u16reply_ack_type": rtype,
                                       "u8reply_ack_resule": result,
                                       "u8error_code": err}
-    if cmd in (0x30, 0x32, 0x39) and len(plain) > 5:
+    if cmd in (0x30, 0x32, 0x36, 0x39) and len(plain) > 5:
         if device_type not in (1, 2):
             return 0, 0, None
         n, _, records = _parse_page(plain, device_type, dual=False)
-        typ = {0x30: 0xC033, 0x32: 0xC133, 0x39: 0xC135}[cmd]
+        typ = {0x30: 0xC033, 0x32: 0xC133, 0x36: 0xC036, 0x39: 0xC135}[cmd]
         return n, typ, records
     if cmd == 0x3A and len(plain) > 5:
         if device_type != 3:
@@ -680,6 +680,11 @@ def main():
     page3 = frame(0x3A, bytes([2]) + (100).to_bytes(2, "little") + recs
                   + (7).to_bytes(2, "little"))
     n, typ, records = parse_response(page3, device_type=3)
+    n36, typ36, records36 = parse_response(
+        frame(0x36, bytes([1]) + (100).to_bytes(2, "little") + bytes(range(16))
+              + (7).to_bytes(2, "little")), device_type=1)
+    check("cmd36 cached page", (n36, typ36, records36[0]["temp"]), (1, 0xC036, 256))
+
     check("dual page header", (n, typ), (2, 0xC136))
     check("dual rec0 temp", records[0]["temp"], 256)
     check("dual rec0 current2", records[0]["current2"], 1798)

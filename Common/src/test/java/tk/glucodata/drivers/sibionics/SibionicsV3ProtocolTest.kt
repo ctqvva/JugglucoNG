@@ -281,6 +281,19 @@ class SibionicsV3ProtocolTest {
     }
 
     @Test
+    fun cmd36CachedPageParsing() {
+        val p = SibionicsV3Protocol
+        fun u16le(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())
+        val payload = byteArrayOf(1) + u16le(100) + ByteArray(16) { it.toByte() } + u16le(7)
+        val r = p.parseResponse(frame(0x36, payload), SibionicsV3Protocol.DeviceType.GS)
+        assertEquals(1, r.result)
+        assertEquals(0xC036, r.typeCode)
+        val page = r.message as SibionicsV3Protocol.Message.GlucosePage
+        assertEquals(100, page.records[0].index)
+        assertEquals(256, page.records[0].temp)
+    }
+
+    @Test
     fun dualPageParsing() {
         val p = SibionicsV3Protocol
         fun u16le(v: Int) = byteArrayOf(v.toByte(), (v shr 8).toByte())

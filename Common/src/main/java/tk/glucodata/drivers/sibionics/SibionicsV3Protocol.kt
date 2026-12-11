@@ -390,13 +390,14 @@ object SibionicsV3Protocol {
                 }
             }
 
-            cmd in intArrayOf(CMD_GET_SINGLE, 0x32, CMD_GET_SINGLE_EFFECTIVE) && plain.size > 5 -> {
+            cmd in intArrayOf(CMD_GET_SINGLE, 0x32, 0x36, CMD_GET_SINGLE_EFFECTIVE) && plain.size > 5 -> {
                 if (deviceType == DeviceType.DUAL) {
                     ParseResult(0, 0, null)
                 } else {
                     val typ = when (cmd) {
                         CMD_GET_SINGLE -> 0xC033
                         0x32 -> 0xC133
+                        0x36 -> 0xC036
                         else -> 0xC135
                     }
                     parseGsPage(plain)?.let { (n, records) ->
@@ -436,6 +437,7 @@ object SibionicsV3Protocol {
         cmd == CMD_DEVICE_CHECK -> 0xC035
         cmd == CMD_GET_SINGLE && plain.size > 5 -> 0xC033
         cmd == 0x32 && plain.size > 5 -> 0xC133
+        cmd == 0x36 && plain.size > 5 -> 0xC036
         cmd == CMD_GET_SINGLE_EFFECTIVE && plain.size > 5 -> 0xC135
         cmd == CMD_GET_DOUBLE_EFFECTIVE && plain.size > 5 -> 0xC136
         cmd in ACK_REPLY_TYPES -> TYPE_ACK_GENERIC
