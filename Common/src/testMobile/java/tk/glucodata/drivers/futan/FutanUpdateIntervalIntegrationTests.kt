@@ -938,11 +938,13 @@ class FutanUpdateIntervalIntegrationTests {
         assertEquals(120.0f, measured.primaryValue, 0.01f)
         assertFalse(measured.source == GlucoseReadingSource.SENSOR_ESTIMATE)
 
-        // A timer replay must never advance alerts or forward the presentation-only estimate.
-        val alert = requireNotNull(CurrentDisplaySource.resolveCurrentForAlerts(15 * 60_000L, watchSerial))
-        assertEquals(authMs, alert.timeMillis)
-        assertEquals(120f, alert.primaryValue, 0.01f)
-        assertFalse(alert.source == GlucoseReadingSource.SENSOR_ESTIMATE)
+        // A timer replay still feeds local alerts, but dowithglucose sees the estimate
+        // flag and takes its existing companion/widget-only branch, not external exchange.
+        val replay = resolved.replayLanes()
+        assertTrue(replay.isResolved)
+        assertTrue(replay.isEstimate)
+        assertEquals(138f, replay.resolvedValue, 0.01f)
+        assertFalse(measured.replayLanes().isEstimate)
 
         val exchangeSnapshot = requireNotNull(CurrentDisplaySource.resolveCurrentForExchange(15 * 60_000L, watchSerial))
         assertEquals(authMs, exchangeSnapshot.timeMillis)
@@ -1012,7 +1014,6 @@ class FutanUpdateIntervalIntegrationTests {
         }
         assertEquals(timeSec * 1000L, row.timestamp)
         assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, row.source)
-        assertNull(CurrentDisplaySource.resolveCurrentForAlerts(15 * 60_000L, serial))
         assertNull(CurrentDisplaySource.resolveCurrentForExchange(15 * 60_000L, serial))
         assertNull(CurrentDisplaySource.resolveExchangeReading(serial))
     }

@@ -80,7 +80,7 @@ object AlertRuntimeManager {
      */
     fun onDisplayCalibrationChanged() {
         val currentReadingTimeMs = try {
-            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)?.timeMillis ?: 0L
+            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)?.timeMillis ?: 0L
         } catch (t: Throwable) {
             0L
         }
@@ -267,7 +267,7 @@ object AlertRuntimeManager {
 
     private fun syncCurrentReadingLocked() {
         val latest = try {
-            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)
+            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
         } catch (t: Throwable) {
             null
         } ?: return
@@ -294,7 +294,7 @@ object AlertRuntimeManager {
         try {
             SuperGattCallback.processExternalCurrentReading(
                 latest.sensorId,
-                tk.glucodata.LiveReadingLanes.resolved(latest.primaryValue),
+                latest.replayLanes(),
                 latest.rate,
                 latest.timeMillis,
                 latest.sensorGen
@@ -984,7 +984,7 @@ object AlertRuntimeManager {
             return
         }
         val latest = try {
-            CurrentDisplaySource.resolveCurrentForAlerts(Notify.glucosetimeout)
+            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
         } catch (t: Throwable) {
             null
         } ?: return

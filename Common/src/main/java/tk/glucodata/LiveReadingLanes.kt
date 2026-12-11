@@ -36,6 +36,9 @@ class LiveReadingLanes private constructor(
         @JvmStatic
         fun resolved(value: Float): LiveReadingLanes = LiveReadingLanes(Float.NaN, Float.NaN, value, false)
 
+        internal fun resolvedEstimate(value: Float): LiveReadingLanes =
+            LiveReadingLanes(Float.NaN, Float.NaN, value, true)
+
         private fun isValue(value: Float): Boolean = value.isFinite() && value > 0.1f
     }
 }

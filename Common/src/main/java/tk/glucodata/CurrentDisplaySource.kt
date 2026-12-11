@@ -39,6 +39,11 @@ object CurrentDisplaySource {
         val secondaryStr: String? get() = displayValues.secondaryStr
         val tertiaryStr: String? get() = displayValues.tertiaryStr
         val fullFormatted: String get() = displayValues.fullFormatted
+
+        /** Replay the resolved value without discarding the exchange restriction on estimates. */
+        internal fun replayLanes(): LiveReadingLanes =
+            if (source == GlucoseReadingSource.SENSOR_ESTIMATE) LiveReadingLanes.resolvedEstimate(primaryValue)
+            else LiveReadingLanes.resolved(primaryValue)
     }
 
     /** A resolved value and the history used to produce it, captured in one load. */
@@ -66,15 +71,6 @@ object CurrentDisplaySource {
     ): ResolvedReading? = resolveCurrentInternal(
         maxAgeMillis, preferredSensorId, historyWindowMs, localSmoothingMode()
     )
-
-    /** Keep local alert calibration/smoothing without treating intermediate readings as samples. */
-    internal fun resolveCurrentForAlerts(
-        maxAgeMillis: Long = Notify.glucosetimeout,
-        preferredSensorId: String? = null,
-    ): Snapshot? = resolveCurrentInternal(
-        maxAgeMillis, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS, localSmoothingMode(),
-        allowEstimates = false,
-    )?.snapshot
 
     @JvmStatic
     @JvmOverloads
