@@ -526,11 +526,12 @@ class CareSensAirGattTests {
         drain()
         assertPeerShouldRead(false) // A brief transport loss does not transfer ownership.
         // Age the recorded proof without advancing the BLE or alarm clocks.
-        val seenAt = ReflectionHelpers.getStaticField<MutableMap<String, Long>>(
+        val receipts = ReflectionHelpers.getStaticField<MutableMap<String, SensorOwnershipRuntime.LocalReadingReceipt>>(
             SensorOwnershipRuntime::class.java, "localReadingSeenAt",
         )
         val key = (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase()
-        seenAt[key] = checkNotNull(seenAt[key]) - (11 * 60_000L + 1_000L)
+        val receipt = checkNotNull(receipts[key])
+        receipts[key] = receipt.copy(arrivalTimeMs = receipt.arrivalTimeMs - (11 * 60_000L + 1_000L))
         assertPeerShouldRead(true)
 
         connectAtCursor(1)
