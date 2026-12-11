@@ -192,6 +192,80 @@ class AdaptiveLayoutTests {
     }
 
     @Test
+    fun editorCardStacksControlsWithoutTruncatingItsIdentity() {
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        var toggled by mutableStateOf(false)
+        var deleted = false
+        val title = "Настройки исходящего подключения"
+        val subtitle = "Длинное название сервиса передачи данных"
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f, 2f),
+                LocalLayoutDirection provides direction,
+            ) {
+                MaterialTheme(typography = AppTypography) {
+                    Box(Modifier.width(288.dp)) {
+                        ExpandableEditorCard(
+                            title = title,
+                            subtitle = subtitle,
+                            expanded = false,
+                            onToggleExpanded = {},
+                            onDelete = { deleted = true },
+                            deleteLabel = "Удалить",
+                            leadingContent = { IconTile(Symbols.CloudUploadFilled, MaterialTheme.colorScheme.primary) },
+                            headerControls = {
+                                StyledSwitch(toggled, { toggled = it }, Modifier.testTag("editor-switch"))
+                            },
+                        ) {}
+                    }
+                }
+            }
+        }
+        for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction = layoutDirection }
+            val name = compose.onNodeWithText(title, useUnmergedTree = true)
+            val description = compose.onNodeWithText(subtitle, useUnmergedTree = true)
+            name.assertTextFits()
+            description.assertTextFits()
+            assertFalse(name.textLayout().hasVisualOverflow)
+            assertFalse(description.textLayout().hasVisualOverflow)
+            val controls = compose.onNodeWithTag("editor-switch")
+            assertTrue(description.fetchSemanticsNode().boundsInRoot.bottom <= controls.fetchSemanticsNode().boundsInRoot.top)
+        }
+        compose.onNodeWithTag("editor-switch").performClick()
+        compose.runOnIdle { assertTrue(toggled) }
+        compose.onNodeWithContentDescription("Удалить", useUnmergedTree = true).performClick()
+        compose.runOnIdle { assertTrue(deleted) }
+    }
+
+    @Test
+    fun disclosureCardsDoNotEllipsizeExplanatoryText() {
+        val summary = "Подробное описание настройки, которое должно оставаться доступным"
+        val subtitle = "Подробное описание переключателя, которое должно оставаться доступным"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                MaterialTheme(typography = AppTypography) {
+                    Column(Modifier.width(288.dp)) {
+                        ExpandableSettingsCard(
+                            title = "Настройки", summary = summary, icon = Symbols.CloudUploadFilled,
+                            expanded = false, onExpandedChange = {}, position = CardPosition.SINGLE,
+                        ) {}
+                        DisclosingSwitchCard(
+                            title = "Настройки", subtitle = subtitle, icon = Symbols.CloudUploadFilled,
+                            checked = false, onCheckedChange = {}, position = CardPosition.SINGLE,
+                        ) {}
+                    }
+                }
+            }
+        }
+        for (text in listOf(summary, subtitle)) {
+            val label = compose.onNodeWithText(text, useUnmergedTree = true)
+            label.assertTextFits()
+            assertFalse(label.textLayout().hasVisualOverflow)
+        }
+    }
+
+    @Test
     fun connectedCustomLabelsCanGrowBeyondNominalButtonHeight() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {

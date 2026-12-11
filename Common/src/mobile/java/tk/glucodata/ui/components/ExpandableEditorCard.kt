@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import tk.glucodata.R
 import tk.glucodata.ui.symbols.Symbols
@@ -38,32 +37,41 @@ fun ExpandableEditorCard(
 ) {
     Surface(modifier = modifier.fillMaxWidth(), shape = cardShape(CardPosition.SINGLE), color = containerColor) {
         Column {
-            Row(
+            AdaptiveTrailingRow(
                 modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggleExpanded)
                     .heightIn(min = 76.dp).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        headerControls()
+                        IconButtonTooltip(deleteLabel) {
+                            IconButton(onClick = onDelete, enabled = enabled, shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.semantics { contentDescription = deleteLabel }) {
+                                if (deleting) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                else Icon(Symbols.DeleteFilled, null)
+                            }
+                        }
+                        val expandLabel = stringResource(if (expanded) R.string.show_less else R.string.show_more)
+                        IconButtonTooltip(expandLabel) {
+                            IconButton(onClick = onToggleExpanded, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
+                                Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.ExpandMoreFilled, expandLabel)
+                            }
+                        }
+                    }
+                },
             ) {
-                leadingContent()
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    subtitle?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                headerControls()
-                IconButtonTooltip(deleteLabel) {
-                    IconButton(onClick = onDelete, enabled = enabled, shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.semantics { contentDescription = deleteLabel }) {
-                        if (deleting) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        else Icon(Symbols.DeleteFilled, null)
-                    }
-                }
-                val expandLabel = stringResource(if (expanded) R.string.show_less else R.string.show_more)
-                IconButtonTooltip(expandLabel) {
-                    IconButton(onClick = onToggleExpanded, enabled = enabled, shapes = IconButtonDefaults.shapes()) {
-                        Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.ExpandMoreFilled, expandLabel)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    leadingContent()
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        subtitle?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
