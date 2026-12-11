@@ -3790,4 +3790,7 @@
     <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
     <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
     <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
+    <string name="anytime_setup_qr_invalid">这不是有效的 Anytime 校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_wrong_label">这似乎是产品/UDI 标签，而不是校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_accepted">已接受校准二维码 · K=%1$s R=%2$s · %3$d 天</string>
 </resources>

@@ -3670,4 +3670,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_warning">Onofficieel: JugglucoNG meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
     <string name="dashboard_glucose_chart_dots">Glucosemetingen als stippen weergeven</string>
     <string name="dashboard_glucose_chart_dot_size">Grootte van de stippen in de glucosegrafiek</string>
+    <string name="anytime_setup_qr_invalid">Dit is geen geldige Anytime-kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Dit lijkt een product-/UDI-label te zijn, geen kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
+    <string name="anytime_setup_qr_accepted">Kalibratie-QR-code geaccepteerd · K=%1$s R=%2$s · %3$d d</string>
 </resources>

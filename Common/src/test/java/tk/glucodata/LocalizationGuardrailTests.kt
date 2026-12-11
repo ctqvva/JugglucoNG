@@ -68,6 +68,7 @@ class LocalizationGuardrailTests {
         "sensor_status_waiting_for_data", "sensor_status_error", "sensor_status_streaming_awaiting_data",
         "ottai_status_needs_cloud_bind", "anytime_status_fetching_history",
         "language_available_title",
+        "anytime_setup_qr_invalid", "anytime_setup_qr_wrong_label", "anytime_setup_qr_accepted",
         // Seen in English on the sensor card in ten languages, with the dialogs its buttons open.
         "sensors_title", "disconnect", "reconnect", "reset_sensor", "sensor_started", "auto_reset_title",
         "disconnect_sensor_title", "disconnect_sensor_desc", "wipe_data",

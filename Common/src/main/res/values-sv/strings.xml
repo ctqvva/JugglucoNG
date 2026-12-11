@@ -3628,4 +3628,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Inofficiellt: JugglucoNG loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
     <string name="dashboard_glucose_chart_dots">Visa glukosvärden som punkter</string>
     <string name="dashboard_glucose_chart_dot_size">Punktstorlek i glukosdiagrammet</string>
+    <string name="anytime_setup_qr_invalid">Det här är inte en giltig kalibrerings-QR-kod för Anytime. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
+    <string name="anytime_setup_qr_wrong_label">Det här verkar vara en produkt-/UDI-etikett, inte en kalibrerings-QR-kod. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrerings-QR-kod godkänd · K=%1$s R=%2$s · %3$d d</string>
 </resources>

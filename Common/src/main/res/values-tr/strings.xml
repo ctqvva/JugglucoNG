@@ -3655,4 +3655,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
     <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
     <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
+    <string name="anytime_setup_qr_invalid">Bu, geçerli bir Anytime kalibrasyon QR kodu değil. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
+    <string name="anytime_setup_qr_wrong_label">Bu bir kalibrasyon QR kodu değil, ürün/UDI etiketi gibi görünüyor. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrasyon QR kodu kabul edildi · K=%1$s R=%2$s · %3$d gün</string>
 </resources>

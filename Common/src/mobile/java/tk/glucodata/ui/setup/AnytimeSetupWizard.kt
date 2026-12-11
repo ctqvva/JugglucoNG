@@ -15,6 +15,7 @@ import tk.glucodata.ui.components.rememberSensorHeroCompact
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ButtonDefaults
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,7 +118,7 @@ fun AnytimeSetupWizard(
     var selectedLabel by remember { mutableStateOf("") }
     var qrCodeContent by remember { mutableStateOf("") }
     var showManualQrEntry by remember { mutableStateOf(false) }
-    val qrValidation = validateAnytimeSetupQr(qrCodeContent)
+    val qrValidation = validateAnytimeSetupQr(context, qrCodeContent)
 
     if (showManualQrEntry) {
         AnytimeManualQrEntryDialog(
@@ -184,7 +185,7 @@ fun AnytimeSetupWizard(
                         if (!qrValidation.isAllowed) {
                             Toast.makeText(
                                 context,
-                                qrValidation.error ?: "Invalid Anytime QR code",
+                                qrValidation.error ?: context.getString(R.string.anytime_setup_qr_invalid),
                                 Toast.LENGTH_LONG,
                             ).show()
                             return@AnytimeScanStep
@@ -664,7 +665,7 @@ private fun AnytimeManualQrEntryDialog(
 private fun normalizeAnytimeQrCode(raw: String): String =
     raw.trim().uppercase().filter { it.isLetterOrDigit() }
 
-private fun validateAnytimeSetupQr(raw: String): AnytimeQrSetupValidation {
+private fun validateAnytimeSetupQr(context: Context, raw: String): AnytimeQrSetupValidation {
     val normalized = normalizeAnytimeQrCode(raw)
     if (normalized.isBlank()) {
         // QR is optional: allow setup without it. The driver will run in raw/linear
@@ -680,20 +681,25 @@ private fun validateAnytimeSetupQr(raw: String): AnytimeQrSetupValidation {
     if (parsed == null) {
         return AnytimeQrSetupValidation(
             normalizedQr = null,
-            error = "This QR code is not a valid Anytime calibration code. Clear it to continue without QR, or scan the sensor calibration QR.",
+            error = context.getString(R.string.anytime_setup_qr_invalid),
             summary = null,
         )
     }
     if (!parsed.isFactoryCalibration) {
         return AnytimeQrSetupValidation(
             normalizedQr = null,
-            error = "This looks like a product/UDI label, not the calibration QR. Clear it to continue without QR, or scan the sensor calibration QR.",
+            error = context.getString(R.string.anytime_setup_qr_wrong_label),
             summary = null,
         )
     }
     return AnytimeQrSetupValidation(
         normalizedQr = normalized,
         error = null,
-        summary = "Calibration QR OK · K=${"%.2f".format(parsed.k)} R=${"%.1f".format(parsed.r)} · ${parsed.lifeTime}d",
+        summary = context.getString(
+            R.string.anytime_setup_qr_accepted,
+            "%.2f".format(parsed.k),
+            "%.1f".format(parsed.r),
+            parsed.lifeTime,
+        ),
     )
 }

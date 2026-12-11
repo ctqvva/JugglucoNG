@@ -3723,4 +3723,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Неофіційно: JugglucoNG входить і завантажує дані так само, як застосунок Dexcom. Dexcom може змінити або заблокувати це будь-коли.</string>
     <string name="dashboard_glucose_chart_dots">Показувати показники глюкози крапками</string>
     <string name="dashboard_glucose_chart_dot_size">Розмір крапок на графіку глюкози</string>
+    <string name="anytime_setup_qr_invalid">Це недійсний QR-код калібрування Anytime. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
+    <string name="anytime_setup_qr_wrong_label">Схоже, це етикетка виробу/UDI, а не QR-код калібрування. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
+    <string name="anytime_setup_qr_accepted">QR-код калібрування прийнято · K=%1$s R=%2$s · %3$d дн.</string>
 </resources>

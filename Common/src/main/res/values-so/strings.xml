@@ -3811,4 +3811,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="clarity_warning">Aan rasmi ahayn: JugglucoNG wuxuu u galaa oo u soo raraa sida app-ka Dexcom laftiisa. Dexcom wuu beddeli karaa ama xannibi karaa wakhti kasta.</string>
     <string name="dashboard_glucose_chart_dots">U muuji cabbirrada gulukoosta sida dhibco</string>
     <string name="dashboard_glucose_chart_dot_size">Cabbirka dhibcaha garaafka gulukoosta</string>
+    <string name="anytime_setup_qr_invalid">Kani ma aha koodh QR oo sax ah oo lagu kalibareeyo Anytime. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaaan koodhka QR ee kalibareynta dareemaha.</string>
+    <string name="anytime_setup_qr_wrong_label">Tani waxay u egtahay summadda badeecadda/UDI, ee ma aha koodhka QR ee kalibareynta. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaaan koodhka QR ee kalibareynta dareemaha.</string>
+    <string name="anytime_setup_qr_accepted">Koodhka QR ee kalibareynta waa la aqbalay · K=%1$s R=%2$s · %3$d maalmood</string>
 </resources>

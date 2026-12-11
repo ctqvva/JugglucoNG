@@ -28,7 +28,7 @@ from 2026-11-29 on `main` + that change. Regenerate them before relying on a num
   titles translated.
 - `ui-guardrails.py` `text_property_literal`: English literals passed as `title =`,
   `subtitle =`, `summary =`, `description =`, `supportingText =`, `error =` or `message =`
-  in `ui/`. Product names are allowed by marker; the three hits left are listed below.
+  in `ui/`. Product names are allowed by marker; the three Anytime wizard hits have been localized.
 
 Still not guarded: text built outside `ui/` (drivers, data, `src/main` Java), English assigned
 to `constatstatusstr`, and a key reused with a different meaning anywhere but font weight.
@@ -107,8 +107,8 @@ Known mistranslations and untranslated values seen while doing this:
   exist under `src/mobile/res`), es and hu are missing 56.
 - `res/values-pl/html.xml` is not valid UTF-8 (byte 0xB9 at offset 83574, probably a
   Windows-1250 "ą"). Android reads it, but tools that parse resources as UTF-8 choke on it.
-- `ui/setup/AnytimeSetupWizard.kt:683,690,697`: QR validation `error =` / `summary =` text in
-  English (the `text_property_literal` baseline of 3).
+- Fixed: `ui/setup/AnytimeSetupWizard.kt` QR validation errors and success summary use resources
+  in all shipped locales; the `text_property_literal` baseline is now zero.
 - `ui/calibration/CalibrationListScreen.kt:994` shows `CalibrationDiagnostics.note`, which
   `CalibrationManager` fills with English ("Waiting for the next calibrated reading" and the
   computation notes).
