@@ -125,14 +125,10 @@ class SibionicsGs1ProBleManager(
     @Volatile private var latestRateMgdlPerMin: Float = Float.NaN
     @Volatile private var latestIndex: Int = -1
     @Volatile private var lastBatteryPercent: Int = -1
-    /** Contiguous stored watermark (persisted separately from the legacy
-     *  max-stored index): every index <= this is stored. Live jumps ahead
-     *  of a backfill gap do not strand the gap. */
-    @Volatile private var storedWatermark: Int = 0
-    private val pendingAboveWatermark = mutableSetOf<Int>()
-    /** First index with a valid display value for the current activation
-     *  anchor (firmware warm-up-end signal), -1 until learned. */
-    @Volatile private var firstDisplayIndex: Int = -1
+    /** Lane validity + decided-progress policy (see its KDoc). Rebuilt at
+     *  restore from the persisted watermark/first-display prefs. */
+    private var storagePolicy = SibionicsGs1ProStoragePolicy()
+    private var lastPersistedWatermark: Int = 0
     private var nativeShellStartSec: Long = 0L
     private val mirrorLock = Any()
     private val storeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
@@ -237,23 +233,29 @@ class SibionicsGs1ProBleManager(
         refreshSetupRecord(context)
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
-        storedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
-        run {
+        val savedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
+        lastPersistedWatermark = savedWatermark
+        val savedFirstDisplay = run {
             val savedAnchor = SibionicsRegistry.loadGs1ProFirstDisplayAnchorSec(context, SerialNumber)
             val savedIndex = SibionicsRegistry.loadGs1ProFirstDisplayIndex(context, SerialNumber)
             if (savedAnchor > 0L && activationAnchorMs > 0L &&
                 savedAnchor == activationAnchorMs / 1000L && savedIndex >= 0
             ) {
-                firstDisplayIndex = savedIndex
+                savedIndex
+            } else {
+                -1
             }
         }
-        SibionicsRegistry.loadLastReading(context, SerialNumber).let { (timeMs, mgdl, rawMgdl) ->
-            if (timeMs > 0L && mgdl.isFinite() && mgdl > 0f) {
-                latestReadingTimeMs = timeMs
-                latestGlucoseMgdl = mgdl
-                if (rawMgdl.isFinite() && rawMgdl > 0f) {
-                    latestRawMgdl = rawMgdl
+        storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, savedFirstDisplay)
+        SibionicsRegistry.loadGs1ProLatestReading(context, SerialNumber).let { latest ->
+            if (latest.timeMs > 0L && latest.autoMgdl.isFinite() && latest.autoMgdl > 0f) {
+                latestReadingTimeMs = latest.timeMs
+                latestGlucoseMgdl = latest.autoMgdl
+                latestIndex = latest.autoIndex
+                if (latest.rawMgdl.isFinite() && latest.rawMgdl > 0f && latest.rawIndex >= 0) {
+                    latestRawMgdl = latest.rawMgdl
                     latestHasRaw = true
+                    latestRawIndex = latest.rawIndex
                 }
             }
         }
@@ -863,7 +865,7 @@ class SibionicsGs1ProBleManager(
             return
         }
         lastFailure = ""
-        val cursor = storedWatermark
+        val cursor = synchronized(storeLock) { storagePolicy.watermark }
         // Verified = explicit user selection with no label serial to contradict,
         // a matched device serial, or a QR-scanned sensitivity token on a
         // name/address-matched connection (explicit user confirmation of this
@@ -969,18 +971,8 @@ class SibionicsGs1ProBleManager(
         }
     }
 
-    /** AES-OFB glucose layer (spec §10.1) applied to a little-endian u16
-     *  field. Proven for algorithm_glucose; reuse for current is the
-     *  provisional Raw interpretation [hw] (hardware idx=2 record:
-     *  current 0x2C8A -> 118, algorithm 0x2CFC -> 0). */
-    private fun decryptGlucoseField(value: Int): Int {
-        val bytes = byteArrayOf(
-            (value and 0xFF).toByte(),
-            ((value shr 8) and 0xFF).toByte(),
-        )
-        val decoded = SibionicsV3Protocol.decryptAlgorithmGlucose(bytes)
-        return (decoded[0].toInt() and 0xFF) or ((decoded[1].toInt() and 0xFF) shl 8)
-    }
+    private fun decryptGlucoseField(value: Int): Int =
+        SibionicsGs1ProStoragePolicy.decryptGlucoseField(value)
 
     private data class StoredReading(
         val index: Int,
@@ -997,15 +989,10 @@ class SibionicsGs1ProBleManager(
     ) {
         val hasAuto: Boolean get() = autoMgdl.isFinite()
         val hasRaw: Boolean get() = rawMgdl.isFinite()
-        /** Stored-lane fallbacks: a missing lane borrows the other lane's
-         *  value only as the companion lane of the same row (Room/native
-         *  row model), never as a published Auto measurement. */
+        /** Stored lanes: missing lane = 0 (absent). The secondary (display)
+         *  lane is never populated with Auto values, and vice versa. */
         val storedAutoMgdl: Float get() = if (hasAuto) autoMgdl else 0f
-        val storedRawMgdl: Float get() = when {
-            hasRaw -> rawMgdl
-            hasAuto -> autoMgdl
-            else -> 0f
-        }
+        val storedRawMgdl: Float get() = if (hasRaw) rawMgdl else 0f
     }
 
     private fun logPage(action: SibionicsGs1ProSession.Action.Page) {
@@ -1064,65 +1051,47 @@ class SibionicsGs1ProBleManager(
             Log.w(TAG, "page not stored: no authoritative activation anchor serial=$SerialNumber")
             return
         }
-        // Independent lane validity (hardware 2026-12-12): packets arrive
-        // every minute; decrypted current ("finished glucose" per the vendor
-        // parser, AES-layered at +4 like GS3 CN) changes every minute and is
-        // the one-minute Auto source. Display updates every fifth record
-        // (0xFF01 sentinel between) and is the secondary (Raw-lane) series.
-        // Neutralize warm-up by firmware evidence, not numeric range: until
-        // the first valid display value for this activation, currentDecoded
-        // is not trusted as a measurement (warm-up records in the capture
-        // sat at plausible glucose scale while display/algorithm lagged).
-        var learnedFirstDisplay = firstDisplayIndex
-        val readings = action.records
-            .filter { it.index > storedWatermark }
-            .sortedBy { it.index }
-            .mapNotNull { rec ->
-                val display = rec.displayGlucose
-                val displayValid = display in 10 until 0xFF00 && rec.presentCstate == 0
-                if (displayValid && learnedFirstDisplay < 0) {
-                    learnedFirstDisplay = rec.index
-                }
-                val rawDecoded = decryptGlucoseField(rec.current)
-                val autoValid = rawDecoded in 10 until 0xFF00 &&
-                    learnedFirstDisplay >= 0 && rec.index >= learnedFirstDisplay
-                if (!autoValid && !displayValid) {
-                    null
-                } else {
-                    val sampleMs = activationAnchorMs + rec.index * RECORD_INTERVAL_MS
-                    if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
-                        null
-                    } else {
-                        StoredReading(
-                            index = rec.index,
-                            sampleMs = sampleMs,
-                            autoMgdl = if (autoValid) {
-                                rawDecoded / 10f * SibionicsConstants.MGDL_PER_MMOLL
-                            } else {
-                                Float.NaN
-                            },
-                            rawMgdl = if (displayValid) {
-                                display / 10f * SibionicsConstants.MGDL_PER_MMOLL
-                            } else {
-                                Float.NaN
-                            },
-                            tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
-                        )
-                    }
-                }
-            }
-        if (learnedFirstDisplay >= 0 && learnedFirstDisplay != firstDisplayIndex) {
-            firstDisplayIndex = learnedFirstDisplay
+        val decisions = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
+        if (storagePolicy.firstDisplayIndex >= 0) {
             Applic.app?.let {
                 SibionicsRegistry.saveGs1ProFirstDisplay(
-                    it, SerialNumber, activationAnchorMs / 1000L, learnedFirstDisplay,
+                    it, SerialNumber, activationAnchorMs / 1000L, storagePolicy.firstDisplayIndex,
                 )
             }
-            Log.i(
-                TAG,
-                "warm-up ended by firmware signal firstDisplayIndex=$learnedFirstDisplay " +
-                    "serial=$SerialNumber",
-            )
+        }
+        persistWatermarkLocked()
+        if (storagePolicy.thresholdLowered && storagePolicy.hasDeferred) {
+            // An earlier live arrival set the warm-up boundary too high;
+            // restart so deferred records are re-fetched under the lowered
+            // boundary instead of staying rejected.
+            Log.i(TAG, "warm-up boundary lowered to ${storagePolicy.firstDisplayIndex}; re-backfilling")
+            handler.post {
+                if (!stop) reconnectNow("warm-up boundary lowered", 0L)
+            }
+        }
+        val readings = ArrayList<StoredReading>(decisions.size)
+        val driftDropped = ArrayList<Int>()
+        for (decision in decisions) {
+            val sampleMs = activationAnchorMs + decision.index * RECORD_INTERVAL_MS
+            if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
+                driftDropped.add(decision.index)
+            } else {
+                readings += StoredReading(
+                    index = decision.index,
+                    sampleMs = sampleMs,
+                    autoMgdl = decision.autoMgdl ?: Float.NaN,
+                    rawMgdl = decision.displayMgdl ?: Float.NaN,
+                    tempC = decision.tempC,
+                )
+            }
+        }
+        if (driftDropped.isNotEmpty()) {
+            // Time-invalid records are intentionally not stored; decide them
+            // so progress does not stall on them across reconnects.
+            synchronized(storeLock) {
+                storagePolicy.commitStored(driftDropped)
+                persistWatermarkLocked()
+            }
         }
         val skipped = action.records.size - readings.size
         if (skipped > 0) {
@@ -1157,15 +1126,8 @@ class SibionicsGs1ProBleManager(
             }.getOrDefault(false)
             if (mirrored && storedRoom) {
                 synchronized(storeLock) {
-                    for (reading in readings) pendingAboveWatermark.add(reading.index)
-                    var watermark = storedWatermark
-                    while (pendingAboveWatermark.remove(watermark + 1)) watermark++
-                    if (watermark != storedWatermark) {
-                        storedWatermark = watermark
-                        Applic.app?.let {
-                            SibionicsRegistry.saveGs1ProWatermark(it, SerialNumber, watermark)
-                        }
-                    }
+                    storagePolicy.commitStored(readings.map { it.index })
+                    persistWatermarkLocked()
                 }
                 Log.i(
                     TAG,
@@ -1220,6 +1182,17 @@ class SibionicsGs1ProBleManager(
     private fun toDisplay(mgdl: Float): Float =
         if (Applic.unit == 1) mgdl / SibionicsConstants.MGDL_PER_MMOLL else mgdl
 
+    /** Persist the policy watermark when it changed. */
+    private fun persistWatermarkLocked() {
+        synchronized(storeLock) {
+            val watermark = storagePolicy.watermark
+            if (watermark != lastPersistedWatermark) {
+                lastPersistedWatermark = watermark
+                Applic.app?.let { SibionicsRegistry.saveGs1ProWatermark(it, SerialNumber, watermark) }
+            }
+        }
+    }
+
     /** Newest Raw-lane value for the snapshot; index-guarded so a delayed
      *  Auto publish cannot rewind a fresher raw-only update. */
     private fun noteRaw(index: Int, rawMgdl: Float) {
@@ -1252,9 +1225,16 @@ class SibionicsGs1ProBleManager(
             Float.NaN
         }
         Applic.app?.let {
-            SibionicsRegistry.saveLastReading(
-                it, SerialNumber, reading.sampleMs, reading.autoMgdl,
-                if (reading.hasRaw) reading.rawMgdl else Float.NaN,
+            SibionicsRegistry.saveGs1ProLatestReading(
+                it,
+                SerialNumber,
+                SibionicsRegistry.Gs1ProLatestReading(
+                    timeMs = reading.sampleMs,
+                    autoMgdl = reading.autoMgdl,
+                    rawMgdl = if (reading.hasRaw) reading.rawMgdl else Float.NaN,
+                    autoIndex = reading.index,
+                    rawIndex = if (reading.hasRaw) reading.index else latestRawIndex,
+                ),
             )
         }
         markLocalReadingAccepted(reading.sampleMs)
@@ -1728,18 +1708,12 @@ class SibionicsGs1ProBleManager(
             0L
         }
 
-    private fun expectedEndMs(): Long {
-        if (activationAnchorMs <= 0L) return 0L
-        // Show the default lifetime window, but keep the sensor alive past
-        // it: roll the expected end forward in lifetime blocks instead of
-        // hard-stopping (or permanently expiring) at 14 days. The session
-        // itself has no lifetime cutoff; official end stays anchor+14d.
-        val lifetime = SibionicsConstants.Variant.GS1PRO_CN.expectedLifetimeMs
-        var end = activationAnchorMs + lifetime
-        val now = System.currentTimeMillis()
-        while (end <= now) end += lifetime
-        return end
-    }
+    private fun expectedEndMs(): Long =
+        if (activationAnchorMs > 0L) {
+            activationAnchorMs + SibionicsConstants.Variant.GS1PRO_CN.expectedLifetimeMs
+        } else {
+            0L
+        }
 
     private fun remainingHours(): Int {
         val end = expectedEndMs()
