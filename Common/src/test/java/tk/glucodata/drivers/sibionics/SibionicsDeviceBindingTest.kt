@@ -200,6 +200,24 @@ class SibionicsDeviceBindingTest {
     }
 
     @Test
+    fun gs1ProManualSerialKeepsTypedIdentityWithoutLegacyWindows() {
+        // Hand-typed (21) serial: not the advertised BLE name. The legacy
+        // positional windows fabricate a B0-prefixed identity that never
+        // matches on air, so GS1 Pro keeps the typed serial verbatim and
+        // leaves the BLE name unknown for manager-side candidate matching.
+        val identity = SibionicsRegistry.buildIdentity(
+            rawInput = "0D2S2260517FR79",
+            bleName = null,
+            variant = SibionicsConstants.Variant.GS1PRO_CN,
+        )
+
+        assertEquals("SIBI:0D2S2260517FR79", identity.sensorId)
+        assertEquals("0D2S2260517FR79", identity.displayName)
+        assertEquals("", identity.bleName)
+        assertFalse(identity.qrDerived)
+    }
+
+    @Test
     fun acceptsObservedGs1QrPayloadsAcrossManagedVariants() {
         val payloads = listOf(
             SibionicsConstants.Variant.EU to

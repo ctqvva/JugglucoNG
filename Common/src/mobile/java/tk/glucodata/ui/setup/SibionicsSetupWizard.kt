@@ -99,10 +99,10 @@ internal fun SibionicsType.acceptsBleSetupDevice(name: String?): Boolean =
     when (this) {
         SibionicsType.SIBIONICS2 -> SibionicsConstants.isSibionics2TransmitterName(name)
         SibionicsType.GS3 -> false
-        SibionicsType.GS1PRO_CN -> {
-            val upper = name?.uppercase(java.util.Locale.US).orEmpty()
-            upper.startsWith("GS1P") || upper.startsWith("GS1H")
-        }
+        // Hardware finding: GS1 Pro advertises like a GS1 China sensor, not
+        // under a GS1P/GS1H name. Use the GS1 China discovery filter; the
+        // user's explicit type selection decides the protocol.
+        SibionicsType.GS1PRO_CN -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
         else -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
     }
 
