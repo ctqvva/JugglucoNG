@@ -31,6 +31,7 @@ enum class SensorVendor(
             ManagedSensorUiFamily.ANYTIME -> YUWELL
             ManagedSensorUiFamily.OTTAI -> OTTAI
             ManagedSensorUiFamily.SIBIONICS -> SIBIONICS
+            ManagedSensorUiFamily.GS1PRO -> SIBIONICS
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM
             ManagedSensorUiFamily.LIBRE3 -> ABBOTT
@@ -176,6 +177,7 @@ enum class SensorTypeName(
                 vendorModel.equals("Sibionics GS3", ignoreCase = true) -> SIBIONICS_GS3
                 else -> SIBIONICS_GS1
             }
+            ManagedSensorUiFamily.GS1PRO -> SIBIONICS_GS1
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM_EASYSENSE
             ManagedSensorUiFamily.LIBRE3 ->

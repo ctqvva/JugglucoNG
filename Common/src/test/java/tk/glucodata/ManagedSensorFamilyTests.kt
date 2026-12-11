@@ -37,6 +37,7 @@ class ManagedSensorFamilyTests {
         // Code 8 is the first that needs the formerly reserved fourth bit.
         assertEquals(8, ManagedSensorUiFamily.MEDTRUM.nativeCode)
         assertEquals(9, ManagedSensorUiFamily.LIBRE3.nativeCode)
+        assertEquals(10, ManagedSensorUiFamily.GS1PRO.nativeCode)
         assertTrue(ManagedSensorUiFamily.entries.all { it.nativeCode in 0..15 })
         assertEquals(ManagedSensorUiFamily.entries.size, ManagedSensorUiFamily.entries.map { it.nativeCode }.toSet().size)
         for (family in ManagedSensorUiFamily.entries) {
@@ -77,6 +78,35 @@ class ManagedSensorFamilyTests {
                     text.contains("ManagedSensorUiFamily.$family.nativeCode"),
             )
         }
+    }
+
+    @Test
+    fun gs1ProStampsItsOwnFamilyAndTheNativeUploaderSkipsIt() {
+        // GS1 Pro readings are unvalidated: they may show on-device (native
+        // mirror + Room history) but must never reach Nightscout. The shell
+        // carries the GS1PRO family code and every native upload sweep
+        // (sensor-start treatments, both glucose uploaders) skips family 10.
+        val manager = source(
+            "Common/src/main/java/tk/glucodata/drivers/sibionics/SibionicsGs1ProBleManager.kt",
+        )
+        assertTrue(
+            "GS1 Pro manager must stamp the GS1PRO family on its native shell",
+            manager.contains("Natives.setSensorManagedFamily(") &&
+                manager.contains("ManagedSensorUiFamily.GS1PRO.nativeCode"),
+        )
+        assertTrue(
+            "GS1 Pro manager must not stamp the plain SIBIONICS family",
+            !manager.contains("ManagedSensorUiFamily.SIBIONICS.nativeCode"),
+        )
+        val uploader = source("Common/src/main/cpp/net/watchserver/uploader.cpp")
+        assertTrue(
+            "native uploader must exclude the GS1PRO family (10) from Nightscout",
+            uploader.contains("info->managedFamilyCode()==10u"),
+        )
+        assertTrue(
+            "all Nightscout sweeps must go through the exclusion check",
+            uploader.split("isNightscoutExcludedSensor(sens)").size - 1 >= 3,
+        )
     }
 
     @Test
