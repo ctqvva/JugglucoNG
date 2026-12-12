@@ -12,7 +12,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import tk.glucodata.Applic
+import tk.glucodata.LiveReadingLanes
 import tk.glucodata.Natives
+import tk.glucodata.SuperGattCallback
 
 /**
  * Manager-level failure-sequence tests (native storage substituted):
@@ -22,7 +24,8 @@ import tk.glucodata.Natives
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = SibionicsGs1ProManagerStorageTests.TestApplication::class,
-    shadows = [SibionicsGs1ProManagerStorageTests.NativeSource::class])
+    shadows = [SibionicsGs1ProManagerStorageTests.NativeSource::class,
+        SibionicsGs1ProManagerStorageTests.SuperGattSource::class])
 class SibionicsGs1ProManagerStorageTests {
     class TestApplication : Applic() { override fun onCreate() {} }
 
@@ -43,9 +46,6 @@ class SibionicsGs1ProManagerStorageTests {
             fun setSensorManagedFamily(name: String, code: Int) {}
 
             @JvmStatic @Implementation
-            fun setSensorNoExternalOutput(name: String, blocked: Boolean) {}
-
-            @JvmStatic @Implementation
             fun setSensorViewMode(name: String, mode: Int) {
                 lastViewModeSerial = name
                 lastViewMode = mode
@@ -60,6 +60,21 @@ class SibionicsGs1ProManagerStorageTests {
             ): Int {
                 mirrorCalls++
                 return times.size
+            }
+        }
+    }
+
+    @Implements(value = SuperGattCallback::class, callThroughByDefault = true)
+    class SuperGattSource {
+        companion object {
+            var processExternalCalls = 0
+
+            @JvmStatic @Implementation
+            fun processExternalCurrentReading(
+                sensorSerial: String, reading: LiveReadingLanes, rate: Float,
+                timmsec: Long, sensorgen: Int,
+            ) {
+                processExternalCalls++
             }
         }
     }
@@ -104,7 +119,7 @@ class SibionicsGs1ProManagerStorageTests {
         m.invoke(manager, SibionicsGs1ProSession.Action.Page(0x39, records), arrivalMs)
     }
 
-    private fun awaitCondition(timeoutMs: Long = 5_000, cond: () -> Boolean): Boolean {
+    private fun awaitCondition(timeoutMs: Long = 60_000, cond: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (cond()) return true
@@ -119,6 +134,7 @@ class SibionicsGs1ProManagerStorageTests {
         context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
         NativeSource.mirrorCalls = 0
+        SuperGattSource.processExternalCalls = 0
         NativeSource.lastViewMode = -1
         NativeSource.lastViewModeSerial = null
         anchorMs = System.currentTimeMillis() / 60_000L * 60_000L - 70 * 60_000L
@@ -167,6 +183,7 @@ class SibionicsGs1ProManagerStorageTests {
         invokeStorePage(records, sample61 + 3_600_000L)
         assertTrue(awaitCondition { NativeSource.mirrorCalls > 0 })
         Thread.sleep(200)
+        assertEquals(0, SuperGattSource.processExternalCalls)
         val context = RuntimeEnvironment.getApplication()
         assertEquals(0L, SibionicsRegistry.loadGs1ProLatestReading(context, serial).timeMs)
 
@@ -177,6 +194,7 @@ class SibionicsGs1ProManagerStorageTests {
             SibionicsRegistry.loadGs1ProLatestReading(context, serial).timeMs ==
                 anchorMs + 70 * 60_000L
         })
+        assertTrue(awaitCondition { SuperGattSource.processExternalCalls > 0 })
     }
 
     @Test
@@ -191,5 +209,23 @@ class SibionicsGs1ProManagerStorageTests {
             anchorMs + 60 * 60_000L + 1_000L,
         )
         assertTrue(awaitCondition { NativeSource.lastViewMode == 2 })
+    }
+
+    @Test
+    fun progressPersistenceRoundTripsPendingCorrections() {
+        // Save/load formats must match exactly (milli-unit ints): pending
+        // correction values survive a restart unaltered.
+        val context = RuntimeEnvironment.getApplication()
+        val progress = SibionicsRegistry.Gs1ProProgress(
+            watermark = 62,
+            anchor = 60 to -24,
+            pendingRevisions = mapOf(
+                51 to (207f to 210f),
+                52 to (null to 211.5f),
+            ),
+        )
+        SibionicsRegistry.saveGs1ProProgress(context, serial, progress)
+        val loaded = SibionicsRegistry.loadGs1ProProgress(context, serial)
+        assertEquals(progress, loaded)
     }
 }

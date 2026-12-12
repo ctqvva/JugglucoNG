@@ -144,7 +144,7 @@ flow (recovered dexes) is **[emu-like static]**:
   (the same bytes that go into the auth packet, §5.1) **[static]**.
 
 So the machinery is flavour-parameterised by (blob, packageName), and a
-future experimental build must obtain a (blob, appId) pair the GS1 Pro
+future build must obtain a (blob, appId) pair the GS1 Pro
 firmware accepts — most plausibly by capturing the official app's
 `nativeRegisterKey` arguments (Frida; no account login is obviously
 required for the SDK to reach registration) or by trying a known pair
@@ -475,7 +475,7 @@ a successful authentication under any circumstances.
    cadence/forwarding gates — settle each against GS1 Pro captures
    before adopting GS3 EU session policy wholesale.
 
-### First-build protocol (experimental GS1 Pro driver)
+### First-build protocol (GS1 Pro driver)
 
 Implemented as `SibionicsGs1ProBleManager` + `SibionicsGs1ProSession`
 (variant `GS1PRO_CN`, QR/Bluetooth setup, CN→EU→PLAIN registration
@@ -486,14 +486,10 @@ protocol-order MAC (`B7:7F:87:E2:5A:F1`), **not** the UDI (21) serial —
 identity verification therefore uses advertised identity + model +
 protocol-MAC consistency, never (21) vs 0x2A25 equality. The sensor
 reported `iactivation_time=0` (factory-new) and refused history until
-activated. Display-field readings are stored to Room + native mirror
+activated. Readings are stored to Room + native mirror
 for graphs with all three fields logged. The driver follows the
 established Sibionics lifecycle (current snapshot, Room current row,
-standard live path); an explicit validation gate
-(`isGs1ProValidated`, default false) holds unvalidated readings to
-on-device presentation only — no alarms/AID/external publication,
-native `noExternalOutput` flag set — until hardware validation opens
-it. Storage is gated on positively
+standard live path). Storage is gated on positively
 verified identity (advertised-identity/bound-address match plus
 serial or protocol-MAC consistency): unverified connections are
 diagnostic/read-only only, and there is no automatic discovery
@@ -506,11 +502,7 @@ an earlier failure (on Wear, which has no Room bridge, the native
 mirror alone is the store). Only authoritative sensor-clock anchors
 (clock `iactivation_time` / activation ACK) are used and persisted —
 estimated anchors are never committed. The native shell carries the
-per-sensor `noExternalOutput` flag (independent of managed family,
-which stays SIBIONICS): every native history consumer — Nightscout
-uploader, web feed/server, LibreView predicates, multi-sensor
-exports — skips flagged sensors, so unvalidated readings cannot
-leave the device via the mirror or Room-side native history. The protocol below is what that build
+SIBIONICS managed family like other Sibionics sensors. The protocol below is what that build
 executes:
 
 1. Generate a persistent random numeric userId once per sensor

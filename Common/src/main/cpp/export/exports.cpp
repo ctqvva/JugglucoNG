@@ -158,8 +158,6 @@ bool sensorexports(myfilep handle, const FG& proc,const FP& print,uint32_t start
 	for(int id=totsen-1;id>=0;--id) {
 		const int index=indices[id];
 		if(SensorGlucoseData *hist=sensors->getSensorData(index)) {
-			if(hist->externalOutputBlocked())
-				continue;
 			auto scans=(hist->*(proc))(starttime,endtime);
 			const T *beg=&scans.begin()[0];
 			const T *en=&scans.end()[0];
@@ -279,7 +277,7 @@ bool fexporthistory(myfilep  handle,int unit,uint32_t starttime=0,uint32_t endti
 	for(int ind=totsen-1;ind>=0;--ind) {
 		const int index=indices[ind];
 		SensorGlucoseData *hist=sensors->getSensorData(index);
-		if(hist&&!hist->isSibionics()&&!hist->isDexcom()&&!hist->externalOutputBlocked()) {
+		if(hist&&!hist->isSibionics()&&!hist->isDexcom()) {
 			const int start=hist->getfirstnotbeforetime(starttime);
 			const Glucose *beg= hist->getglucose(start);
 			const int allend=hist->getAllendhistory();

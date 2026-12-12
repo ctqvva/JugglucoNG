@@ -36,18 +36,11 @@ import tk.glucodata.drivers.ManagedSensorViewModeStore
  * established Sibionics lifecycle: identity-verified connection, V3
  * authentication, clock-gated activation, history acquisition with
  * cursor recovery, Room history + native mirror, current snapshot
- * and (once validated) the standard live path. Every decoded field
- * stays in the connection log for hardware validation.
- *
- * Validation gate: while [SibionicsRegistry.isGs1ProValidated] is
- * false (default), valid readings reach on-device presentation only
- * (dashboard/cards/graphs/history) — the native shell carries the
- * per-sensor no-external-output flag and nothing is live-published,
- * so unvalidated readings reach neither alarms/AID nor external
- * integrations. Opening the gate enables the standard paths.
+ * and the standard live path. Every decoded field stays in the
+ * connection log for hardware validation.
  * Temperature/activation safeguards follow the GS3 EU clock-gated policy
- * (see docs/sibionics-gs1pro-protocol.md §12). Forwarded field is the
- * display field (GS3 EU practice); traces settle cadence/flags [hw].
+ * (see docs/sibionics-gs1pro-protocol.md §12). Glucose processing is in
+ * [SibionicsGs1ProStoragePolicy] (display-anchored delta-carried Auto).
  */
 @SuppressLint("MissingPermission")
 class SibionicsGs1ProBleManager(
@@ -952,7 +945,7 @@ class SibionicsGs1ProBleManager(
                     phase = Phase.STREAMING
                     lastPageMs = System.currentTimeMillis()
                     scheduleStaleDataCheck()
-                    Log.i(TAG, "streaming (experimental display, no live publish) serial=$SerialNumber")
+                    Log.i(TAG, "streaming serial=$SerialNumber")
                 }
                 setStatus(
                     if (lastPageMs > 0L && System.currentTimeMillis() - lastPageMs <= 120_000L) {
@@ -1023,7 +1016,8 @@ class SibionicsGs1ProBleManager(
      * History path: valid display-field records (record +6) are stored to
      * Room history and mirrored into the native shell; on success the
      * newest is published through the standard live path, which the
-     * validation gate holds to on-device presentation while unvalidated.
+     * which the freshness gate in the store path holds back from live
+     * publication until samples are current.
      * All three glucose fields stay in the log above for comparison.
      */
     private fun storePage(action: SibionicsGs1ProSession.Action.Page, arrivalMs: Long) {
@@ -1216,27 +1210,9 @@ class SibionicsGs1ProBleManager(
         }
     }
 
-    /**
-     * Explicit validation gate for external publication. Closed (default)
-     * while readings are unvalidated: on-device presentation (snapshot,
-     * native graph mirror, Room history) works normally, but nothing is
-     * live-published to alarms/broadcasts/outbound/AID and the native
-     * no-external-output flag stays set. Opening the gate (after hardware
-     * validation) enables the standard paths with no further changes.
-     */
-    private fun validationGateOpen(): Boolean =
-        Applic.app?.let { SibionicsRegistry.isGs1ProValidated(it, SerialNumber) } ?: false
-
     private fun toDisplay(mgdl: Float): Float =
         if (Applic.unit == 1) mgdl / SibionicsConstants.MGDL_PER_MMOLL else mgdl
 
-    /**
-     * Persist the floor anchor at the watermark when it advanced beyond
-     * the last persisted index. Persisting only that anchor is sufficient:
-     * later anchors are re-discovered in index order after a restart, and
-     * records before the watermark were already revised in-session when
-     * their anchors landed. Caller holds storeLock (or enters it here).
-     */
     /**
      * Persist decided progress (watermark + floor anchor + pending
      * revisions) in one prefs transaction when it changed, so process
@@ -1325,33 +1301,29 @@ class SibionicsGs1ProBleManager(
             latestRateMgdlPerMin.takeIf { it.isFinite() } ?: 0f,
             SerialNumber,
         )
-        if (validationGateOpen()) {
-            NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs1pro", reading.sampleMs)
-            val displayRate = if (Applic.unit == 1) {
-                latestRateMgdlPerMin / SibionicsConstants.MGDL_PER_MMOLL
-            } else {
-                latestRateMgdlPerMin
-            }
-            // Stock lanes carry Auto (display-anchored delta-carried) + Raw (decrypted current,
-            // provisional) so the established Auto/Raw/Auto+Raw view modes
-            // compare them through the normal UI. Raw stays out of
-            // treatment automation until validated: publication itself is
-            // validation-gated above.
-            SuperGattCallback.processExternalCurrentReading(
-                SerialNumber,
-                tk.glucodata.LiveReadingLanes.stock(
-                    toDisplay(reading.autoMgdl),
-                    if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN,
-                ),
-                displayRate.takeIf { it.isFinite() } ?: 0f,
-                reading.sampleMs,
-                SibionicsConstants.SENSOR_GEN,
-            )
+        NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs1pro", reading.sampleMs)
+        val displayRate = if (Applic.unit == 1) {
+            latestRateMgdlPerMin / SibionicsConstants.MGDL_PER_MMOLL
+        } else {
+            latestRateMgdlPerMin
         }
+        // Stock lanes carry Auto (display-anchored delta-carried) + Raw
+        // (decrypted current), so the established Auto/Raw/Auto+Raw view
+        // modes compare them through the normal UI.
+        SuperGattCallback.processExternalCurrentReading(
+            SerialNumber,
+            tk.glucodata.LiveReadingLanes.stock(
+                toDisplay(reading.autoMgdl),
+                if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN,
+            ),
+            displayRate.takeIf { it.isFinite() } ?: 0f,
+            reading.sampleMs,
+            SibionicsConstants.SENSOR_GEN,
+        )
         setStatus(getDetailedBleStatus())
         Log.i(
             TAG,
-            "live idx=${reading.index} mgdl=${reading.autoMgdl} validated=${validationGateOpen()} " +
+            "live idx=${reading.index} mgdl=${reading.autoMgdl} " +
                 "serial=$SerialNumber",
         )
     }
@@ -1366,20 +1338,12 @@ class SibionicsGs1ProBleManager(
                     Natives.ensureSensorShell(name, startSec)
                 }
                 Natives.setSensorManagedFamily(name, ManagedSensorUiFamily.SIBIONICS.nativeCode)
-                // Unvalidated readings stay on-device: every native history
-                // consumer (Nightscout, web feed/server, LibreView, exports)
-                // skips sensors carrying this per-sensor flag.
-                Natives.setSensorNoExternalOutput(name, !validationGateOpen())
                 if (!Natives.hasSensorStreamCapacity(name, NATIVE_STREAM_CAPACITY_MINUTES)) {
                     Log.e(TAG, "native stream capacity unavailable for $name")
                     return@runCatching false
                 }
                 nativeShellStartSec = startSec
             }
-            // Keep the external-output flag in step with the validation
-            // gate even after the shell exists (gate flips take effect on
-            // the next page without a reconnect).
-            Natives.setSensorNoExternalOutput(name, !validationGateOpen())
             syncNativeViewMode()
             // Native scales glucose x10 internally; callers pass mg/dL / 10.
             val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
@@ -1688,11 +1652,6 @@ class SibionicsGs1ProBleManager(
     // ---- maintenance / UI: snapshot + validation-gated live path ----
 
     override fun supportsDisplayModes(): Boolean = true
-
-    /** Validation gate for alarm/external-publication boundaries (including
-     *  the managed-current fallback in AlertRuntimeManager): while closed,
-     *  the snapshot still feeds on-device presentation only. */
-    override fun allowsExternalPublication(): Boolean = validationGateOpen()
 
     override fun supportsResetAction(): Boolean = false
 

@@ -57,14 +57,10 @@ import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import tk.glucodata.ui.symbols.Symbols
 
-/**
- * @param codeSetup whether the sensor can be added from its QR code or printed label.
- */
 enum class SibionicsType(
     val displayNameRes: Int,
     val subtype: Int,
     val setupVisible: Boolean = true,
-    val codeSetup: Boolean = true,
     private val managedVariant: SibionicsConstants.Variant? = null,
 ) {
     EU(R.string.eusibionics, 0),
@@ -99,10 +95,8 @@ internal fun SibionicsType.acceptsBleSetupDevice(name: String?): Boolean =
     when (this) {
         SibionicsType.SIBIONICS2 -> SibionicsConstants.isSibionics2TransmitterName(name)
         SibionicsType.GS3 -> false
-        // Hardware finding: GS1 Pro advertises like a GS1 China sensor, not
-        // under a GS1P/GS1H name. Use the GS1 China discovery filter; the
-        // user's explicit type selection decides the protocol.
-        SibionicsType.GS1PRO_CN -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
+        // GS1 Pro advertises like a GS1 China sensor, not under a GS1P/GS1H
+        // name; the user's explicit type selection decides the protocol.
         else -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
     }
 
@@ -677,7 +671,7 @@ fun ScanSensorStep(
     ) {
         item {
             Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
-            if (selectedType.codeSetup) InlineQrScannerCard(
+            InlineQrScannerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (compact) 320.dp else 380.dp),
@@ -805,7 +799,7 @@ fun ScanSensorStep(
             }
         }
 
-        if (selectedType.codeSetup) item {
+        item {
             Spacer(modifier = Modifier.height(sectionGap))
             // Add Gallery Button
             OutlinedButton(

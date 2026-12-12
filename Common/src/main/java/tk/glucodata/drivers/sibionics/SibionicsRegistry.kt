@@ -47,7 +47,6 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
     private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
     private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
-    private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
     private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
     private const val PREF_GS1PRO_DELTA10_PREFIX = "sibionics_managed_gs1pro_delta10_"
     private const val PREF_GS1PRO_ANCHOR_INDEX_PREFIX = "sibionics_managed_gs1pro_anchor_idx_"
@@ -504,7 +503,6 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_SENS_PREFIX + id)
                 remove(PREF_GS1PRO_SERIAL_PREFIX + id)
                 remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
-                remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
                 remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
                 remove(PREF_GS1PRO_DELTA10_PREFIX + id)
                 remove(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + id)
@@ -1063,18 +1061,6 @@ object SibionicsRegistry {
         prefs(context).edit().putLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, anchorSec).apply()
     }
 
-    /**
-     * Explicit validation gate for external publication of GS1 Pro
-     * readings. False (default) while unvalidated: readings reach
-     * on-device presentation only. True enables the standard live path
-     * (alarms, broadcasts, Nightscout, outbound) with no driver changes.
-     */
-    fun isGs1ProValidated(context: Context, sensorId: String): Boolean =
-        prefs(context).getBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, false)
-
-    fun setGs1ProValidated(context: Context, sensorId: String, validated: Boolean) {
-        prefs(context).edit().putBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, validated).apply()
-    }
 
     /**
      * Contiguous stored watermark: every index <= watermark is stored.
@@ -1112,7 +1098,7 @@ object SibionicsRegistry {
                 if (parts.size != 3) continue
                 val index = parts[0].toIntOrNull() ?: continue
                 fun lane(token: String): Float? =
-                    if (token == "n") null else token.toIntOrNull()?.let { it / 1000f }
+                    if (token == "n") null else token.toFloatOrNull()?.let { it / 1000f }
                 pending[index] = lane(parts[1]) to lane(parts[2])
             }
         }
