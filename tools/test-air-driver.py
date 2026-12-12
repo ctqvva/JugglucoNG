@@ -41,6 +41,8 @@ def library(directory, shared=False):
     process = method(legacy, 'static jlong airProcessData(', legacy.index('// Returns 0:'))
     history = method(source, 'static void airsavehistory(')
     checkpoint = method(source, 'static bool validAirCheckpoint(')
+    scan = method((ROOT / 'Common/src/main/cpp/SensorGlucoseData.hpp').read_text(), 'struct careSenseAirScan_t {')
+    qr_serial = method(source, 'extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airGetQrSerial)(')
     managed_publish = method(source, 'extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedPublish)(')
     factory = (
         source[source.index('static bool applyAirFactoryHeader('):
@@ -114,8 +116,9 @@ struct Glucose {
   int id = 0;
   int glu[2]{};
 };
+// PRODUCTION_SCAN
 struct SensorGlucoseData {
-  struct Info { int askEarlier = 0; uint32_t starttime = 1; } info;
+  struct Info { int askEarlier = 0; uint32_t starttime = 1; careSenseAirScan_t airData{}; } info;
   int cursor = 0, sensorIndex = 0;
   bool sensorerror = false;
   uint32_t sensorErrorTime = 0, receivehistory = 0;
@@ -130,6 +133,7 @@ struct SensorGlucoseData {
   void setendhistory(int value) { endHistory = value; }
   void backhistory(int) {}
   Info *getinfo() { return &info; }
+  const Info *getinfo() const { return &info; }
   int getLastAir() const { return cursor; }
   void setLastAir(int n) { cursor = n; }
   const ScanData *lastpoll() const { return last.id ? &last : nullptr; }
@@ -205,6 +209,7 @@ int rate2changeindex(float) { return 3; }
 void showm(const m *) {}
 // PRODUCTION_LOADER
 // PRODUCTION_PROCESS
+// PRODUCTION_QR_SERIAL
 // PRODUCTION_MANAGED_PUBLICATION
 // PRODUCTION_MANAGED_HISTORY
 // PRODUCTION_ERROR_REPORT
@@ -274,6 +279,11 @@ int main() {
 
   SensorGlucoseData recovering;
   const auto ptr = reinterpret_cast<jlong>(&recovering);
+  std::memcpy(recovering.info.airData.serial, "SYNTHETIC123", 12);
+  std::memcpy(recovering.info.airData.start2, "X240", 4);
+  std::unique_ptr<std::vector<jbyte>> serial(airGetQrSerial(nullptr, nullptr, ptr));
+  assert(serial && serial->size() == 12 && std::memcmp(serial->data(), "SYNTHETIC123", 12) == 0);
+  assert(!airGetQrSerial(nullptr, nullptr, 0));
   const auto now = time(nullptr) - 10;
   const auto previouslyPublished = livePublications.load();
   assert(airManagedPublish(nullptr, nullptr, ptr, 1, now, 125, 0, false) == 1);
@@ -373,6 +383,7 @@ extern "C" void air_test_close(LegacyDriver *driver) { delete driver; }
     cpp = directory / 'library.cpp'
     cpp.write_text(fixture.replace('// PRODUCTION_LAYOUT', layout).replace('// PRODUCTION_BATCH', batch)
                    .replace('// PRODUCTION_LOADER', loader).replace('// PRODUCTION_PROCESS', process)
+                   .replace('// PRODUCTION_SCAN', scan + ';').replace('// PRODUCTION_QR_SERIAL', qr_serial)
                    .replace('// PRODUCTION_MANAGED_PUBLICATION', managed_publish)
                    .replace('// PRODUCTION_CHECKPOINT', checkpoint)
                    .replace('// PRODUCTION_HISTORY', history).replace('// PRODUCTION_FACTORY', factory)
