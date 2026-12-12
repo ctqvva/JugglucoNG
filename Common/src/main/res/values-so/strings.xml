@@ -2411,8 +2411,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="alert_falling_fast">Degdeg u dhacaya</string>
     <string name="alert_rising_fast">Dhaqso u kaca</string>
     <string name="dashboard_show_delta_desc">Isbeddel lagu cabbiray inta u dhexaysa delta, ka hooseeya fallaadha isbeddelka</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) ee dashboard-ka</string>
-    <string name="delta_alarm_interval_follow">Sida Δ (%1$d daq)</string>
+    <string name="dashboard_show_delta_title">Delta ee dashboard-ka</string>
+    <string name="delta_alarm_interval_follow">Sida delta (%1$d daq)</string>
     <string name="delta_alarm_interval_label">Isbeddelka ku tiri muddada</string>
     <string name="delta_border_above_label">Alaarmiga kaliya ee ka sarreeya</string>
     <string name="delta_border_below_label">Digniin kaliya hoos</string>
@@ -2422,8 +2422,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="delta_early_trigger_label">Kicin hore</string>
     <string name="delta_interval_1min">1 daq</string>
     <string name="delta_interval_5min">5 daqiiqo</string>
-    <string name="delta_interval_desc">Daaqadda waqtiga ee akhrinta Δ; Qaylodhaanta soo dhacaysa/ kor u kacaysa way raacdaa haddii aan la siin daaqadooda</string>
-    <string name="delta_interval_title">Delta (Δ) inta u dhaxaysa</string>
+    <string name="delta_interval_desc">Daaqadda waqtiga ee akhrinta delta; Qaylodhaanta soo dhacaysa/ kor u kacaysa way raacdaa haddii aan la siin daaqadooda</string>
+    <string name="delta_interval_title">Delta inta u dhaxaysa</string>
     <string name="falling_fast_explanation">Ka digaya ka dib %1$d isku xigta %2$d-daqiiqo u dhaxe mid kastaa hoos ugu dhacaya ugu yaraan %3$s (≈ %4$d daqadda dhicis joogta ah) halka qiimuhu uu joogo ama ka hooseeyo %5$s. Ma jirto saadaal, kaliya isbeddelka cayriin.</string>
     <string name="glucose_palette_band_high">Sare</string>
     <string name="glucose_palette_band_in_range">Xadka saxda ah</string>
@@ -2445,9 +2445,9 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="glucose_palette_reset_all">Dib u habeyn dhammaan midabada</string>
     <string name="glucose_palette_title">Midabada gulukooska</string>
     <string name="notification_show_delta_desc">Isbeddel lagu qiyaasay inta u dhexaysa delta, ee ku xigta falaarta</string>
-    <string name="notification_show_delta_title">Muuji delta (Δ)</string>
-    <string name="display_show_delta_title">Muuji delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta ee widget-yada (Δ)</string>
+    <string name="notification_show_delta_title">Muuji delta</string>
+    <string name="display_show_delta_title">Muuji delta</string>
+    <string name="widget_show_delta_title">Delta ee widget-yada</string>
     <string name="rising_fast_explanation">Ka digaya ka dib %1$d isku xigta ee %2$d-daqiiqo mid walba wuxuu kor u kacayaa ugu yaraan %3$s (≈ %4$d daqiqo koror joogta ah) halka qiimuhu uu joogo ama ka sarreeyo %5$s. Ma jirto saadaal, kaliya isbeddelka cayriin.</string>
     <string name="sensor_expiry_warnings_desc">Waqti kasta oo la doortay wuxuu ka digayaa hal mar dareeme kasta</string>
     <string name="sensor_expiry_warnings_title">Ka dig inta aanu dhicin</string>

@@ -213,6 +213,7 @@ object WearSensorSelectionSync {
                     if (!Applic.isWearable) HistorySyncAccess.mergeFullSyncForSensor(primary)
                 }
             }
+            Notify.refreshAfterDisplaySourcesChanged()
             UiRefreshBus.requestDataRefresh()
         }.onFailure { Log.stack(LOG_ID, "applyToggle", it) }
     }

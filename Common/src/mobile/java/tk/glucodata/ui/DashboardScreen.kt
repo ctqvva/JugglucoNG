@@ -1054,15 +1054,15 @@ fun DashboardScreen(
                 dashboardOrigin = IntOffset(position.x.roundToInt(), position.y.roundToInt())
             }
         ) {
-            val latestPoint = remember(glucoseHistory) {
-                val tail = glucoseHistory.lastOrNull()
-                if (tail == null || glucoseHistory.size < 2) {
-                    tail
-                } else {
-                    val previous = glucoseHistory[glucoseHistory.lastIndex - 1]
-                    if (tail.timestamp >= previous.timestamp) tail else glucoseHistory.maxByOrNull { it.timestamp }
+            val reachSensor = sensorName.ifBlank { activeSensorList.firstOrNull().orEmpty() }
+            // The chart can browse other sensors' history. The hero's fallback and
+            // trend must still belong to the configured sensor.
+            val heroHistory = remember(glucoseHistory, reachSensor) {
+                if (reachSensor.isBlank()) emptyList() else glucoseHistory.filter {
+                    SensorIdentity.matches(it.sensorSerial, reachSensor)
                 }
             }
+            val latestPoint = remember(heroHistory) { heroHistory.maxByOrNull { it.timestamp } }
             val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
             // Resolved in composition, on the main thread; how long it took goes to the trace.
             val (dashboardCurrentSnapshot, dashboardResolveMs) = remember(
@@ -1103,39 +1103,52 @@ fun DashboardScreen(
                     }
                 }
             }
-            val dashboardDataState = remember(
-                hasSensorContext,
-                dashboardCurrentSnapshot?.timeMillis,
-                latestPoint?.timestamp,
-                freshnessTick
-            ) {
-                DisplayDataState.resolve(
-                    sensorPresent = hasSensorContext,
-                    currentTimestampMillis = dashboardCurrentSnapshot?.timeMillis ?: 0L,
-                    latestHistoryTimestampMillis = latestPoint?.timestamp ?: 0L,
-                    nowMillis = freshnessTick
-                )
-            }
-            // The sensor card's out-of-reach prompt, repeated here for the main sensor:
-            // the hero only says the value is old, not that the phone cannot get to it.
-            // Only this sensor's own readings count: the chart's history and the current
-            // value can come from another sensor that is still sending.
-            val reachSensor = sensorName.ifBlank { activeSensorList.firstOrNull().orEmpty() }
             val reachRoomSerial = remember(reachSensor, refreshRevision) {
                 tk.glucodata.drivers.ManagedSensorRuntime.resolveUiSnapshot(reachSensor, reachSensor)?.serial ?: reachSensor
             }
             val reachLatestReading by remember(reachRoomSerial) {
                 tk.glucodata.data.HistoryRepository().getLatestReadingFlowForSensor(reachRoomSerial)
             }.collectAsStateWithLifecycle(initialValue = null)
-            val reachOwnCurrentMs = dashboardCurrentSnapshot
-                ?.takeIf { SensorIdentity.matches(it.sensorId, reachRoomSerial) }
-                ?.timeMillis ?: 0L
-            val sensorReach = rememberSensorReach(
-                serial = reachSensor,
-                lastReadingMs = maxOf(reachOwnCurrentMs, reachLatestReading?.timestamp ?: 0L),
-            )
-            val showSensorReachPrompt = hasSensorContext &&
-                sensorReach.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH
+            val reachLatestMillis = reachLatestReading
+                ?.takeIf { SensorIdentity.matches(it.sensorSerial, reachSensor) }
+                ?.timestamp ?: 0L
+            val dashboardDataState = remember(
+                hasSensorContext,
+                dashboardCurrentSnapshot?.timeMillis,
+                latestPoint?.timestamp,
+                reachLatestMillis,
+                freshnessTick
+            ) {
+                DisplayDataState.resolve(
+                    sensorPresent = hasSensorContext,
+                    currentTimestampMillis = dashboardCurrentSnapshot?.timeMillis ?: 0L,
+                    latestHistoryTimestampMillis = maxOf(
+                        latestPoint?.timestamp ?: 0L, reachLatestMillis
+                    ),
+                    nowMillis = freshnessTick
+                )
+            }
+            val lastReadingsBySensor = selectedSensorIds.associateWith { id ->
+                key(id) {
+                    val isPrimary = SensorIdentity.matches(id, reachSensor)
+                    if (isPrimary) dashboardDataState.latestTimestampMillis else {
+                        val peerLatest by remember(id) {
+                            tk.glucodata.data.HistoryRepository().getLatestReadingFlowForSensor(id)
+                        }.collectAsStateWithLifecycle(initialValue = null)
+                        val current = peerCurrentReadings.firstOrNull { SensorIdentity.matches(it.sensorId, id) }
+                        maxOf(peerLatest?.timestamp ?: 0L, current?.timeMillis ?: 0L)
+                    }
+                }
+            }
+            val dashboardReach = rememberSensorReach(
+                reachSensor, dashboardDataState.latestTimestampMillis, connectionOnly = true
+            ).takeIf { reachSensor.isNotBlank() && it.reach == tk.glucodata.drivers.SensorReach.OUT_OF_REACH }
+            val unreachableNames = if (dashboardReach != null && selectedSensorIds.size > 1) {
+                tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(context, reachSensor)
+                    ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(tk.glucodata.SensorDisplayName.resolve(reachSensor))
+            } else {
+                null
+            }
             val adaptiveMetrics = rememberAdaptiveWindowMetrics()
             val isLandscape = adaptiveMetrics.isLandscape
             val topContentInset = padding.calculateTopPadding()
@@ -1644,17 +1657,17 @@ fun DashboardScreen(
                                 sensorName = sensorName,
                                 daysRemaining = daysRemaining,
                                 activeSensors = activeSensorList,
+                                selectedSensorIds = selectedSensorIds,
                                 sensorStatus = sensorStatus,
                                 sensorProgress = sensorProgress,
                                 sensorHoursRemaining = sensorHoursRemaining,
                                 currentDay = currentDay,
-                                history = glucoseHistory, // Trend must see measured data: visual smoothing
-                                // reshapes the recent slope, and the notification/broadcast
-                                // arrow computes from unsmoothed history
+                                history = heroHistory,
                                 calibratedValue = calibratedValue,
                                 currentSnapshot = dashboardCurrentSnapshot,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
+                                lastReadingsBySensor = lastReadingsBySensor,
                                 onPeerReadingClick = { viewModel.promoteSensorToPrimary(it) },
                                 isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
                                 targetLow = targetLow,
@@ -1691,11 +1704,12 @@ fun DashboardScreen(
                         }
                     }
 
-                    if (showSensorReachPrompt) {
+                    if (dashboardReach != null) {
                         item(key = "sensor-reach") {
                             SensorOutOfReachChip(
-                                state = sensorReach,
+                                state = dashboardReach,
                                 host = SensorReachPromptHost.DASHBOARD,
+                                sensorNames = unreachableNames,
                                 onClick = onNavigateToSensors,
                                 modifier = Modifier.fillMaxWidth().animateItem(),
                             )
@@ -1982,17 +1996,17 @@ fun DashboardScreen(
                                 sensorName = sensorName,
                                 daysRemaining = daysRemaining,
                                 activeSensors = activeSensorList,
+                                selectedSensorIds = selectedSensorIds,
                                 sensorStatus = sensorStatus,
                                 sensorProgress = sensorProgress,
                                 sensorHoursRemaining = sensorHoursRemaining,
                                 currentDay = currentDay,
-                                history = glucoseHistory, // Trend must see measured data: visual smoothing
-                                // reshapes the recent slope, and the notification/broadcast
-                                // arrow computes from unsmoothed history
+                                history = heroHistory,
                                 calibratedValue = calibratedValue,
                                 currentSnapshot = dashboardCurrentSnapshot,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
+                                lastReadingsBySensor = lastReadingsBySensor,
                                 onPeerReadingClick = { viewModel.promoteSensorToPrimary(it) },
                                 isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
                                 targetLow = targetLow,
@@ -2030,11 +2044,12 @@ fun DashboardScreen(
                     }
                 }
 
-                if (showSensorReachPrompt) {
+                if (dashboardReach != null) {
                     item(key = "sensor-reach") {
                         SensorOutOfReachChip(
-                            state = sensorReach,
+                            state = dashboardReach,
                             host = SensorReachPromptHost.DASHBOARD,
+                            sensorNames = unreachableNames,
                             onClick = onNavigateToSensors,
                             modifier = Modifier
                                 .animateItem()

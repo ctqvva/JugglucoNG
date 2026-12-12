@@ -135,8 +135,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
          final var now = System.currentTimeMillis();
          final var time = current.getTimeMillis();
          if ((now - time) > oldage) {
-            final String tformat = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(time));
-            String message = "\n  " + context.getString(R.string.nonewvalue) + tformat;
+            String message = "\n  " + SensorReadingAge.unavailableStatus(context, time);
             views = remoteMessage(message);
             id = R.id.content;
          } else {
@@ -158,7 +157,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
 static private WidgetDisplaySource.Frame loadFrame() {
    final var prefs = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE);
    return WidgetDisplaySource.resolveWidgetFrame(glucosetimeout,
-         prefs.getBoolean(DisplayDeltaSource.WIDGET_ENABLED, false),
+         prefs.getBoolean(DisplayDeltaSource.DASHBOARD_ENABLED, false),
          prefs.getInt(DisplayDeltaSource.INTERVAL, GlucoseDelta.DEFAULT_INTERVAL_MINUTES));
 }
 
@@ -193,27 +192,9 @@ final    private static String LOG_ID="GlucoseWidget";
         // Enter relevant functionality for when the last widget is disabled
    used=false;
     }
-public static void oldvalue(long time) {
-   worker.execute(() -> showOldValue(time));
+public static void refreshAfterPrimaryTimeout() {
+   worker.execute(() -> update(true));
 }
-private static void showOldValue(long time) {
-   final var cl= GlucoseWidget.class;
-   final var manage= AppWidgetManager.getInstance(Applic.app);
-   int ids[] = manage.getAppWidgetIds(new ComponentName(Applic.app, cl));
-   if(ids.length>0) {
-      {if(doLog) {Log.i(LOG_ID,"oldvalue widgets");};};
-      final String tformat= java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(time));
-      String message = Applic.getContext().getString(R.string.nonewvalue) + tformat;
-      var views=remoteMessage(message);
-      for(var id:ids) {
-         showviews(views,R.id.content,manage,id);
-         }
-      }
-   else {
-      {if(doLog) {Log.i(LOG_ID,"oldvalue no widgets");};};
-      }
-
-   }
  public static void update() {
     worker.execute(() -> update(false));
     }
