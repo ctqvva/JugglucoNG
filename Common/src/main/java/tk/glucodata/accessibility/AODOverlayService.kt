@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -62,6 +63,10 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         /** Whether the overlay is also shown while the screen is on and locked. */
         const val PREF_SHOW_ON_LOCKSCREEN = "aod_show_on_lockscreen"
         const val DEFAULT_SHOW_ON_LOCKSCREEN = true
+        const val PREF_ARROW_SCALE = "aod_arrow_scale"
+
+        internal fun readArrowScale(prefs: SharedPreferences): Float =
+            prefs.getFloat(PREF_ARROW_SCALE, 1.0f)
 
         /**
          * A slow ellipse for burn-in, in dp. Consecutive entries always differ, so every
@@ -672,7 +677,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         
         // Arrow Settings
         val showArrow = prefs.getBoolean("aod_show_arrow", true)
-        val arrowScale = prefs.getFloat("aod_arrow_scale", 2.0f)
+        val arrowScale = readArrowScale(prefs)
         // Multi-sensor: arrows render inline next to each value; the external
         // arrow view would visually attach to the last peer value otherwise.
         val inlineMultiArrows = showArrow && peerValueItems.isNotEmpty()

@@ -817,7 +817,7 @@ fun AodSettingsScreen(navController: NavController) {
     val showArrow = remember(prefs, preferenceRevision) { prefs.getBoolean("aod_show_arrow", true) }
     val showSecondary = remember(prefs, preferenceRevision) { prefs.getBoolean("aod_show_secondary", false) }
     val showDelta = remember(prefs, preferenceRevision) { prefs.getBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, false) }
-    val arrowScale = remember(prefs, preferenceRevision) { prefs.getFloat("aod_arrow_scale", 1.0f) }
+    val arrowScale = remember(prefs, preferenceRevision) { AODOverlayService.readArrowScale(prefs) }
     val positions = remember(prefs, preferenceRevision) { prefs.getStringSet("aod_positions", setOf("TOP")) ?: setOf("TOP") }
     val alignment = remember(prefs, preferenceRevision) { prefs.getString("aod_alignment", "CENTER") ?: "CENTER" }
     val fontSource = remember(prefs, preferenceRevision) { prefs.getString("aod_font_source", "APP") ?: "APP" }
@@ -1002,7 +1002,7 @@ fun AodSettingsScreen(navController: NavController) {
                         title = stringResource(R.string.arrow_size_label),
                         valueText = stringResource(R.string.percentage_format, (arrowScale * 100).roundToInt()),
                         value = arrowScale,
-                        onValueChange = { save { putFloat("aod_arrow_scale", it) } },
+                        onValueChange = { save { putFloat(AODOverlayService.PREF_ARROW_SCALE, it) } },
                         range = 0.5f..2.0f
                     )
                 }

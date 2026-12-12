@@ -52,6 +52,10 @@ class DisplaySettingsPreferenceTests {
             assertEquals(500, prefs.getInt("aod_font_weight", 0))
             // Editing one control must not materialize the defaults of untouched controls.
             assertFalse(prefs.contains("aod_opacity"))
+            assertFalse(prefs.contains(AODOverlayService.PREF_ARROW_SCALE))
+            assertEquals(1.0f, AODOverlayService.readArrowScale(prefs), 0.0f)
+            prefs.edit().putFloat(AODOverlayService.PREF_ARROW_SCALE, 1.75f).apply()
+            assertEquals(1.75f, AODOverlayService.readArrowScale(prefs), 0.0f)
         }
     }
 }
