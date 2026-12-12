@@ -50,7 +50,12 @@ object SibionicsLegacyMigration {
             .firstOrNull { it.legacySubtype == subtype }
             ?: return null
         // GS3 remains on the legacy path until the managed implementation has live validation.
-        if (variant == SibionicsConstants.Variant.GS3) return null
+        // GS1PRO_CN has no legacy subtype and is never a migration candidate.
+        if (variant == SibionicsConstants.Variant.GS3 ||
+            variant == SibionicsConstants.Variant.GS1PRO_CN
+        ) {
+            return null
+        }
 
         val normalizedShortCode = SibionicsConstants.normalizeBleName(shortCode)
             .takeIf { it.length == 8 }

@@ -368,6 +368,13 @@ public:
     uint8_t managedFamilyHigh : 1;
     // Set only by generic shell initialization. Existing files read zero.
     uint8_t temporaryStreamStart : 1;
+    // Per-sensor external-output opt-out (spare bits of the same unit, so the
+    // persisted layout is unchanged and existing files read zero): readings
+    // stay on-device and native history consumers (Nightscout uploader, web
+    // server/feed, LibreView, exports) must skip this sensor. Set by drivers
+    // whose readings are unvalidated (e.g. experimental GS1 Pro), independent
+    // of managed family. Travels in info.dat over Clone like the family code.
+    uint8_t noExternalOutput : 1;
 
     void setStreamStart(uint32_t start) {
       starttime = start;
@@ -1468,8 +1475,14 @@ static int getgeneration(const char *info) {
   bool isManagedLibre3() const {
     return !isLibre3() && getinfo()->managedFamilyCode() == managedLibre3Family;
   }
-  bool libreviewLibre3() const { return isLibre3() || isManagedLibre3(); }
-  bool libreviewLibre2() const { return isLibre2() && !isManagedLibre3(); }
+  // True when this sensor's readings must never leave the device (see
+  // noExternalOutput above). Consulted by every native history consumer.
+  bool externalOutputBlocked() const {
+    const auto *info = getinfo();
+    return info && info->noExternalOutput;
+  }
+  bool libreviewLibre3() const { return (isLibre3() || isManagedLibre3()) && !externalOutputBlocked(); }
+  bool libreviewLibre2() const { return isLibre2() && !isManagedLibre3() && !externalOutputBlocked(); }
   // The activation (Unix seconds) the Kotlin driver counts lifeCount from. A
   // managed Libre 3 never takes the Libre 2 upload, the only other user of
   // libreStarttime, so the field holds it (setManagedLibre3Activation).

@@ -105,6 +105,8 @@ bool libreviewCGMexport(const uint32_t starttime,const uint32_t endtime,const bo
     for(int id=totsen-1;id>=0;--id) {
         const int index=indices[id];
         if(SensorGlucoseData *sens=sensors->getSensorData(index)) {
+            if(sens->externalOutputBlocked())
+                continue;
             const char *deviceID=getDeviceID(!sens->libreviewLibre2()).data();
             if(sens->isDexcom()||sens->isSibionics()) {
                 const int librev=3;

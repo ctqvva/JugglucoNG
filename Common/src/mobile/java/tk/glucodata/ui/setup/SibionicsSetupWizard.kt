@@ -57,16 +57,30 @@ import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import tk.glucodata.ui.symbols.Symbols
 
-enum class SibionicsType(val displayNameRes: Int, val subtype: Int, val setupVisible: Boolean = true) {
+/**
+ * @param codeSetup whether the sensor can be added from its QR code or printed label.
+ */
+enum class SibionicsType(
+    val displayNameRes: Int,
+    val subtype: Int,
+    val setupVisible: Boolean = true,
+    val codeSetup: Boolean = true,
+    private val managedVariant: SibionicsConstants.Variant? = null,
+) {
     EU(R.string.eusibionics, 0),
     HEMATONIX(R.string.hematonix, 1),
     CHINESE(R.string.chsibionics, 2),
     SIBIONICS2(R.string.sibionics2, 3),
     GS3(R.string.gs3, 4, setupVisible = false),
-}
+    GS1PRO_CN(
+        R.string.gs1procn,
+        subtype = -1,
+        managedVariant = SibionicsConstants.Variant.GS1PRO_CN,
+    );
 
-private fun SibionicsType.toManagedVariant(): SibionicsConstants.Variant =
-    SibionicsConstants.Variant.fromLegacySubtype(subtype)
+    internal fun toManagedVariant(): SibionicsConstants.Variant =
+        managedVariant ?: SibionicsConstants.Variant.fromLegacySubtype(subtype)
+}
 
 /**
  * Sibionics 2 split labels carry the probe identifier in AI (21) (e.g. EU2VCZUQPSHD5Q), not the
@@ -85,6 +99,10 @@ internal fun SibionicsType.acceptsBleSetupDevice(name: String?): Boolean =
     when (this) {
         SibionicsType.SIBIONICS2 -> SibionicsConstants.isSibionics2TransmitterName(name)
         SibionicsType.GS3 -> false
+        // Hardware finding: GS1 Pro advertises like a GS1 China sensor, not
+        // under a GS1P/GS1H name. Use the GS1 China discovery filter; the
+        // user's explicit type selection decides the protocol.
+        SibionicsType.GS1PRO_CN -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
         else -> !name.isNullOrBlank() && !SibionicsConstants.isSibionics2TransmitterName(name)
     }
 
@@ -197,19 +215,21 @@ fun ManualSensorEntryDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedTextField(
-                    value = batch,
-                    onValueChange = {
-                        batch = it.uppercase().filter { c -> c.isLetterOrDigit() }
-                        batchValid = batch.length in 8..16
-                    },
-                    label = { Text(stringResource(R.string.batch_code_label)) },
-                    placeholder = { Text(batchExample, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
-                    supportingText = { Text(stringResource(R.string.batch_code_supporting, batchExample)) },
-                    singleLine = true,
-                    isError = batch.isNotEmpty() && !batchValid,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (type != SibionicsType.GS1PRO_CN) {
+                    OutlinedTextField(
+                        value = batch,
+                        onValueChange = {
+                            batch = it.uppercase().filter { c -> c.isLetterOrDigit() }
+                            batchValid = batch.length in 8..16
+                        },
+                        label = { Text(stringResource(R.string.batch_code_label)) },
+                        placeholder = { Text(batchExample, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                        supportingText = { Text(stringResource(R.string.batch_code_supporting, batchExample)) },
+                        singleLine = true,
+                        isError = batch.isNotEmpty() && !batchValid,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 OutlinedTextField(
                     value = serial,
@@ -238,8 +258,14 @@ fun ManualSensorEntryDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(batch + serial) },
-                enabled = batchValid && serialValid,
+                // GS1 Pro manual identity is the (21) serial alone: the parser
+                // rejects the batch+serial concatenation other types use
+                // (26 chars, outside the serial window), which fabricated a
+                // wrong identity. GS1 Pro has no batch field in this dialog.
+                onClick = {
+                    onConfirm(if (type == SibionicsType.GS1PRO_CN) serial else batch + serial)
+                },
+                enabled = serialValid && (batchValid || type == SibionicsType.GS1PRO_CN),
                 shapes = ButtonDefaults.shapes(),
                 contentPadding = ButtonDefaults.TextButtonContentPadding
             ) {
@@ -651,7 +677,7 @@ fun ScanSensorStep(
     ) {
         item {
             Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
-            InlineQrScannerCard(
+            if (selectedType.codeSetup) InlineQrScannerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (compact) 320.dp else 380.dp),
@@ -669,10 +695,12 @@ fun ScanSensorStep(
                 text = scanRejection
                     // The split generation needs the transmitter connection code; the generic
                     // text sends the user to the sensor box, whose code is then rejected.
-                    ?: if (selectedType == SibionicsType.SIBIONICS2) {
-                        stringResource(R.string.scan_sensor_instruction_sibionics2)
-                    } else {
-                        stringResource(R.string.scan_sensor_instruction)
+                    ?: when {
+                        selectedType == SibionicsType.SIBIONICS2 ->
+                            stringResource(R.string.scan_sensor_instruction_sibionics2)
+                        selectedType == SibionicsType.GS1PRO_CN ->
+                            stringResource(R.string.scan_sensor_instruction_gs1procn)
+                        else -> stringResource(R.string.scan_sensor_instruction)
                     },
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -777,7 +805,7 @@ fun ScanSensorStep(
             }
         }
 
-        item {
+        if (selectedType.codeSetup) item {
             Spacer(modifier = Modifier.height(sectionGap))
             // Add Gallery Button
             OutlinedButton(

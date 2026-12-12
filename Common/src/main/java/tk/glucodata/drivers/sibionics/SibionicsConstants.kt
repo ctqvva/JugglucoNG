@@ -85,7 +85,28 @@ object SibionicsConstants {
             appId = "com.sisensing.gs3",
             registrationKeyHex = "46C04E9267430C94F8B4B2375A8752D5CBE7A17814B502D9132489C0BFDFC99F0CAC670E98A1510AEA9186FAC6",
             fallbackShortCode = "YEZ1450H",
+        ),
+
+        /**
+         * GS1 Pro sold in China: a separately registered model (国械注准20253072746) speaking the
+         * AES-framed V3 protocol ([SibionicsV3Protocol]), driven by [SibionicsGs1ProBleManager].
+         * It shares the CN registration blob as the first candidate (session key
+         * GKSHGDU0TYA456G4); whether the firmware accepts it is unconfirmed — see
+         * docs/sibionics-gs1pro-protocol.md. No legacy native subtype exists. Kept last:
+         * sample journals store the ordinal.
+         */
+        GS1PRO_CN(
+            id = "gs1procn",
+            legacySubtype = -1,
+            displayLabel = "Sibionics GS1 Pro",
+            appId = "com.sisensing.sisensingcgm",
+            registrationKeyHex = "4E8E1CAF43051F97EEC9C1475A8752D5C387D17A65B002D9132489C0BFDFC99F0CAC670E8CBB1150E6D581B7D08FC03404052C57AD58",
+            fallbackShortCode = "GEPD802J",
         );
+
+        /** Driven by [SibionicsGs1ProBleManager] rather than [SibionicsBleManager]. */
+        val usesGs1ProProtocol: Boolean
+            get() = this == GS1PRO_CN
 
         val prefersChineseProbe: Boolean
             get() = this == CHINESE
@@ -103,6 +124,7 @@ object SibionicsConstants {
             get() = when (this) {
                 SIBIONICS2 -> SIBIONICS2_EXPECTED_LIFETIME_MS
                 GS3 -> GS3_EXPECTED_LIFETIME_MS
+                GS1PRO_CN -> DEFAULT_EXPECTED_LIFETIME_MS
                 else -> EXTENDED_CHINESE_LIFETIME_MS
             }
 

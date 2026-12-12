@@ -43,9 +43,23 @@ object SibionicsRegistry {
     private const val PREF_ALGORITHM_SENSITIVITY_PREFIX = "sibionics_managed_algorithm_sensitivity_"
     private const val PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX = "sibionics_managed_rebuild_fingerprint_"
     private const val PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX = "sibionics_managed_calibration_baseline_"
+    private const val PREF_GS1PRO_USER_ID_PREFIX = "sibionics_managed_gs1pro_user_id_"
+    private const val PREF_GS1PRO_SENS_PREFIX = "sibionics_managed_gs1pro_sens_"
+    private const val PREF_GS1PRO_SERIAL_PREFIX = "sibionics_managed_gs1pro_serial_"
+    private const val PREF_GS1PRO_ANCHOR_SEC_PREFIX = "sibionics_managed_gs1pro_anchor_sec_"
+    private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
+    private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
+    private const val PREF_GS1PRO_DELTA10_PREFIX = "sibionics_managed_gs1pro_delta10_"
+    private const val PREF_GS1PRO_ANCHOR_INDEX_PREFIX = "sibionics_managed_gs1pro_anchor_idx_"
+    private const val PREF_GS1PRO_PENDING_PREFIX = "sibionics_managed_gs1pro_pending_"
+    private const val PREF_GS1PRO_LATEST_TIME_PREFIX = "sibionics_managed_gs1pro_latest_time_"
+    private const val PREF_GS1PRO_LATEST_AUTO_PREFIX = "sibionics_managed_gs1pro_latest_auto_"
+    private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
+    private const val PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_auto_idx_"
+    private const val PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_raw_idx_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
-        "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})\u001D?$",
+        "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
     )
 
     data class IntegratedCalibrationBaseline(
@@ -139,9 +153,44 @@ object SibionicsRegistry {
             if ((body.length - index) % 2 == 1) digit * 3 else digit
         }.sum()
         if ((10 - checksum % 10) % 10 != gtin.last().digitToInt()) return null
-        if (deriveNativeQrName(source) == null) return null
+        if (deriveNativeQrName(source) == null && parseGs1ProUdi(source) == null) return null
         return match
     }
+
+    /**
+     * GS1 Pro UDI fields (01) GTIN, (10) batch, (21) serial, (240) additional
+     * identifier. The (240) value ends with the printed 8-char connection code;
+     * the BLE identity observed in the field is batch[2..8] + connection-code
+     * head (e.g. batch LTD2260517B + GJ8TV9X458C -> D22605TV9X...TV9X...), which
+     * the legacy positional windows in [deriveNativeQrName] cannot reproduce
+     * once (240) is appended, so GS1 Pro gets structured extraction instead.
+     */
+    internal data class Gs1ProUdi(
+        val batch: String,
+        val serial: String,
+        val additional: String,
+    ) {
+        val connectionCode: String get() = additional.takeLast(8)
+        val sensToken: String get() = connectionCode.takeLast(4)
+
+        /** Candidate advertised identity: batch fragment + connection-code head. */
+        val bleIdentity: String get() = batch.drop(2).take(6) + connectionCode.take(4)
+    }
+
+    internal fun parseGs1ProUdi(source: String?): Gs1ProUdi? {
+        val cleaned = cleanQrPayload(source)
+        val match = GS1PRO_UDI_PATTERN.matchEntire(cleaned) ?: return null
+        val batch = match.groupValues[1]
+        val serial = match.groupValues[2]
+        val additional = match.groupValues[3]
+        if (batch.length < 8 || serial.length < 8 || additional.length < 8) return null
+        return Gs1ProUdi(batch, serial, additional)
+    }
+
+    private val GS1PRO_UDI_PATTERN = Regex(
+        "^\u001D?01\\d{14}\u001D?11\\d{6}\u001D?17\\d{6}\u001D?10([A-Z0-9]+?)" +
+            "\u001D?21([A-Z0-9]+?)\u001D?240([A-Z0-9]+)\u001D?$",
+    )
 
     @JvmStatic
     fun buildIdentity(
@@ -149,6 +198,38 @@ object SibionicsRegistry {
         bleName: String?,
         variant: SibionicsConstants.Variant,
     ): SetupIdentity {
+        if (variant == SibionicsConstants.Variant.GS1PRO_CN && bleName.isNullOrBlank()) {
+            // Manual serial entry: the printed (21) serial is NOT the advertised
+            // BLE name, and legacy identity windows fabricate a wrong one
+            // (observed: B0-prefixed IDs that never match on air). Keep the
+            // typed serial as the identity, leave the BLE name unknown for
+            // manager-side candidate matching, and persist it as the expected
+            // device serial for verification.
+            val manualSerial = SibionicsConstants.normalizeBleName(rawInput)
+            if (isGs1ProManualSerial(manualSerial)) {
+                return SetupIdentity(
+                    sensorId = SibionicsConstants.canonicalSensorId(manualSerial),
+                    displayName = manualSerial,
+                    shortCode = manualSerial.takeLast(8),
+                    bleName = "",
+                    qrDerived = false,
+                )
+            }
+        }
+        if (variant == SibionicsConstants.Variant.GS1PRO_CN) {
+            parseGs1ProUdi(rawInput)?.let { udi ->
+                val advertised = deriveBleName(bleName)
+                    ?: SibionicsConstants.normalizeBleName(bleName).takeIf { it.isNotBlank() }
+                    ?: udi.bleIdentity
+                return SetupIdentity(
+                    sensorId = SibionicsConstants.canonicalSensorId(udi.bleIdentity),
+                    displayName = udi.bleIdentity,
+                    shortCode = udi.connectionCode,
+                    bleName = advertised,
+                    qrDerived = true,
+                )
+            }
+        }
         val normalizedBle = SibionicsConstants.normalizeBleName(bleName)
         val normalizedRaw = SibionicsConstants.normalizeBleName(rawInput)
         // The native V120 identity window is defined against the framed QR payload. Keep GS
@@ -253,6 +334,23 @@ object SibionicsRegistry {
         writeRecords(context, records)
         saveVariant(context, sensorId, lockedVariant)
         saveShortCode(context, sensorId, shortCode)
+        if (lockedVariant == SibionicsConstants.Variant.GS1PRO_CN) {
+            // Sensitivity provenance: only the (240) additional identifier of a
+            // scanned UDI label yields a sens token (its last 4 chars, the tail
+            // of the printed connection code). Bluetooth-list and manual setups
+            // carry no token, and activation stays disabled for them.
+            val sensToken = parseGs1ProUdi(rawInput)?.sensToken
+            if (sensToken != null) {
+                saveGs1ProSensCode(context, sensorId, sensToken)
+            }
+            parseGs1ProUdi(rawInput)?.let { saveGs1ProSerial(context, sensorId, it.serial) }
+                ?: run {
+                    val manualSerial = SibionicsConstants.normalizeBleName(rawInput)
+                    if (isGs1ProManualSerial(manualSerial)) {
+                        saveGs1ProSerial(context, sensorId, manualSerial)
+                    }
+                }
+        }
         if (identity.probeCode.isNotEmpty()) {
             prefs(context).edit().putString(PREF_PROBE_CODE_PREFIX + sensorId, identity.probeCode).apply()
         } else if (lockedVariant != SibionicsConstants.Variant.SIBIONICS2) {
@@ -288,9 +386,37 @@ object SibionicsRegistry {
             bleNameOverride = bleName,
             variantIsUserChoice = true,
         )
+        // A setup retype can move a sensor across protocol families (e.g. GS1 CN
+        // -> GS1 Pro). updateDevices would keep the existing callback by sensor
+        // id, so replace it here when its driver class no longer matches the
+        // recorded variant; updateDevices below recreates the right one.
+        val expectedManager = if (record.variant.usesGs1ProProtocol) {
+            SibionicsGs1ProBleManager::class
+        } else {
+            SibionicsBleManager::class
+        }
+        SensorBluetooth.mygatts()?.filter { record.matchesId(it.SerialNumber) }
+            ?.filter { !expectedManager.java.isInstance(it) }
+            ?.forEach { stale ->
+                Log.w(
+                    SibionicsConstants.TAG,
+                    "replacing ${stale.javaClass.simpleName} with ${expectedManager.simpleName} " +
+                        "for retyped ${record.sensorId} (${record.variant.id})",
+                )
+                runCatching {
+                    (stale as? tk.glucodata.drivers.ManagedBluetoothSensorDriver)?.softDisconnect()
+                }
+                synchronized(SensorBluetooth.gattcallbacks) {
+                    SensorBluetooth.gattcallbacks.remove(stale)
+                }
+                runCatching { stale.close() }
+            }
         SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
             ?.filter { record.matchesId(it.SerialNumber) }
             ?.forEach { it.refreshProbeCalibration(context) }
+        SensorBluetooth.mygatts()?.filterIsInstance<SibionicsGs1ProBleManager>()
+            ?.filter { record.matchesId(it.SerialNumber) }
+            ?.forEach { it.refreshSetupRecord(context) }
         runCatching {
             if (tk.glucodata.Natives.getusebluetooth()) {
                 SensorBluetooth.updateDevices()
@@ -374,6 +500,20 @@ object SibionicsRegistry {
             // An explicit wipe still removes every piece of resumable state.
             putStringSet(PREF_SENSORS, remainingSet)
             if (!preserveResumeState) {
+                remove(PREF_GS1PRO_USER_ID_PREFIX + id)
+                remove(PREF_GS1PRO_SENS_PREFIX + id)
+                remove(PREF_GS1PRO_SERIAL_PREFIX + id)
+                remove(PREF_GS1PRO_ANCHOR_SEC_PREFIX + id)
+                remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
+                remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
+                remove(PREF_GS1PRO_DELTA10_PREFIX + id)
+                remove(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + id)
+                remove(PREF_GS1PRO_PENDING_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_TIME_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_AUTO_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_RAW_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + id)
+                remove(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + id)
                 remove(PREF_LAST_INDEX_PREFIX + id)
                 remove(PREF_START_TIME_PREFIX + id)
                 remove(PREF_PROTOCOL_PREFIX + id)
@@ -872,7 +1012,174 @@ object SibionicsRegistry {
 
     fun createRestoredCallback(context: Context, sensorId: String, dataptr: Long): SuperGattCallback? {
         val record = findRecord(context, sensorId) ?: return null
+        if (record.variant.usesGs1ProProtocol) {
+            return SibionicsGs1ProBleManager(record.sensorId, dataptr)
+                .also { it.restoreFromPersistence(context) }
+        }
         return SibionicsBleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
+    }
+
+    /** Persistent binding identity for GS1 Pro (generated once per sensor, then reused). */
+    fun loadGs1ProUserId(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_USER_ID_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProUserId(context: Context, sensorId: String, userId: String) {
+        if (userId.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_USER_ID_PREFIX + sensorId, userId).apply()
+    }
+
+    /** Sensitivity token from the GS1 Pro UDI (240) field, persisted at setup. */
+    fun loadGs1ProSensCode(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_SENS_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProSensCode(context: Context, sensorId: String, sensCode: String) {
+        if (sensCode.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_SENS_PREFIX + sensorId, sensCode).apply()
+    }
+
+    /** (21) serial from the scanned GS1 Pro label, for connected-device verification. */
+    fun loadGs1ProSerial(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS1PRO_SERIAL_PREFIX + sensorId, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun saveGs1ProSerial(context: Context, sensorId: String, serial: String) {
+        if (serial.isBlank()) return
+        prefs(context).edit().putString(PREF_GS1PRO_SERIAL_PREFIX + sensorId, serial).apply()
+    }
+
+    /**
+     * Authoritative activation anchor (unix seconds) from the sensor clock
+     * or activation ACK only. Estimated anchors are never persisted here:
+     * an estimate written at first connection would permanently override
+     * the sensor's own timestamp once it becomes available.
+     */
+    fun loadGs1ProAnchorSec(context: Context, sensorId: String): Long =
+        prefs(context).getLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, 0L)
+
+    fun saveGs1ProAnchorSec(context: Context, sensorId: String, anchorSec: Long) {
+        if (anchorSec <= 0L) return
+        prefs(context).edit().putLong(PREF_GS1PRO_ANCHOR_SEC_PREFIX + sensorId, anchorSec).apply()
+    }
+
+    /**
+     * Explicit validation gate for external publication of GS1 Pro
+     * readings. False (default) while unvalidated: readings reach
+     * on-device presentation only. True enables the standard live path
+     * (alarms, broadcasts, Nightscout, outbound) with no driver changes.
+     */
+    fun isGs1ProValidated(context: Context, sensorId: String): Boolean =
+        prefs(context).getBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, false)
+
+    fun setGs1ProValidated(context: Context, sensorId: String, validated: Boolean) {
+        prefs(context).edit().putBoolean(PREF_GS1PRO_VALIDATED_PREFIX + sensorId, validated).apply()
+    }
+
+    /**
+     * Contiguous stored watermark: every index <= watermark is stored.
+     * (The shared last-index pref is a max-stored index and must not be
+     * used as a backfill cursor — a live jump would strand older gaps.)
+     */
+    /**
+     * Durable reconstruction progress, written in ONE prefs transaction so
+     * watermark, floor anchor and pending revisions can never diverge
+     * across process death: [watermark] decided indexes, [anchor] the
+     * floor anchor at that watermark, [pendingRevisions] corrections
+     * emitted but not yet confirmed stored (index -> (auto, raw) mg/dL).
+     */
+    data class Gs1ProProgress(
+        val watermark: Int,
+        val anchor: Pair<Int, Int>?,
+        val pendingRevisions: Map<Int, Pair<Float?, Float?>>,
+    )
+
+    fun loadGs1ProProgress(context: Context, sensorId: String): Gs1ProProgress {
+        val prefs = prefs(context)
+        val watermark = prefs.getInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, 0).coerceAtLeast(0)
+        val anchorIndex = prefs.getInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, -1)
+        val anchorDelta = prefs.getInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, Int.MIN_VALUE)
+        val anchor = if (anchorIndex >= 0 && anchorDelta != Int.MIN_VALUE) {
+            anchorIndex to anchorDelta
+        } else {
+            null
+        }
+        val pending = mutableMapOf<Int, Pair<Float?, Float?>>()
+        prefs.getString(PREF_GS1PRO_PENDING_PREFIX + sensorId, null)?.let { encoded ->
+            for (entry in encoded.split(';')) {
+                if (entry.isEmpty()) continue
+                val parts = entry.split(',')
+                if (parts.size != 3) continue
+                val index = parts[0].toIntOrNull() ?: continue
+                fun lane(token: String): Float? =
+                    if (token == "n") null else token.toIntOrNull()?.let { it / 1000f }
+                pending[index] = lane(parts[1]) to lane(parts[2])
+            }
+        }
+        return Gs1ProProgress(watermark, anchor, pending)
+    }
+
+    fun saveGs1ProProgress(context: Context, sensorId: String, progress: Gs1ProProgress) {
+        fun enc(v: Float?): String =
+            if (v == null || !v.isFinite()) "n" else kotlin.math.round(v * 1000f).toString()
+        val pending = progress.pendingRevisions.entries
+            .sortedBy { it.key }
+            .joinToString(";") { (index, pair) -> "$index,${enc(pair.first)},${enc(pair.second)}" }
+        prefs(context).edit().apply {
+            putInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, progress.watermark.coerceAtLeast(0))
+            putInt(
+                PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId,
+                progress.anchor?.first ?: -1,
+            )
+            putInt(
+                PREF_GS1PRO_DELTA10_PREFIX + sensorId,
+                progress.anchor?.second ?: Int.MIN_VALUE,
+            )
+            putString(PREF_GS1PRO_PENDING_PREFIX + sensorId, pending)
+        }.apply()
+    }
+
+    data class Gs1ProLatestReading(
+        val timeMs: Long,
+        val autoMgdl: Float,
+        val rawMgdl: Float,
+        val autoIndex: Int,
+        val rawIndex: Int,
+    )
+
+    fun saveGs1ProLatestReading(context: Context, sensorId: String, reading: Gs1ProLatestReading) {
+        prefs(context).edit().apply {
+            putLong(PREF_GS1PRO_LATEST_TIME_PREFIX + sensorId, reading.timeMs)
+            putFloat(PREF_GS1PRO_LATEST_AUTO_PREFIX + sensorId, reading.autoMgdl)
+            putFloat(PREF_GS1PRO_LATEST_RAW_PREFIX + sensorId, reading.rawMgdl)
+            putInt(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + sensorId, reading.autoIndex)
+            putInt(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + sensorId, reading.rawIndex)
+        }.apply()
+    }
+
+    fun loadGs1ProLatestReading(context: Context, sensorId: String): Gs1ProLatestReading =
+        Gs1ProLatestReading(
+            timeMs = prefs(context).getLong(PREF_GS1PRO_LATEST_TIME_PREFIX + sensorId, 0L),
+            autoMgdl = prefs(context).getFloat(PREF_GS1PRO_LATEST_AUTO_PREFIX + sensorId, Float.NaN),
+            rawMgdl = prefs(context).getFloat(PREF_GS1PRO_LATEST_RAW_PREFIX + sensorId, Float.NaN),
+            autoIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX + sensorId, -1),
+            rawIndex = prefs(context).getInt(PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX + sensorId, -1),
+        )
+
+    /**
+     * Whether a 0x2A25 serial read may be the scanned sensor. Absence on either
+     * side is not a mismatch (Bluetooth-bound records have no label serial);
+     * present-but-different on both sides is.
+     */
+    /** A hand-typed (21) serial: 10-20 alphanumerics with both letters and digits. */
+    internal fun isGs1ProManualSerial(normalized: String): Boolean =
+        normalized.length in 10..20 &&
+            normalized.any { it.isDigit() } && normalized.any { it.isLetter() }
+
+    internal fun gs1ProSerialMatches(expected: String?, read: String?): Boolean {
+        val e = expected?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
+        val r = read?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
+        return e.isEmpty() || r.isEmpty() || e.equals(r, ignoreCase = true)
     }
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {

@@ -10,7 +10,7 @@ inline const SensorGlucoseData *getStreamSensor(int &sensorid) {
 			return nullptr;
 		}
 		if(const SensorGlucoseData *sens=sensors->getSensorData(sensorid)) {
-			if(sens->pollcount()>0)
+			if(sens->pollcount()>0 && !sens->externalOutputBlocked())
 				return sens;
 		}
 	}
@@ -19,7 +19,7 @@ inline const SensorGlucoseData *getStreamSensor(int &sensorid) {
 inline const SensorGlucoseData *getSelectedStreamSensor(int &sensorid) {
 	if(const int current=sensors->infoblockptr()->current; current>=0) {
 		if(const SensorGlucoseData *sens=sensors->getSensorData(current)) {
-			if(sens->pollcount()>0) {
+			if(sens->pollcount()>0 && !sens->externalOutputBlocked()) {
 				sensorid=current;
 				return sens;
 			}
