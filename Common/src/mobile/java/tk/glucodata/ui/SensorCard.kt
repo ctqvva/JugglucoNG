@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.inDisplayUnit
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -3152,7 +3153,7 @@ fun SensorCard(
                 // Calibration history — show previous calibrations from the sensor
                 if (sensor.vendorCalibrations.isNotEmpty()) {
                     val isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
-                    val calDateFormat = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+                    val calDateFormat = rememberDisplayDateFormat()
                     val calCount = sensor.vendorCalibrations.size
                     val collapsible = calCount > 3
                     var calExpanded by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -3573,7 +3574,7 @@ fun SensorCard(
 
                 if (sensor.vendorCalibrations.any { it.source == ManagedSensorCalibrationSource.ANYTIME }) {
                     val isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
-                    val calDateFormat = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+                    val calDateFormat = rememberDisplayDateFormat()
                     val anytimeCals = sensor.vendorCalibrations
                         .filter { it.source == ManagedSensorCalibrationSource.ANYTIME }
                     val calCount = anytimeCals.size
