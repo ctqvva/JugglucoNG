@@ -1175,6 +1175,11 @@ fun InteractiveGlucoseChart(
     val chartUnderlayBottomDp = expandedUnderlayBottom * safeExpandedProgress
     val chartUnderlayBottomPx = with(LocalDensity.current) { chartUnderlayBottomDp.toPx() }
     val chartUnderlayBottomIntPx = with(LocalDensity.current) { chartUnderlayBottomDp.roundToPx() }
+    // Resolve the visibility before the large chart content lambda captures it.
+    // R8 has reused the captured progress register as an object in that lambda,
+    // producing release DEX the Android verifier rejected before startup.
+    val showPreviewWindow = previewWindowMode == PREVIEW_WINDOW_MODE_ALWAYS ||
+        (previewWindowMode == PREVIEW_WINDOW_MODE_EXPANDED_ONLY && chartBoostProgress > 0.02f)
     val previewRevealProgress = when (previewWindowMode) {
         PREVIEW_WINDOW_MODE_ALWAYS -> 1f
         PREVIEW_WINDOW_MODE_NEVER -> 0f
@@ -5781,9 +5786,6 @@ fun InteractiveGlucoseChart(
                 }
             }
             */
-
-            val showPreviewWindow = previewWindowMode == PREVIEW_WINDOW_MODE_ALWAYS ||
-                (previewWindowMode == PREVIEW_WINDOW_MODE_EXPANDED_ONLY && chartBoostProgress > 0.02f)
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = showPreviewWindow,
