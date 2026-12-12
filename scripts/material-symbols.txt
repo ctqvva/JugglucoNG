@@ -63,8 +63,10 @@ delete_sweep fill
 deselect fill
 developer_mode fill
 devices fill
+directions_bike fill mirrored
 directions_car fill
 directions_run fill mirrored
+directions_walk fill mirrored
 dns fill
 do_not_disturb_on fill
 done_all fill
@@ -87,6 +89,7 @@ file_export fill
 file_upload fill
 fingerprint fill
 first_page fill
+fitness_center fill
 flash_off fill
 flash_on fill
 folder_open fill
@@ -149,6 +152,7 @@ photo_camera fill
 picture_in_picture fill
 play_arrow fill
 playlist_add fill mirrored
+pool fill
 public fill
 push_pin fill
 push_pin outline
