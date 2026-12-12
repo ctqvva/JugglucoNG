@@ -1,6 +1,7 @@
 package tk.glucodata.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
@@ -48,6 +49,7 @@ import tk.glucodata.ui.theme.labelLargeExpressive
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -2070,16 +2072,27 @@ fun RecentReadingsCard(
     recentReadings: List<GlucosePoint>,
     unit: String,
     viewMode: Int,
+    readingScope: List<String>,
     footerLabel: String,
     onViewHistory: (() -> Unit)? = null,
     // Rows above the readings, in the same card. With no readings they are the whole list.
     leadingRows: (@Composable () -> Unit)? = null,
+    readingArrivalMs: (GlucosePoint) -> Long? = ::recentReadingArrivalMs,
     content: @Composable (Int, GlucosePoint) -> Unit // Rendering the row with Index
 ) {
+    var resumedAtMs by remember { mutableStateOf<Long?>(null) }
+    LifecycleResumeEffect(Unit) {
+        resumedAtMs = System.currentTimeMillis()
+        onPauseOrDispose { resumedAtMs = null }
+    }
+
+    val entrance = remember(readingScope, viewMode) { RecentReadingEntrance() }
+    val head = recentReadings.firstOrNull()
+    val headTime = head?.timestamp
+    val animateHead = entrance.shouldAnimate(headTime, head?.let(readingArrivalMs), resumedAtMs)
+    SideEffect { entrance.recordHead(headTime) }
+
     if (recentReadings.isNotEmpty() || leadingRows != null) {
-        // This is a snapshot of recent history, including readings received
-        // while hidden. Keep one stable subtree per reading: entrance wrappers
-        // replayed missed rows and were removed on the very next recomposition.
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -2093,7 +2106,20 @@ fun RecentReadingsCard(
                 leadingRows?.invoke()
                 recentReadings.forEachIndexed { index, item ->
                     key(item.sensorSerial, item.timestamp) {
-                        content(index, item)
+                        // Latch the entrance at insertion. A later recomposition must not
+                        // replace the row subtree or interrupt its movement or shading.
+                        val visibility = remember {
+                            MutableTransitionState(!(index == 0 && animateHead)).apply { targetState = true }
+                        }
+                        AnimatedVisibility(
+                            visibleState = visibility,
+                            enter = expandVertically(
+                                animationSpec = ExpressiveMotion.fastSpatial(),
+                                expandFrom = Alignment.Top
+                            ) + fadeIn(animationSpec = ExpressiveMotion.defaultEffects())
+                        ) {
+                            content(index, item)
+                        }
                     }
                 }
                 if (onViewHistory != null) {
