@@ -74,12 +74,12 @@ class SibionicsGs1ProStoragePolicyTest {
         assertEquals(1, live.size)
         assertEquals(115 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
         assertEquals(120 / 10f * 18f, live[0].rawMgdl!!, 0.001f)
-        // Earlier backfill minutes evaluate identically regardless of order:
-        // no floor anchor at 55 yet, so the latest-delta resume fallback
-        // (60's -5) carries it: 121-5=116.
+        // Earlier backfill minutes evaluate identically regardless of order.
+        // No floor anchor at 55 yet (the idx60 anchor is in its future and
+        // must never be applied retrospectively): Auto absent, Raw present.
         val mid = policy.evaluate(listOf(rec(55, currentPlain = 121)))
         assertEquals(1, mid.size)
-        assertEquals(116 / 10f * 18f, mid[0].autoMgdl!!, 0.001f)
+        assertNull(mid[0].autoMgdl)
         assertEquals(121 / 10f * 18f, mid[0].rawMgdl!!, 0.001f)
         val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
         assertEquals(1, early.size)
@@ -130,10 +130,36 @@ class SibionicsGs1ProStoragePolicyTest {
     }
 
     @Test
-    fun persistedDeltaSeedsResumeFallback() {
-        val policy = SibionicsGs1ProStoragePolicy(initialDelta10 = -7)
-        val decisions = policy.evaluate(listOf(rec(80, currentPlain = 120)))
-        assertEquals(113 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
+    fun persistedAnchorSeedsResumeWithinAgeBoundOnly() {
+        // Seeded anchor (index 75, delta -7): record 80 is within the
+        // 15-record correction age -> carried; record 91 is beyond it ->
+        // Auto absent (Raw still stored), never extrapolated indefinitely.
+        val policy = SibionicsGs1ProStoragePolicy(initialAnchorIndex = 75, initialDelta10 = -7)
+        val fresh = policy.evaluate(listOf(rec(80, currentPlain = 120)))
+        assertEquals(113 / 10f * 18f, fresh[0].autoMgdl!!, 0.001f)
+        val stale = policy.evaluate(listOf(rec(91, currentPlain = 120)))
+        assertNull(stale[0].autoMgdl)
+        assertEquals(120 / 10f * 18f, stale[0].rawMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun anchorAgeBoundStopsDeltaCarry() {
+        val policy = SibionicsGs1ProStoragePolicy()
+        policy.evaluate(listOf(rec(60, currentPlain = 110, displayPlain = 100))) // delta -10
+        val atBound = policy.evaluate(listOf(rec(75, currentPlain = 112)))
+        assertEquals(102 / 10f * 18f, atBound[0].autoMgdl!!, 0.001f)
+        val beyond = policy.evaluate(listOf(rec(76, currentPlain = 112)))
+        assertNull(beyond[0].autoMgdl)
+        assertEquals(112 / 10f * 18f, beyond[0].rawMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun olderBackfillAnchorDoesNotBecomeNewest() {
+        val policy = SibionicsGs1ProStoragePolicy(initialAnchorIndex = 100, initialDelta10 = -3)
+        policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
+        assertEquals(100, policy.newestAnchorIndex)
+        assertEquals(-3, policy.deltaAtNewestAnchor())
+        assertFalse(policy.anchorUpdated)
     }
 
     @Test

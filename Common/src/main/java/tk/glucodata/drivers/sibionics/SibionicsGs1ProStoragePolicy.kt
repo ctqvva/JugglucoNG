@@ -7,26 +7,44 @@ package tk.glucodata.drivers.sibionics
  * the decisions the hardware captures showed were defect-prone, so they
  * are unit-testable without Android.
  *
- * Glucose processing (vendor evidence):
- * - Firmware runs the vendor pipeline (chemical -> sensitivity/ESA
- *   compensation -> display filtering) and emits `display_glucose` every
- *   fifth record; the vendor app shows exactly that value and feeds the
- *   (identical) decrypted algorithm field to its forecast. GS1 classic
- *   JugglucoNG reproduces the same pipeline in-process and produces its
- *   per-minute Auto as raw + lastDelta, where lastDelta is the pipeline's
- *   correction at its most recent five-minute output
- *   ([SibionicsAlgorithmContext] liveValue).
- * - GS1 Pro firmware already runs that pipeline on-sensor, so its display
- *   field is the candidate anchor: per-minute Auto = decrypted `current`
- *   + delta, delta = (display - current) at the most recent valid display
- *   record at or before this index. No fitted correction factors, no
- *   repetition or interpolation of display values. Decrypted current on
- *   its own biases up to +25% vs display (2026-12-12 captures); the delta
- *   is what the vendor pipeline's calibration/sensitivity/ESA stages
- *   contribute, refreshed every five minutes.
+ * Glucose processing (vendor evidence, hypotheses marked):
+ * - The vendor app displays `display_glucose` verbatim (65281→"--",
+ *   65282→"Lo", 65283→"High", else mmol/L clamped 2.2–25.0) and feeds the
+ *   decrypted `algorithm_glucose` — which repeats the last display value —
+ *   to its forecast. It never decrypts or calibrates `current` in-app; it
+ *   archives it raw. GS3 CN Java instead runs current/10 through a native
+ *   algorithm context per minute.
+ * - Whether GS1 Pro firmware internally runs a pipeline identical to GS1
+ *   classic's exact V115G core remains a hypothesis (unproven). What is
+ *   evidenced: display is the firmware's emitted calibrated output every
+ *   fifth record (vendor app presents it directly; it tracks a reference
+ *   GS1 within ~0.4 mmol/L in captures), while decrypted `current` is a
+ *   per-minute intermediate biased up to +25% vs display.
+ * - Per-minute Auto therefore reuses the established GS1-classic live
+ *   mechanism ([SibionicsAlgorithmContext.liveValue]): Auto = decrypted
+ *   current + delta, delta = (display − current) at the most recent valid
+ *   display anchor *at or before* the record. At anchors Auto equals the
+ *   firmware display verbatim. This assumes only that display is the
+ *   firmware-calibrated value (directly evidenced above), not that the
+ *   internal pipeline matches any particular core. No fitted factors, no
+ *   repetition/interpolation of display values.
  * - Raw lane: decrypted `current` unmodified (one-minute intermediate),
  *   kept as the independent comparison series. Decrypted
- *   `algorithm_glucose` repeats the last display value; diagnostic-only.
+ *   `algorithm_glucose` stays diagnostic-only.
+ *
+ * Anchor discipline:
+ * - Anchors are (index, delta) pairs. A delta is applied only to records
+ *   at or after its anchor index — never retrospectively to earlier
+ *   records — and only within [MAX_CORRECTION_AGE_INDEXES]. The bound is
+ *   3× the five-record display cadence: it tolerates two missed display
+ *   ticks while bounding staleness error (observed delta drift between
+ *   captures is ≲2 mmol/L×10 per 5 min, so 15 records caps drift exposure
+ *   at roughly 0.6 mmol/L under observed drift rates). Older corrections
+ *   are treated as absent (record stores Raw only).
+ * - The persisted anchor is the newest one; older backfill anchors never
+ *   overwrite it. In-session anchors are kept in a floor map so
+ *   chronological, backfill and reconnect acquisitions evaluate the same
+ *   records identically.
  *
  * Validity (per record, arrival-order independent):
  * - Both lanes require presentCstate==0 (GS3 EU record-level forwarding
@@ -34,11 +52,10 @@ package tk.glucodata.drivers.sibionics
  * - Raw (decrypted current) additionally requires dstate==1: every warm-up
  *   record in captures carried dstate=2 (display sentinel, diverging
  *   algorithm output), every normal record dstate=1.
- * - Auto additionally requires a known delta anchor at or before the
- *   record (or the persisted latest delta as resume fallback): before the
- *   first valid display of an activation there is no firmware calibration
- *   to anchor to, so Auto is absent (warm-up records store neither lane
- *   when dstate also blocks Raw).
+ * - Auto additionally requires a known anchor at or before the record
+ *   within the age bound: before the first valid display of an activation
+ *   there is no firmware calibration to anchor to, so Auto is absent
+ *   (warm-up records store neither lane when dstate also blocks Raw).
  * - Both lanes and the delta-carried Auto result require the plausible
  *   glucose range (see [RANGE]).
  *
@@ -50,6 +67,7 @@ package tk.glucodata.drivers.sibionics
  */
 internal class SibionicsGs1ProStoragePolicy(
     initialWatermark: Int = 0,
+    initialAnchorIndex: Int = -1,
     initialDelta10: Int? = null,
 ) {
     /** One storable record's lane values in mg/dL; null = lane absent here. */
@@ -57,7 +75,8 @@ internal class SibionicsGs1ProStoragePolicy(
         val index: Int,
         /** Auto lane value in mg/dL: firmware display at anchor records,
          *  delta-carried decrypted current between anchors; null when no
-         *  anchor is known yet or the carried value is implausible. */
+         *  anchor at-or-before (within age bound) is known yet or the
+         *  carried value is implausible. */
         val autoMgdl: Float?,
         /** Raw lane value (decrypted current, unmodified) in mg/dL. */
         val rawMgdl: Float?,
@@ -74,18 +93,24 @@ internal class SibionicsGs1ProStoragePolicy(
     var watermark: Int = initialWatermark.coerceAtLeast(0)
         private set
 
-    /** Display anchors by record index: delta (display - current, mmol/L
-     *  x10) at each valid display record. Floor lookup gives the delta a
-     *  record inherits, so backfill below a live-learned anchor is not
-     *  polluted by it. */
+    /** Anchors registered this session by record index: delta
+     *  (display − current, mmol/L ×10) at each valid display record. */
     private val anchors = java.util.TreeMap<Int, Int>()
 
-    /** Latest delta overall (mmol/L x10); resume fallback when no anchor
-     *  at or before a record is known in this session. */
-    var latestDelta10: Int? = initialDelta10
+    /** Persisted resume anchor (index, delta), -1/null when never learned. */
+    private val seedAnchorIndex: Int = initialAnchorIndex
+    private val seedDelta10: Int? = initialDelta10
+
+    /** Newest anchor index known (in-session or seed), -1 when none. */
+    var newestAnchorIndex: Int = initialAnchorIndex
         private set
 
-    /** True when the most recent [evaluate] registered a newer anchor. */
+    /** Delta of the newest anchor, for persistence by the manager. */
+    fun deltaAtNewestAnchor(): Int? =
+        anchors[newestAnchorIndex] ?: seedDelta10.takeIf { newestAnchorIndex == seedAnchorIndex }
+
+    /** True when the most recent [evaluate] registered an anchor newer than
+     *  any previously known (the only case worth persisting). */
     var anchorUpdated: Boolean = false
         private set
 
@@ -102,13 +127,15 @@ internal class SibionicsGs1ProStoragePolicy(
             if (displayValid && rawValid) {
                 val delta = rec.displayGlucose - currentDecoded
                 anchors[rec.index] = delta
-                latestDelta10 = delta
-                anchorUpdated = true
+                if (rec.index > newestAnchorIndex) {
+                    newestAnchorIndex = rec.index
+                    anchorUpdated = true
+                }
             }
             val autoMgdl = when {
                 displayValid -> rec.displayGlucose.toMgdl()
                 rawValid -> {
-                    val delta = anchors.floorEntry(rec.index)?.value ?: latestDelta10
+                    val delta = deltaFor(rec.index)
                     val carried = if (delta != null) currentDecoded + delta else null
                     if (carried != null && carried in RANGE) carried.toMgdl() else null
                 }
@@ -138,6 +165,27 @@ internal class SibionicsGs1ProStoragePolicy(
         advanceWatermark()
     }
 
+    /**
+     * Delta applicable to [index]: the nearest anchor at or before it
+     * (in-session floor anchor or the persisted seed), within
+     * [MAX_CORRECTION_AGE_INDEXES]. A future anchor is never applied to an
+     * earlier record.
+     */
+    private fun deltaFor(index: Int): Int? {
+        var bestIndex = -1
+        var bestDelta: Int? = null
+        anchors.floorEntry(index)?.let { (anchorIndex, delta) ->
+            bestIndex = anchorIndex
+            bestDelta = delta
+        }
+        if (seedAnchorIndex in 0..index && seedAnchorIndex > bestIndex) {
+            bestIndex = seedAnchorIndex
+            bestDelta = seedDelta10
+        }
+        if (bestDelta == null || bestIndex < 0) return null
+        return bestDelta.takeIf { index - bestIndex <= MAX_CORRECTION_AGE_INDEXES }
+    }
+
     private fun advanceWatermark() {
         while (decidedAboveWatermark.remove(watermark + 1)) watermark++
     }
@@ -152,6 +200,14 @@ internal class SibionicsGs1ProStoragePolicy(
          * sentinel exclusion (`< 0xFF00` alone would admit 6527 mmol/L).
          */
         val RANGE: IntRange = 10..300
+
+        /**
+         * Maximum anchor age (records = minutes at 1/min cadence) for
+         * delta carry: 3× the five-record display cadence. Tolerates two
+         * missed display ticks; beyond it the correction is treated as
+         * absent rather than extrapolated indefinitely.
+         */
+        const val MAX_CORRECTION_AGE_INDEXES = 15
 
         /** AES-OFB glucose layer (spec §10.1) on a little-endian u16 field. */
         fun decryptGlucoseField(value: Int): Int {

@@ -129,6 +129,7 @@ class SibionicsGs1ProBleManager(
      *  restore from the persisted watermark/first-display prefs. */
     private var storagePolicy = SibionicsGs1ProStoragePolicy()
     private var lastPersistedWatermark: Int = 0
+    private var lastPersistedAnchorIndex: Int = -1
     private var nativeShellStartSec: Long = 0L
     private val mirrorLock = Any()
     private val storeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
@@ -235,10 +236,12 @@ class SibionicsGs1ProBleManager(
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         val savedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
         lastPersistedWatermark = savedWatermark
-        storagePolicy = SibionicsGs1ProStoragePolicy(
-            savedWatermark,
-            SibionicsRegistry.loadGs1ProDelta10(context, SerialNumber),
-        )
+        SibionicsRegistry.loadGs1ProAnchor(context, SerialNumber)?.let { (anchorIndex, delta10) ->
+            lastPersistedAnchorIndex = anchorIndex
+            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, anchorIndex, delta10)
+        } ?: run {
+            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark)
+        }
         SibionicsRegistry.loadGs1ProLatestReading(context, SerialNumber).let { latest ->
             if (latest.timeMs > 0L && latest.autoMgdl.isFinite() && latest.autoMgdl > 0f) {
                 latestReadingTimeMs = latest.timeMs
@@ -1044,9 +1047,19 @@ class SibionicsGs1ProBleManager(
         val decisions = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
         persistWatermarkLocked()
         synchronized(storeLock) {
-            if (storagePolicy.anchorUpdated) {
-                storagePolicy.latestDelta10?.let { delta ->
-                    Applic.app?.let { SibionicsRegistry.saveGs1ProDelta10(it, SerialNumber, delta) }
+            // Persist only the newest anchor: older backfill anchors must
+            // never overwrite it (they remain available in-session).
+            if (storagePolicy.anchorUpdated &&
+                storagePolicy.newestAnchorIndex > lastPersistedAnchorIndex
+            ) {
+                val delta = storagePolicy.deltaAtNewestAnchor()
+                if (delta != null) {
+                    lastPersistedAnchorIndex = storagePolicy.newestAnchorIndex
+                    Applic.app?.let {
+                        SibionicsRegistry.saveGs1ProAnchor(
+                            it, SerialNumber, storagePolicy.newestAnchorIndex, delta,
+                        )
+                    }
                 }
             }
         }

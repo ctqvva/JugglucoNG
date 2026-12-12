@@ -50,6 +50,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_VALIDATED_PREFIX = "sibionics_managed_gs1pro_validated_"
     private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
     private const val PREF_GS1PRO_DELTA10_PREFIX = "sibionics_managed_gs1pro_delta10_"
+    private const val PREF_GS1PRO_ANCHOR_INDEX_PREFIX = "sibionics_managed_gs1pro_anchor_idx_"
     private const val PREF_GS1PRO_LATEST_TIME_PREFIX = "sibionics_managed_gs1pro_latest_time_"
     private const val PREF_GS1PRO_LATEST_AUTO_PREFIX = "sibionics_managed_gs1pro_latest_auto_"
     private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
@@ -505,6 +506,7 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_VALIDATED_PREFIX + id)
                 remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
                 remove(PREF_GS1PRO_DELTA10_PREFIX + id)
+                remove(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_TIME_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_AUTO_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_RAW_PREFIX + id)
@@ -1080,14 +1082,23 @@ object SibionicsRegistry {
     fun loadGs1ProWatermark(context: Context, sensorId: String): Int =
         prefs(context).getInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, 0)
 
-    /** Latest display-anchor delta (display - current, mmol/L x10) for
-     *  resume fallback; null when never learned. */
-    fun loadGs1ProDelta10(context: Context, sensorId: String): Int? =
-        prefs(context).getInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, Int.MIN_VALUE)
-            .takeIf { it != Int.MIN_VALUE }
+    /** Persisted display anchor (record index, delta display-current in
+     *  mmol/L x10) for resume fallback; null when never learned. The index
+     *  travels with the delta so a correction is never applied to records
+     *  before the anchor it came from. */
+    fun loadGs1ProAnchor(context: Context, sensorId: String): Pair<Int, Int>? {
+        val index = prefs(context).getInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, -1)
+        if (index < 0) return null
+        val delta = prefs(context).getInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, Int.MIN_VALUE)
+        if (delta == Int.MIN_VALUE) return null
+        return index to delta
+    }
 
-    fun saveGs1ProDelta10(context: Context, sensorId: String, delta10: Int) {
-        prefs(context).edit().putInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, delta10).apply()
+    fun saveGs1ProAnchor(context: Context, sensorId: String, anchorIndex: Int, delta10: Int) {
+        prefs(context).edit()
+            .putInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, anchorIndex)
+            .putInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, delta10)
+            .apply()
     }
 
     fun saveGs1ProWatermark(context: Context, sensorId: String, watermark: Int) {
