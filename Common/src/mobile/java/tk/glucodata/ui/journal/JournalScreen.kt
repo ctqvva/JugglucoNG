@@ -167,8 +167,10 @@ fun JournalScreen(
     }
     // Not keyed on the history: the markers do not depend on it, and keying on
     // it rebuilt them — and so recomposed the chart — on every new reading.
-    val markers = remember(filteredEntries, presetsById, foodsById, unit) {
-        buildJournalChartMarkers(filteredEntries, presetsById, unit, foodsById)
+    val markerContext = androidx.compose.ui.platform.LocalContext.current
+    val markerLocales = androidx.compose.ui.platform.LocalConfiguration.current.locales
+    val markers = remember(filteredEntries, presetsById, foodsById, unit, markerContext, markerLocales) {
+        buildJournalChartMarkers(filteredEntries, presetsById, unit, foodsById, context = markerContext)
     }
     val entriesById = remember(filteredEntries) { filteredEntries.associateBy { it.id } }
     val selectedPointTimestamp = viewportSnapshot?.selectedPoint?.timestamp

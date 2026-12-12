@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.inDisplayUnit
+import tk.glucodata.ui.util.rememberDisplayDurationHours
+import tk.glucodata.ui.util.rememberDisplayDurationDays
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -2816,12 +2818,10 @@ fun SensorCard(
                                     sensor.isSensorExpired -> stringResource(R.string.expired)
                                     sensor.sensorRemainingHours <= 0 -> stringResource(R.string.expired)
                                     // The row is labelled "Remaining", so the value is just the duration.
-                                    sensor.sensorRemainingHours <= 24 -> stringResource(R.string.sensor_age_hours, sensor.sensorRemainingHours)
-                                    else -> {
-                                        val days = sensor.sensorRemainingHours / 24
-                                        val hours = sensor.sensorRemainingHours % 24
-                                        stringResource(R.string.days_hours_remaining, days, hours)
-                                    }
+                                    else -> rememberDisplayDurationHours(
+                                        sensor.sensorRemainingHours,
+                                        splitDays = sensor.sensorRemainingHours > 24,
+                                    )
                                 }
                                 val remainColor = when {
                                     sensor.isSensorExpired || sensor.sensorRemainingHours <= 0 -> MaterialTheme.colorScheme.error
@@ -2840,13 +2840,10 @@ fun SensorCard(
                             }
 
                             if (sensor.sensorAgeHours >= 0) {
-                                val ageText = if (sensor.sensorAgeHours < 24) {
-                                    stringResource(R.string.sensor_age_hours, sensor.sensorAgeHours)
-                                } else {
-                                    val days = sensor.sensorAgeHours / 24
-                                    val hours = sensor.sensorAgeHours % 24
-                                    stringResource(R.string.sensor_age_days_hours, days, hours)
-                                }
+                                val ageText = rememberDisplayDurationHours(
+                                    sensor.sensorAgeHours,
+                                    splitDays = sensor.sensorAgeHours >= 24,
+                                )
                                 DataRow(stringResource(R.string.sensor_age), ageText)
                             }
                         }
@@ -3182,7 +3179,7 @@ fun SensorCard(
                                         val timeText = if (cal.timestampMs > 0) {
                                             calDateFormat.format(java.util.Date(cal.timestampMs))
                                         } else {
-                                            "${cal.timeOffsetMinutes}m"
+                                            stringResource(R.string.minutes_short_format, cal.timeOffsetMinutes)
                                         }
                                         Text(
                                             text = timeText,
@@ -3405,7 +3402,7 @@ fun SensorCard(
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                         ) {
                                             Text(
-                                                text = stringResource(R.string.auto_reset_days, daysValue),
+                                                text = rememberDisplayDurationDays(daysValue),
                                                 style = MaterialTheme.typography.labelLargeEmphasized,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

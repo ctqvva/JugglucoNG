@@ -90,6 +90,26 @@ class JournalChipPresentationTests {
         assertNull(journalMealMacroText(JournalMealMacros(0f, 0f), true, english))
     }
 
+    @Test
+    @Config(sdk = [32])
+    fun activityMarkerUsesTheSuppliedUiLocale() {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = JournalEntry(
+            id = 1L, timestamp = 10L, sensorSerial = null, type = JournalEntryType.ACTIVITY,
+            title = "Walk", note = null, amount = null, glucoseValueMgDl = null,
+            durationMinutes = 30, intensity = null, insulinPresetId = null, foodId = null,
+            proteinGrams = null, fatGrams = null, source = JournalEntrySource.MANUAL,
+            sourceRecordId = null, createdAt = 10L, updatedAt = 10L
+        )
+        fun localized(tag: String) = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+        )
+        val english = buildJournalChartMarkers(listOf(entry), emptyMap(), "mmol/L", context = localized("en-US"))
+        val russian = buildJournalChartMarkers(listOf(entry), emptyMap(), "mmol/L", context = localized("ru"))
+        assertEquals("30 min", english.single().detailText)
+        assertEquals("30 мин", russian.single().detailText)
+    }
+
     @Test fun mealPresetsUseDistinctLeadingFoodSymbolsWithAGenericFallback() {
         assertEquals(Symbols.RestaurantFilled, chartMealIcon(null))
         assertEquals(Symbols.RestaurantFilled, chartMealIcon(JournalMealShape.MIXED))
