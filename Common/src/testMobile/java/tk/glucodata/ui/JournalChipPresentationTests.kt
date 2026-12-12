@@ -31,6 +31,7 @@ import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.buildJournalChartMarkers
 import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMealMacroText
+import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.symbols.Symbols
 
 @RunWith(RobolectricTestRunner::class)
@@ -85,6 +86,9 @@ class JournalChipPresentationTests {
         val chinese = localized("zh-CN")
         assertEquals("P 10 g · F 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, english))
         assertEquals("Б 10 г · Ж 5 г", journalMealMacroText(JournalMealMacros(10f, 5f), true, russian))
+        assertEquals("12,5 г", journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, russian))
+        assertEquals("Б 10,5 г", journalMealMacroText(JournalMealMacros(10.5f, 0f), true, russian))
+        assertEquals("12.5 g", journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, english))
         assertEquals("蛋白 10 g · 脂肪 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, chinese))
         assertEquals("F 5 g", journalMealMacroText(JournalMealMacros(0f, 5f), true, english))
         assertNull(journalMealMacroText(JournalMealMacros(0f, 0f), true, english))
