@@ -2,7 +2,8 @@ package tk.glucodata.drivers.sibionics
 
 /**
  * Pure storage/lane policy for the GS1 Pro driver: per-record lane validity,
- * delta-carried one-minute Auto, and decided-record progress. The BLE
+ * delta-carried one-minute Auto, decided-record progress, and deterministic
+ * reconstruction across page ordering, backfill and restarts. The BLE
  * manager owns IO (Room/native stores, live publication); this class owns
  * the decisions the hardware captures showed were defect-prone, so they
  * are unit-testable without Android.
@@ -25,26 +26,31 @@ package tk.glucodata.drivers.sibionics
  *   current + delta, delta = (display − current) at the most recent valid
  *   display anchor *at or before* the record. At anchors Auto equals the
  *   firmware display verbatim. This assumes only that display is the
- *   firmware-calibrated value (directly evidenced above), not that the
- *   internal pipeline matches any particular core. No fitted factors, no
- *   repetition/interpolation of display values.
+ *   firmware-calibrated output (directly evidenced above), not that the
+ *   internal pipeline matches any particular core. No fitted correction
+ *   factors, no repetition/interpolation of display values.
  * - Raw lane: decrypted `current` unmodified (one-minute intermediate),
  *   kept as the independent comparison series. Decrypted
  *   `algorithm_glucose` stays diagnostic-only.
  *
- * Anchor discipline:
- * - Anchors are (index, delta) pairs. A delta is applied only to records
- *   at or after its anchor index — never retrospectively to earlier
- *   records — and only within [MAX_CORRECTION_AGE_INDEXES]. The bound is
- *   3× the five-record display cadence: it tolerates two missed display
- *   ticks while bounding staleness error (observed delta drift between
- *   captures is ≲2 mmol/L×10 per 5 min, so 15 records caps drift exposure
- *   at roughly 0.6 mmol/L under observed drift rates). Older corrections
- *   are treated as absent (record stores Raw only).
- * - The persisted anchor is the newest one; older backfill anchors never
- *   overwrite it. In-session anchors are kept in a floor map so
- *   chronological, backfill and reconnect acquisitions evaluate the same
- *   records identically.
+ * Anchor discipline (deterministic reconstruction):
+ * - Anchors are (index, delta) pairs. A delta applies only to records at
+ *   or after its anchor index — never retrospectively to earlier records —
+ *   and only within [MAX_CORRECTION_AGE_INDEXES]: three display ticks,
+ *   tolerating two missed ticks; beyond that the correction is treated as
+ *   absent rather than extrapolated.
+ * - Anchors are discovered from the records themselves, so evaluation is a
+ *   pure function of the record set plus the anchor set. When a late
+ *   anchor arrives for records already evaluated without it (live-first
+ *   delivery), those records are *revised* in the same evaluate call:
+ *   the manager overwrites their stored rows, making final stored history
+ *   identical whether delivery was chronological, backfill-first, or
+ *   live-first.
+ * - Persistence keeps the single anchor the watermark needs (floor anchor
+ *   at the watermark) plus the watermark itself. After a restart, the
+ *   session resumes from the watermark, re-discovers later anchors in
+ *   index order, and records before the watermark already carry revisions
+ *   applied before the restart — equivalent to uninterrupted evaluation.
  *
  * Validity (per record, arrival-order independent):
  * - Both lanes require presentCstate==0 (GS3 EU record-level forwarding
@@ -67,8 +73,7 @@ package tk.glucodata.drivers.sibionics
  */
 internal class SibionicsGs1ProStoragePolicy(
     initialWatermark: Int = 0,
-    initialAnchorIndex: Int = -1,
-    initialDelta10: Int? = null,
+    seededAnchor: Pair<Int, Int>? = null,
 ) {
     /** One storable record's lane values in mg/dL; null = lane absent here. */
     data class Decision(
@@ -88,75 +93,118 @@ internal class SibionicsGs1ProStoragePolicy(
         val storedRawMgdl: Float get() = rawMgdl ?: 0f
     }
 
+    /** Outcome of one [evaluate] call: newly decided storable records, plus
+     *  revisions for previously evaluated records whose Auto changed because
+     *  a late anchor landed at-or-before them. The manager overwrites
+     *  revision rows (stores are idempotent by timestamp/slot). */
+    data class EvaluationResult(
+        val decisions: List<Decision>,
+        val revisions: List<Decision>,
+    )
+
     /** Contiguous decided watermark: every index <= watermark is decided
      *  (stored successfully or intentionally invalid). */
     var watermark: Int = initialWatermark.coerceAtLeast(0)
         private set
 
-    /** Anchors registered this session by record index: delta
-     *  (display − current, mmol/L ×10) at each valid display record. */
-    private val anchors = java.util.TreeMap<Int, Int>()
+    /** Anchors by record index: delta (display − current, mmol/L ×10) at
+     *  each valid display record. Seeded with the persisted floor anchor. */
+    private val anchors = java.util.TreeMap<Int, Int>().apply {
+        if (seededAnchor != null) put(seededAnchor.first, seededAnchor.second)
+    }
 
-    /** Persisted resume anchor (index, delta), -1/null when never learned. */
-    private val seedAnchorIndex: Int = initialAnchorIndex
-    private val seedDelta10: Int? = initialDelta10
+    /** Newest anchor index known, -1 when none. */
+    val newestAnchorIndex: Int get() = anchors.keys.maxOrNull() ?: -1
 
-    /** Newest anchor index known (in-session or seed), -1 when none. */
-    var newestAnchorIndex: Int = initialAnchorIndex
+    /** Delta of the newest anchor, if any. */
+    fun deltaAtNewestAnchor(): Int? = anchors[newestAnchorIndex]
+
+    /** True when the most recent [evaluate] registered any new anchor. */
+    var anchorsChanged: Boolean = false
         private set
 
-    /** Delta of the newest anchor, for persistence by the manager. */
-    fun deltaAtNewestAnchor(): Int? =
-        anchors[newestAnchorIndex] ?: seedDelta10.takeIf { newestAnchorIndex == seedAnchorIndex }
-
-    /** True when the most recent [evaluate] registered an anchor newer than
-     *  any previously known (the only case worth persisting). */
-    var anchorUpdated: Boolean = false
-        private set
+    /**
+     * The (index, delta) pair worth persisting: the floor anchor at the
+     * watermark. It is the only anchor a restart needs — later anchors are
+     * re-discovered in index order by resumed delivery, and earlier ones
+     * cannot affect future records. Null when no anchor is at-or-before
+     * the watermark.
+     */
+    fun persistableAnchor(): Pair<Int, Int>? =
+        anchors.floorEntry(watermark)?.let { it.key to it.value }
 
     private val decidedAboveWatermark = mutableSetOf<Int>()
 
-    fun evaluate(records: List<SibionicsV3Protocol.Message.GsRecord>): List<Decision> {
-        anchorUpdated = false
+    /** Evaluated record inputs retained for revision, pruned to a window
+     *  behind the watermark. Bounded by sensor life in the worst case;
+     *  the window keeps memory proportional to recent delivery disorder. */
+    private val recordsByIndex = java.util.TreeMap<Int, SibionicsV3Protocol.Message.GsRecord>()
+    private val emittedAutoByIndex = mutableMapOf<Int, Float?>()
+
+    fun evaluate(records: List<SibionicsV3Protocol.Message.GsRecord>): EvaluationResult {
+        anchorsChanged = false
         val decisions = ArrayList<Decision>()
+        val batchIndexes = mutableSetOf<Int>()
+        val newAnchorIndexes = ArrayList<Int>()
         for (rec in records.sortedBy { it.index }) {
             if (rec.index <= watermark) continue
+            batchIndexes.add(rec.index)
+            recordsByIndex[rec.index] = rec
             val displayValid = rec.displayGlucose in RANGE && rec.presentCstate == 0
             val currentDecoded = decryptGlucoseField(rec.current)
             val rawValid = currentDecoded in RANGE && rec.presentCstate == 0 && rec.dstate == 1
             if (displayValid && rawValid) {
                 val delta = rec.displayGlucose - currentDecoded
-                anchors[rec.index] = delta
-                if (rec.index > newestAnchorIndex) {
-                    newestAnchorIndex = rec.index
-                    anchorUpdated = true
+                if (anchors[rec.index] != delta) {
+                    anchors[rec.index] = delta
+                    anchorsChanged = true
+                    newAnchorIndexes.add(rec.index)
                 }
             }
-            val autoMgdl = when {
-                displayValid -> rec.displayGlucose.toMgdl()
-                rawValid -> {
-                    val delta = deltaFor(rec.index)
-                    val carried = if (delta != null) currentDecoded + delta else null
-                    if (carried != null && carried in RANGE) carried.toMgdl() else null
-                }
-                else -> null
-            }
+            val autoMgdl = computeAuto(rec, displayValid, rawValid, currentDecoded)
             val rawMgdl = if (rawValid) currentDecoded.toMgdl() else null
             if (autoMgdl != null || rawMgdl != null) {
-                decisions += Decision(
-                    index = rec.index,
-                    autoMgdl = autoMgdl,
-                    rawMgdl = rawMgdl,
-                    tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
-                )
+                val decision = Decision(rec.index, autoMgdl, rawMgdl, tempOf(rec))
+                decisions += decision
+                emittedAutoByIndex[rec.index] = autoMgdl
             } else {
                 // Invalid in both lanes: no firmware anchor/value to store.
                 // Decided now, no storage IO involved.
                 decidedAboveWatermark.add(rec.index)
+                emittedAutoByIndex[rec.index] = null
             }
         }
         advanceWatermark()
-        return decisions
+
+        // Revision pass: anchors registered by this batch may be the floor
+        // anchor for records evaluated in earlier batches (live-first
+        // delivery). Recompute those with the now-complete anchor set and
+        // emit revisions for any whose Auto changed (including null ->
+        // value, the previously-missing-Auto reconstruction).
+        val revisions = ArrayList<Decision>()
+        if (newAnchorIndexes.isNotEmpty()) {
+            val affected = java.util.TreeSet<Int>()
+            for (anchorIndex in newAnchorIndexes) {
+                val nextAnchor = anchors.higherKey(anchorIndex) ?: Int.MAX_VALUE
+                affected.addAll(recordsByIndex.subMap(anchorIndex, nextAnchor).keys)
+            }
+            for (index in affected) {
+                if (index in batchIndexes) continue
+                val rec = recordsByIndex[index] ?: continue
+                val recomputed = computeAutoFromRecord(rec)
+                if (recomputed != emittedAutoByIndex[index]) {
+                    emittedAutoByIndex[index] = recomputed
+                    revisions += Decision(
+                        index = index,
+                        autoMgdl = recomputed,
+                        rawMgdl = if (isRawValid(rec)) decryptGlucoseField(rec.current).toMgdl() else null,
+                        tempC = tempOf(rec),
+                    )
+                }
+            }
+        }
+        pruneRecordCache()
+        return EvaluationResult(decisions, revisions)
     }
 
     /** Storage succeeded for [indexes]: decide them and advance. */
@@ -165,29 +213,59 @@ internal class SibionicsGs1ProStoragePolicy(
         advanceWatermark()
     }
 
+    private fun computeAuto(
+        rec: SibionicsV3Protocol.Message.GsRecord,
+        displayValid: Boolean,
+        rawValid: Boolean,
+        currentDecoded: Int,
+    ): Float? = when {
+        displayValid -> rec.displayGlucose.toMgdl()
+        rawValid -> {
+            val delta = deltaFor(rec.index)
+            val carried = if (delta != null) currentDecoded + delta else null
+            if (carried != null && carried in RANGE) carried.toMgdl() else null
+        }
+        else -> null
+    }
+
+    private fun computeAutoFromRecord(rec: SibionicsV3Protocol.Message.GsRecord): Float? {
+        val displayValid = rec.displayGlucose in RANGE && rec.presentCstate == 0
+        val currentDecoded = decryptGlucoseField(rec.current)
+        return computeAuto(rec, displayValid, isRawValid(rec, currentDecoded), currentDecoded)
+    }
+
+    private fun isRawValid(rec: SibionicsV3Protocol.Message.GsRecord): Boolean =
+        isRawValid(rec, decryptGlucoseField(rec.current))
+
+    private fun isRawValid(rec: SibionicsV3Protocol.Message.GsRecord, currentDecoded: Int): Boolean =
+        currentDecoded in RANGE && rec.presentCstate == 0 && rec.dstate == 1
+
+    private fun tempOf(rec: SibionicsV3Protocol.Message.GsRecord): Float =
+        (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f
+
     /**
-     * Delta applicable to [index]: the nearest anchor at or before it
-     * (in-session floor anchor or the persisted seed), within
-     * [MAX_CORRECTION_AGE_INDEXES]. A future anchor is never applied to an
-     * earlier record.
+     * Delta applicable to [index]: the nearest anchor at or before it,
+     * within [MAX_CORRECTION_AGE_INDEXES]. A future anchor is never
+     * applied to an earlier record.
      */
     private fun deltaFor(index: Int): Int? {
-        var bestIndex = -1
-        var bestDelta: Int? = null
-        anchors.floorEntry(index)?.let { (anchorIndex, delta) ->
-            bestIndex = anchorIndex
-            bestDelta = delta
-        }
-        if (seedAnchorIndex in 0..index && seedAnchorIndex > bestIndex) {
-            bestIndex = seedAnchorIndex
-            bestDelta = seedDelta10
-        }
-        if (bestDelta == null || bestIndex < 0) return null
-        return bestDelta.takeIf { index - bestIndex <= MAX_CORRECTION_AGE_INDEXES }
+        val floor = anchors.floorEntry(index) ?: return null
+        return floor.value.takeIf { index - floor.key <= MAX_CORRECTION_AGE_INDEXES }
     }
 
     private fun advanceWatermark() {
         while (decidedAboveWatermark.remove(watermark + 1)) watermark++
+    }
+
+    private fun pruneRecordCache() {
+        // Revision only matters for records not yet superseded by a nearer
+        // anchor; retaining a bounded window behind the watermark keeps
+        // memory proportional to delivery disorder, not sensor life.
+        val cutoff = watermark - RECONSTRUCTION_WINDOW
+        while (recordsByIndex.isNotEmpty() && recordsByIndex.firstKey() < cutoff) {
+            val evicted = recordsByIndex.pollFirstEntry().key
+            emittedAutoByIndex.remove(evicted)
+        }
     }
 
     private fun Int.toMgdl(): Float = this / 10f * SibionicsConstants.MGDL_PER_MMOLL
@@ -203,11 +281,15 @@ internal class SibionicsGs1ProStoragePolicy(
 
         /**
          * Maximum anchor age (records = minutes at 1/min cadence) for
-         * delta carry: 3× the five-record display cadence. Tolerates two
-         * missed display ticks; beyond it the correction is treated as
-         * absent rather than extrapolated indefinitely.
+         * delta carry: three display ticks, tolerating two missed ticks;
+         * beyond it the correction is treated as absent rather than
+         * extrapolated indefinitely.
          */
         const val MAX_CORRECTION_AGE_INDEXES = 15
+
+        /** Records retained behind the watermark for revision on late
+         *  anchor arrival (delivery-disorder window). */
+        const val RECONSTRUCTION_WINDOW = 10_000
 
         /** AES-OFB glucose layer (spec §10.1) on a little-endian u16 field. */
         fun decryptGlucoseField(value: Int): Int {

@@ -238,7 +238,7 @@ class SibionicsGs1ProBleManager(
         lastPersistedWatermark = savedWatermark
         SibionicsRegistry.loadGs1ProAnchor(context, SerialNumber)?.let { (anchorIndex, delta10) ->
             lastPersistedAnchorIndex = anchorIndex
-            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, anchorIndex, delta10)
+            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, anchorIndex to delta10)
         } ?: run {
             storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark)
         }
@@ -1044,24 +1044,28 @@ class SibionicsGs1ProBleManager(
             Log.w(TAG, "page not stored: no authoritative activation anchor serial=$SerialNumber")
             return
         }
-        val decisions = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
+        val evaluation = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
+        val decisions = evaluation.decisions
         persistWatermarkLocked()
-        synchronized(storeLock) {
-            // Persist only the newest anchor: older backfill anchors must
-            // never overwrite it (they remain available in-session).
-            if (storagePolicy.anchorUpdated &&
-                storagePolicy.newestAnchorIndex > lastPersistedAnchorIndex
-            ) {
-                val delta = storagePolicy.deltaAtNewestAnchor()
-                if (delta != null) {
-                    lastPersistedAnchorIndex = storagePolicy.newestAnchorIndex
-                    Applic.app?.let {
-                        SibionicsRegistry.saveGs1ProAnchor(
-                            it, SerialNumber, storagePolicy.newestAnchorIndex, delta,
-                        )
-                    }
-                }
+        persistAnchorLocked()
+        // Revisions rewrite rows evaluated before a late anchor landed;
+        // merge them into this batch's store (idempotent by timestamp/slot).
+        val revisionReadings = evaluation.revisions.mapNotNull { revision ->
+            val sampleMs = activationAnchorMs + revision.index * RECORD_INTERVAL_MS
+            if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
+                null
+            } else {
+                StoredReading(
+                    index = revision.index,
+                    sampleMs = sampleMs,
+                    autoMgdl = revision.autoMgdl ?: Float.NaN,
+                    rawMgdl = revision.rawMgdl ?: Float.NaN,
+                    tempC = revision.tempC,
+                )
             }
+        }
+        if (revisionReadings.isNotEmpty()) {
+            Log.i(TAG, "revising ${revisionReadings.size} record(s) with late anchor(s)")
         }
         val readings = ArrayList<StoredReading>(decisions.size)
         val driftDropped = ArrayList<Int>()
@@ -1085,15 +1089,18 @@ class SibionicsGs1ProBleManager(
             synchronized(storeLock) {
                 storagePolicy.commitStored(driftDropped)
                 persistWatermarkLocked()
+                persistAnchorLocked()
             }
         }
         val skipped = action.records.size - readings.size
         if (skipped > 0) {
             Log.w(TAG, "page skipped $skipped record(s) serial=$SerialNumber")
         }
-        if (readings.isEmpty()) return
+        val batchReadings = readings + revisionReadings
+        if (batchReadings.isEmpty()) return
         val generation = sessionGeneration
         storeExecutor.execute {
+            val readings = batchReadings
             synchronized(storeLock) {
                 if (generation != sessionGeneration || failedGeneration == generation) {
                     Log.w(
@@ -1122,6 +1129,7 @@ class SibionicsGs1ProBleManager(
                 synchronized(storeLock) {
                     storagePolicy.commitStored(readings.map { it.index })
                     persistWatermarkLocked()
+                    persistAnchorLocked()
                 }
                 Log.i(
                     TAG,
@@ -1131,6 +1139,12 @@ class SibionicsGs1ProBleManager(
                 readings.filter { it.hasRaw }.maxByOrNull { it.index }?.let {
                     noteRaw(it.index, it.rawMgdl)
                 }
+                // A revision of the currently-displayed Auto record updates
+                // the snapshot value (no re-publication; history is corrected).
+                revisionReadings
+                    .filter { it.index == latestIndex && it.hasAuto }
+                    .maxByOrNull { it.index }
+                    ?.let { latestGlucoseMgdl = it.autoMgdl }
                 // Live publication follows the Auto lane only: raw-only
                 // minutes update history/graph/snapshot-raw, never the
                 // current Auto measurement.
@@ -1175,6 +1189,25 @@ class SibionicsGs1ProBleManager(
 
     private fun toDisplay(mgdl: Float): Float =
         if (Applic.unit == 1) mgdl / SibionicsConstants.MGDL_PER_MMOLL else mgdl
+
+    /**
+     * Persist the floor anchor at the watermark when it advanced beyond
+     * the last persisted index. Persisting only that anchor is sufficient:
+     * later anchors are re-discovered in index order after a restart, and
+     * records before the watermark were already revised in-session when
+     * their anchors landed. Caller holds storeLock (or enters it here).
+     */
+    private fun persistAnchorLocked() {
+        synchronized(storeLock) {
+            val candidate = storagePolicy.persistableAnchor()
+            if (candidate != null && candidate.first > lastPersistedAnchorIndex) {
+                lastPersistedAnchorIndex = candidate.first
+                Applic.app?.let {
+                    SibionicsRegistry.saveGs1ProAnchor(it, SerialNumber, candidate.first, candidate.second)
+                }
+            }
+        }
+    }
 
     /** Persist the policy watermark when it changed. */
     private fun persistWatermarkLocked() {
