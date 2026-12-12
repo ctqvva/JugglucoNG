@@ -1623,6 +1623,7 @@ public class Natives {
 
         // CareSens Air (cpp/air/java.cpp)
         public static native byte[] airGetPin(long dataptr);
+        public static native byte[] airGetQrSerial(long dataptr);
 
         public static native long airManagedExistingStart(long dataptr);
         public static native int airManagedExistingTail(long dataptr);

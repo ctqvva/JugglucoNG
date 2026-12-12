@@ -1,15 +1,107 @@
 package tk.glucodata
 
+import android.content.Context
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
 object NotificationMultiSensorSource {
+    const val UNAVAILABLE_VALUE = "—"
+
+    // A cold-start history lookup must never block a render/callback. Fresh or
+    // retained snapshots and already-loaded chart history seed the same cache.
+    private const val AGE_LOOKUP_INTERVAL_MS = 5 * 60_000L
+    private val ageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ageLock = Any()
+    private class AgeEntry(var timestamp: Long = 0L, var nextLookup: Long = 0L, var pending: Boolean = false)
+    private val ages = object : LinkedHashMap<String, AgeEntry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AgeEntry>?): Boolean = size > 64
+    }
+
+    @JvmStatic
+    fun latestReadingMillis(sensorId: String?, knownMillis: Long): Long {
+        if (sensorId.isNullOrBlank()) return 0L
+        val id = SensorIdentity.resolveAppSensorId(sensorId) ?: sensorId
+        val now = SystemClock.elapsedRealtime()
+        val entry: AgeEntry
+        val schedule: Boolean
+        val timestamp: Long
+        synchronized(ageLock) {
+            entry = ages.getOrPut(id) { AgeEntry() }
+            if (knownMillis > entry.timestamp) {
+                entry.timestamp = knownMillis
+                entry.nextLookup = now + AGE_LOOKUP_INTERVAL_MS
+            }
+            timestamp = entry.timestamp
+            schedule = knownMillis <= 0L && !entry.pending && now >= entry.nextLookup
+            if (schedule) {
+                entry.pending = true
+                entry.nextLookup = now + AGE_LOOKUP_INTERVAL_MS
+            }
+        }
+        if (schedule) ageScope.launch {
+            val stored = runCatching {
+                val latest = HistoryRepositoryAccess.getLatestTimestampForSensorBlocking(id)
+                if (latest > 0L) latest else NotificationHistorySource.getDisplayHistory(
+                    System.currentTimeMillis() - DisplayTrendSource.TREND_WINDOW_MS, Applic.unit == 1, id
+                ).maxOfOrNull { it.timestamp } ?: 0L
+            }.getOrDefault(0L)
+            val changed = synchronized(ageLock) {
+                entry.pending = false
+                if (ages[id] !== entry || stored <= entry.timestamp) false else {
+                    entry.timestamp = stored
+                    true
+                }
+            }
+            if (changed) {
+                // Visual refresh only, no new glucose or alarm publication.
+                Notify.scheduleDataChangedRefresh()
+                GlucoseUpdateBroadcaster.sendNow()
+            }
+        }
+        return timestamp
+    }
+
+    @JvmStatic
+    fun unavailableValue(context: Context, readingMillis: Long): String =
+        if (readingMillis > 0L) "$UNAVAILABLE_VALUE ${SensorReadingAge.format(context, readingMillis)}"
+        else UNAVAILABLE_VALUE
+
+    @JvmStatic
+    fun unavailableTimestampValue(context: Context, readingMillis: Long): String =
+        if (readingMillis > 0L) "$UNAVAILABLE_VALUE ${SensorReadingAge.formatTimestamp(context, readingMillis)}"
+        else UNAVAILABLE_VALUE
+
+    @JvmStatic
+    fun timestampedValueItems(context: Context, peers: List<PeerCurrent>): List<NotificationChartDrawer.ValueItem> =
+        peers.map { peer ->
+            NotificationChartDrawer.ValueItem(
+                peer.snapshot?.fullFormatted ?: unavailableTimestampValue(context, peer.latestTimestampMillis),
+                peer.colorArgb,
+                peer.snapshot?.rate ?: Float.NaN
+            )
+        }
+
+    /** One compact line per selected sensor, without age or raw/calibration lanes. */
+    @JvmStatic
+    fun statusIconPeerTexts(peers: List<NotificationChartDrawer.ValueItem?>?): List<String> =
+        peers.orEmpty().mapNotNull { peer ->
+            val text = peer?.text?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (text == UNAVAILABLE_VALUE || text.startsWith("$UNAVAILABLE_VALUE ")) UNAVAILABLE_VALUE
+            else text.substringBefore(" · ")
+        }
+
     /**
      * One selected peer (non-primary) sensor with its current snapshot.
-     * [snapshot] is null when the peer has no fresh reading; such peers are
-     * skipped for value items but still chart their history.
+     * [snapshot] is null when the peer has no fresh reading.
      */
-    class PeerCurrent(
+    class PeerCurrent @JvmOverloads constructor(
         @JvmField val sensorId: String,
         @JvmField val snapshot: CurrentDisplaySource.Snapshot?,
-        @JvmField val colorArgb: Int
+        @JvmField val colorArgb: Int,
+        @JvmField val latestTimestampMillis: Long = snapshot?.timeMillis ?: 0L
     )
 
     /** Every sensor that could be displayed: the primary, native's, and the connected ones. */
@@ -38,31 +130,45 @@ object NotificationMultiSensorSource {
     @JvmStatic
     fun peerCurrents(maxAgeMillis: Long, primarySensorId: String?): List<PeerCurrent> {
         val selected = selectedSensorIds(primarySensorId)
-        if (selected.size <= 1) return emptyList()
+        val peers = selected.filterNot { !primarySensorId.isNullOrBlank() && SensorIdentity.matches(it, primarySensorId) }
+        if (peers.isEmpty()) return emptyList()
         val selectedColors = SensorVisuals.distinctColorArgbMap(selected)
-        return selected.drop(1).map { sensorId ->
-            val snapshot = runCatching {
+        val now = System.currentTimeMillis()
+        return peers.map { sensorId ->
+            val resolved = runCatching {
                 CurrentDisplaySource.resolveCurrent(
                     maxAgeMillis,
                     sensorId,
                     DisplayTrendSource.TREND_WINDOW_MS
                 )
-            }.getOrNull()
+            }.getOrNull()?.takeIf {
+                SensorIdentity.matches(it.sensorId, sensorId)
+            }
+            val snapshot = resolved?.takeIf {
+                NotificationRefreshPolicy.isFresh(it.timeMillis, now, maxAgeMillis)
+            }
             val color = selectedColors.entries.firstOrNull { (selectedId, _) ->
                 SensorIdentity.matches(selectedId, sensorId)
             }?.value ?: SensorVisuals.colorArgb(sensorId)
-            PeerCurrent(sensorId, snapshot, color)
+            PeerCurrent(sensorId, snapshot, color, latestReadingMillis(sensorId, resolved?.timeMillis ?: 0L))
         }
     }
 
     @JvmStatic
-    fun valueItems(peerCurrents: List<PeerCurrent>): List<NotificationChartDrawer.ValueItem> =
+    @JvmOverloads
+    fun valueItems(
+        peerCurrents: List<PeerCurrent>,
+        includeUnavailable: Boolean = false,
+        includeAge: Boolean = false
+    ): List<NotificationChartDrawer.ValueItem> =
         peerCurrents.mapNotNull { peer ->
-            val snapshot = peer.snapshot ?: return@mapNotNull null
+            val snapshot = peer.snapshot
+            if (snapshot == null && !includeUnavailable) return@mapNotNull null
             NotificationChartDrawer.ValueItem(
-                snapshot.fullFormatted,
+                snapshot?.fullFormatted ?: if (includeAge) unavailableValue(Applic.app, peer.latestTimestampMillis)
+                else UNAVAILABLE_VALUE,
                 peer.colorArgb,
-                snapshot.rate
+                snapshot?.rate ?: Float.NaN
             )
         }
 

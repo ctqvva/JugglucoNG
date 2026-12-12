@@ -170,7 +170,8 @@ internal object HealthConnectActivitySync {
             if (trigger == Trigger.PERIODIC && !permissions.canReadInBackground) return
 
             val repository = JournalRepository()
-            val counts = HealthConnectActivityImporter(access.client, preferences(context)).sync(
+            val importer = HealthConnectActivityImporter(context, access.client, preferences(context))
+            val counts = importer.sync(
                 permissions,
                 isEnabled = { isEnabled(context) },
                 write = repository::upsertHealthConnectActivity,
@@ -178,6 +179,13 @@ internal object HealthConnectActivitySync {
             Log.i(TAG, "import finished trigger=$trigger exercise=${counts.exercise} steps=${counts.steps} " +
                 "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +
                 "filtered=${counts.filtered} deletedAtSource=${counts.deleted}")
+            if (permissions.exercise) {
+                importer.repairLegacyExerciseTitles(
+                    isEnabled = { isEnabled(context) },
+                    hasLegacyTitles = repository::hasLegacyHealthConnectExerciseTitles,
+                    rename = repository::renameLegacyHealthConnectExercise,
+                )
+            }
         }
     }
 

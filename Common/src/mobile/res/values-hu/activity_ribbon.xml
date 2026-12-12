@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Séta</string>
+    <string name="activity_ribbon_running">Futás</string>
+    <string name="activity_ribbon_cycling">Kerékpározás</string>
+    <string name="activity_ribbon_swimming">Úszás</string>
+    <string name="activity_ribbon_strength">Erősítő edzés</string>
+    <string name="activity_ribbon_workout">Edzés</string>
+</resources>

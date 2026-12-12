@@ -600,7 +600,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
     }
 
     // @RequiresApi(api = Build.VERSION_CODES.M)
-    private static boolean hasonAvailable = false;
     private static final Set<Long> availableInternetNetworks = ConcurrentHashMap.newKeySet();
     private static final NetworkHandoverPolicy networkHandoverPolicy = new NetworkHandoverPolicy();
     private static final Object networkTransitionLock = new Object();
@@ -725,7 +724,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
                     new ConnectivityManager.NetworkCallback() {
                         @Override
                         public void onAvailable(Network network) {
-                            hasonAvailable = true;
                             availableInternetNetworks.add(networkId(network));
                             {
                                 if (doLog) {
@@ -773,6 +771,7 @@ public class Applic extends Application implements androidx.work.Configuration.P
 
                         @Override
                         public void onCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities) {
+                            if (!doLog) return;
                             var down = networkCapabilities.getLinkDownstreamBandwidthKbps();
                             var up = networkCapabilities.getLinkUpstreamBandwidthKbps();
                             var wifi = networkCapabilities.hasTransport(TRANSPORT_WIFI);
@@ -825,7 +824,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
                             if (wearos) {
                                 MessageSender.reinit();
                             }
-                            // if(hasonAvailable)
                             if (wearos) {
                                 Applic.wakemirrors();
                                 Applic.scheduler.schedule(() -> {

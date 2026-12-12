@@ -140,6 +140,7 @@ import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryInput
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalFood
 import tk.glucodata.data.journal.JournalInsulinPreset
@@ -151,6 +152,10 @@ import tk.glucodata.data.journal.JournalFoodUse
 import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.healthConnectExerciseId
+import tk.glucodata.ui.loggedActivityIntensity
+import tk.glucodata.ui.LocalActivityChartHistory
+import tk.glucodata.ui.RibbonExercise
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -185,7 +190,9 @@ data class JournalEntryDraft(
     val pairWithDose: Boolean = false,
     val pairedAmountText: String = "",
     val foodItems: List<JournalDraftFoodItem> = emptyList(),
-    val recordFoodUses: Boolean = false
+    val recordFoodUses: Boolean = false,
+    // Preserve the saved value the forecast uses even when the editor cannot prove it was chosen.
+    val unselectedImportedWorkoutIntensity: JournalIntensity? = null,
 )
 
 data class JournalDoseProfile(
@@ -263,6 +270,7 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
+            loggedActivityIntensity = entry.loggedActivityIntensity(),
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
@@ -403,6 +411,7 @@ fun JournalEntrySheet(
     val activeFoods = remember(foods) { foods.filter { !it.isArchived } }
     val foodPicker = rememberFoodPickerState(activeFoods)
     val foodSuggestions = remember(activeFoods) { FoodCatalog.suggestions(activeFoods) }
+    val providerWorkouts = LocalActivityChartHistory.current?.exercises?.value.orEmpty()
     val initialDraft = remember(
         existingEntry?.id,
         initialType,
@@ -420,7 +429,10 @@ fun JournalEntrySheet(
             unit = unit,
             suggestedGlucoseMgDl = suggestedGlucoseMgDl,
             suggestedChartAnchorGlucoseMgDl = suggestedChartAnchorGlucoseMgDl,
-            suggestedAmountFraction = suggestedAmountFraction
+            suggestedAmountFraction = suggestedAmountFraction,
+            originalWorkout = existingEntry?.healthConnectExerciseId?.let { key ->
+                providerWorkouts.firstOrNull { it.recordKey == key }
+            },
         )
     }
     var draft by remember(
@@ -1186,14 +1198,15 @@ internal fun restoredFoodItem(food: JournalFood, entry: JournalEntry): JournalDr
     return JournalDraftFoodItem(snapshot, tk.glucodata.data.food.FoodAmount(1f), rememberUse = false)
 }
 
-private fun buildDraft(
+internal fun buildDraft(
     existingEntry: JournalEntry?,
     initialType: JournalEntryType,
     selectedTimestamp: Long,
     unit: String,
     suggestedGlucoseMgDl: Float? = null,
     suggestedChartAnchorGlucoseMgDl: Float? = null,
-    suggestedAmountFraction: Float? = null
+    suggestedAmountFraction: Float? = null,
+    originalWorkout: RibbonExercise? = null,
 ): JournalEntryDraft {
     if (existingEntry == null) {
         return JournalEntryDraft(
@@ -1228,7 +1241,10 @@ private fun buildDraft(
         glucoseText = existingEntry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty(),
         durationText = existingEntry.durationMinutes?.toString().orEmpty(),
         note = existingEntry.note.orEmpty(),
-        intensity = existingEntry.intensity,
+        intensity = if (existingEntry.healthConnectExerciseId != null) {
+            existingEntry.loggedActivityIntensity(originalWorkout)
+        } else existingEntry.intensity,
+        unselectedImportedWorkoutIntensity = existingEntry.healthConnectExerciseId?.let { existingEntry.intensity },
         insulinPresetId = existingEntry.insulinPresetId,
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
@@ -1456,7 +1472,7 @@ internal fun JournalEntryDraft.toInput(
                 title = titleValue,
                 note = noteValue,
                 durationMinutes = duration,
-                intensity = intensity,
+                intensity = intensity ?: unselectedImportedWorkoutIntensity,
                 glucoseValueMgDl = chartAnchorGlucoseMgDl
             )
         }
@@ -3218,7 +3234,7 @@ private fun journalMarkerDetail(
         }
 
         JournalEntryType.ACTIVITY -> {
-            entry.durationMinutes?.let { "${it}m" } ?: insulinPreset?.displayName.orEmpty()
+            entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) } ?: insulinPreset?.displayName.orEmpty()
         }
 
         JournalEntryType.NOTE -> {
@@ -3326,7 +3342,7 @@ private fun JournalEntryType.labelRes(): Int {
     }
 }
 
-private fun JournalIntensity.labelRes(): Int {
+internal fun JournalIntensity.labelRes(): Int {
     return when (this) {
         JournalIntensity.LIGHT -> R.string.journal_intensity_light
         JournalIntensity.MODERATE -> R.string.journal_intensity_moderate
