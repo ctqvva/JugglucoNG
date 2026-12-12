@@ -86,7 +86,7 @@ class SibionicsGs1ProDeltaEvaluationTest {
                 rec(60, 120, 115), rec(61, 120, 0xFF01), rec(62, 119, 0xFF01),
                 rec(63, 119, 0xFF01), rec(64, 121, 0xFF01), rec(65, 123, 116),
             ),
-        )
+        ).decisions
         val byIndex = decisions.associateBy { it.index }
         assertEquals(115 / 10f * 18f, byIndex.getValue(60).autoMgdl!!, 0.001f)
         // 61..64: current + delta(-5) -> 115, 114, 114, 116 (mmol x10 -> mg/dL)

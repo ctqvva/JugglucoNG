@@ -46,7 +46,7 @@ class SibionicsGs1ProStoragePolicyTest {
         // plausible-looking currentDecoded. Those records must not stall the
         // watermark forever: they are intentionally invalid, decided now.
         val policy = SibionicsGs1ProStoragePolicy()
-        val decisions = policy.evaluate((1..3).map { rec(it, dstate = 2) })
+        val decisions = policy.evaluate((1..3).map { rec(it, dstate = 2) }).decisions
         assertTrue(decisions.isEmpty())
         assertEquals(3, policy.watermark)
     }
@@ -57,7 +57,7 @@ class SibionicsGs1ProStoragePolicyTest {
         // first five-minute display tick carry a legitimate Raw (decrypted
         // current) value, stored decided — never indefinitely deferred.
         val policy = SibionicsGs1ProStoragePolicy()
-        val decisions = policy.evaluate(listOf(rec(1), rec(2)))
+        val decisions = policy.evaluate(listOf(rec(1), rec(2))).decisions
         assertEquals(listOf(1, 2), decisions.map { it.index })
         assertNull(decisions[0].autoMgdl)
         assertEquals(118 / 10f * 18f, decisions[0].rawMgdl!!, 0.001f)
@@ -70,18 +70,18 @@ class SibionicsGs1ProStoragePolicyTest {
         val policy = SibionicsGs1ProStoragePolicy()
         // Live page arrives first (idx 60 with valid display): Auto carries
         // the display value, Raw the decrypted current.
-        val live = policy.evaluate(listOf(rec(60, currentPlain = 120, displayPlain = 115)))
+        val live = policy.evaluate(listOf(rec(60, currentPlain = 120, displayPlain = 115))).decisions
         assertEquals(1, live.size)
         assertEquals(115 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
         assertEquals(120 / 10f * 18f, live[0].rawMgdl!!, 0.001f)
         // Earlier backfill minutes evaluate identically regardless of order.
         // No floor anchor at 55 yet (the idx60 anchor is in its future and
         // must never be applied retrospectively): Auto absent, Raw present.
-        val mid = policy.evaluate(listOf(rec(55, currentPlain = 121)))
+        val mid = policy.evaluate(listOf(rec(55, currentPlain = 121))).decisions
         assertEquals(1, mid.size)
         assertNull(mid[0].autoMgdl)
         assertEquals(121 / 10f * 18f, mid[0].rawMgdl!!, 0.001f)
-        val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
+        val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114))).decisions
         assertEquals(1, early.size)
         assertEquals(114 / 10f * 18f, early[0].autoMgdl!!, 0.001f)
         assertEquals(119 / 10f * 18f, early[0].rawMgdl!!, 0.001f)
@@ -101,7 +101,7 @@ class SibionicsGs1ProStoragePolicyTest {
                 rec(65, currentPlain = 120, displayPlain = 105), // anchor delta -15
                 rec(66, currentPlain = 118), // -> 103
             ),
-        )
+        ).decisions
         assertEquals(listOf(60, 61, 62, 65, 66), decisions.map { it.index })
         assertEquals(100 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
         assertEquals(102 / 10f * 18f, decisions[1].autoMgdl!!, 0.001f)
@@ -123,7 +123,7 @@ class SibionicsGs1ProStoragePolicyTest {
                 rec(48, currentPlain = 100, displayPlain = 90), // delta -10
                 rec(49, currentPlain = 115),
             ),
-        )
+        ).decisions
         assertNull(decisions[0].autoMgdl)
         assertEquals(90 / 10f * 18f, decisions[1].autoMgdl!!, 0.001f)
         assertEquals(105 / 10f * 18f, decisions[2].autoMgdl!!, 0.001f)
@@ -134,10 +134,10 @@ class SibionicsGs1ProStoragePolicyTest {
         // Seeded anchor (index 75, delta -7): record 80 is within the
         // 15-record correction age -> carried; record 91 is beyond it ->
         // Auto absent (Raw still stored), never extrapolated indefinitely.
-        val policy = SibionicsGs1ProStoragePolicy(initialAnchorIndex = 75, initialDelta10 = -7)
-        val fresh = policy.evaluate(listOf(rec(80, currentPlain = 120)))
+        val policy = SibionicsGs1ProStoragePolicy(seededAnchor = 75 to -7)
+        val fresh = policy.evaluate(listOf(rec(80, currentPlain = 120))).decisions
         assertEquals(113 / 10f * 18f, fresh[0].autoMgdl!!, 0.001f)
-        val stale = policy.evaluate(listOf(rec(91, currentPlain = 120)))
+        val stale = policy.evaluate(listOf(rec(91, currentPlain = 120))).decisions
         assertNull(stale[0].autoMgdl)
         assertEquals(120 / 10f * 18f, stale[0].rawMgdl!!, 0.001f)
     }
@@ -145,21 +145,24 @@ class SibionicsGs1ProStoragePolicyTest {
     @Test
     fun anchorAgeBoundStopsDeltaCarry() {
         val policy = SibionicsGs1ProStoragePolicy()
-        policy.evaluate(listOf(rec(60, currentPlain = 110, displayPlain = 100))) // delta -10
-        val atBound = policy.evaluate(listOf(rec(75, currentPlain = 112)))
+        policy.evaluate(listOf(rec(60, currentPlain = 110, displayPlain = 100))).decisions // delta -10
+        val atBound = policy.evaluate(listOf(rec(75, currentPlain = 112))).decisions
         assertEquals(102 / 10f * 18f, atBound[0].autoMgdl!!, 0.001f)
-        val beyond = policy.evaluate(listOf(rec(76, currentPlain = 112)))
+        val beyond = policy.evaluate(listOf(rec(76, currentPlain = 112))).decisions
         assertNull(beyond[0].autoMgdl)
         assertEquals(112 / 10f * 18f, beyond[0].rawMgdl!!, 0.001f)
     }
 
     @Test
     fun olderBackfillAnchorDoesNotBecomeNewest() {
-        val policy = SibionicsGs1ProStoragePolicy(initialAnchorIndex = 100, initialDelta10 = -3)
-        policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
+        val policy = SibionicsGs1ProStoragePolicy(seededAnchor = 100 to -3)
+        policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90))).decisions
         assertEquals(100, policy.newestAnchorIndex)
         assertEquals(-3, policy.deltaAtNewestAnchor())
-        assertFalse(policy.anchorUpdated)
+        // The backfill anchor registered (map changed) but is not the
+        // persistable floor anchor while the watermark sits below both.
+        assertTrue(policy.anchorsChanged)
+        assertNull(policy.persistableAnchor())
     }
 
     @Test
@@ -167,10 +170,10 @@ class SibionicsGs1ProStoragePolicyTest {
         val policy = SibionicsGs1ProStoragePolicy()
         // 30.0 mmol/L (300) is the plausible ceiling; 30.1+ is rejected in
         // both lanes even though far below the 0xFF00 sentinel space.
-        val atCeiling = policy.evaluate(listOf(rec(1, currentPlain = 300, displayPlain = 300)))
+        val atCeiling = policy.evaluate(listOf(rec(1, currentPlain = 300, displayPlain = 300))).decisions
         assertEquals(1, atCeiling.size)
         assertEquals(300 / 10f * 18f, atCeiling[0].autoMgdl!!, 0.001f)
-        val aboveCeiling = policy.evaluate(listOf(rec(2, currentPlain = 301, displayPlain = 301)))
+        val aboveCeiling = policy.evaluate(listOf(rec(2, currentPlain = 301, displayPlain = 301))).decisions
         assertTrue(aboveCeiling.isEmpty())
         // Invalid 2 is decided but blocked behind uncommitted 1.
         assertEquals(0, policy.watermark)
@@ -183,7 +186,7 @@ class SibionicsGs1ProStoragePolicyTest {
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(rec(1, currentPlain = 120, displayPlain = 115, presentCstate = 1)),
-        )
+        ).decisions
         assertTrue(decisions.isEmpty())
         assertEquals(1, policy.watermark)
     }
@@ -193,7 +196,7 @@ class SibionicsGs1ProStoragePolicyTest {
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(rec(1, currentPlain = 120, displayPlain = 115, dstate = 2)),
-        )
+        ).decisions
         assertEquals(1, decisions.size)
         assertNull(decisions[0].rawMgdl)
         assertEquals(115 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
@@ -211,7 +214,7 @@ class SibionicsGs1ProStoragePolicyTest {
                 rec(1, currentPlain = 0), // decoded 0: decided invalid
                 rec(2, currentPlain = 120, displayPlain = 115), // storable
             ),
-        )
+        ).decisions
         assertEquals(listOf(2), decisions.map { it.index })
         // Invalid record 1 decided immediately; storable 2 awaits commit.
         assertEquals(1, policy.watermark)
@@ -222,10 +225,10 @@ class SibionicsGs1ProStoragePolicyTest {
     @Test
     fun gapBlocksWatermarkUntilFilled() {
         val policy = SibionicsGs1ProStoragePolicy()
-        policy.evaluate(listOf(rec(2, currentPlain = 120, displayPlain = 115)))
+        policy.evaluate(listOf(rec(2, currentPlain = 120, displayPlain = 115))).decisions
         policy.commitStored(listOf(2))
         assertEquals(0, policy.watermark)
-        policy.evaluate(listOf(rec(1, currentPlain = 119, displayPlain = 115)))
+        policy.evaluate(listOf(rec(1, currentPlain = 119, displayPlain = 115))).decisions
         policy.commitStored(listOf(1))
         assertEquals(2, policy.watermark)
     }
@@ -234,11 +237,11 @@ class SibionicsGs1ProStoragePolicyTest {
     fun missingLaneIsNeverPopulatedWithTheOtherLane() {
         val policy = SibionicsGs1ProStoragePolicy()
         // Raw-only minute (display sentinel): stored Auto lane stays absent.
-        val rawOnly = policy.evaluate(listOf(rec(1, currentPlain = 120)))[0]
+        val rawOnly = policy.evaluate(listOf(rec(1, currentPlain = 120))).decisions[0]
         assertEquals(0f, rawOnly.storedAutoMgdl, 0f)
         // Auto-only minute (dstate blocks Raw): stored Raw lane stays absent,
         // never populated with the Auto (display) value.
-        val autoOnly = policy.evaluate(listOf(rec(2, displayPlain = 115, dstate = 2)))[0]
+        val autoOnly = policy.evaluate(listOf(rec(2, displayPlain = 115, dstate = 2))).decisions[0]
         assertEquals(0f, autoOnly.storedRawMgdl, 0f)
     }
 
@@ -255,11 +258,62 @@ class SibionicsGs1ProStoragePolicyTest {
                 rec(6, currentPlain = 119, displayPlain = 114),
                 rec(7, currentPlain = 120),
             ),
-        )
+        ).decisions
         assertEquals(listOf(5, 6, 7), decisions.map { it.index })
         assertEquals(4, policy.watermark)
         policy.commitStored(listOf(5, 6, 7))
         assertEquals(7, policy.watermark)
     }
 
+
+    @Test
+    fun sameRecordsInDifferentOrdersAndAcrossRestartConverge() {
+        // Deterministic reconstruction: the same record set delivered
+        // chronologically, live-first-then-backfill, and across a process
+        // restart (seeded only with the persisted floor anchor + watermark)
+        // must yield identical Auto values for every record, including
+        // revision of previously Auto-missing minutes.
+        fun currentPlain(i: Int) = 110 + ((i * 7) % 13) - (i / 10)
+        fun deltaAt(i: Int) = -(5 + i / 10)
+        fun record(i: Int): SibionicsV3Protocol.Message.GsRecord {
+            val cur = currentPlain(i)
+            val disp = if (i % 5 == 0) cur + deltaAt(i) else 0xFF01
+            return rec(i, currentPlain = cur, displayPlain = disp)
+        }
+        fun applyAll(policy: SibionicsGs1ProStoragePolicy, batches: List<List<Int>>): Map<Int, Float?> {
+            val finalAuto = mutableMapOf<Int, Float?>()
+            for (batch in batches) {
+                val result = policy.evaluate(batch.map { record(it) })
+                policy.commitStored(result.decisions.map { it.index })
+                for (d in result.decisions + result.revisions) finalAuto[d.index] = d.autoMgdl
+            }
+            return finalAuto
+        }
+
+        val chronological = applyAll(
+            SibionicsGs1ProStoragePolicy(),
+            listOf((1..10).toList(), (11..20).toList(), (21..30).toList()),
+        )
+        val shuffled = applyAll(
+            SibionicsGs1ProStoragePolicy(),
+            listOf((18..30).toList(), (1..17).toList()),
+        )
+        assertEquals(chronological, shuffled)
+
+        val firstHalf = SibionicsGs1ProStoragePolicy()
+        val firstMap = applyAll(firstHalf, listOf((1..10).toList(), (11..20).toList()))
+        val restarted = SibionicsGs1ProStoragePolicy(
+            firstHalf.watermark,
+            firstHalf.persistableAnchor(),
+        )
+        val secondMap = applyAll(restarted, listOf((21..30).toList()))
+        assertEquals(chronological, firstMap + secondMap)
+
+        // Pre-first-anchor minutes (1..4) are Auto-absent in every ordering;
+        // post-anchor minutes carry floor-anchor deltas identically.
+        assertNull(chronological.getValue(1))
+        assertNull(shuffled.getValue(1))
+        assertEquals((currentPlain(21) + deltaAt(20)) / 10f * 18f, chronological.getValue(21)!!, 0.001f)
+        assertEquals((currentPlain(29) + deltaAt(25)) / 10f * 18f, shuffled.getValue(29)!!, 0.001f)
+    }
 }
