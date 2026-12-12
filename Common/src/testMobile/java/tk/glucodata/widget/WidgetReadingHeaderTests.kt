@@ -47,6 +47,42 @@ class WidgetReadingHeaderTests {
         assertEquals(px(78), root.height)
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun singleAndMultiSensorPrimaryArrowsUseTheSameRenderedSize() {
+        val textColor = 0xffeeeeee.toInt()
+        val arrowColor = 0xff00cc44.toInt()
+        val peer = NotificationChartDrawer.ValueItem("6,4", textColor, Float.NaN)
+        for ((fontScale, arrowScale) in listOf(1.10f to 1.0f, 0.9f to 0.8f, 1.2f to 1.3f)) {
+            val single = NotificationChartDrawer.drawWidgetGlucoseText(
+                app, "6,5", textColor, textColor, textColor, emptyList(), fontScale, 400,
+                true, 1.0f, true, arrowScale, false, arrowColor,
+            )
+            val inline = NotificationChartDrawer.drawWidgetGlucoseText(
+                app, "6,5", textColor, textColor, textColor, listOf(peer), fontScale, 400,
+                true, 1.0f, true, arrowScale, true, arrowColor,
+            )
+            val trailing = NotificationChartDrawer.drawReadingSizedArrow(
+                app, 1.0f, true, arrowColor, arrowScale, single.height,
+            )
+            try {
+                assertEquals(trailing.inkSize(arrowColor), inline.inkSize(arrowColor))
+            } finally {
+                single.recycle()
+                inline.recycle()
+                trailing.recycle()
+            }
+        }
+    }
+
+    private fun Bitmap.inkSize(color: Int): Pair<Int, Int> {
+        val bounds = Rect()
+        for (y in 0 until height) for (x in 0 until width) {
+            if (getPixel(x, y) == color) bounds.union(x, y, x + 1, y + 1)
+        }
+        assertTrue("trend arrow must have visible ink", !bounds.isEmpty)
+        return bounds.width() to bounds.height()
+    }
+
     @Test fun missingWidgetSlotsUseTheLastReadingTimestampNotAnElapsedAge() {
         val timestamp = 1_731_927_600_000L
         val first = WidgetDisplaySource.unavailableValue(app, timestamp)
