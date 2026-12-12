@@ -39,22 +39,19 @@ object WidgetDisplaySource {
     private fun resolveWidgetReading(
         maxAgeMillis: Long,
         preferredSensorId: String? = null
-    ): CurrentDisplaySource.ResolvedReading? {
-        val primaryId = resolveActiveSensorSerial(preferredSensorId)
-        val primary = CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, primaryId)
-        val now = System.currentTimeMillis()
-        if (!preferredSensorId.isNullOrBlank() ||
-            primary?.snapshot?.let { NotificationRefreshPolicy.isFresh(it.timeMillis, now, maxAgeMillis) } == true
-        ) return primary
-
-        for (sensorId in NotificationMultiSensorSource.selectedSensorIds(primaryId)) {
-            if (primaryId != null && SensorIdentity.matches(sensorId, primaryId)) continue
-            val reading = CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, sensorId) ?: continue
-            if (SensorIdentity.matches(reading.snapshot.sensorId, sensorId) &&
-                NotificationRefreshPolicy.isFresh(reading.snapshot.timeMillis, now, maxAgeMillis)
-            ) return reading
+    ): CurrentDisplaySource.ResolvedReading? =
+        resolveSelectedWidgetReading(resolveActiveSensorSerial(preferredSensorId)) { sensorId ->
+            CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, sensorId)
         }
-        return primary
+
+    // The legacy widget has no sensor label. Never use a peer's glucose in place
+    // of the selected sensor; preserve its last timestamp for the stale view.
+    internal fun resolveSelectedWidgetReading(
+        sensorId: String?,
+        load: (String) -> CurrentDisplaySource.ResolvedReading?
+    ): CurrentDisplaySource.ResolvedReading? {
+        if (sensorId == null) return null
+        return load(sensorId)?.takeIf { SensorIdentity.matches(it.snapshot.sensorId, sensorId) }
     }
 
     internal fun resolveWidgetFrame(
