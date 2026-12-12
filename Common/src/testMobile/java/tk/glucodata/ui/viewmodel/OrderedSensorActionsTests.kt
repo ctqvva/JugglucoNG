@@ -47,4 +47,21 @@ class OrderedSensorActionsTests {
             } finally { scope.cancel() }
         }
     }
+
+    @Test fun futanIntervalChangesRouteThroughOrderedSensorActions() {
+        val file = listOf(
+            java.io.File("src/mobile/java/tk/glucodata/ui/viewmodel/SensorViewModel.kt"),
+            java.io.File("Common/src/mobile/java/tk/glucodata/ui/viewmodel/SensorViewModel.kt"),
+        ).first { it.isFile }
+        val text = file.readText()
+        assertTrue(
+            "SensorViewModel must declare futanIntervalChoices using OrderedSensorActions",
+            text.contains("private val futanIntervalChoices by lazy { OrderedSensorActions(viewModelScope) }"),
+        )
+        val fnStart = text.indexOf("fun setFutanUpdateInterval(")
+        assertTrue(fnStart >= 0)
+        val fnBody = text.substring(fnStart, text.indexOf("fun setSibionicsAlgorithmSensitivity(", fnStart))
+        assertTrue("setFutanUpdateInterval must submit via futanIntervalChoices", fnBody.contains("futanIntervalChoices.submit("))
+        assertFalse("setFutanUpdateInterval must not launch unserialized Dispatchers.IO jobs", fnBody.contains("viewModelScope.launch("))
+    }
 }

@@ -21,6 +21,8 @@ public class GlucosePoint {
     public int sealedDisplayViewMode = -1;
     /** The sensor that produced this reading, when known. */
     public String sensorSerial;
+    /** Provenance tag (e.g. {@link GlucoseReadingSource#SENSOR}, {@link GlucoseReadingSource#SENSOR_ESTIMATE}). */
+    public String source = GlucoseReadingSource.SENSOR;
     /** Auto-lane interval, in the same unit as value; absent for stock readings. */
     public GlucoseUncertainty uncertainty;
 

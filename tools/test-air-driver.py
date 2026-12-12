@@ -392,6 +392,7 @@ def gatt(directory):
     air = (LEGACY / 'AirGattCallback.java').read_text()
     base = (ROOT / 'Common/src/main/java/tk/glucodata/SuperGattCallback.java').read_text()
     base_methods = '\n'.join(method(base, signature) for signature in [
+        'protected String logSerial()', 'protected String logAddress(',
         'protected final synchronized boolean acceptConnectionAttemptCallback(',
         'public void onConnectionStateChange(', 'public final boolean hasLocallyConnectedGatt('])
     air_methods = '\n'.join(method(air, signature) for signature in [

@@ -32,6 +32,8 @@ data class ChartPointModel @JvmOverloads constructor(
     val uncertainty: tk.glucodata.GlucoseUncertainty? = null,
     /** Drawn from the record rather than resolved live. */
     val fromRecord: Boolean = false,
+    /** Intermediate sub-minute estimate; excluded from minute-keyed ReadingDisplay sealing. */
+    val isEstimate: Boolean = false,
 )
 
 /**
@@ -264,7 +266,7 @@ data class HistoryChartModel(
             val to = pts.binarySearchBy(endTime) { it.timestamp }.let { if (it >= 0) it + 1 else -it - 1 }
             for (i in from until to) {
                 val p = pts[i]
-                if (p.look != ChartLook.MAIN || p.fromRecord) continue
+                if (p.look != ChartLook.MAIN || p.fromRecord || p.isEstimate) continue
                 val minute = MainSensorOwnership.minuteOf(p.timestamp)
                 values.putIfAbsent(minute, PresentedChartValue(minute, p.value, p.sensorId ?: s.sensorId, s.viewMode))
             }

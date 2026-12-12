@@ -120,7 +120,7 @@ fun CalibrationEntryScreen(
             // adding a new one it is what the sensor reads right now. Either
             // way the screen reads "sensor value -> corrected value".
             val currentDisplay = remember {
-                runCatching { tk.glucodata.CurrentDisplaySource.resolveCurrent() }
+                runCatching { tk.glucodata.CurrentDisplaySource.resolveCurrentMeasured() }
                     .getOrNull()
                     ?.primaryValue
                     ?.takeIf { it.isFinite() && it > 0f }

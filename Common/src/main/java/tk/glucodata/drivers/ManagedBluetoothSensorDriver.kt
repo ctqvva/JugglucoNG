@@ -51,7 +51,8 @@ enum class ManagedSensorUiFamily(
     SIBIONICS(6),
     NIGHTSCOUT(7),
     MEDTRUM(8),
-    LIBRE3(9);
+    LIBRE3(9),
+    FUTAN(10);
 
     companion object {
         fun fromNativeCode(code: Int): ManagedSensorUiFamily =
@@ -110,6 +111,8 @@ data class ManagedSensorUiSnapshot(
     val catchingUp: Boolean = false,
     /** False for a cloud follower sharing a Bluetooth family (MQ via Glutec Cloud). */
     val readsOverBluetooth: Boolean = true,
+    /** Configurable live update cadence in seconds (0 = not user-configurable). */
+    val updateIntervalSeconds: Int = 0,
 )
 
 /**

@@ -3418,6 +3418,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Os itens acima ficam antes da câmara, os restantes depois</string>
     <string name="floating_layout_hidden">Oculto</string>
     <string name="floating_layout_order_desc">Arraste uma pega para mover um item</string>
+    <string name="futan_sensor_desc">Introduza o número de série, a chave de 8 bytes e o endereço MAC impressos no sensor</string>
+    <string name="futan_serial_hint">Número de série de 14 caracteres</string>
+    <string name="futan_key_label">Chave de 8 bytes (hexadecimal)</string>
+    <string name="futan_mac_label">Endereço MAC</string>
+    <string name="futan_setup_failed">Não foi possível guardar o sensor. Verifique o número de série, a chave e o endereço MAC.</string>
+    <string name="futan_setup_saved_title">Sensor guardado</string>
+    <string name="futan_setup_searching">Ainda não ligado. O sensor liga-se sozinho quando estiver ao alcance.</string>
+    <string name="futan_scan_rejected">Este código QR não é um código de sensor Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Código do sensor lido</string>
+    <string name="futan_update_interval_title">Intervalo de atualização</string>
+    <string name="futan_update_interval_desc">Controla a frequência com que a glicemia em direto é atualizada entre os registos de 5 minutos do sensor. O estado do algoritmo de 5 minutos, a calibração e o histórico são sempre preservados.</string>
+    <string name="futan_update_interval_15s">15 segundos</string>
+    <string name="futan_update_interval_30s">30 segundos</string>
+    <string name="futan_update_interval_1m">1 minuto (predefinido)</string>
+    <string name="futan_update_interval_2m">2 minutos</string>
+    <string name="futan_update_interval_3m">3 minutos</string>
+    <string name="futan_update_interval_5m">5 minutos (nativo)</string>
+    <string name="futan_update_interval_5m_desc">Usa apenas registos de 5 minutos do sensor; desativa consultas adicionais</string>
+    <string name="futan_update_interval_estimated_desc">Estimativas intermédias entre os registos de 5 minutos do sensor</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth e áudio do carro</string>
     <string name="voice_bt_audio_desc">Falar leituras automaticamente ao conectar ao carro ou áudio Bluetooth</string>
@@ -3472,7 +3491,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d s</string>
     <string name="voice_bt_media_stream_title">Usar áudio de mídia</string>
     <string name="voice_bt_media_stream_desc">Reproduzir pelo áudio de mídia do carro para que notificações silenciadas não bloqueiem</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID do recetor e dados de ligação</string>
@@ -3508,7 +3526,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_lingo_identity_missing">Nenhuma identidade da aplicação Lingo importada</string>
     <string name="libre3_status_identity_rejected">O sensor não aceitou a identidade da aplicação</string>
     <string name="libre3_managed_receiver_save_failed">Não foi possível guardar o ID do recetor. Verifique o armazenamento e tente novamente. O emparelhamento NFC fica bloqueado até guardar o ID.</string>
-
     <string name="font_weight_light">Leve</string>
     <string name="font_weight_regular">Normal</string>
     <string name="font_weight_medium">Média</string>

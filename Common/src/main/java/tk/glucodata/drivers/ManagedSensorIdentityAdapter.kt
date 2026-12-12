@@ -29,6 +29,33 @@ interface ManagedSensorIdentityAdapter {
      */
     fun resolveCalibrationOwnerId(sensorId: String?): String? = null
 
+    /**
+     * Log-safe replacement when [sensorId] embeds credentials that must not appear in cleartext
+     * shared logs. Return null when [sensorId] is already safe to log.
+     */
+    fun resolveLogSafeSensorId(sensorId: String?): String? = null
+
+    /**
+     * Stable, non-reversible identifier for external history/backup exports when [sensorId]
+     * carries credentials that must not leave the device. Adapters overriding this should also
+     * override [resolveCalibrationOwnerId] so restored calibrations and enablement keyed by the
+     * export-safe id still apply to the physical sensor.
+     */
+    fun resolveExportSafeSensorId(sensorId: String?): String? = null
+
+    /** Whether this is a logical export alias rather than a local pairing identifier. */
+    fun isExportAlias(sensorId: String): Boolean = false
+
+    /**
+     * Applies a phone-mirrored update interval on the sensor-owning device when
+     * [exportSafeSensorId] matches an active sensor managed by this adapter.
+     */
+    fun applyMirroredUpdateInterval(
+        context: Context,
+        exportSafeSensorId: String,
+        intervalSeconds: Int,
+    ): Boolean = false
+
     fun resolveStableStorageSensorId(sensorId: String?): String? = resolveCanonicalSensorId(sensorId)
 
     fun resolveNativeSensorName(sensorId: String?): String? = null

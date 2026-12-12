@@ -9,6 +9,87 @@ import java.util.Locale
 class CurrentDisplaySourceTests {
 
     @Test
+    fun aLocalEstimateKeepsItsOwnLanesAndProvenanceInCurrentAndTrendHistory() {
+        val at = 300_000L
+        val previous = GlucosePoint(at - 15_000L, 120f, 115f)
+        val estimate = CurrentGlucoseSource.Snapshot.of(
+            LiveReadingLanes.stockEstimate(135f, Float.NaN), at, "", Float.NaN, "futan", 0, 0, "incoming"
+        )
+        val resolved = requireNotNull(CurrentDisplaySource.resolveReading(
+            current = estimate, recentPoints = listOf(previous), historyStart = 0L,
+            viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED, sensorId = "futan",
+        ))
+        assertEquals(135f, resolved.snapshot.primaryValue, 0.01f)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, resolved.snapshot.source)
+        val augmented = DisplayTrendSource.augmentHistory(listOf(previous), resolved.snapshot, "futan", 0L)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, augmented.last().source)
+        val authoritative = GlucosePoint(at, 128f, 126f)
+        val merged = CurrentDisplaySource.preferRicherLivePoint(authoritative, augmented.last(), false)
+        assertEquals(GlucoseReadingSource.SENSOR, merged.source)
+        assertEquals(128f, merged.value, 0.01f)
+        val measuredOnEstimate = CurrentDisplaySource.preferRicherLivePoint(augmented.last(), authoritative, false)
+        assertEquals(GlucoseReadingSource.SENSOR, measuredOnEstimate.source)
+        assertEquals(128f, measuredOnEstimate.value, 0.01f)
+    }
+
+    @Test
+    fun newerStoredEstimateDoesNotReuseThePreviousReplayValue() {
+        val firstAt = 1_700_000_000_000L
+        val secondAt = firstAt + 30_000L
+        val replay = CurrentGlucoseSource.Snapshot.of(
+            LiveReadingLanes.resolvedEstimate(135f), firstAt, "", Float.NaN, "futan", 0, 0, "incoming",
+        )
+        val same = GlucosePoint(firstAt, 135f, Float.NaN).apply {
+            source = GlucoseReadingSource.SENSOR_ESTIMATE
+        }
+        val newer = GlucosePoint(secondAt, 152f, Float.NaN).apply {
+            source = GlucoseReadingSource.SENSOR_ESTIMATE
+        }
+        assertEquals(replay, CurrentDisplaySource.currentWithStoredEstimate(
+            replay, listOf(same), "futan", secondAt, 60_000L, false,
+        ))
+
+        val promoted = requireNotNull(CurrentDisplaySource.currentWithStoredEstimate(
+            replay, listOf(same, newer), "futan", secondAt, 60_000L, false,
+        ))
+        assertEquals(secondAt, promoted.timeMillis)
+        assertTrue(promoted.calibratedNumericValue.isNaN())
+        val resolved = requireNotNull(CurrentDisplaySource.resolveReading(
+            current = promoted, recentPoints = listOf(same, newer), historyStart = firstAt,
+            viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED, sensorId = "futan",
+        ))
+        assertEquals(152f, resolved.snapshot.primaryValue, 0.01f)
+        assertTrue(resolved.snapshot.replayLanes().isEstimate)
+    }
+
+    @Test
+    fun newerStoredMeasurementOvertakesReplayedEstimateAndUsesItsOwnCalibration() = withOffsetCalibration(10f) {
+        val replayAt = 1_700_000_000_000L
+        val measuredAt = replayAt + 30_000L
+        val replay = CurrentGlucoseSource.Snapshot.of(
+            LiveReadingLanes.resolvedEstimate(135f), replayAt, "", Float.NaN, SENSOR, 0, 0, "incoming",
+        )
+        val measured = GlucosePoint(measuredAt, 152f, Float.NaN)
+        val nearbyEstimate = GlucosePoint(measuredAt + 2_000L, 160f, Float.NaN).apply {
+            source = GlucoseReadingSource.SENSOR_ESTIMATE
+        }
+        for (history in listOf(listOf(measured), listOf(measured, nearbyEstimate))) {
+            val promoted = requireNotNull(CurrentDisplaySource.currentWithStoredEstimate(
+                replay, history, SENSOR, measuredAt + 2_000L, 60_000L, false,
+            ))
+            assertEquals(measuredAt, promoted.timeMillis)
+            assertTrue(promoted.calibratedNumericValue.isNaN())
+            val resolved = requireNotNull(CurrentDisplaySource.resolveReading(
+                current = promoted, recentPoints = history, historyStart = replayAt,
+                viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED, sensorId = SENSOR,
+            ))
+            assertEquals(measuredAt, resolved.snapshot.timeMillis)
+            assertEquals(162f, resolved.snapshot.primaryValue, 0.01f)
+            assertFalse(resolved.snapshot.replayLanes().isEstimate)
+        }
+    }
+
+    @Test
     fun resolveFromLive_keepsDisplayLocalizedButSpeechDotDelimitedInMmol() {
         val originalLocale = Locale.getDefault()
         try {

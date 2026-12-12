@@ -440,6 +440,8 @@ internal object ComplicationRenderer {
                     val value = laneValue.takeIf { it.isFinite() && it > 0f } ?: sealed
                     if (value != null && value.isFinite() && value > 0f) {
                         GlucosePoint(point.timestamp, value, point.rawValue).also {
+                            it.sensorSerial = point.sensorSerial
+                            it.source = point.source
                             it.sealedDisplayValue = point.sealedDisplayValue
                             it.sealedDisplayViewMode = point.sealedDisplayViewMode
                         }
@@ -462,11 +464,14 @@ internal object ComplicationRenderer {
         if (points.isEmpty()) return points
         if (points.none { it.sealedDisplayValue.isFinite() && it.sealedDisplayValue > 0.1f }) return points
         return points.map { point ->
+            if (point.source == tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE) return@map point
             val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f } ?: return@map point
             if (point.value == sealed) {
                 point
             } else {
                 GlucosePoint(point.timestamp, sealed, point.rawValue).also {
+                    it.sensorSerial = point.sensorSerial
+                    it.source = point.source
                     it.sealedDisplayValue = point.sealedDisplayValue
                     it.sealedDisplayViewMode = point.sealedDisplayViewMode
                 }
@@ -507,6 +512,8 @@ internal object ComplicationRenderer {
                 rawValue = { it.rawValue },
                 withValues = { point, auto, raw ->
                     GlucosePoint(point.timestamp, auto, raw).also {
+                        it.sensorSerial = point.sensorSerial
+                        it.source = point.source
                         it.sealedDisplayValue = point.sealedDisplayValue
                         it.sealedDisplayViewMode = point.sealedDisplayViewMode
                     }

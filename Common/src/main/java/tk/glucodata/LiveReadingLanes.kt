@@ -20,6 +20,7 @@ class LiveReadingLanes private constructor(
     val stockAuto: Float,
     val stockRaw: Float,
     val resolvedValue: Float,
+    val isEstimate: Boolean = false,
 ) {
     val isResolved: Boolean get() = isValue(resolvedValue)
 
@@ -27,10 +28,16 @@ class LiveReadingLanes private constructor(
 
     companion object {
         @JvmStatic
-        fun stock(auto: Float, raw: Float): LiveReadingLanes = LiveReadingLanes(auto, raw, Float.NaN)
+        fun stock(auto: Float, raw: Float): LiveReadingLanes = LiveReadingLanes(auto, raw, Float.NaN, false)
 
         @JvmStatic
-        fun resolved(value: Float): LiveReadingLanes = LiveReadingLanes(Float.NaN, Float.NaN, value)
+        fun stockEstimate(auto: Float, raw: Float): LiveReadingLanes = LiveReadingLanes(auto, raw, Float.NaN, true)
+
+        @JvmStatic
+        fun resolved(value: Float): LiveReadingLanes = LiveReadingLanes(Float.NaN, Float.NaN, value, false)
+
+        internal fun resolvedEstimate(value: Float): LiveReadingLanes =
+            LiveReadingLanes(Float.NaN, Float.NaN, value, true)
 
         private fun isValue(value: Float): Boolean = value.isFinite() && value > 0.1f
     }

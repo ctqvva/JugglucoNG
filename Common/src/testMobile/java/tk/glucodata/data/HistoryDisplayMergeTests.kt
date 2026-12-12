@@ -136,6 +136,66 @@ class HistoryDisplayMergeTests {
     }
 
     @Test
+    fun mergeReadings_preservesSubMinuteEstimatesWhileSupersedingNearAuthoritativeDuplicates() {
+        val base = 8 * HOUR_MS + 39 * MINUTE_MS
+        val merged = HistoryDisplayMerge.mergeReadings(
+            readings = listOf(
+                reading(id = 1, timestamp = base + 2_000L, sensorSerial = "CB123412750817", value = 100f, rawValue = 0f, source = GlucoseReadingSource.SENSOR),
+                reading(id = 2, timestamp = base + 4_000L, sensorSerial = "CB123412750817", value = 101f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 3, timestamp = base + 12_000L, sensorSerial = "CB123412750817", value = 102f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 4, timestamp = base + 27_000L, sensorSerial = "CB123412750817", value = 103f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 5, timestamp = base + 29_000L, sensorSerial = "CB123412750817", value = 104f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+                reading(id = 6, timestamp = base + 42_000L, sensorSerial = "CB123412750817", value = 105f, rawValue = 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE),
+            ),
+            preferredSerial = "CB123412750817",
+        )
+
+        assertEquals(
+            listOf(base + 2_000L, base + 12_000L, base + 29_000L, base + 42_000L),
+            merged.map { it.timestamp },
+        )
+        assertEquals(listOf(100f, 102f, 104f, 105f), merged.map { it.value })
+    }
+
+    @Test
+    fun normalizeSubMinuteEstimatesForStats_preventsPollingFrequencySkewAcrossMixedCadences() {
+        val base = 10 * HOUR_MS
+        val rows = ArrayList<HistoryReading>()
+        var nextId = 1L
+        // 1 hour of 15s polling: 12 authoritative 5m rows (high = 200) + 19 estimates per 5m window (228 estimates)
+        for (step in 0 until 12) {
+            val anchor = base + step * 5 * MINUTE_MS
+            rows += reading(nextId++, anchor, "CB123412750817", 200f, 0f, source = GlucoseReadingSource.SENSOR)
+            for (slot in 1..19) {
+                rows += reading(nextId++, anchor + slot * 15_000L, "CB123412750817", 200f, 0f, source = GlucoseReadingSource.SENSOR_ESTIMATE)
+            }
+        }
+        // 1 hour of disconnected 5m native backfill: 12 authoritative 5m rows (in-range = 100)
+        for (step in 12 until 24) {
+            val anchor = base + step * 5 * MINUTE_MS
+            rows += reading(nextId++, anchor, "CB123412750817", 100f, 0f, source = GlucoseReadingSource.SENSOR)
+        }
+
+        // Chart merge keeps all full-resolution points (12 + 228 + 12 = 252)
+        val mergedForChart = HistoryDisplayMerge.mergeReadings(rows, "CB123412750817")
+        assertEquals(252, mergedForChart.size)
+
+        // Stats normalization keeps uniform 5-minute cadence (24 points: 12 high + 12 in-range -> 150 mg/dL, 50% TIR)
+        val normalizedForStats = HistoryDisplayMerge.normalizeSubMinuteEstimatesForStats(mergedForChart)
+        assertEquals(24, normalizedForStats.size)
+        val avg = normalizedForStats.map { it.value }.average().toFloat()
+        assertEquals(150f, avg, 0.01f)
+
+        // Uncovered estimates (e.g., query window with no authoritative anchor) still yield 1 point per 5m
+        val estimateOnlyWindow = mergedForChart.filter {
+            it.timestamp in (base + 15_000L)..(base + 4 * MINUTE_MS + 45_000L)
+        }
+        val normalizedEstimateOnly = HistoryDisplayMerge.normalizeSubMinuteEstimatesForStats(estimateOnlyWindow)
+        assertEquals(1, normalizedEstimateOnly.size)
+        assertEquals(base + 15_000L, normalizedEstimateOnly.single().timestamp)
+    }
+
+    @Test
     fun mergeReadings_reusesSingleSensorRowsWhenMinuteBucketsAreUnique() {
         val readings = listOf(
             reading(id = 1, timestamp = 8 * HOUR_MS + 35 * MINUTE_MS, sensorSerial = "F0FD4509C7C2", value = 63f, rawValue = 13f),

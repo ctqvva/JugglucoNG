@@ -150,7 +150,8 @@ object HistoryChartModelBuilder {
                 null -> defaultLook
             }
             val interval = if (isRawMode) null else point.uncertainty?.takeIf { it.isUsable }?.shifted(value - point.value)
-            val model = ChartPointModel(point.timestamp, value, sensorId, look, interval, recordedMainValue(point) != null)
+            val isEstimate = point.source == tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE
+            val model = ChartPointModel(point.timestamp, value, sensorId, look, interval, recordedMainValue(point) != null, isEstimate)
 
             val gap = lastTimestamp != Long.MIN_VALUE && (point.timestamp - lastTimestamp) > gapThresholdMs
             if (gap || sensorChanged) {
@@ -227,6 +228,7 @@ object HistoryChartModelBuilder {
      * those minutes and no others.
      */
     fun recordedMainValue(point: GlucosePoint): Float? {
+        if (point.source == tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE) return null
         val sealed = point.sealedDisplayValue
         return if (!sealed.isNaN() && sealed > 0.1f) sealed else null
     }

@@ -3547,6 +3547,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="floating_layout_camera_desc">Элементы выше стоят перед камерой, остальные — после</string>
     <string name="floating_layout_hidden">Скрыто</string>
     <string name="floating_layout_order_desc">Перетащите маркер, чтобы переместить элемент</string>
+    <string name="futan_sensor_desc">Введите серийный номер, 8-байтовый ключ и MAC-адрес, напечатанные на сенсоре</string>
+    <string name="futan_serial_hint">14-символьный серийный номер</string>
+    <string name="futan_key_label">8-байтовый ключ (шестнадцатеричный)</string>
+    <string name="futan_mac_label">MAC-адрес</string>
+    <string name="futan_setup_failed">Не удалось сохранить сенсор. Проверьте серийный номер, ключ и MAC-адрес.</string>
+    <string name="futan_setup_saved_title">Сенсор сохранён</string>
+    <string name="futan_setup_searching">Пока не подключён. Сенсор подключится сам, когда окажется рядом.</string>
+    <string name="futan_scan_rejected">Этот QR-код не является кодом сенсора Cofoe Futan.</string>
+    <string name="futan_scan_confirm_title">Код датчика отсканирован</string>
+    <string name="futan_update_interval_title">Интервал обновления</string>
+    <string name="futan_update_interval_desc">Задаёт, как часто обновляется текущая глюкоза между 5-минутными записями сенсора. Основное 5-минутное состояние алгоритма, калибровка и история всегда сохраняются.</string>
+    <string name="futan_update_interval_15s">15 секунд</string>
+    <string name="futan_update_interval_30s">30 секунд</string>
+    <string name="futan_update_interval_1m">1 минута (по умолчанию)</string>
+    <string name="futan_update_interval_2m">2 минуты</string>
+    <string name="futan_update_interval_3m">3 минуты</string>
+    <string name="futan_update_interval_5m">5 минут (штатный)</string>
+    <string name="futan_update_interval_5m_desc">Использует только 5-минутные записи сенсора; отключает дополнительный опрос</string>
+    <string name="futan_update_interval_estimated_desc">Промежуточные оценки между 5-минутными записями сенсора</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth и аудио авто</string>
     <string name="voice_bt_audio_desc">Автоматически озвучивать показания при подключении к авто или Bluetooth-аудио</string>
@@ -3601,7 +3620,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="voice_bt_announce_delay_value">%1$d с</string>
     <string name="voice_bt_media_stream_title">Выводить через медиапоток</string>
     <string name="voice_bt_media_stream_desc">Воспроизводить через медиазвук автомагнитолы, чтобы беззвучный режим уведомлений не мешал</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">ID приёмника и данные для подключения</string>
@@ -3637,7 +3655,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_lingo_identity_missing">Ключи приложения Lingo не импортированы</string>
     <string name="libre3_status_identity_rejected">Сенсор не принял ключи приложения</string>
     <string name="libre3_managed_receiver_save_failed">Не удалось сохранить ID приёмника. Проверьте память устройства и повторите попытку. Сопряжение по NFC заблокировано до сохранения ID.</string>
-
     <string name="font_weight_light">Светлый</string>
     <string name="font_weight_regular">Обычный</string>
     <string name="font_weight_medium">Средний</string>

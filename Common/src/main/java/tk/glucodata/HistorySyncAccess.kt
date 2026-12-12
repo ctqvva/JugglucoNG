@@ -310,6 +310,26 @@ object HistorySyncAccess {
         )
     }
 
+    @JvmStatic
+    fun storeSubMinuteReadingAsync(
+        timestamp: Long,
+        valueMgdl: Float,
+        rawValueMgdl: Float,
+        rate: Float,
+        sensorSerial: String?,
+        source: String = GlucoseReadingSource.SENSOR_ESTIMATE,
+    ) {
+        if (timestamp <= 0L || sensorSerial.isNullOrBlank()) return
+        HistoryRepositoryAccess.storeSubMinuteReadingAsync(
+            timestamp,
+            valueMgdl,
+            rawValueMgdl,
+            rate,
+            sensorSerial,
+            source,
+        )
+    }
+
     /**
      * Queues a batch. True says it was accepted (it is written even if this process dies
      * first), not that it is stored, and false that it may be lost with the process; a caller that keeps track of which readings it still
