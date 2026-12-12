@@ -39,6 +39,7 @@ class Connect {
     // The file acknowledgement is not proof of durable application by the
     // peer. Re-offer a stable profile periodically while this session stays up.
     CloneAcknowledgedDelivery<64, 16 * 1024, 15 * 60> cloneCalibrationProfiles;
+    CloneAcknowledgedDelivery<1, static_cast<size_t>(INT32_MAX)> cloneJournalSnapshot;
 protected:
 public:
     std::atomic_flag senduprunning{};
@@ -87,6 +88,7 @@ virtual int setindex(int index) {
     void resetCloneDeliveryCaches() {
         cloneCheckpoints.reset();
         cloneCalibrationProfiles.reset();
+        cloneJournalSnapshot.reset();
     }
     bool sendcommandpass(ascon_aead_ctx_t *ctx,const unsigned char *buf,int buflen,bool askack);
     bool sendcommand(crypt_t *pass,const unsigned char *buf,int buflen);
@@ -102,6 +104,7 @@ virtual int setindex(int index) {
     bool sendStartSendCalibrate(crypt_t *pass,const uint16_t sensorindex);
     int pushMirrorCalibrationProfile(crypt_t *pass, std::string_view path,
                                      std::string_view json);
+    int pushCloneJournalSnapshot(crypt_t *pass, std::string_view json);
     int pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial);
     bool sendBlueWatch(crypt_t *pass,int8_t stream,int8_t nums);
     bool sendshowglucose(crypt_t *pass,const uint16_t sensorindex);
