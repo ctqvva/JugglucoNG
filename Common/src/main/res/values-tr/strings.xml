@@ -2230,8 +2230,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="alert_falling_fast">Hızlı Düşmek</string>
     <string name="alert_rising_fast">Hızla Yükseliyor</string>
     <string name="dashboard_show_delta_desc">Trend okunun altındaki delta aralığında ölçülen değişiklik</string>
-    <string name="dashboard_show_delta_title">Gösterge tablosundaki Delta (Δ)</string>
-    <string name="delta_alarm_interval_follow">Δ gibi (%1$d dk)</string>
+    <string name="dashboard_show_delta_title">Gösterge tablosundaki Delta</string>
+    <string name="delta_alarm_interval_follow">delta gibi (%1$d dk)</string>
     <string name="delta_alarm_interval_label">Değişimi şu sürede say</string>
     <string name="delta_border_above_label">Yalnızca yukarıda alarm</string>
     <string name="delta_border_below_label">Yalnızca aşağıda alarm</string>
@@ -2241,8 +2241,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="delta_early_trigger_label">Erken tetikleme</string>
     <string name="delta_interval_1min">1 dakika</string>
     <string name="delta_interval_5min">5 dakika</string>
-    <string name="delta_interval_desc">Δ okuması için zaman penceresi; düşme/yükselme alarmları, kendi pencereleri verilmediği sürece bunu takip eder</string>
-    <string name="delta_interval_title">Delta (Δ) aralığı</string>
+    <string name="delta_interval_desc">delta okuması için zaman penceresi; düşme/yükselme alarmları, kendi pencereleri verilmediği sürece bunu takip eder</string>
+    <string name="delta_interval_title">Delta aralığı</string>
     <string name="falling_fast_explanation">Değer %5$s değerinde veya altındayken, her biri en az %3$s (≈ %4$d sürekli düşüş dakikası) düşen %1$d ardışık %2$d dakikalık aralıklardan sonra uyarı verir. Tahmin yok, sadece ham trend.</string>
     <string name="glucose_palette_band_high">Yüksek</string>
     <string name="glucose_palette_band_in_range">Hedef aralıkta</string>
@@ -2264,9 +2264,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="glucose_palette_reset_all">Tüm renkleri sıfırla</string>
     <string name="glucose_palette_title">Glikoz renkleri</string>
     <string name="notification_show_delta_desc">Okun yanındaki delta aralığında ölçülen değişiklik</string>
-    <string name="notification_show_delta_title">Deltayı göster (Δ)</string>
-    <string name="display_show_delta_title">Deltayı göster (Δ)</string>
-    <string name="widget_show_delta_title">Widget deltası (Δ)</string>
+    <string name="notification_show_delta_title">Deltayı göster</string>
+    <string name="display_show_delta_title">Deltayı göster</string>
+    <string name="widget_show_delta_title">Widget deltası</string>
     <string name="rising_fast_explanation">Değer %5$s değerinde veya üzerindeyken her biri en az %3$s (≈ %4$d sürekli yükseliş dakikası) kadar yükselen %1$d ardışık %2$d dakikalık aralıklardan sonra uyarır. Tahmin yok, sadece ham trend.</string>
     <string name="sensor_expiry_warnings_desc">Seçilen her zaman sensör başına bir kez uyarır</string>
     <string name="sensor_expiry_warnings_title">Süresi dolmadan uyar</string>

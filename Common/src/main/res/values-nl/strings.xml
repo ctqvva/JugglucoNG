@@ -2245,8 +2245,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="alert_falling_fast">Snel vallen</string>
     <string name="alert_rising_fast">Snel stijgen</string>
     <string name="dashboard_show_delta_desc">Gemeten verandering over het delta-interval, onder de trendpijl</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) op het dashboard</string>
-    <string name="delta_alarm_interval_follow">Zoals Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta op het dashboard</string>
+    <string name="delta_alarm_interval_follow">Zoals delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Veranderingen tellen over</string>
     <string name="delta_border_above_label">Alarm alleen hierboven</string>
     <string name="delta_border_below_label">Alarm alleen hieronder</string>
@@ -2256,8 +2256,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="delta_early_trigger_label">Vroege trigger</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 minuten</string>
-    <string name="delta_interval_desc">Tijdvenster voor de Δ-uitlezing; de dalende/stijgende alarmen volgen dit, tenzij ze een eigen venster krijgen</string>
-    <string name="delta_interval_title">Delta (Δ)-interval</string>
+    <string name="delta_interval_desc">Tijdvenster voor de delta-uitlezing; de dalende/stijgende alarmen volgen dit, tenzij ze een eigen venster krijgen</string>
+    <string name="delta_interval_title">Delta-interval</string>
     <string name="falling_fast_explanation">Waarschuwt na %1$d opeenvolgende intervallen van %2$d-minuten die elk met ten minste %3$s dalen (≈ %4$d min aanhoudende daling) terwijl de waarde op of onder %5$s ligt. Geen voorspelling, alleen de ruwe trend.</string>
     <string name="glucose_palette_band_high">Hoog</string>
     <string name="glucose_palette_band_in_range">Binnen bereik</string>
@@ -2279,9 +2279,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="glucose_palette_reset_all">Alle kleuren resetten</string>
     <string name="glucose_palette_title">Glucosekleuren</string>
     <string name="notification_show_delta_desc">Gemeten verandering over het delta-interval, naast de pijl</string>
-    <string name="notification_show_delta_title">Toon delta (Δ)</string>
-    <string name="display_show_delta_title">Toon delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta in widgets (Δ)</string>
+    <string name="notification_show_delta_title">Toon delta</string>
+    <string name="display_show_delta_title">Toon delta</string>
+    <string name="widget_show_delta_title">Delta in widgets</string>
     <string name="rising_fast_explanation">Waarschuwt na %1$d opeenvolgende intervallen van %2$d-minuten die elk stijgen met ten minste %3$s (≈ %4$d min. aanhoudende stijging) terwijl de waarde op of boven %5$s ligt. Geen voorspelling, alleen de ruwe trend.</string>
     <string name="sensor_expiry_warnings_desc">Elke geselecteerde tijd waarschuwt één keer per sensor</string>
     <string name="sensor_expiry_warnings_title">Waarschuw vóór de vervaldatum</string>

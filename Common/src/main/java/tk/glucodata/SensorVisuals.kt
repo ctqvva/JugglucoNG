@@ -24,6 +24,7 @@ object SensorVisuals {
      * peers are identifiable, still far from the raw palette color.
      */
     const val PEER_TEXT_BLEND = 0.45f
+    const val UNAVAILABLE_AGE_ALPHA = 0.76f
 
     /**
      * Blend fraction of the identity colour mixed into the theme grey of a

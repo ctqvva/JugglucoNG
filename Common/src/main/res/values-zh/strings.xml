@@ -2218,8 +2218,8 @@
     <string name="alert_falling_fast">快速下降</string>
     <string name="alert_rising_fast">快速崛起</string>
     <string name="dashboard_show_delta_desc">趋势箭头下方的 Delta 间隔内测得的变化</string>
-    <string name="dashboard_show_delta_title">仪表板上的 Delta (Δ)</string>
-    <string name="delta_alarm_interval_follow">与 Δ 相同（%1$d 分钟）</string>
+    <string name="dashboard_show_delta_title">仪表板上的 Delta</string>
+    <string name="delta_alarm_interval_follow">与 增量 相同（%1$d 分钟）</string>
     <string name="delta_alarm_interval_label">变化统计窗口</string>
     <string name="delta_border_above_label">仅在上方报警</string>
     <string name="delta_border_below_label">仅在下方报警</string>
@@ -2229,8 +2229,8 @@
     <string name="delta_early_trigger_label">早期触发</string>
     <string name="delta_interval_1min">1分钟</string>
     <string name="delta_interval_5min">5分钟</string>
-    <string name="delta_interval_desc">Δ 读数的时间窗口；除非给定自己的窗口，否则下降/上升警报会跟随它</string>
-    <string name="delta_interval_title">增量 (Δ) 间隔</string>
+    <string name="delta_interval_desc">增量 读数的时间窗口；除非给定自己的窗口，否则下降/上升警报会跟随它</string>
+    <string name="delta_interval_title">增量 间隔</string>
     <string name="falling_fast_explanation">当连续 %1$d 个 %2$d 分钟区间均下降至少 %3$s（约持续下降 %4$d 分钟），且数值等于或低于 %5$s 时发出警告。不做预测，只依据原始趋势。</string>
     <string name="glucose_palette_band_high">高</string>
     <string name="glucose_palette_band_in_range">目标范围</string>
@@ -2252,9 +2252,9 @@
     <string name="glucose_palette_reset_all">重置所有颜色</string>
     <string name="glucose_palette_title">血糖颜色</string>
     <string name="notification_show_delta_desc">箭头旁边测量的增量间隔变化</string>
-    <string name="notification_show_delta_title">显示增量 (Δ)</string>
-    <string name="display_show_delta_title">显示增量 (Δ)</string>
-    <string name="widget_show_delta_title">小部件增量 (Δ)</string>
+    <string name="notification_show_delta_title">显示增量</string>
+    <string name="display_show_delta_title">显示增量</string>
+    <string name="widget_show_delta_title">小部件增量</string>
     <string name="rising_fast_explanation">当连续 %1$d 个 %2$d 分钟区间均上升至少 %3$s（约持续上升 %4$d 分钟），且数值等于或高于 %5$s 时发出警告。不做预测，只依据原始趋势。</string>
     <string name="sensor_expiry_warnings_desc">每个选定的时间每个传感器都会发出一次警告</string>
     <string name="sensor_expiry_warnings_title">到期前警告</string>

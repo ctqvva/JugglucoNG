@@ -29,8 +29,7 @@ import org.junit.Test
  *   `wakestreamsender()`;
  * - the watch asks for a sync afterwards, the phone does not;
  * - the phone calls `ensureCurrentSensorSelection()` on reconnect, the watch does not;
- * - and the one that looks like a bug rather than a decision: with no loss alarm the phone
- *   sends an `oldnotification` and the watch does nothing at all.
+ * - the phone refreshes the notification and phone widget when the primary ages out.
  */
 class GlucoseAlarmsAsymmetryTests {
     private fun source(relative: String): String = File(repoRoot(), relative).readText()
@@ -68,9 +67,10 @@ class GlucoseAlarmsAsymmetryTests {
     }
 
     @Test
-    fun onlyThePhonePushesTheStaleValueToTheWidget() {
-        assertTrue(phone, phone.contains("GlucoseWidget.oldvalue("))
-        assertFalse(watch, watch.contains("GlucoseWidget.oldvalue("))
+    fun onlyThePhoneReconcilesTheNotificationAndWidgetAfterPrimaryTimeout() {
+        assertTrue(phone, phone.contains("Notify.refreshAfterDisplaySourcesChanged()"))
+        assertTrue(phone, phone.contains("GlucoseWidget.refreshAfterPrimaryTimeout()"))
+        assertFalse(watch, watch.contains("GlucoseWidget.refreshAfterPrimaryTimeout()"))
     }
 
     @Test
@@ -118,11 +118,11 @@ class GlucoseAlarmsAsymmetryTests {
         assertTrue("the phone must check for a sensor", phoneGate >= 0)
         assertTrue(
             "the check has to come before anything that reports the loss",
-            phoneGate < phone.indexOf("oldnotification(") && phoneGate < phone.indexOf("lossalarm("),
+            phoneGate < phone.indexOf("refreshAfterDisplaySourcesChanged(") && phoneGate < phone.indexOf("lossalarm("),
         )
-        val noSensorBranch = after(phone, gate).substringBefore("if(!haslossalarm)")
+        val noSensorBranch = after(phone, gate).substringBefore("if(haslossalarm)")
         assertTrue("the branch has to leave handlealarm", noSensorBranch.contains("return;"))
-        assertFalse(noSensorBranch, noSensorBranch.contains("oldnotification("))
+        assertFalse(noSensorBranch, noSensorBranch.contains("refreshAfterDisplaySourcesChanged("))
         assertTrue("a loss alarm still sounding has nothing left to report", noSensorBranch.contains("Notify.stoplossalarm()"))
         assertTrue(
             "a sender still waiting to be woken must keep its alarm",
@@ -134,21 +134,10 @@ class GlucoseAlarmsAsymmetryTests {
     }
 
     @Test
-    fun withNoLossAlarmThePhoneNotifiesAndTheWatchDoesNothing() {
-        // This is the one I would call a candidate bug rather than a decision. Both read
-        // hasalarmloss() and both skip the loss branch when it is false, but the phone then
-        // sends an oldnotification for the stale value and the watch falls out of the if.
-        // Pinned so that closing it is a deliberate change with the review it deserves.
-        val phoneNoLoss = after(phone, "if(!haslossalarm) {")
-        assertTrue(
-            "the phone is expected to notify about the stale value",
-            phoneNoLoss.contains("Notify.onenot.oldnotification(wastime)"),
-        )
-        val watchNoLoss = after(watch, "if(hasalarmloss() &&")
-        assertFalse(
-            "today the watch does nothing when there is no loss alarm; if this now notifies, " +
-                "the change was intended and this line should say so",
-            watchNoLoss.contains("Notify.onenot.oldnotification(wastime)"),
-        )
+    fun phoneReconcilesDisplayEvenWhenLossAlarmIsOff() {
+        val afterAlarmScheduling = after(phone, "LossOfSensorAlarm.setalarm(Applic.app, nexttime);")
+        assertTrue(afterAlarmScheduling.contains("Notify.refreshAfterDisplaySourcesChanged()"))
+        assertTrue(afterAlarmScheduling.contains("GlucoseWidget.refreshAfterPrimaryTimeout()"))
+        assertFalse(watch.contains("Notify.refreshAfterDisplaySourcesChanged()"))
     }
 }

@@ -839,7 +839,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="falling_fast_explanation">Warnt nach %1$d aufeinanderfolgenden %2$d-Minuten-Intervallen mit Abfall ≥ %3$s (≈ %4$d Min anhaltender Fall), wenn der Wert bei oder unter %5$s liegt. Keine Vorhersage, nur der rohe Trend.</string>
     <string name="rising_fast_explanation">Warnt nach %1$d aufeinanderfolgenden %2$d-Minuten-Intervallen mit Anstieg ≥ %3$s (≈ %4$d Min anhaltender Anstieg), wenn der Wert bei oder über %5$s liegt. Keine Vorhersage, nur der rohe Trend.</string>
     <string name="delta_alarm_interval_label">Änderungen zählen über</string>
-    <string name="delta_alarm_interval_follow">Wie Δ (%1$d min)</string>
+    <string name="delta_alarm_interval_follow">Wie Delta (%1$d min)</string>
     <string name="delta_early_trigger_label">Frühauslösung</string>
     <string name="delta_early_trigger_desc">Auslösen, sobald die Gesamtänderung %1$s %2$s erreicht, egal nach wie wenigen Messwerten</string>
     <!-- Sensor-Ablauf-Vorwarnungen -->
@@ -1889,18 +1889,18 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="notification_show_iob_desc">Journal-IOB/eIOB in der Statuszeile anzeigen</string>
     <string name="notification_show_cob_title">Aktive Kohlenhydrate</string>
     <string name="notification_show_cob_desc">Journal-COB in der Statuszeile anzeigen</string>
-    <string name="notification_show_delta_title">Delta (Δ) anzeigen</string>
-    <string name="display_show_delta_title">Delta (Δ) anzeigen</string>
-    <string name="widget_show_delta_title">Widget-Delta (Δ)</string>
+    <string name="notification_show_delta_title">Delta anzeigen</string>
+    <string name="display_show_delta_title">Delta anzeigen</string>
+    <string name="widget_show_delta_title">Widget-Delta</string>
     <string name="notification_show_delta_desc">Gemessene Änderung über das Delta-Intervall, neben dem Pfeil</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) auf der Startseite</string>
+    <string name="dashboard_show_delta_title">Delta auf der Startseite</string>
     <string name="dashboard_show_delta_desc">Gemessene Änderung über das Delta-Intervall, unter dem Trendpfeil</string>
     <string name="dashboard_rows_show_delta_title">Delta in der Messwertliste</string>
     <string name="dashboard_rows_show_delta_desc">Änderung neben jedem Messwert anzeigen, auf der Startseite und im Verlauf</string>
     <string name="dashboard_show_reading_age_title">Lesealter</string>
     <string name="dashboard_show_reading_age_desc">Zeit seit der letzten Messung auf dem Sensorfeld anzeigen</string>
-    <string name="delta_interval_title">Delta-Intervall (Δ)</string>
-    <string name="delta_interval_desc">Zeitfenster für die Δ-Anzeige; die Schnell-fallend/steigend-Alarme folgen ihm, solange kein eigenes Fenster gesetzt ist</string>
+    <string name="delta_interval_title">Delta-Intervall</string>
+    <string name="delta_interval_desc">Zeitfenster für die Delta-Anzeige; die Schnell-fallend/steigend-Alarme folgen ihm, solange kein eigenes Fenster gesetzt ist</string>
     <string name="delta_interval_1min">1 Min</string>
     <string name="delta_interval_5min">5 Min</string>
     <string name="glucose_range_colors_title">Werte nach Bereich einfärben</string>

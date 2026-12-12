@@ -1,11 +1,13 @@
 package tk.glucodata.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import tk.glucodata.ui.overlay.nextOverlayFreshnessCheckDelay
 import tk.glucodata.ui.overlay.overlayDisplayPoint
+import tk.glucodata.ui.overlay.overlayPeerOnlyContent
 
 /**
  * The floating overlay only recomposes on new data, so its own clock is the only
@@ -79,4 +81,34 @@ class FloatingOverlayFreshnessTests {
         assertNull(shown(reading, start))
         assertNull(nextOverlayFreshnessCheckDelay(reading.timestamp, start, window))
     }
+
+    @Test
+    fun anUnavailablePrimaryLeavesTheFreshPeerVisibleInItsOwnSlot() {
+        val peer = PeerCurrentReading("peer", "4,7", "4,8", 1.5f, start)
+        val content = overlayPeerOnlyContent("primary", listOf(peer), start + 60_000L,
+            showArrow = true, showSecondary = true)
+        assertEquals("—", content.primary)
+        assertEquals("4,7", content.secondary)
+        assertNull(content.delta)
+        assertEquals(1.5f, content.trend!!.velocity)
+        assertTrue(content.trendForSecondary)
+
+        val expired = overlayPeerOnlyContent("primary", listOf(peer), start + window + 1,
+            showArrow = true, showSecondary = true)
+        assertEquals("—", expired.primary)
+        assertEquals("—", expired.secondary)
+        assertNull(expired.trend)
+    }
+    @Test
+    fun primaryOutageDoesNotOverrideHiddenSecondaryPreference() {
+        val peer = PeerCurrentReading("peer", "4,7", "4,8", 1.5f, start)
+        for (now in listOf(start + 60_000L, start + window + 1)) {
+            val content = overlayPeerOnlyContent("primary", listOf(peer), now,
+                showArrow = true, showSecondary = false)
+            assertEquals("—", content.primary)
+            assertNull(content.secondary)
+            assertNull(content.trend)
+        }
+    }
+
 }
