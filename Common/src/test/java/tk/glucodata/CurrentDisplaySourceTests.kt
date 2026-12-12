@@ -9,6 +9,78 @@ import java.util.Locale
 class CurrentDisplaySourceTests {
 
     @Test
+    fun dashboardUsesNewerStoredReadingWithoutReusingLiveLanes() {
+        val historyTime = 1_700_020_000_000L
+        val live = liveBeforeBackfill(historyTime - 190_000L)
+        val recovered = GlucosePoint(historyTime, 118f, 0f)
+        val reading = resolveRecoveredTestReading(live, recovered, historyTime).snapshot
+
+        assertEquals(historyTime, reading.timeMillis)
+        assertEquals("history", reading.source)
+        assertEquals(118f, reading.primaryValue, 0f)
+        assertTrue("The older sample's raw lane must not be copied", reading.rawValue.isNaN())
+        assertFalse("The older sample's rate must not be copied", reading.rate == live.rate)
+    }
+
+    @Test
+    fun exchangeAndOrdinaryLiveResolutionDoNotOptIntoDashboardBackfill() {
+        val historyTime = 1_700_020_000_000L
+        val live = liveBeforeBackfill(historyTime - 190_000L)
+        val recovered = GlucosePoint(historyTime, 118f)
+        val ordinary = resolveRecoveredTestReading(live, recovered, null).snapshot
+        val exchange = resolveRecoveredTestReading(live, recovered, historyTime, incoming = true).snapshot
+
+        assertEquals(live.timeMillis, ordinary.timeMillis)
+        assertEquals(live.timeMillis, exchange.timeMillis)
+        assertEquals("managed", exchange.source)
+    }
+
+    @Test
+    fun dashboardKeepsLiveWhenItIsNewerNearbyOrHistoryDoesNotMatch() {
+        val historyTime = 1_700_020_000_000L
+        val recovered = GlucosePoint(historyTime, 118f)
+        for ((liveTime, confirmedTime) in listOf(
+            historyTime + 1_000L to historyTime,
+            historyTime - 15_000L to historyTime,
+            historyTime - 190_000L to historyTime + 1_000L
+        )) {
+            val result = resolveRecoveredTestReading(liveBeforeBackfill(liveTime), recovered, confirmedTime).snapshot
+            assertEquals(liveTime, result.timeMillis)
+            assertEquals("managed", result.source)
+        }
+    }
+
+    private fun liveBeforeBackfill(timeMs: Long) = CurrentGlucoseSource.Snapshot(
+        timeMillis = timeMs,
+        valueText = "",
+        numericValue = 141f,
+        rawNumericValue = 135f,
+        rate = 2f,
+        sensorId = "ican-dashboard-fixture",
+        sensorGen = 0,
+        index = 0,
+        source = "managed"
+    )
+
+    private fun resolveRecoveredTestReading(
+        live: CurrentGlucoseSource.Snapshot,
+        recovered: GlucosePoint,
+        confirmedTime: Long?,
+        incoming: Boolean = false
+    ) = requireNotNull(CurrentDisplaySource.resolveReading(
+        current = live,
+        recentPoints = listOf(recovered),
+        historyStart = recovered.timestamp - 25 * 60_000L,
+        viewMode = 0,
+        isMmol = false,
+        smoothingMode = CurrentDisplaySource.MEASURED,
+        sensorId = live.sensorId,
+        preferIncomingSample = incoming,
+        nowMillis = recovered.timestamp + 61_000L,
+        dashboardStoredTimeMs = confirmedTime
+    ))
+
+    @Test
     fun resolveFromLive_keepsDisplayLocalizedButSpeechDotDelimitedInMmol() {
         val originalLocale = Locale.getDefault()
         try {

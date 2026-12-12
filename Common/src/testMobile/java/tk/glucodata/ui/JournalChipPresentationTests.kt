@@ -31,6 +31,7 @@ import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.buildJournalChartMarkers
 import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMealMacroText
+import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.symbols.Symbols
 
 @RunWith(RobolectricTestRunner::class)
@@ -85,9 +86,47 @@ class JournalChipPresentationTests {
         val chinese = localized("zh-CN")
         assertEquals("P 10 g · F 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, english))
         assertEquals("Б 10 г · Ж 5 г", journalMealMacroText(JournalMealMacros(10f, 5f), true, russian))
+        assertEquals("12,5 г", journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, russian))
+        assertEquals("Б 10,5 г", journalMealMacroText(JournalMealMacros(10.5f, 0f), true, russian))
+        assertEquals("12.5 g", journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, english))
         assertEquals("蛋白 10 g · 脂肪 5 g", journalMealMacroText(JournalMealMacros(10f, 5f), true, chinese))
         assertEquals("F 5 g", journalMealMacroText(JournalMealMacros(0f, 5f), true, english))
         assertNull(journalMealMacroText(JournalMealMacros(0f, 0f), true, english))
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun activityMarkerUsesTheSuppliedUiLocale() {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = JournalEntry(
+            id = 1L, timestamp = 10L, sensorSerial = null, type = JournalEntryType.ACTIVITY,
+            title = "Walk", note = null, amount = null, glucoseValueMgDl = null,
+            durationMinutes = 30, intensity = null, insulinPresetId = null, foodId = null,
+            proteinGrams = null, fatGrams = null, source = JournalEntrySource.MANUAL,
+            sourceRecordId = null, createdAt = 10L, updatedAt = 10L
+        )
+        fun localized(tag: String) = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
+        )
+        val english = buildJournalChartMarkers(listOf(entry), emptyMap(), "mmol/L", context = localized("en-US"))
+        val russian = buildJournalChartMarkers(listOf(entry), emptyMap(), "mmol/L", context = localized("ru"))
+        assertEquals("30 min", english.single().detailText)
+        assertEquals("30 мин", russian.single().detailText)
+    }
+
+    @Test fun fractionalAmountsUseTheSameLocaleAsTheirUnitLabels() {
+        val app = RuntimeEnvironment.getApplication()
+        val russian = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru")) }
+        )
+        val english = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.US) }
+        )
+        val amount = tk.glucodata.ui.journal.journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, russian)
+        assertEquals(russian.getString(R.string.unit_carbs_value, "12,5"), amount)
+        assertEquals(english.getString(R.string.unit_carbs_value, "12.5"),
+            tk.glucodata.ui.journal.journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, english))
+        assertEquals("Б 10,5 г · Ж 5,25 г", journalMealMacroText(JournalMealMacros(10.5f, 5.25f), true, russian))
     }
 
     @Test fun mealPresetsUseDistinctLeadingFoodSymbolsWithAGenericFallback() {

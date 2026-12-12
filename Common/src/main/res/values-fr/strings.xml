@@ -625,7 +625,7 @@
     <string name="accuchek_scan_instruction">Scannez la matrice de données sur votre capteur Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Configuration Accu-Chek</string>
     <string name="add_sensor">Ajouter un capteur</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Avancé</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Connecté !</string>
     <string name="aidex_connecting_to">Connexion à %1$s…</string>
@@ -680,7 +680,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Étalonnage</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Algorithme de calibration</string>
     <string name="calibrations">Calibrations</string>
     <string name="can_t_play">"Can't play "</string>
     <string name="can_t_use_specification">Can\'t use specification</string>
@@ -743,8 +743,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="finish_setup">Terminer</string>
     <string name="floatglucoseshort">@string/floatglucose</string>
     <string name="floatjuggluco">Above</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Le capteur sera retiré de la liste. Il pourra réapparaître après un nouveau scan.</string>
+    <string name="forget_sensor_title">Oublier le capteur ?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">IVG</string>
@@ -768,11 +768,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="invalid_device_name">"Invalid device name: "</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Conserver les données de calibration automatique</string>
+    <string name="keep_data">Conserver les informations du capteur</string>
     <string name="remove_sensor_history">Supprimer l’historique de glycémie</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Dernier état BLE</string>
     <string name="last_ble_error">Dernière erreur BLE</string>
     <string name="sensor_connection_log">Journal de connexion</string>
     <string name="libre_setup_done">Terminé</string>
@@ -856,7 +856,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="no_data_available">No data available</string>
     <string name="no_qr_found">No QR code found in image</string>
     <string name="no_ringtone_picker_found">No Ringtone Picker found</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Connectez un capteur de glucose en continu pour commencer à suivre votre glycémie.</string>
     <string name="no_sensor_title">Aucun capteur connecté</string>
     <string name="nohttpport">The port number should be different from the http port</string>
     <string name="nomirrorport">The port number should be different from the mirror port</string>
@@ -909,7 +909,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="seconds">" secondes"</string>
     <string name="select_export_format">Select Export Format</string>
     <string name="sendfrom">"Send from: "</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adresse</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_not_init">Sensor not initialized. Use \'Scan Sensor\' first.</string>
@@ -934,9 +934,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="success">Success</string>
     <string name="talk_touch">Talk touch</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_system">Par défaut du système</string>
+    <string name="theme_title">Thème</string>
     <string name="threshold">Threshold</string>
     <string name="too_large">" too large"</string>
     <string name="too_large_maximum_65535">" too large, maximum=65535, "</string>
@@ -976,7 +976,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">Par défaut : 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN doit être configuré avant de pouvoir servir pour STUN</string>
     <string name="turnservers">Serveurs TURN</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Le capteur redémarrera et l’algorithme de calibration automatique sera réinitialisé.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>
@@ -1750,7 +1750,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insuline aujourd’hui</string>
     <string name="journal_metric_activity_today">Activité aujourd’hui</string>
     <string name="journal_no_active_insulin">Aucune insuline active</string>
-    <string name="journal_active_now_percent">%1$d%% actif</string>
+    <string name="journal_active_now_percent">%1$s actif</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Glucides actifs %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1999,7 +1999,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Compte pour l’IOB et les prédictions</string>
     <string name="journal_use_for_calculation">Utiliser pour le calcul</string>
     <string name="journal_use_for_calculation_subtitle">Autorise les suggestions de dose et de glucides</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% maintenant</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s maintenant</string>
     <string name="journal_active_insulin_until">Actif jusqu’à %1$s</string>
     <string name="alert_delivery_notification">Notification</string>
     <string name="alert_delivery_alarm">Alarme</string>
@@ -2210,8 +2210,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Chute rapide</string>
     <string name="alert_rising_fast">En hausse rapide</string>
     <string name="dashboard_show_delta_desc">Changement mesuré sur l\'intervalle delta, sous la flèche de tendance</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) sur le tableau de bord</string>
-    <string name="delta_alarm_interval_follow">Comme Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta sur le tableau de bord</string>
+    <string name="delta_alarm_interval_follow">Comme delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Compter les variations sur</string>
     <string name="delta_border_above_label">Alarme uniquement au-dessus</string>
     <string name="delta_border_below_label">Alarme uniquement en dessous</string>
@@ -2221,8 +2221,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Déclenchement précoce</string>
     <string name="delta_interval_1min">1 minute</string>
     <string name="delta_interval_5min">5 minutes</string>
-    <string name="delta_interval_desc">Fenêtre temporelle pour la lecture Δ ; les alarmes de baisse/montée le suivent à moins qu\'elles ne disposent de leur propre fenêtre</string>
-    <string name="delta_interval_title">Intervalle Delta (Δ)</string>
+    <string name="delta_interval_desc">Fenêtre temporelle pour la lecture delta ; les alarmes de baisse/montée le suivent à moins qu\'elles ne disposent de leur propre fenêtre</string>
+    <string name="delta_interval_title">Intervalle Delta</string>
     <string name="falling_fast_explanation">Avertit après %1$d intervalles consécutifs de %2$d minutes, chacun diminuant d\'au moins %3$s (≈ %4$d min de chute soutenue), lorsque la valeur est égale ou inférieure à %5$s. Aucune prédiction, seulement la tendance brute.</string>
     <string name="glucose_palette_band_high">Élevé</string>
     <string name="glucose_palette_band_in_range">Dans la cible</string>
@@ -2244,9 +2244,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Réinitialiser toutes les couleurs</string>
     <string name="glucose_palette_title">Couleurs du glucose</string>
     <string name="notification_show_delta_desc">Changement mesuré sur l\'intervalle delta, à côté de la flèche</string>
-    <string name="notification_show_delta_title">Afficher le delta (Δ)</string>
-    <string name="display_show_delta_title">Afficher le delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta des widgets (Δ)</string>
+    <string name="notification_show_delta_title">Afficher le delta</string>
+    <string name="display_show_delta_title">Afficher le delta</string>
+    <string name="widget_show_delta_title">Delta des widgets</string>
     <string name="rising_fast_explanation">Avertit après %1$d intervalles consécutifs de %2$d minutes, chacun augmentant d\'au moins %3$s (≈ %4$d min de hausse soutenue), lorsque la valeur est égale ou supérieure à %5$s. Aucune prédiction, seulement la tendance brute.</string>
     <string name="sensor_expiry_warnings_desc">Chaque heure sélectionnée avertit une fois par capteur</string>
     <string name="sensor_expiry_warnings_title">Avertir avant expiration</string>
@@ -2348,7 +2348,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Faible</string>
     <string name="risk_moderate">Modéré</string>
     <string name="risk_high">Élevé</string>
-    <string name="stats_coverage_active">Actif %1$d%%</string>
+    <string name="stats_coverage_active">Actif %1$s</string>
     <string name="stats_tight_range_chip">Étroit %1$d%%</string>
     <string name="stats_tight_range">Plage étroite</string>
     <string name="stats_tight_range_description">Temps passé dans %1$s — un cran plus strict que votre cible, pour suivre à quel point la journée reste proche de valeurs non diabétiques.</string>
@@ -3633,4 +3633,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Non officiel : JugglucoNG se connecte et envoie les données comme l\'application Dexcom elle-même. Dexcom peut modifier ou bloquer cela à tout moment.</string>
     <string name="dashboard_glucose_chart_dots">Afficher les mesures de glucose sous forme de points</string>
     <string name="dashboard_glucose_chart_dot_size">Taille des points du graphique de glucose</string>
+    <string name="anytime_setup_qr_invalid">Ce code QR de calibration Anytime est invalide. Effacez le champ pour continuer sans code QR ou scannez le code QR de calibration du capteur.</string>
+    <string name="anytime_setup_qr_wrong_label">Il semble s’agir d’une étiquette produit/UDI, et non d’un code QR de calibration. Effacez le champ pour continuer sans code QR ou scannez le code QR de calibration du capteur.</string>
+    <string name="anytime_setup_qr_accepted">Code QR de calibration accepté · K=%1$s R=%2$s · %3$d j</string>
 </resources>

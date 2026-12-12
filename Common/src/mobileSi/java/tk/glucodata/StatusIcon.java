@@ -192,6 +192,16 @@ public class StatusIcon {
 
     private float drawCenteredLine(Canvas canvas, Paint paint, String text, float top, float lineHeight) {
         String safeText = text != null ? text : "";
+        if (NotificationMultiSensorSource.UNAVAILABLE_VALUE.equals(safeText)) {
+            // A dash glyph auto-fitted by its tiny ink height becomes nearly as
+            // wide as the icon. Draw a quiet, centered mark in the same row instead.
+            float halfWidth = Math.min(size * 0.15f, lineHeight * 0.30f);
+            float thickness = Math.max(2f, lineHeight * 0.085f);
+            float cy = top + lineHeight / 2f;
+            canvas.drawRoundRect(size / 2f - halfWidth, cy - thickness / 2f,
+                    size / 2f + halfWidth, cy + thickness / 2f, thickness / 2f, thickness / 2f, paint);
+            return top + lineHeight;
+        }
         float testSize = 100f;
         paint.setTextSize(testSize);
         Rect bounds = new Rect();

@@ -686,7 +686,7 @@
     <string name="accuchek_scan_instruction">Відскануйте матрицю даних на датчику Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Налаштування Accu-Chek</string>
     <string name="add_sensor">Додати датчик</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Додатково</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Підключено!</string>
     <string name="aidex_connecting_to">Підключення до %1$s…</string>
@@ -736,7 +736,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Калібрування</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Алгоритм калібрування</string>
     <string name="calibrations">Calibrations</string>
     <string name="caresens_air_scan_instruction">Відскануйте код датчика на упаковці CareSens Air</string>
     <string name="caresens_air_setup_title">Налаштування CareSens Air</string>
@@ -789,8 +789,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="filesize">File size</string>
     <string name="finddevices">"Find devices"</string>
     <string name="finish_setup">Закінчити</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Датчик буде видалено зі списку. Він може знову з’явитися після повторного сканування.</string>
+    <string name="forget_sensor_title">Забути датчик?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
@@ -810,11 +810,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insights">Інсайти</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Зберегти дані автоматичного калібрування</string>
+    <string name="keep_data">Зберегти інформацію про датчик</string>
     <string name="remove_sensor_history">Видалити історію глюкози</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Останній стан BLE</string>
     <string name="last_ble_error">Остання помилка BLE</string>
     <string name="sensor_connection_log">Журнал підключень</string>
     <string name="libre_setup_done">Готово</string>
@@ -893,7 +893,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="min_glucose">Мін</string>
     <string name="newdata">"New data"</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Підключіть датчик безперервного моніторингу глюкози, щоб почати відстежувати її рівень.</string>
     <string name="no_sensor_title">Датчик не підключено</string>
     <string name="nonewdata">"No new data"</string>
     <string name="not">Not</string>
@@ -935,7 +935,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="scan_accuchek">Сканувати Акку-Чек</string>
     <string name="scan_caresens_air">Сканування CareSens Air</string>
     <string name="schedules">Schedules</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Адреса</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Запущено</string>
@@ -950,9 +950,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="statistics_subtitle">Ваша аналітика глюкози</string>
     <string name="statistics_title">Статистика</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Світла</string>
+    <string name="theme_system">Як у системі</string>
+    <string name="theme_title">Тема</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -984,7 +984,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">Типово: 3478 (UDP)</string>
     <string name="turn_required_for_stun">Спочатку налаштуйте TURN, щоб використовувати його для STUN</string>
     <string name="turnservers">TURN-сервери</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Датчик буде перезапущено, а алгоритм автоматичного калібрування — скинуто.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>
@@ -1825,7 +1825,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Інсулін сьогодні</string>
     <string name="journal_metric_activity_today">Активність сьогодні</string>
     <string name="journal_no_active_insulin">Немає активного інсуліну</string>
-    <string name="journal_active_now_percent">Активно %1$d%%</string>
+    <string name="journal_active_now_percent">Активно %1$s</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Активні вуглеводи %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2075,7 +2075,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mirror_security">Безпека</string>
     <string name="mirror_password_desc">Має збігатися на обох пристроях</string>
     <string name="journal_active_insulin">Активний інсулін</string>
-    <string name="journal_active_insulin_summary">%1$d доз · %2$s ОД · зараз %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d доз · %2$s ОД · зараз %3$s</string>
     <string name="journal_active_insulin_until">Діє до %1$s</string>
     <string name="alert_delivery_notification">Сповіщення</string>
     <string name="alert_delivery_alarm">Будильник</string>
@@ -2274,8 +2274,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Falling Fast</string>
     <string name="alert_rising_fast">Швидке зростання</string>
     <string name="dashboard_show_delta_desc">Виміряна зміна протягом дельта-інтервалу, під стрілкою тенденції</string>
-    <string name="dashboard_show_delta_title">Дельта (Δ) на панелі приладів</string>
-    <string name="delta_alarm_interval_follow">Як Δ (%1$d хв)</string>
+    <string name="dashboard_show_delta_title">Дельта на панелі приладів</string>
+    <string name="delta_alarm_interval_follow">Як дельта (%1$d хв)</string>
     <string name="delta_alarm_interval_label">Рахувати зміни за</string>
     <string name="delta_border_above_label">Сигналізація тільки вище</string>
     <string name="delta_border_below_label">Сигналізація тільки внизу</string>
@@ -2285,8 +2285,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Ранній тригер</string>
     <string name="delta_interval_1min">1 хв</string>
     <string name="delta_interval_5min">5 хв</string>
-    <string name="delta_interval_desc">Часове вікно для зчитування Δ; за ним слідують сигнали про падіння/підвищення, якщо не надано власне вікно</string>
-    <string name="delta_interval_title">Дельта (Δ) інтервал</string>
+    <string name="delta_interval_desc">Часове вікно для зчитування дельти; за ним слідують сигнали про падіння/підвищення, якщо не надано власне вікно</string>
+    <string name="delta_interval_title">Дельта інтервал</string>
     <string name="falling_fast_explanation">Попереджає після %1$d послідовних %2$d-хвилинних інтервалів, кожен із яких зменшується принаймні на %3$s (≈ %4$d хв стійкого падіння), коли значення дорівнює або нижче %5$s. Жодного прогнозу, лише необроблена тенденція.</string>
     <string name="glucose_palette_band_high">Високий</string>
     <string name="glucose_palette_band_in_range">У цільовому діапазоні</string>
@@ -2308,9 +2308,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Скинути всі кольори</string>
     <string name="glucose_palette_title">Кольори глюкози</string>
     <string name="notification_show_delta_desc">Виміряна зміна в дельта-інтервалі, поруч із стрілкою</string>
-    <string name="notification_show_delta_title">Показати дельту (Δ)</string>
-    <string name="display_show_delta_title">Показати дельту (Δ)</string>
-    <string name="widget_show_delta_title">Дельта у віджетах (Δ)</string>
+    <string name="notification_show_delta_title">Показати дельту</string>
+    <string name="display_show_delta_title">Показати дельту</string>
+    <string name="widget_show_delta_title">Дельта у віджетах</string>
     <string name="rising_fast_explanation">Попереджає після %1$d послідовних %2$d-хвилинних інтервалів, кожен з яких зростає принаймні на %3$s (≈ %4$d хв. тривалого зростання), коли значення дорівнює або перевищує %5$s. Жодного прогнозу, лише необроблена тенденція.</string>
     <string name="sensor_expiry_warnings_desc">Кожен вибраний час попереджає один раз на датчик</string>
     <string name="sensor_expiry_warnings_title">Попередити перед закінченням терміну придатності</string>
@@ -2412,7 +2412,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Низький</string>
     <string name="risk_moderate">Помірний</string>
     <string name="risk_high">Високий</string>
-    <string name="stats_coverage_active">Активний %1$d%%</string>
+    <string name="stats_coverage_active">Активний %1$s</string>
     <string name="stats_tight_range_chip">Вузький %1$d%%</string>
     <string name="stats_tight_range">Вузький діапазон</string>
     <string name="stats_tight_range_description">Час у межах %1$s — на крок вужче за ваш цільовий діапазон, показує, наскільки доба тримається біля недіабетичних значень.</string>
@@ -3723,4 +3723,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Неофіційно: JugglucoNG входить і завантажує дані так само, як застосунок Dexcom. Dexcom може змінити або заблокувати це будь-коли.</string>
     <string name="dashboard_glucose_chart_dots">Показувати показники глюкози крапками</string>
     <string name="dashboard_glucose_chart_dot_size">Розмір крапок на графіку глюкози</string>
+    <string name="anytime_setup_qr_invalid">Це недійсний QR-код калібрування Anytime. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
+    <string name="anytime_setup_qr_wrong_label">Схоже, це етикетка виробу/UDI, а не QR-код калібрування. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
+    <string name="anytime_setup_qr_accepted">QR-код калібрування прийнято · K=%1$s R=%2$s · %3$d дн.</string>
 </resources>

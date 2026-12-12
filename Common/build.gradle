@@ -332,6 +332,9 @@ android {
     testOptions {
         unitTests {
             all {
+                // The full Robolectric suite needs more than Gradle's default 512 MiB
+                // test worker. This is separate from the Gradle daemon's heap.
+                maxHeapSize = '2g'
                 systemProperty 'robolectric.dependency.repo.url',
                     'https://maven-central.storage-download.googleapis.com/maven2/'
                 systemProperty 'robolectric.dependency.repo.id',

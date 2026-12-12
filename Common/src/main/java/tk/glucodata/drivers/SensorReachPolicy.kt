@@ -46,10 +46,13 @@ object SensorReachPolicy {
         linkUp: Boolean,
         linkDownSinceMs: Long,
         catchingUp: Boolean,
+        connectionOnly: Boolean = false,
     ): SensorReach {
         if (catchingUp) return SensorReach.FINE
         val hasReading = lastReadingMs > 0L
-        if (hasReading && nowMs - lastReadingMs < STALE_MS) return SensorReach.FINE
+        if (hasReading && nowMs - lastReadingMs < STALE_MS && (linkUp || !connectionOnly)) {
+            return SensorReach.FINE
+        }
         if (linkUp) {
             // A new sensor with no reading yet is warming up or starting; its own status says so.
             return if (hasReading) SensorReach.QUIET else SensorReach.FINE

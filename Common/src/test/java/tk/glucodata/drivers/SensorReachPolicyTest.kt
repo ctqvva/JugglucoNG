@@ -24,6 +24,20 @@ class SensorReachPolicyTest {
     }
 
     @Test
+    fun dashboardReportsASettledDisconnectWhileItsLastReadingIsFresh() {
+        assertEquals(
+            SensorReach.OUT_OF_REACH,
+            SensorReachPolicy.resolve(now, fresh, false, now - SensorReachPolicy.LINK_SETTLE_MS,
+                catchingUp = false, connectionOnly = true),
+        )
+        assertEquals(
+            SensorReach.FINE,
+            SensorReachPolicy.resolve(now, fresh, false, now - 1_000L,
+                catchingUp = false, connectionOnly = true),
+        )
+    }
+
+    @Test
     fun staleReadingWithNoLinkIsOutOfReachOnceTheLinkHasStayedDown() {
         assertEquals(
             SensorReach.OUT_OF_REACH,

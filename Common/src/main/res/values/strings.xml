@@ -989,7 +989,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="falling_fast_explanation">Warns after %1$d consecutive %2$d-minute intervals each falling by at least %3$s (≈ %4$d min of sustained fall) while the value is at or below %5$s. No prediction, just the raw trend.</string>
     <string name="rising_fast_explanation">Warns after %1$d consecutive %2$d-minute intervals each rising by at least %3$s (≈ %4$d min of sustained rise) while the value is at or above %5$s. No prediction, just the raw trend.</string>
     <string name="delta_alarm_interval_label">Count changes over</string>
-    <string name="delta_alarm_interval_follow">Same as Δ (%1$d min)</string>
+    <string name="delta_alarm_interval_follow">Same as delta (%1$d min)</string>
     <string name="delta_early_trigger_label">Early trigger</string>
     <string name="delta_early_trigger_desc">Fire as soon as the total change reaches %1$s %2$s, however few readings it took</string>
     <!-- Sensor-expiry pre-warnings -->
@@ -2044,7 +2044,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_moderate">Moderate</string>
     <string name="risk_high">High</string>
     <!-- Statistics: window context -->
-    <string name="stats_coverage_active">Active %1$d%%</string>
+    <string name="stats_coverage_active">Active %1$s</string>
     <string name="stats_tight_range_chip">Tight %1$d%%</string>
     <string name="stats_tight_range">Tight range</string>
     <string name="stats_tight_range_description">Time inside %1$s — one step tighter than your target band, for tracking how close the day stays to non-diabetic levels.</string>
@@ -2374,7 +2374,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulin today</string>
     <string name="journal_metric_activity_today">Activity today</string>
     <string name="journal_no_active_insulin">No active insulin</string>
-    <string name="journal_active_now_percent">%1$d%% active</string>
+    <string name="journal_active_now_percent">%1$s active</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Carbs on board %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2390,8 +2390,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="notification_show_cob_title">Carbs on board</string>
     <string name="notification_show_cob_desc">Show Journal COB in the status line</string>
     <string name="notification_show_delta_title">Delta beside arrow</string>
-    <string name="display_show_delta_title">Show delta (Δ)</string>
-    <string name="widget_show_delta_title">Widget delta (Δ)</string>
+    <string name="display_show_delta_title">Show delta</string>
+    <string name="widget_show_delta_title">Widget delta</string>
     <string name="notification_show_delta_desc">Show measured change beside the trend arrow</string>
     <string name="notification_show_delta_minutes_desc">Show %1$d-minute change beside the trend arrow</string>
     <string name="dashboard_show_delta_title">Dashboard delta</string>
@@ -2400,8 +2400,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="dashboard_rows_show_delta_desc">Show measured change beside each reading, on the dashboard and in the history</string>
     <string name="dashboard_show_reading_age_title">Reading age</string>
     <string name="dashboard_show_reading_age_desc">Show time since the last reading on the sensor panel</string>
-    <string name="delta_interval_title">Delta (Δ) interval</string>
-    <string name="delta_interval_desc">Time window for the Δ readout; the falling/rising alarms follow it unless given their own window</string>
+    <string name="delta_interval_title">Delta interval</string>
+    <string name="delta_interval_desc">Time window for the delta readout; the falling/rising alarms follow it unless given their own window</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
     <string name="glucose_range_colors_title">Color values by range</string>
@@ -2492,7 +2492,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Counts toward IOB and predictions</string>
     <string name="journal_use_for_calculation">Use for calculation</string>
     <string name="journal_use_for_calculation_subtitle">Allows dose and carbohydrate suggestions</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% now</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s now</string>
     <string name="journal_active_insulin_until">Running until %1$s</string>
     <string name="journal_preset_nph">Intermediate / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultra long basal</string>
@@ -3950,4 +3950,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Cannot save Clarity settings</string>
     <string name="clarity_unavailable">Clarity upload is not available in this build</string>
     <string name="clarity_warning">Unofficial: JugglucoNG signs in and uploads the way Dexcom\'s own app does. Dexcom may change or block this at any time.</string>
+    <string name="anytime_setup_qr_invalid">This is not a valid Anytime calibration QR code. Clear it to continue without a QR code, or scan the sensor calibration QR code.</string>
+    <string name="anytime_setup_qr_wrong_label">This looks like a product/UDI label, not a calibration QR code. Clear it to continue without a QR code, or scan the sensor calibration QR code.</string>
+    <string name="anytime_setup_qr_accepted">Calibration QR code accepted · K=%1$s R=%2$s · %3$d d</string>
 </resources>

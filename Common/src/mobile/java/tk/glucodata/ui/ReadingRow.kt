@@ -76,6 +76,7 @@ fun ReadingRow(
     index: Int = 0,
     totalCount: Int = 1,
     history: List<GlucosePoint> = emptyList(), // Advanced Trend: Need history
+    historyStartsAtReading: Boolean = false,
     // The row's historical "Δ" (see readingDeltaTexts); null hides the slot entirely.
     deltaText: String? = null,
     /**
@@ -169,10 +170,10 @@ fun ReadingRow(
     // only timestamp, value and raw value, so it is handed the points as they
     // are: the round trip through the native point type was two copies of the
     // tail per row for nothing.
-    val regressed = remember(history, index) {
+    val regressed = remember(history, point, index, historyStartsAtReading, viewMode, unit) {
         val relevantHistory = when {
             history.isEmpty() -> listOf(point)
-            index == 0 -> history
+            historyStartsAtReading || index == 0 -> history
             else -> history.drop(index)
         }
         tk.glucodata.logic.TrendEngine.calculateTrend(relevantHistory, useRaw = (viewMode == 1 || viewMode == 3), isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit))
@@ -256,7 +257,8 @@ fun ReadingRow(
                 val primarySerial = point.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorId
                 androidx.compose.ui.graphics.lerp(
                     primaryBaseColor,
-                    SensorColors.getColor(SensorIdentity.resolveAppSensorId(primarySerial) ?: primarySerial.orEmpty()),
+                    peerSeries[primarySerial]?.let { Color(it.colorArgb) }
+                        ?: SensorColors.getColor(SensorIdentity.resolveAppSensorId(primarySerial) ?: primarySerial.orEmpty()),
                     tk.glucodata.SensorVisuals.PRIMARY_TEXT_BLEND
                 )
             } else {
@@ -319,7 +321,10 @@ fun ReadingRow(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
-                    if (tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(point.timestamp, isRawModeRR)) {
+                    if (tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(
+                            point.timestamp, isRawModeRR, calibrationSensorId
+                        )
+                    ) {
                         Icon(
                             imageVector = Symbols.WaterDropFilled,
                             contentDescription = null,

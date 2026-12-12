@@ -308,7 +308,8 @@ object SensorOwnershipRuntime {
      * and only fit for comparing with the peer; freshness is judged on this.
      * Cleared on release, so a device taking a sensor back has to prove it anew.
      */
-    private val localReadingSeenAt = ConcurrentHashMap<String, Long>()
+    internal data class LocalReadingReceipt(val sampleTimeMs: Long, val arrivalTimeMs: Long)
+    private val localReadingSeenAt = ConcurrentHashMap<String, LocalReadingReceipt>()
     private val releaseState = SensorOwnershipReleaseState(::key)
     private val yieldStartedAt = ConcurrentHashMap<String, Long>()
 
@@ -373,11 +374,26 @@ object SensorOwnershipRuntime {
         val stamp = if (timestampMs > 0L) timestampMs else now
         val id = key(target)
         localReadings[id] = stamp
-        val previousSeenAt = localReadingSeenAt.put(id, now)
+        val previousSeenAt = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))?.arrivalTimeMs
         // First reading since a release, or after the proof had gone stale,
         // changes what we would announce, so say so now rather than at the tick.
         val wasStale = previousSeenAt == null || now - previousSeenAt > PER_READING_OWNERSHIP_FRESH_MS
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
+    }
+
+    /** Wear's wire drops milliseconds; do not identify a different row in the same minute. */
+    internal fun hasRecentLocalReadingAtWireTime(serial: String, sampleSec: Long, maxAgeMs: Long): Boolean {
+        val receipt = localReadingSeenAt[key(serial)] ?: return false
+        return receipt.sampleTimeMs / 1000L == sampleSec &&
+            System.currentTimeMillis() - receipt.arrivalTimeMs in 0L..maxAgeMs
+    }
+
+    /** Receipt for the same reading, allowing Room's minute-aligned timestamp. */
+    internal fun localReadingArrivalMs(serial: String?, sampleTimeMs: Long): Long? {
+        val id = serial?.takeIf { it.isNotBlank() } ?: return null
+        return localReadingSeenAt[key(id)]
+            ?.takeIf { it.sampleTimeMs / 60_000L == sampleTimeMs / 60_000L }
+            ?.arrivalTimeMs
     }
 
     /**
@@ -1005,7 +1021,7 @@ object SensorOwnershipRuntime {
             released = releaseState.isReleased(serial),
             gattConnected = matching.any { it.hasLocallyConnectedGatt() },
             connectsPerReading = matching.any { it.connectsPerReading() },
-            lastLocalReadingSeenAtMs = localReadingSeenAt[key(serial)],
+            lastLocalReadingSeenAtMs = localReadingSeenAt[key(serial)]?.arrivalTimeMs,
             nowMs = nowMs,
             perReadingFreshMs = PER_READING_OWNERSHIP_FRESH_MS,
             connectedStaleMs = CONNECTED_OWNERSHIP_STALE_MS,
