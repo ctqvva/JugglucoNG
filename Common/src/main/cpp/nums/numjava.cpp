@@ -57,6 +57,23 @@ extern "C" JNIEXPORT void JNICALL fromjava(setfirstNum)(JNIEnv *env, jclass thiz
 	Numdata *numdata=reinterpret_cast<Numdata *>(ptr);
 	 numdata->setfirstpos(pos);
 	 }
+extern "C" JNIEXPORT jboolean JNICALL fromjava(validNumRange)(
+        JNIEnv *, jclass, jlong ptr, jint start, jint end, jint firstTime) {
+    const auto *data = reinterpret_cast<const Numdata *>(ptr);
+    if (!data || start < 0 || end < start || end > data->capacity())
+        return false;
+    // numsavepos skips out-of-order writes. Check the boundary before applying the batch.
+    return !firstTime || !start || static_cast<uint32_t>(firstTime) >= data->at(start - 1).time;
+}
+extern "C" JNIEXPORT jboolean JNICALL fromjava(validNumReference)(JNIEnv *, jclass, jint label, jint meal) {
+    if (label < 0 || label >= settings->getlabelcount())
+        return false;
+    // Blood records use the same word for calibration and exclusion bits.
+    if (!meal || label == settings->data()->bloodvar)
+        return true;
+    return meals && meal > 0 && meal < meals->datameal()->mealindex &&
+           meal < meals->totmeals() && meals->datameal()->goodmeal(meal);
+}
 extern "C" JNIEXPORT jint JNICALL fromjava(getlastNum)(JNIEnv *env, jclass thiz,jlong ptr) {
 	Numdata *numdata=reinterpret_cast<Numdata *>(ptr);
 	return  numdata->getlastpos();
