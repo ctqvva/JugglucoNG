@@ -213,16 +213,17 @@ class SibionicsGs1ProSessionTest {
         assertEquals(100, pages[0].records[0].index)
         assertEquals(8, pages[0].records[0].reindex)
 
-        // The history page itself chains the next request (cursor 101 of
-        // known-bad 108): hardware showed the ACK can arrive before split
-        // pages, so chaining on the ACK stranded the middle of history.
-        val chained = a3.filterIsInstance<SibionicsGs1ProSession.Action.Send>()
-        assertEquals(1, chained.size)
-        val plain = p.decryptRegistered(chained[0].wire, iv)
-        assertEquals(102, plain[2].toInt() and 0xFF or ((plain[3].toInt() and 0xFF) shl 8))
-        // The success ACK afterwards is a no-op (pages drive the cursor).
+        // Split page (2 of 10 requested): no chain yet — the request is not
+        // complete. Chaining per split page hammered the sensor in the
+        // 2026-12-12 capture (88 records, 10 unique indexes, <1 s).
+        assertEquals(null, sentHistoryFirst(a3))
+        // The success ACK is accepted-only; it neither chains nor completes.
         val ack = session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
         assertTrue(ack.filterIsInstance<SibionicsGs1ProSession.Action.Send>().isEmpty())
+        // Completing page reaches the newest record (108): caught up, no chain.
+        val done = session.onNotification(historyPage(start = 102, count = 7, trailer = 0))
+        assertEquals(null, sentHistoryFirst(done))
+        assertFalse(session.hasPendingHistory())
     }
 
     @Test
@@ -309,9 +310,9 @@ class SibionicsGs1ProSessionTest {
         val session = newSession()
         authOk(session)
         session.onNotification(clockReply(1_699_000_000)) // streaming; history at 0
-        // Page 1: idx 0..1 of 60 known (reindex 59..58) -> chain from 2.
+        // Page 1: idx 0..1 of 60 known (reindex 59..58) -> incomplete, no chain.
         val a1 = session.onNotification(historyPage(start = 0, count = 2, trailer = 58))
-        assertEquals(2, sentHistoryFirst(a1))
+        assertEquals(null, sentHistoryFirst(a1))
         // Page 2 jumps to the newest records (reindex 1..0), but the
         // contiguous watermark is still 1: chaining must go back to the
         // oldest gap (first=2), not stop at the newest record.
@@ -347,18 +348,21 @@ class SibionicsGs1ProSessionTest {
 
     @Test
     fun liveJumpLeavesPendingHistoryRecoverable() {
-        val session = newSession(cursor = 10)
+        var now = nowSec
+        val session = newSession(cursor = 10, now = { now })
         authOk(session)
         session.onNotification(clockReply(1_699_000_000)) // streaming; poll at 10
         // Unsolicited live page jumps to 60 while 11..59 are missing.
         val rec = ByteArray(16) { it.toByte() }
         val live = p.frame(0x32, byteArrayOf(1) + u16le(60) + rec + u16le(0))
         session.onNotification(enc(live))
-        // Recovery is owed even though live pages keep arriving: the next
-        // poll goes out immediately from watermark+1.
+        // Recovery is owed even though live pages keep arriving. The initial
+        // poll is still outstanding, so the bounded retry fires after the
+        // delay from watermark+1.
         assertTrue(session.hasPendingHistory())
-        val poll = session.requestNextPage()
-        assertEquals(11, sentHistoryFirst(poll))
+        assertTrue(session.requestNextPage().isEmpty())
+        now += 31
+        assertEquals(11, sentHistoryFirst(session.requestNextPage()))
     }
 
     @Test
@@ -366,9 +370,114 @@ class SibionicsGs1ProSessionTest {
         val session = newSession(cursor = 60)
         authOk(session)
         session.onNotification(clockReply(1_699_000_000))
+        // History response carrying the newest record completes the request.
+        session.onNotification(historyPage(start = 60, count = 1, trailer = 0))
+        assertFalse(session.hasPendingHistory())
+    }
+
+    @Test
+    fun lostHistoryPageAfterAckIsResentAfterDelay() {
+        var now = nowSec
+        val session = newSession(cursor = 10, now = { now })
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // streaming; history at 10
+        // Success ACK arrives (awaitingReply clears) but the page never does.
+        session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
+        // Immediate re-poll is suppressed by the retry delay...
+        assertTrue(session.requestNextPage().isEmpty())
+        // ...but after it, the same cursor is re-asked instead of stalling.
+        now += 31
+        assertEquals(10, sentHistoryFirst(session.requestNextPage()))
+    }
+
+    @Test
+    fun lostHistoryPageClearedByLivePacketIsResentAfterDelay() {
+        var now = nowSec
+        val session = newSession(cursor = 10, now = { now })
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000))
         val rec = ByteArray(16) { it.toByte() }
-        val live = p.frame(0x32, byteArrayOf(1) + u16le(60) + rec + u16le(0))
-        session.onNotification(enc(live))
+        fun livePage(index: Int): ByteArray =
+            enc(p.frame(0x32, byteArrayOf(1) + u16le(index) + rec + u16le(0)))
+        // Live jump to 60: the initial request is still outstanding, so the
+        // bounded retry (not an immediate poll) sends the gap request.
+        session.onNotification(livePage(60))
+        assertTrue(session.requestNextPage().isEmpty())
+        now += 31
+        assertEquals(11, sentHistoryFirst(session.requestNextPage()))
+        // Its response is lost while more live packets arrive (they do not
+        // clear the outstanding request): resend still waits for the delay.
+        session.onNotification(livePage(61))
+        assertTrue(session.requestNextPage().isEmpty())
+        now += 31
+        assertEquals(11, sentHistoryFirst(session.requestNextPage()))
+    }
+
+    @Test
+    fun splitEightPlusTwoPagesChainOnceOnCompletion() {
+        // Exact capture shape: one request (first=467) answered by split
+        // pages of 8 + 2 records. No request may be sent after the first
+        // split page; exactly one follows completion.
+        val session = newSession(cursor = 466)
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // outstanding poll at 466
+        // Sensor holds through 607: idx467 reindex 140 -> trailer 133.
+        val a1 = session.onNotification(historyPage(start = 467, count = 8, trailer = 133))
+        assertEquals(null, sentHistoryFirst(a1))
+        val a2 = session.onNotification(historyPage(start = 475, count = 2, trailer = 133))
+        assertEquals(477, sentHistoryFirst(a2))
+        assertEquals(1, a2.filterIsInstance<SibionicsGs1ProSession.Action.Send>().size)
+    }
+
+    @Test
+    fun overlappingPageWithoutProgressDoesNotChain() {
+        // Sensor answers a request with records at/below the watermark
+        // (overlap): completing without progress must not immediately
+        // re-ask — bounded poll after the retry delay instead (the loop).
+        var now = nowSec
+        val session = newSession(cursor = 476, now = { now })
+        authOk(session)
+        session.onNotification(clockReply(1_699_000_000)) // outstanding poll at 476
+        val a = session.onNotification(historyPage(start = 467, count = 10, trailer = 131))
+        assertEquals(null, sentHistoryFirst(a))
+        assertTrue(session.requestNextPage().isEmpty())
+        now += 31
+        assertEquals(477, sentHistoryFirst(session.requestNextPage()))
+    }
+
+    @Test
+    fun recoveryReachesNewestIndexWithSplitPages() {
+        // Simulated sensor holding 0..59, answering each request with
+        // split pages (8 + rest). Recovery must terminate at the newest
+        // index with a bounded request count (no storm, no stall).
+        val session = newSession(cursor = 0)
+        authOk(session)
+        var actions = session.onNotification(clockReply(1_699_000_000))
+        var requests = 0
+        var guard = 0
+        while (true) {
+            val first = sentHistoryFirst(actions) ?: break
+            requests++
+            assertTrue("recovery storm: too many requests", ++guard <= 20)
+            val end = minOf(first + 9, 59)
+            val count = end - first + 1
+            // ACK first (accepted), then split pages 8 + remainder.
+            session.onNotification(enc(p.frame(0x39, byteArrayOf(1, 0))))
+            val firstPageCount = minOf(8, count)
+            actions = session.onNotification(
+                historyPage(start = first, count = firstPageCount, trailer = 60 - first - firstPageCount),
+            )
+            if (count > firstPageCount) {
+                actions = session.onNotification(
+                    historyPage(
+                        start = first + firstPageCount,
+                        count = count - firstPageCount,
+                        trailer = 60 - first - count,
+                    ),
+                )
+            }
+        }
+        assertEquals(6, requests)
         assertFalse(session.hasPendingHistory())
     }
 

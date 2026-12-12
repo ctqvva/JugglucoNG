@@ -966,13 +966,11 @@ class SibionicsGs1ProBleManager(
     private data class StoredReading(
         val index: Int,
         val sampleMs: Long,
-        /** Auto lane (default one-minute series): decrypted current field
-         *  ("finished glucose" per vendor parser) converted to mg/dL, NaN
-         *  during warm-up (until the first valid display value) or when
-         *  implausible. */
+        /** Auto lane: display field converted to mg/dL, NaN on sentinel
+         *  minutes (between the sensor's five-minute display updates). */
         val autoMgdl: Float,
-        /** Raw lane: display field converted to mg/dL (firmware's official
-         *  five-minute value), NaN on sentinel minutes. */
+        /** Raw lane: decrypted current field converted to mg/dL
+         *  (one-minute intermediate), NaN when implausible/warm-up. */
         val rawMgdl: Float,
         val tempC: Float,
     ) {
@@ -1053,7 +1051,7 @@ class SibionicsGs1ProBleManager(
                     index = decision.index,
                     sampleMs = sampleMs,
                     autoMgdl = decision.autoMgdl ?: Float.NaN,
-                    rawMgdl = decision.displayMgdl ?: Float.NaN,
+                    rawMgdl = decision.rawMgdl ?: Float.NaN,
                     tempC = decision.tempC,
                 )
             }
@@ -1225,7 +1223,7 @@ class SibionicsGs1ProBleManager(
             } else {
                 latestRateMgdlPerMin
             }
-            // Stock lanes carry Auto (decrypted current, 1-min) + Raw (display,
+            // Stock lanes carry Auto (display) + Raw (decrypted current,
             // provisional) so the established Auto/Raw/Auto+Raw view modes
             // compare them through the normal UI. Raw stays out of
             // treatment automation until validated: publication itself is
@@ -1323,6 +1321,24 @@ class SibionicsGs1ProBleManager(
         val sensitive = send.label == "auth" || send.label == "bindin-single"
         Log.i(TAG, "queue ${send.label} ${loggable(send.wire, sensitive, 0)} serial=$SerialNumber")
         synchronized(writeLock) {
+            if (send.label == "history") {
+                // History requests are idempotent cursor queries: a queued
+                // older one is obsolete the moment a newer one exists.
+                // Coalesce instead of letting stale requests accumulate
+                // ahead of the write in flight (hardware log 2026-12-12:
+                // queued history commands diverging from transmitted ones).
+                var dropped = 0
+                val iter = writeQueue.iterator()
+                while (iter.hasNext()) {
+                    if (iter.next().label == "history") {
+                        iter.remove()
+                        dropped++
+                    }
+                }
+                if (dropped > 0) {
+                    Log.w(TAG, "dropped $dropped superseded queued history request(s)")
+                }
+            }
             writeQueue.addLast(PendingWrite(send.wire, send.label, sensitive, 0))
         }
         pumpWrites()
@@ -1620,11 +1636,7 @@ class SibionicsGs1ProBleManager(
             supportsManualCalibration = false,
             supportsHardwareReset = false,
             supportsClearCalibration = false,
-            sensorDetailTelemetry = if (validationGateOpen()) {
-                "GS1 Pro experimental"
-            } else {
-                "GS1 Pro experimental • unvalidated"
-            },
+            sensorDetailTelemetry = "",
             isVendorPaired = true,
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
             sensorRemainingHours = remainingHours(),

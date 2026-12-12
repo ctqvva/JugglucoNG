@@ -54,6 +54,11 @@ class SibionicsGs1ProSession(
     private var lastRequestedFirst: Int? = null
     private var sentActivationSec: Long = 0L
     private var awaitingReply = false
+    /** Records received toward the outstanding history request (split pages
+     *  count toward one request, not one trigger each). */
+    private var recordsReceivedForRequest: Int = 0
+    /** Watermark when the outstanding request was sent (progress baseline). */
+    private var cursorAtRequest: Int = 0
     private var historyEnded = false
     private var historyRefusedTerminal = false
     private var historyEndedAtSec: Long = 0L
@@ -117,9 +122,20 @@ class SibionicsGs1ProSession(
             return listOf(Action.Note("polling for new history"), send("history", historyFrame(first)))
         }
         val first = pollFirst()
-        if (first == lastRequestedFirst) return emptyList()
+        if (first == lastRequestedFirst && nowSec() - lastSentSec < HISTORY_RETRY_AFTER_SEC) {
+            return emptyList()
+        }
+        // Same first as last time but the wait elapsed: the previous response
+        // was lost (its ACK or an interleaved live packet cleared
+        // awaitingReply without any page arriving). Re-ask the same cursor
+        // instead of recognizing the gap forever without sending.
+        val note = if (first == lastRequestedFirst) {
+            "retrying lost history response"
+        } else {
+            "requesting next page"
+        }
         markHistorySent(first)
-        return listOf(Action.Note("requesting next page"), send("history", historyFrame(first)))
+        return listOf(Action.Note(note), send("history", historyFrame(first)))
     }
 
     /**
@@ -136,6 +152,8 @@ class SibionicsGs1ProSession(
     private fun markHistorySent(first: Int) {
         lastRequestedFirst = first
         awaitingReply = true
+        recordsReceivedForRequest = 0
+        cursorAtRequest = cursor
         lastSentSec = nowSec()
     }
 
@@ -291,35 +309,43 @@ class SibionicsGs1ProSession(
                     sensorLastIndex,
                     msg.records.maxOf { it.index + it.reindex },
                 )
-                if (msg.cmd == HISTORY_CMD) {
-                    // History response: chain the next batch immediately while
-                    // the sensor holds more than we have (no reindex==0 record
-                    // yet and cursor below the known end). Deciding this on
-                    // the ACK instead raced ahead of split pages and stranded
-                    // the middle of the history (hardware log 2026-12-12:
-                    // ack at cursor=0, pages 1..10, then nothing until live 60).
-                    awaitingReply = false
-                    // Caught up only when the contiguous watermark reaches the
-                    // sensor's known end; a newest-record page with a gap
-                    // below it still chains backfill from watermark+1.
-                    val caughtUp = cursor >= sensorLastIndex
-                    if (!caughtUp) {
-                        val first = nextFirst()
-                        markHistorySent(first)
-                        actions += Action.Note("history page received; requesting next from $first")
-                        actions += send("history", historyFrame(first))
-                    } else {
-                        historyEnded = true
-                        historyEndedAtSec = nowSec()
+                if (msg.cmd == HISTORY_CMD && awaitingReply) {
+                    // History response path: split pages are parts of ONE
+                    // request. Chain only when that request completes
+                    // (requested count received, newest record seen, or the
+                    // watermark reaches the known end) AND it made progress.
+                    // Chaining per split page without a progress requirement
+                    // hammered the sensor with duplicate requests forever
+                    // (hardware log 2026-12-12: 88 records / 10 unique indexes
+                    // under 1 s, index 477 requested 18 times).
+                    recordsReceivedForRequest += msg.records.size
+                    val complete = recordsReceivedForRequest >= HISTORY_COUNT ||
+                        msg.records.any { it.reindex == 0 } ||
+                        cursor >= sensorLastIndex
+                    if (complete) {
+                        awaitingReply = false
+                        val progress = cursor > cursorAtRequest
+                        val caughtUp = cursor >= sensorLastIndex
+                        if (!caughtUp && progress) {
+                            val first = nextFirst()
+                            markHistorySent(first)
+                            actions += Action.Note("history request complete; requesting next from $first")
+                            actions += send("history", historyFrame(first))
+                        } else {
+                            // Caught up, or the response made no progress
+                            // (overlap): bounded re-poll after the retry
+                            // delay instead of immediately re-asking.
+                            historyEnded = true
+                            historyEndedAtSec = nowSec()
+                        }
                     }
-                } else {
-                    // Live push (0x32): cursor advanced; history polling
-                    // resumes from there via requestNextPage.
-                    awaitingReply = false
                 }
+                // Live pushes (0x32) and unsolicited pages only advance the
+                // watermark; they never clear the outstanding request or
+                // trigger chaining.
             } else if (msg.cmd == HISTORY_CMD) {
-                // An empty history page at this cursor means caught up;
-                // resume polling after a delay instead of looping.
+                // An empty history page means caught up; resume polling
+                // after a delay instead of looping.
                 awaitingReply = false
                 historyEnded = true
                 historyEndedAtSec = nowSec()
@@ -334,9 +360,9 @@ class SibionicsGs1ProSession(
                 // Vendor polarity (P9): result 1 is the success ACK for a history
                 // request. (GS3 EU firmware uses the opposite polarity — deliberate
                 // per-variant divergence; see spec §13.1.) The ACK only means
-                // "accepted": pages follow (possibly split), and chaining is
-                // driven by GlucosePage handling above.
-                awaitingReply = false
+                // "accepted": pages follow (possibly split) and complete the
+                // request in GlucosePage handling. Clearing awaitingReply
+                // here would lose the outstanding-request tracking.
                 listOf(Action.Note("history ack accepted arg=${msg.arg}"))
             } else if (msg.errorCode == 5) {
                 // startIndex ahead of sensor data: transient (e.g. resume poll
