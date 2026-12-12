@@ -1663,6 +1663,8 @@
     <string name="journal_food_save_to_library">Salvar na biblioteca</string>
     <string name="journal_food_protein_short">%1$s g proteína</string>
     <string name="journal_food_fat_short">%1$s g gordura</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">G %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Sugerir insulina ou carboidratos com base no seu modelo</string>
     <string name="journal_meal_shape">Curva da refeição</string>
     <string name="journal_meal_shape_fast">Rápida</string>
@@ -1759,8 +1761,6 @@
     <string name="journal_insulin_chart_separate">Cada dose separadamente</string>
     <string name="notification_settings_title">Configurações de notificação</string>
     <string name="notification_settings_subtitle">Personalizar a área de notificações</string>
-    <string name="lock_screen_aod">Tela de bloqueio (AOD)</string>
-    <string name="aod_settings_title">Configurações de AOD</string>
     <string name="aod_show_on_lockscreen">Mostrar na tela de bloqueio</string>
     <string name="aod_show_on_lockscreen_desc">Mostrar também quando a tela está ligada e bloqueada</string>
     <string name="customize_always_on_display">Personalizar a tela sempre ativa</string>

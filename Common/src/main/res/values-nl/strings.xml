@@ -1732,6 +1732,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_food_save_to_library">Opslaan in bibliotheek</string>
     <string name="journal_food_protein_short">%1$s g eiwit</string>
     <string name="journal_food_fat_short">%1$s g vet</string>
+    <string name="journal_chart_protein_grams">E %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">V %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Insuline of koolhydraten voorstellen op basis van je model</string>
     <string name="journal_meal_shape">Maaltijdcurve</string>
     <string name="journal_meal_shape_fast">Snel</string>
@@ -1828,8 +1830,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_insulin_chart_separate">Elke dosis apart</string>
     <string name="notification_settings_title">Meldingsinstellingen</string>
     <string name="notification_settings_subtitle">Notificatiepaneel aanpassen</string>
-    <string name="lock_screen_aod">Vergrendelscherm (AOD)</string>
-    <string name="aod_settings_title">AOD-instellingen</string>
     <string name="aod_show_on_lockscreen">Op het vergrendelscherm tonen</string>
     <string name="aod_show_on_lockscreen_desc">Ook tonen als het scherm aan en vergrendeld is</string>
     <string name="customize_always_on_display">Always-on-display aanpassen</string>

@@ -20,7 +20,9 @@ Roughly in order:
    loops, unbounded retries, a receive/wake loop.
 5. Crashes, broken builds for either flavour, security and privacy problems.
 
-Ordinary bugs outside these areas are still worth reporting. Style is not.
+Ordinary bugs outside these areas are still worth reporting. Code style is not.
+Material UI product-design deficiencies and guideline violations are in scope
+under the UI design review rule, even when the code technically works.
 
 ## What merits a finding
 
@@ -35,6 +37,11 @@ device reproduction is not required. If the claim depends on how a sensor,
 Android version or external protocol behaves, check that against the code,
 tests or docs available, and leave it out if missing evidence could reverse the
 conclusion.
+
+For changed UI, the finding threshold also includes material design deficiencies,
+not just functional failures. See the UI design section below. Material unnecessary
+architecture and unauthorized boundary changes introduced by the PR are also
+findings even without a demonstrated runtime failure. See the scope rules below.
 
 These are not findings on their own:
 
@@ -54,12 +61,43 @@ severity from demonstrated impact and reachability, not from the directory a
 file lives in. If nothing meets this bar, say that no actionable defects were
 found and stop; do not fill a checklist.
 
+## Architecture necessity and managed-driver isolation
+
+Review the PR against its requested objective, not just its internal consistency. Report concrete, material scope expansion or unnecessary architecture introduced by the diff: production flags, persisted state, parallel pipelines, wrappers, abstractions or cross-subsystem changes with no necessary current requirement or that duplicate an existing contract. Trace the existing mechanism and explain what can be removed or kept local, and the resulting maintenance or regression risk. Temporary testing, diagnostics, speculative future needs, reviewer suggestions and tests written for the new mechanism are not sufficient justification. Documentation is not maintainer approval. Group by root cause; prefer deletion or reuse over extending a workaround. Do not flag ordinary justified complexity, necessary safety checks, or pre-existing debt.
+
+New or materially changed managed sensor drivers must adapt to existing storage, current-reading, calibration, alarms, publication, synchronization and export contracts. Flag driver PRs that change shared native/C++ or JNI, shared driver interfaces, alarm routing, Nightscout, LibreView, web server, exports or other downstream consumers solely for sensor-specific behavior or temporary testing, unless explicitly approved by the maintainer. Identify the changed boundary and why the driver-local or existing contract suffices; if a shared capability is genuinely missing, require a narrowly scoped justified change with maintainer approval, preferably separate. Normal sensor registration, setup, resources, existing API calls, and necessary driver-local safety and lifecycle logic are allowed. Do not recommend bypassing validation or releasing unsafe readings to remove a gate; keep unvalidated testing isolated and require validation before release. Report one material finding per underlying boundary violation, not per file.
+
+For example, a driver PR that adds a temporary testing flag to persistent native
+metadata and changes alarms, Nightscout and exports to enforce it should receive
+one material scope finding at the root, not separate suggestions to expand the
+flag into each remaining consumer. A new sensor variant, protocol codec and
+normal setup/registry wiring are not scope violations. Do not audit unchanged
+subsystems or infer authorization merely from the PR description.
+
 ## How to write the comment
 
 One short, plain paragraph: what triggers it, what goes wrong, who is affected.
 Quote enough code to make the claim checkable, and suggest a bounded fix when
 the evidence supports one. Avoid generic requests such as "add validation" or
 "add tests" with no failure behind them.
+
+## UI design review (changed surfaces only)
+
+Apply the design authority order in AGENTS.md: PRODUCT.md, DESIGN.md, the
+Android M3E skill and relevant references, then docs/ui-style-guide.md.
+Legacy screens are not automatically authoritative. Evaluate the design itself,
+not just compliance: a mechanically compliant choice may still be suboptimal.
+
+Report functional UI defects, explicit guideline violations, and material
+product-design recommendations as distinct kinds of findings. Explain the
+specific user-facing consequence, the principle or guideline (if applicable),
+and a proportionate alternative. For example, redundant manual inputs, repeated
+copy, inappropriate component roles, poor visual hierarchy, and gratuitous
+icons or cards are valid concerns even when the implementation compiles.
+Do not inflate severity, demand a redesign of unaffected screens, or report
+personal taste. Source evidence can support interaction and component findings;
+use screenshots when available and do not claim to have seen rendering that
+was not inspected. Group related deficiencies rather than nitpicking.
 
 ## Behaviour changes need to be stated
 
@@ -69,7 +107,8 @@ that could drop or withhold a reading, and phone/watch sensor ownership always
 get full maintainer review (`docs/architecture/direction.md` section 8.3). A
 Greptile review does not replace that. What Greptile adds: when such a change
 is not mentioned in the PR description, say so, and check that the code does
-what the description claims. A behaviour change is not a defect just because
+what the description claims. Documentation is not approval for changes requiring
+explicit maintainer sign-off. A behaviour change is not a defect just because
 it is a change.
 
 Refactoring and behaviour changes are meant to land in separate PRs. A PR that

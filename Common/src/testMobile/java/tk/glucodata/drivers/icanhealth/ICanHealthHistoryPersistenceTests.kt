@@ -194,7 +194,7 @@ class ICanHealthHistoryPersistenceTests {
         assertTrue(radio().writes.isEmpty())
     }
 
-    @Test fun decodedRowsAlreadyStoredOrDeletedUseTheNoProgressCooldown() {
+    @Test fun decodedRowsAlreadyStoredOrDeletedDontThrottleTheWholeSensor() {
         roomFails = false
         rows[timeOf(3)] = 110f
         deletedMinutes += timeOf(6)
@@ -203,13 +203,13 @@ class ICanHealthHistoryPersistenceTests {
         complete()
         assertEquals(mapOf(timeOf(3) to 110f), rows)
         assertEquals(0, get("glucoseHistoryImportedRecordCount"))
-        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistoryCooldown())
+        assertEquals(0L, get("historyRetryAtMs"))
     }
 
-    @Test fun localWriteFailureDoesNotUseTheProgressCooldownOrRequestAgain() {
+    @Test fun localWriteFailureBlocksTransfersWithoutThrottlingTheWholeSensor() {
         transfer(3, 6, 9)
         assertTrue(unsaved())
-        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistoryCooldown())
+        assertEquals(0L, get("historyRetryAtMs"))
         requestHistory()
         assertTrue(radio().historyStarts().isEmpty())
     }
@@ -367,24 +367,63 @@ class ICanHealthHistoryPersistenceTests {
         deliverMeasurement(513) // live advances while the first request is still in progress
         deliverMeasurement(483)
         complete()
-        assertEquals(Duration.ofMinutes(10).toMillis(), remainingHistoryCooldown())
+        assertEquals(0L, get("historyRetryAtMs"))
         assertEquals(listOf(timestamp, timestamp + 3 * 60_000L), rows.keys.toList())
 
         org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(9))
         deliverMeasurement(522) // a separate gap opens during the cooldown
-        assertEquals(listOf(483), radio().historyStarts())
-        set("historyRetryAtMs", 0L)
-        requestHistory()
+        shadowOf(historyWorker.looper).idle()
         assertEquals(listOf(483, 486), radio().historyStarts())
         deliverMeasurement(483) // duplicate-only response cannot erase seq 486 or the second gap
         complete()
-        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistoryCooldown())
+        assertEquals(Duration.ofMinutes(1).toMillis(), remainingHistorySlotCooldown(486))
+        assertEquals(0L, get("historyRetryAtMs"))
         val pending = get("missingHistory") as Map<*, *>
         assertTrue(486 in pending)
         assertTrue(516 in pending)
         assertTrue(519 in pending)
         assertFalse(483 in pending)
         assertEquals(0, get("glucoseHistoryImportedRecordCount"))
+    }
+
+    @Test fun newRecentLiveGapDoesNotInheritAnOlderNoDataCooldown() {
+        roomFails = false
+        val oldEdge = installEdge(runningSequence, 90)
+        rows[oldEdge] = 110f
+        requestHistory()
+        assertEquals(listOf(483), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_NO_DATA)
+        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistorySlotCooldown(483))
+        assertEquals(0L, get("historyRetryAtMs"))
+
+        // Establish a newer live edge without manufacturing any intervening gaps in the fixture.
+        set("lastHandledLiveSequence", 570)
+        set("lastHandledLiveTimestampMs", oldEdge + 90 * 60_000L)
+        set("historyCoverageChecked", true)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(9))
+        deliverMeasurement(579)
+        assertEquals(listOf(483, 573), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_NO_DATA)
+        assertEquals(Duration.ofMinutes(1).toMillis(), remainingHistorySlotCooldown(573))
+        assertTrue(remainingHistorySlotCooldown(483) > Duration.ofMinutes(20).toMillis())
+        requestHistory()
+        assertEquals(listOf(483, 573), radio().historyStarts())
+    }
+
+    @Test fun anExplicitProtocolRefusalStillThrottlesNewLiveGaps() {
+        val edge = installEdge(runningSequence, 3)
+        rows[edge] = 110f
+        set("preferLegacyHistory", true)
+        requestHistory()
+        assertEquals(listOf(483), radio().historyStarts())
+        complete(ICanHealthConstants.RACP_RESULT_FAILED)
+        assertEquals(Duration.ofHours(1).toMillis(), remainingHistoryCooldown())
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(3))
+        deliverMeasurement(486)
+        assertTrue(483 in (get("missingHistory") as Map<*, *>))
+        assertEquals(listOf(483), radio().historyStarts())
+        assertEquals(Duration.ofMinutes(57).toMillis(), remainingHistoryCooldown())
     }
 
     @Test fun firstLiveReadingDoesNotHideRequestedHistoryWhenOnlyStorageHasAnEdge() {
@@ -586,6 +625,8 @@ class ICanHealthHistoryPersistenceTests {
         assertFalse(unsaved())
         assertFalse(get("initialHistoryPullPending") as Boolean)
         assertEquals(listOf(3), radio().historyStarts())
+        assertTrue("unfilled offset from the same attempted range must be paced",
+            remainingHistorySlotCooldown(6) > 0L)
     }
 
     @Test fun coveredSnRecordsAreSkippedBeforeStorageAndOnlyTheMissingReadingReachesRoom() {
@@ -728,9 +769,9 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(483), radio().historyStarts())
         deliverSnHistory(483, 832)
         complete()
-        // Decoded but transiently unanchored: 60s retry instead of 30m empty cooldown, and slot not deferred.
-        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistoryCooldown())
-        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+        // The unanchored slot has its own short deadline, not a sensor-wide cooldown.
+        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistorySlotCooldown(483))
+        assertEquals(0L, get("historyRetryAtMs"))
         assertEquals(listOf(edgeTime), rows.keys.toList())
 
         // Once wall clock moves past the 12s offset (60s later), the retry anchors and stores 483.
@@ -744,7 +785,7 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(0L, get("historyRetryAtMs"))
     }
 
-    @Test fun aPersistentlyUnanchoredRecordExhaustsTransientRetriesAndReopensOnLiveGapAnchor() {
+    @Test fun aPersistentlyUnanchoredRecentRecordStaysBoundedAndReopensOnLiveGapAnchor() {
         roomFails = false
         val now = System.currentTimeMillis()
         val edgeTime = now - 3 * 60_000L
@@ -765,24 +806,24 @@ class ICanHealthHistoryPersistenceTests {
         requestHistory()
         deliverSnHistory(483, 832)
         complete()
-        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistoryCooldown())
-        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistorySlotCooldown(483))
+        assertEquals(0L, get("historyRetryAtMs"))
 
         // Attempt 2 -> 5m transient retry.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
         requestHistory()
         deliverSnHistory(483, 832)
         complete()
-        assertEquals(Duration.ofMinutes(5).toMillis(), remainingHistoryCooldown())
-        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
+        assertEquals(Duration.ofMinutes(5).toMillis(), remainingHistorySlotCooldown(483))
+        assertEquals(0L, get("historyRetryAtMs"))
 
-        // Attempt 3 -> exhausted transient budget, falls back to 30m cooldown and defers slot 483.
+        // Attempt 3 -> still recent, so the slot remains capped at five minutes.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
         requestHistory()
         deliverSnHistory(483, 832)
         complete()
-        assertEquals(Duration.ofMinutes(30).toMillis(), remainingHistoryCooldown())
-        assertTrue(483 in (get("historySlotRetries") as Map<*, *>))
+        assertEquals(Duration.ofMinutes(5).toMillis(), remainingHistorySlotCooldown(483))
+        assertEquals(0L, get("historyRetryAtMs"))
 
         // A live reading for 486 establishes a reception-based anchor for gap 483 and reopens it immediately.
         deliverMeasurement(486)
@@ -845,14 +886,14 @@ class ICanHealthHistoryPersistenceTests {
         connect()
         set("currentSequenceNumber", runningSequence + 12)
         set("sessionStartEpochMs", timestamp - (runningSequence + 12) * 60_000L)
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
         requestHistory()
         assertTrue(radio().historyStarts().isEmpty())
         deliverMeasurement(runningSequence + 18)
         assertEquals(listOf(runningSequence + 15), radio().historyStarts())
         complete()
         assertTrue(badSlot in (get("missingHistory") as Map<*, *>))
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
         requestHistory()
         assertEquals(listOf(runningSequence + 15, badSlot), radio().historyStarts())
     }
@@ -1278,6 +1319,9 @@ class ICanHealthHistoryPersistenceTests {
 
     private fun transfer(vararg sequences: Int) {
         begin()
+        // The abbreviated fixture bypasses beginHistoryBackfillPhase and its range snapshot.
+        set("pendingGlucoseHistoryStartSequence", sequences.first())
+        set("historyRequestedThroughSequence", get("currentSequenceNumber") as Int)
         receive(0L, *sequences)
         complete()
     }
@@ -1346,6 +1390,12 @@ class ICanHealthHistoryPersistenceTests {
 
     private fun remainingHistoryCooldown() =
         (get("historyRetryAtMs") as Long) - android.os.SystemClock.elapsedRealtime()
+
+    private fun remainingHistorySlotCooldown(sequence: Int): Long {
+        val retry = (get("historySlotRetries") as Map<*, *>)[sequence]!!
+        return retry.javaClass.getDeclaredField("atMs").apply { isAccessible = true }.getLong(retry) -
+            android.os.SystemClock.elapsedRealtime()
+    }
 
     private fun radio(): ICanHistoryGatt = Shadow.extract(gatt)
 

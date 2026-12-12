@@ -35,7 +35,12 @@ reviews:
       without supporting evidence.
     - Do not flag formatting, naming, legacy code style,
       speculative performance, or missing tests alone.
+    - For changed UI, material product-design deficiencies and guideline
+      violations are in scope even when functionality is correct.
     - Do not propose unrelated refactoring.
+    - Material unnecessary architecture or unauthorized cross-subsystem
+      changes introduced by this PR are review findings even if tests pass.
+      Apply the scope and managed-driver isolation rules below.
     - Group duplicate instances of the same underlying bug.
     - Do not inflate severity or invent findings to fill a list.
     - A declared, intentional behaviour change is not itself
@@ -48,6 +53,8 @@ reviews:
     migrations and phone/watch ownership require maintainer
     review. Flag undisclosed behaviour changes; do not demand
     that an already documented change be documented again.
+    Documentation is not approval; flag changes requiring explicit
+    maintainer approval when that approval is not evidenced.
 
     KNOWN INTENTIONAL PATTERNS:
     - curve/percentile.cpp and nearby nanovg code support
@@ -79,7 +86,9 @@ reviews:
     REPORTING:
     - Prioritize actionable P0/P1 defects and concrete
       P2 regressions with meaningful user impact.
-    - Omit cosmetic, hypothetical and low-impact issues.
+    - Omit trivial cosmetic, hypothetical and low-impact issues.
+      Do not confuse product design quality with code style; report material
+      UI design deficiencies under the scoped UI rule below.
     - Do not demand defensive handling of impossible
       states without identifying a reachable producer.
     - Distinguish newly introduced defects from existing
@@ -145,6 +154,31 @@ reviews:
 
 
   custom_rules:
+
+    - name: Architecture necessity and scope discipline
+      description: |
+        Review the PR against its requested objective, not just its internal consistency.
+        Report concrete, material scope expansion or unnecessary architecture introduced by the diff: production flags, persisted state, parallel pipelines, wrappers, abstractions or cross-subsystem changes with no necessary current requirement or that duplicate an existing contract.
+        Trace the existing mechanism and explain what can be removed or kept local, and the resulting maintenance or regression risk.
+        Temporary testing, diagnostics, speculative future needs, reviewer suggestions and tests written for the new mechanism are not sufficient justification.
+        Documentation is not maintainer approval.
+        Group by root cause; prefer deletion or reuse over extending a workaround.
+        Do not flag ordinary justified complexity, necessary safety checks, or pre-existing debt.
+      include:
+        - 'Common/src/**/java/**'
+        - 'Common/src/main/cpp/**'
+
+    - name: Managed driver isolation
+      description: |
+        New or materially changed managed sensor drivers must adapt to existing storage, current-reading, calibration, alarms, publication, synchronization and export contracts.
+        Flag driver PRs that change shared native/C++ or JNI, shared driver interfaces, alarm routing, Nightscout, LibreView, web server, exports or other downstream consumers solely for sensor-specific behavior or temporary testing, unless explicitly approved by the maintainer.
+        Identify the changed boundary and why the driver-local or existing contract suffices; if a shared capability is genuinely missing, require a narrowly scoped justified change with maintainer approval, preferably separate.
+        Normal sensor registration, setup, resources, existing API calls, and necessary driver-local safety and lifecycle logic are allowed.
+        Do not recommend bypassing validation or releasing unsafe readings to remove a gate; keep unvalidated testing isolated and require validation before release.
+        Report one material finding per underlying boundary violation, not per file.
+      include:
+        - 'Common/src/**/java/**'
+        - 'Common/src/main/cpp/**'
 
     - name: CGM values, calibration and time correctness
       description: |
@@ -296,3 +330,34 @@ reviews:
         - 'scripts/**'
         - 'build.gradle'
         - 'gradle.properties'
+
+    - name: UI design quality and Material 3 Expressive compliance
+      description: |
+        Review new or materially changed UI as an experienced Android/Wear OS
+        product designer. Read relevant sections of PRODUCT.md, DESIGN.md,
+        .agents/skills/android-m3e-design/SKILL.md (and relevant references), and
+        docs/ui-style-guide.md in that precedence order. Assess visual hierarchy,
+        typography, spacing, alignment, shapes, density, tonal grouping, action
+        emphasis, component and interaction choices, meaningful expressiveness,
+        state feedback, copy and terminology. Flag unnecessary inputs, redundant
+        information or steps, poor progressive disclosure, avoidable technical
+        complexity, excessive nesting/cards/icons, inappropriate component roles,
+        and inconsistent equivalent workflows. Check scrolling, insets, keyboard,
+        touch targets, accessibility, narrow/round screens, large fonts, long
+        translations and RTL as relevant. Do not copy legacy inconsistencies or
+        assume mechanical guideline compliance makes good design. Report materially
+        suboptimal choices even when technically functional: identify the concrete
+        UI element, user-facing consequence, applicable principle or specification,
+        and a proportionate improvement. Distinguish functional defects, explicit
+        guideline violations and design recommendations; use impact-based severity
+        (normally low/medium for design, higher only for demonstrable serious
+        impact). No subjective taste, trivial polish, unrelated redesigns, or
+        speculative rendering claims. Use screenshots when supplied; distinguish
+        source-supported findings from observations requiring rendering. Group
+        related findings.
+      include:
+        - 'Common/src/mobile/java/tk/glucodata/ui/**'
+        - 'Common/src/main/java/tk/glucodata/ui/**'
+        - 'Common/src/mobile/java/tk/glucodata/widget/**'
+        - 'Common/src/wear/java/**'
+        - 'Common/src/**/res/layout*/**'

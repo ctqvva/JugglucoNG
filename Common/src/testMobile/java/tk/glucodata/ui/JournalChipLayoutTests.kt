@@ -7,6 +7,15 @@ import org.junit.Test
 
 class JournalChipLayoutTests {
 
+    @Test fun onlyTheMealReservesExtraHeight() {
+        val spec = JournalChipLayout.Spec(26f, 10f, 30f, 12f, 4f, 0f, 360f, 8f, 210f)
+        val meal = JournalChipRequest(30f, 50f, 80f, null, height = 40f)
+        val insulin = JournalChipRequest(180f, 50f, 60f, null)
+        val placements = JournalChipLayout.place(listOf(meal, insulin), spec)
+        assertEquals(40f, placements[0].box.bottom - placements[0].box.top, 0f)
+        assertEquals(JournalChipLayout.place(listOf(insulin), spec).single().box, placements[1].box)
+    }
+
     private fun box(left: Float, top: Float, width: Float = 100f, height: Float = 26f) =
         JournalChipBox(left, top, left + width, top + height)
 
@@ -261,6 +270,25 @@ class JournalChipLayoutTests {
         // Once a chip sits there, it looks again.
         val blocked = JournalChipLayout.spread(boxes + box(100f, 240f), intArrayOf(0, 1), 0f, 1000f, 8f, 400f, 4f, 4f, 200f, preferred = arrayOf(null, floatArrayOf(0f, 40f)))
         assertTrue(blocked.shifts[1][1] < 0f)
+    }
+
+    @Test
+    fun spreadRejectsAReusedSpotThatClipsTheMacroLine() {
+        val members = intArrayOf(0, 1)
+        fun checkSpread(height: Float): JournalChipSpread {
+            val boxes = listOf(box(100f, 150f), box(100f, 150f, height = height))
+            return JournalChipLayout.spread(
+                boxes, members, 0f, 360f, 8f, 214f, 4f, 4f, 100f,
+                preferred = arrayOf(null, floatArrayOf(0f, 48f)),
+                maxBottom = 236f
+            ).also { spread ->
+                assertEquals(0, spread.stuckCount)
+                assertTrue(moved(boxes, members, spread.shifts).all { it.bottom <= 236f })
+            }
+        }
+        // The same top is legal for one line, but not for a meal with macros.
+        assertArrayEquals(floatArrayOf(0f, 48f), checkSpread(26f).shifts[1], 0.001f)
+        assertTrue(checkSpread(40f).shifts[1][1] < 48f)
     }
 
     @Test

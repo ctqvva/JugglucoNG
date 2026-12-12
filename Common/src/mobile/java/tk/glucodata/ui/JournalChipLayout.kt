@@ -29,7 +29,8 @@ internal data class JournalChipRequest(
     val stackKey: Any? = null,
     val foldInto: Int? = null,
     val previousTuck: JournalChipTuck? = null,
-    val kind: Any? = null
+    val kind: Any? = null,
+    val height: Float? = null
 )
 
 /** How far each member of an opened pile moves, as `dx` and `dy` pairs, and which found no clear spot. */
@@ -289,14 +290,15 @@ internal object JournalChipLayout {
          * entry is on screen.
          */
         fun pileBoxFor(index: Int, front: Int): JournalChipBox? {
-            val box = behind(front, requests[index].width)
+            val box = behind(front, requests[index])
             return box.takeUnless { leavesChart(requests[index], it, spec) }
         }
 
-        private fun behind(front: Int, width: Float): JournalChipBox {
+        private fun behind(front: Int, request: JournalChipRequest): JournalChipBox {
+            val width = request.width
             val lead = placements[front]!!
             val left = if (lead.slot.side < 0) lead.box.right - width else lead.box.left
-            return JournalChipBox(left, lead.box.top, left + width, lead.box.bottom)
+            return JournalChipBox(left, lead.box.top, left + width, lead.box.top + (request.height ?: spec.chipHeight))
         }
 
         /**
@@ -309,7 +311,7 @@ internal object JournalChipLayout {
                 if (pile.size < 2) return@forEach
                 val depths = pile.map { placements[it]!!.depth }.sorted()
                 pile.sorted().forEachIndexed { position, index ->
-                    placements[index] = placements[index]!!.copy(box = behind(front, requests[index].width), depth = depths[position])
+                    placements[index] = placements[index]!!.copy(box = behind(front, requests[index]), depth = depths[position])
                 }
             }
         }
@@ -334,7 +336,7 @@ internal object JournalChipLayout {
             // A chip wholly behind its front takes no room the front doesn't; leaving it out of
             // the grid keeps dense columns short.
             val lead = placements[front]!!.box
-            if (box.left < lead.left || box.right > lead.right) grid.add(box, index)
+            if (box.left < lead.left || box.right > lead.right || box.bottom > lead.bottom) grid.add(box, index)
         }
     }
 
@@ -468,7 +470,9 @@ internal object JournalChipLayout {
 
     private fun boxFor(request: JournalChipRequest, slot: JournalChipSlot, spec: Spec, clamp: Boolean = false): JournalChipBox? {
         // A chip that wants to sit below the usual floor (insulin, under its curve) may.
-        val maxTop = maxOf(spec.maxTop, request.baseTop)
+        val height = request.height ?: spec.chipHeight
+        val maxTop = (maxOf(spec.maxTop, request.baseTop) - (height - spec.chipHeight).coerceAtLeast(0f))
+            .coerceAtLeast(spec.minTop)
         val base = request.baseTop.coerceIn(spec.minTop, maxTop)
         var top = base - slot.lift * spec.rowStep
         if (top < spec.minTop || top > maxTop) {
@@ -477,7 +481,7 @@ internal object JournalChipLayout {
         }
         val push = spec.sideOffset + slot.nudge * spec.nudgeStep
         val left = if (slot.side > 0) request.anchorX + push else request.anchorX - push - request.width
-        return JournalChipBox(left, top, left + request.width, top + spec.chipHeight)
+        return JournalChipBox(left, top, left + request.width, top + height)
     }
 
     private fun baseCostOf(slot: JournalChipSlot, spec: Spec): Float {
@@ -631,7 +635,8 @@ internal object JournalChipLayout {
      * Failing that, it tries rings of candidate spots around its own position,
      * nearest first, [ringStepPx] apart out to [maxRadiusPx], and takes the first that keeps
      * [gapPx] from every chip already placed and every chip outside the group, and stays inside
-     * [minX]..[maxX] × [minTop]..[maxTop]. A chip with no such spot in reach stays where it is
+     * the horizontal bounds and vertical top range without crossing [maxBottom].
+     * A chip with no such spot in reach stays where it is
      * and is marked stuck, so the chart can say so and offer a closer zoom. The result lines up
      * with [members].
      */
@@ -645,7 +650,8 @@ internal object JournalChipLayout {
         gapPx: Float,
         ringStepPx: Float,
         maxRadiusPx: Float,
-        preferred: Array<FloatArray?>? = null
+        preferred: Array<FloatArray?>? = null,
+        maxBottom: Float = Float.POSITIVE_INFINITY
     ): JournalChipSpread {
         val shifts = Array(members.size) { FloatArray(2) }
         val stuck = BooleanArray(members.size)
@@ -673,6 +679,7 @@ internal object JournalChipLayout {
                 val left = box.left + dx
                 val top = box.top + dy
                 return left >= minX && left + width <= maxX && top >= minTop && top <= maxTop &&
+                    top + height <= maxBottom &&
                     nearby.none { other ->
                         left < other.right + gapPx && other.left < left + width + gapPx &&
                             top < other.bottom + gapPx && other.top < top + height + gapPx
