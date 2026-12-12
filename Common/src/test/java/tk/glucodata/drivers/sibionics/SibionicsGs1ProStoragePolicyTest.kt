@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * Regression tests for the GS1 Pro manager's storage decisions (extracted
  * into [SibionicsGs1ProStoragePolicy]): warm-up gating, arrival-order
- * independence, decided-vs-deferred progress, and lane substitution rules.
+ * independence, decided progress, and lane substitution rules.
  * Fixtures use the hardware capture's scales: glucose fields are mmol/L x10,
  * `current` is AES-layered (keystream FC 2C), display sentinel is 0xFF01.
  */
@@ -52,13 +52,15 @@ class SibionicsGs1ProStoragePolicyTest {
     }
 
     @Test
-    fun normalStateRecordsBeforeFirstDisplayAreAutoNotDeferred() {
+    fun normalStateRecordsBeforeFirstDisplayAreRawNotDeferred() {
         // dstate==1 is the firmware normal-state signal: minutes before the
-        // first five-minute display tick are legitimate one-minute Auto
-        // values, never indefinitely deferred.
+        // first five-minute display tick carry a legitimate Raw (decrypted
+        // current) value, stored decided — never indefinitely deferred.
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(listOf(rec(1), rec(2)))
         assertEquals(listOf(1, 2), decisions.map { it.index })
+        assertNull(decisions[0].autoMgdl)
+        assertEquals(118 / 10f * 18f, decisions[0].rawMgdl!!, 0.001f)
         policy.commitStored(listOf(1, 2))
         assertEquals(2, policy.watermark)
     }
@@ -66,17 +68,21 @@ class SibionicsGs1ProStoragePolicyTest {
     @Test
     fun arrivalOrderDoesNotRejectLegitimateBackfill() {
         val policy = SibionicsGs1ProStoragePolicy()
-        // Live page arrives first (idx 60 with valid display).
+        // Live page arrives first (idx 60 with valid display): Auto carries
+        // the display value, Raw the decrypted current.
         val live = policy.evaluate(listOf(rec(60, currentPlain = 120, displayPlain = 115)))
         assertEquals(1, live.size)
-        assertEquals(120 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
-        // Earlier backfill minutes store identically regardless of arrival order.
+        assertEquals(115 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
+        assertEquals(120 / 10f * 18f, live[0].rawMgdl!!, 0.001f)
+        // Earlier backfill minutes evaluate identically regardless of order.
         val mid = policy.evaluate(listOf(rec(55, currentPlain = 121)))
         assertEquals(1, mid.size)
-        assertEquals(121 / 10f * 18f, mid[0].autoMgdl!!, 0.001f)
+        assertNull(mid[0].autoMgdl)
+        assertEquals(121 / 10f * 18f, mid[0].rawMgdl!!, 0.001f)
         val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
         assertEquals(1, early.size)
-        assertEquals(114 / 10f * 18f, early[0].displayMgdl!!, 0.001f)
+        assertEquals(114 / 10f * 18f, early[0].autoMgdl!!, 0.001f)
+        assertEquals(119 / 10f * 18f, early[0].rawMgdl!!, 0.001f)
     }
 
     @Test
@@ -106,14 +112,14 @@ class SibionicsGs1ProStoragePolicyTest {
     }
 
     @Test
-    fun dstateBlocksAutoButDisplayStillForwards() {
+    fun dstateBlocksRawButDisplayStillForwards() {
         val policy = SibionicsGs1ProStoragePolicy()
         val decisions = policy.evaluate(
             listOf(rec(1, currentPlain = 120, displayPlain = 115, dstate = 2)),
         )
         assertEquals(1, decisions.size)
-        assertNull(decisions[0].autoMgdl)
-        assertEquals(115 / 10f * 18f, decisions[0].displayMgdl!!, 0.001f)
+        assertNull(decisions[0].rawMgdl)
+        assertEquals(115 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
         // Storable decisions do not advance the watermark until committed.
         assertEquals(0, policy.watermark)
         policy.commitStored(listOf(1))
@@ -148,12 +154,15 @@ class SibionicsGs1ProStoragePolicyTest {
     }
 
     @Test
-    fun missingSecondaryLaneIsNeverPopulatedWithAuto() {
+    fun missingLaneIsNeverPopulatedWithTheOtherLane() {
         val policy = SibionicsGs1ProStoragePolicy()
-        val autoOnly = policy.evaluate(listOf(rec(1, currentPlain = 120)))[0]
-        assertEquals(0f, autoOnly.storedDisplayMgdl, 0f)
-        val displayOnly = policy.evaluate(listOf(rec(2, displayPlain = 115, dstate = 2)))[0]
-        assertEquals(0f, displayOnly.storedAutoMgdl, 0f)
+        // Raw-only minute (display sentinel): stored Auto lane stays absent.
+        val rawOnly = policy.evaluate(listOf(rec(1, currentPlain = 120)))[0]
+        assertEquals(0f, rawOnly.storedAutoMgdl, 0f)
+        // Auto-only minute (dstate blocks Raw): stored Raw lane stays absent,
+        // never populated with the Auto (display) value.
+        val autoOnly = policy.evaluate(listOf(rec(2, displayPlain = 115, dstate = 2)))[0]
+        assertEquals(0f, autoOnly.storedRawMgdl, 0f)
     }
 
     @Test

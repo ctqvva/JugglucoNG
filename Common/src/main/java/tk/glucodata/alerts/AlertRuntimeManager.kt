@@ -133,6 +133,11 @@ object AlertRuntimeManager {
         if (!externalPublicationAllowed(sensorId)) {
             synchronized(lock) {
                 lastReadingTimeMs = maxOf(lastReadingTimeMs, readingTimeMs)
+                // Do not let the previous sensor's cached glucose/trend ride
+                // along under this sensor's fresh timestamp.
+                lastGlucoseValue = Float.NaN
+                lastRate = Float.NaN
+                lastDisplaySnapshot = null
                 SensorHandoverRuntime.onReading(sensorId)
             }
             return AlertRuntimeEvaluation()
@@ -304,7 +309,15 @@ object AlertRuntimeManager {
                 lastDisplaySnapshot = latest
             }
         }
-        if (!allowed) return
+        if (!allowed) {
+            // Selected source is ineligible for glucose alerts: invalidate
+            // any previous sensor's cached value/trend/snapshot instead of
+            // evaluating alerts against it under the fresh timestamp.
+            lastGlucoseValue = Float.NaN
+            lastRate = Float.NaN
+            lastDisplaySnapshot = null
+            return
+        }
 
         if (latest.timeMillis <= lastDeliveredReadingTimeMs) {
             return
