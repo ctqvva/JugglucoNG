@@ -42,6 +42,9 @@ object DisplayTrendSource {
 
         val candidate = GlucosePoint(current.timeMillis, autoValue, rawValue)
         candidate.sensorSerial = current.sensorId ?: activeSensorSerial
+        if (current.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+            candidate.source = GlucoseReadingSource.SENSOR_ESTIMATE
+        }
         // The live tail can replace the persisted point of the same minute.
         // Carry that minute's interval and record, never an older sensor's band.
         history.asReversed().firstOrNull { point ->
@@ -62,7 +65,13 @@ object DisplayTrendSource {
         history.forEach { point ->
             if (!inserted && candidate.timestamp <= point.timestamp) {
                 if (candidate.timestamp == point.timestamp) {
-                    merged.add(if (pointScore(candidate) >= pointScore(point)) candidate else point)
+                    val liveEstimate = candidate.source == GlucoseReadingSource.SENSOR_ESTIMATE
+                    val storedEstimate = point.source == GlucoseReadingSource.SENSOR_ESTIMATE
+                    merged.add(when {
+                        liveEstimate != storedEstimate -> if (liveEstimate) point else candidate
+                        pointScore(candidate) >= pointScore(point) -> candidate
+                        else -> point
+                    })
                     inserted = true
                     return@forEach
                 }

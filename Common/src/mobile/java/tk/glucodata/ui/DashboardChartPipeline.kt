@@ -264,6 +264,7 @@ internal fun buildSmoothedConsumerHistory(
                     rawValue = point.rawValue,
                     rate = source?.rate,
                     sensorSerial = source?.sensorSerial,
+                    source = source?.source ?: tk.glucodata.GlucoseReadingSource.SENSOR,
                     sealedDisplayValue = source?.sealedDisplayValue,
                     sealedDisplayViewMode = source?.sealedDisplayViewMode,
                     // Smoothing displaces the value, so the interval follows it

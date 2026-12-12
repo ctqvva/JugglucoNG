@@ -64,6 +64,9 @@ object VirtualGlucoseSensorBridge {
      * decide which readings are in range; two poll threads interleaving there
      * would filter against a start the other had already moved.
      */
+    private fun logSerial(sensorSerial: String): String =
+        tk.glucodata.SensorIdentity.logSafeSensorId(sensorSerial) ?: sensorSerial
+
     private fun mirrorIntoNative(
         sensorSerial: String,
         readings: List<Reading>,
@@ -71,10 +74,11 @@ object VirtualGlucoseSensorBridge {
         nativeFamily: ManagedSensorUiFamily,
         primaryIsResolved: Boolean = true,
     ): VirtualSensorNativeMirror.Result = synchronized(mirrorLock) {
+        val loggedSerial = logSerial(sensorSerial)
         val result = runCatching { nativeMirror.mirrorCounted(sensorSerial, readings, logLabel, primaryIsResolved,
             windowMinutes = if (nativeFamily == ManagedSensorUiFamily.LIBRE3) 32 * 24 * 60 else VirtualSensorNativeMirror.WINDOW_MINUTES,
             allowRebase = nativeFamily != ManagedSensorUiFamily.LIBRE3) }
-            .onFailure { Log.stack(TAG, "mirrorIntoNative($sensorSerial)", it) }
+            .onFailure { Log.stack(TAG, "mirrorIntoNative($loggedSerial)", it) }
             .getOrDefault(VirtualSensorNativeMirror.Result(0, readings.size))
         // Stamp only once a shell exists: the stamp call would otherwise create one.
         // Without it the mirror is Libre 2 by elimination to anything reading the
@@ -149,7 +153,7 @@ object VirtualGlucoseSensorBridge {
         val validReadings = readings.filter { isUsableHistoryReading(it, nowMs) }
         val skippedInvalid = readings.size - validReadings.size
         if (skippedInvalid > 0) {
-            Log.w(TAG, "Skipped $skippedInvalid invalid $logLabel history points for $sensorSerial")
+            Log.w(TAG, "Skipped $skippedInvalid invalid $logLabel history points for ${logSerial(sensorSerial)}")
         }
         if (validReadings.isEmpty()) return 0
         // Deliberately before the Room dedup below: on an app that already holds
@@ -185,7 +189,7 @@ object VirtualGlucoseSensorBridge {
         if (skippedAsNearDuplicate > 0 && nearDuplicateWindowMs > 0L) {
             Log.i(
                 TAG,
-                "Skipped $skippedAsNearDuplicate $logLabel history points near existing $sensorSerial readings"
+                "Skipped $skippedAsNearDuplicate $logLabel history points near existing ${logSerial(sensorSerial)} readings"
             )
         }
         if (deduped.isEmpty()) return 0
@@ -218,7 +222,7 @@ object VirtualGlucoseSensorBridge {
                 "Imported %d %s history points for %s",
                 ordered.size,
                 logLabel,
-                sensorSerial,
+                logSerial(sensorSerial),
             ),
         )
         return ordered.size
@@ -276,7 +280,7 @@ object VirtualGlucoseSensorBridge {
     ) {
         if (sensorSerial.isBlank()) return
         if (!isUsableCurrentReading(reading, System.currentTimeMillis())) {
-            Log.w(TAG, "Ignored invalid $logLabel current for $sensorSerial at ${reading.timestampMs}")
+            Log.w(TAG, "Ignored invalid $logLabel current for ${logSerial(sensorSerial)} at ${reading.timestampMs}")
             return
         }
 
@@ -315,7 +319,7 @@ object VirtualGlucoseSensorBridge {
                 Locale.US,
                 "Published %s current for %s: %.1f mg/dL at %d",
                 logLabel,
-                sensorSerial,
+                logSerial(sensorSerial),
                 primaryMgdl,
                 reading.timestampMs,
             ),

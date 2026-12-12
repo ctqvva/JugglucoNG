@@ -799,6 +799,7 @@ fun SensorCard(
     // Sibionics Calibration Bottom Sheet
     var showSibionicsCalSheet by remember { mutableStateOf(false) }
     var showAiDexAlgorithmSheet by remember { mutableStateOf(false) }
+    var showFutanUpdateIntervalSheet by remember { mutableStateOf(false) }
     var showColorSheet by remember { mutableStateOf(false) }
 
     // AiDex Maintenance Dialogs
@@ -866,6 +867,7 @@ fun SensorCard(
         showWipeDialog = false
         showSibionicsCalSheet = false
         showAiDexAlgorithmSheet = false
+        showFutanUpdateIntervalSheet = false
         showColorSheet = false
         showAiDexClearDialog = false
         showSensorCalibrateDialog = false
@@ -1559,6 +1561,133 @@ fun SensorCard(
         AiDexAlgorithmSheet(sensor.serial, sensor.customCalIndex,
             onSelect = { viewModel.setAiDexAlgorithmMode(sensor.serial, it) },
             onDismiss = { showAiDexAlgorithmSheet = false })
+    }
+
+    if (showFutanUpdateIntervalSheet && sensor.isFutan) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        StableModalBottomSheet(
+            onDismissRequest = { showFutanUpdateIntervalSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            dragHandle = { CompactSheetDragHandle() },
+        ) {
+            var selectedIntervalSeconds by remember(sensor.serial, sensor.updateIntervalSeconds) {
+                mutableIntStateOf(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval
+                        .fromSeconds(sensor.updateIntervalSeconds)
+                        .seconds,
+                )
+            }
+            val intervalOptions = listOf(
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.SEC_15,
+                    R.string.futan_update_interval_15s,
+                    R.string.futan_update_interval_estimated_desc,
+                ),
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.SEC_30,
+                    R.string.futan_update_interval_30s,
+                    R.string.futan_update_interval_estimated_desc,
+                ),
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_1,
+                    R.string.futan_update_interval_1m,
+                    R.string.futan_update_interval_estimated_desc,
+                ),
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_2,
+                    R.string.futan_update_interval_2m,
+                    R.string.futan_update_interval_estimated_desc,
+                ),
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_3,
+                    R.string.futan_update_interval_3m,
+                    R.string.futan_update_interval_estimated_desc,
+                ),
+                Triple(
+                    tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_5,
+                    R.string.futan_update_interval_5m,
+                    R.string.futan_update_interval_5m_desc,
+                ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 32.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.futan_update_interval_title),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.futan_update_interval_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier.selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    intervalOptions.forEachIndexed { index, (option, titleRes, subtitleRes) ->
+                        val selected = selectedIntervalSeconds == option.seconds
+                        val shape = when (index) {
+                            0 -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+                            intervalOptions.lastIndex -> RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+                            else -> RoundedCornerShape(4.dp)
+                        }
+                        Surface(
+                            shape = shape,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = selected,
+                                        onClick = {
+                                            if (selectedIntervalSeconds != option.seconds) {
+                                                selectedIntervalSeconds = option.seconds
+                                                viewModel.setFutanUpdateInterval(sensor.serial, option.seconds)
+                                            }
+                                        },
+                                        role = Role.RadioButton,
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(titleRes),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = stringResource(subtitleRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                RadioButton(selected = selected, onClick = null)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { showFutanUpdateIntervalSheet = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                ) { Text(stringResource(R.string.close)) }
+            }
+        }
     }
 
     // Independent, immediately applied sensor-algorithm features.
@@ -3091,6 +3220,61 @@ fun SensorCard(
                     }
 //                    Spacer(modifier = Modifier.height(8.dp))
                 }
+            }
+
+            if (sensor.isFutan) {
+                val activeInterval = tk.glucodata.drivers.futan.FutanUpdateInterval
+                    .fromSeconds(sensor.updateIntervalSeconds)
+                val intervalLabel = stringResource(
+                    when (activeInterval) {
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.SEC_15 -> R.string.futan_update_interval_15s
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.SEC_30 -> R.string.futan_update_interval_30s
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_1 -> R.string.futan_update_interval_1m
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_2 -> R.string.futan_update_interval_2m
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_3 -> R.string.futan_update_interval_3m
+                        tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_5 -> R.string.futan_update_interval_5m
+                    },
+                )
+                Surface(
+                    onClick = { showFutanUpdateIntervalSheet = true },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Symbols.ScheduleFilled,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.futan_update_interval_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = intervalLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (activeInterval != tk.glucodata.drivers.futan.FutanUpdateInterval.MIN_5) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Icon(
+                            imageVector = Symbols.KeyboardArrowRightFilled,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
 

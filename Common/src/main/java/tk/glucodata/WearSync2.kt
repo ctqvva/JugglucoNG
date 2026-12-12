@@ -51,6 +51,13 @@ object WearSync2 {
     private const val SEALED_ENTRY_BYTES = 7 // u16 indexInChunk + i32 sealedMgdl10 + i8 viewMode
     private const val SOURCE_ORIGIN_TRAILER = 0x4F524731 // ORG1
     private const val REPAIR_TICKET_TRAILER = 0x48525431 // HRT1
+    // Optional intermediate estimate trailer ("EST1"): carries SENSOR_ESTIMATE readings
+    // separately from authoritative main triples so older peers ignore them rather than
+    // relabeling estimates as authoritative readings.
+    private const val ESTIMATE_TRAILER = 0x45535431
+    private const val ESTIMATE_ENTRY_BYTES = 16 // i64 timeSec + i32 auto10 + i32 raw10
+    private const val MAX_ESTIMATES_PER_CHUNK = 360
+    private const val ESTIMATE_SYNC_HORIZON_SEC = 24L * 3600L
     private const val TAIL_TRIPLES = 8
     private const val PUSH_THROTTLE_MS = 45_000L
     // A sensor runs for weeks; a 24h horizon meant the watch could never show
@@ -169,8 +176,10 @@ object WearSync2 {
                 // is removed, a native short alias (for example P225043JMV)
                 // can no longer be related back to SIBI:P225043JMV safely.
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
+                deferredChunks.discardSensor(existingSensorNameFor(serial) ?: serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
                 WearSealedDisplayStore.clearSensor(serial)
+                WearEstimateHistoryStore.clearSensor(serial)
                 tk.glucodata.drivers.ManagedSensorIdentityRegistry.removePersistedSensor(Applic.app, serial)
                 // removePersistedSensor finishes the managed driver's native
                 // mirror. Remove any live callback as well, then reconcile so
@@ -440,41 +449,54 @@ object WearSync2 {
         // remains a display operation and is reproduced from the payload.
         val includeSealedTrailer = !Applic.isWearable
         val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
-        var points = runCatching { NotificationHistorySource.getRawHistory(fromSec * 1000L, serial) }
+        val points = runCatching { NotificationHistorySource.getRawHistory(fromSec * 1000L, serial) }
             .getOrElse { if (repair != null) throw it else emptyList() }
             .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
             .sortedBy { it.timestamp }
+        val estFloorMs = (System.currentTimeMillis() / 1000L - ESTIMATE_SYNC_HORIZON_SEC) * 1000L
+        var authPoints = points.filter { it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
+        val estimatePoints = if (repair != null) {
+            emptyList()
+        } else {
+            points.filter {
+                it.source == GlucoseReadingSource.SENSOR_ESTIMATE && it.timestamp >= estFloorMs
+            }
+        }
         if (repair != null) {
-            val missing = repair.request.missing(serial, points.asSequence().map { it.timestamp / 1000L })
+            val missing = repair.request.missing(serial, authPoints.asSequence().map { it.timestamp / 1000L })
             if (missing.isEmpty()) return true
             if (missing.size > WearHistoryRepair.MAX_STAMPS) return false
             repair.offered[serial] = missing
-            points = points.filter { it.timestamp / 1000L in missing }.distinctBy { it.timestamp / 1000L }
+            authPoints = authPoints.filter { it.timestamp / 1000L in missing }.distinctBy { it.timestamp / 1000L }
             if (!sendCalibration(serial, repair.nodeId)) return false
         }
         // When display freezing is switched off, a single chunk with freezeEnabled=false clears
         // all seals on the watch even if the sensor has been quiet past the short tail window.
-        if (points.isEmpty() && repair == null && includeSealedTrailer && !freezeEnabled) {
+        if (authPoints.isEmpty() && repair == null && includeSealedTrailer && !freezeEnabled) {
             val floorSec = sanitizeFrom(0L)
             if (fromSec > floorSec) {
-                points = runCatching {
+                authPoints = runCatching {
                     NotificationHistorySource.getRawHistory(floorSec * 1000L, serial)
                 }.getOrDefault(emptyList())
-                    .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+                    .filter {
+                        it.timestamp > 0L &&
+                            it.source != GlucoseReadingSource.SENSOR_ESTIMATE &&
+                            GlucoseValuePlausibility.isPlausibleMgdl(it.value)
+                    }
                     .sortedBy { it.timestamp }
                     .takeLast(1)
             }
         }
-        if (points.isEmpty()) return true
+        if (authPoints.isEmpty() && estimatePoints.isEmpty()) return true
         // Preserve the source precision on the wire. The earlier display-unit
         // snap was not a measured fix: native storage still stores whole mg/dL,
         // so snapping to 1.80182 mg/dL steps changed the calibration input
         // without preserving that step after ingest.
         fun wireValue(mgdl: Float): Long = Math.round(mgdl * 10.0)
-        val triples = LongArray(points.size * 3)
-        val sealedMgdl10 = if (includeSealedTrailer) IntArray(points.size) else null
-        val sealedViewModes = if (includeSealedTrailer) ByteArray(points.size) else null
-        points.forEachIndexed { i, point ->
+        val triples = LongArray(authPoints.size * 3)
+        val sealedMgdl10 = if (includeSealedTrailer) IntArray(authPoints.size) else null
+        val sealedViewModes = if (includeSealedTrailer) ByteArray(authPoints.size) else null
+        authPoints.forEachIndexed { i, point ->
             triples[i * 3] = point.timestamp / 1000L
             triples[i * 3 + 1] = wireValue(point.value)
             triples[i * 3 + 2] = point.rawValue
@@ -491,30 +513,63 @@ object WearSync2 {
                 }
             }
         }
+        val estimateWireEntries = estimatePoints.map { point ->
+            EstimateWireEntry(
+                timeSec = point.timestamp / 1000L,
+                auto10 = wireValue(point.value).toInt(),
+                raw10 = point.rawValue
+                    .takeIf { GlucoseValuePlausibility.isPlausibleMgdl(it) }
+                    ?.let { wireValue(it).toInt() } ?: 0,
+            )
+        }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
         val sourceOrigin = if (Applic.isWearable) 0L else Natives.getWearStreamOrigin(serial)
-        val total = points.size
-        var index = 0
+        val authTotal = authPoints.size
+        val estTotal = estimateWireEntries.size
+        val authTimesSec = LongArray(authTotal) { triples[it * 3] }
+        val estTimesSec = LongArray(estTotal) { estimateWireEntries[it].timeSec }
+        val plans = buildChunkPlans(authTimesSec, estTimesSec)
         var chunks = 0L
         var completed = true
-        while (index < total) {
-            val count = minOf(MAX_TRIPLES_PER_CHUNK, total - index)
-            val final = index + count >= total
-            // Oldest first, with transport completion awaited. If the link
-            // drops, stop here. A successful transport send still needs to
-            // reach the watch store, which the repair round checks separately.
+        for ((planIndex, plan) in plans.withIndex()) {
+            val estSlice = if (plan.estCount > 0) {
+                estimateWireEntries.subList(plan.estOffset, plan.estOffset + plan.estCount)
+            } else {
+                emptyList()
+            }
+            val allFinal = planIndex == plans.lastIndex
+            val chunkIncludeSealed = includeSealedTrailer && plan.authCount > 0
+            // Oldest first along shared chronological boundaries, with transport
+            // completion awaited. If the link drops, stop here; the receiver's
+            // latest native timestamp never advances past unsent estimates, and
+            // repair rounds check authoritative store completeness separately.
             if (!sendChunk(
-                    serial, triples, index, count, final, libre3Grid, includeSealedTrailer,
-                    freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
+                    serial = serial,
+                    triples = triples,
+                    offset = plan.authOffset,
+                    count = plan.authCount,
+                    final = plan.final,
+                    libre3Grid = if (plan.authCount > 0) libre3Grid else 0L,
+                    includeSealedTrailer = chunkIncludeSealed,
+                    freezeEnabled = freezeEnabled,
+                    sealedMgdl10 = sealedMgdl10,
+                    sealedViewModes = sealedViewModes,
+                    sourceOrigin = if (plan.authCount > 0) sourceOrigin else 0L,
+                    repair = repair,
+                    estimates = estSlice,
                 )
             ) {
-                Log.w(LOG_ID, "history send stopped for $serial at $index/$total")
+                Log.w(
+                    LOG_ID,
+                    "history send stopped for ${SensorIdentity.logSafeSensorId(serial)} " +
+                        "at auth=${plan.authOffset}/$authTotal est=${plan.estOffset}/$estTotal",
+                )
                 completed = false
                 break
             }
             chunks++
-            index += count
-            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
+            val hasUnsentEstimates = plan.estOffset + plan.estCount < estTotal
+            if (allowTailInterleave && !allFinal && !hasUnsentEstimates && liveTailPending.compareAndSet(true, false) &&
                 !MessageSender.peerUnreachable()
             ) {
                 serveSince(tailStartSec(), allowTailInterleave = false)
@@ -524,8 +579,77 @@ object WearSync2 {
             lastServedChunkCount.set(chunks)
             lastServedMs.set(System.currentTimeMillis())
         }
-        if (doLog) Log.i(LOG_ID, "served $total triples for $serial since $fromSec completed=$completed")
+        if (doLog) {
+            Log.i(
+                LOG_ID,
+                "served $authTotal triples + $estTotal estimates for ${SensorIdentity.logSafeSensorId(serial)} " +
+                    "since $fromSec completed=$completed",
+            )
+        }
         return completed
+    }
+
+    internal data class ChunkSlice(
+        val authOffset: Int,
+        val authCount: Int,
+        val estOffset: Int,
+        val estCount: Int,
+        val final: Boolean,
+    )
+
+    /**
+     * Partitions chronologically sorted authoritative and estimate streams into
+     * lockstep time-bounded chunks. Each chunk ends at the earliest cap
+     * timestamp reached by either stream, so authoritative main triples never
+     * run ahead of unsent estimates in earlier time windows.
+     */
+    internal fun buildChunkPlans(
+        authTimesSec: LongArray,
+        estTimesSec: LongArray,
+        maxTriplesPerChunk: Int = MAX_TRIPLES_PER_CHUNK,
+        maxEstimatesPerChunk: Int = MAX_ESTIMATES_PER_CHUNK,
+    ): List<ChunkSlice> {
+        val authTotal = authTimesSec.size
+        val estTotal = estTimesSec.size
+        if (authTotal == 0 && estTotal == 0) return emptyList()
+        val raw = ArrayList<ChunkSlice>()
+        var authIndex = 0
+        var estIndex = 0
+        while (authIndex < authTotal || estIndex < estTotal) {
+            val authLimit = minOf(authIndex + maxTriplesPerChunk, authTotal)
+            val estLimit = minOf(estIndex + maxEstimatesPerChunk, estTotal)
+            val authCapSec = if (authLimit < authTotal) authTimesSec[authLimit - 1] else Long.MAX_VALUE
+            val estCapSec = if (estLimit < estTotal) estTimesSec[estLimit - 1] else Long.MAX_VALUE
+            val cutoffSec = minOf(authCapSec, estCapSec)
+
+            var authEnd = authIndex
+            while (authEnd < authLimit && authTimesSec[authEnd] <= cutoffSec) authEnd++
+            var estEnd = estIndex
+            while (estEnd < estLimit && estTimesSec[estEnd] <= cutoffSec) estEnd++
+
+            if (authEnd == authIndex && estEnd == estIndex) {
+                if (authIndex < authLimit) authEnd = authIndex + 1
+                else estEnd = estIndex + 1
+            }
+            raw.add(
+                ChunkSlice(
+                    authOffset = authIndex,
+                    authCount = authEnd - authIndex,
+                    estOffset = estIndex,
+                    estCount = estEnd - estIndex,
+                    final = false,
+                ),
+            )
+            authIndex = authEnd
+            estIndex = estEnd
+        }
+        // Mark the last authoritative chunk final so older peers persist sealed
+        // display metadata even if trailing estimate-only chunks follow.
+        val lastAuthChunkIndex = raw.indexOfLast { it.authCount > 0 }
+        return raw.mapIndexed { idx, slice ->
+            val isFinal = if (slice.authCount > 0) idx == lastAuthChunkIndex else idx == raw.lastIndex
+            slice.copy(final = isFinal)
+        }
     }
 
     data class ServeStatus(val lastServedMs: Long, val lastChunkCount: Long)
@@ -539,6 +663,12 @@ object WearSync2 {
         val viewMode: Int,
     )
 
+    internal data class EstimateWireEntry(
+        val timeSec: Long,
+        val auto10: Int,
+        val raw10: Int,
+    )
+
     internal data class DecodedChunkTrailers(
         val libre3Grid: Long,
         val hasSealedTrailer: Boolean,
@@ -546,6 +676,8 @@ object WearSync2 {
         val sealedEntries: List<SealedWireEntry>,
         val sourceOrigin: Long = 0L,
         val repairTicket: Long = 0L,
+        val hasEstimateTrailer: Boolean = false,
+        val estimateEntries: List<EstimateWireEntry> = emptyList(),
     )
 
     private fun sendChunk(
@@ -561,11 +693,23 @@ object WearSync2 {
         sealedViewModes: ByteArray?,
         sourceOrigin: Long,
         repair: RepairReply?,
+        estimates: List<EstimateWireEntry> = emptyList(),
     ): Boolean {
         val data = encodeChunk(
-            serial, triples, offset, count, final, libre3Grid, includeSealedTrailer, freezeEnabled,
-            sealedMgdl10, sealedViewModes, sourceOrigin, repair?.request?.ticket ?: 0L,
+            serial = serial,
+            triples = triples,
+            offset = offset,
+            count = count,
+            final = final,
+            libre3Grid = libre3Grid,
+            includeSealedTrailer = includeSealedTrailer,
+            freezeEnabled = freezeEnabled,
+            sealedMgdl10 = sealedMgdl10,
+            sealedViewModes = sealedViewModes,
+            sourceOrigin = sourceOrigin,
+            repairTicket = repair?.request?.ticket ?: 0L,
             advertiseRepair = !Applic.isWearable && repair == null,
+            estimates = estimates,
         )
         return if (repair == null) MessageSender.sendSyncMessageAwait(
             WearMessagePath.SYNC2_CHUNK, data, timeoutSeconds = 5L,
@@ -590,6 +734,7 @@ object WearSync2 {
         freezeEnabled = false,
         sealedMgdl10 = null,
         sealedViewModes = null,
+        estimates = emptyList(),
     )
 
     internal fun encodeChunk(
@@ -606,6 +751,7 @@ object WearSync2 {
         sourceOrigin: Long = 0L,
         repairTicket: Long = 0L,
         advertiseRepair: Boolean = false,
+        estimates: List<EstimateWireEntry> = emptyList(),
     ): ByteArray {
         val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
         val serialBytes = canonical.toByteArray(Charsets.UTF_8)
@@ -620,7 +766,11 @@ object WearSync2 {
         val sealedTrailerBytes = if (includeSealedTrailer) 4 + 1 + 2 + sealedCount * SEALED_ENTRY_BYTES else 0
         val originBytes = if (sourceOrigin > 0L) 12 else 0
         val ticketBytes = if (repairTicket != 0L) 12 else 0
-        val buf = ByteBuffer.allocate(5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes + originBytes + ticketBytes)
+        val estimateTrailerBytes = if (estimates.isNotEmpty()) 4 + 2 + estimates.size * ESTIMATE_ENTRY_BYTES else 0
+        val buf = ByteBuffer.allocate(
+            5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes +
+                originBytes + ticketBytes + estimateTrailerBytes
+        )
         buf.put(VERSION.toByte())
         val flags = (if (final) 1 else 0) or
             (if (repairTicket != 0L) WearHistoryRepair.FLAG_REPAIR else 0) or
@@ -642,7 +792,8 @@ object WearSync2 {
             val raw10 = triples[base + 2].toInt()
             buf.putInt(if (GlucoseValuePlausibility.isPlausibleMgdl(raw10 / 10f)) raw10 else 0)
         }
-        // Keep the Libre 3 grid trailer first so older watches still locate it at trailerAt.
+        // Keep L3GZ -> SDV1 -> ORG1 -> HRT1 -> EST1 order so peers without EST1
+        // still decode all earlier trailers cleanly before ignoring EST1.
         if (libre3Grid > 0L) buf.putInt(LIBRE3_GRID_TRAILER).putLong(libre3Grid)
         if (includeSealedTrailer) {
             buf.putInt(SEALED_DISPLAY_TRAILER)
@@ -662,6 +813,15 @@ object WearSync2 {
         }
         if (sourceOrigin > 0L) buf.putInt(SOURCE_ORIGIN_TRAILER).putLong(sourceOrigin)
         if (repairTicket != 0L) buf.putInt(REPAIR_TICKET_TRAILER).putLong(repairTicket)
+        if (estimates.isNotEmpty()) {
+            buf.putInt(ESTIMATE_TRAILER)
+            buf.putShort(estimates.size.toShort())
+            estimates.forEach { entry ->
+                buf.putLong(entry.timeSec)
+                buf.putInt(entry.auto10)
+                buf.putInt(if (GlucoseValuePlausibility.isPlausibleMgdl(entry.raw10 / 10f)) entry.raw10 else 0)
+            }
+        }
         return buf.array()
     }
 
@@ -673,6 +833,8 @@ object WearSync2 {
         var sealedEntries: List<SealedWireEntry> = emptyList()
         var sourceOrigin = 0L
         var repairTicket = 0L
+        var hasEstimateTrailer = false
+        var estimateEntries: List<EstimateWireEntry> = emptyList()
         while (pos + 4 <= buf.limit()) {
             when (buf.getInt(pos)) {
                 LIBRE3_GRID_TRAILER -> {
@@ -709,6 +871,26 @@ object WearSync2 {
                     else repairTicket = value
                     pos += 12
                 }
+                ESTIMATE_TRAILER -> {
+                    if (pos + 6 > buf.limit()) break
+                    val estCount = buf.getShort(pos + 4).toInt() and 0xFFFF
+                    val end = pos + 6 + estCount * ESTIMATE_ENTRY_BYTES
+                    if (end > buf.limit()) break
+                    hasEstimateTrailer = true
+                    val entries = ArrayList<EstimateWireEntry>(estCount)
+                    var entryPos = pos + 6
+                    for (i in 0 until estCount) {
+                        val timeSec = buf.getLong(entryPos)
+                        val auto10 = buf.getInt(entryPos + 8)
+                        val raw10 = buf.getInt(entryPos + 12)
+                        if (timeSec > 0L && auto10 > 0) {
+                            entries.add(EstimateWireEntry(timeSec, auto10, raw10))
+                        }
+                        entryPos += ESTIMATE_ENTRY_BYTES
+                    }
+                    estimateEntries = entries
+                    pos = end
+                }
                 else -> break
             }
         }
@@ -719,6 +901,8 @@ object WearSync2 {
             sealedEntries = sealedEntries,
             sourceOrigin = sourceOrigin,
             repairTicket = repairTicket,
+            hasEstimateTrailer = hasEstimateTrailer,
+            estimateEntries = estimateEntries,
         )
     }
 
@@ -899,7 +1083,7 @@ object WearSync2 {
 
     private fun storedStamps(serial: String, window: WearHistoryRepair.Window): Set<Long> =
         NotificationHistorySource.getRawHistory(window.start * 1000L, serial).asSequence()
-            .filter { GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+            .filter { it.source != GlucoseReadingSource.SENSOR_ESTIMATE && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
             .map { it.timestamp / 1000L }
             .filter { it in window }
             .toSet()
@@ -1000,15 +1184,73 @@ object WearSync2 {
         return snapshot.size >= 6 && snapshot[0] == 2L && snapshot[5] == 0L
     }
 
+    // Owned by the existing sync executor. A failed estimate flush must also
+    // retain the authoritative rows from that packet, in arrival order.
+    private val deferredChunks = DeferredWearHistoryChunks(
+        ingest = { data, nodeId -> tryIngestWearChunk(data, nodeId) },
+        replayFromPeer = { requestSync(deep = true, force = true) },
+        sameSensor = SensorIdentity::matches,
+        canReplayUnretained = WearEstimateHistoryStore::flushBlocking,
+    )
+    private var deferredChunkRetry: ScheduledFuture<*>? = null
+
     /** Ingest a chunk into this device's history storage. */
     @JvmStatic
     fun onChunk(data: ByteArray?, nodeId: String? = null) {
-        executor.execute { handleChunkNow(data, nodeId = nodeId) }
+        if (data == null) return
+        executor.execute {
+            val sensor = if (Applic.isWearable) deferredChunkSensor(data) else null
+            if (sensor == null) {
+                handleChunkNow(data, nodeId = nodeId)
+            } else if (!deferredChunks.offer(sensor, data, nodeId)) {
+                scheduleDeferredChunkRetry()
+            }
+        }
     }
 
-    internal fun handleChunkNow(data: ByteArray?, readsLocallyOverride: Boolean? = null, nodeId: String? = null) {
+    // Route by the same canonical storage identity used by handleChunkNow.
+    // Receipts have no sensor and must not be queued with history packets.
+    internal fun deferredChunkSensor(data: ByteArray): String? {
+        if (data.size < 5 || data[0].toInt() != VERSION ||
+            data[1].toInt() == WearHistoryRepair.FLAG_RECEIPT || data[2] < 0
+        ) return null
+        val length = data[4].toInt() and 0xFF
+        if (length == 0 || data.size < 5 + length) return null
+        val serial = String(data, 5, length, Charsets.UTF_8)
+        return existingSensorNameFor(serial) ?: serial
+    }
+
+    private fun scheduleDeferredChunkRetry() {
+        if (deferredChunkRetry != null) return
+        deferredChunkRetry = executor.schedule({
+            deferredChunkRetry = null
+            if (!deferredChunks.drain()) scheduleDeferredChunkRetry()
+        }, 10L, TimeUnit.SECONDS)
+    }
+
+    internal fun tryIngestWearChunk(
+        data: ByteArray,
+        nodeId: String?,
+        readsLocallyOverride: Boolean? = null,
+    ): Boolean {
+        var persisted = true
+        handleChunkNow(
+            data, readsLocallyOverride = readsLocallyOverride, nodeId = nodeId,
+            onEstimateFlushFailure = { persisted = false },
+        )
+        return persisted
+    }
+
+    internal fun handleChunkNow(
+        data: ByteArray?,
+        readsLocallyOverride: Boolean? = null,
+        nodeId: String? = null,
+        companionEnabledOverride: Boolean? = null,
+        onEstimateFlushFailure: () -> Unit = {},
+        emitAuthoritativeExchange: (String, Long, Float) -> Unit = ::emitExchangeOutputsForSyncedReading,
+    ) {
         runCatching {
-            if (!Applic.isWearable && !wearCompanionEnabled()) {
+            if (!Applic.isWearable && !(companionEnabledOverride ?: wearCompanionEnabled())) {
                 return@runCatching
             }
             val buf = ByteBuffer.wrap(data ?: return)
@@ -1023,11 +1265,12 @@ object WearSync2 {
             }
             val final = flags and 1 != 0
             val repair = flags and WearHistoryRepair.FLAG_REPAIR != 0
-            val count = buf.short.toInt() and 0xFFFF
+            val count = buf.short.toInt()
+            if (count < 0) return
             val serialLen = buf.get().toInt() and 0xFF
             val serialBytes = ByteArray(serialLen); buf.get(serialBytes)
             val wireSerial = String(serialBytes, Charsets.UTF_8)
-            if (wireSerial.isEmpty() || count <= 0) return
+            if (wireSerial.isEmpty()) return
             // One physical sensor is spelled several ways — the full serial
             // and a short native alias — and creating a store for whichever
             // spelling happened to arrive gave the watch a second, empty
@@ -1044,6 +1287,7 @@ object WearSync2 {
             val trailerAt = triplesStart + count * 16
             if (trailerAt > buf.limit()) return
             val trailers = decodeTrailers(buf, trailerAt, count)
+            if (count <= 0 && (repair || trailers.estimateEntries.isEmpty())) return
             if (repair) {
                 val pending = pendingRepair ?: return
                 if (nodeId != pending.first || trailers.repairTicket != pending.second.ticket || !canRepairWith(pending.first)) return
@@ -1117,6 +1361,39 @@ object WearSync2 {
                 raws[written] = rawMgdl
                 written++
             }
+            val authStamps = if (written > 0) stamps.copyOf(written) else LongArray(0)
+            var estimatesStored = 0
+            var estimatesChanged = false
+            // On Wear, persist this chunk's EST1 estimates BEFORE advancing authoritative
+            // native history. If the watch process is killed mid-backfill after native
+            // writes complete, estimates for that chronological window are already durable
+            // on disk rather than lost while native lastglucosetime() moved ahead.
+            if (Applic.isWearable && !repair && trailers.estimateEntries.isNotEmpty()) {
+                val estEntries = trailers.estimateEntries.mapNotNull { entry ->
+                    val autoMgdl = entry.auto10 / 10f
+                    if (!GlucoseValuePlausibility.isPlausibleMgdl(autoMgdl)) return@mapNotNull null
+                    val rawMgdl = if (entry.raw10 > 0) entry.raw10 / 10f else 0f
+                    WearEstimateHistoryStore.Entry(entry.timeSec * 1000L, autoMgdl, rawMgdl)
+                }
+                estimatesChanged = WearEstimateHistoryStore.recordBatch(
+                    serial = serial,
+                    entries = estEntries,
+                    authoritativeTimestampsMs = authStamps,
+                    preserveExistingLocal = localOwner,
+                    persistNow = written == 0 && final,
+                )
+            }
+            // Even a replay (recordBatch returned false) may contain estimates that
+            // are still dirty after a disk failure. Do not let a later Futan chunk
+            // without an EST1 trailer move native history past them either.
+            val mustFlushEstimates = Applic.isWearable && !repair && written > 0 &&
+                (trailers.estimateEntries.isNotEmpty() || CurrentGlucoseSource.supportsStoredEstimates(serial))
+            if (mustFlushEstimates && !WearEstimateHistoryStore.flushBlocking()) {
+                Log.w(LOG_ID, "withheld native history advancement: Wear estimate persistence failed")
+                onEstimateFlushFailure()
+                if (sealedChanged || estimatesChanged) UiRefreshBus.requestSyncedDataRefresh()
+                return
+            }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
                 val sourceOrigin = if (Applic.isWearable) peerShellOrigin(trailers.sourceOrigin, nativeSecs[0]) else 0L
@@ -1132,13 +1409,18 @@ object WearSync2 {
                 )
                 if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
             }
+            if (written > 0 && Applic.isWearable && (repair || trailers.estimateEntries.isEmpty())) {
+                WearEstimateHistoryStore.pruneNear(serial, authStamps, persistNow = final)
+            }
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
+            var newestAuthoritativeMs = 0L
+            var newestAuthoritativeMgdl = 0f
             if (written > 0 && !Applic.isWearable) {
                 HistorySyncAccess.storeSensorHistoryBatchAsync(
                     serial,
-                    stamps.copyOf(written),
+                    authStamps,
                     values.copyOf(written),
                     raws.copyOf(written),
                 )
@@ -1150,18 +1432,43 @@ object WearSync2 {
                     0f,
                     serial,
                 )
-                emitExchangeOutputsForSyncedReading(
-                    serial,
-                    stamps[newest],
-                    values[newest],
-                )
+                newestAuthoritativeMs = stamps[newest]
+                newestAuthoritativeMgdl = values[newest]
                 // Local BLE writers wake the native Nightscout uploader directly;
                 // watch-synced readings bypass them, so wake after writing native points.
                 if (nativeStored > 0) {
                     NightscoutUploadWake.afterLiveNativeWrite("wear-sync2", stamps[newest])
                 }
             }
-            if (written > 0) {
+            if (!Applic.isWearable && !repair && trailers.estimateEntries.isNotEmpty()) {
+                trailers.estimateEntries.forEach { entry ->
+                    val autoMgdl = entry.auto10 / 10f
+                    if (!GlucoseValuePlausibility.isPlausibleMgdl(autoMgdl)) return@forEach
+                    val rawMgdl = if (entry.raw10 > 0) entry.raw10 / 10f else 0f
+                    val tsMs = entry.timeSec * 1000L
+                    val nearAuthoritativeInChunk = authStamps.any { authTs ->
+                        kotlin.math.abs(authTs - tsMs) < WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS
+                    }
+                    if (nearAuthoritativeInChunk) return@forEach
+                    HistorySyncAccess.storeSubMinuteReadingAsync(
+                        tsMs,
+                        autoMgdl,
+                        rawMgdl,
+                        0f,
+                        serial,
+                        GlucoseReadingSource.SENSOR_ESTIMATE,
+                    )
+                    estimatesStored++
+                }
+            }
+            if (!Applic.isWearable && newestAuthoritativeMs > 0L) {
+                emitAuthoritativeExchange(
+                    serial,
+                    newestAuthoritativeMs,
+                    newestAuthoritativeMgdl,
+                )
+            }
+            if (written > 0 || estimatesStored > 0 || estimatesChanged) {
                 // The receiver follows the mirrored selection, not the
                 // sensor this chunk happens to carry: with two sensors
                 // served in turn, moving the current slot to each chunk's
@@ -1171,8 +1478,16 @@ object WearSync2 {
                 // with fresh chunks landing in the new one).
                 if (!localOwner && !repair) WearSensorSelectionSync.alignCurrentSensor(fallback = serial)
             }
-            if ((!repair && written > 0) || nativeStored > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
-            if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
+            if ((!repair && (written > 0 || estimatesStored > 0 || estimatesChanged)) || nativeStored > 0 || sealedChanged) {
+                UiRefreshBus.requestSyncedDataRefresh()
+            }
+            if (doLog) {
+                Log.i(
+                    LOG_ID,
+                    "ingested $written/$count triples + ${trailers.estimateEntries.size} estimates " +
+                        "for ${SensorIdentity.logSafeSensorId(serial)} final=$final",
+                )
+            }
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
     }
 
@@ -1267,7 +1582,7 @@ object WearSync2 {
                 val from = timestampMs - TREND_WINDOW_MS
                 val window = NotificationHistorySource
                     .getDisplayHistory(from, isMmol, serial)
-                    .filter { it.timestamp in from..timestampMs }
+                    .filter { it.timestamp in from..timestampMs && it.source != GlucoseReadingSource.SENSOR_ESTIMATE }
                 if (window.size >= 2) TrendAccess.calculateVelocity(window, false, isMmol) else Float.NaN
             }.getOrDefault(Float.NaN).takeIf { it.isFinite() } ?: 0f
             val primaryText = String.format(Applic.usedlocale, Notify.pureglucoseformat, displayValue)

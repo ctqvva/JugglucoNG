@@ -302,11 +302,26 @@ interface HistoryDao {
     suspend fun isReadingDeleted(sensorSerial: String, timestamp: Long): Int
 
     @Query("""
+        SELECT COUNT(*) FROM history_deleted_readings
+        WHERE sensorSerial IN (:serials) AND timestamp = :timestamp
+    """)
+    suspend fun isReadingDeletedForSensors(serials: List<String>, timestamp: Long): Int
+
+    @Query("""
         SELECT timestamp FROM history_deleted_readings
         WHERE sensorSerial = :sensorSerial AND timestamp IN (:timestamps)
     """)
     suspend fun getDeletedTimestampsForSensor(
         sensorSerial: String,
+        timestamps: List<Long>
+    ): List<Long>
+
+    @Query("""
+        SELECT timestamp FROM history_deleted_readings
+        WHERE sensorSerial IN (:serials) AND timestamp IN (:timestamps)
+    """)
+    suspend fun getDeletedTimestampsForSensors(
+        serials: List<String>,
         timestamps: List<Long>
     ): List<Long>
 

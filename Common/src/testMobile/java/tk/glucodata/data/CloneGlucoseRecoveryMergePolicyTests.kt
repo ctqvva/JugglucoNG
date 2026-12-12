@@ -89,6 +89,22 @@ class CloneGlucoseRecoveryMergePolicyTests {
         )
     }
 
+    @Test
+    fun sensorEstimateProvenanceIsPreservedInsteadOfRelabeledToCloneSource() {
+        val authoritative = reading("test-sensor-futan", 1_000_000L)
+        val estimate = reading("test-sensor-futan", 1_015_000L).copy(source = GlucoseReadingSource.SENSOR_ESTIMATE)
+
+        val selected = CloneGlucoseRecoveryMergePolicy.readingsToInsert(
+            rows = listOf(authoritative, estimate),
+            deletedReadingKeys = emptySet(),
+            recoverySource = GlucoseReadingSource.CLONE_LOCAL_ICE,
+        )
+
+        assertEquals(2, selected.size)
+        assertEquals(GlucoseReadingSource.CLONE_LOCAL_ICE, selected[0].source)
+        assertEquals(GlucoseReadingSource.SENSOR_ESTIMATE, selected[1].source)
+    }
+
     private fun reading(sensorSerial: String, timestamp: Long) = HistoryReading(
         timestamp = timestamp,
         sensorSerial = sensorSerial,

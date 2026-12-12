@@ -1,6 +1,7 @@
 package tk.glucodata.data
 
 import tk.glucodata.CloneRecoveryMode
+import tk.glucodata.GlucoseReadingSource
 
 internal object CloneGlucoseRecoveryMergePolicy {
     fun deletedReadingsToInsert(
@@ -19,7 +20,13 @@ internal object CloneGlucoseRecoveryMergePolicy {
         recoverySource: String,
     ): List<HistoryReading> = rows
         .filterNot { (it.sensorSerial to it.timestamp) in deletedReadingKeys }
-        .map { it.copy(source = recoverySource) }
+        .map {
+            if (it.source == GlucoseReadingSource.SENSOR_ESTIMATE) {
+                it
+            } else {
+                it.copy(source = recoverySource)
+            }
+        }
 
     fun uncertaintyToInsert(
         rows: List<ReadingUncertainty>,

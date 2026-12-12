@@ -176,6 +176,22 @@ class StatsAnalyticsTests {
     }
 
     @Test
+    fun cadenceAndCoverageSupportSubMinute15sAnd30sStreams() {
+        val startMs = at(LocalDateTime.of(2026, 3, 2, 8, 0))
+        val points15s = List(20) { i -> GlucosePoint(100f, "", startMs + i * 15_000L) }
+        assertEquals(15_000L, StatsAnalytics.estimateCadenceMillis(points15s))
+
+        val points30s = List(20) { i -> GlucosePoint(100f, "", startMs + i * 30_000L) }
+        assertEquals(30_000L, StatsAnalytics.estimateCadenceMillis(points30s))
+
+        val coverage = StatsAnalytics.sensorCoverage(
+            points15s,
+            StatsDateRange(startMs, startMs + 10 * 60_000L),
+        )
+        assertEquals(50f, coverage.percent, 1f)
+    }
+
+    @Test
     fun cadenceIgnoresLongSensorGaps() {
         val start = LocalDateTime.of(2026, 3, 2, 8, 0)
         val points = listOf(

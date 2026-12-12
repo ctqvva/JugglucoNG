@@ -21,6 +21,7 @@ data class HistoryReadingWithUncertainty(
     val value: Float,
     val rawValue: Float,
     val rate: Float?,
+    val source: String,
     val lowerMgdl: Float?,
     val upperMgdl: Float?,
     val intervalMass: Float?,
@@ -115,7 +116,7 @@ interface ReadingUncertaintyDao {
     @Query(
 """
         SELECT r.id AS id, r.timestamp AS timestamp, r.sensorSerial AS sensorSerial,
-               r.value AS value, r.rawValue AS rawValue, r.rate AS rate,
+               r.value AS value, r.rawValue AS rawValue, r.rate AS rate, r.source AS source,
                u.lowerMgdl AS lowerMgdl, u.upperMgdl AS upperMgdl,
                u.intervalMass AS intervalMass, u.confidence AS confidence,
                u.artifactProbability AS artifactProbability
@@ -135,7 +136,7 @@ interface ReadingUncertaintyDao {
     @Query(
 """
         SELECT r.id AS id, r.timestamp AS timestamp, r.sensorSerial AS sensorSerial,
-               r.value AS value, r.rawValue AS rawValue, r.rate AS rate,
+               r.value AS value, r.rawValue AS rawValue, r.rate AS rate, r.source AS source,
                u.lowerMgdl AS lowerMgdl, u.upperMgdl AS upperMgdl,
                u.intervalMass AS intervalMass, u.confidence AS confidence,
                u.artifactProbability AS artifactProbability

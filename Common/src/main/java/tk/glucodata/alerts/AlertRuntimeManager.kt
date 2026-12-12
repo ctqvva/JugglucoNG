@@ -294,7 +294,7 @@ object AlertRuntimeManager {
         try {
             SuperGattCallback.processExternalCurrentReading(
                 latest.sensorId,
-                tk.glucodata.LiveReadingLanes.resolved(latest.primaryValue),
+                latest.replayLanes(),
                 latest.rate,
                 latest.timeMillis,
                 latest.sensorGen

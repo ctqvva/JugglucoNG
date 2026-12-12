@@ -293,6 +293,7 @@ object DataSmoothing {
             val point = GlucosePoint(source.timestamp, smoothedAuto[index], smoothedRaw[index])
             point.color = source.color
             point.sensorSerial = source.sensorSerial
+            point.source = source.source
             point.sealedDisplayValue = source.sealedDisplayValue
             point.sealedDisplayViewMode = source.sealedDisplayViewMode
             point.uncertainty = source.uncertainty?.shifted(point.value - source.value)
@@ -353,6 +354,7 @@ object DataSmoothing {
             val point = GlucosePoint(source.timestamp, autoLane[index], rawLane[index])
             point.color = source.color
             point.sensorSerial = source.sensorSerial
+            point.source = source.source
             point.sealedDisplayValue = source.sealedDisplayValue
             point.sealedDisplayViewMode = source.sealedDisplayViewMode
             point.uncertainty = source.uncertainty?.shifted(autoLane[index] - source.value)

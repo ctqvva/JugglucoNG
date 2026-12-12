@@ -9,6 +9,7 @@ import org.junit.Test
 import tk.glucodata.CalibrationAccess
 import tk.glucodata.CalibrationProvider
 import tk.glucodata.GlucosePoint
+import tk.glucodata.WearEstimateHistoryStore
 import tk.glucodata.WearSealedDisplayStore
 import tk.glucodata.WearSync2
 import tk.glucodata.glucosecomplication.ComplicationRenderer
@@ -237,5 +238,73 @@ class WearGlucoseStoreCalibrationTests {
 
         assertNull(WearSealedDisplayStore.lookup(directSerial, m1 * minuteMs))
         assertNull(WearSealedDisplayStore.lookup(directSerial, m2 * minuteMs))
+    }
+
+    @Test
+    fun wearStoreRetainsAndSyncsSubMinuteEstimatesWithoutApplyingMinuteSealedValues() {
+        val futanSerial = "CB123412750817"
+        val minuteMs = 60_000L
+        val baseMs = (System.currentTimeMillis() / minuteMs - 10L) * minuteMs
+        WearEstimateHistoryStore.clearForTests()
+        try {
+            // Watch WearSync2.handleChunkNow ingests EST1 directly into WearEstimateHistoryStore
+            // without touching native authoritative slots (even on an estimate-only chunk).
+            val estEntries = listOf(
+                WearSync2.EstimateWireEntry((baseMs + 15_000L) / 1000L, 1250, 0),
+                WearSync2.EstimateWireEntry((baseMs + 30_000L) / 1000L, 1280, 0),
+                WearSync2.EstimateWireEntry((baseMs + 45_000L) / 1000L, 1310, 0),
+            )
+            val estOnlyChunk = WearSync2.encodeChunk(
+                serial = futanSerial,
+                triples = LongArray(0),
+                offset = 0,
+                count = 0,
+                final = true,
+                libre3Grid = 0L,
+                includeSealedTrailer = false,
+                freezeEnabled = false,
+                sealedMgdl10 = null,
+                sealedViewModes = null,
+                estimates = estEntries,
+            )
+            WearSync2.handleChunkNow(estOnlyChunk, readsLocallyOverride = false)
+            val stored = WearEstimateHistoryStore.getSince(futanSerial, baseMs)
+            assertEquals(3, stored.size)
+            assertEquals(listOf(125f, 128f, 131f), stored.map { it.valueMgdl })
+
+            // WearGlucoseStore preserves source across calibrate/smooth and never flattens estimates with a minute seal.
+            val provider = FakeCalibrationProvider(active = true, rev = 3L, offset = 5f)
+            CalibrationAccess.register(provider)
+            val points = listOf(
+                GlucosePoint(baseMs, 120f, 0f).apply {
+                    sensorSerial = futanSerial
+                    source = tk.glucodata.GlucoseReadingSource.SENSOR
+                    sealedDisplayValue = 124f
+                    sealedDisplayViewMode = 0
+                },
+                GlucosePoint(baseMs + 15_000L, 125f, 0f).apply {
+                    sensorSerial = futanSerial
+                    source = tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE
+                    sealedDisplayValue = 124f
+                    sealedDisplayViewMode = 0
+                },
+                GlucosePoint(baseMs + 30_000L, 128f, 0f).apply {
+                    sensorSerial = futanSerial
+                    source = tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE
+                    sealedDisplayValue = 124f
+                    sealedDisplayViewMode = 0
+                },
+            )
+            val calibrated = WearGlucoseStore.calibrate(points, futanSerial, isRawMode = false, isMmol = false)
+            val displayed = WearGlucoseStore.applySealedValues(calibrated, isRawMode = false)
+            assertEquals(tk.glucodata.GlucoseReadingSource.SENSOR, displayed[0].source)
+            assertEquals(tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE, displayed[1].source)
+            assertEquals(tk.glucodata.GlucoseReadingSource.SENSOR_ESTIMATE, displayed[2].source)
+            assertEquals(124f, displayed[0].value, 0.01f)
+            assertEquals(130f, displayed[1].value, 0.01f) // 125 + 5 calibration, NOT flattened to 124
+            assertEquals(133f, displayed[2].value, 0.01f) // 128 + 5 calibration, NOT flattened to 124
+        } finally {
+            WearEstimateHistoryStore.clearForTests()
+        }
     }
 }

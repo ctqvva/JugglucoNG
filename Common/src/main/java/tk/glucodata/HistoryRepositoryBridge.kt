@@ -32,6 +32,19 @@ interface HistoryRepositoryBridge {
         source: String,
     )
 
+    /**
+     * Stores an intermediate sub-minute reading without deleting sibling readings in the same
+     * clock minute. Authoritative rows within the near-duplicate window are never overwritten.
+     */
+    fun storeSubMinuteReadingAsync(
+        timestamp: Long,
+        valueMgdl: Float,
+        rawValueMgdl: Float,
+        rate: Float,
+        sensorSerial: String,
+        source: String,
+    ) = Unit
+
     fun storeHistoryBatchAsync(
         sensorSerial: String,
         timestamps: LongArray,

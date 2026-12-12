@@ -23,6 +23,7 @@ object NotificationChartModelSource {
             withValues = { source, auto, raw ->
                 GlucosePoint(source.timestamp, auto, raw).also {
                     it.sensorSerial = source.sensorSerial
+                    it.source = source.source
                     it.sealedDisplayValue = source.sealedDisplayValue
                     it.sealedDisplayViewMode = source.sealedDisplayViewMode
                     it.color = source.color

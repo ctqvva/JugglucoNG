@@ -1,10 +1,12 @@
 package tk.glucodata
 
 import tk.glucodata.drivers.ManagedSensorRuntime
+import tk.glucodata.drivers.futan.FutanLogRedaction
 
 object CurrentGlucoseSource {
     private const val DEFAULT_MAX_AGE_MS = 15 * 60 * 1000L
     private const val SECONDS_EPOCH_CUTOFF = 10_000_000_000L
+    private const val MGDL_PER_MMOL = 18.0182f
 
     data class Snapshot(
         val timeMillis: Long,
@@ -44,7 +46,7 @@ object CurrentGlucoseSource {
                 sensorId = sensorId,
                 sensorGen = sensorGen,
                 index = index,
-                source = source
+                source = if (reading.isEstimate) GlucoseReadingSource.SENSOR_ESTIMATE else source
             )
         }
     }
@@ -64,6 +66,15 @@ object CurrentGlucoseSource {
 
     @JvmStatic
     fun getFresh(maxAgeMillis: Long, preferredSensorId: String?): Snapshot? {
+        return getFresh(maxAgeMillis, preferredSensorId, includeEstimates = true)
+    }
+
+    @JvmStatic
+    fun getFresh(
+        maxAgeMillis: Long,
+        preferredSensorId: String?,
+        includeEstimates: Boolean,
+    ): Snapshot? {
         val now = System.currentTimeMillis()
         val targetSensor = preferredSensorId ?: SensorIdentity.resolveMainSensor()
         // The last callback reading outlives its sensor, so with none left it must not pass
@@ -74,7 +85,15 @@ object CurrentGlucoseSource {
             isCloneSensor = isCloneSensor,
             targetSensorId = targetSensor,
             readNative = { getFromNative(now, maxAgeMillis, targetSensor) },
-            readLocal = { getFromLocalOrNative(now, maxAgeMillis, targetSensor, preferredSensorId) },
+            readLocal = {
+                getFromLocalOrNative(
+                    now = now,
+                    maxAgeMillis = maxAgeMillis,
+                    targetSensor = targetSensor,
+                    preferredSensorId = preferredSensorId,
+                    includeEstimates = includeEstimates,
+                )
+            },
             isTakenOver = !isCloneSensor && CloneSensorRegistry.isTakenOver(targetSensor)
         )
     }
@@ -108,7 +127,8 @@ object CurrentGlucoseSource {
         now: Long,
         maxAgeMillis: Long,
         targetSensor: String?,
-        preferredSensorId: String?
+        preferredSensorId: String?,
+        includeEstimates: Boolean = true,
     ): Snapshot? {
         // A sensor we handed to the other device leaves its driver holding the
         // last value it read. That value stopped being current at the handover,
@@ -116,33 +136,128 @@ object CurrentGlucoseSource {
         // and the fresh ones arriving from the device that now holds the sensor.
         val stoodDown = runCatching { SensorOwnershipRuntime.hasStoodDown(targetSensor) }
             .getOrDefault(false)
-        val callback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
+        val rawCallback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
+        val callbackIsEstimate = rawCallback?.source == GlucoseReadingSource.SENSOR_ESTIMATE
+        val authoritativeCallback = if (callbackIsEstimate) null else rawCallback
+        val localEstimateCallback = if (includeEstimates && callbackIsEstimate) rawCallback else null
         val managed = if (stoodDown) null else getFromManaged(now, maxAgeMillis, targetSensor)
         val native = if (targetSensor == null || SensorIdentity.hasNativeSensorBacking(targetSensor)) {
             getFromNative(now, maxAgeMillis)
         } else {
             null
         }
-        if (preferredSensorId.isNullOrBlank()) {
-            if (managed != null) {
-                return managed
+        val authoritative = if (preferredSensorId.isNullOrBlank()) {
+            when {
+                managed != null -> managed
+                authoritativeCallback != null &&
+                    (targetSensor == null || SensorIdentity.matches(authoritativeCallback.sensorId, targetSensor)) ->
+                    enrichWithManagedRaw(authoritativeCallback)
+                else -> enrichWithManagedRaw(native)
             }
-            if (callback != null && (targetSensor == null || SensorIdentity.matches(callback.sensorId, targetSensor))) {
-                return enrichWithManagedRaw(callback)
+        } else {
+            when {
+                managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId) -> managed
+                authoritativeCallback != null && SensorIdentity.matches(authoritativeCallback.sensorId, preferredSensorId) ->
+                    enrichWithManagedRaw(authoritativeCallback)
+                native != null && SensorIdentity.matches(native.sensorId, preferredSensorId) ->
+                    enrichWithManagedRaw(native)
+                else -> null
             }
-            return enrichWithManagedRaw(native)
         }
+        // When a preferred sensor is not the latest global native sensor (or when a
+        // local callback holds an estimate while estimates are excluded for calibration),
+        // check its own native authoritative reading so authoritative precedence holds.
+        val authoritativeForSensor = authoritative ?: if (!preferredSensorId.isNullOrBlank() &&
+            SensorIdentity.hasNativeSensorBacking(preferredSensorId)
+        ) {
+            enrichWithManagedRaw(getFromNative(now, maxAgeMillis, preferredSensorId))
+        } else {
+            null
+        }
+        if (!includeEstimates) {
+            return authoritativeForSensor
+        }
+        val expectedSensor = preferredSensorId?.takeIf { it.isNotBlank() } ?: targetSensor
+        val matchingLocalEstimate = localEstimateCallback?.takeIf { candidate ->
+            expectedSensor == null || SensorIdentity.matches(candidate.sensorId, expectedSensor)
+        }
+        val estimateSensor = if (!preferredSensorId.isNullOrBlank()) {
+            preferredSensorId
+        } else {
+            targetSensor ?: authoritativeForSensor?.sensorId ?: matchingLocalEstimate?.sensorId
+        }
+        val syncedEstimate = getFromSyncedEstimate(
+            now = now,
+            maxAgeMillis = maxAgeMillis,
+            targetSensor = estimateSensor,
+        )?.takeIf { candidate ->
+            expectedSensor == null || SensorIdentity.matches(candidate.sensorId, expectedSensor)
+        }
+        val freshestEstimate = listOfNotNull(matchingLocalEstimate, syncedEstimate).maxByOrNull { it.timeMillis }
+        return preferFresherEstimate(authoritativeForSensor, freshestEstimate)
+    }
 
-        if (managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId)) {
-            return managed
+    /**
+     * Authoritative readings always win when equal, newer, or within the
+     * near-duplicate window ([WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS]).
+     * A synchronized estimate only supersedes when strictly fresher beyond that window.
+     */
+    internal fun preferFresherEstimate(
+        authoritative: Snapshot?,
+        estimate: Snapshot?,
+    ): Snapshot? {
+        if (estimate == null) return authoritative
+        if (authoritative == null) return estimate
+        return if (estimate.timeMillis >= authoritative.timeMillis + WearEstimateHistoryStore.NEAR_DUPLICATE_WINDOW_MS) {
+            estimate
+        } else {
+            authoritative
         }
-        if (callback != null && SensorIdentity.matches(callback.sensorId, preferredSensorId)) {
-            return enrichWithManagedRaw(callback)
-        }
-        if (native != null && SensorIdentity.matches(native.sensorId, preferredSensorId)) {
-            return enrichWithManagedRaw(native)
-        }
-        return null
+    }
+
+    internal fun supportsStoredEstimates(sensorId: String?): Boolean {
+        if (sensorId.isNullOrBlank()) return false
+        fun isFutan(id: String): Boolean =
+            FutanLogRedaction.isExportAlias(id) || FutanLogRedaction.isFutanIdentifier(id)
+        if (isFutan(sensorId)) return true
+        // Companion Wear may receive a shortened native name. Use the same
+        // canonical identity as the estimate store; never guess from a suffix
+        // or open the estimate store just to classify another sensor.
+        return Applic.isWearable && SensorIdentity.canonicalSensorId(sensorId)
+            ?.takeUnless { it.equals(sensorId, ignoreCase = true) }
+            ?.let(::isFutan) == true
+    }
+
+    // On the phone, CurrentDisplaySource considers persisted estimates in the history
+    // it already loaded for display. This lookup must stay free of Room reads.
+    private fun getFromSyncedEstimate(
+        now: Long,
+        maxAgeMillis: Long,
+        targetSensor: String?,
+    ): Snapshot? {
+        if (!Applic.isWearable) return null
+        val pair = if (!targetSensor.isNullOrBlank()) {
+            if (!supportsStoredEstimates(targetSensor)) return null
+            WearEstimateHistoryStore.getLatest(targetSensor)?.let { targetSensor to it }
+        } else {
+            WearEstimateHistoryStore.getLatestAny()
+        } ?: return null
+        val (sensorId, entry) = pair
+        if (entry.timestampMs <= 0L || kotlin.math.abs(now - entry.timestampMs) > maxAgeMillis) return null
+        if (!GlucoseValuePlausibility.isPlausibleMgdl(entry.valueMgdl)) return null
+        val unitScale = if (Applic.unit == 1) MGDL_PER_MMOL else 1f
+        return Snapshot(
+            timeMillis = entry.timestampMs,
+            valueText = "",
+            numericValue = entry.valueMgdl / unitScale,
+            rawNumericValue = entry.rawValueMgdl.takeIf(GlucoseValuePlausibility::isPlausibleMgdl)
+                ?.div(unitScale) ?: Float.NaN,
+            rate = Float.NaN,
+            sensorId = sensorId,
+            sensorGen = 0,
+            index = 0,
+            source = GlucoseReadingSource.SENSOR_ESTIMATE,
+        )
     }
 
     @JvmStatic

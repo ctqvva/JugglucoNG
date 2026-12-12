@@ -92,7 +92,7 @@ static void broadcastglucose(ExchangeGlucosePayload payload,long sensorStartmsec
     if(names==null)
         return;
     {
-    if(doLog) {Log.i(LOG_ID,"broadcastglucose "+payload.primaryMgdl+" sensor="+payload.sensorId);};};
+    if(doLog) {Log.i(LOG_ID,"broadcastglucose "+payload.primaryMgdl+" sensor="+SensorIdentity.logSafeSensorId(payload.sensorId));};};
     send(mkGlucosebundle(payload, sensorStartmsec));
     }
 

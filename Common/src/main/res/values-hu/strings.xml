@@ -3485,6 +3485,25 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="floating_layout_camera_desc">A fölötte lévő elemek a kamera elé, a többi mögé kerül</string>
     <string name="floating_layout_hidden">Rejtett</string>
     <string name="floating_layout_order_desc">Húzzon egy fogantyút az elem áthelyezéséhez</string>
+    <string name="futan_sensor_desc">Adja meg a szenzorra nyomtatott sorozatszámot, 8 bájtos kulcsot és MAC-címet</string>
+    <string name="futan_serial_hint">14 karakteres sorozatszám</string>
+    <string name="futan_key_label">8 bájtos kulcs (hexadecimális)</string>
+    <string name="futan_mac_label">MAC-cím</string>
+    <string name="futan_setup_failed">A szenzort nem sikerült menteni. Ellenőrizze a sorozatszámot, a kulcsot és a MAC-címet.</string>
+    <string name="futan_setup_saved_title">Szenzor mentve</string>
+    <string name="futan_setup_searching">Még nincs kapcsolat. A szenzor magától csatlakozik, ha hatótávon belül van.</string>
+    <string name="futan_scan_rejected">Ez a QR-kód nem egy Cofoe Futan szenzorkód.</string>
+    <string name="futan_scan_confirm_title">A szenzor kódja beolvasva</string>
+    <string name="futan_update_interval_title">Frissítési időköz</string>
+    <string name="futan_update_interval_desc">Meghatározza, milyen gyakran frissül az élő glükózérték a szenzor 5 perces mérései között. A hiteles 5 perces algoritmusállapot, a kalibráció és az előzmények mindig megmaradnak.</string>
+    <string name="futan_update_interval_15s">15 másodperc</string>
+    <string name="futan_update_interval_30s">30 másodperc</string>
+    <string name="futan_update_interval_1m">1 perc (alapértelmezett)</string>
+    <string name="futan_update_interval_2m">2 perc</string>
+    <string name="futan_update_interval_3m">3 perc</string>
+    <string name="futan_update_interval_5m">5 perc (natív)</string>
+    <string name="futan_update_interval_5m_desc">Csak az 5 perces szenzorméréseket használja; letiltja az extra lekérdezést</string>
+    <string name="futan_update_interval_estimated_desc">Köztes becslések a szenzor 5 perces mérései között</string>
     <!-- Voice on Bluetooth & car audio (#653, #1002) -->
     <string name="voice_bt_audio_title">Bluetooth és autóhang</string>
     <string name="voice_bt_audio_desc">Értékek automatikus felolvasása autó- vagy Bluetooth-hang csatlakozásakor</string>
@@ -3539,7 +3558,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="voice_bt_announce_delay_value">%1$d mp</string>
     <string name="voice_bt_media_stream_title">Médiahang csatorna használata</string>
     <string name="voice_bt_media_stream_desc">Lejátszás az autó médiahangján, hogy a némított értesítések ne hallgattassák el</string>
-
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
     <string name="libre3_managed_settings_desc">Vevőazonosító és kapcsolati adatok</string>
@@ -3575,7 +3593,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="libre3_status_lingo_identity_missing">Nincs importált Lingo alkalmazásazonosság</string>
     <string name="libre3_status_identity_rejected">A szenzor nem fogadta el az alkalmazásazonosságot</string>
     <string name="libre3_managed_receiver_save_failed">Nem sikerült menteni a vevőazonosítót. Ellenőrizze az eszköz tárhelyét, majd próbálja újra. Az NFC-párosítás az azonosító mentéséig le van tiltva.</string>
-
     <string name="font_weight_light">Vékony</string>
     <string name="font_weight_regular">Normál</string>
     <string name="font_weight_medium">Közepes</string>
