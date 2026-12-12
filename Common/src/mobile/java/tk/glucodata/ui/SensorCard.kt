@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui
 
+import tk.glucodata.ui.util.formatUiPercent
+
 import tk.glucodata.ui.components.IconButtonTooltip
 import android.text.format.DateUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.inDisplayUnit
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -2625,7 +2628,7 @@ fun SensorCard(
                     ).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { sensor.deviceAddress }
                     // The one figure worth seeing without opening: how much battery is left.
                     val batterySummary = when {
-                        sensor.batteryPercent >= 0 -> "${sensor.batteryPercent}%"
+                        sensor.batteryPercent >= 0 -> formatUiPercent(sensor.batteryPercent.toFloat())
                         sensor.batteryMillivolts > 0 -> String.format(java.util.Locale.getDefault(), "%.2f V", sensor.batteryMillivolts / 1000.0)
                         else -> null
                     }
@@ -2871,7 +2874,7 @@ fun SensorCard(
                             // health-critical metric (low-battery cutoff is 4.05 V on CT3).
                             val voltsText = String.format(java.util.Locale.getDefault(), "%.2f V", sensor.batteryMillivolts / 1000.0)
                             val combined = if (sensor.batteryPercent >= 0) {
-                                "${sensor.batteryPercent}% · $voltsText"
+                                "${formatUiPercent(sensor.batteryPercent.toFloat())} · $voltsText"
                             } else {
                                 voltsText
                             }
@@ -2888,7 +2891,7 @@ fun SensorCard(
                             }
                             DataRow(
                                 label = stringResource(R.string.sensor_battery_voltage),
-                                value = "${sensor.batteryPercent}%",
+                                value = formatUiPercent(sensor.batteryPercent.toFloat()),
                                 onClick = refreshBattery,
                                 valueAnimationKey = if (sensor.isSibionics) batteryRefreshAnimation else null,
                             )
@@ -3150,7 +3153,7 @@ fun SensorCard(
                 // Calibration history — show previous calibrations from the sensor
                 if (sensor.vendorCalibrations.isNotEmpty()) {
                     val isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
-                    val calDateFormat = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+                    val calDateFormat = rememberDisplayDateFormat()
                     val calCount = sensor.vendorCalibrations.size
                     val collapsible = calCount > 3
                     var calExpanded by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -3571,7 +3574,7 @@ fun SensorCard(
 
                 if (sensor.vendorCalibrations.any { it.source == ManagedSensorCalibrationSource.ANYTIME }) {
                     val isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
-                    val calDateFormat = java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault())
+                    val calDateFormat = rememberDisplayDateFormat()
                     val anytimeCals = sensor.vendorCalibrations
                         .filter { it.source == ManagedSensorCalibrationSource.ANYTIME }
                     val calCount = anytimeCals.size

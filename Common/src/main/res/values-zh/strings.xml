@@ -1759,7 +1759,7 @@
     <string name="journal_metric_insulin_today">今日胰岛素</string>
     <string name="journal_metric_activity_today">今日活动</string>
     <string name="journal_no_active_insulin">无活跃胰岛素</string>
-    <string name="journal_active_now_percent">%1$d%% 活跃</string>
+    <string name="journal_active_now_percent">%1$s 活跃</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">活性碳水 %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2008,7 +2008,7 @@
     <string name="journal_active_insulin_subtitle">计入 IOB 和预测</string>
     <string name="journal_use_for_calculation">用于计算</string>
     <string name="journal_use_for_calculation_subtitle">允许提供剂量和碳水建议</string>
-    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$s</string>
     <string name="journal_active_insulin_until">持续到 %1$s</string>
     <string name="alert_delivery_notification">通知</string>
     <string name="alert_delivery_alarm">闹钟</string>
@@ -2357,7 +2357,7 @@
     <string name="risk_low">低</string>
     <string name="risk_moderate">中等</string>
     <string name="risk_high">高</string>
-    <string name="stats_coverage_active">覆盖率 %1$d%%</string>
+    <string name="stats_coverage_active">覆盖率 %1$s</string>
     <string name="stats_tight_range_chip">严格 %1$d%%</string>
     <string name="stats_tight_range">严格范围</string>
     <string name="stats_tight_range_description">处于 %1$s 之间的时间，比你的目标范围更严格一档，用来衡量一天有多接近非糖尿病水平。</string>
@@ -3788,4 +3788,7 @@
     <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
     <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
     <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
+    <string name="anytime_setup_qr_invalid">这不是有效的 Anytime 校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_wrong_label">这似乎是产品/UDI 标签，而不是校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_accepted">已接受校准二维码 · K=%1$s R=%2$s · %3$d 天</string>
 </resources>

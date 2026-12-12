@@ -70,10 +70,8 @@ import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ConnectedButtonGroup
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import tk.glucodata.ui.util.rememberDisplayDateFormat
+import java.util.Date
 
 internal data class StatsExportRequest(
     val reportDays: Int,
@@ -271,12 +269,11 @@ internal fun StatsExportSheetContent(
         )
     }
 
-    val activeRangeSpanText = remember(activeCustomRange) {
+    val rangeFormatter = rememberDisplayDateFormat(includeTime = false)
+    val activeRangeSpanText = remember(activeCustomRange, rangeFormatter) {
         activeCustomRange?.let { range ->
-            val zone = ZoneId.systemDefault()
-            val fmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-            val start = Instant.ofEpochMilli(range.startMillis).atZone(zone).toLocalDate().format(fmt)
-            val end = Instant.ofEpochMilli(range.endMillis).atZone(zone).toLocalDate().format(fmt)
+            val start = rangeFormatter.format(Date(range.startMillis))
+            val end = rangeFormatter.format(Date(range.endMillis))
             if (start == end) start else "$start – $end"
         }
     }
