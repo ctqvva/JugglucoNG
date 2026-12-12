@@ -176,6 +176,7 @@ object WearSync2 {
                 // is removed, a native short alias (for example P225043JMV)
                 // can no longer be related back to SIBI:P225043JMV safely.
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
+                deferredChunks.discardSensor(existingSensorNameFor(serial) ?: serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
                 WearSealedDisplayStore.clearSensor(serial)
                 WearEstimateHistoryStore.clearSensor(serial)
@@ -1188,6 +1189,8 @@ object WearSync2 {
     private val deferredChunks = DeferredWearHistoryChunks(
         ingest = { data, nodeId -> tryIngestWearChunk(data, nodeId) },
         replayFromPeer = { requestSync(deep = true, force = true) },
+        sameSensor = SensorIdentity::matches,
+        canReplayUnretained = WearEstimateHistoryStore::flushBlocking,
     )
     private var deferredChunkRetry: ScheduledFuture<*>? = null
 
@@ -1196,12 +1199,25 @@ object WearSync2 {
     fun onChunk(data: ByteArray?, nodeId: String? = null) {
         if (data == null) return
         executor.execute {
-            if (!Applic.isWearable) {
+            val sensor = if (Applic.isWearable) deferredChunkSensor(data) else null
+            if (sensor == null) {
                 handleChunkNow(data, nodeId = nodeId)
-            } else if (!deferredChunks.offer(data, nodeId)) {
+            } else if (!deferredChunks.offer(sensor, data, nodeId)) {
                 scheduleDeferredChunkRetry()
             }
         }
+    }
+
+    // Route by the same canonical storage identity used by handleChunkNow.
+    // Receipts have no sensor and must not be queued with history packets.
+    internal fun deferredChunkSensor(data: ByteArray): String? {
+        if (data.size < 5 || data[0].toInt() != VERSION ||
+            data[1].toInt() == WearHistoryRepair.FLAG_RECEIPT || data[2] < 0
+        ) return null
+        val length = data[4].toInt() and 0xFF
+        if (length == 0 || data.size < 5 + length) return null
+        val serial = String(data, 5, length, Charsets.UTF_8)
+        return existingSensorNameFor(serial) ?: serial
     }
 
     private fun scheduleDeferredChunkRetry() {

@@ -101,7 +101,7 @@ class WearEstimateSyncTests {
             replayFromPeer = { peerReplays++ },
             byteLimit = 2,
         )
-        for (marker in 1..4) assertFalse(chunks.offer(byteArrayOf(marker.toByte()), "peer"))
+        for (marker in 1..4) assertFalse(chunks.offer("sensor", byteArrayOf(marker.toByte()), "peer"))
         assertFalse(chunks.drain())
         assertTrue(imports.isEmpty())
         assertEquals(0, peerReplays)
@@ -111,6 +111,56 @@ class WearEstimateSyncTests {
         assertEquals(1, peerReplays)
         assertTrue(chunks.drain())
         assertEquals(1, peerReplays)
+    }
+
+    @Test
+    fun removingAliasDiscardsDeferredPacketsAndReplayBeforeIdentityRetires() {
+        var aliasesAvailable = true
+        var writable = false
+        var peerReplays = 0
+        val imports = mutableListOf<Int>()
+        val chunks = DeferredWearHistoryChunks(
+            ingest = { data, _ ->
+                if (writable) imports += data.single().toInt()
+                writable
+            },
+            replayFromPeer = { peerReplays++ },
+            sameSensor = { a, b -> aliasesAvailable && setOf(a, b) == setOf("full", "short") },
+            canReplayUnretained = { writable },
+            byteLimit = 2,
+        )
+        assertFalse(chunks.offer("short", byteArrayOf(1), "peer"))
+        assertFalse(chunks.offer("full", byteArrayOf(2), "peer"))
+        assertFalse(chunks.offer("full", byteArrayOf(3), "peer")) // removed lane overflowed
+        assertFalse(chunks.offer("other", byteArrayOf(4), "peer")) // same global budget
+        repeat(61) { assertFalse(chunks.drain()) }
+        assertEquals(0, peerReplays)
+        chunks.discardSensor("full")
+        aliasesAvailable = false
+        repeat(61) { assertFalse(chunks.drain()) }
+        assertTrue(imports.isEmpty())
+
+        writable = true
+        assertTrue(chunks.drain())
+        assertTrue(imports.isEmpty()) // no removed bytes can come back after the tombstone
+        assertEquals(1, peerReplays) // only the other sensor's unretained packet
+        assertTrue(chunks.offer("other", byteArrayOf(4), "peer"))
+        assertEquals(listOf(4), imports)
+    }
+
+    @Test
+    fun removedOverflowLaneDoesNotRequestPeerReplayAfterRecovery() {
+        var peerReplays = 0
+        val chunks = DeferredWearHistoryChunks(
+            ingest = { _, _ -> false },
+            replayFromPeer = { peerReplays++ },
+            byteLimit = 1,
+        )
+        assertFalse(chunks.offer("removed", byteArrayOf(1), "peer"))
+        assertFalse(chunks.offer("removed", byteArrayOf(2), "peer"))
+        chunks.discardSensor("removed")
+        assertTrue(chunks.drain())
+        assertEquals(0, peerReplays)
     }
 
     @Test

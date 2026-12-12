@@ -334,12 +334,12 @@ class WearMirroredEstimateCurrentGlucoseTests {
     }
 
     @Test
-    fun failedEstimateWriteRetriesOriginalNativeRowsBeforeLaterChunk() {
+    fun persistentEstimateFailureAllowsUnrelatedNativeRowsThenRecoversInOrder() {
         val nowSec = System.currentTimeMillis() / 1000L
         val oldSec = nowSec - 1_800L
         val newSec = nowSec - 300L
-        fun packet(time: Long, withEstimate: Boolean) = WearSync2.encodeChunk(
-            serial = futanSerial,
+        fun packet(time: Long, withEstimate: Boolean, serial: String = futanSerial) = WearSync2.encodeChunk(
+            serial = serial,
             triples = longArrayOf(time, 1200L, 0L),
             offset = 0,
             count = 1,
@@ -353,12 +353,13 @@ class WearMirroredEstimateCurrentGlucoseTests {
         )
         val old = packet(oldSec, true)
         val newer = packet(newSec, false)
-        val nativeImports = mutableListOf<Long>()
+        val unrelated = packet(newSec, false, otherSerial)
+        val nativeImports = mutableListOf<ByteArray>()
         val chunks = DeferredWearHistoryChunks(
             ingest = { data, peer ->
                 ShadowWearNatives.onNativeBatchWrite = {
-                    assertTrue(storeFile.isFile)
-                    nativeImports += if (data === old) oldSec else newSec
+                    if (data !== unrelated) assertTrue(storeFile.isFile)
+                    nativeImports += data
                 }
                 WearSync2.tryIngestWearChunk(data, peer, readsLocallyOverride = false)
             },
@@ -367,16 +368,18 @@ class WearMirroredEstimateCurrentGlucoseTests {
         val tempPath = File(storeFile.parentFile, "${storeFile.name}.tmp")
         assertTrue(tempPath.mkdir())
         try {
-            assertFalse(chunks.offer(old, null))
-            assertFalse(chunks.offer(newer, null))
+            assertFalse(chunks.offer(WearSync2.deferredChunkSensor(old)!!, old, null))
+            assertFalse(chunks.offer(WearSync2.deferredChunkSensor(newer)!!, newer, null))
+            repeat(61) { assertFalse(chunks.drain()) } // more than ten minutes of retry ticks
+            assertTrue(chunks.offer(WearSync2.deferredChunkSensor(unrelated)!!, unrelated, null))
+            assertEquals(listOf(unrelated), nativeImports)
             assertFalse(chunks.drain())
-            assertTrue(nativeImports.isEmpty())
         } finally {
             tempPath.delete()
         }
 
         assertTrue(chunks.drain())
-        assertEquals(listOf(oldSec, newSec), nativeImports)
+        assertEquals(listOf(unrelated, old, newer), nativeImports)
         assertEquals(oldSec + 15L, WearEstimateHistoryStore.getLatest(futanSerial)!!.timestampMs / 1000L)
     }
 
