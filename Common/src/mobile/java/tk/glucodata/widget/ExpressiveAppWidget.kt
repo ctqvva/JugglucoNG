@@ -63,12 +63,12 @@ class ExpressiveAppWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initialTick = GlucoseUpdateBroadcaster.tick.value
+        val initialTick = ExpressiveWidgetReceiver.refreshes.value
         val initialState = withContext(Dispatchers.IO) { loadWidgetState(context) }
 
         provideContent {
             GlanceTheme {
-                val tick by GlucoseUpdateBroadcaster.tick.collectAsState()
+                val tick by ExpressiveWidgetReceiver.refreshes.collectAsState()
                 val state by produceState(initialValue = initialState, key1 = tick) {
                     if (tick != initialTick) {
                         value = withContext(Dispatchers.IO) { loadWidgetState(context) }
