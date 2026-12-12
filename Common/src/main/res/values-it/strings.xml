@@ -1734,7 +1734,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulina oggi</string>
     <string name="journal_metric_activity_today">Attività oggi</string>
     <string name="journal_no_active_insulin">Nessuna insulina attiva</string>
-    <string name="journal_active_now_percent">%1$d%% attivo</string>
+    <string name="journal_active_now_percent">%1$s attivo</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Carboidrati attivi %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1983,7 +1983,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Conta per IOB e previsioni</string>
     <string name="journal_use_for_calculation">Usa per il calcolo</string>
     <string name="journal_use_for_calculation_subtitle">Consente suggerimenti su dose e carboidrati</string>
-    <string name="journal_active_insulin_summary">%1$d dosi · %2$s U · %3$d%% ora</string>
+    <string name="journal_active_insulin_summary">%1$d dosi · %2$s U · %3$s ora</string>
     <string name="journal_active_insulin_until">Attiva fino alle %1$s</string>
     <string name="alert_delivery_notification">Notifica</string>
     <string name="alert_delivery_alarm">Allarme</string>
@@ -2332,7 +2332,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Basso</string>
     <string name="risk_moderate">Moderato</string>
     <string name="risk_high">Alto</string>
-    <string name="stats_coverage_active">Attivo %1$d%%</string>
+    <string name="stats_coverage_active">Attivo %1$s</string>
     <string name="stats_tight_range_chip">Stretto %1$d%%</string>
     <string name="stats_tight_range">Range stretto</string>
     <string name="stats_tight_range_description">Tempo entro %1$s — un gradino più stretto del tuo range obiettivo, per seguire quanto la giornata resta vicina a valori non diabetici.</string>

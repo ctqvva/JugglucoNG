@@ -1744,7 +1744,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulin idag</string>
     <string name="journal_metric_activity_today">Aktivitet idag</string>
     <string name="journal_no_active_insulin">Inget aktivt insulin</string>
-    <string name="journal_active_now_percent">%1$d%% aktivt</string>
+    <string name="journal_active_now_percent">%1$s aktivt</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Aktiva kolhydrater %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1993,7 +1993,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Räknas med i IOB och prognoser</string>
     <string name="journal_use_for_calculation">Använd för beräkning</string>
     <string name="journal_use_for_calculation_subtitle">Tillåter dos- och kolhydratförslag</string>
-    <string name="journal_active_insulin_summary">%1$d doser · %2$s E · %3$d%% nu</string>
+    <string name="journal_active_insulin_summary">%1$d doser · %2$s E · %3$s nu</string>
     <string name="journal_active_insulin_until">Aktivt till %1$s</string>
     <string name="alert_delivery_notification">Avisering</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2342,7 +2342,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Låg</string>
     <string name="risk_moderate">Måttlig</string>
     <string name="risk_high">Hög</string>
-    <string name="stats_coverage_active">Aktiv %1$d%%</string>
+    <string name="stats_coverage_active">Aktiv %1$s</string>
     <string name="stats_tight_range_chip">Snävt %1$d%%</string>
     <string name="stats_tight_range">Snävt målområde</string>
     <string name="stats_tight_range_description">Tid inom %1$s — ett steg snävare än ditt målområde, för att följa hur nära dygnet ligger icke-diabetiska nivåer.</string>

@@ -2018,7 +2018,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="journal_iob_expanded">IoB %1$s U ayaa hadhay</string>
     <string name="journal_eiob_expanded">eIoB %1$s U ayaa shaqaynaya</string>
     <string name="journal_no_active_insulin">Ma jiro insulin firfircoon</string>
-    <string name="journal_active_now_percent">%1$d%% firfircoon</string>
+    <string name="journal_active_now_percent">%1$s firfircoon</string>
     <string name="journal_visible_events">Dhacdooyinka muuqda</string>
     <string name="journal_empty">Weli ma jiraan dhacdooyin joornaal ah oo ku yaal daaqadan</string>
     <string name="journal_type_insulin">Insulin</string>
@@ -2067,7 +2067,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="journal_active_insulin_subtitle">Waxay ku xisaabtantaa dhinaca IOB iyo saadaasha</string>
     <string name="journal_use_for_calculation">U isticmaal xisaabinta</string>
     <string name="journal_use_for_calculation_subtitle">Waxay oggolaanaysaa talooyinka qiyaasta iyo karbohaydraytyada</string>
-    <string name="journal_active_insulin_summary">Qiyaasaha %1$d · %2$s U · %3$d%% hadda</string>
+    <string name="journal_active_insulin_summary">Qiyaasaha %1$d · %2$s U · %3$s hadda</string>
     <string name="journal_active_insulin_until">Soconaya ilaa %1$s</string>
     <string name="journal_preset_nph">Dhexdhexaad / NPH</string>
     <string name="journal_preset_ultra_long_basal">Basal dheer oo dheer</string>
@@ -2534,7 +2534,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="risk_low">Yar</string>
     <string name="risk_moderate">Dhexdhexaad</string>
     <string name="risk_high">Sare</string>
-    <string name="stats_coverage_active">Firfircoon %1$d%%</string>
+    <string name="stats_coverage_active">Firfircoon %1$s</string>
     <string name="stats_tight_range_chip">Cidhiidhi %1$d%%</string>
     <string name="stats_tight_range">Heer cidhiidhi ah</string>
     <string name="stats_tight_range_description">Wakhtiga gudaha %1$s — hal tallaabo kaga cidhiidhisan heerkaaga bartilmaameed, si loo raaco sida maalintu ugu dhow tahay heerar aan macaan ahayn.</string>

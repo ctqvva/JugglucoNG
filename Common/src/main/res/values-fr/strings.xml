@@ -1750,7 +1750,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insuline aujourd’hui</string>
     <string name="journal_metric_activity_today">Activité aujourd’hui</string>
     <string name="journal_no_active_insulin">Aucune insuline active</string>
-    <string name="journal_active_now_percent">%1$d%% actif</string>
+    <string name="journal_active_now_percent">%1$s actif</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Glucides actifs %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1999,7 +1999,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Compte pour l’IOB et les prédictions</string>
     <string name="journal_use_for_calculation">Utiliser pour le calcul</string>
     <string name="journal_use_for_calculation_subtitle">Autorise les suggestions de dose et de glucides</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% maintenant</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s maintenant</string>
     <string name="journal_active_insulin_until">Actif jusqu’à %1$s</string>
     <string name="alert_delivery_notification">Notification</string>
     <string name="alert_delivery_alarm">Alarme</string>
@@ -2348,7 +2348,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Faible</string>
     <string name="risk_moderate">Modéré</string>
     <string name="risk_high">Élevé</string>
-    <string name="stats_coverage_active">Actif %1$d%%</string>
+    <string name="stats_coverage_active">Actif %1$s</string>
     <string name="stats_tight_range_chip">Étroit %1$d%%</string>
     <string name="stats_tight_range">Plage étroite</string>
     <string name="stats_tight_range_description">Temps passé dans %1$s — un cran plus strict que votre cible, pour suivre à quel point la journée reste proche de valeurs non diabétiques.</string>

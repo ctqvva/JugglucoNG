@@ -151,6 +151,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import tk.glucodata.ui.util.formatUiPercent
+import tk.glucodata.ui.util.displayUiLocale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -1156,8 +1158,9 @@ private fun PatternsCard(
         mutableIntStateOf(dailyStats.lastIndex.coerceAtLeast(0))
     }
     val allValuesLabel = stringResource(R.string.allvalues)
-    val windowLabel = remember(activeRange, allValuesLabel) {
-        formatStatsDateRange(activeRange) ?: allValuesLabel
+    val displayLocale = displayUiLocale()
+    val windowLabel = remember(activeRange, allValuesLabel, displayLocale) {
+        formatStatsDateRange(activeRange, displayLocale) ?: allValuesLabel
     }
     val contextLabel = if (selectedTab == PatternTab.AGP && availableBins < 24) {
         "$windowLabel · ${stringResource(R.string.stats_coverage, availableBins)}"
@@ -1166,7 +1169,7 @@ private fun PatternsCard(
     }
     val selectedAgpBin = agpByHour.getOrNull(selectedAgpHour.coerceIn(0, 23))
     val selectedDaily = dailyStats.getOrNull(selectedDailyIndex.coerceIn(0, dailyStats.lastIndex.coerceAtLeast(0)))
-    val dayFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val dayFormatter = remember(displayLocale) { localizedStatsDateFormatter("MMMd", displayLocale) }
     val selectedHourly = hourlyStats.getOrNull(selectedAgpHour.coerceIn(0, 23))
     val bestWeekday = weekdays.filter { it.readingCount > 0 }.maxByOrNull { it.tir.inRangePercent }
     val headerPrimary = when (selectedTab) {
@@ -1220,21 +1223,22 @@ private fun PatternsCard(
         }
 
         PatternTab.DAILY -> selectedDaily?.let { day ->
-            String.format(Locale.getDefault(), "%.0f%% TIR", day.inRangePercent)
+            "${formatUiPercent(day.inRangePercent)} ${stringResource(R.string.tir)}"
         } ?: contextLabel
 
         PatternTab.TIME_OF_DAY -> selectedHourly?.takeIf { it.sampleCount > 0 }?.let { hourly ->
             String.format(
                 Locale.getDefault(),
-                "%.0f%% TIR · %.0f%% %s",
-                hourly.tir.inRangePercent,
-                hourly.tir.belowRangePercent,
+                "%s %s · %s %s",
+                formatUiPercent(hourly.tir.inRangePercent),
+                stringResource(R.string.tir),
+                formatUiPercent(hourly.tir.belowRangePercent),
                 stringResource(R.string.low_range)
             )
         } ?: contextLabel
 
         PatternTab.WEEKDAY -> bestWeekday?.let { weekday ->
-            String.format(Locale.getDefault(), "%.0f%% TIR", weekday.tir.inRangePercent)
+            "${formatUiPercent(weekday.tir.inRangePercent)} ${stringResource(R.string.tir)}"
         } ?: contextLabel
     }
 
@@ -1777,7 +1781,8 @@ private fun DailyTrendSparkline(
         if (dailyStats.size <= 1) listOf(0)
         else listOf(0, dailyStats.lastIndex / 2, dailyStats.lastIndex).distinct()
     }
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val displayLocale = displayUiLocale()
+    val dateFormatter = remember(displayLocale) { localizedStatsDateFormatter("MMMd", displayLocale) }
 
     val indexFromX = { x: Float ->
         if (chartSize.width <= 0 || dailyStats.size <= 1) 0
@@ -1951,9 +1956,9 @@ private fun DailyTrendSparkline(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            LegendDot(color = tirHeatColor(85f), label = "≥${formatLocalePercent(70f)}")
-            LegendDot(color = tirHeatColor(60f), label = "${formatLocalePercent(50f)}–${formatLocalePercent(69f)}")
-            LegendDot(color = tirHeatColor(30f), label = "<${formatLocalePercent(50f)}")
+            LegendDot(color = tirHeatColor(85f), label = "≥${formatUiPercent(70f)}")
+            LegendDot(color = tirHeatColor(60f), label = "${formatUiPercent(50f)}–${formatUiPercent(69f)}")
+            LegendDot(color = tirHeatColor(30f), label = "<${formatUiPercent(50f)}")
         }
 
         Spacer(modifier = Modifier.height(2.dp))

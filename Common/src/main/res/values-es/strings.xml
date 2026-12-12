@@ -1914,7 +1914,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="risk_moderate">Moderado</string>
      <string name="risk_high">Alto</string>
      <!-- Statistics: window context -->
-     <string name="stats_coverage_active">Activo %1$d%%</string>
+     <string name="stats_coverage_active">Activo %1$s</string>
      <string name="stats_tight_range_chip">Estrecho %1$d%%</string>
      <string name="stats_tight_range">Rango estrecho</string>
      <string name="stats_tight_range_description">Tiempo dentro de %1$s — un paso más estrecho que tu banda objetivo, para seguir lo cerca que se queda el día de los niveles no diabéticos.</string>
@@ -2243,7 +2243,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_metric_insulin_today">Insulina hoy</string>
      <string name="journal_metric_activity_today">Actividad hoy</string>
      <string name="journal_no_active_insulin">Sin insulina activa</string>
-     <string name="journal_active_now_percent">%1$d%% activo</string>
+     <string name="journal_active_now_percent">%1$s activo</string>
      <string name="journal_cob_value">COB %1$s</string>
      <string name="dashboard_cob_full">Carbohidratos activos %1$s</string>
      <string name="journal_metric_iob">IOB</string>
@@ -2361,7 +2361,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_active_insulin_subtitle">Cuenta para IOB y predicciones</string>
      <string name="journal_use_for_calculation">Usar para cálculo</string>
      <string name="journal_use_for_calculation_subtitle">Permite sugerencias de dosis y carbohidratos</string>
-     <string name="journal_active_insulin_summary">%1$d dosis · %2$s U · %3$d%% ahora</string>
+     <string name="journal_active_insulin_summary">%1$d dosis · %2$s U · %3$s ahora</string>
      <string name="journal_active_insulin_until">En ejecución hasta %1$s</string>
      <string name="journal_preset_nph">Intermedia / NPH</string>
      <string name="journal_preset_ultra_long_basal">Basal ultra prolongada</string>

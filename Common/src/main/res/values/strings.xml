@@ -2044,7 +2044,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_moderate">Moderate</string>
     <string name="risk_high">High</string>
     <!-- Statistics: window context -->
-    <string name="stats_coverage_active">Active %1$d%%</string>
+    <string name="stats_coverage_active">Active %1$s</string>
     <string name="stats_tight_range_chip">Tight %1$d%%</string>
     <string name="stats_tight_range">Tight range</string>
     <string name="stats_tight_range_description">Time inside %1$s — one step tighter than your target band, for tracking how close the day stays to non-diabetic levels.</string>
@@ -2374,7 +2374,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulin today</string>
     <string name="journal_metric_activity_today">Activity today</string>
     <string name="journal_no_active_insulin">No active insulin</string>
-    <string name="journal_active_now_percent">%1$d%% active</string>
+    <string name="journal_active_now_percent">%1$s active</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Carbs on board %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2492,7 +2492,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Counts toward IOB and predictions</string>
     <string name="journal_use_for_calculation">Use for calculation</string>
     <string name="journal_use_for_calculation_subtitle">Allows dose and carbohydrate suggestions</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% now</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s now</string>
     <string name="journal_active_insulin_until">Running until %1$s</string>
     <string name="journal_preset_nph">Intermediate / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultra long basal</string>

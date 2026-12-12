@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.AnimatedContent
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import tk.glucodata.R
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -58,6 +61,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
+
+/** Date labels use a skeleton so the locale chooses the actual field order and punctuation. */
+internal fun localizedStatsDateFormatter(
+    skeleton: String,
+    locale: Locale = Locale.getDefault(),
+): DateTimeFormatter = DateTimeFormatter.ofPattern(
+    android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton),
+    locale,
+)
 
 fun formatStatsDateRange(range: StatsDateRange?, locale: Locale = Locale.getDefault()): String? {
     if (range == null) return null
@@ -110,16 +122,17 @@ fun pickerUtcDateMillisToLocalEnd(utcDateMillis: Long): Long {
 
 private fun formatPickerHeadline(
     startUtcMillis: Long?,
-    endUtcMillis: Long?
+    endUtcMillis: Long?,
+    locale: Locale = Locale.getDefault(),
 ): String? {
     if (startUtcMillis == null && endUtcMillis == null) return null
-    val monthDayFormatter = SimpleDateFormat("d MMM", Locale.getDefault()).apply {
+    val monthDayFormatter = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
-    val monthDayYearFormatter = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).apply {
+    val monthDayYearFormatter = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "yMMMd"), locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
-    val yearFormatter = SimpleDateFormat("yyyy", Locale.getDefault()).apply {
+    val yearFormatter = SimpleDateFormat("yyyy", locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
 
@@ -139,8 +152,9 @@ fun StatsDateRangePickerHeadline(
     state: DateRangePickerState,
     modifier: Modifier = Modifier
 ) {
-    val headline = remember(state.selectedStartDateMillis, state.selectedEndDateMillis) {
-        formatPickerHeadline(state.selectedStartDateMillis, state.selectedEndDateMillis)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val headline = remember(state.selectedStartDateMillis, state.selectedEndDateMillis, locale) {
+        formatPickerHeadline(state.selectedStartDateMillis, state.selectedEndDateMillis, locale)
     }
     if (!headline.isNullOrBlank()) {
         Text(
@@ -226,7 +240,7 @@ fun StatsRangeSelectorControl(
                     JoinedOrStackedText(
                         first = countText,
                         second = coveragePercent?.let {
-                            stringResource(R.string.stats_coverage_active, it.roundToInt()).replace(' ', '\u00A0')
+                            stringResource(R.string.stats_coverage_active, formatDisplayPercent(it.roundToInt().toFloat(), locale = locale)).replace(' ', '\u00A0')
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -347,7 +361,7 @@ fun StatsDateRangeSheet(
                 )
                 Text(
                     text = if (dayCount > 0) {
-                        val span = formatPickerHeadline(startUtc, endUtc).orEmpty()
+                        val span = formatPickerHeadline(startUtc, endUtc, LocalConfiguration.current.locales[0] ?: Locale.getDefault()).orEmpty()
                         "$span · ${stringResource(R.string.stats_span_days, dayCount)}"
                     } else {
                         stringResource(R.string.stats_custom_range_hint)
