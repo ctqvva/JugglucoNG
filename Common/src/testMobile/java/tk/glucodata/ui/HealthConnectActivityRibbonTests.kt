@@ -21,8 +21,36 @@ import tk.glucodata.healthConnectExerciseLabel
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
 
 class HealthConnectActivityRibbonTests {
+    @Test fun onlyChartRoutesRequestActivityRefresh() {
+        for (route in listOf("dashboard", "journal", "settings/journal/history")) {
+            assertTrue(activityChartRouteVisible(route))
+        }
+        for (route in listOf(null, "settings", "stats", "sensors", "settings/journal")) {
+            org.junit.Assert.assertFalse(activityChartRouteVisible(route))
+        }
+    }
+
+    @Test fun loggedEffortUsesDistinctSymbolsWithoutChangingImportedExerciseType() {
+        assertEquals("DirectionsWalkFilled", activityChipIcon(null, JournalIntensity.LIGHT).name)
+        assertEquals("SpeedFilled", activityChipIcon(null, JournalIntensity.MODERATE).name)
+        assertEquals("DirectionsRunFilled", activityChipIcon(null, JournalIntensity.INTENSE).name)
+        assertEquals("DirectionsBikeFilled", activityChipIcon(
+            ExerciseSessionRecord.EXERCISE_TYPE_BIKING, JournalIntensity.INTENSE,
+        ).name)
+    }
+
+    @Test fun overlappingActivityIntervalsConnectToNearestChipInsteadOfCrossingAtTheirStarts() {
+        // The layout can place the later short interval to the left of the earlier long one.
+        val short = activityConnectorX(461f, 478f, 287f, 414f, 2f)
+        val long = activityConnectorX(415f, 503f, 438f, 566f, 2f)
+        assertEquals(461f to 412f, short)
+        assertEquals(502f to 502f, long)
+        assertTrue(short.first < long.first && short.second < long.second)
+    }
+
     @Test fun contiguousStepsFormARunWithoutConnectingMissingBuckets() {
         val first = StepRibbonBucket(0L, 60_000L, 12L)
         val next = StepRibbonBucket(60_000L, 120_000L, 70L)

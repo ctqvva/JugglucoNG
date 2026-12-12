@@ -177,14 +177,17 @@ private fun ExerciseSessionRecord.toJournalActivity(context: Context): JournalEn
         title = healthConnectExerciseTitle(context),
         note = notes,
         durationMinutes = duration,
-        intensity = when {
-            duration >= 75 -> JournalIntensity.INTENSE
-            duration >= 25 -> JournalIntensity.MODERATE
-            else -> JournalIntensity.LIGHT
-        },
+        intensity = inferredHealthConnectWorkoutIntensity(duration),
         source = JournalEntrySource.HEALTH_CONNECT,
         sourceRecordId = stableId("exercise", startTime, endTime),
     )
+}
+
+/** Used by the forecast's imported entry, not evidence that the user chose an effort. */
+internal fun inferredHealthConnectWorkoutIntensity(durationMinutes: Int): JournalIntensity = when {
+    durationMinutes >= 75 -> JournalIntensity.INTENSE
+    durationMinutes >= 25 -> JournalIntensity.MODERATE
+    else -> JournalIntensity.LIGHT
 }
 
 private fun StepsRecord.toJournalActivity(): JournalEntryInput {

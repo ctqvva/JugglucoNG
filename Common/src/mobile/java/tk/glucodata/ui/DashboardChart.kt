@@ -148,6 +148,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -187,6 +188,7 @@ import tk.glucodata.ui.journal.journalTypeColor
 import tk.glucodata.data.journal.JournalCurveEvidence
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.GlucosePredictionSeries
 import tk.glucodata.data.prediction.GlucosePredictionSeriesKind
@@ -199,7 +201,9 @@ import tk.glucodata.ui.journal.journalMarkerAmountText
 import tk.glucodata.ui.journal.journalMealMacroText
 import tk.glucodata.ui.journal.labelRes
 import tk.glucodata.ui.util.ExpressiveMotion
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import tk.glucodata.ui.util.GlucoseFormatter
+import tk.glucodata.ui.util.formatUiPercent
 import tk.glucodata.ui.viewmodel.SensorColors
 import java.text.NumberFormat
 import kotlin.math.abs
@@ -1407,7 +1411,11 @@ fun InteractiveGlucoseChart(
 
     // --- FORMATTERS & TOOLS (Hoisted for Performance) ---
     val cal = remember { java.util.Calendar.getInstance() }
-    val formatDate = remember { java.text.SimpleDateFormat("EEE dd", java.util.Locale.getDefault()) }
+    val chartLocale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val formatDate = remember(chartLocale) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(chartLocale, "EEEd")
+        java.text.SimpleDateFormat(pattern, chartLocale)
+    }
 
     // Reusable objects to avoid allocation on every frame
     // The ribbon is a display preference, and it is also gated on the data
@@ -1452,7 +1460,7 @@ fun InteractiveGlucoseChart(
 
     // Label Cache to avoid SimpleDateFormat overhead during scroll
     // Maps Timestamp -> Formatted String
-    val labelCache = remember { mutableMapOf<Long, String>() }
+    val labelCache = remember(chartLocale) { mutableMapOf<Long, String>() }
     val axisLabelBounds = remember { android.graphics.Rect() }
     val indicatorLabelBounds = remember { android.graphics.Rect() }
 
@@ -1548,18 +1556,39 @@ fun InteractiveGlucoseChart(
             emptyList()
         }
     }
-    val exerciseByEntryId = remember(ribbonExercises) {
-        ribbonExercises.mapNotNull { exercise -> exercise.entryId?.let { it to exercise } }.toMap()
+    // Provider-only sessions still deserve labels. Give them chart-local IDs,
+    // separate from positive journal IDs, so they can use the same chip placement.
+    val exerciseByChipId = remember(ribbonExercises) {
+        ribbonExercises.mapIndexed { index, exercise ->
+            (exercise.entryId ?: Long.MIN_VALUE + index) to exercise
+        }.toMap()
     }
+    fun ribbonIntensity(marker: JournalChartMarker): JournalIntensity? =
+        exerciseByChipId[marker.entryId]?.loggedIntensity ?: marker.loggedActivityIntensity
     val activityIntervals = remember(journalMarkers, ribbonExercises) {
         journalMarkers.mapNotNull { marker ->
-            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, marker.loggedActivityIntensity) }
+            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, ribbonIntensity(marker)) }
         } + ribbonExercises.filter { it.entryId == null }.map { ActivityRibbonInterval(it.start, it.end) }
     }
     val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
         if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
     }
     val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
+    val overlayJournalMarkers = remember(journalMarkers, exerciseByChipId, activityColor) {
+        journalMarkers + exerciseByChipId.mapNotNull { (id, exercise) ->
+            if (exercise.entryId != null) null
+            else JournalChartMarker(
+                entryId = id,
+                timestamp = exercise.start,
+                type = JournalEntryType.ACTIVITY,
+                title = exercise.title,
+                accentColor = activityColor.toArgb(),
+                badgeText = "",
+                detailText = exercise.title,
+                activeEndMillis = exercise.end,
+            )
+        }
+    }
     val activityTraceColor = androidx.compose.ui.graphics.lerp(
         activityColor, MaterialTheme.colorScheme.onSurface, 0.30f,
     )
@@ -4080,7 +4109,7 @@ fun InteractiveGlucoseChart(
                             marker.activityEnd?.let { end ->
                                 val endX = timeToDataX(end).coerceIn(0f, dataWidth)
                                 clipRect(right = dataWidth) {
-                                    drawActivityDuration(markerX, endX, markerY, tint, marker.loggedActivityIntensity)
+                                    drawActivityDuration(markerX, endX, markerY, tint, ribbonIntensity(marker))
                                 }
                                 return@forEach
                             }
@@ -4274,14 +4303,13 @@ fun InteractiveGlucoseChart(
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
-            val chipMarkers = journalMarkers
-                .filter { marker ->
-                    marker.type != JournalEntryType.TEMP_BASAL &&
-                        marker.timestamp in (overlayViewportStart - journalChipReachMillis)..(overlayViewportEnd + journalChipReachMillis)
-                }
-                .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
-            val chipAnchorXs = chipMarkers.map { marker ->
-                overlayDataWidthPx * ((marker.timestamp - overlayViewportStart).toFloat() / overlayDuration)
+            val anchoredChips = overlayJournalMarkers.mapNotNull { marker ->
+                marker.chipAnchorTime(overlayViewportStart, overlayViewportEnd, journalChipReachMillis)
+                    ?.let { marker to it }
+            }.sortedWith(compareBy({ it.first.timestamp }, { it.first.entryId }))
+            val chipMarkers = anchoredChips.map { it.first }
+            val chipAnchorXs = anchoredChips.map { (_, anchorTime) ->
+                overlayDataWidthPx * ((anchorTime - overlayViewportStart).toFloat() / overlayDuration)
             }
             fun journalChipBaseTop(marker: JournalChartMarker): Float = when (marker.type) {
                 JournalEntryType.FINGERSTICK ->
@@ -4311,8 +4339,21 @@ fun InteractiveGlucoseChart(
             val journalChipLastTucks = remember(journalChipLayoutZoom) { HashMap<Long, Long>() }
             // How wide each pile front's total was last frame, so it is laid out with room for it.
             val journalChipLastTotalWidths = remember(journalChipLayoutZoom) { HashMap<Long, Float>() }
-            val chipLabels = chipMarkers.map { marker -> marker.detailText.ifBlank { marker.title.take(10) } }
-            val chipMacros = chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
+            fun chipLabel(marker: JournalChartMarker): String {
+                val localized = when (marker.type) {
+                    JournalEntryType.ACTIVITY -> marker.durationMinutes?.let {
+                        journalChipContext.getString(R.string.minutes_short_format, it)
+                    }
+                    else -> marker.amount?.let { journalMarkerAmountText(marker.type, it, journalChipContext) }
+                }
+                return localized ?: marker.detailText.ifBlank { marker.title.take(10) }
+            }
+            val chipLabels = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map(::chipLabel)
+            }
+            val chipMacros = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
+            }
             val chipWidths = chipLabels.mapIndexed { index, label ->
                 journalChipWidth(label, chipMacros[index])
             }
@@ -4320,15 +4361,16 @@ fun InteractiveGlucoseChart(
             // across the curve. Keep the ordinary icon chips and their existing totals,
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
-                journalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
-                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle
+                overlayJournalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
+                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle,
+                chartLocale
             ) {
-                val entries = journalMarkers
+                val entries = overlayJournalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
                 val leaders = JournalChipDensity.leaders(
                     entries.map { marker ->
-                        val label = marker.detailText.ifBlank { marker.title.take(10) }
+                        val label = chipLabel(marker)
                         val macros = journalMealMacroText(marker.mealMacros, compact = true, context = journalChipContext)
                         val mergeKey = when {
                             marker.amount == null || !marker.amount.isFinite() -> null
@@ -4468,6 +4510,15 @@ fun InteractiveGlucoseChart(
             val journalChipMaxSpread = 24
             fun spreadablePart(group: IntArray) = if (group.size > journalChipMaxSpread) group.copyOf(journalChipMaxSpread) else group
             val openChipGroup = openChipPile?.let(::spreadablePart)
+            // The closed front reserves the total's width, but open labels show individual values.
+            val openChipBoxes = if (openChipGroup == null) chipBoxes else chipBoxes.toMutableList().apply {
+                openChipGroup.forEach { index ->
+                    this[index] = this[index].withLabelWidth(
+                        chipWidths[index], alignRight = chipPlacements[index].slot.side < 0
+                    )
+                }
+            }
+            val openSpreadObstacles = if (openChipGroup == null) spreadObstacles else openChipBoxes + chartObstacles
             val journalChipSpreadRadiusPx = with(LocalDensity.current) { 160.dp.toPx() }
             // A peek only shows the way a chip will go, so it looks for room close by and more
             // coarsely: it is worked out for every pile on every frame, and a full chart has
@@ -4483,7 +4534,7 @@ fun InteractiveGlucoseChart(
                 // A pile whose entries have all left the screen keeps peeking as it rides off.
                 val offScreen = peeking && members.all { chipAnchorXs[it] !in 0f..overlayDataWidthPx }
                 val spread = JournalChipLayout.spread(
-                    boxes = spreadObstacles,
+                    boxes = if (peeking) spreadObstacles else openSpreadObstacles,
                     members = members,
                     minX = if (offScreen) -overlayDataWidthPx else 0f,
                     maxX = if (offScreen) overlayDataWidthPx * 2f else overlayDataWidthPx,
@@ -4549,17 +4600,17 @@ fun InteractiveGlucoseChart(
             val chipShownLabels = chipLabels.toTypedArray()
             val chipShownMacros = chipMacros.toTypedArray()
             val chipShownDurations = Array(chipMarkers.size) { chipMarkers[it].durationMinutes }
-            val chipShownWidths = FloatArray(chipMarkers.size) { chipBoxes[it].right - chipBoxes[it].left }
-            val chipShownLefts = FloatArray(chipMarkers.size) { chipBoxes[it].left }
+            val chipShownWidths = FloatArray(chipMarkers.size) { openChipBoxes[it].right - openChipBoxes[it].left }
+            val chipShownLefts = FloatArray(chipMarkers.size) { openChipBoxes[it].left }
             val chipTotalWidths = HashMap<Long, Float>()
             chipGroups.forEach { group ->
                 val front = group[0]
                 val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
-                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount) ?: return@forEach
+                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount, journalChipContext) ?: return@forEach
                 val macros = journalMealMacroText(summary.mealMacros, compact = true, context = journalChipContext)
                 val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
-                // Open, the front shows its own value again, in the room kept for the total.
+                // Open, the front also uses its own label width.
                 if (openChipGroup?.contains(front) == true) return@forEach
                 val laidOut = chipShownWidths[front]
                 var left = chipShownLefts[front]
@@ -4670,6 +4721,27 @@ fun InteractiveGlucoseChart(
                     }
                     val connectorColor = Color(marker.accentColor).copy(alpha = INSULIN_SECONDARY_LINE_ALPHA)
                     val chipY = (position.y + chipShownHeights[targetIndex] / 2f).coerceIn(0f, chartHeightPx)
+                    val activityEnd = marker.activityEnd
+                    if (activityEnd != null) {
+                        val endX = (activityEnd - overlayViewportStart).toFloat() / overlayDuration * overlayDataWidthPx
+                        val (ribbonX, chipX) = activityConnectorX(
+                            anchorX, endX, chipLeft, chipRight, connectorUnderlapPx,
+                        )
+                        val halfRibbonHeight = activityDurationHeight(ribbonIntensity(marker)).toPx() / 2f
+                        val chipAbove = chipY < anchorY
+                        val ribbonEdgeY = (anchorY + if (chipAbove) -halfRibbonHeight else halfRibbonHeight)
+                            .coerceIn(0f, chartHeightPx)
+                        val chipEdgeY = (chipY + (journalChipPillHeightPx / 2f - connectorUnderlapPx) *
+                            if (chipAbove) 1f else -1f).coerceIn(0f, chartHeightPx)
+                        drawLine(
+                            color = connectorColor,
+                            start = Offset(ribbonX, ribbonEdgeY),
+                            end = Offset(chipX, chipEdgeY),
+                            strokeWidth = connectorStrokePx,
+                            cap = StrokeCap.Round
+                        )
+                        return@forEachIndexed
+                    }
                     val bandTop = bandTopAt[marker.timestamp]?.takeIf { marker.type == JournalEntryType.INSULIN }
                     if (bandTop != null && bandTop < anchorY - connectorStrokePx && chipY < bandTop) {
                         // To the band's top at the dose's time, then straight down through the
@@ -4720,9 +4792,11 @@ fun InteractiveGlucoseChart(
                 }
                 val hiddenInPile = group != null && group[0] != index && !inOpenGroup
                 val widthPx = chipShownWidths[index]
-                val touchInsetX = ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f)
-                val exercise = exerciseByEntryId[marker.entryId]
-                val activityDescription = exercise?.label ?: marker.loggedActivityIntensity?.let {
+                val exercise = exerciseByChipId[marker.entryId]
+                val providerOnly = exercise != null && exercise.entryId == null
+                val hasChipAction = !providerOnly || group != null && !inOpenGroup
+                val touchInsetX = if (hasChipAction) ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f) else 0f
+                val activityDescription = exercise?.label ?: ribbonIntensity(marker)?.let {
                     "${marker.title} · ${stringResource(it.labelRes())}"
                 }
                 key(marker.entryId) {
@@ -4737,7 +4811,11 @@ fun InteractiveGlucoseChart(
                         stackCount = stackCount,
                         dimmed = hiddenInPile,
                         hiddenFromAccessibility = hiddenInPile,
-                        icon = exercise?.let { exerciseRibbonIcon(it.exerciseType) },
+                        icon = if (marker.type == JournalEntryType.ACTIVITY) {
+                            activityChipIcon(exercise?.exerciseType, ribbonIntensity(marker))
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .then(if (activityDescription != null) Modifier.semantics { contentDescription = activityDescription } else Modifier)
                             .align(Alignment.TopStart)
@@ -4756,7 +4834,7 @@ fun InteractiveGlucoseChart(
                                 val position = motion.position
                                 androidx.compose.ui.unit.IntOffset(
                                     x = (anchorX + position.x - touchInsetX).roundToInt(),
-                                    y = (position.y - journalChipInsetY(chipShownHeights[index])).roundToInt()
+                                    y = (position.y - if (hasChipAction) journalChipInsetY(chipShownHeights[index]) else 0f).roundToInt()
                                 )
                             },
                         onHoverChange = { hovering ->
@@ -4766,7 +4844,7 @@ fun InteractiveGlucoseChart(
                                 hoveredJournalChipId = null
                             }
                         },
-                        onClick = {
+                        onClick = if (!hasChipAction) null else ({
                             val stuck = when {
                                 group == null -> 0
                                 inOpenGroup -> openChipGroupStuck
@@ -4779,9 +4857,9 @@ fun InteractiveGlucoseChart(
                                 expandedJournalChipId = marker.entryId
                             } else {
                                 expandedJournalChipId = null
-                                onJournalMarkerClick?.invoke(marker.entryId)
+                                if (!providerOnly) onJournalMarkerClick?.invoke(marker.entryId)
                             }
-                        }
+                        })
                     )
                 }
             }
@@ -4842,7 +4920,7 @@ fun InteractiveGlucoseChart(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                text = rememberDisplayDateFormat(dateSkeleton = "")
                                     .format(java.util.Date(actionTimestamp)),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4860,8 +4938,9 @@ fun InteractiveGlucoseChart(
             val isToday = headerDay == localDayIndex(now)
             val isRecent = abs(now - centerTime) < 4 * 60 * 60 * 1000L // 4 Hour buffer for "just started" days
             val showHeaderDate = !isToday && !isRecent
-            val headerDate = remember(headerDay) {
-                java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(java.util.Date(centerTime))
+            val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
+            val headerDate = remember(headerDay, headerDateFormatter) {
+                headerDateFormatter.format(java.util.Date(centerTime))
             }
 
             val dateTextBaselinePx = chartHeaderTextBaseline(headerDate, backdropAlpha)
@@ -4874,11 +4953,12 @@ fun InteractiveGlucoseChart(
             if (activeInsulinPillShown) {
                 DisposableEffect(Unit) { onDispose { insulinHeaderBounds = null } }
                 val summary = activeInsulinSummary
+                val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
                 val unitsLabel = { units: Float ->
                     if (units % 1f < 0.05f) {
-                        units.roundToInt().toString()
+                        String.format(quantityLocale, "%d", units.roundToInt())
                     } else {
-                        String.format(java.util.Locale.getDefault(), "%.1f", units)
+                        String.format(quantityLocale, "%.1f", units)
                     }
                 }
                 val iobValue = summary?.let { stringResource(R.string.unit_insulin_value, unitsLabel(it.iobUnits)) }
@@ -4888,9 +4968,9 @@ fun InteractiveGlucoseChart(
                     LocalContext.current,
                     summary?.activeUntil?.minus(System.currentTimeMillis())
                 )
-                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount) {
+                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount, quantityLocale) {
                     stateDoseHint?.let { hint ->
-                        NumberFormat.getNumberInstance().apply {
+                        NumberFormat.getNumberInstance(quantityLocale).apply {
                             minimumFractionDigits =
                                 if (hint.kind == StateDoseHintKind.INSULIN) 1 else 0
                             maximumFractionDigits = minimumFractionDigits
@@ -5063,7 +5143,7 @@ fun InteractiveGlucoseChart(
                                     R.string.journal_active_insulin_summary,
                                     summary.activeEntryCount,
                                     totalUnitsLabel,
-                                    summary.weightedActivityPercent
+                                    formatUiPercent(summary.weightedActivityPercent.toFloat())
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -5072,7 +5152,7 @@ fun InteractiveGlucoseChart(
                                 Text(
                                     text = stringResource(
                                         R.string.journal_active_insulin_until,
-                                        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                        rememberDisplayDateFormat(dateSkeleton = "")
                                             .format(java.util.Date(activeUntil))
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
@@ -6125,13 +6205,13 @@ internal fun JournalMarkerChip(
     onHoverChange: (Boolean) -> Unit = {},
     macros: String? = null,
     mealDuration: Int? = marker.durationMinutes,
-    onClick: () -> Unit
+    onClick: (() -> Unit)?
 ) {
     val tint = Color(marker.accentColor)
     // The input handler is keyed on this callback; a stable one keeps it from restarting
     // whenever the chip recomposes while a group moves.
     val currentOnClick by rememberUpdatedState(onClick)
-    val activate = remember { { currentOnClick() } }
+    val activate = remember { { currentOnClick?.invoke() ?: Unit } }
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     val currentOnHoverChange by rememberUpdatedState(onHoverChange)
@@ -6149,7 +6229,7 @@ internal fun JournalMarkerChip(
     val dim by animateFloatAsState(if (dimmed) 1f else 0f, ExpressiveMotion.defaultEffects(), label = "JournalChipDim")
     Box(
         modifier = modifier
-            .journalMarkerInput(activePointerIds, activate)
+            .then(if (onClick != null) Modifier.journalMarkerInput(activePointerIds, activate) else Modifier)
             .hoverable(hoverSource)
             .then(if (hiddenFromAccessibility) Modifier.semantics { hideFromAccessibility() } else Modifier)
     ) {

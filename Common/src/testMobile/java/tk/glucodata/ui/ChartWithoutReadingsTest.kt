@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,7 +42,9 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalIntensity
+import tk.glucodata.ui.journal.buildDraft
 import tk.glucodata.ui.journal.buildJournalChartMarkers
+import tk.glucodata.ui.journal.toInput
 
 /** Lets the chart's native lookups answer null instead of failing to link. */
 @Implements(Natives::class)
@@ -108,15 +112,29 @@ class ChartWithoutReadingsTest {
         )
         var tapped: Long? = null
         compose.setContent { WorkoutsChart(listOf(entry, manual)) { tapped = it } }
-        val workout = compose.onNodeWithContentDescription("Workout · 52 min").assertHasClickAction()
+        val duration = Applic.app.getString(tk.glucodata.R.string.minutes_short_format, 52)
+        val workout = compose.onNodeWithContentDescription("Workout · $duration").assertHasClickAction()
         val importedBounds = workout.fetchSemanticsNode().boundsInRoot
-        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText("52m"))
+        val manualChip = compose.onAllNodes(androidx.compose.ui.test.hasText(duration))
             .fetchSemanticsNodes().single { it.boundsInRoot != importedBounds }
         assertEquals(importedBounds.top, manualChip.boundsInRoot.top)
         assertEquals(importedBounds.width, manualChip.boundsInRoot.width)
         compose.onNodeWithText("6H").performClick()
         compose.onNodeWithText("Workout · 52 min").assertDoesNotExist()
         workout.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun workoutChipStaysTappableWhenItsStartIsOffscreen() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 6 * 60 * 60_000L)
+            .copy(title = "Long workout", durationMinutes = 330)
+        var tapped: Long? = null
+        compose.setContent { WorkoutsChart(listOf(entry)) { tapped = it } }
+        val duration = Applic.app.getString(tk.glucodata.R.string.minutes_short_format, 330)
+        compose.onNodeWithContentDescription("Long workout · $duration")
+            .assertIsDisplayed()
+            .performTouchInput { click() }
         compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
@@ -157,6 +175,73 @@ class ChartWithoutReadingsTest {
         chip.performTouchInput { click() }
         compose.onNodeWithContentDescription("Workout · 52 min").assertDoesNotExist()
         compose.runOnIdle { assertEquals(entry.id, tapped) }
+    }
+
+    @Test
+    fun providerOnlyWorkoutShowsItsNameWithoutAnEditAction() {
+        val entry = ribbonJournalEntry(System.currentTimeMillis() - 90 * 60_000L)
+        val history = ActivityChartHistory().apply {
+            exercises.value = listOf(
+                RibbonExercise(
+                    entry.timestamp, entry.timestamp + 52 * 60_000L, requireNotNull(entry.sourceRecordId),
+                    "Walking", "Park walk", "52 min",
+                )
+            )
+            exercisesReadable.value = true
+        }
+        var entries by mutableStateOf(emptyList<JournalEntry>())
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityChartHistory provides history) {
+                WorkoutsChart(entries) {}
+            }
+        }
+        val chip = compose.onNodeWithContentDescription("Park walk · 52 min")
+        chip.assertIsDisplayed().assertHasNoClickAction()
+        compose.onNodeWithText("Park walk").assertIsDisplayed()
+
+        // Linking the row upgrades the existing label to an editable chip, not a second label.
+        compose.runOnIdle { entries = listOf(entry) }
+        chip.assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun metadataOnlyWorkoutEditPreservesForecastIntensityWithoutLoggingEffort() {
+        val imported = ribbonJournalEntry(120_000L).copy(durationMinutes = 90, intensity = JournalIntensity.INTENSE)
+        val provider = RibbonExercise(
+            imported.timestamp, imported.timestamp + 90 * 60_000L, requireNotNull(imported.sourceRecordId),
+            "Walking", "Park walk", "90 min",
+        )
+        val draft = buildDraft(imported, imported.type, imported.timestamp, "mmol/L", originalWorkout = provider)
+        assertEquals(null, draft.intensity)
+        val saved = requireNotNull(draft.copy(title = "Evening walk", note = "With a friend")
+            .toInput("mmol/L", null, emptyMap(), foodMacrosEnabled = false))
+        assertEquals(JournalIntensity.INTENSE, saved.intensity)
+        val edited = imported.copy(title = saved.title, note = saved.note, intensity = saved.intensity,
+            originSource = JournalEntrySource.MANUAL)
+        val ribbon = mergeRibbonExercises(listOf(provider), listOf(edited), "Workout") { "$it min" }.single()
+        assertEquals("Evening walk", ribbon.title)
+        assertEquals(3.dp, activityDurationHeight(ribbon.loggedIntensity))
+    }
+
+    @Test
+    fun explicitlyChangedEffortUsesOriginalProviderIntervalButUnknownEffortStaysNeutral() {
+        val imported = ribbonJournalEntry(120_000L).copy(durationMinutes = 90, intensity = JournalIntensity.INTENSE)
+        val provider = RibbonExercise(
+            imported.timestamp, imported.timestamp + 90 * 60_000L, requireNotNull(imported.sourceRecordId),
+            "Walking", "Park walk", "90 min",
+        )
+        val draft = buildDraft(imported, imported.type, imported.timestamp, "mmol/L", originalWorkout = provider)
+        val saved = requireNotNull(draft.copy(durationText = "40", intensity = JournalIntensity.MODERATE)
+            .toInput("mmol/L", null, emptyMap(), foodMacrosEnabled = false))
+        assertEquals(JournalIntensity.MODERATE, saved.intensity)
+        val edited = imported.copy(durationMinutes = saved.durationMinutes, intensity = saved.intensity,
+            originSource = JournalEntrySource.MANUAL)
+        val editedDraft = buildDraft(edited, edited.type, edited.timestamp, "mmol/L", originalWorkout = provider)
+        assertEquals(JournalIntensity.MODERATE, editedDraft.intensity)
+        val ribbon = mergeRibbonExercises(listOf(provider), listOf(edited), "Workout") { "$it min" }.single()
+        val withoutProvider = mergeRibbonExercises(emptyList(), listOf(edited), "Workout") { "$it min" }.single()
+        assertEquals(8.dp, activityDurationHeight(ribbon.loggedIntensity))
+        assertEquals(3.dp, activityDurationHeight(withoutProvider.loggedIntensity))
     }
 
     @Test
