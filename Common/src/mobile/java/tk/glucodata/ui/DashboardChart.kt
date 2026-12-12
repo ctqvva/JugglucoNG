@@ -148,6 +148,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -197,8 +198,8 @@ import tk.glucodata.ui.getDisplayValues
 import tk.glucodata.ui.journal.JournalMealShape
 import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMarkerAmountText
-import tk.glucodata.ui.journal.labelRes
 import tk.glucodata.ui.journal.journalMealMacroText
+import tk.glucodata.ui.journal.labelRes
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.rememberDisplayDateFormat
 import tk.glucodata.ui.util.GlucoseFormatter
@@ -1415,7 +1416,11 @@ fun InteractiveGlucoseChart(
 
     // --- FORMATTERS & TOOLS (Hoisted for Performance) ---
     val cal = remember { java.util.Calendar.getInstance() }
-    val formatDate = remember { java.text.SimpleDateFormat("EEE dd", java.util.Locale.getDefault()) }
+    val chartLocale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val formatDate = remember(chartLocale) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(chartLocale, "EEEd")
+        java.text.SimpleDateFormat(pattern, chartLocale)
+    }
 
     // Reusable objects to avoid allocation on every frame
     // The ribbon is a display preference, and it is also gated on the data
@@ -1460,7 +1465,7 @@ fun InteractiveGlucoseChart(
 
     // Label Cache to avoid SimpleDateFormat overhead during scroll
     // Maps Timestamp -> Formatted String
-    val labelCache = remember { mutableMapOf<Long, String>() }
+    val labelCache = remember(chartLocale) { mutableMapOf<Long, String>() }
     val axisLabelBounds = remember { android.graphics.Rect() }
     val indicatorLabelBounds = remember { android.graphics.Rect() }
 
@@ -4339,8 +4344,21 @@ fun InteractiveGlucoseChart(
             val journalChipLastTucks = remember(journalChipLayoutZoom) { HashMap<Long, Long>() }
             // How wide each pile front's total was last frame, so it is laid out with room for it.
             val journalChipLastTotalWidths = remember(journalChipLayoutZoom) { HashMap<Long, Float>() }
-            val chipLabels = chipMarkers.map { marker -> marker.detailText.ifBlank { marker.title.take(10) } }
-            val chipMacros = chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
+            fun chipLabel(marker: JournalChartMarker): String {
+                val localized = when (marker.type) {
+                    JournalEntryType.ACTIVITY -> marker.durationMinutes?.let {
+                        journalChipContext.getString(R.string.minutes_short_format, it)
+                    }
+                    else -> marker.amount?.let { journalMarkerAmountText(marker.type, it, journalChipContext) }
+                }
+                return localized ?: marker.detailText.ifBlank { marker.title.take(10) }
+            }
+            val chipLabels = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map(::chipLabel)
+            }
+            val chipMacros = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
+            }
             val chipWidths = chipLabels.mapIndexed { index, label ->
                 journalChipWidth(label, chipMacros[index])
             }
@@ -4349,14 +4367,15 @@ fun InteractiveGlucoseChart(
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
                 overlayJournalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
-                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle
+                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle,
+                chartLocale
             ) {
                 val entries = overlayJournalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
                 val leaders = JournalChipDensity.leaders(
                     entries.map { marker ->
-                        val label = marker.detailText.ifBlank { marker.title.take(10) }
+                        val label = chipLabel(marker)
                         val macros = journalMealMacroText(marker.mealMacros, compact = true, context = journalChipContext)
                         val mergeKey = when {
                             marker.amount == null || !marker.amount.isFinite() -> null
@@ -4496,6 +4515,15 @@ fun InteractiveGlucoseChart(
             val journalChipMaxSpread = 24
             fun spreadablePart(group: IntArray) = if (group.size > journalChipMaxSpread) group.copyOf(journalChipMaxSpread) else group
             val openChipGroup = openChipPile?.let(::spreadablePart)
+            // The closed front reserves the total's width, but open labels show individual values.
+            val openChipBoxes = if (openChipGroup == null) chipBoxes else chipBoxes.toMutableList().apply {
+                openChipGroup.forEach { index ->
+                    this[index] = this[index].withLabelWidth(
+                        chipWidths[index], alignRight = chipPlacements[index].slot.side < 0
+                    )
+                }
+            }
+            val openSpreadObstacles = if (openChipGroup == null) spreadObstacles else openChipBoxes + chartObstacles
             val journalChipSpreadRadiusPx = with(LocalDensity.current) { 160.dp.toPx() }
             // A peek only shows the way a chip will go, so it looks for room close by and more
             // coarsely: it is worked out for every pile on every frame, and a full chart has
@@ -4511,7 +4539,7 @@ fun InteractiveGlucoseChart(
                 // A pile whose entries have all left the screen keeps peeking as it rides off.
                 val offScreen = peeking && members.all { chipAnchorXs[it] !in 0f..overlayDataWidthPx }
                 val spread = JournalChipLayout.spread(
-                    boxes = spreadObstacles,
+                    boxes = if (peeking) spreadObstacles else openSpreadObstacles,
                     members = members,
                     minX = if (offScreen) -overlayDataWidthPx else 0f,
                     maxX = if (offScreen) overlayDataWidthPx * 2f else overlayDataWidthPx,
@@ -4577,17 +4605,17 @@ fun InteractiveGlucoseChart(
             val chipShownLabels = chipLabels.toTypedArray()
             val chipShownMacros = chipMacros.toTypedArray()
             val chipShownDurations = Array(chipMarkers.size) { chipMarkers[it].durationMinutes }
-            val chipShownWidths = FloatArray(chipMarkers.size) { chipBoxes[it].right - chipBoxes[it].left }
-            val chipShownLefts = FloatArray(chipMarkers.size) { chipBoxes[it].left }
+            val chipShownWidths = FloatArray(chipMarkers.size) { openChipBoxes[it].right - openChipBoxes[it].left }
+            val chipShownLefts = FloatArray(chipMarkers.size) { openChipBoxes[it].left }
             val chipTotalWidths = HashMap<Long, Float>()
             chipGroups.forEach { group ->
                 val front = group[0]
                 val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
-                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount) ?: return@forEach
+                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount, journalChipContext) ?: return@forEach
                 val macros = journalMealMacroText(summary.mealMacros, compact = true, context = journalChipContext)
                 val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
-                // Open, the front shows its own value again, in the room kept for the total.
+                // Open, the front also uses its own label width.
                 if (openChipGroup?.contains(front) == true) return@forEach
                 val laidOut = chipShownWidths[front]
                 var left = chipShownLefts[front]
@@ -4930,11 +4958,12 @@ fun InteractiveGlucoseChart(
             if (activeInsulinPillShown) {
                 DisposableEffect(Unit) { onDispose { insulinHeaderBounds = null } }
                 val summary = activeInsulinSummary
+                val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
                 val unitsLabel = { units: Float ->
                     if (units % 1f < 0.05f) {
-                        units.roundToInt().toString()
+                        String.format(quantityLocale, "%d", units.roundToInt())
                     } else {
-                        String.format(java.util.Locale.getDefault(), "%.1f", units)
+                        String.format(quantityLocale, "%.1f", units)
                     }
                 }
                 val iobValue = summary?.let { stringResource(R.string.unit_insulin_value, unitsLabel(it.iobUnits)) }
@@ -4944,9 +4973,9 @@ fun InteractiveGlucoseChart(
                     LocalContext.current,
                     summary?.activeUntil?.minus(System.currentTimeMillis())
                 )
-                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount) {
+                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount, quantityLocale) {
                     stateDoseHint?.let { hint ->
-                        NumberFormat.getNumberInstance().apply {
+                        NumberFormat.getNumberInstance(quantityLocale).apply {
                             minimumFractionDigits =
                                 if (hint.kind == StateDoseHintKind.INSULIN) 1 else 0
                             maximumFractionDigits = minimumFractionDigits

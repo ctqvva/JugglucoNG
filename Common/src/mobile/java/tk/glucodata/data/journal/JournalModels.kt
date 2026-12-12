@@ -322,8 +322,8 @@ data class JournalChartMarker(
     val curveEvidence: JournalCurveEvidence? = null,
     val activeStartMillis: Long? = null,
     val activeEndMillis: Long? = null,
+    val mealMacros: JournalMealMacros? = null,
     val loggedActivityIntensity: JournalIntensity? = null,
-    val mealMacros: JournalMealMacros? = null
 )
 
 data class JournalActiveInsulinSummary(
