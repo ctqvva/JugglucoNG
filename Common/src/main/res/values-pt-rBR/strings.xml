@@ -1717,7 +1717,7 @@
     <string name="journal_metric_insulin_today">Insulina hoje</string>
     <string name="journal_metric_activity_today">Atividade hoje</string>
     <string name="journal_no_active_insulin">Sem insulina ativa</string>
-    <string name="journal_active_now_percent">%1$d%% ativo</string>
+    <string name="journal_active_now_percent">%1$s ativo</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Carboidratos ativos %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1966,7 +1966,7 @@
     <string name="journal_active_insulin_subtitle">Conta para IOB e previsões</string>
     <string name="journal_use_for_calculation">Usar nos cálculos</string>
     <string name="journal_use_for_calculation_subtitle">Permite sugestões de dose e carboidratos</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% agora</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s agora</string>
     <string name="journal_active_insulin_until">Ativa até %1$s</string>
     <string name="alert_delivery_notification">Notificação</string>
     <string name="alert_delivery_alarm">Alarme</string>
@@ -2169,8 +2169,8 @@
     <string name="alert_falling_fast">Caindo rápido</string>
     <string name="alert_rising_fast">Subindo rápido</string>
     <string name="dashboard_show_delta_desc">Mostrar a variação medida abaixo da seta de tendência</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) na tela inicial</string>
-    <string name="delta_alarm_interval_follow">Igual ao Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta na tela inicial</string>
+    <string name="delta_alarm_interval_follow">Igual ao delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Contar variações ao longo de</string>
     <string name="delta_border_above_label">Alarme apenas acima</string>
     <string name="delta_border_below_label">Alarme apenas abaixo</string>
@@ -2180,8 +2180,8 @@
     <string name="delta_early_trigger_label">Gatilho antecipado</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
-    <string name="delta_interval_desc">Janela de tempo para a leitura do Δ; os alarmes de queda/subida a seguem, a menos que tenham uma janela própria</string>
-    <string name="delta_interval_title">Intervalo delta (Δ)</string>
+    <string name="delta_interval_desc">Janela de tempo para a leitura do delta; os alarmes de queda/subida a seguem, a menos que tenham uma janela própria</string>
+    <string name="delta_interval_title">Intervalo delta</string>
     <string name="falling_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um caindo pelo menos %3$s (≈ %4$d min de queda contínua), enquanto o valor estiver igual ou abaixo de %5$s. Sem previsão, apenas a tendência bruta.</string>
     <string name="glucose_palette_band_high">Alto</string>
     <string name="glucose_palette_band_in_range">No alvo</string>
@@ -2204,8 +2204,8 @@
     <string name="glucose_palette_title">Cores da glicose</string>
     <string name="notification_show_delta_desc">Mostrar a variação medida ao lado da seta de tendência</string>
     <string name="notification_show_delta_title">Delta ao lado da seta</string>
-    <string name="display_show_delta_title">Mostrar delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta nos widgets (Δ)</string>
+    <string name="display_show_delta_title">Mostrar delta</string>
+    <string name="widget_show_delta_title">Delta nos widgets</string>
     <string name="rising_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um subindo pelo menos %3$s (≈ %4$d min de subida contínua), enquanto o valor estiver igual ou acima de %5$s. Sem previsão, apenas a tendência bruta.</string>
     <string name="sensor_expiry_warnings_desc">Cada horário selecionado avisa uma vez por sensor</string>
     <string name="sensor_expiry_warnings_title">Avisar antes de expirar</string>
@@ -2307,7 +2307,7 @@
     <string name="risk_low">Baixo</string>
     <string name="risk_moderate">Moderado</string>
     <string name="risk_high">Alto</string>
-    <string name="stats_coverage_active">Ativo %1$d%%</string>
+    <string name="stats_coverage_active">Ativo %1$s</string>
     <string name="stats_tight_range_chip">Estreito %1$d%%</string>
     <string name="stats_tight_range">Faixa estreita</string>
     <string name="stats_tight_range_description">Tempo dentro de %1$s — um nível mais estreito que sua faixa-alvo, para acompanhar o quanto o dia fica próximo de níveis de quem não tem diabetes.</string>
@@ -3681,4 +3681,7 @@
     <string name="clarity_warning">Não oficial: o JugglucoNG faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
     <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
     <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
+    <string name="anytime_setup_qr_invalid">Este não é um código QR de calibração Anytime válido. Limpe o campo para continuar sem código QR ou escaneie o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Parece ser uma etiqueta de produto/UDI, e não um código QR de calibração. Limpe o campo para continuar sem código QR ou escaneie o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_accepted">Código QR de calibração aceito · K=%1$s R=%2$s · %3$d d</string>
 </resources>

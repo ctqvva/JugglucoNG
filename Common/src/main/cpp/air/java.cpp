@@ -204,6 +204,13 @@ static SensorGlucoseData *managedAirSensor(jlong dataptr) {
   return stream && stream->libreversion == careSensAirKind ? stream->hist : nullptr;
 }
 
+extern "C" JNIEXPORT jbyteArray JNICALL fromjava(airGetQrSerial)(
+    JNIEnv *env, jclass, jlong dataptr) {
+  const auto *sensor = managedAirSensor(dataptr);
+  const auto *info = sensor ? sensor->getinfo() : nullptr;
+  return info ? byteArray(env, info->airData.serial, sizeof(info->airData.serial)) : nullptr;
+}
+
 extern "C" JNIEXPORT jlong JNICALL fromjava(airManagedExistingStart)(
     JNIEnv *, jclass, jlong dataptr) {
   const auto *sensor = managedAirSensor(dataptr);

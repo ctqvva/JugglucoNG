@@ -67,6 +67,7 @@ import tk.glucodata.R
 import tk.glucodata.SensorIdentity
 import tk.glucodata.data.calibration.CalibrationEntity
 import tk.glucodata.data.calibration.CalibrationManager
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -168,7 +169,7 @@ fun CalibrationModelTableScreen(
             sensorId = currentSensor
         )
     }
-    val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val dateFormatter = rememberDisplayDateFormat()
 
     AppScaffold(
         topBar = {

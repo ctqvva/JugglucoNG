@@ -1760,7 +1760,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_metric_insulin_today">Өнөөдрийн инсулин</string>
     <string name="journal_metric_activity_today">Өнөөдрийн идэвх</string>
     <string name="journal_no_active_insulin">Идэвхтэй инсулин байхгүй</string>
-    <string name="journal_active_now_percent">%1$d%% идэвхтэй</string>
+    <string name="journal_active_now_percent">%1$s идэвхтэй</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Идэвхтэй нүүрс ус %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1821,7 +1821,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_active_insulin_subtitle">Counts toward IOB and predictions</string>
     <string name="journal_use_for_calculation">Use for calculation</string>
     <string name="journal_use_for_calculation_subtitle">Allows dose and carbohydrate suggestions</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% now</string>
+    <string name="journal_active_insulin_summary">%1$d тун · %2$s нэгж · одоо %3$s</string>
     <string name="journal_active_insulin_until">Running until %1$s</string>
     <string name="journal_preset_nph">Intermediate / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultra long basal</string>
@@ -2326,8 +2326,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="alert_falling_fast">Хурдан унах</string>
     <string name="alert_rising_fast">Хурдан өсөх</string>
     <string name="dashboard_show_delta_desc">Тренд сумны доор дельта интервал дээрх хэмжсэн өөрчлөлт</string>
-    <string name="dashboard_show_delta_title">Хяналтын самбар дээрх Delta (Δ).</string>
-    <string name="delta_alarm_interval_follow">Δ-тэй адил (%1$d мин)</string>
+    <string name="dashboard_show_delta_title">Хяналтын самбар дээрх Delta.</string>
+    <string name="delta_alarm_interval_follow">дельта-тэй адил (%1$d мин)</string>
     <string name="delta_alarm_interval_label">Өөрчлөлтийг тоолох хугацаа</string>
     <string name="delta_border_above_label">Зөвхөн дээрх дохиолол</string>
     <string name="delta_border_below_label">Зөвхөн доор дохиолол</string>
@@ -2337,8 +2337,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="delta_early_trigger_label">Эрт өдөөгч</string>
     <string name="delta_interval_1min">1 мин</string>
     <string name="delta_interval_5min">5 мин</string>
-    <string name="delta_interval_desc">Δ унших цагийн цонх; Өөрийнхөө цонхыг заагаагүй бол унах/өсөх дохиолол үүнийг дагадаг</string>
-    <string name="delta_interval_title">Дельта (Δ) интервал</string>
+    <string name="delta_interval_desc">дельта унших цагийн цонх; Өөрийнхөө цонхыг заагаагүй бол унах/өсөх дохиолол үүнийг дагадаг</string>
+    <string name="delta_interval_title">Дельта интервал</string>
     <string name="falling_fast_explanation">%1$d дараалсан %2$d-минутын интервал бүр дор хаяж %3$s (≈ %4$d мин тасралтгүй уналт)-аар буурч, утга %5$s-д буюу түүнээс доош байвал анхааруулна. Урьдчилан таамаглаагүй, зүгээр л түүхий чиг хандлага.</string>
     <string name="glucose_palette_band_high">Өндөр</string>
     <string name="glucose_palette_band_in_range">Хүрээнд</string>
@@ -2360,9 +2360,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="glucose_palette_reset_all">Бүх өнгийг дахин тохируулна уу</string>
     <string name="glucose_palette_title">Глюкозын өнгө</string>
     <string name="notification_show_delta_desc">Сумны хажууд байрлах гурвалжин интервал дээрх хэмжсэн өөрчлөлт</string>
-    <string name="notification_show_delta_title">Дельта (Δ) харуулах</string>
-    <string name="display_show_delta_title">Дельта (Δ) харуулах</string>
-    <string name="widget_show_delta_title">Вижетийн дельта (Δ)</string>
+    <string name="notification_show_delta_title">Дельта харуулах</string>
+    <string name="display_show_delta_title">Дельта харуулах</string>
+    <string name="widget_show_delta_title">Вижетийн дельта</string>
     <string name="rising_fast_explanation">%1$d дараалсан %2$d-минутын интервал бүр дор хаяж %3$s (≈ %4$d мин тасралтгүй өсөлт) %5$s буюу түүнээс дээш байх үед анхааруулдаг. Урьдчилан таамаглаагүй, зүгээр л түүхий чиг хандлага.</string>
     <string name="sensor_expiry_warnings_desc">Сонгосон цаг бүр мэдрэгч бүрт нэг удаа анхааруулдаг</string>
     <string name="sensor_expiry_warnings_title">Хугацаа дуусахаас өмнө анхааруул</string>
@@ -2450,7 +2450,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="risk_low">Бага</string>
     <string name="risk_moderate">Дунд</string>
     <string name="risk_high">Өндөр</string>
-    <string name="stats_coverage_active">Идэвхтэй %1$d%%</string>
+    <string name="stats_coverage_active">Идэвхтэй %1$s</string>
     <string name="stats_tight_range_chip">Нарийн %1$d%%</string>
     <string name="stats_tight_range">Нарийн муж</string>
     <string name="stats_tight_range_description">%1$s хооронд байсан хугацаа — таны зорилтот мужаас нэг шат нарийн бөгөөд өдөр чихрийн шижингүй утгад хэр ойр байгааг харуулна.</string>
@@ -3727,4 +3727,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
     <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
     <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
+    <string name="anytime_setup_qr_invalid">Энэ нь Anytime-ийн тохируулгын хүчинтэй QR код биш байна. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_wrong_label">Энэ нь тохируулгын QR код биш, бүтээгдэхүүний/UDI шошго бололтой. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_accepted">Тохируулгын QR кодыг хүлээн авлаа · K=%1$s R=%2$s · %3$d хоног</string>
 </resources>

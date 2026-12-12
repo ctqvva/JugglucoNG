@@ -53,9 +53,11 @@ import tk.glucodata.DisplayDataState
 import tk.glucodata.GlucosePoint
 import tk.glucodata.Natives
 import tk.glucodata.NotificationHistorySource
+import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.R
 import tk.glucodata.TrendAccess
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.sensorReadingAge
 import tk.glucodata.ui.WearGlucoseStore
 import tk.glucodata.ui.WearNavigationRow
 import tk.glucodata.ui.components.TrendArrowCanvas
@@ -150,7 +152,7 @@ fun MainScreen(
     // Readings come from the shared snapshot: the home list used to run its own
     // main-thread history read on every refresh, on top of the chart's.
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
-    val isMmol = snapshot?.isMmol ?: storeSnapshot.isMmol
+    val isMmol = storeSnapshot.isMmol
     val viewMode = storeSnapshot.viewMode
     val recent = remember(storeSnapshot) { WearGlucoseStore.recent(count = 6) }
     val newestReading = recent.firstOrNull()
@@ -226,14 +228,14 @@ fun MainScreen(
                         headlineTopPadding = heroBottom,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (newestReading != null && status.hasData) {
+                    if (newestReading != null && status.isFresh) {
                         HeroCard(
                             point = newestReading,
                             isMmol = isMmol,
                             viewMode = viewMode,
                             stale = status.isStale,
                             deltaText = if (showDelta && status.isFresh) deltaText else "",
-                            sensorId = snap?.sensorId,
+                            sensorId = storeSnapshot.sensorId,
                             velocity = velocities[newestReading.timestamp] ?: 0f,
                             peers = peerReadings,
                             onClick = { onCalibrateReading(newestReading) },
@@ -254,6 +256,9 @@ fun MainScreen(
                         Column(
                             Modifier
                                 .align(Alignment.TopCenter)
+                                .onSizeChanged {
+                                    heroBottom = with(density) { it.height.toDp() }
+                                }
                                 .padding(top = 32.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
@@ -261,10 +266,24 @@ fun MainScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                stringResource(if (status.kind == DisplayDataState.Kind.NO_SENSOR) R.string.no_sensor_title else R.string.nodata),
+                                when {
+                                    status.isStale && peerReadings.isNotEmpty() ->
+                                        NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " +
+                                            sensorReadingAge(now, status.latestTimestampMillis).format(LocalContext.current)
+                                    status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
+                                    status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
+                                    else -> stringResource(R.string.nodata)
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 textAlign = TextAlign.Center,
                             )
+                            if (peerReadings.isNotEmpty()) {
+                                HeroPeerStrip(
+                                    peers = peerReadings,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                )
+                            }
                         }
                     }
                 }
@@ -618,7 +637,7 @@ internal fun HeroCard(
         )
     }
     if (!stale && deltaText.isNotEmpty()) {
-        Text("Δ $deltaText", style = MaterialTheme.typography.labelMedium, color = valueColor)
+        Text(deltaText, style = MaterialTheme.typography.labelMedium, color = valueColor)
     }
     if (peers.isNotEmpty()) {
         HeroPeerStrip(
@@ -642,8 +661,7 @@ internal data class PeerReading(
 
 /**
  * The newest reading of each peer that has one inside the staleness window,
- * formatted in that peer's own view mode. Nothing is shown for a peer that has
- * gone quiet — the phone's hero drops those chips too.
+ * formatted in that peer's own view mode.
  */
 internal fun peerReadings(
     peers: List<WearGlucoseStore.PeerSeries>,

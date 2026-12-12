@@ -420,6 +420,7 @@ class SensorViewModel : ViewModel() {
                         SensorBluetooth.setCurrentSensorSelection(primary)
                         tk.glucodata.data.HistorySync.mergeFullSyncForSensor(primary)
                     }
+                    tk.glucodata.Notify.refreshAfterDisplaySourcesChanged()
                     refreshSensorsWithDeviceSync()
                     UiRefreshBus.requestDataRefresh()
                 }

@@ -69,7 +69,7 @@ internal class CareSensAirGattCallback(
         var stage = Stage.MTU
         var deadline: ScheduledFuture<*>? = null
         var batchSettled: ScheduledFuture<*>? = null
-        var verified = false
+        var verifiedSerial: String? = null
         lateinit var characteristics: Map<UUID, BluetoothGattCharacteristic>
         lateinit var software: CareSensAirVersion
         var syncClock = false
@@ -89,7 +89,6 @@ internal class CareSensAirGattCallback(
         var historyStartSeconds = Long.MAX_VALUE
     }
 
-    private val expectedSerial = serial.takeLast(12)
     private val registration = File(directory, "registered")
     private var registrationRejected = false
     private val journal = CareSensAirJournal(directory, "kotlin-calibration-v1", serial)
@@ -145,7 +144,7 @@ internal class CareSensAirGattCallback(
     override fun getService(): UUID = SERVICE
 
     override fun matchDeviceName(nameDevice: String?, address: String?): Boolean =
-        nameDevice?.startsWith("CSAir " + expectedSerial.takeLast(4)) == true &&
+        nameDevice?.startsWith("CSAir " + SerialNumber.takeLast(4)) == true &&
             address !in rejectedAddresses
 
     @Synchronized
@@ -262,11 +261,25 @@ internal class CareSensAirGattCallback(
         if (stage == Stage.SERIAL && uuid == SERIAL) {
             require(status == BluetoothGatt.GATT_SUCCESS)
             val identity = ascii(value)
-            if (identity.length != expectedSerial.length || identity.any { it !in '!'..'~' }) {
-                fail("CareSens Air transmitter serial unreadable")
+            // The callback name can be the native 11-character suffix. Only the
+            // stored QR for this stream supplies the complete transmitter identity.
+            val expected = synchronized(this@CareSensAirGattCallback) {
+                if (!current(gatt) || dataptr == 0L) return@event
+                Natives.airGetQrSerial(dataptr)?.toString(Charsets.US_ASCII)
+            }
+            val shape = "bytes=${value.size} trailingNuls=${value.size - identity.length}"
+            if (expected == null || expected.length != 12 || expected.any { it !in '!'..'~' } ||
+                SerialNumber.length < 11 || !expected.endsWith(SerialNumber.takeLast(12))
+            ) {
+                fail("CareSens Air stored QR serial unavailable or inconsistent ($shape)")
                 return@event
             }
-            if (identity != expectedSerial) {
+            if (identity.length != expected.length || identity.any { it !in '!'..'~' }) {
+                fail("CareSens Air transmitter serial unreadable ($shape)")
+                return@event
+            }
+            Log.i(TAG, "CareSens Air serial $shape match=${identity == expected}")
+            if (identity != expected) {
                 rejectCandidate("CareSens Air transmitter serial mismatch")
                 return@event
             }
@@ -274,7 +287,7 @@ internal class CareSensAirGattCallback(
                 if (!current(gatt) || dataptr == 0L) return@event
                 super@CareSensAirGattCallback.setDeviceAddress(gatt.device.address)
             }
-            verified = true
+            verifiedSerial = identity
             read(SOFTWARE, Stage.SOFTWARE)
         } else if (stage == Stage.SOFTWARE && uuid == SOFTWARE) {
             require(status == BluetoothGatt.GATT_SUCCESS)
@@ -307,7 +320,7 @@ internal class CareSensAirGattCallback(
             stage == Stage.CONTROL_SUBSCRIBE && uuid == CONTROL -> {
                 require(status == BluetoothGatt.GATT_SUCCESS)
                 after(500) {
-                    val auth = requireNotNull(CareSensAirProtocol.authentication(software, expectedSerial))
+                    val auth = requireNotNull(CareSensAirProtocol.authentication(software, checkNotNull(verifiedSerial)))
                     write(CONTROL, auth, Stage.AUTH_REPLY)
                 }
             }
@@ -341,7 +354,7 @@ internal class CareSensAirGattCallback(
         frame: ByteArray,
         receivedSeconds: Long = nowSeconds(),
     ) = event(gatt) {
-        if (!verified) return@event
+        if (verifiedSerial == null) return@event
         when {
             uuid == REGISTRATION && stage == Stage.REGISTER_REPLY && frame.hasHeader(0xC0, 3) -> {
                 val reply = requireNotNull(CareSensAirProtocol.parseRegistration(frame))
@@ -711,7 +724,7 @@ internal class CareSensAirGattCallback(
     }
 
     private fun Link.removeVerifiedBond() {
-        if (!verified || !isActive()) return
+        if (verifiedSerial == null || !isActive()) return
         val device = gatt.device
         if (device.bondState != BluetoothDevice.BOND_BONDED) return
         try {

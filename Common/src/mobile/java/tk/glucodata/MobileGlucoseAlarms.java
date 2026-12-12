@@ -63,14 +63,10 @@ public    void handlealarm() {
             }
 
     long nexttime=tryagain;
-        if(!haslossalarm) {
-            Notify.onenot.oldnotification(wastime);
-            }
-        else  {
+        if(haslossalarm) {
             final long afterwait = waitmmsec() + wastime;
             if(afterwait > nu) {
                 if(doLog) {Log.i(LOG_ID, "handlealarm notify");};;
-                Notify.onenot.oldnotification(wastime);
                 SuperGattCallback.previousglucose=null;
                 nexttime = (afterwait < tryagain)  ? afterwait : tryagain;
             } else {
@@ -85,10 +81,6 @@ public    void handlealarm() {
                         WearInt.missingalarm(nu /*SIC, that what xDrip is doing*/);
                         }
                     }
-                 else {
-                    Notify.onenot.oldnotification(wastime);
-                    if(doLog) {Log.i(LOG_ID, "handlealarm saidloss");};;
-                    }
                }
             }
         LossOfSensorAlarm.setalarm(Applic.app, nexttime);
@@ -96,7 +88,8 @@ public    void handlealarm() {
             MessageSender.sendwakestream();
             Natives.wakestreamsender();
             }
-        GlucoseWidget.oldvalue(wastime);
+        Notify.refreshAfterDisplaySourcesChanged();
+        GlucoseWidget.refreshAfterPrimaryTimeout();
     }
 
 

@@ -296,9 +296,10 @@ static HTTPSRequestOptions rendezvousRequestOptions(
 // too. Connecting stays bounded; the answer is awaited until cancellation.
 static HTTPSRequestOptions rendezvousLongPollOptions(
         ICEConnect *con,const RendezvousEndpoint &endpoint,
-        const RendezvousAttempt *attempt=nullptr) {
+        const RendezvousAttempt *attempt=nullptr,bool *requestSent=nullptr) {
     auto options=rendezvousRequestOptions(con,endpoint,attempt);
     options.responseTimeoutMilliseconds=12*60*1000;
+    options.requestSent=requestSent;
     return options;
     }
 
@@ -1325,22 +1326,15 @@ static_assert(shouldPublishDescriptionLocally(givefirst,false));
 static_assert(shouldPublishDescriptionLocally(!givefirst,true));
 static_assert(!shouldPublishDescriptionLocally(!givefirst,false));
 
-// Waits like waitForCurrentAgent(), but also stops when another server has
-// already won this negotiation.
-static bool waitForAttempt(ICEConnect *con,juice_agent_t *agent,
+// A losing server, agent teardown or authenticated LAN takeover interrupts
+// the retry sleep without touching in-flight HTTPS or ICE timers.
+static bool waitForAttempt(ICEConnect *con,juice_agent_t *agent,uint64_t generation,
                            const RendezvousAttempt &attempt,int seconds) {
-    const int64_t deadline=elapsedRealtimeMilliseconds()+
-                           static_cast<int64_t>(std::max(seconds,0))*1000;
-    while(con->isCurrentAgent(agent)&&!con->endConnect.load()&&
-          !attempt.isSuperseded()) {
-        const int64_t remaining=deadline-elapsedRealtimeMilliseconds();
-        if(remaining<=0)
-            break;
-        std::this_thread::sleep_for(
-            std::chrono::milliseconds(std::min<int64_t>(remaining,250)));
-        }
-    return con->isCurrentAgent(agent)&&!con->endConnect.load()&&
-           !attempt.isSuperseded();
+    const auto cancelled=con->currentRendezvousCancellation();
+    return con->rendezvousRetryWake.wait(std::chrono::seconds(seconds),[&] {
+        return con->isCurrentAgent(agent,generation)&&!con->endConnect.load()&&
+               !cancelled->load(std::memory_order_acquire)&&!attempt.isSuperseded();
+        });
     }
 
 static RendezvousAttemptResult stoppedAttempt(const RendezvousAttempt &attempt) {
@@ -1356,6 +1350,7 @@ static RendezvousAttemptResult waitonDescription(
     if(!con)
         return RendezvousAttemptResult::Failed;
     const uint64_t generation=con->currentAgentGeneration();
+    RendezvousTransportBackoff backoff;
     CreateAgentData sdpdata(commonLabel,side,"");
     LOGGERICE("getdescription host=%d side=%d via %s\n",allindex,side,endpoint.host.c_str());
     if(commonLabel.size()<10) { //TODO: becomes 16 later
@@ -1371,9 +1366,10 @@ static RendezvousAttemptResult waitonDescription(
             }
         if(attempt.isSuperseded()||con->remoteDescriptionSet.load())
             return RendezvousAttemptResult::Lost;
+        bool requestSent=false;
         auto [resbody,code]=ContextHTTPS::getContext().getRequest(
             endpoint.host,endpoint.port,description,sdpdata.getSpan(),{},
-            rendezvousLongPollOptions(con,endpoint,&attempt));
+            rendezvousLongPollOptions(con,endpoint,&attempt,&requestSent));
         if(!con->isCurrentAgent(agent,generation)||con->endConnect.load())
             return RendezvousAttemptResult::Failed;
         if(con->remoteDescriptionWasLocal.load()) {
@@ -1382,6 +1378,7 @@ static RendezvousAttemptResult waitonDescription(
             }
         if(attempt.isSuperseded())
             return RendezvousAttemptResult::Lost;
+        const int retryDelay=backoff.delaySeconds(code,requestSent);
         if(code== 200) {
             if(resbody.size()>= (sizeof(BackDescription )+20)) {
                 const BackDescription *other=reinterpret_cast<const BackDescription *>(resbody.data());
@@ -1394,7 +1391,7 @@ static RendezvousAttemptResult waitonDescription(
                 }
              else {
                 LOGGERICE("getdescription host=%d side=%d: short reply bytes=%zu\n",allindex,side,resbody.size());
-                if(!waitForAttempt(con,agent,attempt,1))
+                if(!waitForAttempt(con,agent,generation,attempt,1))
                     return stoppedAttempt(attempt);
                 }
             }
@@ -1402,7 +1399,7 @@ static RendezvousAttemptResult waitonDescription(
             if(code<0)
                 attempt.connectFailures.fetch_add(1,std::memory_order_release);
             LOGGERICE("getdescription host=%d side=%d via %s failed code=%d\n",allindex,side,endpoint.host.c_str(),code);
-            if(!waitForAttempt(con,agent,attempt,5))
+            if(!waitForAttempt(con,agent,generation,attempt,retryDelay))
                 return stoppedAttempt(attempt);
             }
         const auto lastfailedtime=getConnectTime(allindex);
@@ -1448,6 +1445,7 @@ static RendezvousAttemptResult putDescription(
     // the negotiation (keeping every server in play) instead of retrying.
     constexpr int maxAnswerTries=3;
     int answerFailures=0;
+    RendezvousTransportBackoff backoff;
     const auto answerUndeliverable=[&](bool rejected=false) {
         if(side==givefirst||(!rejected&&++answerFailures<maxAnswerTries))
             return false;
@@ -1466,10 +1464,11 @@ static RendezvousAttemptResult putDescription(
             if(attempt.isSuperseded())
                 return RendezvousAttemptResult::Lost;
             LOGGERICEWIRE("putdescription host=%d side=%d via %s\n",allindex,side,endpoint.host.c_str());
+            bool requestSent=false;
             auto [resbody,code]=ContextHTTPS::getContext().putRequest(
                 endpoint.host,endpoint.port,description,
                 std::span((const char *)sdpdata.data(),sdpdata.size()),{},
-                rendezvousLongPollOptions(con,endpoint,&attempt));
+                rendezvousLongPollOptions(con,endpoint,&attempt,&requestSent));
             if(!con->isCurrentAgent(agent,generation)||con->endConnect.load())
                 return RendezvousAttemptResult::Failed;
             if(con->remoteDescriptionWasLocal.load()) {
@@ -1478,6 +1477,7 @@ static RendezvousAttemptResult putDescription(
                 }
             if(attempt.isSuperseded())
                 return RendezvousAttemptResult::Lost;
+            const int retryDelay=side==givefirst?backoff.delaySeconds(code,requestSent):5;
             if(code==200) {
                 if(resbody.size()>= (sizeof(BackDescription )+20)) {
                     const BackDescription *other=reinterpret_cast<const BackDescription *>(resbody.data());
@@ -1493,7 +1493,7 @@ static RendezvousAttemptResult putDescription(
                     LOGGERICE("putdescription host=%d side=%d: short reply bytes=%zu\n",allindex,side,resbody.size());
                     if(answerUndeliverable())
                         return RendezvousAttemptResult::Failed;
-                    if(!waitForAttempt(con,agent,attempt,1))
+                    if(!waitForAttempt(con,agent,generation,attempt,1))
                         return stoppedAttempt(attempt);
                     }
                 }
@@ -1510,7 +1510,7 @@ static RendezvousAttemptResult putDescription(
                 LOGGERICE("putdescription host=%d side=%d via %s failed code=%d\n",allindex,side,endpoint.host.c_str(),code);
                 if(answerUndeliverable())
                     return RendezvousAttemptResult::Failed;
-                if(!waitForAttempt(con,agent,attempt,5))
+                if(!waitForAttempt(con,agent,generation,attempt,retryDelay))
                     return stoppedAttempt(attempt);
                 }
 
@@ -1556,7 +1556,7 @@ static bool exchangeDescriptions(ICEConnect *con,juice_agent *agent,int allindex
             LOGGERICE("rendezvous host=%d side=%d: %s struggling, also trying %zu more server(s)\n",
                       allindex,side,endpoints.front().host.c_str(),
                       endpoints.size()-1);
-        });
+        }, &con->rendezvousRetryWake);
     if(outcome.escalated)
         con->rendezvousEscalated=true;
     if(!con->isCurrentAgent(agent,generation)||con->endConnect.load())

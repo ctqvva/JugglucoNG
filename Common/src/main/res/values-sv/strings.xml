@@ -675,7 +675,7 @@
     <string name="accuchek_scan_instruction">Skanna datamatrisen på din Accu-Chek SmartGuide-sensor</string>
     <string name="accuchek_setup_title">Accu-Chek inställning</string>
     <string name="add_sensor">Lägg till sensor</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Avancerat</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Ansluten!</string>
     <string name="aidex_connecting_to">Ansluter till %1$s…</string>
@@ -725,7 +725,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Kalibrering</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Kalibreringsalgoritm</string>
     <string name="calibrations">Calibrations</string>
     <string name="caresens_air_scan_instruction">Skanna sensorkoden på ditt CareSens Air-paket</string>
     <string name="caresens_air_setup_title">CareSens Air Setup</string>
@@ -778,8 +778,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="filesize">File size</string>
     <string name="finddevices">"Find devices"</string>
     <string name="finish_setup">Avsluta</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Sensorn tas bort från listan. Den kan visas igen om den skannas på nytt.</string>
+    <string name="forget_sensor_title">Glömma sensorn?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
@@ -799,11 +799,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insights">Insikter</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Behåll data för automatisk kalibrering</string>
+    <string name="keep_data">Behåll sensorinformation</string>
     <string name="remove_sensor_history">Ta bort glukoshistorik</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Senaste BLE-status</string>
     <string name="last_ble_error">Senaste BLE-felet</string>
     <string name="sensor_connection_log">Anslutningslogg</string>
     <string name="libre_setup_done">Klart</string>
@@ -882,7 +882,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="min_glucose">Min</string>
     <string name="newdata">"New data"</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Anslut en kontinuerlig glukosmätare för att börja följa dina glukosnivåer.</string>
     <string name="no_sensor_title">Ingen sensor ansluten</string>
     <string name="nonewdata">"No new data"</string>
     <string name="not">Not</string>
@@ -923,7 +923,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="scan_accuchek">Skanna Accu-Chek</string>
     <string name="scan_caresens_air">Skanna CareSens Air</string>
     <string name="schedules">Schedules</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adress</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Startad</string>
@@ -938,9 +938,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="statistics_subtitle">Dina glukosanalyser</string>
     <string name="statistics_title">Statistik</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Ljust</string>
+    <string name="theme_system">Systemstandard</string>
+    <string name="theme_title">Tema</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -972,7 +972,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">Standard: 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN måste konfigureras innan det kan användas för STUN</string>
     <string name="turnservers">TURN-servrar</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Sensorn startas om och algoritmen för automatisk kalibrering återställs.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="upload">Upload</string>
@@ -1744,7 +1744,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulin idag</string>
     <string name="journal_metric_activity_today">Aktivitet idag</string>
     <string name="journal_no_active_insulin">Inget aktivt insulin</string>
-    <string name="journal_active_now_percent">%1$d%% aktivt</string>
+    <string name="journal_active_now_percent">%1$s aktivt</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Aktiva kolhydrater %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1993,7 +1993,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Räknas med i IOB och prognoser</string>
     <string name="journal_use_for_calculation">Använd för beräkning</string>
     <string name="journal_use_for_calculation_subtitle">Tillåter dos- och kolhydratförslag</string>
-    <string name="journal_active_insulin_summary">%1$d doser · %2$s E · %3$d%% nu</string>
+    <string name="journal_active_insulin_summary">%1$d doser · %2$s E · %3$s nu</string>
     <string name="journal_active_insulin_until">Aktivt till %1$s</string>
     <string name="alert_delivery_notification">Avisering</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2203,8 +2203,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Faller snabbt</string>
     <string name="alert_rising_fast">stiger snabbt</string>
     <string name="dashboard_show_delta_desc">Uppmätt förändring över deltaintervallet, under trendpilen</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) på instrumentbrädan</string>
-    <string name="delta_alarm_interval_follow">Som Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta på instrumentbrädan</string>
+    <string name="delta_alarm_interval_follow">Som delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Räkna förändringar över</string>
     <string name="delta_border_above_label">Larm endast ovan</string>
     <string name="delta_border_below_label">Larm endast nedan</string>
@@ -2214,8 +2214,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Tidig trigger</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
-    <string name="delta_interval_desc">Tidsfönster för Δ-avläsningen; de fallande/stigande larmen följer den om de inte ges ett eget fönster</string>
-    <string name="delta_interval_title">Delta (Δ) intervall</string>
+    <string name="delta_interval_desc">Tidsfönster för delta-avläsningen; de fallande/stigande larmen följer den om de inte ges ett eget fönster</string>
+    <string name="delta_interval_title">Delta intervall</string>
     <string name="falling_fast_explanation">Varnar efter %1$d på varandra följande %2$d-minutersintervall som vart och ett faller med minst %3$s (≈ %4$d min av ihållande fall) medan värdet är på eller under %5$s. Ingen förutsägelse, bara den råa trenden.</string>
     <string name="glucose_palette_band_high">Hög</string>
     <string name="glucose_palette_band_in_range">Inom intervallet</string>
@@ -2237,9 +2237,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Återställ alla färger</string>
     <string name="glucose_palette_title">Glukosfärger</string>
     <string name="notification_show_delta_desc">Uppmätt förändring över deltaintervallet, bredvid pilen</string>
-    <string name="notification_show_delta_title">Visa delta (Δ)</string>
-    <string name="display_show_delta_title">Visa delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta i widgetar (Δ)</string>
+    <string name="notification_show_delta_title">Visa delta</string>
+    <string name="display_show_delta_title">Visa delta</string>
+    <string name="widget_show_delta_title">Delta i widgetar</string>
     <string name="rising_fast_explanation">Varnar efter %1$d på varandra följande %2$d-minutersintervaller som vart och ett stiger med minst %3$s (≈ %4$d min ihållande ökning) medan värdet är på eller över %5$s. Ingen förutsägelse, bara den råa trenden.</string>
     <string name="sensor_expiry_warnings_desc">Varje vald tid varnar en gång per sensor</string>
     <string name="sensor_expiry_warnings_title">Varna innan utgången</string>
@@ -2342,7 +2342,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Låg</string>
     <string name="risk_moderate">Måttlig</string>
     <string name="risk_high">Hög</string>
-    <string name="stats_coverage_active">Aktiv %1$d%%</string>
+    <string name="stats_coverage_active">Aktiv %1$s</string>
     <string name="stats_tight_range_chip">Snävt %1$d%%</string>
     <string name="stats_tight_range">Snävt målområde</string>
     <string name="stats_tight_range_description">Tid inom %1$s — ett steg snävare än ditt målområde, för att följa hur nära dygnet ligger icke-diabetiska nivåer.</string>
@@ -3626,4 +3626,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Inofficiellt: JugglucoNG loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
     <string name="dashboard_glucose_chart_dots">Visa glukosvärden som punkter</string>
     <string name="dashboard_glucose_chart_dot_size">Punktstorlek i glukosdiagrammet</string>
+    <string name="anytime_setup_qr_invalid">Det här är inte en giltig kalibrerings-QR-kod för Anytime. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
+    <string name="anytime_setup_qr_wrong_label">Det här verkar vara en produkt-/UDI-etikett, inte en kalibrerings-QR-kod. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrerings-QR-kod godkänd · K=%1$s R=%2$s · %3$d d</string>
 </resources>

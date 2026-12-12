@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.util.formatUiPercent
+
 import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.IconButtonDefaults
 import android.view.HapticFeedbackConstants
@@ -61,6 +63,8 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalIobCalculator
 import tk.glucodata.ui.ChartViewportSnapshot
 import tk.glucodata.ui.DashboardChartSection
+import tk.glucodata.ui.isRawHealthConnectStepBatch
+import tk.glucodata.ui.isRibbonExercise
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.JournalTimelineRow
 import tk.glucodata.ui.ReadingRow
@@ -72,7 +76,8 @@ import tk.glucodata.ui.ascendingByTimestamp
 import tk.glucodata.ui.rowTrendHistory
 import tk.glucodata.ui.uniqueRowKeys
 import tk.glucodata.ui.util.ConnectedButtonGroup
-import java.text.SimpleDateFormat
+import tk.glucodata.ui.util.createDisplayDateFormat
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -113,6 +118,7 @@ fun JournalScreen(
     journalEntries: List<JournalEntry>,
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
+    healthConnectActivityEnabled: Boolean = false,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
     onJournalEntryClick: ((JournalEntry) -> Unit)?,
@@ -159,11 +165,17 @@ fun JournalScreen(
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
     }
-    val filteredEntries = remember(journalEntries, selectedTypes) {
-        journalEntries.filter { it.type in selectedTypes }
+    val displayEntries = remember(journalEntries) { journalEntries.filterNot { it.isRawHealthConnectStepBatch() } }
+    val filteredEntries = remember(displayEntries, selectedTypes) {
+        displayEntries.filter { it.type in selectedTypes }
     }
-    val sections = remember(filteredEntries, sortedHistory, glucoseAnchors) {
-        buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors)
+    val healthConnectExerciseEntries = remember(filteredEntries) {
+        filteredEntries.filter { it.isRibbonExercise() }
+    }
+    val sectionLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val sectionTimeZone = java.util.TimeZone.getDefault()
+    val sections = remember(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone) {
+        buildJournalSections(filteredEntries, sortedHistory, glucoseAnchors, sectionLocale, sectionTimeZone)
     }
     // Not keyed on the history: the markers do not depend on it, and keying on
     // it rebuilt them — and so recomposed the chart — on every new reading.
@@ -209,7 +221,7 @@ fun JournalScreen(
 
             item(key = "journal-metrics") {
                 JournalMetricsPanel(
-                    entries = journalEntries,
+                    entries = displayEntries,
                     presetsById = presetsById,
                     showEiob = showEiob
                 )
@@ -230,6 +242,8 @@ fun JournalScreen(
                             dataBounds = timelineExtents?.let { ChartDataBounds(it.earliestMs, it.latestMs) },
                             onVisibleRangeChanged = onVisibleRangeChanged,
                             journalMarkers = markers,
+                            healthConnectActivity = healthConnectActivityEnabled && JournalEntryType.ACTIVITY in selectedTypes,
+                            healthConnectExerciseEntries = healthConnectExerciseEntries,
                             graphSmoothingMinutes = graphSmoothingMinutes,
                             graphCollapseMinutes = graphCollapseMinutes,
                             previewWindowMode = previewWindowMode,
@@ -522,7 +536,7 @@ private fun JournalMetricsPanel(
     val cobGrams = rememberJournalCob(nowMillis, entries)
     val iobUnits = activeInsulin?.iobUnits?.coerceAtLeast(0f) ?: 0f
     val eiobUnits = activeInsulin?.eiobUnits?.coerceAtLeast(0f) ?: 0f
-    val activeUntilFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val activeUntilFormatter = rememberDisplayDateFormat(dateSkeleton = "")
     val eiobText = if (showEiob) {
         stringResource(R.string.journal_metric_eiob, formatJournalIob(eiobUnits))
     } else {
@@ -535,7 +549,7 @@ private fun JournalMetricsPanel(
         stringResource(R.string.journal_no_active_insulin)
     } else {
         listOfNotNull(eiobText, untilText).joinToString(" · ")
-            .ifEmpty { stringResource(R.string.journal_active_now_percent, activeInsulin.weightedActivityPercent) }
+            .ifEmpty { stringResource(R.string.journal_active_now_percent, formatUiPercent(activeInsulin.weightedActivityPercent.toFloat())) }
     }
     val foodToday = todaysEntries
         .filter { it.type == JournalEntryType.CARBS }
@@ -627,7 +641,7 @@ private fun JournalMetricsPanel(
                                 R.string.journal_active_insulin_summary,
                                 summary.activeEntryCount,
                                 formatJournalDose(summary.totalUnits),
-                                summary.weightedActivityPercent
+                                formatUiPercent(summary.weightedActivityPercent.toFloat())
                             ),
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -774,10 +788,12 @@ private fun JournalTypeFilter(
 private fun buildJournalSections(
     entries: List<JournalEntry>,
     points: List<GlucosePoint>,
-    anchors: Map<Long, JournalGlucoseAnchor>?
+    anchors: Map<Long, JournalGlucoseAnchor>?,
+    locale: Locale,
+    timeZone: java.util.TimeZone,
 ): List<JournalDateSection> {
     if (entries.isEmpty()) return emptyList()
-    val formatter = SimpleDateFormat("MMM d", Locale.getDefault())
+    val formatter = createDisplayDateFormat("MMMd", null, locale, timeZone)
     val zone = ZoneId.systemDefault()
     val items = entries
         .groupBy { it.timestamp }

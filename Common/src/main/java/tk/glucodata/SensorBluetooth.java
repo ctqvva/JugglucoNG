@@ -949,6 +949,7 @@ public class SensorBluetooth {
         if (serial == null || serial.isEmpty()) {
             onMainSensorCleared();
         }
+        Notify.refreshAfterDisplaySourcesChanged();
     }
 
     /**
@@ -1108,6 +1109,7 @@ public class SensorBluetooth {
                 }
                 // Only now does the roster stop naming it. A redraw before this could still
                 // resolve the removed sensor, and a replacement has no reading to trigger one.
+                Notify.refreshAfterDisplaySourcesChanged();
                 GlucoseUpdateBroadcaster.sendNow();
                 return;
             } else {
@@ -1408,6 +1410,7 @@ public class SensorBluetooth {
             final String replacement = resolveReplacementSensorSerial(sensorId);
             setCurrentSensorSelection(replacement != null ? replacement : "");
         }
+        Notify.refreshAfterDisplaySourcesChanged();
         GlucoseUpdateBroadcaster.sendNow();
     }
 

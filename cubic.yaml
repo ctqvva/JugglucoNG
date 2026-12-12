@@ -38,6 +38,9 @@ reviews:
     - For changed UI, material product-design deficiencies and guideline
       violations are in scope even when functionality is correct.
     - Do not propose unrelated refactoring.
+    - Material unnecessary architecture or unauthorized cross-subsystem
+      changes introduced by this PR are review findings even if tests pass.
+      Apply the scope and managed-driver isolation rules below.
     - Group duplicate instances of the same underlying bug.
     - Do not inflate severity or invent findings to fill a list.
     - A declared, intentional behaviour change is not itself
@@ -50,6 +53,8 @@ reviews:
     migrations and phone/watch ownership require maintainer
     review. Flag undisclosed behaviour changes; do not demand
     that an already documented change be documented again.
+    Documentation is not approval; flag changes requiring explicit
+    maintainer approval when that approval is not evidenced.
 
     KNOWN INTENTIONAL PATTERNS:
     - curve/percentile.cpp and nearby nanovg code support
@@ -149,6 +154,31 @@ reviews:
 
 
   custom_rules:
+
+    - name: Architecture necessity and scope discipline
+      description: |
+        Review the PR against its requested objective, not just its internal consistency.
+        Report concrete, material scope expansion or unnecessary architecture introduced by the diff: production flags, persisted state, parallel pipelines, wrappers, abstractions or cross-subsystem changes with no necessary current requirement or that duplicate an existing contract.
+        Trace the existing mechanism and explain what can be removed or kept local, and the resulting maintenance or regression risk.
+        Temporary testing, diagnostics, speculative future needs, reviewer suggestions and tests written for the new mechanism are not sufficient justification.
+        Documentation is not maintainer approval.
+        Group by root cause; prefer deletion or reuse over extending a workaround.
+        Do not flag ordinary justified complexity, necessary safety checks, or pre-existing debt.
+      include:
+        - 'Common/src/**/java/**'
+        - 'Common/src/main/cpp/**'
+
+    - name: Managed driver isolation
+      description: |
+        New or materially changed managed sensor drivers must adapt to existing storage, current-reading, calibration, alarms, publication, synchronization and export contracts.
+        Flag driver PRs that change shared native/C++ or JNI, shared driver interfaces, alarm routing, Nightscout, LibreView, web server, exports or other downstream consumers solely for sensor-specific behavior or temporary testing, unless explicitly approved by the maintainer.
+        Identify the changed boundary and why the driver-local or existing contract suffices; if a shared capability is genuinely missing, require a narrowly scoped justified change with maintainer approval, preferably separate.
+        Normal sensor registration, setup, resources, existing API calls, and necessary driver-local safety and lifecycle logic are allowed.
+        Do not recommend bypassing validation or releasing unsafe readings to remove a gate; keep unvalidated testing isolated and require validation before release.
+        Report one material finding per underlying boundary violation, not per file.
+      include:
+        - 'Common/src/**/java/**'
+        - 'Common/src/main/cpp/**'
 
     - name: CGM values, calibration and time correctness
       description: |

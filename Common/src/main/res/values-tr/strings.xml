@@ -726,7 +726,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="accuchek_scan_instruction">Accu-Chek SmartGuide sensörünüzdeki veri matrisini tarayın</string>
     <string name="accuchek_setup_title">Accu-Chek Kurulumu</string>
     <string name="add_sensor">Sensör ekle</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Gelişmiş</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Bağlı!</string>
     <string name="aidex_connecting_to">%1$s\'a bağlanılıyor…</string>
@@ -773,7 +773,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Kalibrasyon</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Kalibrasyon algoritması</string>
     <string name="calibrations">Calibrations</string>
     <string name="caresens_air_scan_instruction">CareSens Air paketinizdeki sensör kodunu tarayın</string>
     <string name="caresens_air_setup_title">CareSens Hava Kurulumu</string>
@@ -820,8 +820,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="finddevices">"Find devices"</string>
     <string name="finish_setup">Bitiş</string>
     <string name="floatglucoseshort">@string/floatglucose</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Sensör listeden kaldırılacak. Yeniden taranırsa tekrar görünebilir.</string>
+    <string name="forget_sensor_title">Sensör unutulsun mu?</string>
     <string name="gvi">GVI</string>
     <string name="gvi_excellent">Çok dengeli</string>
     <string name="gvi_good">Dengeli</string>
@@ -836,11 +836,11 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="insights">Analizler</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Otomatik kalibrasyon verilerini koru</string>
+    <string name="keep_data">Sensör bilgilerini koru</string>
     <string name="remove_sensor_history">Glikoz geçmişini sil</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Son BLE durumu</string>
     <string name="last_ble_error">Son BLE hatası</string>
     <string name="sensor_connection_log">Bağlantı günlüğü</string>
     <string name="libre_setup_done">Bitti</string>
@@ -916,7 +916,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="min_glucose">Min.</string>
     <string name="newdata">"New data"</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Glikoz seviyelerinizi takip etmeye başlamak için bir sürekli glikoz ölçüm cihazı bağlayın.</string>
     <string name="no_sensor_title">Bağlı sensör yok</string>
     <string name="nonewdata">"No new data"</string>
     <string name="nothing"></string>
@@ -954,7 +954,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="scan_accuchek">Accu-Chek\'i tarayın</string>
     <string name="scan_caresens_air">CareSens Air\'i tarayın</string>
     <string name="schedules">Schedules</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adres</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Başlatıldı</string>
@@ -967,9 +967,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="statistics_subtitle">Glikoz analiziniz</string>
     <string name="statistics_title">İstatistikler</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Açık</string>
+    <string name="theme_system">Sistem varsayılanı</string>
+    <string name="theme_title">Tema</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -1001,7 +1001,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="turn_udp_port_default">Varsayılan: 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN, STUN için kullanılmadan önce yapılandırılmalıdır</string>
     <string name="turnservers">TURN sunucuları</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Sensör yeniden başlatılacak ve otomatik kalibrasyon algoritması sıfırlanacak.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="urli">URLi/Lyumjev/insulin lispro-aabc</string>
@@ -1771,7 +1771,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_metric_insulin_today">Bugünkü insülin</string>
     <string name="journal_metric_activity_today">Bugünkü aktivite</string>
     <string name="journal_no_active_insulin">Aktif insülin yok</string>
-    <string name="journal_active_now_percent">%1$d%% aktif</string>
+    <string name="journal_active_now_percent">%1$s aktif</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Aktif karbonhidrat %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2020,7 +2020,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_active_insulin_subtitle">IOB ve tahminlere dahil edilir</string>
     <string name="journal_use_for_calculation">Hesaplamalarda kullan</string>
     <string name="journal_use_for_calculation_subtitle">Doz ve karbonhidrat önerilerine izin verir</string>
-    <string name="journal_active_insulin_summary">%1$d doz · %2$s Ü · şu an %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d doz · %2$s Ü · şu an %3$s</string>
     <string name="journal_active_insulin_until">%1$s saatine kadar aktif</string>
     <string name="alert_delivery_notification">Bildirim</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2230,8 +2230,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="alert_falling_fast">Hızlı Düşmek</string>
     <string name="alert_rising_fast">Hızla Yükseliyor</string>
     <string name="dashboard_show_delta_desc">Trend okunun altındaki delta aralığında ölçülen değişiklik</string>
-    <string name="dashboard_show_delta_title">Gösterge tablosundaki Delta (Δ)</string>
-    <string name="delta_alarm_interval_follow">Δ gibi (%1$d dk)</string>
+    <string name="dashboard_show_delta_title">Gösterge tablosundaki Delta</string>
+    <string name="delta_alarm_interval_follow">delta gibi (%1$d dk)</string>
     <string name="delta_alarm_interval_label">Değişimi şu sürede say</string>
     <string name="delta_border_above_label">Yalnızca yukarıda alarm</string>
     <string name="delta_border_below_label">Yalnızca aşağıda alarm</string>
@@ -2241,8 +2241,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="delta_early_trigger_label">Erken tetikleme</string>
     <string name="delta_interval_1min">1 dakika</string>
     <string name="delta_interval_5min">5 dakika</string>
-    <string name="delta_interval_desc">Δ okuması için zaman penceresi; düşme/yükselme alarmları, kendi pencereleri verilmediği sürece bunu takip eder</string>
-    <string name="delta_interval_title">Delta (Δ) aralığı</string>
+    <string name="delta_interval_desc">delta okuması için zaman penceresi; düşme/yükselme alarmları, kendi pencereleri verilmediği sürece bunu takip eder</string>
+    <string name="delta_interval_title">Delta aralığı</string>
     <string name="falling_fast_explanation">Değer %5$s değerinde veya altındayken, her biri en az %3$s (≈ %4$d sürekli düşüş dakikası) düşen %1$d ardışık %2$d dakikalık aralıklardan sonra uyarı verir. Tahmin yok, sadece ham trend.</string>
     <string name="glucose_palette_band_high">Yüksek</string>
     <string name="glucose_palette_band_in_range">Hedef aralıkta</string>
@@ -2264,9 +2264,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="glucose_palette_reset_all">Tüm renkleri sıfırla</string>
     <string name="glucose_palette_title">Glikoz renkleri</string>
     <string name="notification_show_delta_desc">Okun yanındaki delta aralığında ölçülen değişiklik</string>
-    <string name="notification_show_delta_title">Deltayı göster (Δ)</string>
-    <string name="display_show_delta_title">Deltayı göster (Δ)</string>
-    <string name="widget_show_delta_title">Widget deltası (Δ)</string>
+    <string name="notification_show_delta_title">Deltayı göster</string>
+    <string name="display_show_delta_title">Deltayı göster</string>
+    <string name="widget_show_delta_title">Widget deltası</string>
     <string name="rising_fast_explanation">Değer %5$s değerinde veya üzerindeyken her biri en az %3$s (≈ %4$d sürekli yükseliş dakikası) kadar yükselen %1$d ardışık %2$d dakikalık aralıklardan sonra uyarır. Tahmin yok, sadece ham trend.</string>
     <string name="sensor_expiry_warnings_desc">Seçilen her zaman sensör başına bir kez uyarır</string>
     <string name="sensor_expiry_warnings_title">Süresi dolmadan uyar</string>
@@ -2369,7 +2369,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="risk_low">Düşük</string>
     <string name="risk_moderate">Orta</string>
     <string name="risk_high">Yüksek</string>
-    <string name="stats_coverage_active">Etkin %%%1$d</string>
+    <string name="stats_coverage_active">Etkin %1$s</string>
     <string name="stats_tight_range_chip">Dar %%%1$d</string>
     <string name="stats_tight_range">Dar aralık</string>
     <string name="stats_tight_range_description">%1$s aralığındaki süre — hedef bandınızdan bir kademe dar; günün diyabetsiz değerlere ne kadar yakın kaldığını gösterir.</string>
@@ -3653,4 +3653,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
     <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
     <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
+    <string name="anytime_setup_qr_invalid">Bu, geçerli bir Anytime kalibrasyon QR kodu değil. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
+    <string name="anytime_setup_qr_wrong_label">Bu bir kalibrasyon QR kodu değil, ürün/UDI etiketi gibi görünüyor. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrasyon QR kodu kabul edildi · K=%1$s R=%2$s · %3$d gün</string>
 </resources>

@@ -33,6 +33,24 @@ class WearSealedDisplaySyncTests {
     }
 
     @Test
+    fun liveEndUsesAnOptionalHeaderBitWithoutChangingTheHistoryPayload() {
+        fun encode(final: Boolean = true, live: Boolean = false, repair: Long = 0L) =
+            WearSync2.encodeChunk(
+                serial, longArrayOf(1_795_000_020L, 1100L, 1080L),
+                0, 1, final, 0L, false, false, null, null,
+                repairTicket = repair, watchLiveEnd = live,
+            )
+
+        val backfill = encode()
+        val live = encode(live = true)
+        assertEquals(1, backfill[1].toInt()) // Existing final bit.
+        assertEquals(17, live[1].toInt()) // Existing final bit plus optional live bit.
+        assertTrue(backfill.drop(2) == live.drop(2))
+        assertEquals(0, encode(final = false, live = true)[1].toInt())
+        assertEquals(3, encode(live = true, repair = 72L)[1].toInt())
+    }
+
+    @Test
     fun chunkEncodesAndDecodesSealedTrailerAlongsideLibre3GridTrailer() {
         val baseSec = 1_795_000_020L
         val triples = longArrayOf(
