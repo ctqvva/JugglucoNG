@@ -235,7 +235,10 @@ class SibionicsGs1ProBleManager(
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
         val savedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
         lastPersistedWatermark = savedWatermark
-        storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark)
+        storagePolicy = SibionicsGs1ProStoragePolicy(
+            savedWatermark,
+            SibionicsRegistry.loadGs1ProDelta10(context, SerialNumber),
+        )
         SibionicsRegistry.loadGs1ProLatestReading(context, SerialNumber).let { latest ->
             if (latest.timeMs > 0L && latest.autoMgdl.isFinite() && latest.autoMgdl > 0f) {
                 latestReadingTimeMs = latest.timeMs
@@ -966,8 +969,8 @@ class SibionicsGs1ProBleManager(
     private data class StoredReading(
         val index: Int,
         val sampleMs: Long,
-        /** Auto lane: display field converted to mg/dL, NaN on sentinel
-         *  minutes (between the sensor's five-minute display updates). */
+        /** Auto lane: firmware display at anchor records, delta-carried
+         *  decrypted current between anchors, NaN before the first anchor. */
         val autoMgdl: Float,
         /** Raw lane: decrypted current field converted to mg/dL
          *  (one-minute intermediate), NaN when implausible/warm-up. */
@@ -1040,6 +1043,13 @@ class SibionicsGs1ProBleManager(
         }
         val decisions = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
         persistWatermarkLocked()
+        synchronized(storeLock) {
+            if (storagePolicy.anchorUpdated) {
+                storagePolicy.latestDelta10?.let { delta ->
+                    Applic.app?.let { SibionicsRegistry.saveGs1ProDelta10(it, SerialNumber, delta) }
+                }
+            }
+        }
         val readings = ArrayList<StoredReading>(decisions.size)
         val driftDropped = ArrayList<Int>()
         for (decision in decisions) {
@@ -1223,7 +1233,7 @@ class SibionicsGs1ProBleManager(
             } else {
                 latestRateMgdlPerMin
             }
-            // Stock lanes carry Auto (display) + Raw (decrypted current,
+            // Stock lanes carry Auto (display-anchored delta-carried) + Raw (decrypted current,
             // provisional) so the established Auto/Raw/Auto+Raw view modes
             // compare them through the normal UI. Raw stays out of
             // treatment automation until validated: publication itself is

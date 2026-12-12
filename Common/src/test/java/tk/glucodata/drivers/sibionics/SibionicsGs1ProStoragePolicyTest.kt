@@ -74,15 +74,66 @@ class SibionicsGs1ProStoragePolicyTest {
         assertEquals(1, live.size)
         assertEquals(115 / 10f * 18f, live[0].autoMgdl!!, 0.001f)
         assertEquals(120 / 10f * 18f, live[0].rawMgdl!!, 0.001f)
-        // Earlier backfill minutes evaluate identically regardless of order.
+        // Earlier backfill minutes evaluate identically regardless of order:
+        // no floor anchor at 55 yet, so the latest-delta resume fallback
+        // (60's -5) carries it: 121-5=116.
         val mid = policy.evaluate(listOf(rec(55, currentPlain = 121)))
         assertEquals(1, mid.size)
-        assertNull(mid[0].autoMgdl)
+        assertEquals(116 / 10f * 18f, mid[0].autoMgdl!!, 0.001f)
         assertEquals(121 / 10f * 18f, mid[0].rawMgdl!!, 0.001f)
         val early = policy.evaluate(listOf(rec(20, currentPlain = 119, displayPlain = 114)))
         assertEquals(1, early.size)
         assertEquals(114 / 10f * 18f, early[0].autoMgdl!!, 0.001f)
         assertEquals(119 / 10f * 18f, early[0].rawMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun deltaCarriesBetweenDisplayAnchors() {
+        // Established GS1-classic live mechanism: Auto between five-minute
+        // firmware displays = decrypted current + last anchor delta
+        // (display - current at the anchor), refreshed at each anchor.
+        val policy = SibionicsGs1ProStoragePolicy()
+        val decisions = policy.evaluate(
+            listOf(
+                rec(60, currentPlain = 110, displayPlain = 100), // anchor delta -10
+                rec(61, currentPlain = 112), // sentinel display -> 102
+                rec(62, currentPlain = 108), // -> 98
+                rec(65, currentPlain = 120, displayPlain = 105), // anchor delta -15
+                rec(66, currentPlain = 118), // -> 103
+            ),
+        )
+        assertEquals(listOf(60, 61, 62, 65, 66), decisions.map { it.index })
+        assertEquals(100 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
+        assertEquals(102 / 10f * 18f, decisions[1].autoMgdl!!, 0.001f)
+        assertEquals(98 / 10f * 18f, decisions[2].autoMgdl!!, 0.001f)
+        assertEquals(105 / 10f * 18f, decisions[3].autoMgdl!!, 0.001f)
+        assertEquals(103 / 10f * 18f, decisions[4].autoMgdl!!, 0.001f)
+        // Raw lane always carries the untouched decrypted current.
+        assertEquals(112 / 10f * 18f, decisions[1].rawMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun backfillUsesFloorAnchorNotFutureAnchor() {
+        // Ascending backfill: minutes before the first anchor have no Auto;
+        // minutes after it inherit ITS delta (not a later live anchor's).
+        val policy = SibionicsGs1ProStoragePolicy()
+        val decisions = policy.evaluate(
+            listOf(
+                rec(47, currentPlain = 120),
+                rec(48, currentPlain = 100, displayPlain = 90), // delta -10
+                rec(49, currentPlain = 115),
+            ),
+        )
+        assertNull(decisions[0].autoMgdl)
+        assertEquals(90 / 10f * 18f, decisions[1].autoMgdl!!, 0.001f)
+        assertEquals(105 / 10f * 18f, decisions[2].autoMgdl!!, 0.001f)
+    }
+
+    @Test
+    fun persistedDeltaSeedsResumeFallback() {
+        val policy = SibionicsGs1ProStoragePolicy(initialDelta10 = -7)
+        val decisions = policy.evaluate(listOf(rec(80, currentPlain = 120)))
+        assertEquals(113 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
     }
 
     @Test
