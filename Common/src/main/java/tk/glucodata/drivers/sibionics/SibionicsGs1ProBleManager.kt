@@ -128,8 +128,11 @@ class SibionicsGs1ProBleManager(
     /** Lane validity + decided-progress policy (see its KDoc). Rebuilt at
      *  restore from the persisted watermark/first-display prefs. */
     private var storagePolicy = SibionicsGs1ProStoragePolicy()
-    private var lastPersistedWatermark: Int = 0
-    private var lastPersistedAnchorIndex: Int = -1
+    private var lastPersistedProgress: SibionicsRegistry.Gs1ProProgress? = null
+    /** True while records are held uncommitted because the phone clock makes
+     *  their sensor-clock timestamps look future-dated (rollback). Cleared
+     *  when a page stores cleanly again (reconnect re-fetches the gap). */
+    @Volatile private var driftBlocked: Boolean = false
     private var nativeShellStartSec: Long = 0L
     private val mirrorLock = Any()
     private val storeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
@@ -218,6 +221,7 @@ class SibionicsGs1ProBleManager(
             val normalized = ManagedSensorViewModeStore.sanitize(value)
             viewModeValue = normalized
             ManagedSensorViewModeStore.write(Applic.app, SerialNumber, normalized)
+            syncNativeViewMode()
         }
 
     fun restoreFromPersistence(context: Context) {
@@ -234,14 +238,17 @@ class SibionicsGs1ProBleManager(
         refreshSetupRecord(context)
         addressAtRestore = restored?.address?.takeIf { it.isNotBlank() }
         activationAnchorMs = SibionicsRegistry.loadGs1ProAnchorSec(context, SerialNumber) * 1000L
-        val savedWatermark = SibionicsRegistry.loadGs1ProWatermark(context, SerialNumber)
-        lastPersistedWatermark = savedWatermark
-        SibionicsRegistry.loadGs1ProAnchor(context, SerialNumber)?.let { (anchorIndex, delta10) ->
-            lastPersistedAnchorIndex = anchorIndex
-            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark, anchorIndex to delta10)
-        } ?: run {
-            storagePolicy = SibionicsGs1ProStoragePolicy(savedWatermark)
-        }
+        val progress = SibionicsRegistry.loadGs1ProProgress(context, SerialNumber)
+        lastPersistedProgress = progress
+        storagePolicy = SibionicsGs1ProStoragePolicy(
+            initialWatermark = progress.watermark,
+            seededAnchors = progress.anchor?.let { mapOf(it) } ?: emptyMap(),
+            seededPendingRevisions = progress.pendingRevisions.mapValues { (index, pair) ->
+                SibionicsGs1ProStoragePolicy.Decision(index, pair.first, pair.second, 0f)
+            },
+        )
+        viewModeValue = ManagedSensorViewModeStore.read(context, SerialNumber, viewModeValue)
+        syncNativeViewMode()
         SibionicsRegistry.loadGs1ProLatestReading(context, SerialNumber).let { latest ->
             if (latest.timeMs > 0L && latest.autoMgdl.isFinite() && latest.autoMgdl > 0f) {
                 latestReadingTimeMs = latest.timeMs
@@ -1046,26 +1053,31 @@ class SibionicsGs1ProBleManager(
         }
         val evaluation = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
         val decisions = evaluation.decisions
-        persistWatermarkLocked()
-        persistAnchorLocked()
-        // Revisions rewrite rows evaluated before a late anchor landed;
-        // merge them into this batch's store (idempotent by timestamp/slot).
-        val revisionReadings = evaluation.revisions.mapNotNull { revision ->
-            val sampleMs = activationAnchorMs + revision.index * RECORD_INTERVAL_MS
-            if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
-                null
-            } else {
-                StoredReading(
-                    index = revision.index,
-                    sampleMs = sampleMs,
-                    autoMgdl = revision.autoMgdl ?: Float.NaN,
-                    rawMgdl = revision.rawMgdl ?: Float.NaN,
-                    tempC = revision.tempC,
-                )
+        // Persist decided progress + pending revisions before attempting IO:
+        // a kill here must resume with revisions still owed, not lost.
+        persistProgressLocked()
+        // All pending revisions (just emitted plus retries from earlier
+        // failed batches / previous process) ride this batch's store.
+        val pendingRevisions = synchronized(storeLock) { storagePolicy.pendingRevisionDecisions() }
+        val decisionIndexes = decisions.mapTo(mutableSetOf()) { it.index }
+        val revisionReadings = pendingRevisions
+            .filter { it.index !in decisionIndexes }
+            .mapNotNull { revision ->
+                val sampleMs = activationAnchorMs + revision.index * RECORD_INTERVAL_MS
+                if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
+                    null
+                } else {
+                    StoredReading(
+                        index = revision.index,
+                        sampleMs = sampleMs,
+                        autoMgdl = revision.autoMgdl ?: Float.NaN,
+                        rawMgdl = revision.rawMgdl ?: Float.NaN,
+                        tempC = revision.tempC,
+                    )
+                }
             }
-        }
         if (revisionReadings.isNotEmpty()) {
-            Log.i(TAG, "revising ${revisionReadings.size} record(s) with late anchor(s)")
+            Log.i(TAG, "revising ${revisionReadings.size} record(s) with pending correction(s)")
         }
         val readings = ArrayList<StoredReading>(decisions.size)
         val driftDropped = ArrayList<Int>()
@@ -1084,12 +1096,21 @@ class SibionicsGs1ProBleManager(
             }
         }
         if (driftDropped.isNotEmpty()) {
-            // Time-invalid records are intentionally not stored; decide them
-            // so progress does not stall on them across reconnects.
-            synchronized(storeLock) {
-                storagePolicy.commitStored(driftDropped)
-                persistWatermarkLocked()
-                persistAnchorLocked()
+            // Phone-clock rollback (or similar) makes sensor-clock sample
+            // times look future-dated. These records are neither stored nor
+            // decided: the watermark stays behind them and a later session
+            // re-fetches them once the phone clock is corrected. Marking
+            // them processed here would permanently lose the history.
+            driftBlocked = true
+            Log.w(
+                TAG,
+                "page records not stored (phone clock?): indexes=$driftDropped " +
+                    "serial=$SerialNumber",
+            )
+        } else if (driftBlocked && readings.isNotEmpty()) {
+            driftBlocked = false
+            handler.post {
+                if (!stop) reconnectNow("phone clock recovered; re-fetching drift-blocked history", 0L)
             }
         }
         val skipped = action.records.size - readings.size
@@ -1128,8 +1149,7 @@ class SibionicsGs1ProBleManager(
             if (mirrored && storedRoom) {
                 synchronized(storeLock) {
                     storagePolicy.commitStored(readings.map { it.index })
-                    persistWatermarkLocked()
-                    persistAnchorLocked()
+                    persistProgressLocked()
                 }
                 Log.i(
                     TAG,
@@ -1139,17 +1159,37 @@ class SibionicsGs1ProBleManager(
                 readings.filter { it.hasRaw }.maxByOrNull { it.index }?.let {
                     noteRaw(it.index, it.rawMgdl)
                 }
-                // A revision of the currently-displayed Auto record updates
-                // the snapshot value (no re-publication; history is corrected).
+                // A revision of the currently-displayed Auto record corrects
+                // the persisted snapshot and invalidates its trend (the
+                // previous point is unknown after correction). No live event
+                // or alarm is emitted for historical corrections.
                 revisionReadings
                     .filter { it.index == latestIndex && it.hasAuto }
                     .maxByOrNull { it.index }
-                    ?.let { latestGlucoseMgdl = it.autoMgdl }
-                // Live publication follows the Auto lane only: raw-only
-                // minutes update history/graph/snapshot-raw, never the
-                // current Auto measurement.
+                    ?.let { revised ->
+                        latestGlucoseMgdl = revised.autoMgdl
+                        latestRateMgdlPerMin = Float.NaN
+                        Applic.app?.let {
+                            SibionicsRegistry.saveGs1ProLatestReading(
+                                it,
+                                SerialNumber,
+                                SibionicsRegistry.Gs1ProLatestReading(
+                                    timeMs = latestReadingTimeMs,
+                                    autoMgdl = revised.autoMgdl,
+                                    rawMgdl = if (latestHasRaw) latestRawMgdl else Float.NaN,
+                                    autoIndex = revised.index,
+                                    rawIndex = latestRawIndex,
+                                ),
+                            )
+                        }
+                    }
+                // Live publication follows fresh Auto records only: recovered
+                // history populates history/snapshot without publishing stale
+                // measurements as live data.
                 val newestAuto = readings.filter { it.hasAuto }.maxByOrNull { it.index }
-                if (newestAuto != null) {
+                if (newestAuto != null &&
+                    SibionicsGs1ProStoragePolicy.isFreshForLivePublish(newestAuto.sampleMs, arrivalMs)
+                ) {
                     handler.post { publishLiveReading(newestAuto) }
                 }
             } else {
@@ -1197,27 +1237,33 @@ class SibionicsGs1ProBleManager(
      * records before the watermark were already revised in-session when
      * their anchors landed. Caller holds storeLock (or enters it here).
      */
-    private fun persistAnchorLocked() {
+    /**
+     * Persist decided progress (watermark + floor anchor + pending
+     * revisions) in one prefs transaction when it changed, so process
+     * death can never leave watermark/anchor/revisions divergent.
+     */
+    private fun persistProgressLocked() {
         synchronized(storeLock) {
-            val candidate = storagePolicy.persistableAnchor()
-            if (candidate != null && candidate.first > lastPersistedAnchorIndex) {
-                lastPersistedAnchorIndex = candidate.first
-                Applic.app?.let {
-                    SibionicsRegistry.saveGs1ProAnchor(it, SerialNumber, candidate.first, candidate.second)
-                }
+            val progress = SibionicsRegistry.Gs1ProProgress(
+                watermark = storagePolicy.watermark,
+                anchor = storagePolicy.persistableAnchor(),
+                pendingRevisions = storagePolicy.pendingRevisions.mapValues {
+                    it.value.autoMgdl to it.value.rawMgdl
+                },
+            )
+            if (progress != lastPersistedProgress) {
+                lastPersistedProgress = progress
+                Applic.app?.let { SibionicsRegistry.saveGs1ProProgress(it, SerialNumber, progress) }
             }
         }
     }
 
-    /** Persist the policy watermark when it changed. */
-    private fun persistWatermarkLocked() {
-        synchronized(storeLock) {
-            val watermark = storagePolicy.watermark
-            if (watermark != lastPersistedWatermark) {
-                lastPersistedWatermark = watermark
-                Applic.app?.let { SibionicsRegistry.saveGs1ProWatermark(it, SerialNumber, watermark) }
-            }
-        }
+    /** Keep the native shell's view mode in step with the Kotlin selection
+     *  (established Sibionics pattern), so native graph lane choice matches
+     *  live publication for both live and recovered rows. */
+    private fun syncNativeViewMode() {
+        runCatching { Natives.setSensorViewMode(SerialNumber, viewModeValue) }
+            .onFailure { Log.stack(TAG, "syncNativeViewMode", it) }
     }
 
     /** Newest Raw-lane value for the snapshot; index-guarded so a delayed
@@ -1237,6 +1283,13 @@ class SibionicsGs1ProBleManager(
      *  batch already succeeded before this runs. */
     private fun publishLiveReading(reading: StoredReading) {
         if (!reading.hasAuto) return
+        if (!SibionicsGs1ProStoragePolicy.isFreshForLivePublish(
+                reading.sampleMs,
+                System.currentTimeMillis(),
+            )
+        ) {
+            return
+        }
         if (stop || (reading.index <= latestIndex && latestReadingTimeMs > 0L)) return
         val previousTime = latestReadingTimeMs
         val previousValue = latestGlucoseMgdl
@@ -1327,6 +1380,7 @@ class SibionicsGs1ProBleManager(
             // gate even after the shell exists (gate flips take effect on
             // the next page without a reconnect).
             Natives.setSensorNoExternalOutput(name, !validationGateOpen())
+            syncNativeViewMode()
             // Native scales glucose x10 internally; callers pass mg/dL / 10.
             val times = LongArray(readings.size) { readings[it].sampleMs / 1000L }
             val values = FloatArray(readings.size) { readings[it].storedAutoMgdl / 10f }

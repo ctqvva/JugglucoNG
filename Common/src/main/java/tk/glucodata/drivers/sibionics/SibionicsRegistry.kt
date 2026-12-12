@@ -51,6 +51,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_WATERMARK_PREFIX = "sibionics_managed_gs1pro_watermark_"
     private const val PREF_GS1PRO_DELTA10_PREFIX = "sibionics_managed_gs1pro_delta10_"
     private const val PREF_GS1PRO_ANCHOR_INDEX_PREFIX = "sibionics_managed_gs1pro_anchor_idx_"
+    private const val PREF_GS1PRO_PENDING_PREFIX = "sibionics_managed_gs1pro_pending_"
     private const val PREF_GS1PRO_LATEST_TIME_PREFIX = "sibionics_managed_gs1pro_latest_time_"
     private const val PREF_GS1PRO_LATEST_AUTO_PREFIX = "sibionics_managed_gs1pro_latest_auto_"
     private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
@@ -507,6 +508,7 @@ object SibionicsRegistry {
                 remove(PREF_GS1PRO_WATERMARK_PREFIX + id)
                 remove(PREF_GS1PRO_DELTA10_PREFIX + id)
                 remove(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + id)
+                remove(PREF_GS1PRO_PENDING_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_TIME_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_AUTO_PREFIX + id)
                 remove(PREF_GS1PRO_LATEST_RAW_PREFIX + id)
@@ -1079,31 +1081,62 @@ object SibionicsRegistry {
      * (The shared last-index pref is a max-stored index and must not be
      * used as a backfill cursor — a live jump would strand older gaps.)
      */
-    fun loadGs1ProWatermark(context: Context, sensorId: String): Int =
-        prefs(context).getInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, 0)
+    /**
+     * Durable reconstruction progress, written in ONE prefs transaction so
+     * watermark, floor anchor and pending revisions can never diverge
+     * across process death: [watermark] decided indexes, [anchor] the
+     * floor anchor at that watermark, [pendingRevisions] corrections
+     * emitted but not yet confirmed stored (index -> (auto, raw) mg/dL).
+     */
+    data class Gs1ProProgress(
+        val watermark: Int,
+        val anchor: Pair<Int, Int>?,
+        val pendingRevisions: Map<Int, Pair<Float?, Float?>>,
+    )
 
-    /** Persisted display anchor (record index, delta display-current in
-     *  mmol/L x10) for resume fallback; null when never learned. The index
-     *  travels with the delta so a correction is never applied to records
-     *  before the anchor it came from. */
-    fun loadGs1ProAnchor(context: Context, sensorId: String): Pair<Int, Int>? {
-        val index = prefs(context).getInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, -1)
-        if (index < 0) return null
-        val delta = prefs(context).getInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, Int.MIN_VALUE)
-        if (delta == Int.MIN_VALUE) return null
-        return index to delta
+    fun loadGs1ProProgress(context: Context, sensorId: String): Gs1ProProgress {
+        val prefs = prefs(context)
+        val watermark = prefs.getInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, 0).coerceAtLeast(0)
+        val anchorIndex = prefs.getInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, -1)
+        val anchorDelta = prefs.getInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, Int.MIN_VALUE)
+        val anchor = if (anchorIndex >= 0 && anchorDelta != Int.MIN_VALUE) {
+            anchorIndex to anchorDelta
+        } else {
+            null
+        }
+        val pending = mutableMapOf<Int, Pair<Float?, Float?>>()
+        prefs.getString(PREF_GS1PRO_PENDING_PREFIX + sensorId, null)?.let { encoded ->
+            for (entry in encoded.split(';')) {
+                if (entry.isEmpty()) continue
+                val parts = entry.split(',')
+                if (parts.size != 3) continue
+                val index = parts[0].toIntOrNull() ?: continue
+                fun lane(token: String): Float? =
+                    if (token == "n") null else token.toIntOrNull()?.let { it / 1000f }
+                pending[index] = lane(parts[1]) to lane(parts[2])
+            }
+        }
+        return Gs1ProProgress(watermark, anchor, pending)
     }
 
-    fun saveGs1ProAnchor(context: Context, sensorId: String, anchorIndex: Int, delta10: Int) {
-        prefs(context).edit()
-            .putInt(PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId, anchorIndex)
-            .putInt(PREF_GS1PRO_DELTA10_PREFIX + sensorId, delta10)
-            .apply()
-    }
-
-    fun saveGs1ProWatermark(context: Context, sensorId: String, watermark: Int) {
-        if (watermark < 0) return
-        prefs(context).edit().putInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, watermark).apply()
+    fun saveGs1ProProgress(context: Context, sensorId: String, progress: Gs1ProProgress) {
+        fun enc(v: Float?): String =
+            if (v == null || !v.isFinite()) "n" else kotlin.math.round(v * 1000f).toString()
+        val pending = progress.pendingRevisions.entries
+            .sortedBy { it.key }
+            .joinToString(";") { (index, pair) -> "$index,${enc(pair.first)},${enc(pair.second)}" }
+        prefs(context).edit().apply {
+            putInt(PREF_GS1PRO_WATERMARK_PREFIX + sensorId, progress.watermark.coerceAtLeast(0))
+            putInt(
+                PREF_GS1PRO_ANCHOR_INDEX_PREFIX + sensorId,
+                progress.anchor?.first ?: -1,
+            )
+            putInt(
+                PREF_GS1PRO_DELTA10_PREFIX + sensorId,
+                progress.anchor?.second ?: Int.MIN_VALUE,
+            )
+            putString(PREF_GS1PRO_PENDING_PREFIX + sensorId, pending)
+        }.apply()
     }
 
     data class Gs1ProLatestReading(

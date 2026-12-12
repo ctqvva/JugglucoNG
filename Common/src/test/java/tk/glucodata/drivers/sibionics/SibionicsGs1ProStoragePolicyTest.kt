@@ -134,7 +134,7 @@ class SibionicsGs1ProStoragePolicyTest {
         // Seeded anchor (index 75, delta -7): record 80 is within the
         // 15-record correction age -> carried; record 91 is beyond it ->
         // Auto absent (Raw still stored), never extrapolated indefinitely.
-        val policy = SibionicsGs1ProStoragePolicy(seededAnchor = 75 to -7)
+        val policy = SibionicsGs1ProStoragePolicy(seededAnchors = mapOf(75 to -7))
         val fresh = policy.evaluate(listOf(rec(80, currentPlain = 120))).decisions
         assertEquals(113 / 10f * 18f, fresh[0].autoMgdl!!, 0.001f)
         val stale = policy.evaluate(listOf(rec(91, currentPlain = 120))).decisions
@@ -155,7 +155,7 @@ class SibionicsGs1ProStoragePolicyTest {
 
     @Test
     fun olderBackfillAnchorDoesNotBecomeNewest() {
-        val policy = SibionicsGs1ProStoragePolicy(seededAnchor = 100 to -3)
+        val policy = SibionicsGs1ProStoragePolicy(seededAnchors = mapOf(100 to -3))
         policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90))).decisions
         assertEquals(100, policy.newestAnchorIndex)
         assertEquals(-3, policy.deltaAtNewestAnchor())
@@ -303,14 +303,125 @@ class SibionicsGs1ProStoragePolicyTest {
         val firstHalf = SibionicsGs1ProStoragePolicy()
         val firstMap = applyAll(firstHalf, listOf((1..10).toList(), (11..20).toList()))
         val restarted = SibionicsGs1ProStoragePolicy(
-            firstHalf.watermark,
-            firstHalf.persistableAnchor(),
+            initialWatermark = firstHalf.watermark,
+            seededAnchors = firstHalf.persistableAnchor()?.let { mapOf(it) } ?: emptyMap(),
         )
         val secondMap = applyAll(restarted, listOf((21..30).toList()))
         assertEquals(chronological, firstMap + secondMap)
 
         // Pre-first-anchor minutes (1..4) are Auto-absent in every ordering;
         // post-anchor minutes carry floor-anchor deltas identically.
+        assertNull(chronological.getValue(1))
+        assertNull(shuffled.getValue(1))
+        assertEquals((currentPlain(21) + deltaAt(20)) / 10f * 18f, chronological.getValue(21)!!, 0.001f)
+        assertEquals((currentPlain(29) + deltaAt(25)) / 10f * 18f, shuffled.getValue(29)!!, 0.001f)
+    }
+
+    @Test
+    fun failedRevisionStaysPendingAndRetriesAfterReconnectAndRestart() {
+        // Records 51,52 evaluated raw-only (no anchor yet) and committed.
+        val policy = SibionicsGs1ProStoragePolicy(initialWatermark = 49)
+        val first = policy.evaluate(listOf(rec(51, currentPlain = 120), rec(52, currentPlain = 121)))
+        policy.commitStored(first.decisions.map { it.index })
+        // Watermark stays at 49: index 50 (the future anchor) is missing.
+        assertEquals(49, policy.watermark)
+        // Late anchor at 50 lands: revisions for 51,52 emitted and pending.
+        val second = policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
+        assertEquals(listOf(51, 52), second.revisions.map { it.index })
+        assertEquals(setOf(51, 52), policy.pendingRevisions.keys)
+        // Simulated failed revision store: nothing committed. Reconnect in
+        // the same process re-offers the pending revisions for retry.
+        assertEquals(listOf(51, 52), policy.pendingRevisionDecisions().map { it.index })
+        // Process restart: seeded from persisted watermark/floor anchor/pending.
+        val restarted = SibionicsGs1ProStoragePolicy(
+            initialWatermark = policy.watermark,
+            seededAnchors = policy.persistableAnchor()?.let { mapOf(it) } ?: emptyMap(),
+            seededPendingRevisions = policy.pendingRevisions,
+        )
+        val retry = restarted.pendingRevisionDecisions()
+        assertEquals(listOf(51, 52), retry.map { it.index })
+        assertEquals(110 / 10f * 18f, retry[0].autoMgdl!!, 0.001f) // 120 + delta(-10)
+        restarted.commitStored(listOf(50, 51, 52))
+        assertTrue(restarted.pendingRevisionDecisions().isEmpty())
+        assertEquals(52, restarted.watermark)
+    }
+
+    @Test
+    fun watermarkDoesNotAdvancePastPendingRevision() {
+        val policy = SibionicsGs1ProStoragePolicy(initialWatermark = 49)
+        val first = policy.evaluate(listOf(rec(51, currentPlain = 120), rec(52, currentPlain = 121)))
+        policy.commitStored(first.decisions.map { it.index })
+        // Anchor 50 lands late; 51,52 become pending revisions.
+        val second = policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
+        assertEquals(listOf(51, 52), second.revisions.map { it.index })
+        // New record 53 stores fine but watermark must stop at pending 51.
+        val third = policy.evaluate(listOf(rec(53, currentPlain = 122)))
+        policy.commitStored(second.decisions.map { it.index } + third.decisions.map { it.index })
+        assertEquals(50, policy.watermark)
+        // Committing the revisions releases the watermark through 53.
+        policy.commitStored(listOf(51, 52))
+        assertEquals(53, policy.watermark)
+    }
+
+    @Test
+    fun uncommittedRecordsReevaluateIdenticallyAfterRestart() {
+        // Clock-rollback shape: records evaluated but never committed stay
+        // undecided; a restarted policy re-evaluates them to the same values.
+        val records = listOf(
+            rec(60, currentPlain = 120, displayPlain = 115),
+            rec(61, currentPlain = 121),
+            rec(62, currentPlain = 119),
+        )
+        val first = SibionicsGs1ProStoragePolicy(initialWatermark = 59)
+        val firstResult = first.evaluate(records)
+        assertEquals(59, first.watermark)
+        val restarted = SibionicsGs1ProStoragePolicy(initialWatermark = 59)
+        val secondResult = restarted.evaluate(records)
+        assertEquals(firstResult.decisions, secondResult.decisions)
+    }
+
+    @Test
+    fun sameRecordsInDifferentOrdersAndAcrossRestartConvergeWithRevisions() {
+        // Deterministic reconstruction: chronological, live-first-then-
+        // backfill (with revision of previously Auto-missing minutes), and
+        // restart-seeded delivery all converge to identical Auto values.
+        fun currentPlain(i: Int) = 110 + ((i * 7) % 13) - (i / 10)
+        fun deltaAt(i: Int) = -(5 + i / 10)
+        fun record(i: Int): SibionicsV3Protocol.Message.GsRecord {
+            val cur = currentPlain(i)
+            val disp = if (i % 5 == 0) cur + deltaAt(i) else 0xFF01
+            return rec(i, currentPlain = cur, displayPlain = disp)
+        }
+        fun applyAll(policy: SibionicsGs1ProStoragePolicy, batches: List<List<Int>>): Map<Int, Float?> {
+            val finalAuto = mutableMapOf<Int, Float?>()
+            for (batch in batches) {
+                val result = policy.evaluate(batch.map { record(it) })
+                policy.commitStored(result.decisions.map { it.index })
+                policy.commitStored(result.revisions.map { it.index })
+                for (d in result.decisions + result.revisions) finalAuto[d.index] = d.autoMgdl
+            }
+            return finalAuto
+        }
+
+        val chronological = applyAll(
+            SibionicsGs1ProStoragePolicy(),
+            listOf((1..10).toList(), (11..20).toList(), (21..30).toList()),
+        )
+        val shuffled = applyAll(
+            SibionicsGs1ProStoragePolicy(),
+            listOf((18..30).toList(), (1..17).toList()),
+        )
+        assertEquals(chronological, shuffled)
+
+        val firstHalf = SibionicsGs1ProStoragePolicy()
+        val firstMap = applyAll(firstHalf, listOf((1..10).toList(), (11..20).toList()))
+        val restarted = SibionicsGs1ProStoragePolicy(
+            initialWatermark = firstHalf.watermark,
+            seededAnchors = firstHalf.persistableAnchor()?.let { mapOf(it) } ?: emptyMap(),
+            seededPendingRevisions = firstHalf.pendingRevisions,
+        )
+        val secondMap = applyAll(restarted, listOf((21..30).toList()))
+        assertEquals(chronological, firstMap + secondMap)
         assertNull(chronological.getValue(1))
         assertNull(shuffled.getValue(1))
         assertEquals((currentPlain(21) + deltaAt(20)) / 10f * 18f, chronological.getValue(21)!!, 0.001f)
