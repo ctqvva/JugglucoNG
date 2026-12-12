@@ -61,7 +61,7 @@ class SibionicsGs1ProStoragePolicyTest {
         assertEquals(listOf(1, 2), decisions.map { it.index })
         assertNull(decisions[0].autoMgdl)
         assertEquals(118 / 10f * 18f, decisions[0].rawMgdl!!, 0.001f)
-        policy.commitStored(listOf(1, 2))
+        policy.commitStored(decisions)
         assertEquals(2, policy.watermark)
     }
 
@@ -177,7 +177,7 @@ class SibionicsGs1ProStoragePolicyTest {
         assertTrue(aboveCeiling.isEmpty())
         // Invalid 2 is decided but blocked behind uncommitted 1.
         assertEquals(0, policy.watermark)
-        policy.commitStored(listOf(1))
+        policy.commitStored(atCeiling)
         assertEquals(2, policy.watermark)
     }
 
@@ -202,7 +202,7 @@ class SibionicsGs1ProStoragePolicyTest {
         assertEquals(115 / 10f * 18f, decisions[0].autoMgdl!!, 0.001f)
         // Storable decisions do not advance the watermark until committed.
         assertEquals(0, policy.watermark)
-        policy.commitStored(listOf(1))
+        policy.commitStored(decisions)
         assertEquals(1, policy.watermark)
     }
 
@@ -218,18 +218,18 @@ class SibionicsGs1ProStoragePolicyTest {
         assertEquals(listOf(2), decisions.map { it.index })
         // Invalid record 1 decided immediately; storable 2 awaits commit.
         assertEquals(1, policy.watermark)
-        policy.commitStored(listOf(2))
+        policy.commitStored(decisions)
         assertEquals(2, policy.watermark)
     }
 
     @Test
     fun gapBlocksWatermarkUntilFilled() {
         val policy = SibionicsGs1ProStoragePolicy()
-        policy.evaluate(listOf(rec(2, currentPlain = 120, displayPlain = 115))).decisions
-        policy.commitStored(listOf(2))
+        val second = policy.evaluate(listOf(rec(2, currentPlain = 120, displayPlain = 115))).decisions
+        policy.commitStored(second)
         assertEquals(0, policy.watermark)
-        policy.evaluate(listOf(rec(1, currentPlain = 119, displayPlain = 115))).decisions
-        policy.commitStored(listOf(1))
+        val first = policy.evaluate(listOf(rec(1, currentPlain = 119, displayPlain = 115))).decisions
+        policy.commitStored(first)
         assertEquals(2, policy.watermark)
     }
 
@@ -261,7 +261,7 @@ class SibionicsGs1ProStoragePolicyTest {
         ).decisions
         assertEquals(listOf(5, 6, 7), decisions.map { it.index })
         assertEquals(4, policy.watermark)
-        policy.commitStored(listOf(5, 6, 7))
+        policy.commitStored(decisions)
         assertEquals(7, policy.watermark)
     }
 
@@ -284,7 +284,7 @@ class SibionicsGs1ProStoragePolicyTest {
             val finalAuto = mutableMapOf<Int, Float?>()
             for (batch in batches) {
                 val result = policy.evaluate(batch.map { record(it) })
-                policy.commitStored(result.decisions.map { it.index })
+                policy.commitStored(result.decisions + result.revisions)
                 for (d in result.decisions + result.revisions) finalAuto[d.index] = d.autoMgdl
             }
             return finalAuto
@@ -322,7 +322,7 @@ class SibionicsGs1ProStoragePolicyTest {
         // Records 51,52 evaluated raw-only (no anchor yet) and committed.
         val policy = SibionicsGs1ProStoragePolicy(initialWatermark = 49)
         val first = policy.evaluate(listOf(rec(51, currentPlain = 120), rec(52, currentPlain = 121)))
-        policy.commitStored(first.decisions.map { it.index })
+        policy.commitStored(first.decisions)
         // Watermark stays at 49: index 50 (the future anchor) is missing.
         assertEquals(49, policy.watermark)
         // Late anchor at 50 lands: revisions for 51,52 emitted and pending.
@@ -341,7 +341,8 @@ class SibionicsGs1ProStoragePolicyTest {
         val retry = restarted.pendingRevisionDecisions()
         assertEquals(listOf(51, 52), retry.map { it.index })
         assertEquals(110 / 10f * 18f, retry[0].autoMgdl!!, 0.001f) // 120 + delta(-10)
-        restarted.commitStored(listOf(50, 51, 52))
+        val redelivered = restarted.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
+        restarted.commitStored(redelivered.decisions + restarted.pendingRevisionDecisions())
         assertTrue(restarted.pendingRevisionDecisions().isEmpty())
         assertEquals(52, restarted.watermark)
     }
@@ -350,16 +351,16 @@ class SibionicsGs1ProStoragePolicyTest {
     fun watermarkDoesNotAdvancePastPendingRevision() {
         val policy = SibionicsGs1ProStoragePolicy(initialWatermark = 49)
         val first = policy.evaluate(listOf(rec(51, currentPlain = 120), rec(52, currentPlain = 121)))
-        policy.commitStored(first.decisions.map { it.index })
+        policy.commitStored(first.decisions)
         // Anchor 50 lands late; 51,52 become pending revisions.
         val second = policy.evaluate(listOf(rec(50, currentPlain = 100, displayPlain = 90)))
         assertEquals(listOf(51, 52), second.revisions.map { it.index })
         // New record 53 stores fine but watermark must stop at pending 51.
         val third = policy.evaluate(listOf(rec(53, currentPlain = 122)))
-        policy.commitStored(second.decisions.map { it.index } + third.decisions.map { it.index })
+        policy.commitStored(second.decisions + third.decisions)
         assertEquals(50, policy.watermark)
         // Committing the revisions releases the watermark through 53.
-        policy.commitStored(listOf(51, 52))
+        policy.commitStored(policy.pendingRevisionDecisions())
         assertEquals(53, policy.watermark)
     }
 
@@ -396,8 +397,8 @@ class SibionicsGs1ProStoragePolicyTest {
             val finalAuto = mutableMapOf<Int, Float?>()
             for (batch in batches) {
                 val result = policy.evaluate(batch.map { record(it) })
-                policy.commitStored(result.decisions.map { it.index })
-                policy.commitStored(result.revisions.map { it.index })
+                policy.commitStored(result.decisions)
+                policy.commitStored(result.revisions)
                 for (d in result.decisions + result.revisions) finalAuto[d.index] = d.autoMgdl
             }
             return finalAuto

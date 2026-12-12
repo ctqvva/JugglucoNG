@@ -175,11 +175,34 @@ class SibionicsGs1ProSessionTest {
     }
 
     @Test
-    fun clockTimeoutAttachesReadOnly() {
+    fun clockTimeoutRetriesBoundedThenFails() {
         val session = newSession()
         authOk(session)
-        val actions = session.onStepTimeout()
-        assertTrue(actions.any { it is SibionicsGs1ProSession.Action.Send && it.label == "history" })
+        // Attempts 2 and 3 resend the clock query (still CLOCK, no streaming).
+        val retry1 = session.onStepTimeout()
+        assertEquals(SibionicsGs1ProSession.State.CLOCK, session.currentState)
+        assertTrue(retry1.any { it is SibionicsGs1ProSession.Action.Send && it.label == "clock-query" })
+        val retry2 = session.onStepTimeout()
+        assertTrue(retry2.any { it is SibionicsGs1ProSession.Action.Send && it.label == "clock-query" })
+        // Exhaustion fails the session (manager reconnects with backoff)
+        // instead of streaming forever without an activation anchor.
+        val failed = session.onStepTimeout()
+        assertTrue(failed.any { it is SibionicsGs1ProSession.Action.Failed })
+    }
+
+    @Test
+    fun delayedClockReplyAdoptsAnchorWithoutActivating() {
+        val session = newSession(sensCode = null)
+        authOk(session)
+        // Factory-new sensor without a sensitivity code: read-only attach,
+        // streaming with no anchor yet.
+        session.onNotification(clockReply(0))
+        assertEquals(SibionicsGs1ProSession.State.STREAMING, session.currentState)
+        assertEquals(0L, session.activationAnchorSec)
+        // Delayed proper reply: anchor adopted, no activation sent.
+        val actions = session.onNotification(clockReply(1_699_000_000))
+        assertEquals(1_699_000_000L, session.activationAnchorSec)
+        assertTrue(actions.none { it is SibionicsGs1ProSession.Action.Send && it.label == "bindin-single" })
     }
 
     @Test

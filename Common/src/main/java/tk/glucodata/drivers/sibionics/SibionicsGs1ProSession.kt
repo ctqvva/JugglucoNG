@@ -69,9 +69,13 @@ class SibionicsGs1ProSession(
 
     val currentState: State get() = state
 
-    /** Sensor activation time (unix seconds) once known; 0 while unknown. */
-    var activationAnchorSec: Long = 0L
+    /** Sensor activation time (unix seconds) once known; 0 while unknown.
+     *  Volatile: the manager reads it from its store thread while the
+     *  session mutates it on the BLE handler thread. */
+    @Volatile var activationAnchorSec: Long = 0L
         private set
+
+    private var clockAttempts: Int = 0
 
     fun start(): List<Action> {
         if (state != State.NEW) return listOf(Action.Failed("session already started"))
@@ -160,7 +164,21 @@ class SibionicsGs1ProSession(
     fun onStepTimeout(): List<Action> = when (state) {
         State.AUTH -> advanceAuthAttempt("auth timeout")
 
-        State.CLOCK -> enterStreaming("clock unavailable, read only")
+        State.CLOCK -> {
+            // Bounded retry: a single lost clock reply must not strand the
+            // driver streaming forever without an activation anchor (pages
+            // then never store). Exhaustion fails the session; the manager
+            // reconnects with its normal bounded backoff.
+            if (clockAttempts < MAX_CLOCK_ATTEMPTS) {
+                clockAttempts++
+                listOf(
+                    Action.Note("clock query timeout; retry $clockAttempts/$MAX_CLOCK_ATTEMPTS"),
+                    send("clock-query", SibionicsV3Protocol.buildSysInfoQuery(cipher, iv, 3)),
+                )
+            } else {
+                fail("clock query timeout after $MAX_CLOCK_ATTEMPTS attempts")
+            }
+        }
         State.ACTIVATE -> fail("activation timeout")
         else -> emptyList()
     }
@@ -238,6 +256,7 @@ class SibionicsGs1ProSession(
         // of the session speaking PLAIN to a REGISTERED-speaking sensor.
         cipher = cipherUsed
         state = State.CLOCK
+        clockAttempts = 1
         return listOf(
             Action.Note("authenticated (cipher=$cipher)"),
             send("clock-query", SibionicsV3Protocol.buildSysInfoQuery(cipher, iv, 3)),
@@ -393,6 +412,23 @@ class SibionicsGs1ProSession(
             }
         }
 
+        is SibionicsV3Protocol.Message.SysInfo -> {
+            if (msg.subtype == 3 && activationAnchorSec <= 0L) {
+                // Delayed clock reply arriving after we attached read-only:
+                // adopt the anchor for storage, but never activate from here
+                // (activation only happens synchronously from the CLOCK state).
+                val sec = msg.fields["iactivation_time"] as? Int
+                if (sec != null && sec > 0) {
+                    activationAnchorSec = sec.toLong()
+                    listOf(Action.Note("late clock reply adopted anchor=$sec"))
+                } else {
+                    listOf(Action.Note("late clock reply without activation time; still unanchored"))
+                }
+            } else {
+                listOf(Action.Note("streaming: $msg"))
+            }
+        }
+
         else -> listOf(Action.Note("streaming: $msg"))
     }
 
@@ -500,6 +536,7 @@ class SibionicsGs1ProSession(
         /** Effective history-request response command (live pushes are 0x32). */
         const val HISTORY_CMD = 0x39
         const val HISTORY_COUNT = 10
+        const val MAX_CLOCK_ATTEMPTS = 3
         const val HISTORY_RETRY_AFTER_SEC = 30L
         const val MAX_BUFFER_BYTES = 1024
     }

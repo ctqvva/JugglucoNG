@@ -87,7 +87,7 @@ class SibionicsGs1ProBleManager(
     @Volatile private var retiredGatt: BluetoothGatt? = null
     private var notifyChar: BluetoothGattCharacteristic? = null
     private var writeChar: BluetoothGattCharacteristic? = null
-    private var session: SibionicsGs1ProSession? = null
+    @Volatile private var session: SibionicsGs1ProSession? = null
     private var phase = Phase.IDLE
     private var discoveryRetries = 0
     private var connectionPrioritySettled = false
@@ -1029,93 +1029,12 @@ class SibionicsGs1ProBleManager(
             Log.w(TAG, "page not stored: sensor identity unverified serial=$SerialNumber")
             return
         }
-        if (activationAnchorMs <= 0L) {
-            val anchorSec = session?.activationAnchorSec ?: 0L
-            if (anchorSec > 0L) {
-                activationAnchorMs = anchorSec * 1000L
-                Applic.app?.let { SibionicsRegistry.saveGs1ProAnchorSec(it, SerialNumber, anchorSec) }
-                Log.i(TAG, "activation anchor from sensor clock=${activationAnchorMs}ms serial=$SerialNumber")
-            }
-        }
-        if (activationAnchorMs <= 0L) {
-            // No authoritative sensor-clock anchor yet: records stay in the
-            // log only. An estimated anchor must never be committed (or
-            // persisted) — it would override the sensor's own activation
-            // timestamp permanently once the clock answers.
-            Log.w(TAG, "page not stored: no authoritative activation anchor serial=$SerialNumber")
-            return
-        }
-        val evaluation = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
-        val decisions = evaluation.decisions
-        // Persist decided progress + pending revisions before attempting IO:
-        // a kill here must resume with revisions still owed, not lost.
-        persistProgressLocked()
-        // All pending revisions (just emitted plus retries from earlier
-        // failed batches / previous process) ride this batch's store.
-        val pendingRevisions = synchronized(storeLock) { storagePolicy.pendingRevisionDecisions() }
-        val decisionIndexes = decisions.mapTo(mutableSetOf()) { it.index }
-        val revisionReadings = pendingRevisions
-            .filter { it.index !in decisionIndexes }
-            .mapNotNull { revision ->
-                val sampleMs = activationAnchorMs + revision.index * RECORD_INTERVAL_MS
-                if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
-                    null
-                } else {
-                    StoredReading(
-                        index = revision.index,
-                        sampleMs = sampleMs,
-                        autoMgdl = revision.autoMgdl ?: Float.NaN,
-                        rawMgdl = revision.rawMgdl ?: Float.NaN,
-                        tempC = revision.tempC,
-                    )
-                }
-            }
-        if (revisionReadings.isNotEmpty()) {
-            Log.i(TAG, "revising ${revisionReadings.size} record(s) with pending correction(s)")
-        }
-        val readings = ArrayList<StoredReading>(decisions.size)
-        val driftDropped = ArrayList<Int>()
-        for (decision in decisions) {
-            val sampleMs = activationAnchorMs + decision.index * RECORD_INTERVAL_MS
-            if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
-                driftDropped.add(decision.index)
-            } else {
-                readings += StoredReading(
-                    index = decision.index,
-                    sampleMs = sampleMs,
-                    autoMgdl = decision.autoMgdl ?: Float.NaN,
-                    rawMgdl = decision.rawMgdl ?: Float.NaN,
-                    tempC = decision.tempC,
-                )
-            }
-        }
-        if (driftDropped.isNotEmpty()) {
-            // Phone-clock rollback (or similar) makes sensor-clock sample
-            // times look future-dated. These records are neither stored nor
-            // decided: the watermark stays behind them and a later session
-            // re-fetches them once the phone clock is corrected. Marking
-            // them processed here would permanently lose the history.
-            driftBlocked = true
-            Log.w(
-                TAG,
-                "page records not stored (phone clock?): indexes=$driftDropped " +
-                    "serial=$SerialNumber",
-            )
-        } else if (driftBlocked && readings.isNotEmpty()) {
-            driftBlocked = false
-            handler.post {
-                if (!stop) reconnectNow("phone clock recovered; re-fetching drift-blocked history", 0L)
-            }
-        }
-        val skipped = action.records.size - readings.size
-        if (skipped > 0) {
-            Log.w(TAG, "page skipped $skipped record(s) serial=$SerialNumber")
-        }
-        val batchReadings = readings + revisionReadings
-        if (batchReadings.isEmpty()) return
+        // Evaluation, storage and commit are serialized on the single store
+        // executor: acknowledgements then always correspond to the exact
+        // decision objects whose values were stored (never a later-emitted
+        // revision for the same index), with no concurrent policy access.
         val generation = sessionGeneration
         storeExecutor.execute {
-            val readings = batchReadings
             synchronized(storeLock) {
                 if (generation != sessionGeneration || failedGeneration == generation) {
                     Log.w(
@@ -1126,7 +1045,90 @@ class SibionicsGs1ProBleManager(
                     return@execute
                 }
             }
-            val mirrored = mirrorIntoNative(readings)
+            if (activationAnchorMs <= 0L) {
+                val anchorSec = session?.activationAnchorSec ?: 0L
+                if (anchorSec > 0L) {
+                    activationAnchorMs = anchorSec * 1000L
+                    Applic.app?.let { SibionicsRegistry.saveGs1ProAnchorSec(it, SerialNumber, anchorSec) }
+                    Log.i(TAG, "activation anchor from sensor clock=${activationAnchorMs}ms serial=$SerialNumber")
+                }
+            }
+            if (activationAnchorMs <= 0L) {
+                // No authoritative sensor-clock anchor yet: records stay in the
+                // log only. An estimated anchor must never be committed (or
+                // persisted) — it would override the sensor's own activation
+                // timestamp permanently once the clock answers.
+                Log.w(TAG, "page not stored: no authoritative activation anchor serial=$SerialNumber")
+                return@execute
+            }
+            val evaluation = synchronized(storeLock) { storagePolicy.evaluate(action.records) }
+            val decisions = evaluation.decisions
+            // Persist decided progress + pending revisions before attempting IO:
+            // a kill here must resume with revisions still owed, not lost.
+            persistProgressLocked()
+            // All pending revisions (just emitted plus retries from earlier
+            // failed batches / previous process) ride this batch's store.
+            val pendingRevisions = synchronized(storeLock) { storagePolicy.pendingRevisionDecisions() }
+            val decisionIndexes = decisions.mapTo(mutableSetOf()) { it.index }
+            val revisionDecisions = pendingRevisions.filter { it.index !in decisionIndexes }
+            fun toReading(decision: SibionicsGs1ProStoragePolicy.Decision): StoredReading? {
+                val sampleMs = activationAnchorMs + decision.index * RECORD_INTERVAL_MS
+                return if (sampleMs <= 0L || sampleMs > arrivalMs + MAX_FUTURE_DRIFT_MS) {
+                    null
+                } else {
+                    StoredReading(
+                        index = decision.index,
+                        sampleMs = sampleMs,
+                        autoMgdl = decision.autoMgdl ?: Float.NaN,
+                        rawMgdl = decision.rawMgdl ?: Float.NaN,
+                        tempC = decision.tempC,
+                    )
+                }
+            }
+            val readings = ArrayList<StoredReading>(decisions.size)
+            val storedDecisions = ArrayList<SibionicsGs1ProStoragePolicy.Decision>(decisions.size)
+            val driftDropped = ArrayList<Int>()
+            for (decision in decisions) {
+                val reading = toReading(decision)
+                if (reading == null) {
+                    driftDropped.add(decision.index)
+                } else {
+                    readings += reading
+                    storedDecisions += decision
+                }
+            }
+            val revisionReadings = revisionDecisions.mapNotNull { toReading(it) }
+            val storedRevisionDecisions = revisionDecisions.filter { d ->
+                revisionReadings.any { it.index == d.index }
+            }
+            if (revisionReadings.isNotEmpty()) {
+                Log.i(TAG, "revising ${revisionReadings.size} record(s) with pending correction(s)")
+            }
+            if (driftDropped.isNotEmpty()) {
+                // Phone-clock rollback (or similar) makes sensor-clock sample
+                // times look future-dated. These records are neither stored nor
+                // committed: the watermark stays behind them and a later session
+                // re-fetches them once the phone clock is corrected. Marking
+                // them decided here would permanently lose the history.
+                driftBlocked = true
+                Log.w(
+                    TAG,
+                    "page records not stored (phone clock?): indexes=$driftDropped " +
+                        "serial=$SerialNumber",
+                )
+            } else if (driftBlocked && readings.isNotEmpty()) {
+                driftBlocked = false
+                handler.post {
+                    if (!stop) reconnectNow("phone clock recovered; re-fetching drift-blocked history", 0L)
+                }
+            }
+            val skipped = action.records.size - readings.size
+            if (skipped > 0) {
+                Log.w(TAG, "page skipped $skipped record(s) serial=$SerialNumber")
+            }
+            val batchReadings = readings + revisionReadings
+            if (batchReadings.isEmpty()) return@execute
+            val mirrored = mirrorIntoNative(batchReadings)
             // The watch registers no Room bridge (it keeps no Room history),
             // so there the native mirror IS the store: requiring Room there
             // would fail every page and never advance the cursor. On mobile
@@ -1135,22 +1137,23 @@ class SibionicsGs1ProBleManager(
             val storedRoom = !roomRequired || runCatching {
                 HistorySyncAccess.storeSensorHistoryBatchBlocking(
                     SerialNumber,
-                    LongArray(readings.size) { readings[it].sampleMs },
-                    FloatArray(readings.size) { readings[it].storedAutoMgdl },
-                    FloatArray(readings.size) { readings[it].storedRawMgdl },
+                    LongArray(batchReadings.size) { batchReadings[it].sampleMs },
+                    FloatArray(batchReadings.size) { batchReadings[it].storedAutoMgdl },
+                    FloatArray(batchReadings.size) { batchReadings[it].storedRawMgdl },
                 )
             }.getOrDefault(false)
             if (mirrored && storedRoom) {
+                val committedDecisions = storedDecisions + storedRevisionDecisions
                 synchronized(storeLock) {
-                    storagePolicy.commitStored(readings.map { it.index })
+                    storagePolicy.commitStored(committedDecisions)
                     persistProgressLocked()
                 }
                 Log.i(
                     TAG,
-                    "stored ${readings.size} reading(s) display-field mirrored=$mirrored room=$storedRoom " +
+                    "stored ${readings.size} reading(s) mirrored=$mirrored room=$storedRoom " +
                         "serial=$SerialNumber",
                 )
-                readings.filter { it.hasRaw }.maxByOrNull { it.index }?.let {
+                batchReadings.filter { it.hasRaw }.maxByOrNull { it.index }?.let {
                     noteRaw(it.index, it.rawMgdl)
                 }
                 // A revision of the currently-displayed Auto record corrects
@@ -1190,6 +1193,7 @@ class SibionicsGs1ProBleManager(
                 // Block this generation: later pages must not advance the
                 // cursor past this failed one. Cursor stays at the persisted
                 // index; the restarted session re-requests from there.
+                // Pending revisions remain uncommitted and retry next batch.
                 synchronized(storeLock) {
                     if (generation == sessionGeneration) failedGeneration = generation
                 }
@@ -1242,8 +1246,6 @@ class SibionicsGs1ProBleManager(
             .onFailure { Log.stack(TAG, "syncNativeViewMode", it) }
     }
 
-    /** Newest Raw-lane value for the snapshot; index-guarded so a delayed
-     *  Auto publish cannot rewind a fresher raw-only update. */
     private fun noteRaw(index: Int, rawMgdl: Float) {
         synchronized(storeLock) {
             if (index > latestRawIndex) {

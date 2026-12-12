@@ -238,18 +238,21 @@ internal class SibionicsGs1ProStoragePolicy(
     }
 
     /**
-     * Storage succeeded for the decisions/revisions at [indexes]: move them
-     * from pending/emitted to committed and advance the watermark over
-     * contiguous decided indexes with no unresolved revision.
+     * Storage succeeded for exactly these [decisions]: mark their exact
+     * values committed (never a later-emitted value for the same index),
+     * clear any matching pending revision, and advance the watermark over
+     * contiguous decided indexes with no unresolved revision. Callers must
+     * pass the decision objects whose values were actually stored.
      */
-    fun commitStored(indexes: Collection<Int>) {
-        for (index in indexes) {
-            if (pendingByIndex.remove(index) != null) {
-                committedAutoByIndex[index] = emittedAutoByIndex[index]
-            } else if (index !in committedAutoByIndex) {
-                // A plain decision commit: emitted value becomes committed.
-                committedAutoByIndex[index] = emittedAutoByIndex[index]
+    fun commitStored(decisions: Collection<Decision>) {
+        for (decision in decisions) {
+            val index = decision.index
+            val pending = pendingByIndex[index]
+            if (pending == null || pending.autoMgdl == decision.autoMgdl) {
+                pendingByIndex.remove(index)
             }
+            committedAutoByIndex[index] = decision.autoMgdl
+            emittedAutoByIndex[index] = decision.autoMgdl
             decidedAboveWatermark.add(index)
         }
         advanceWatermark()

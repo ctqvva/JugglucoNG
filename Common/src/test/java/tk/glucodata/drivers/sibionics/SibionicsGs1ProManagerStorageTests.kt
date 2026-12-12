@@ -160,7 +160,13 @@ class SibionicsGs1ProManagerStorageTests {
         val sample60 = anchorMs + 60 * 60_000L
         // Phone clock rolled back 3h: sample times look future-dated.
         invokeStorePage(records, sample60 - 3 * 3_600_000L)
-        Thread.sleep(200)
+        // Deterministic coordination: wait until the store task has run and
+        // flagged the drift block, instead of a fixed sleep.
+        assertTrue(awaitCondition {
+            val f = SibionicsGs1ProBleManager::class.java.getDeclaredField("driftBlocked")
+            f.isAccessible = true
+            f.getBoolean(manager)
+        })
         // Nothing stored, nothing decided: watermark stays at 59.
         assertEquals(0, NativeSource.mirrorCalls)
         assertEquals(59, policy().watermark)
