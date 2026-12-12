@@ -1,53 +1,65 @@
 package tk.glucodata.drivers.sibionics
 
 /**
- * Pure storage/lane policy for the GS1 Pro driver: per-record lane validity
- * and decided-record progress. The BLE manager owns IO (Room/native stores,
- * live publication); this class owns the decisions the hardware captures
- * showed were defect-prone, so they are unit-testable without Android.
+ * Pure storage/lane policy for the GS1 Pro driver: per-record lane validity,
+ * delta-carried one-minute Auto, and decided-record progress. The BLE
+ * manager owns IO (Room/native stores, live publication); this class owns
+ * the decisions the hardware captures showed were defect-prone, so they
+ * are unit-testable without Android.
  *
- * Lane sources (hardware 2026-12-12/13, spec §13.1):
- * - Auto (default): `display_glucose`, the firmware-processed official
- *   value, valid every fifth record. It tracks a reference GS1 within
- *   ~0.4 mmol/L in the capture; decrypted current biased +2.4 mmol/L.
- * - Raw (secondary series): decrypted `current`, an independently computed
- *   one-minute value (AES-layered at +4) with a substantial upward offset
- *   vs display — retained per-minute for comparison and as a possible
- *   future calibration-algorithm input, never substituted into Auto.
- * - Decrypted `algorithm_glucose` repeats the last display value and stays
- *   diagnostic-only.
+ * Glucose processing (vendor evidence):
+ * - Firmware runs the vendor pipeline (chemical -> sensitivity/ESA
+ *   compensation -> display filtering) and emits `display_glucose` every
+ *   fifth record; the vendor app shows exactly that value and feeds the
+ *   (identical) decrypted algorithm field to its forecast. GS1 classic
+ *   JugglucoNG reproduces the same pipeline in-process and produces its
+ *   per-minute Auto as raw + lastDelta, where lastDelta is the pipeline's
+ *   correction at its most recent five-minute output
+ *   ([SibionicsAlgorithmContext] liveValue).
+ * - GS1 Pro firmware already runs that pipeline on-sensor, so its display
+ *   field is the candidate anchor: per-minute Auto = decrypted `current`
+ *   + delta, delta = (display - current) at the most recent valid display
+ *   record at or before this index. No fitted correction factors, no
+ *   repetition or interpolation of display values. Decrypted current on
+ *   its own biases up to +25% vs display (2026-12-12 captures); the delta
+ *   is what the vendor pipeline's calibration/sensitivity/ESA stages
+ *   contribute, refreshed every five minutes.
+ * - Raw lane: decrypted `current` unmodified (one-minute intermediate),
+ *   kept as the independent comparison series. Decrypted
+ *   `algorithm_glucose` repeats the last display value; diagnostic-only.
  *
  * Validity (per record, arrival-order independent):
  * - Both lanes require presentCstate==0 (GS3 EU record-level forwarding
  *   gate; capture shows 0 throughout, applied pending contrary evidence).
- * - Raw (decrypted current) additionally requires dstate==1 (normal device
- *   state): in the captures every warm-up record carried dstate=2 with
- *   display sentinel and diverging algorithm output, every normal record
- *   dstate=1. Range alone admitted plausible-looking warm-up values in the
- *   intermediate field, so dstate gates it. Display (Auto) needs no dstate
- *   gate: its sentinel already excludes warm-up minutes.
- * - Both lanes require the plausible glucose range (see [RANGE]), not
- *   merely below the sentinel space.
- * - A record preceding the first valid display is NOT deferred: normal-state
- *   records before the first five-minute display tick are legitimate
- *   one-minute Auto values (warm-up is the dstate signal, not display
- *   arrival). Nothing is deferred indefinitely.
+ * - Raw (decrypted current) additionally requires dstate==1: every warm-up
+ *   record in captures carried dstate=2 (display sentinel, diverging
+ *   algorithm output), every normal record dstate=1.
+ * - Auto additionally requires a known delta anchor at or before the
+ *   record (or the persisted latest delta as resume fallback): before the
+ *   first valid display of an activation there is no firmware calibration
+ *   to anchor to, so Auto is absent (warm-up records store neither lane
+ *   when dstate also blocks Raw).
+ * - Both lanes and the delta-carried Auto result require the plausible
+ *   glucose range (see [RANGE]).
  *
  * Progress (watermark) is separated from stored-glucose validity:
- * - Records invalid for either lane are decided immediately (no IO).
+ * - Records invalid in both lanes are decided immediately (no IO).
  * - Storable records are decided only when the manager commits storage
  *   success ([commitStored]); a storage failure leaves the watermark
  *   behind so the restarted session re-requests the same indexes.
  */
 internal class SibionicsGs1ProStoragePolicy(
     initialWatermark: Int = 0,
+    initialDelta10: Int? = null,
 ) {
     /** One storable record's lane values in mg/dL; null = lane absent here. */
     data class Decision(
         val index: Int,
-        /** Auto lane value (display field) in mg/dL, null when absent. */
+        /** Auto lane value in mg/dL: firmware display at anchor records,
+         *  delta-carried decrypted current between anchors; null when no
+         *  anchor is known yet or the carried value is implausible. */
         val autoMgdl: Float?,
-        /** Raw lane value (decrypted current) in mg/dL, null when absent. */
+        /** Raw lane value (decrypted current, unmodified) in mg/dL. */
         val rawMgdl: Float?,
         val tempC: Float,
     ) {
@@ -62,25 +74,57 @@ internal class SibionicsGs1ProStoragePolicy(
     var watermark: Int = initialWatermark.coerceAtLeast(0)
         private set
 
+    /** Display anchors by record index: delta (display - current, mmol/L
+     *  x10) at each valid display record. Floor lookup gives the delta a
+     *  record inherits, so backfill below a live-learned anchor is not
+     *  polluted by it. */
+    private val anchors = java.util.TreeMap<Int, Int>()
+
+    /** Latest delta overall (mmol/L x10); resume fallback when no anchor
+     *  at or before a record is known in this session. */
+    var latestDelta10: Int? = initialDelta10
+        private set
+
+    /** True when the most recent [evaluate] registered a newer anchor. */
+    var anchorUpdated: Boolean = false
+        private set
+
     private val decidedAboveWatermark = mutableSetOf<Int>()
 
     fun evaluate(records: List<SibionicsV3Protocol.Message.GsRecord>): List<Decision> {
+        anchorUpdated = false
         val decisions = ArrayList<Decision>()
         for (rec in records.sortedBy { it.index }) {
             if (rec.index <= watermark) continue
             val displayValid = rec.displayGlucose in RANGE && rec.presentCstate == 0
             val currentDecoded = decryptGlucoseField(rec.current)
             val rawValid = currentDecoded in RANGE && rec.presentCstate == 0 && rec.dstate == 1
-            if (displayValid || rawValid) {
+            if (displayValid && rawValid) {
+                val delta = rec.displayGlucose - currentDecoded
+                anchors[rec.index] = delta
+                latestDelta10 = delta
+                anchorUpdated = true
+            }
+            val autoMgdl = when {
+                displayValid -> rec.displayGlucose.toMgdl()
+                rawValid -> {
+                    val delta = anchors.floorEntry(rec.index)?.value ?: latestDelta10
+                    val carried = if (delta != null) currentDecoded + delta else null
+                    if (carried != null && carried in RANGE) carried.toMgdl() else null
+                }
+                else -> null
+            }
+            val rawMgdl = if (rawValid) currentDecoded.toMgdl() else null
+            if (autoMgdl != null || rawMgdl != null) {
                 decisions += Decision(
                     index = rec.index,
-                    autoMgdl = if (displayValid) rec.displayGlucose.toMgdl() else null,
-                    rawMgdl = if (rawValid) currentDecoded.toMgdl() else null,
+                    autoMgdl = autoMgdl,
+                    rawMgdl = rawMgdl,
                     tempC = (rec.temp / 10f).takeIf { it in -20f..80f } ?: 0f,
                 )
             } else {
-                // Invalid in both lanes for record-local firmware reasons:
-                // decided now, no storage IO involved.
+                // Invalid in both lanes: no firmware anchor/value to store.
+                // Decided now, no storage IO involved.
                 decidedAboveWatermark.add(rec.index)
             }
         }
