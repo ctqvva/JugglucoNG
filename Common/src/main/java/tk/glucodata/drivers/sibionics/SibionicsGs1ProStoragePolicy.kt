@@ -2,11 +2,11 @@ package tk.glucodata.drivers.sibionics
 
 /**
  * Pure storage/lane policy for the GS1 Pro driver: per-record lane validity,
- * delta-carried one-minute Auto, decided-record progress, and deterministic
- * reconstruction across page ordering, backfill and restarts. The BLE
- * manager owns IO (Room/native stores, live publication); this class owns
- * the decisions the hardware captures showed were defect-prone, so they
- * are unit-testable without Android.
+ * delta-carried one-minute Auto, decided-record progress, and pending
+ * reconstruction revisions. The BLE manager owns IO (Room/native stores,
+ * live publication); this class owns the decisions the hardware captures
+ * and review rounds showed were defect-prone, so they are unit-testable
+ * without Android.
  *
  * Glucose processing (vendor evidence, hypotheses marked):
  * - The vendor app displays `display_glucose` verbatim (65281→"--",
@@ -36,21 +36,24 @@ package tk.glucodata.drivers.sibionics
  * Anchor discipline (deterministic reconstruction):
  * - Anchors are (index, delta) pairs. A delta applies only to records at
  *   or after its anchor index — never retrospectively to earlier records —
- *   and only within [MAX_CORRECTION_AGE_INDEXES]: three display ticks,
- *   tolerating two missed ticks; beyond that the correction is treated as
- *   absent rather than extrapolated.
- * - Anchors are discovered from the records themselves, so evaluation is a
- *   pure function of the record set plus the anchor set. When a late
- *   anchor arrives for records already evaluated without it (live-first
- *   delivery), those records are *revised* in the same evaluate call:
- *   the manager overwrites their stored rows, making final stored history
- *   identical whether delivery was chronological, backfill-first, or
- *   live-first.
- * - Persistence keeps the single anchor the watermark needs (floor anchor
- *   at the watermark) plus the watermark itself. After a restart, the
- *   session resumes from the watermark, re-discovers later anchors in
- *   index order, and records before the watermark already carry revisions
- *   applied before the restart — equivalent to uninterrupted evaluation.
+ *   and only within [MAX_CORRECTION_AGE_INDEXES] (three display ticks:
+ *   tolerates two missed ticks, beyond which the correction is treated
+ *   as absent rather than extrapolated).
+ * - Evaluation is a pure function of the record set plus the anchor set:
+ *   anchors are discovered from the records themselves in index order, so
+ *   chronological, backfill-first and live-first delivery of the same
+ *   records converge to identical stored Auto/Raw values. When a late
+ *   anchor lands at-or-before previously evaluated records, those records
+ *   are re-evaluated and emitted as *revisions* (the manager overwrites
+ *   their rows; stores are idempotent by timestamp/slot).
+ * - Reconstruction state is separated into evaluated, pending and
+ *   committed: a revision stays pending until the manager confirms its
+ *   storage succeeded ([commitStored]), is persisted by the manager for
+ *   retry across reconnect/restart, and blocks watermark advance while
+ *   unresolved. The persisted anchor is the floor anchor at the watermark
+ *   — the only one resumed delivery needs, since later anchors are
+ *   re-discovered in index order and earlier ones cannot affect future
+ *   records.
  *
  * Validity (per record, arrival-order independent):
  * - Both lanes require presentCstate==0 (GS3 EU record-level forwarding
@@ -70,10 +73,16 @@ package tk.glucodata.drivers.sibionics
  * - Storable records are decided only when the manager commits storage
  *   success ([commitStored]); a storage failure leaves the watermark
  *   behind so the restarted session re-requests the same indexes.
+ * - Records the manager cannot timestamp yet (phone-clock rollback making
+ *   the sensor-clock sample time look future-dated) are simply not
+ *   committed: they stay undecided and are re-delivered after reconnect
+ *   once the phone clock is corrected. Temporarily invalid phone time
+ *   must never be recorded as permanently invalid sensor data.
  */
 internal class SibionicsGs1ProStoragePolicy(
     initialWatermark: Int = 0,
-    seededAnchor: Pair<Int, Int>? = null,
+    seededAnchors: Map<Int, Int> = emptyMap(),
+    seededPendingRevisions: Map<Int, Decision> = emptyMap(),
 ) {
     /** One storable record's lane values in mg/dL; null = lane absent here. */
     data class Decision(
@@ -93,25 +102,23 @@ internal class SibionicsGs1ProStoragePolicy(
         val storedRawMgdl: Float get() = rawMgdl ?: 0f
     }
 
-    /** Outcome of one [evaluate] call: newly decided storable records, plus
-     *  revisions for previously evaluated records whose Auto changed because
-     *  a late anchor landed at-or-before them. The manager overwrites
-     *  revision rows (stores are idempotent by timestamp/slot). */
+    /** Outcome of one [evaluate] call: newly storable records, plus
+     *  revisions for previously evaluated records whose Auto changed
+     *  because a late anchor landed at-or-before them. */
     data class EvaluationResult(
         val decisions: List<Decision>,
         val revisions: List<Decision>,
     )
 
     /** Contiguous decided watermark: every index <= watermark is decided
-     *  (stored successfully or intentionally invalid). */
+     *  (stored successfully or intentionally invalid) and has no pending
+     *  revision. */
     var watermark: Int = initialWatermark.coerceAtLeast(0)
         private set
 
     /** Anchors by record index: delta (display − current, mmol/L ×10) at
      *  each valid display record. Seeded with the persisted floor anchor. */
-    private val anchors = java.util.TreeMap<Int, Int>().apply {
-        if (seededAnchor != null) put(seededAnchor.first, seededAnchor.second)
-    }
+    private val anchors = java.util.TreeMap<Int, Int>().apply { putAll(seededAnchors) }
 
     /** Newest anchor index known, -1 when none. */
     val newestAnchorIndex: Int get() = anchors.keys.maxOrNull() ?: -1
@@ -125,21 +132,39 @@ internal class SibionicsGs1ProStoragePolicy(
 
     /**
      * The (index, delta) pair worth persisting: the floor anchor at the
-     * watermark. It is the only anchor a restart needs — later anchors are
-     * re-discovered in index order by resumed delivery, and earlier ones
-     * cannot affect future records. Null when no anchor is at-or-before
-     * the watermark.
+     * watermark. It is the only anchor resumed delivery needs — later
+     * anchors are re-discovered in index order, and earlier ones cannot
+     * affect future records. Null when no anchor is at-or-before the
+     * watermark.
      */
     fun persistableAnchor(): Pair<Int, Int>? =
         anchors.floorEntry(watermark)?.let { it.key to it.value }
 
+    /** Full anchor map snapshot (persistence/tests). */
+    fun anchorsSnapshot(): Map<Int, Int> = anchors.toMap()
+
+    /** Revisions emitted but not yet confirmed stored, by record index.
+     *  Persisted by the manager (with watermark + floor anchor in one
+     *  write) so failed revision writes retry after reconnect/restart. */
+    val pendingRevisions: Map<Int, Decision> get() = pendingByIndex.toMap()
+    private val pendingByIndex = java.util.TreeMap<Int, Decision>().apply {
+        putAll(seededPendingRevisions)
+    }
+
     private val decidedAboveWatermark = mutableSetOf<Int>()
+
+    /** Last emitted Auto per index (decisions and revisions). */
+    private val emittedAutoByIndex = mutableMapOf<Int, Float?>()
+
+    /** Auto values confirmed stored (or decided-invalid). Revision diffing
+     *  compares recomputation against this, never against mere emission,
+     *  so an unconfirmed revision re-emits until committed. */
+    private val committedAutoByIndex = mutableMapOf<Int, Float?>()
 
     /** Evaluated record inputs retained for revision, pruned to a window
      *  behind the watermark. Bounded by sensor life in the worst case;
-     *  the window keeps memory proportional to recent delivery disorder. */
+     *  the window keeps memory proportional to delivery disorder. */
     private val recordsByIndex = java.util.TreeMap<Int, SibionicsV3Protocol.Message.GsRecord>()
-    private val emittedAutoByIndex = mutableMapOf<Int, Float?>()
 
     fun evaluate(records: List<SibionicsV3Protocol.Message.GsRecord>): EvaluationResult {
         anchorsChanged = false
@@ -169,8 +194,9 @@ internal class SibionicsGs1ProStoragePolicy(
                 emittedAutoByIndex[rec.index] = autoMgdl
             } else {
                 // Invalid in both lanes: no firmware anchor/value to store.
-                // Decided now, no storage IO involved.
+                // Decided now (committed-invalid), no storage IO involved.
                 decidedAboveWatermark.add(rec.index)
+                committedAutoByIndex[rec.index] = null
                 emittedAutoByIndex[rec.index] = null
             }
         }
@@ -178,9 +204,9 @@ internal class SibionicsGs1ProStoragePolicy(
 
         // Revision pass: anchors registered by this batch may be the floor
         // anchor for records evaluated in earlier batches (live-first
-        // delivery). Recompute those with the now-complete anchor set and
-        // emit revisions for any whose Auto changed (including null ->
-        // value, the previously-missing-Auto reconstruction).
+        // delivery). Recompute those against committed state and emit any
+        // change as a pending revision (including null -> value, the
+        // reconstruction of previously missing Auto).
         val revisions = ArrayList<Decision>()
         if (newAnchorIndexes.isNotEmpty()) {
             val affected = java.util.TreeSet<Int>()
@@ -192,14 +218,18 @@ internal class SibionicsGs1ProStoragePolicy(
                 if (index in batchIndexes) continue
                 val rec = recordsByIndex[index] ?: continue
                 val recomputed = computeAutoFromRecord(rec)
-                if (recomputed != emittedAutoByIndex[index]) {
-                    emittedAutoByIndex[index] = recomputed
-                    revisions += Decision(
+                val committed = committedAutoByIndex[index]
+                val pending = pendingByIndex[index]
+                if (recomputed != committed && recomputed != pending?.autoMgdl) {
+                    val revision = Decision(
                         index = index,
                         autoMgdl = recomputed,
                         rawMgdl = if (isRawValid(rec)) decryptGlucoseField(rec.current).toMgdl() else null,
                         tempC = tempOf(rec),
                     )
+                    pendingByIndex[index] = revision
+                    emittedAutoByIndex[index] = recomputed
+                    revisions += revision
                 }
             }
         }
@@ -207,11 +237,26 @@ internal class SibionicsGs1ProStoragePolicy(
         return EvaluationResult(decisions, revisions)
     }
 
-    /** Storage succeeded for [indexes]: decide them and advance. */
+    /**
+     * Storage succeeded for the decisions/revisions at [indexes]: move them
+     * from pending/emitted to committed and advance the watermark over
+     * contiguous decided indexes with no unresolved revision.
+     */
     fun commitStored(indexes: Collection<Int>) {
-        decidedAboveWatermark.addAll(indexes)
+        for (index in indexes) {
+            if (pendingByIndex.remove(index) != null) {
+                committedAutoByIndex[index] = emittedAutoByIndex[index]
+            } else if (index !in committedAutoByIndex) {
+                // A plain decision commit: emitted value becomes committed.
+                committedAutoByIndex[index] = emittedAutoByIndex[index]
+            }
+            decidedAboveWatermark.add(index)
+        }
         advanceWatermark()
     }
+
+    /** Pending revision decisions in index order (manager retry set). */
+    fun pendingRevisionDecisions(): List<Decision> = pendingByIndex.values.toList()
 
     private fun computeAuto(
         rec: SibionicsV3Protocol.Message.GsRecord,
@@ -254,7 +299,12 @@ internal class SibionicsGs1ProStoragePolicy(
     }
 
     private fun advanceWatermark() {
-        while (decidedAboveWatermark.remove(watermark + 1)) watermark++
+        while (true) {
+            val next = watermark + 1
+            if (next !in decidedAboveWatermark || next in pendingByIndex) break
+            decidedAboveWatermark.remove(next)
+            watermark = next
+        }
     }
 
     private fun pruneRecordCache() {
@@ -265,6 +315,7 @@ internal class SibionicsGs1ProStoragePolicy(
         while (recordsByIndex.isNotEmpty() && recordsByIndex.firstKey() < cutoff) {
             val evicted = recordsByIndex.pollFirstEntry().key
             emittedAutoByIndex.remove(evicted)
+            committedAutoByIndex.remove(evicted)
         }
     }
 
@@ -290,6 +341,13 @@ internal class SibionicsGs1ProStoragePolicy(
         /** Records retained behind the watermark for revision on late
          *  anchor arrival (delivery-disorder window). */
         const val RECONSTRUCTION_WINDOW = 10_000
+
+        /** Maximum sample age for live publication (historical recovery
+         *  stores history without publishing stale values as current). */
+        const val LIVE_PUBLISH_MAX_AGE_MS = 120_000L
+
+        fun isFreshForLivePublish(sampleMs: Long, arrivalMs: Long): Boolean =
+            (arrivalMs - sampleMs) in 0..LIVE_PUBLISH_MAX_AGE_MS
 
         /** AES-OFB glucose layer (spec §10.1) on a little-endian u16 field. */
         fun decryptGlucoseField(value: Int): Int {
