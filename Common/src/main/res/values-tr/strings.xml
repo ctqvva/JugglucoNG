@@ -1771,7 +1771,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_metric_insulin_today">Bugünkü insülin</string>
     <string name="journal_metric_activity_today">Bugünkü aktivite</string>
     <string name="journal_no_active_insulin">Aktif insülin yok</string>
-    <string name="journal_active_now_percent">%1$d%% aktif</string>
+    <string name="journal_active_now_percent">%1$s aktif</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Aktif karbonhidrat %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2022,7 +2022,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_active_insulin_subtitle">IOB ve tahminlere dahil edilir</string>
     <string name="journal_use_for_calculation">Hesaplamalarda kullan</string>
     <string name="journal_use_for_calculation_subtitle">Doz ve karbonhidrat önerilerine izin verir</string>
-    <string name="journal_active_insulin_summary">%1$d doz · %2$s Ü · şu an %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d doz · %2$s Ü · şu an %3$s</string>
     <string name="journal_active_insulin_until">%1$s saatine kadar aktif</string>
     <string name="alert_delivery_notification">Bildirim</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2371,7 +2371,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="risk_low">Düşük</string>
     <string name="risk_moderate">Orta</string>
     <string name="risk_high">Yüksek</string>
-    <string name="stats_coverage_active">Etkin %%%1$d</string>
+    <string name="stats_coverage_active">Etkin %1$s</string>
     <string name="stats_tight_range_chip">Dar %%%1$d</string>
     <string name="stats_tight_range">Dar aralık</string>
     <string name="stats_tight_range_description">%1$s aralığındaki süre — hedef bandınızdan bir kademe dar; günün diyabetsiz değerlere ne kadar yakın kaldığını gösterir.</string>

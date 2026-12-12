@@ -1789,7 +1789,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Инсулин сегодня</string>
     <string name="journal_metric_activity_today">Активность сегодня</string>
     <string name="journal_no_active_insulin">Нет активного инсулина</string>
-    <string name="journal_active_now_percent">Активно %1$d%%</string>
+    <string name="journal_active_now_percent">Активно %1$s</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Активные углеводы %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2039,7 +2039,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mirror_security">Безопасность</string>
     <string name="mirror_password_desc">Должен совпадать на обоих устройствах</string>
     <string name="journal_active_insulin">Активный инсулин</string>
-    <string name="journal_active_insulin_summary">%1$d доз · %2$s ЕД · сейчас %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d доз · %2$s ЕД · сейчас %3$s</string>
     <string name="journal_active_insulin_until">Действует до %1$s</string>
     <string name="alert_delivery_notification">Уведомление</string>
     <string name="alert_delivery_alarm">Будильник</string>
@@ -2473,7 +2473,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Низкий</string>
     <string name="risk_moderate">Умеренный</string>
     <string name="risk_high">Высокий</string>
-    <string name="stats_coverage_active">Активен %1$d%%</string>
+    <string name="stats_coverage_active">Активен %1$s</string>
     <string name="stats_tight_range_chip">Узкий %1$d%%</string>
     <string name="stats_tight_range">Узкий диапазон</string>
     <string name="stats_tight_range_description">Время в пределах %1$s — на шаг уже вашего целевого диапазона, показывает, насколько сутки держатся у недиабетических значений.</string>

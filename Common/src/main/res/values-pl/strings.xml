@@ -1778,7 +1778,7 @@
     <string name="journal_metric_insulin_today">Insulina dziś</string>
     <string name="journal_metric_activity_today">Aktywność dziś</string>
     <string name="journal_no_active_insulin">Brak aktywnej insuliny</string>
-    <string name="journal_active_now_percent">%1$d%% aktywne</string>
+    <string name="journal_active_now_percent">%1$s aktywne</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Aktywne węglowodany %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2029,7 +2029,7 @@
     <string name="journal_active_insulin_subtitle">Uwzględniana w IOB i prognozach</string>
     <string name="journal_use_for_calculation">Używaj do obliczeń</string>
     <string name="journal_use_for_calculation_subtitle">Pozwala sugerować dawkę i węglowodany</string>
-    <string name="journal_active_insulin_summary">%1$d dawki · %2$s j. · teraz %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d dawki · %2$s j. · teraz %3$s</string>
     <string name="journal_active_insulin_until">Działa do %1$s</string>
     <string name="alert_delivery_notification">Powiadomienie</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2377,7 +2377,7 @@
     <string name="risk_low">Niskie</string>
     <string name="risk_moderate">Umiarkowane</string>
     <string name="risk_high">Wysokie</string>
-    <string name="stats_coverage_active">Aktywny %1$d%%</string>
+    <string name="stats_coverage_active">Aktywny %1$s</string>
     <string name="stats_tight_range_chip">Wąski %1$d%%</string>
     <string name="stats_tight_range">Wąski zakres</string>
     <string name="stats_tight_range_description">Czas w zakresie %1$s — o stopień węższym niż Twój zakres docelowy, pokazuje, jak blisko wartości niecukrzycowych trzyma się doba.</string>

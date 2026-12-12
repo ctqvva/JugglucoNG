@@ -367,7 +367,7 @@ as one more setting of its group, and the value is the same style made emphasize
 `Glucose` lets the number outrank its label, because there the number is a reading.
 
 - **The value is never written into the label.** No "Opacity: 100%" strings: the label is
-  its own resource and the value is formatted on its own (`percentage_format`, `dp_value`,
+  its own resource and the value is formatted on its own (`formatDisplayPercent`, `dp_value`,
   `sp_value`, a plural). The value then sits at the same end of every slider in a card, and
   translations don't have to place a colon.
 - Values are tabular (`tnum`) and rounded, not truncated: 1.4999 is 150%, not 149%.
@@ -437,7 +437,11 @@ what the rows around a slider already use.
   `≥ ≤` not `>= <=`; ` · ` between items on one line.
 - **Numbers are formatted per locale:** `String.format(Locale.getDefault(), …)` or
   `NumberFormat`. A decimal written into a string ("<7.0%") is wrong in half the languages
-  the app ships.
+  the app ships. For a displayed percentage, use `formatDisplayPercent` (0–100 units) rather than
+  appending `%`, using `%%` with a numeric format, or relying on a translated numeric
+  percentage pattern. Regional variants of the same language can have different spacing;
+  keep the formatted value intact for layout measurement and accessibility.
+  Machine-readable formats must keep their protocol-defined locale.
 - **Every string is a resource**, in `values/strings.xml` and translated into every
   `values-*` locale. No `Text("…")` literals; product names are the only exception.
 - One or two sentences on a card. Implementation details (hosts, protocols, services) belong
