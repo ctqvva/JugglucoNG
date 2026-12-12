@@ -31,7 +31,7 @@ class OverlayMotionTests {
         val pending = mutableListOf<CompletableDeferred<OverlayReadings>>()
         val observed = mutableListOf<String>()
         compose.setContent {
-            val state by rememberOverlayReadings(sensor, true, revision) { _, _ ->
+            val state by rememberOverlayReadings(sensor, revision) { _ ->
                 CompletableDeferred<OverlayReadings>().also { pending.add(it) }.await()
             }
             val shown = "${state.sensorId}:${state.peers.firstOrNull()?.primaryStr.orEmpty()}"

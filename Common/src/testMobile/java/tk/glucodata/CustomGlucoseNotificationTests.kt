@@ -100,6 +100,14 @@ class CustomGlucoseNotificationTests {
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
     }
 
+    @Test fun statusIconKeepsUnavailablePeerSlotsWithoutAgeOrExtraLanes() {
+        val color = 0xff81a9f6.toInt()
+        val stale = NotificationChartDrawer.ValueItem("— 5d 18h", color, Float.NaN)
+        val fresh = NotificationChartDrawer.ValueItem("5,5 · 5,7", color, 0f)
+        assertEquals(listOf("—", "5,5"), NotificationMultiSensorSource.statusIconPeerTexts(listOf(stale, fresh)))
+        assertEquals(listOf("5,5", "—"), NotificationMultiSensorSource.statusIconPeerTexts(listOf(fresh, stale)))
+    }
+
     @Test fun anUnavailableSlotKeepsItsPositionColorAndNoArrow() {
         val peerColor = 0xff81a9f6.toInt()
         val missing = NotificationMultiSensorSource.PeerCurrent("peer", null, peerColor)
@@ -120,6 +128,28 @@ class CustomGlucoseNotificationTests {
         assertEquals(color, peer.currentTextColor)
         assertEquals(View.GONE, root.findViewById<ImageView>(R.id.notification_arrow).visibility)
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.notification_peer_arrow).visibility)
+    }
+
+    @Test fun unavailableAgeFitsInsideTheExistingReadingRow() {
+        val color = 0xffeeeeee.toInt()
+        val live = NotificationChartDrawer.ValueItem("5,5", 0xff81a9f6.toInt(), 0f)
+        val withoutAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "—", color, listOf(live), 1f, 400, true, Float.NaN, true, 1f
+        )
+        val withAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "— 16m", color, listOf(live), 1f, 400, true, Float.NaN, true, 1f
+        )
+        assertEquals(withoutAge.height, withAge.height)
+        val stalePeer = NotificationChartDrawer.ValueItem("— 5d 6h", live.color, Float.NaN)
+        val dashPeer = NotificationChartDrawer.ValueItem("—", live.color, Float.NaN)
+        val withPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "5,5", color, listOf(stalePeer), 1f, 400, true
+        )
+        val withoutPeerAge = NotificationChartDrawer.drawMultiGlucoseText(
+            app, "5,5", color, listOf(dashPeer), 1f, 400, true
+        )
+        assertEquals(withoutPeerAge.height, withPeerAge.height)
+        assertEquals("—", NotificationMultiSensorSource.unavailableValue(app, 0L))
     }
 
     @Test fun unavailableAgeSitsUnderItsDashInBothLayouts() {

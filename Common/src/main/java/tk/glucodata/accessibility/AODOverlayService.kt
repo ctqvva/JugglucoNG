@@ -23,7 +23,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageView
-import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -482,7 +481,6 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         val glucoseImg = view.findViewById<ImageView>(R.id.notification_glucose)
         val arrowImg = view.findViewById<ImageView>(R.id.notification_arrow)
         val chartImg = view.findViewById<ImageView>(R.id.notification_chart)
-        val statusText = view.findViewById<TextView>(R.id.notification_status)
 
         // Text/Arrow scaling is now handled during bitmap generation/textSize setting
         // to ensure high resolution. We do not scale X/Y here.
@@ -581,12 +579,10 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
 
         // ViewMode & Status
         var viewMode = 0
-        var statusText = ""
 
         if (activeSensorSerial != null && SensorBluetooth.blueone != null) {
             for (cb in SensorBluetooth.mygatts()) {
                 if (cb.SerialNumber != null && cb.SerialNumber == activeSensorSerial) {
-                    statusText = cb.constatstatusstr
                     viewMode = tk.glucodata.CurrentDisplaySource.resolveViewModeForSensor(activeSensorSerial)
                     break
                 }
@@ -597,7 +593,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         val showSecondary = prefs.getBoolean("aod_show_secondary", false)
         // Current Value
         var glvalue = 0f
-        var valStr = "---"
+        var valStr = NotificationMultiSensorSource.UNAVAILABLE_VALUE
         var time = 0L
 
         val resolvedDisplay = tk.glucodata.CurrentDisplaySource.resolveCurrent(
@@ -612,7 +608,7 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         currentChartAnchorFraction = estimateChartAnchorFraction(overlayChartPoints, startT, endT)
         val hasCalibration = tk.glucodata.NightscoutCalibration.hasCalibrationForViewMode(activeSensorSerial, viewMode)
         // Same freshness rule as the dashboard hero and the ongoing notification: past
-        // glucosetimeout the number and arrow give way to "No new value since …", while
+        // glucosetimeout the number and arrow give way to a dash and compact age, while
         // the chart keeps the history.
         val dataState = tk.glucodata.DisplayDataState.resolve(
             sensorPresent = !activeSensorSerial.isNullOrBlank(),
@@ -622,12 +618,6 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         if (dataState.isFresh) {
             tk.glucodata.GlucoseUpdateBroadcaster.armFreshnessDeadline(dataState.latestTimestampMillis)
         }
-        val staleStatus = if (dataState.isStale) {
-            Notify.staleReadingStatus(dataState.latestTimestampMillis)
-        } else {
-            null
-        }
-
         if (dataState.isFresh && resolvedDisplay != null) {
             time = resolvedDisplay.timeMillis
             glvalue = resolvedDisplay.primaryValue
@@ -652,12 +642,15 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         peerCurrents.forEach { peer ->
             peer.snapshot?.let { tk.glucodata.GlucoseUpdateBroadcaster.armFreshnessDeadline(it.timeMillis) }
         }
-        val peerValueItems = NotificationMultiSensorSource.valueItems(peerCurrents)
-        val leadingPeer = peerValueItems.firstOrNull().takeUnless { dataState.isFresh }
-        val trailingPeers = if (leadingPeer == null) peerValueItems else peerValueItems.drop(1)
-        // Match the dashboard: tint the primary value/arrow with its identity color.
-        val primaryDisplayColor = if (leadingPeer != null) {
-            leadingPeer.color
+        val latestReadingMillis = NotificationMultiSensorSource.latestReadingMillis(
+            activeSensorSerial, dataState.latestTimestampMillis
+        )
+        if (!dataState.isFresh) {
+            valStr = NotificationMultiSensorSource.unavailableValue(this, latestReadingMillis)
+        }
+        val peerValueItems = NotificationMultiSensorSource.valueItems(peerCurrents, true, true)
+        val primaryDisplayColor = if (!dataState.isFresh) {
+            if (usesLightPalette) android.graphics.Color.WHITE else android.graphics.Color.BLACK
         } else if (peerValueItems.isNotEmpty()) {
             tk.glucodata.SensorVisuals.blendArgb(
                 glucoseColor,
@@ -680,8 +673,8 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         val arrowScale = prefs.getFloat("aod_arrow_scale", 2.0f)
         // Multi-sensor: arrows render inline next to each value; the external
         // arrow view would visually attach to the last peer value otherwise.
-        val inlineMultiArrows = showArrow && trailingPeers.isNotEmpty()
-        val leadingRate = leadingPeer?.rate ?: displayRate
+        val inlineMultiArrows = showArrow && peerValueItems.isNotEmpty()
+        val primaryRate = if (dataState.isFresh) displayRate else Float.NaN
 
         val deltaText = tk.glucodata.DisplayDeltaSource.format(
             dataState.isFresh && prefs.getBoolean(tk.glucodata.DisplayDeltaSource.AOD_ENABLED, false),
@@ -710,8 +703,8 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         // upload and a window relayout. Settings are not compared; they redraw by force.
         val inputs = tk.glucodata.NotificationFingerprint()
             .add(valStr).add(primaryDisplayColor.toLong()).add(glucoseColor.toLong())
-            .add(leadingRate).add(usesLightPalette).add(isMmol).add(viewMode.toLong())
-            .add(hasCalibration).add(dataState.isFresh).add(staleStatus).add(deltaText)
+            .add(primaryRate).add(usesLightPalette).add(isMmol).add(viewMode.toLong())
+            .add(hasCalibration).add(dataState.isFresh).add(deltaText)
             .add(activeSensorSerial).add(tk.glucodata.JournalSnapshotAccess.revision)
             .add(tk.glucodata.JournalSnapshotAccess.forecastJournalReady.value)
             .also { hash ->
@@ -736,36 +729,40 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
         // Use textScale here for high-res bitmap generation
         val textBitmap = NotificationChartDrawer.drawMultiGlucoseText(
             this,
-            leadingPeer?.text ?: valStr,
+            valStr,
             primaryDisplayColor,
-            trailingPeers,
+            NotificationChartDrawer.notificationChartSecondaryValueColor(this),
+            NotificationChartDrawer.notificationChartTertiaryValueColor(this),
+            peerValueItems,
             textScale,
             fontWeight,
             useSystemFont,
-            if (inlineMultiArrows) leadingRate else Float.NaN,
+            if (inlineMultiArrows) primaryRate else Float.NaN,
             isMmol,
-            1.0f
+            1.0f,
+            inlineMultiArrows,
+            primaryDisplayColor
         )
         val textImg = view.findViewById<ImageView>(R.id.notification_glucose)
         textImg?.setImageBitmap(textBitmap)
-        textImg?.visibility = if (staleStatus == null || leadingPeer != null) View.VISIBLE else View.GONE
+        textImg?.visibility = View.VISIBLE
 
         val deltaImg = view.findViewById<ImageView>(R.id.aod_delta)
         deltaImg?.visibility = if (deltaText.isNotEmpty()) View.VISIBLE else View.GONE
         if (deltaText.isNotEmpty()) {
             deltaImg?.setImageBitmap(NotificationChartDrawer.drawGlucoseText(
-                this, "Δ $deltaText", primaryDisplayColor, textScale * 0.5f, fontWeight, useSystemFont
+                this, deltaText, primaryDisplayColor, textScale * 0.5f, fontWeight, useSystemFont
             ))
         }
 
         // Pass combined scale to arrow
         val arrowImg = view.findViewById<ImageView>(R.id.notification_arrow)
-        if (showArrow && !inlineMultiArrows && (dataState.isFresh || leadingPeer != null)) {
+        if (showArrow && !inlineMultiArrows && primaryRate.isFinite()) {
             val arrowBitmap = NotificationChartDrawer.drawArrow(
                 this,
-                leadingRate,
+                primaryRate,
                 isMmol,
-                if (leadingPeer != null) primaryDisplayColor else glucoseColor,
+                glucoseColor,
                 textScale * arrowScale
             )
             arrowImg?.setImageBitmap(arrowBitmap)
@@ -815,22 +812,6 @@ class AODOverlayService : AccessibilityService(), SensorEventListener {
              chartImg?.visibility = View.GONE
         }
 
-        val statusView = view.findViewById<TextView>(R.id.notification_status)
-        if (statusView != null) {
-            // Apply Scaling
-            statusView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f * textScale)
-
-            if (staleStatus != null) {
-                statusView.text = staleStatus
-                statusView.setTextColor(
-                    if (usesLightPalette) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-                )
-                statusView.visibility = View.VISIBLE
-            } else {
-                statusView.visibility = View.GONE
-                statusView.text = statusText
-            }
-        }
         applyBurnInProtection(allowDozeReattach = allowDozeReattach)
         return true
     }

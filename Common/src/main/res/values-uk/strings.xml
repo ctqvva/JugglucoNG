@@ -2274,8 +2274,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Falling Fast</string>
     <string name="alert_rising_fast">Швидке зростання</string>
     <string name="dashboard_show_delta_desc">Виміряна зміна протягом дельта-інтервалу, під стрілкою тенденції</string>
-    <string name="dashboard_show_delta_title">Дельта (Δ) на панелі приладів</string>
-    <string name="delta_alarm_interval_follow">Як Δ (%1$d хв)</string>
+    <string name="dashboard_show_delta_title">Дельта на панелі приладів</string>
+    <string name="delta_alarm_interval_follow">Як дельта (%1$d хв)</string>
     <string name="delta_alarm_interval_label">Рахувати зміни за</string>
     <string name="delta_border_above_label">Сигналізація тільки вище</string>
     <string name="delta_border_below_label">Сигналізація тільки внизу</string>
@@ -2285,8 +2285,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Ранній тригер</string>
     <string name="delta_interval_1min">1 хв</string>
     <string name="delta_interval_5min">5 хв</string>
-    <string name="delta_interval_desc">Часове вікно для зчитування Δ; за ним слідують сигнали про падіння/підвищення, якщо не надано власне вікно</string>
-    <string name="delta_interval_title">Дельта (Δ) інтервал</string>
+    <string name="delta_interval_desc">Часове вікно для зчитування дельти; за ним слідують сигнали про падіння/підвищення, якщо не надано власне вікно</string>
+    <string name="delta_interval_title">Дельта інтервал</string>
     <string name="falling_fast_explanation">Попереджає після %1$d послідовних %2$d-хвилинних інтервалів, кожен із яких зменшується принаймні на %3$s (≈ %4$d хв стійкого падіння), коли значення дорівнює або нижче %5$s. Жодного прогнозу, лише необроблена тенденція.</string>
     <string name="glucose_palette_band_high">Високий</string>
     <string name="glucose_palette_band_in_range">У цільовому діапазоні</string>
@@ -2308,9 +2308,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Скинути всі кольори</string>
     <string name="glucose_palette_title">Кольори глюкози</string>
     <string name="notification_show_delta_desc">Виміряна зміна в дельта-інтервалі, поруч із стрілкою</string>
-    <string name="notification_show_delta_title">Показати дельту (Δ)</string>
-    <string name="display_show_delta_title">Показати дельту (Δ)</string>
-    <string name="widget_show_delta_title">Дельта у віджетах (Δ)</string>
+    <string name="notification_show_delta_title">Показати дельту</string>
+    <string name="display_show_delta_title">Показати дельту</string>
+    <string name="widget_show_delta_title">Дельта у віджетах</string>
     <string name="rising_fast_explanation">Попереджає після %1$d послідовних %2$d-хвилинних інтервалів, кожен з яких зростає принаймні на %3$s (≈ %4$d хв. тривалого зростання), коли значення дорівнює або перевищує %5$s. Жодного прогнозу, лише необроблена тенденція.</string>
     <string name="sensor_expiry_warnings_desc">Кожен вибраний час попереджає один раз на датчик</string>
     <string name="sensor_expiry_warnings_title">Попередити перед закінченням терміну придатності</string>

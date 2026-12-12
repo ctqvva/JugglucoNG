@@ -3,6 +3,10 @@ package tk.glucodata.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import tk.glucodata.ui.util.inDisplayUnit
+import tk.glucodata.ui.viewmodel.updateSelectedSensorHistory
 import org.junit.Test
 import tk.glucodata.SensorVisuals
 
@@ -25,17 +29,17 @@ class MultiSensorDisplayTests {
         )
 
         val rows = MultiSensorDisplay.recentRows(data, ids)
-        assertEquals((17L downTo 11L).toList(), rows.map { it.first().timestamp / minute })
-        assertEquals(listOf(fast), rows.first().map { it.sensorSerial })
-        assertEquals(ids, rows[3].map { it.sensorSerial })
-        assertEquals(14L * minute + 2_000L, rows[3].first().timestamp)
+        assertEquals((17L downTo 11L).toList(), rows.map { it.first().point.timestamp / minute })
+        assertEquals(listOf(fast), rows.first().map { it.point.sensorSerial })
+        assertEquals(ids, rows[3].map { it.point.sensorSerial })
+        assertEquals(14L * minute + 2_000L, rows[3].first().point.timestamp)
         assertEquals(2, data.primarySeries?.viewMode)
         assertEquals(1, data.seriesFor(fast)?.viewMode)
         assertEquals(listOf(fast, main, other),
-            MultiSensorDisplay.recentRows(data, listOf(fast, main, other))[3].map { it.sensorSerial })
-        assertEquals(rows.map { row -> row.map { it.sensorSerial }.toSet() },
+            MultiSensorDisplay.recentRows(data, listOf(fast, main, other))[3].map { it.point.sensorSerial })
+        assertEquals(rows.map { row -> row.map { it.point.sensorSerial }.toSet() },
             MultiSensorDisplay.recentRows(data, listOf(fast, main, other))
-                .map { row -> row.map { it.sensorSerial }.toSet() })
+                .map { row -> row.map { it.point.sensorSerial }.toSet() })
     }
 
     @Test
@@ -51,10 +55,65 @@ class MultiSensorDisplayTests {
         )
         val rows = MultiSensorDisplay.recentRows(data, listOf("main", peer))
         assertEquals(10, rows.size)
-        assertTrue(rows.all { it.single().sensorSerial == peer })
-        assertEquals(15L * minute + 30_000L, rows.first().single().timestamp)
-        assertEquals(6L * minute, rows.last().single().timestamp)
+        assertTrue(rows.all { it.single().point.sensorSerial == peer })
+        assertEquals(15L * minute + 30_000L, rows.first().single().point.timestamp)
+        assertEquals(6L * minute, rows.last().single().point.timestamp)
         assertTrue(MultiSensorDisplay.recentRows(data, listOf("main")).isEmpty())
+    }
+
+    @Test
+    fun recentDeltaUsesItsOriginatingSeriesForNullAndAliasedSerials() {
+        val minute = 60_000L
+        val main = PeerSensorSeries("main", 0, 0, listOf(point("main", minute, 100f)))
+        val peer = PeerSensorSeries("logical-peer", 0, 0, listOf(
+            point("old-spelling", minute, 120f),
+            point("old-spelling", 6 * minute, 130f).copy(sensorSerial = null),
+        ))
+        val display = MultiSensorDisplayData(listOf(peer), emptyMap(), primarySeries = main)
+        val rows = MultiSensorDisplay.recentRows(display, listOf("main", "logical-peer"))
+        val lead = rows.first().first()
+        assertTrue(lead.series === peer)
+        assertEquals(null, lead.point.sensorSerial)
+        assertEquals("+10", lead.delta(isMmol = false, intervalMinutes = 5)?.text)
+        assertTrue(rows.last().first().series === main)
+    }
+
+    @Test
+    fun recentDeltaWithoutAnOlderPointNeverUsesAnotherSeries() {
+        val minute = 60_000L
+        val main = PeerSensorSeries("main", 0, 0, listOf(point("main", minute, 100f)))
+        val peer = PeerSensorSeries("logical-peer", 0, 0, listOf(point("stored-peer", 6 * minute, 130f)))
+        val display = MultiSensorDisplayData(listOf(peer), emptyMap(), primarySeries = main)
+        val lead = MultiSensorDisplay.recentRows(display, listOf("main", "logical-peer")).first().first()
+        assertEquals("stored-peer", lead.point.sensorSerial)
+        assertEquals(null, lead.delta(isMmol = false, intervalMinutes = 5))
+    }
+
+    @Test
+    fun unitConversionReusesUnchangedRowsWithoutDroppingInteriorCorrectionsOrBackfill() {
+        val old = listOf(
+            point("main", 60_000L, 100f),
+            point("peer", 120_000L, 115f),
+            point("main", 180_000L, 120f),
+        )
+        val oldDisplay = old.inDisplayUnit("mmol/L")
+        val interior = old[1].copy(value = 125f)
+        val recovered = point("peer", 150_000L, 130f)
+        val after = listOf(old[0], interior, recovered, old[2])
+        val updated = updateSelectedSensorHistory(old, oldDisplay, after, "mmol/L", "main")
+        assertEquals(after.inDisplayUnit("mmol/L"), updated.points)
+        assertSame(oldDisplay.first(), updated.points.first())
+        assertSame(oldDisplay.last(), updated.points.last())
+        assertFalse(updated.sameMinutePrimaryAppend)
+
+        val appended = after + point("main", 195_000L, 122f)
+        val next = updateSelectedSensorHistory(after, updated.points, appended, "mmol/L", "main")
+        assertTrue(next.sameMinutePrimaryAppend)
+        assertEquals(appended.inDisplayUnit("mmol/L"), next.points)
+        assertSame(updated.points.last(), next.points[after.lastIndex])
+        assertFalse(updateSelectedSensorHistory(
+            after, updated.points, after + point("peer", 195_000L, 123f), "mmol/L", "main",
+        ).sameMinutePrimaryAppend)
     }
 
     @Test

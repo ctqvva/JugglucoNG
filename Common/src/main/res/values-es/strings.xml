@@ -962,7 +962,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="falling_fast_explanation">Avisa tras %1$d intervalos consecutivos de %2$d minutos cada uno bajando al menos %3$s (≈ %4$d min de caída sostenida) mientras el valor está en o por debajo de %5$s. Sin predicción, solo la tendencia bruta.</string>
      <string name="rising_fast_explanation">Avisa tras %1$d intervalos consecutivos de %2$d minutos cada uno subiendo al menos %3$s (≈ %4$d min de subida sostenida) mientras el valor está en o por encima de %5$s. Sin predicción, solo la tendencia bruta.</string>
      <string name="delta_alarm_interval_label">Contar cambios en</string>
-     <string name="delta_alarm_interval_follow">Igual que Δ (%1$d min)</string>
+     <string name="delta_alarm_interval_follow">Igual que delta (%1$d min)</string>
      <string name="delta_early_trigger_label">Disparo temprano</string>
      <string name="delta_early_trigger_desc">Dispara en cuanto el cambio total alcance %1$s %2$s, por pocas lecturas que haya tomado</string>
      <!-- Sensor-expiry pre-warnings -->
@@ -2259,8 +2259,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="notification_show_cob_title">Carbohidratos activos</string>
      <string name="notification_show_cob_desc">Mostrar COB del Diario en la línea de estado</string>
      <string name="notification_show_delta_title">Delta junto a la flecha</string>
-     <string name="display_show_delta_title">Mostrar delta (Δ)</string>
-     <string name="widget_show_delta_title">Delta del widget (Δ)</string>
+     <string name="display_show_delta_title">Mostrar delta</string>
+     <string name="widget_show_delta_title">Delta del widget</string>
      <string name="notification_show_delta_desc">Mostrar el cambio medido junto a la flecha de tendencia</string>
      <string name="notification_show_delta_minutes_desc">Mostrar el cambio a %1$d minutos junto a la flecha de tendencia</string>
      <string name="dashboard_show_delta_title">Delta del panel</string>
@@ -2269,8 +2269,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="dashboard_rows_show_delta_desc">Mostrar el cambio medido junto a cada lectura, en el panel y en el historial</string>
      <string name="dashboard_show_reading_age_title">Antigüedad de la lectura</string>
      <string name="dashboard_show_reading_age_desc">Mostrar el tiempo desde la última lectura en el panel del sensor</string>
-     <string name="delta_interval_title">Intervalo de delta (Δ)</string>
-     <string name="delta_interval_desc">Ventana de tiempo para la lectura de Δ; las alarmas de bajada/subida la siguen salvo que tengan su propia ventana</string>
+     <string name="delta_interval_title">Intervalo de delta</string>
+     <string name="delta_interval_desc">Ventana de tiempo para la lectura de delta; las alarmas de bajada/subida la siguen salvo que tengan su propia ventana</string>
      <string name="delta_interval_1min">1 min</string>
      <string name="delta_interval_5min">5 min</string>
      <string name="glucose_range_colors_title">Colorear valores por rango</string>

@@ -1652,7 +1652,7 @@ public class Notify {
         final boolean showStale = unavailableSlots == null && !primaryLost && presentGlucose && effective != null
                 && !NotificationRefreshPolicy.isFresh(effective.getTimeMillis(), now, glucosetimeout);
         final CharSequence status = unavailableSlots != null ? app.getString(R.string.no_data_available)
-                : showStale ? staleReadingStatus(effective.getTimeMillis())
+                : showStale ? foregroundStaleReadingStatus(effective.getTimeMillis())
                 : notificationUnavailableStatus(activeSensorSerial, effective, primaryLost);
         final Notification statusNotification = showStale ? makeStaleReadingNotification(effective)
                 : makeRestoreStatusNotification(status, unavailableSlots);
@@ -1685,7 +1685,7 @@ public class Notify {
 
         final long latest = latestNotificationReadingMillis(serial, snapshot);
         if (latest > 0L && !NotificationRefreshPolicy.isFresh(latest, System.currentTimeMillis(), glucosetimeout)) {
-            return staleReadingStatus(latest);
+            return foregroundStaleReadingStatus(latest);
         }
 
         String legacyStatus = "";
@@ -1706,22 +1706,15 @@ public class Notify {
         if (retained != null && SensorIdentity.matches(serial, retained.getSensorId())) {
             latest = Math.max(latest, retained.getTimeMillis());
         }
-        if (snapshot == null) {
-            latest = Math.max(latest, HistoryRepositoryAccess.getLatestTimestampForSensorBlocking(serial));
-            if (latest == 0L) {
-                final var history = NotificationHistorySource.getDisplayHistory(
-                        System.currentTimeMillis() - DisplayTrendSource.TREND_WINDOW_MS,
-                        Applic.unit == 1, serial);
-                latest = latestNotificationTimestamp(history);
-            }
-        }
-        return latest;
+        return NotificationMultiSensorSource.latestReadingMillis(serial, latest);
+    }
+
+    private static String foregroundStaleReadingStatus(long readingMillis) {
+        return SensorReadingAge.timestampStatus(Applic.getContext(), readingMillis);
     }
 
     private String unavailableNotificationValue(long readingMillis) {
-        return readingMillis > 0L
-                ? NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " + SensorReadingAge.format(app, readingMillis)
-                : NotificationMultiSensorSource.UNAVAILABLE_VALUE;
+        return NotificationMultiSensorSource.unavailableTimestampValue(app, readingMillis);
     }
 
     private CharSequence unavailableNotificationSlots(String serial, CurrentDisplaySource.Snapshot primary,
@@ -1733,7 +1726,7 @@ public class Notify {
         slots.add(new NotificationChartDrawer.ValueItem(
                 unavailableNotificationValue(primaryTime), 0, Float.NaN));
         for (var peer : peers) {
-            final long peerTime = latestNotificationReadingMillis(peer.sensorId, null);
+            final long peerTime = peer.latestTimestampMillis;
             hasReading |= peerTime > 0L;
             slots.add(new NotificationChartDrawer.ValueItem(
                     unavailableNotificationValue(peerTime), peer.colorArgb, Float.NaN));
@@ -3913,12 +3906,47 @@ public class Notify {
     private final boolean makeicon = !isWearable && android.os.Build.VERSION.SDK_INT >= 23;
     private final StatusIcon icons = makeicon ? new StatusIcon(Applic.app) : null;
 
+    static int getMaxGlucose(int sensorgen) {
+        if (sensorgen == 0x40 || sensorgen == 0x20)
+            return 400;
+        return 500;
+    }
+
+    static private String getglstring(float glvalue, int sensorgen2) {
+        var maxglucose = getMaxGlucose(sensorgen2);
+        if (Applic.unit == 1) {
+            if (glvalue < 2.2f) {
+                return "2.2>";
+            }
+            if (glvalue > (((double) maxglucose) / Applic.mgdLmult)) {
+                return "27.8<";
+            }
+            var glstr = format(util.getlocale(), Notify.pureglucoseformat, glvalue);
+            // User requested to KEEP ",0" - Removed trimming logic
+            // if (glstr.charAt(glstr.length() - 1) == '0')
+            // glstr = glstr.substring(0, glstr.length() - 2);
+            return glstr;
+        } else {
+            int intval = (int) glvalue;
+            if (intval < 40)
+                return "40>";
+            if (intval > maxglucose)
+                return "500<";
+            return format(util.getlocale(), Notify.pureglucoseformat, glvalue);
+        }
+    }
+
     private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2) {
         setIcon(GluNotBuilder, glvalue, sensorgen2, java.util.Collections.emptyList());
     }
 
     private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2,
             java.util.List<NotificationChartDrawer.ValueItem> peerValues) {
+        setIcon(GluNotBuilder, glvalue, sensorgen2, peerValues, false);
+    }
+
+    private void setIcon(Notification.Builder GluNotBuilder, float glvalue, int sensorgen2,
+            java.util.List<NotificationChartDrawer.ValueItem> peerValues, boolean primaryUnavailable) {
         boolean hideIcon = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
                 .getBoolean("notification_hide_status_icon", false);
 
@@ -3935,19 +3963,9 @@ public class Notify {
         }
 
         if (makeicon) {
-            final java.util.ArrayList<String> peerTexts = new java.util.ArrayList<>();
-            if (peerValues != null) {
-                for (NotificationChartDrawer.ValueItem peer : peerValues) {
-                    if (peer != null && peer.text != null && !peer.text.isEmpty()) {
-                        // The status icon identifies sensors, not each sensor's Auto/Raw
-                        // sub-values. Keep only the leading displayed value here.
-                        int separator = peer.text.indexOf(" · ");
-                        peerTexts.add(separator >= 0 ? peer.text.substring(0, separator) : peer.text);
-                    }
-                }
-            }
-            final String primaryText = format(util.getlocale(), pureglucoseformat, glvalue);
-            final var icon = icons.getIcon(primaryText, peerTexts);
+            final String primaryText = primaryUnavailable
+                    ? NotificationMultiSensorSource.UNAVAILABLE_VALUE : getglstring(glvalue, sensorgen2);
+            final var icon = icons.getIcon(primaryText, NotificationMultiSensorSource.statusIconPeerTexts(peerValues));
             GluNotBuilder.setSmallIcon(icon);
         } else {
             var draw = GlucoseDraw.getgludraw(glvalue, sensorgen2);
@@ -4593,6 +4611,9 @@ public class Notify {
                         isMmol);
 
         final boolean primaryUnavailable = displayedPeer != null;
+        if (!primaryUnavailable && fallbackDisplay != null) {
+            NotificationMultiSensorSource.latestReadingMillis(activeSensorSerial, fallbackDisplay.getTimeMillis());
+        }
         final CharSequence valueText = primaryUnavailable
                 ? unavailableNotificationValue(latestNotificationReadingMillis(configuredPrimary, null))
                 : buildFormattedGlucoseText(fallbackDisplay, glvalue);
@@ -4622,18 +4643,8 @@ public class Notify {
             }
         }
         final List<NotificationChartDrawer.ValueItem> peerValueItems =
-                customPhone ? new java.util.ArrayList<>(NotificationMultiSensorSource.valueItems(peerCurrents, true))
+                customPhone ? NotificationMultiSensorSource.timestampedValueItems(app, peerCurrents)
                         : NotificationMultiSensorSource.valueItems(peerCurrents);
-        if (customPhone) {
-            for (int i = 0; i < peerCurrents.size(); ++i) {
-                final var peer = peerCurrents.get(i);
-                if (peer.snapshot == null) {
-                    peerValueItems.set(i, new NotificationChartDrawer.ValueItem(
-                            unavailableNotificationValue(latestNotificationReadingMillis(peer.sensorId, null)),
-                            peer.colorArgb, Float.NaN));
-                }
-            }
-        }
 
         boolean hasSelectedPeerSensors = !peerCurrents.isEmpty();
         int primaryDisplayColor = NotificationChartDrawer.notificationChartPrimaryValueColor(
@@ -4952,8 +4963,15 @@ public class Notify {
             }
         }
 
-        setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
-                NotificationMultiSensorSource.valueItems(remainingPeers));
+        // The chart may temporarily use a live peer as its leading series, but the
+        // status icon must keep the configured primary and the original peer order.
+        if (customPhone) {
+            setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
+                    peerValueItems, primaryUnavailable);
+        } else {
+            setIcon(GluNotBuilder, displayGlucoseValue, glucose.sensorgen2,
+                    NotificationMultiSensorSource.valueItems(remainingPeers));
+        }
 
         GluNotBuilder.setVisibility(VISIBILITY_PUBLIC);
 
@@ -5462,7 +5480,7 @@ public class Notify {
     static String signalLossStatus(long lastReadingMillis) {
         final String loss = Applic.getContext().getString(R.string.lossofsignal);
         if (lastReadingMillis <= 0L) return loss;
-        return loss + " (" + staleReadingStatus(lastReadingMillis) + ")";
+        return loss + " (" + foregroundStaleReadingStatus(lastReadingMillis) + ")";
     }
 
     @SuppressWarnings("deprecation")
@@ -5567,7 +5585,7 @@ public class Notify {
      */
     private Notification makeStaleReadingNotification(CurrentDisplaySource.Snapshot stale) {
         final long actualMillis = stale != null ? stale.getTimeMillis() : 0L;
-        final String status = staleReadingStatus(actualMillis);
+        final String status = foregroundStaleReadingStatus(actualMillis);
         final Notification.Builder builder = mkbuilder(GLUCOSENOTIFICATION);
         builder.setSmallIcon(R.drawable.novalue).setOnlyAlertOnce(true)
                 .setContentTitle(status)

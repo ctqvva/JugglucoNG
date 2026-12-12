@@ -20,8 +20,8 @@ final class CustomGlucoseNotification {
     /** Same length as " · ", so offsets found in the plain text still hold. */
     private static final String SEPARATOR = "\u2004\u2022\u2004";
     private static final float PEER_VALUE_SCALE = 0.78f;
-    private static final float UNAVAILABLE_DASH_SCALE = 0.675f;
-    private static final float UNAVAILABLE_AGE_SCALE = 0.42f;
+    static final float UNAVAILABLE_DASH_SCALE = 0.675f;
+    static final float UNAVAILABLE_AGE_SCALE = 0.42f;
 
     static RemoteViews values(Context context, boolean expanded, CharSequence primary,
             int primaryColor, int secondaryColor, int tertiaryColor,

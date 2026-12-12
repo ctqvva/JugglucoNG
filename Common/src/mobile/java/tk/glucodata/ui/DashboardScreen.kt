@@ -1467,7 +1467,7 @@ fun DashboardScreen(
             }
             val recentReadings = remember(sensorRows, consumerHistory) {
                 if (sensorRows.isEmpty()) buildDisplayReadings(consumerHistory)
-                else sensorRows.take(10).map { it.first() }
+                else sensorRows.take(10).map { it.first().point }
             }
             val recentReadingsTrendHistory = remember(consumerHistory) {
                 buildTrendHistory(consumerHistory)
@@ -1477,28 +1477,22 @@ fun DashboardScreen(
                     .associateBy { it.sensorId }
             }
             val recentReadingDeltas = remember(
-                dashboardRowsShowDelta, recentReadings, consumerHistory, peerSeriesById, sensorRows,
-                isMmolUnit, deltaIntervalMinutes, viewMode
+                dashboardRowsShowDelta, recentReadings, consumerHistory, sensorRows,
+                isMmolUnit, deltaIntervalMinutes, viewMode, multiSensorActive
             ) {
                 when {
-                    !dashboardRowsShowDelta -> emptyList()
+                    !dashboardRowsShowDelta || (multiSensorActive && sensorRows.isEmpty()) -> emptyList()
                     sensorRows.isEmpty() -> readingDeltas(
                         recentReadings.map { it.timestamp }, consumerHistory, isMmolUnit,
                         deltaIntervalMinutes, useRaw = viewMode == 1 || viewMode == 3
                     )
-                    else -> recentReadings.map { reading ->
-                        val series = peerSeriesById.getValue(requireNotNull(reading.sensorSerial))
-                        readingDeltas(
-                            listOf(reading.timestamp), series.points, isMmolUnit,
-                            deltaIntervalMinutes, useRaw = series.viewMode == 1 || series.viewMode == 3
-                        ).first()
-                    }
+                    else -> sensorRows.take(10).map { it.first().delta(isMmolUnit, deltaIntervalMinutes) }
                 }
             }
             val recentReadingJournalEntries = remember(
                 recentReadings, consumerHistory, sensorRows, dashboardJournalEntries
             ) {
-                val timeline = if (sensorRows.isEmpty()) consumerHistory else sensorRows.map { it.first() }
+                val timeline = if (sensorRows.isEmpty()) consumerHistory else sensorRows.map { it.first().point }
                 groupJournalEntriesByReading(recentReadings, dashboardJournalEntries, history = timeline)
             }
             val journalOnlyRows = remember(recentReadings, recentReadingJournalEntries, dashboardJournalEntries) {
@@ -1768,7 +1762,7 @@ fun DashboardScreen(
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
                         ) { index, item ->
-                            val series = peerSeriesById[item.sensorSerial].takeIf { sensorRows.isNotEmpty() }
+                            val series = sensorRows.getOrNull(index)?.firstOrNull()?.series
                             val rowViewMode = series?.viewMode ?: viewMode
                             ReadingRow(
                                 point = item,
@@ -1782,7 +1776,7 @@ fun DashboardScreen(
                                 historyStartsAtReading = series != null,
                                 deltaText = recentReadingDeltas.getOrNull(index)?.text,
                                 deltaRateMgdlPerMinute = recentReadingDeltas.getOrNull(index)?.rateMgdlPerMinute,
-                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty(),
+                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty().map { it.point },
                                 peerSeries = peerSeriesById,
                                 multiSensorActive = multiSensorActive,
                                 sensorId = series?.sensorId ?: sensorName,
@@ -2284,7 +2278,7 @@ fun DashboardScreen(
                             onViewHistory = onNavigateToHistory,
                             leadingRows = journalOnlyRowsContent
                         ) { index, item ->
-                            val series = peerSeriesById[item.sensorSerial].takeIf { sensorRows.isNotEmpty() }
+                            val series = sensorRows.getOrNull(index)?.firstOrNull()?.series
                             val rowViewMode = series?.viewMode ?: viewMode
                             ReadingRow(
                                 point = item,
@@ -2298,7 +2292,7 @@ fun DashboardScreen(
                                 historyStartsAtReading = series != null,
                                 deltaText = recentReadingDeltas.getOrNull(index)?.text,
                                 deltaRateMgdlPerMinute = recentReadingDeltas.getOrNull(index)?.rateMgdlPerMinute,
-                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty(),
+                                peerReadings = sensorRows.getOrNull(index)?.drop(1).orEmpty().map { it.point },
                                 peerSeries = peerSeriesById,
                                 multiSensorActive = multiSensorActive,
                                 sensorId = series?.sensorId ?: sensorName,

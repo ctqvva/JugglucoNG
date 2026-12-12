@@ -157,7 +157,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
 static private WidgetDisplaySource.Frame loadFrame() {
    final var prefs = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE);
    return WidgetDisplaySource.resolveWidgetFrame(glucosetimeout,
-         prefs.getBoolean(DisplayDeltaSource.WIDGET_ENABLED, false),
+         prefs.getBoolean(DisplayDeltaSource.DASHBOARD_ENABLED, false),
          prefs.getInt(DisplayDeltaSource.INTERVAL, GlucoseDelta.DEFAULT_INTERVAL_MINUTES));
 }
 

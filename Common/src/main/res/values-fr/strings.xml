@@ -2212,8 +2212,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Chute rapide</string>
     <string name="alert_rising_fast">En hausse rapide</string>
     <string name="dashboard_show_delta_desc">Changement mesuré sur l\'intervalle delta, sous la flèche de tendance</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) sur le tableau de bord</string>
-    <string name="delta_alarm_interval_follow">Comme Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta sur le tableau de bord</string>
+    <string name="delta_alarm_interval_follow">Comme delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Compter les variations sur</string>
     <string name="delta_border_above_label">Alarme uniquement au-dessus</string>
     <string name="delta_border_below_label">Alarme uniquement en dessous</string>
@@ -2223,8 +2223,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Déclenchement précoce</string>
     <string name="delta_interval_1min">1 minute</string>
     <string name="delta_interval_5min">5 minutes</string>
-    <string name="delta_interval_desc">Fenêtre temporelle pour la lecture Δ ; les alarmes de baisse/montée le suivent à moins qu\'elles ne disposent de leur propre fenêtre</string>
-    <string name="delta_interval_title">Intervalle Delta (Δ)</string>
+    <string name="delta_interval_desc">Fenêtre temporelle pour la lecture delta ; les alarmes de baisse/montée le suivent à moins qu\'elles ne disposent de leur propre fenêtre</string>
+    <string name="delta_interval_title">Intervalle Delta</string>
     <string name="falling_fast_explanation">Avertit après %1$d intervalles consécutifs de %2$d minutes, chacun diminuant d\'au moins %3$s (≈ %4$d min de chute soutenue), lorsque la valeur est égale ou inférieure à %5$s. Aucune prédiction, seulement la tendance brute.</string>
     <string name="glucose_palette_band_high">Élevé</string>
     <string name="glucose_palette_band_in_range">Dans la cible</string>
@@ -2246,9 +2246,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Réinitialiser toutes les couleurs</string>
     <string name="glucose_palette_title">Couleurs du glucose</string>
     <string name="notification_show_delta_desc">Changement mesuré sur l\'intervalle delta, à côté de la flèche</string>
-    <string name="notification_show_delta_title">Afficher le delta (Δ)</string>
-    <string name="display_show_delta_title">Afficher le delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta des widgets (Δ)</string>
+    <string name="notification_show_delta_title">Afficher le delta</string>
+    <string name="display_show_delta_title">Afficher le delta</string>
+    <string name="widget_show_delta_title">Delta des widgets</string>
     <string name="rising_fast_explanation">Avertit après %1$d intervalles consécutifs de %2$d minutes, chacun augmentant d\'au moins %3$s (≈ %4$d min de hausse soutenue), lorsque la valeur est égale ou supérieure à %5$s. Aucune prédiction, seulement la tendance brute.</string>
     <string name="sensor_expiry_warnings_desc">Chaque heure sélectionnée avertit une fois par capteur</string>
     <string name="sensor_expiry_warnings_title">Avertir avant expiration</string>

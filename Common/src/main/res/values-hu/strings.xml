@@ -867,7 +867,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="falling_fast_explanation">Riasztás %1$d egymást követő, egyenként %2$d perces időköz után, ha mindegyikben legalább %3$s a csökkenés (≈ %4$d perc folyamatos csökkenés), és az érték legfeljebb %5$s. Csak a nyers trendet veszi figyelembe, előrejelzés nélkül.</string>
     <string name="rising_fast_explanation">Riasztás %1$d egymást követő, egyenként %2$d perces időköz után, ha mindegyikben legalább %3$s az emelkedés (≈ %4$d perc folyamatos emelkedés), és az érték legalább %5$s. Csak a nyers trendet veszi figyelembe, előrejelzés nélkül.</string>
     <string name="delta_alarm_interval_label">Változások vizsgált időköze</string>
-    <string name="delta_alarm_interval_follow">Ugyanaz, mint Δ (%1$d perc)</string>
+    <string name="delta_alarm_interval_follow">Ugyanaz, mint változás (%1$d perc)</string>
     <string name="delta_early_trigger_label">Korai riasztás</string>
     <string name="delta_early_trigger_desc">Riasztás, amint az összesített változás eléri a %1$s %2$s értéket, a mérések számától függetlenül</string>
     <string name="sensor_expiry_warnings_title">Riasztás lejárat előtt</string>
@@ -2145,8 +2145,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="notification_show_cob_title">Felszívódó szénhidrát</string>
     <string name="notification_show_cob_desc">A napló COB értékének megjelenítése az állapotsorban</string>
     <string name="notification_show_delta_title">Változás a nyíl mellett</string>
-    <string name="display_show_delta_title">Delta (Δ) megjelenítése</string>
-    <string name="widget_show_delta_title">Modulok deltája (Δ)</string>
+    <string name="display_show_delta_title">Delta megjelenítése</string>
+    <string name="widget_show_delta_title">Modulok deltája</string>
     <string name="notification_show_delta_desc">Mért változás megjelenítése a trendnyíl mellett</string>
     <string name="notification_show_delta_minutes_desc">%1$d perces változás megjelenítése a trendnyíl mellett</string>
     <string name="dashboard_show_delta_title">Változás az áttekintőn</string>
@@ -2155,8 +2155,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="dashboard_rows_show_delta_desc">Mért változás megjelenítése minden mérés mellett az áttekintőn és az előzményekben</string>
     <string name="dashboard_show_reading_age_title">Mérés kora</string>
     <string name="dashboard_show_reading_age_desc">Az utolsó mérés óta eltelt idő megjelenítése a szenzorpanelen</string>
-    <string name="delta_interval_title">Változás (Δ) időköze</string>
-    <string name="delta_interval_desc">A Δ érték időablaka; a csökkenési és emelkedési riasztások ezt követik, ha nincs saját időablakuk</string>
+    <string name="delta_interval_title">Változás időköze</string>
+    <string name="delta_interval_desc">A változás érték időablaka; a csökkenési és emelkedési riasztások ezt követik, ha nincs saját időablakuk</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
     <string name="glucose_range_colors_title">Értékek színezése tartomány szerint</string>

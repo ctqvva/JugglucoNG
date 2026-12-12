@@ -989,7 +989,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="falling_fast_explanation">Warns after %1$d consecutive %2$d-minute intervals each falling by at least %3$s (≈ %4$d min of sustained fall) while the value is at or below %5$s. No prediction, just the raw trend.</string>
     <string name="rising_fast_explanation">Warns after %1$d consecutive %2$d-minute intervals each rising by at least %3$s (≈ %4$d min of sustained rise) while the value is at or above %5$s. No prediction, just the raw trend.</string>
     <string name="delta_alarm_interval_label">Count changes over</string>
-    <string name="delta_alarm_interval_follow">Same as Δ (%1$d min)</string>
+    <string name="delta_alarm_interval_follow">Same as delta (%1$d min)</string>
     <string name="delta_early_trigger_label">Early trigger</string>
     <string name="delta_early_trigger_desc">Fire as soon as the total change reaches %1$s %2$s, however few readings it took</string>
     <!-- Sensor-expiry pre-warnings -->
@@ -2390,8 +2390,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="notification_show_cob_title">Carbs on board</string>
     <string name="notification_show_cob_desc">Show Journal COB in the status line</string>
     <string name="notification_show_delta_title">Delta beside arrow</string>
-    <string name="display_show_delta_title">Show delta (Δ)</string>
-    <string name="widget_show_delta_title">Widget delta (Δ)</string>
+    <string name="display_show_delta_title">Show delta</string>
+    <string name="widget_show_delta_title">Widget delta</string>
     <string name="notification_show_delta_desc">Show measured change beside the trend arrow</string>
     <string name="notification_show_delta_minutes_desc">Show %1$d-minute change beside the trend arrow</string>
     <string name="dashboard_show_delta_title">Dashboard delta</string>
@@ -2400,8 +2400,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="dashboard_rows_show_delta_desc">Show measured change beside each reading, on the dashboard and in the history</string>
     <string name="dashboard_show_reading_age_title">Reading age</string>
     <string name="dashboard_show_reading_age_desc">Show time since the last reading on the sensor panel</string>
-    <string name="delta_interval_title">Delta (Δ) interval</string>
-    <string name="delta_interval_desc">Time window for the Δ readout; the falling/rising alarms follow it unless given their own window</string>
+    <string name="delta_interval_title">Delta interval</string>
+    <string name="delta_interval_desc">Time window for the delta readout; the falling/rising alarms follow it unless given their own window</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
     <string name="glucose_range_colors_title">Color values by range</string>

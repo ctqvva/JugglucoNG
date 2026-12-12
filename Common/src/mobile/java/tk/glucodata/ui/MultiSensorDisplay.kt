@@ -110,20 +110,30 @@ object MultiSensorDisplay {
         return MultiSensorDisplayData(series, bucketLookupFor(series), primary, unit)
     }
 
+    internal data class RecentReading(val point: GlucosePoint, val series: PeerSensorSeries) {
+        fun delta(isMmol: Boolean, intervalMinutes: Int): ReadingDelta? =
+            readingDeltas(
+                listOf(point.timestamp), series.points, isMmol, intervalMinutes,
+                useRaw = series.viewMode == 1 || series.viewMode == 3
+            ).single()
+    }
+
     /** Latest measured minutes with at most one actual reading per sensor, in selection order. */
-    fun recentRows(
+    internal fun recentRows(
         display: MultiSensorDisplayData,
         selectedSensorIds: List<String>,
         limit: Int = 10
-    ): List<List<GlucosePoint>> {
+    ): List<List<RecentReading>> {
         val series = listOfNotNull(display.primarySeries) + display.series
-        val buckets = HashMap<Long, MutableList<GlucosePoint>>()
+        val buckets = HashMap<Long, MutableList<RecentReading>>()
         selectedSensorIds.forEach { sensorId ->
             val selected = series.firstOrNull { SensorIdentity.matches(it.sensorId, sensorId) } ?: return@forEach
             selected.points.asReversed().asSequence()
                 .distinctBy { bucketKey(it.timestamp) }
                 .take(limit)
-                .forEach { point -> buckets.getOrPut(bucketKey(point.timestamp)) { ArrayList() }.add(point) }
+                .forEach { point ->
+                    buckets.getOrPut(bucketKey(point.timestamp)) { ArrayList() }.add(RecentReading(point, selected))
+                }
         }
         return buckets.keys.sortedDescending().take(limit).map { buckets.getValue(it) }
     }

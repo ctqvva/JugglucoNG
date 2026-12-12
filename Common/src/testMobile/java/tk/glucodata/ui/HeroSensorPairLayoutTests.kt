@@ -25,7 +25,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -186,7 +185,7 @@ class HeroSensorPairLayoutTests {
         compose.onNodeWithText("sensor-a").assertExists()
     }
 
-    @Test fun switchingSensorsAnimatesOneFrameAtAConstantHeight() {
+    @Test fun switchingSensorsAnimatesIncomingFrameAtAConstantHeightWithoutTheOldRange() {
         var switched by mutableStateOf(false)
         var showRaw by mutableStateOf(false)
         compose.setContent {
@@ -199,7 +198,7 @@ class HeroSensorPairLayoutTests {
                         primarySecondaryText = "4.1".takeIf { showRaw },
                         primarySecondaryStyle = MaterialTheme.typography.headlineSmall,
                         primaryColor = MaterialTheme.colorScheme.onSurface,
-                        primaryRangeText = "3.9–6.0".takeUnless { switched },
+                        primaryRangeText = if (switched) "5.2–7.0" else "3.9–6.0",
                         primaryTrend = TrendEngine.TrendResult(TrendEngine.TrendState.Flat, 0f, 0f, 1f),
                         primaryArrowColor = MaterialTheme.colorScheme.onSurface,
                         primaryDeltaText = null,
@@ -220,14 +219,17 @@ class HeroSensorPairLayoutTests {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(64)
-        compose.onNodeWithText("3.9–6.0").assertExists() // Outgoing frame keeps its own range.
-        val before = compose.onAllNodesWithText("6.1", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        // The outgoing frame snaps out to avoid overlaying the new sensor's values.
+        compose.onNodeWithText("3.9–6.0").assertDoesNotExist()
+        compose.onNodeWithText("5.2–7.0").assertExists()
+        val before = compose.onNodeWithText("6.1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         compose.mainClock.advanceTimeBy(64)
-        val after = compose.onAllNodesWithText("6.1", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        val after = compose.onNodeWithText("6.1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         assertTrue("sensor swap has positional motion", before != after)
         assertEquals(originalHeight, compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot.height, 0f)
         compose.mainClock.advanceTimeBy(400)
         compose.onNodeWithText("3.9–6.0").assertDoesNotExist()
+        compose.onNodeWithText("5.2–7.0").assertIsDisplayed()
         assertEquals(originalHeight, compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot.height, 0f)
     }
 

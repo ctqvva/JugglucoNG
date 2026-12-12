@@ -2171,8 +2171,8 @@
     <string name="alert_falling_fast">Caindo rápido</string>
     <string name="alert_rising_fast">Subindo rápido</string>
     <string name="dashboard_show_delta_desc">Mostrar a variação medida abaixo da seta de tendência</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) na tela inicial</string>
-    <string name="delta_alarm_interval_follow">Igual ao Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta na tela inicial</string>
+    <string name="delta_alarm_interval_follow">Igual ao delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Contar variações ao longo de</string>
     <string name="delta_border_above_label">Alarme apenas acima</string>
     <string name="delta_border_below_label">Alarme apenas abaixo</string>
@@ -2182,8 +2182,8 @@
     <string name="delta_early_trigger_label">Gatilho antecipado</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
-    <string name="delta_interval_desc">Janela de tempo para a leitura do Δ; os alarmes de queda/subida a seguem, a menos que tenham uma janela própria</string>
-    <string name="delta_interval_title">Intervalo delta (Δ)</string>
+    <string name="delta_interval_desc">Janela de tempo para a leitura do delta; os alarmes de queda/subida a seguem, a menos que tenham uma janela própria</string>
+    <string name="delta_interval_title">Intervalo delta</string>
     <string name="falling_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um caindo pelo menos %3$s (≈ %4$d min de queda contínua), enquanto o valor estiver igual ou abaixo de %5$s. Sem previsão, apenas a tendência bruta.</string>
     <string name="glucose_palette_band_high">Alto</string>
     <string name="glucose_palette_band_in_range">No alvo</string>
@@ -2206,8 +2206,8 @@
     <string name="glucose_palette_title">Cores da glicose</string>
     <string name="notification_show_delta_desc">Mostrar a variação medida ao lado da seta de tendência</string>
     <string name="notification_show_delta_title">Delta ao lado da seta</string>
-    <string name="display_show_delta_title">Mostrar delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta nos widgets (Δ)</string>
+    <string name="display_show_delta_title">Mostrar delta</string>
+    <string name="widget_show_delta_title">Delta nos widgets</string>
     <string name="rising_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um subindo pelo menos %3$s (≈ %4$d min de subida contínua), enquanto o valor estiver igual ou acima de %5$s. Sem previsão, apenas a tendência bruta.</string>
     <string name="sensor_expiry_warnings_desc">Cada horário selecionado avisa uma vez por sensor</string>
     <string name="sensor_expiry_warnings_title">Avisar antes de expirar</string>
