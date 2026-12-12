@@ -1815,8 +1815,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_insulin_chart_separate">Her doz ayrı</string>
     <string name="notification_settings_title">Bildirim ayarları</string>
     <string name="notification_settings_subtitle">Bildirim panelini özelleştir</string>
-    <string name="lock_screen_aod">Kilit ekranı (AOD)</string>
-    <string name="aod_settings_title">AOD ayarları</string>
     <string name="aod_show_on_lockscreen">Kilit ekranında göster</string>
     <string name="aod_show_on_lockscreen_desc">Ekran açık ve kilitliyken de göster</string>
     <string name="customize_always_on_display">Her zaman açık ekranı özelleştir</string>

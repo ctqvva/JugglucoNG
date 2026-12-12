@@ -1803,8 +1803,6 @@
     <string name="journal_insulin_chart_separate">每次剂量分开显示</string>
     <string name="notification_settings_title">通知设置</string>
     <string name="notification_settings_subtitle">自定义通知栏</string>
-    <string name="lock_screen_aod">锁屏（AOD）</string>
-    <string name="aod_settings_title">AOD 设置</string>
     <string name="aod_show_on_lockscreen">在锁定屏幕上显示</string>
     <string name="aod_show_on_lockscreen_desc">屏幕点亮且已锁定时也显示</string>
     <string name="customize_always_on_display">自定义息屏显示</string>

@@ -57,12 +57,14 @@ int main(int argc,char **argv) {
         identity={files->certificate,files->key,files->issuer};
     }
     std::string location="stale";
+    bool requestSent=false;
     const auto begin=std::chrono::steady_clock::now();
     auto [body,status]=ContextHTTPS::getContext().postRequest("localhost",std::stoi(argv[1]),
         "/token",{input.data(),input.size()},"\r\nContent-Type: application/x-www-form-urlencoded",
         {.timeoutMilliseconds=mode=="timeout"||mode=="longpoll"?350:1500,
          .responseTimeoutMilliseconds=mode=="longpoll"?1500:0,.cancelled=cancelled,
-         .location=&location,.client=mode=="mtls"?&identity:nullptr});
+         .location=&location,.client=mode=="mtls"?&identity:nullptr,
+         .requestSent=&requestSent});
     const auto elapsed=std::chrono::steady_clock::now()-begin;
     if(mode=="redirect") {
         assert(status==307&&body.empty());
@@ -81,6 +83,17 @@ int main(int argc,char **argv) {
         assert(token->ttlSeconds==600);
         // A Location on an interim reply, or none at all, must not surface.
         assert(location.empty());
+    }
+    // A held response can fail, yet must not count as a connect failure.
+    if(mode=="timeout"||mode=="longpoll")
+        assert(requestSent);
+    // A request cancelled before connection never reaches the response phase
+    // and clears the output even if the caller reuses the same variable.
+    if(mode=="longpoll") {
+        cancelled->store(true);
+        assert(ContextHTTPS::getContext().postRequest("localhost",std::stoi(argv[1]),
+            "/token",{}, {}, {.cancelled=cancelled,.requestSent=&requestSent}).second==-1);
+        assert(!requestSent);
     }
     (void)mtls;
     std::puts("PASS: complete HTTPS response / bounded failure");

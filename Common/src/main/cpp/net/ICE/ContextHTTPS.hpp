@@ -44,6 +44,9 @@ struct HTTPSRequestOptions {
     std::string *location = nullptr;
     // Optional TLS client identity, installed on this one connection only.
     const struct HttpsClientIdentity *client = nullptr;
+    // Optional output for distinguishing connection/write failure from a
+    // request whose response may have been held by the server.
+    bool *requestSent = nullptr;
 };
 
 // Borrowed only for one connection. Never installed on the shared SSL_CTX.

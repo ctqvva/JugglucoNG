@@ -87,6 +87,7 @@ class CareSensAirGattTests {
     fun setUp() {
         Applic.app = RuntimeEnvironment.getApplication() as Applic
         SystemClock.setCurrentTimeMillis(1_709_726_400_000L)
+        CareSensNativeShadow.qrSerial = "SYNTHETIC123"
         CareSensNativeShadow.address = null
         CareSensNativeShadow.alarmClock = false
         CareSensNativeShadow.start = 0L
@@ -114,13 +115,33 @@ class CareSensAirGattTests {
     }
 
     @Test
-    fun normalSensorSelectionCreatesManagedCollectorWithoutAJournal() {
-        val selected = SensorBluetooth().getGattCallback(driver.SerialNumber, 1L)
-        try {
-            assertTrue(selected is CareSensAirGattCallback)
-        } finally {
-            selected.free()
-        }
+    fun normalSensorSelectionAuthenticatesWithFullQrSerialFromShortCallbackName() {
+        driver.free()
+        driver = SensorBluetooth().getGattCallback("YNTHETIC123", 1L) as CareSensAirGattCallback
+        peer = Peer(bonded = true)
+        peer.register(unused = true, serial = "SYNTHETIC123\u0000")
+        peer.authenticate()
+        peer.expectWrite(wireBytes("c00200000000"))
+        assertEquals(ADDRESS, CareSensNativeShadow.address)
+    }
+
+    @Test
+    fun shortCallbackNameAloneCannotVerifyATransmitter() {
+        peer.connect()
+        peer.verify("YNTHETIC123")
+        peer.expectEvent("close")
+        assertNull(CareSensNativeShadow.address)
+        assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
+    }
+
+    @Test
+    fun missingQrSerialDoesNotRejectOrBindTheCandidate() {
+        CareSensNativeShadow.qrSerial = null
+        peer.connect()
+        peer.verify("SYNTHETIC123")
+        peer.expectEvent("close")
+        assertNull(CareSensNativeShadow.address)
+        assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
     }
 
     @Test
@@ -366,7 +387,7 @@ class CareSensAirGattTests {
     fun aSuffixMatchWithTheWrongSerialCannotBindOrPair() {
         peer.connect()
         assertTrue(driver.matchDeviceName("CSAir C123", ADDRESS))
-        peer.verify("DIFFERSXC123")
+        peer.verify("XYNTHETIC123")
         peer.expectEvent("close")
         assertNull(CareSensNativeShadow.address)
         assertNull(driver.mActiveBluetoothDevice)
@@ -626,7 +647,7 @@ class CareSensAirGattTests {
         assertTrue(retryDelays.any { it in 175_000L..180_000L })
         assertEquals(3, CareSensNativeShadow.writes.size)
         assertEquals(listOf(1030L), CareSensLiveShadow.deliveries.toList())
-        assertEquals("2912SYNTHETIC123", CareSensRoomShadow.windows.single().first)
+        assertEquals("YNTHETIC123", CareSensRoomShadow.windows.single().first)
     }
 
     @Test
@@ -846,7 +867,7 @@ class CareSensAirGattTests {
         assertEquals(listOf(Triple(1, 101, true)), CareSensNativeShadow.writes.toList())
     }
 
-    private fun newDriver() = CareSensAirGattCallback("2912SYNTHETIC123", 1L, directory, {
+    private fun newDriver() = CareSensAirGattCallback("YNTHETIC123", 1L, directory, {
         engineOpens++
         var processed = 0
         CareSensAirEngine { sequence, time, _, _ ->
@@ -908,9 +929,9 @@ class CareSensAirGattTests {
 
         fun disconnect() = callback.onConnectionStateChange(gatt, 133, BluetoothProfile.STATE_DISCONNECTED)
 
-        fun register(unused: Boolean, status: Byte = 0) {
+        fun register(unused: Boolean, status: Byte = 0, serial: String = "SYNTHETIC123") {
             connect()
-            verify("SYNTHETIC123")
+            verify(serial)
             software()
             subscribe("c4dec61c")
             expectWrite(CareSensAirProtocol.registerApp(unused))
@@ -1089,6 +1110,7 @@ class CareSensGattShadow {
 @Implements(value = Natives::class, callThroughByDefault = false)
 class CareSensNativeShadow {
     companion object {
+        @Volatile var qrSerial: String? = null
         @Volatile var address: String? = null
         @Volatile var alarmClock = false
         @Volatile var start = 0L
@@ -1105,6 +1127,7 @@ class CareSensNativeShadow {
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR
         @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, scanned: Boolean): String? = address
         @JvmStatic @Implementation fun setDeviceAddress(pointer: Long, value: String?) { address = value }
+        @JvmStatic @Implementation fun airGetQrSerial(pointer: Long): ByteArray? = qrSerial?.toByteArray()
         @JvmStatic @Implementation fun airGetPin(pointer: Long): ByteArray = "123456".toByteArray()
         @JvmStatic @Implementation
         fun airBuildManagedFactory(start: Long, eapp: Float, vref: Float, wire: ByteArray, chunks: IntArray): ByteArray =
