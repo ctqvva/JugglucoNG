@@ -625,7 +625,7 @@
     <string name="accuchek_scan_instruction">Scannez la matrice de données sur votre capteur Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Configuration Accu-Chek</string>
     <string name="add_sensor">Ajouter un capteur</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Avancé</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Connecté !</string>
     <string name="aidex_connecting_to">Connexion à %1$s…</string>
@@ -680,7 +680,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Étalonnage</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Algorithme de calibration</string>
     <string name="calibrations">Calibrations</string>
     <string name="can_t_play">"Can't play "</string>
     <string name="can_t_use_specification">Can\'t use specification</string>
@@ -743,8 +743,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="finish_setup">Terminer</string>
     <string name="floatglucoseshort">@string/floatglucose</string>
     <string name="floatjuggluco">Above</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Le capteur sera retiré de la liste. Il pourra réapparaître après un nouveau scan.</string>
+    <string name="forget_sensor_title">Oublier le capteur ?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">IVG</string>
@@ -768,11 +768,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="invalid_device_name">"Invalid device name: "</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Conserver les données de calibration automatique</string>
+    <string name="keep_data">Conserver les informations du capteur</string>
     <string name="remove_sensor_history">Supprimer l’historique de glycémie</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Dernier état BLE</string>
     <string name="last_ble_error">Dernière erreur BLE</string>
     <string name="sensor_connection_log">Journal de connexion</string>
     <string name="libre_setup_done">Terminé</string>
@@ -856,7 +856,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="no_data_available">No data available</string>
     <string name="no_qr_found">No QR code found in image</string>
     <string name="no_ringtone_picker_found">No Ringtone Picker found</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Connectez un capteur de glucose en continu pour commencer à suivre votre glycémie.</string>
     <string name="no_sensor_title">Aucun capteur connecté</string>
     <string name="nohttpport">The port number should be different from the http port</string>
     <string name="nomirrorport">The port number should be different from the mirror port</string>
@@ -909,7 +909,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="seconds">" secondes"</string>
     <string name="select_export_format">Select Export Format</string>
     <string name="sendfrom">"Send from: "</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adresse</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_not_init">Sensor not initialized. Use \'Scan Sensor\' first.</string>
@@ -934,9 +934,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="success">Success</string>
     <string name="talk_touch">Talk touch</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_system">Par défaut du système</string>
+    <string name="theme_title">Thème</string>
     <string name="threshold">Threshold</string>
     <string name="too_large">" too large"</string>
     <string name="too_large_maximum_65535">" too large, maximum=65535, "</string>
@@ -976,7 +976,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">Par défaut : 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN doit être configuré avant de pouvoir servir pour STUN</string>
     <string name="turnservers">Serveurs TURN</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Le capteur redémarrera et l’algorithme de calibration automatique sera réinitialisé.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>
@@ -3635,4 +3635,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Non officiel : JugglucoNG se connecte et envoie les données comme l\'application Dexcom elle-même. Dexcom peut modifier ou bloquer cela à tout moment.</string>
     <string name="dashboard_glucose_chart_dots">Afficher les mesures de glucose sous forme de points</string>
     <string name="dashboard_glucose_chart_dot_size">Taille des points du graphique de glucose</string>
+    <string name="anytime_setup_qr_invalid">Ce code QR de calibration Anytime est invalide. Effacez le champ pour continuer sans code QR ou scannez le code QR de calibration du capteur.</string>
+    <string name="anytime_setup_qr_wrong_label">Il semble s’agir d’une étiquette produit/UDI, et non d’un code QR de calibration. Effacez le champ pour continuer sans code QR ou scannez le code QR de calibration du capteur.</string>
+    <string name="anytime_setup_qr_accepted">Code QR de calibration accepté · K=%1$s R=%2$s · %3$d j</string>
 </resources>

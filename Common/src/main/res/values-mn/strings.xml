@@ -3727,4 +3727,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
     <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
     <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
+    <string name="anytime_setup_qr_invalid">Энэ нь Anytime-ийн тохируулгын хүчинтэй QR код биш байна. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_wrong_label">Энэ нь тохируулгын QR код биш, бүтээгдэхүүний/UDI шошго бололтой. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_accepted">Тохируулгын QR кодыг хүлээн авлаа · K=%1$s R=%2$s · %3$d хоног</string>
 </resources>

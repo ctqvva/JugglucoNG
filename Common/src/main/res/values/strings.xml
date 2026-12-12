@@ -3950,4 +3950,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Cannot save Clarity settings</string>
     <string name="clarity_unavailable">Clarity upload is not available in this build</string>
     <string name="clarity_warning">Unofficial: JugglucoNG signs in and uploads the way Dexcom\'s own app does. Dexcom may change or block this at any time.</string>
+    <string name="anytime_setup_qr_invalid">This is not a valid Anytime calibration QR code. Clear it to continue without a QR code, or scan the sensor calibration QR code.</string>
+    <string name="anytime_setup_qr_wrong_label">This looks like a product/UDI label, not a calibration QR code. Clear it to continue without a QR code, or scan the sensor calibration QR code.</string>
+    <string name="anytime_setup_qr_accepted">Calibration QR code accepted · K=%1$s R=%2$s · %3$d d</string>
 </resources>

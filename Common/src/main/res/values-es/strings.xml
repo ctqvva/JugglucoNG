@@ -3894,4 +3894,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_warning">No oficial: JugglucoNG inicia sesión y sube datos igual que la propia app de Dexcom. Dexcom puede cambiarlo o bloquearlo en cualquier momento.</string>
     <string name="dashboard_glucose_chart_dots">Mostrar las lecturas de glucosa como puntos</string>
     <string name="dashboard_glucose_chart_dot_size">Tamaño de los puntos del gráfico de glucosa</string>
+    <string name="anytime_setup_qr_invalid">Este no es un código QR de calibración válido de Anytime. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Parece una etiqueta de producto/UDI, no un código QR de calibración. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
+    <string name="anytime_setup_qr_accepted">Código QR de calibración aceptado · K=%1$s R=%2$s · %3$d d</string>
 </resources>

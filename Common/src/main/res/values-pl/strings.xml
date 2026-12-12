@@ -749,7 +749,7 @@
     <string name="accuchek_scan_instruction">Zeskanuj matrycę danych na czujniku Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Konfiguracja Accu-Chek</string>
     <string name="add_sensor">Dodaj sensor</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Zaawansowane</string>
     <string name="aidex_connected">Połączono!</string>
     <string name="aidex_connecting_to">Łączę z %1$s…</string>
     <string name="aidex_parse_error">AiDex: nie można przeanalizować numeru seryjnego czujnika z „%1$s”</string>
@@ -794,7 +794,7 @@
     <string name="calibrated">Po kalibracji</string>
     <string name="calibratepast">Zastosuj do przeszłości</string>
     <string name="calibration">Kalibracja</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Algorytm kalibracji</string>
     <string name="calibrations">Kalibracje</string>
     <string name="caresens_air_scan_instruction">Zeskanuj kod czujnika na opakowaniu CareSens Air</string>
     <string name="caresens_air_setup_title">Konfiguracja powietrza CareSens</string>
@@ -839,8 +839,8 @@
     <string name="factory_reset_failed">Nie udało się zresetować aplikacji</string>
     <string name="finddevices">"Wyszukaj urządzenia"</string>
     <string name="finish_setup">Zakończ</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">Czujnik zostanie usunięty z listy. Może pojawić się ponownie po zeskanowaniu.</string>
+    <string name="forget_sensor_title">Zapomnieć czujnik?</string>
     <string name="gvi">GVI</string>
     <string name="gvi_excellent">Bardzo stabilny</string>
     <string name="gvi_good">Stabilny</string>
@@ -855,11 +855,11 @@
     <string name="insights">Spostrzeżenia</string>
     <string name="isconnected">Połączony</string>
     <string name="isdisconnected">Odłączony</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Zachowaj dane automatycznej kalibracji</string>
+    <string name="keep_data">Zachowaj informacje o czujniku</string>
     <string name="remove_sensor_history">Usuń historię glukozy</string>
     <string name="last">"Ostatni: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Ostatni stan BLE</string>
     <string name="last_ble_error">Ostatni błąd BLE</string>
     <string name="sensor_connection_log">Dziennik połączenia</string>
     <string name="libre_setup_done">Gotowe</string>
@@ -934,7 +934,7 @@
     <string name="min_glucose">Min</string>
     <string name="newdata">"Nowe dane"</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Połącz czujnik ciągłego monitorowania glukozy, aby rozpocząć śledzenie poziomu glukozy.</string>
     <string name="no_sensor_title">Brak podłączonego sensora</string>
     <string name="nonewdata">"Brak nowych danych"</string>
     <string name="not">Not</string>
@@ -968,7 +968,7 @@
     <string name="resettitle">Zresetuj</string>
     <string name="scan_accuchek">Zeskanuj Accu-Chek</string>
     <string name="scan_caresens_air">Zeskanuj CareSens Air</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adres</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Uruchomiony</string>
@@ -981,9 +981,9 @@
     <string name="statistics_subtitle">Twoje analizy poziomu glukozy</string>
     <string name="statistics_title">Statystyki</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Jasny</string>
+    <string name="theme_system">Domyślne ustawienie systemu</string>
+    <string name="theme_title">Motyw</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -1015,7 +1015,7 @@
     <string name="turn_udp_port_default">Domyślnie: 3478 (UDP)</string>
     <string name="turn_required_for_stun">Najpierw skonfiguruj TURN, aby użyć go do STUN</string>
     <string name="turnservers">Serwery TURN</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Czujnik zostanie uruchomiony ponownie, a algorytm automatycznej kalibracji zostanie zresetowany.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="username">Nazwa użytkownika</string>
@@ -3689,4 +3689,7 @@
     <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
     <string name="dashboard_glucose_chart_dots">Wyświetlaj odczyty glukozy jako punkty</string>
     <string name="dashboard_glucose_chart_dot_size">Rozmiar punktów na wykresie glukozy</string>
+    <string name="anytime_setup_qr_invalid">To nie jest prawidłowy kod QR kalibracji Anytime. Wyczyść pole, aby kontynuować bez kodu QR, lub zeskanuj kod QR kalibracji czujnika.</string>
+    <string name="anytime_setup_qr_wrong_label">To wygląda na etykietę produktu/UDI, a nie kod QR kalibracji. Wyczyść pole, aby kontynuować bez kodu QR, lub zeskanuj kod QR kalibracji czujnika.</string>
+    <string name="anytime_setup_qr_accepted">Zaakceptowano kod QR kalibracji · K=%1$s R=%2$s · %3$d dni</string>
 </resources>

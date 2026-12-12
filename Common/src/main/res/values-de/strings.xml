@@ -3739,4 +3739,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="clarity_warning">Inoffiziell: JugglucoNG meldet sich an und lädt hoch wie die Dexcom-App selbst. Dexcom kann dies jederzeit ändern oder sperren.</string>
     <string name="dashboard_glucose_chart_dots">Glukosewerte als Punkte anzeigen</string>
     <string name="dashboard_glucose_chart_dot_size">Punktgröße im Glukosediagramm</string>
+    <string name="anytime_setup_qr_invalid">Dies ist kein gültiger Anytime-Kalibrierungs-QR-Code. Leeren Sie das Feld, um ohne QR-Code fortzufahren, oder scannen Sie den Kalibrierungs-QR-Code des Sensors.</string>
+    <string name="anytime_setup_qr_wrong_label">Dies scheint ein Produkt-/UDI-Etikett zu sein, kein Kalibrierungs-QR-Code. Leeren Sie das Feld, um ohne QR-Code fortzufahren, oder scannen Sie den Kalibrierungs-QR-Code des Sensors.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrierungs-QR-Code akzeptiert · K=%1$s R=%2$s · %3$d T</string>
 </resources>

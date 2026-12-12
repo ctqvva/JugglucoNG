@@ -3695,4 +3695,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
     <string name="dashboard_glucose_chart_dots">Glükózértékek megjelenítése pontokként</string>
     <string name="dashboard_glucose_chart_dot_size">Pontméret a glükózgrafikonon</string>
+    <string name="anytime_setup_qr_invalid">Ez nem érvényes Anytime kalibrációs QR-kód. Törölje a mezőt a QR-kód nélküli folytatáshoz, vagy olvassa be az érzékelő kalibrációs QR-kódját.</string>
+    <string name="anytime_setup_qr_wrong_label">Ez termék-/UDI-címkének tűnik, nem kalibrációs QR-kódnak. Törölje a mezőt a QR-kód nélküli folytatáshoz, vagy olvassa be az érzékelő kalibrációs QR-kódját.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrációs QR-kód elfogadva · K=%1$s R=%2$s · %3$d nap</string>
 </resources>
