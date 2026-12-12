@@ -100,12 +100,17 @@ class LocalizationGuardrailTests {
         "sensor_status_waiting_for_data", "sensor_status_error", "sensor_status_streaming_awaiting_data",
         "ottai_status_needs_cloud_bind", "anytime_status_fetching_history",
         "language_available_title",
+        "anytime_setup_qr_invalid", "anytime_setup_qr_wrong_label", "anytime_setup_qr_accepted",
         // Seen in English on the sensor card in ten languages, with the dialogs its buttons open.
         "sensors_title", "disconnect", "reconnect", "reset_sensor", "sensor_started", "auto_reset_title",
         "disconnect_sensor_title", "disconnect_sensor_desc", "wipe_data",
         "reconnect_sensor_title", "reconnect_sensor_desc", "reset_sensor_title", "reset_sensor_desc",
         // On/off on the alert, journal, calibration and mirror screens.
         "enabled_status", "disabled_status",
+        // Existing settings and sensor management labels that still contained English.
+        "advanced_title", "calibration_algorithm", "forget_sensor_desc", "forget_sensor_title",
+        "keep_auto_calibration", "keep_data", "last_ble_status", "no_sensor_description",
+        "sensor_address", "theme_light", "theme_system", "theme_title", "unified_reset_desc",
     )
     private val sameAsEnglish = mapOf(
         "font_weight_medium" to setOf("nl", "sv"),

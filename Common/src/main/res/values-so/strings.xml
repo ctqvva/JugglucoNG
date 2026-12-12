@@ -611,7 +611,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="add_sensor_title">Kudar Sensor</string>
     
     <!-- Sensor Screen Strings -->
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Habraaca habaynta cabbirka</string>
     <string name="restart_autocal_title">Dib u bilow toosinta tooska ah?</string>
     <string name="restart_autocal_desc">Nadiifi dhammaan xogta is-habaynta-in-app-ka, dib u bilaw algorithm oo dib u xidh?</string>
     <string name="restart">Dib u bilow</string>
@@ -636,7 +636,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     
     <!-- Settings Strings -->
     <string name="theme_title">Dulucda</string>
-    <string name="theme_system">Nidaamka Default</string>
+    <string name="theme_system">Sida nidaamka</string>
     <string name="theme_light">Iftiin</string>
     <string name="theme_dark">Madow</string>
     
@@ -3811,4 +3811,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="clarity_warning">Aan rasmi ahayn: JugglucoNG wuxuu u galaa oo u soo raraa sida app-ka Dexcom laftiisa. Dexcom wuu beddeli karaa ama xannibi karaa wakhti kasta.</string>
     <string name="dashboard_glucose_chart_dots">U muuji cabbirrada gulukoosta sida dhibco</string>
     <string name="dashboard_glucose_chart_dot_size">Cabbirka dhibcaha garaafka gulukoosta</string>
+    <string name="anytime_setup_qr_invalid">Kani ma aha koodh QR oo sax ah oo lagu kalibareeyo Anytime. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaan koodhka QR ee kalibareynta dareemaha.</string>
+    <string name="anytime_setup_qr_wrong_label">Tani waxay u egtahay summadda badeecadda/UDI, ee ma aha koodhka QR ee kalibareynta. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaan koodhka QR ee kalibareynta dareemaha.</string>
+    <string name="anytime_setup_qr_accepted">Koodhka QR ee kalibareynta waa la aqbalay · K=%1$s R=%2$s · %3$d maalmood</string>
 </resources>
