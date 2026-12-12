@@ -57,7 +57,6 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val DividerInset = 26.dp
         const val ChartReservedHeightDp = 122f
         const val ReadingSizeMultiplier = 1.10f
-        const val ArrowSizeMultiplier = 1.35f
     }
 
     override val sizeMode = SizeMode.Exact
@@ -175,7 +174,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val fontWeight = prefs.getInt("notification_font_weight", 400)
         val useSystemFont = prefs.getInt("notification_font_family", 0) == 1
         val showArrow = prefs.getBoolean("notification_show_arrow", true)
-        val arrowScale = prefs.getFloat("notification_arrow_size", 1.0f) * ArrowSizeMultiplier
+        val arrowScale = prefs.getFloat("notification_arrow_size", 1.0f)
 
         val displayValue = currentDisplay?.primaryValue ?: 0f
         val glucoseColor = remember(displayValue, isMmol) {
