@@ -128,4 +128,14 @@ class MainSensorOwnershipTests {
         assertNull(o.mainSensorAt(at(12)))
         assertNull(o.mainSensorAt(SEALED + MINUTE))
     }
+
+    @Test fun unresolvedRecordIsABreakOnBothSidesEvenWhenOuterOwnersMatch() {
+        val start = SEALED - 10 * MINUTE
+        val coverage = MainSensorOwnership(
+            mapOf(start to "A", start + 2 * MINUTE to null, start + 5 * MINUTE to "A"), NOW,
+        )
+        for (i in 1..4) assertNull(coverage.mainSensorAt(start + i * MINUTE))
+        assertEquals("A", coverage.mainSensorAt(start))
+        assertEquals("A", coverage.mainSensorAt(start + 5 * MINUTE))
+    }
 }

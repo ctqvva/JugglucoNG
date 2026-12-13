@@ -3358,7 +3358,7 @@ fun InteractiveGlucoseChart(
                                 if (!hasPath) continue
                                 val style = glucoseSampleStyle(dots, laneWidth)
                                 if (preview) {
-                                    val tint = primaryColor.copy(alpha = 0.45f)
+                                    val tint = color.copy(alpha = 0.45f)
                                     drawPath(path = reusablePeerPath, color = tint, style = style)
                                     if (!dots && points.size == 1) {
                                         val point = points.single()

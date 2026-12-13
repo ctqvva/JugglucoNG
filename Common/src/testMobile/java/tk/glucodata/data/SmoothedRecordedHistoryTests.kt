@@ -311,4 +311,26 @@ class SmoothedRecordedHistoryTests {
         assertEquals(110f, point.value, 0f)
         assertNull(point.sealedDisplayValue)
     }
+
+    @Test fun discardedReplicaBreaksCoverageBetweenTwoOtherSealedSamples() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val slow = readings.first().copy(timestamp = start, sensorSerial = "slow", value = 140f)
+        val clone = slow.copy(timestamp = start + 2 * minute, sensorSerial = serial, value = 110f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN, firstStoredAt = start)
+        val follower = clone.copy(sensorSerial = "NSF-TEST", source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 1_000L)
+        val last = slow.copy(timestamp = start + 5 * minute)
+        database.historyDao().insertAll(listOf(slow, clone, follower, last))
+        database.readingDisplayDao().sealAll(listOf(slow, follower, last).map {
+            ReadingDisplay(it.timestamp, it.sensorSerial, 145f, 0, 0, start)
+        })
+        for (preferred in listOf("slow", serial, null)) {
+            val stats = repository.getDisplayHistoryForStats(preferred, start)
+            assertEquals(listOf("slow", serial, "slow"), stats.map { it.sensorSerial })
+            assertEquals(listOf(145f, null, 145f), stats.map { it.sealedDisplayValue })
+            assertEquals(110f, stats[1].value, 0f)
+            assertEquals(stats, repository.getDisplayHistoryFlowForStats(preferred, start).first())
+        }
+    }
 }

@@ -22,8 +22,8 @@ import tk.glucodata.SensorIdentity
  * one definition and a test for each branch.
  */
 class MainSensorOwnership(
-    /** Recorded owner per minute, keyed by [minuteOf]. */
-    private val recorded: Map<Long, String>,
+    /** A null owner marks an explicit record whose source row is unavailable. */
+    private val recorded: Map<Long, String?>,
     private val nowMs: Long,
     /** The user's grace window; see [DEFAULT_SEAL_GRACE_MS]. */
     private val sealGraceMs: Long = DEFAULT_SEAL_GRACE_MS,
@@ -36,23 +36,20 @@ class MainSensorOwnership(
      */
     fun mainSensorAt(timestampMs: Long): String? {
         val minute = minuteOf(timestampMs)
-        sealedOwners[minute]?.let { return it }
         if (sealedOwners.isEmpty() || minute > nowMs - sealGraceMs) return null
-        // Stop at the nearest record on each side. Never smooth away an
-        // explicit handover, even a single minute of alternating old history.
+        // An unresolved record must stop the search just like an explicit
+        // handover, but cannot claim the surviving row for another sensor.
+        if (minute in sealedOwners) return sealedOwners[minute]
         var left = minute - MINUTE_MS
-        while (minute - left < MAX_SAMPLE_SPAN_MS) {
-            val owner = sealedOwners[left]
-            if (owner != null) {
-                var right = minute + MINUTE_MS
-                while (right - left <= MAX_SAMPLE_SPAN_MS) {
-                    val next = sealedOwners[right]
-                    if (next != null) return owner.takeIf { SensorIdentity.matches(it, next) }
-                    right += MINUTE_MS
-                }
-                return null
+        while (minute - left < MAX_SAMPLE_SPAN_MS && left !in sealedOwners) left -= MINUTE_MS
+        val owner = sealedOwners[left] ?: return null
+        var right = minute + MINUTE_MS
+        while (right - left <= MAX_SAMPLE_SPAN_MS) {
+            if (right in sealedOwners) {
+                val next = sealedOwners[right] ?: return null
+                return owner.takeIf { SensorIdentity.matches(it, next) }
             }
-            left -= MINUTE_MS
+            right += MINUTE_MS
         }
         return null
     }
@@ -82,8 +79,10 @@ class MainSensorOwnership(
     companion object {
         const val MINUTE_MS = 60_000L
 
-        // Conservative bound for ownership between samples. The chart may
-        // visually bridge much longer outages, which are weaker evidence.
+        // Bound the stroke between presentations, not the driver's interval.
+        // A one-minute source can be displayed every five minutes. Inferring
+        // from recent readings or today's thinning would move old boundaries.
+        // Longer gaps stay undecided, even if the chart connects them.
         const val MAX_SAMPLE_SPAN_MS = 5 * MINUTE_MS
 
         /**

@@ -2128,7 +2128,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 .map { mapReadingForStats(it, null) }
         }
         val merged = HistoryDisplayMerge.mergeReadings(readings, preferredSerial) { sources ->
-            val owners = HashMap<Long, String>()
+            // Keep a break even when replica deduplication discarded the
+            // named source. Only surviving, matching rows can supply a value.
+            val owners = HashMap<Long, String?>()
+            for (record in display.values) {
+                if (record.isUsable && record.isSealedAt(nowMs, graceMs)) owners[record.timestamp] = null
+            }
             for (reading in sources) {
                 val record = sealedRecordForLine(reading, display, nowMs, graceMs) ?: continue
                 owners[record.timestamp] = record.sensorSerial

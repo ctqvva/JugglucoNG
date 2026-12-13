@@ -1100,8 +1100,8 @@ public class NotificationChartDrawer {
                     drawNotificationSourceSeries(
                             canvas, linePaint, timestamps, values, startTime, chartDuration, chartLeft, chartBottom,
                             chartWidth, chartHeight, minY, yRange, targetLow, targetHigh, veryLowThreshold,
-                            veryHighThreshold, isMmol, mainLineColor, false, primaryIdentityColor,
-                            0.45f, 0.45f, 0.5f);
+                            veryHighThreshold, isMmol, series.isPrimary() ? mainLineColor : series.getColorArgb(),
+                            false, 0, 0.45f, 0.45f, 0.5f);
                 } else if (series.isPrimary()) {
                     // The legacy lane colours, by the same table the legacy lanes
                     // used: which lane is the secondary grey and which the

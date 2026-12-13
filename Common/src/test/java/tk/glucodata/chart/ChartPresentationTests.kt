@@ -100,4 +100,20 @@ class ChartPresentationTests {
             assertEquals(listOf(2, 2), preview(points).single().runs.map { it.points.size })
         }
     }
+
+    @Test fun oneMinuteSourceShownEveryFiveMinutesStillCoversTheStrokeAfterASwap() {
+        val measured = (0..14).map { point(it * minute, "A", 100f) }
+        val thinned = tk.glucodata.NotificationChartModelSource.smoothPoints(measured, 0, 5)
+        assertEquals(listOf(4, 9, 14), thinned.map { (it.timestamp / minute).toInt() })
+        val shown = HistoryChartModelBuilder.build(
+            listOf(input("A", true, *thinned.toTypedArray())), MainSensorOwnership.NONE, noCalibration,
+        ).presentedMainValues(0, 14 * minute)
+        val ownership = MainSensorOwnership(shown.associate { it.minuteMs to it.sensorId }, 1000 * minute)
+        val dense = (4..14).map { point(it * minute, "B", 125f) }
+        val revisited = HistoryChartModelBuilder.build(
+            listOf(input("B", true, *dense.toTypedArray())), ownership, noCalibration,
+        )
+        assertEquals(ChartLook.SECONDARY, revisited.primary!!.runs.single().look)
+        assertEquals(emptyList<PresentedChartValue>(), revisited.presentedMainValues(4 * minute, 14 * minute))
+    }
 }
