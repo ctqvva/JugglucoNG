@@ -3631,4 +3631,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_chart_permission_needed">Consenti la frequenza cardiaca in Health Connect</string>
     <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d bpm</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

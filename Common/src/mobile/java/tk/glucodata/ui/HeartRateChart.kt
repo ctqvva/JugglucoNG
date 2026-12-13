@@ -153,8 +153,14 @@ internal fun DrawScope.drawHeartRate(
     }
 }
 
-private const val CURRENT_HEART_RATE_MAX_AGE_MS = 15 * 60_000L
+// Samsung Health can write heart rate hours late, so the newest value shows with its age
+// rather than disappearing after a few minutes; after a day it is no longer "current".
+private const val CURRENT_HEART_RATE_MAX_AGE_MS = 24 * 60 * 60_000L
+private const val HEART_RATE_FRESH_MS = 15 * 60_000L
 
-/** The newest bucket, if it ended at most fifteen minutes before [now]; else nothing is current. */
+/** The newest bucket, if it ended at most a day before [now]. */
 internal fun currentHeartRate(buckets: List<HeartRateBucket>, now: Long): HeartRateBucket? =
     buckets.maxByOrNull { it.end }?.takeIf { now - it.end <= CURRENT_HEART_RATE_MAX_AGE_MS }
+
+/** A value older than fifteen minutes shows its age, so a late sync never looks current. */
+internal fun heartRateShowsAge(bucket: HeartRateBucket, now: Long): Boolean = now - bucket.end > HEART_RATE_FRESH_MS

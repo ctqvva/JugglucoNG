@@ -3682,4 +3682,5 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="heart_rate_chart_permission_needed">Hartslag toestaan in Health Connect</string>
     <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d bpm</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

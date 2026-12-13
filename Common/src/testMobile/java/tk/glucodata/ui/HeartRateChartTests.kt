@@ -1,6 +1,7 @@
 package tk.glucodata.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -84,12 +85,22 @@ class HeartRateChartTests {
         assertSame(newer, currentHeartRate(listOf(newer, older), now = 12 * minute))
     }
 
+    // Samsung Health can write heart rate hours late, so the chip shows the newest value with
+    // its age instead of hiding it after 15 minutes (user decision, 2026-12-13).
     @Test
-    fun aHeartRateOlderThanFifteenMinutesIsNotCurrent() {
+    fun aHeartRateOlderThanADayIsNotShown() {
+        val day = 24 * 60 * minute
         val newest = bucket(0, avg = 70) // ends at 5 min
-        assertSame(newest, currentHeartRate(listOf(newest), now = 20 * minute))
-        assertNull(currentHeartRate(listOf(newest), now = 21 * minute))
+        assertSame(newest, currentHeartRate(listOf(newest), now = 5 * minute + day))
+        assertNull(currentHeartRate(listOf(newest), now = 6 * minute + day))
         assertNull(currentHeartRate(emptyList(), now = 21 * minute))
+    }
+
+    @Test
+    fun theAgeShowsOnlyWhenTheValueIsOlderThanFifteenMinutes() {
+        val newest = bucket(0, avg = 70) // ends at 5 min
+        assertFalse(heartRateShowsAge(newest, now = 20 * minute))
+        assertTrue(heartRateShowsAge(newest, now = 21 * minute))
     }
 
     @Test

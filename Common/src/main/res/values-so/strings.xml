@@ -3825,4 +3825,5 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="heart_rate_chart_permission_needed">U oggolow garaaca wadnaha Health Connect</string>
     <string name="heart_rate_tooltip_value">%1$d garaac/daq (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d garaac/daq</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

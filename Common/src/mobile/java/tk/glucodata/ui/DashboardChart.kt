@@ -5717,7 +5717,7 @@ fun InteractiveGlucoseChart(
 
 
             // The newest heart rate, where the date chip goes on past days: only on today's
-            // chart, and only while it is at most 15 minutes old.
+            // chart. Older than 15 minutes, it carries its age (Samsung Health syncs late).
             val currentHeartRateBucket = if (effectiveHeartRateView.showsTooltip && !showHeaderDate) {
                 currentHeartRate(heartRateBuckets, now)
             } else {
@@ -5746,10 +5746,20 @@ fun InteractiveGlucoseChart(
                         tint = heartRateColor,
                         modifier = Modifier.size(16.dp),
                     )
+                    val value = stringResource(R.string.heart_rate_current_value, current.avg)
                     Text(
-                        text = stringResource(R.string.heart_rate_current_value, current.avg),
+                        text = if (heartRateShowsAge(current, now)) {
+                            stringResource(
+                                R.string.heart_rate_current_value_age,
+                                value,
+                                tk.glucodata.ui.util.rememberSensorReadingAgeText(current.end),
+                            )
+                        } else {
+                            value
+                        },
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(start = 4.dp),
+                        maxLines = 1,
                     )
                 }
             }

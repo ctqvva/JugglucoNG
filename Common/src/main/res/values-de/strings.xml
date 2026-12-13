@@ -3753,4 +3753,5 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="heart_rate_chart_permission_needed">Herzfrequenz in Health Connect erlauben</string>
     <string name="heart_rate_tooltip_value">%1$d S/min (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d S/min</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>
