@@ -2923,11 +2923,25 @@ class ICanHealthBleManager(
                 }
             }
         }
-        return resolveSequenceTimelineTimestampMs(
+        val candidate = resolveSequenceTimelineTimestampMs(
             sequenceNumber = sequenceNumber,
             fallbackNowMs = fallbackNowMs,
             requireRecentCandidate = false
-        )?.takeIf { it <= fallbackNowMs }
+        ) ?: return null
+        if (candidate <= fallbackNowMs) return candidate
+
+        // Reconnect can return the next slot while the session clock still dates it in the
+        // future. Use the same covered-edge cadence as live-gap recovery, not receipt time.
+        // Limit this to an adjacent requested slot whose two timelines agree within one
+        // sensor sequence minute; leave older or genuinely unanchored history to retry.
+        if (!historyBackfillRequested || historyBackfillPhase != HistoryBackfillPhase.GLUCOSE ||
+            historyRepairTransfer || launcherState == ICanHealthConstants.LAUNCHER_STATE_ENDED ||
+            persistedCoveredSequence < 0 || persistedCoveredTimestampMs <= 0L ||
+            sequenceNumber != persistedCoveredSequence + readingIntervalMinutes() ||
+            sequenceNumber !in pendingGlucoseHistoryStartSequence..historyRequestedThroughSequence
+        ) return null
+        val projected = persistedCoveredTimestampMs + readingIntervalMs()
+        return projected.takeIf { it in 1L..fallbackNowMs && candidate - it in 1L until SEQUENCE_UNIT_MS }
     }
 
     private fun isLiveSequence(
