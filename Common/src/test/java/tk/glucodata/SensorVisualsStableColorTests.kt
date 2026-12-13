@@ -47,6 +47,23 @@ class SensorVisualsStableColorTests {
     }
 
     @Test
+    fun primaryValueUsesTheSelectedPaletteWithoutTintingSingleOrUnknownSensors() {
+        val (a, b) = collidingPair()
+        val base = 0xC0F2F0EA.toInt()
+        val selected = listOf(a, b)
+        val expected = SensorVisuals.blendArgb(
+            base, SensorVisuals.colorArgbForSelected(b, selected), SensorVisuals.PRIMARY_TEXT_BLEND,
+        )
+        assertEquals(expected, SensorVisuals.primaryValueColor(base, b, selected))
+        assertEquals(expected, SensorVisuals.primaryValueColor(base, b, selected.reversed()))
+        assertEquals(base ushr 24, expected ushr 24)
+        assertEquals(base, SensorVisuals.primaryValueColor(base, b, listOf(b, b)))
+        assertEquals(base, SensorVisuals.primaryValueColor(base, b, listOf(b)))
+        assertEquals(base, SensorVisuals.primaryValueColor(base, b, listOf(a, "another-sensor")))
+        assertEquals(base, SensorVisuals.primaryValueColor(base, null, selected))
+    }
+
+    @Test
     fun theMapIsStableUnderReordering() {
         val (a, b) = collidingPair()
         assertEquals(

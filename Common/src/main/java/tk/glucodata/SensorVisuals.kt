@@ -193,6 +193,18 @@ object SensorVisuals {
         }?.value ?: colorArgb(normalized)
     }
 
+    /** Keep single-sensor and unknown readings neutral. Reuse the selected palette,
+     * including collision handling, so the value follows its sensor after a swap. */
+    @JvmStatic
+    fun primaryValueColor(base: Int, sensorId: String?, selectedSensorIds: List<String?>): Int {
+        if (sensorId.isNullOrBlank() || selectedSensorIds.size < 2) return base
+        val colors = distinctColorArgbMap(selectedSensorIds)
+        if (colors.size < 2) return base
+        val identityColor = colors.entries.firstOrNull { SensorIdentity.matches(it.key, sensorId) }?.value
+            ?: return base
+        return blendArgb(base, identityColor, PRIMARY_TEXT_BLEND)
+    }
+
     /**
      * Subtle identity tint for a peer sensor's value text: the base text color
      * (e.g. white on dark notification background) nudged toward the sensor's

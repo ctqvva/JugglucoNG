@@ -4646,13 +4646,11 @@ public class Notify {
                 customPhone ? NotificationMultiSensorSource.timestampedValueItems(app, peerCurrents)
                         : NotificationMultiSensorSource.valueItems(peerCurrents);
 
-        boolean hasSelectedPeerSensors = !peerCurrents.isEmpty();
+        final List<String> displaySensorIds = new java.util.ArrayList<>(peerCurrents.size() + 1);
+        displaySensorIds.add(activeSensorSerial);
+        for (var peer : peerCurrents) displaySensorIds.add(peer.sensorId);
         int primaryDisplayColor = NotificationChartDrawer.notificationChartPrimaryValueColor(
-                Applic.app,
-                displayGlucoseValue,
-                isMmol,
-                activeSensorSerial,
-                hasSelectedPeerSensors);
+                Applic.app, primaryUnavailable ? null : activeSensorSerial, displaySensorIds);
         int secondaryDisplayColor = NotificationChartDrawer.notificationChartSecondaryValueColor(Applic.app);
         int tertiaryDisplayColor = NotificationChartDrawer.notificationChartTertiaryValueColor(Applic.app);
 
