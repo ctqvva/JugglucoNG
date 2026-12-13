@@ -5,19 +5,13 @@ import tk.glucodata.SensorIdentity
 /**
  * Which sensor is the main sensor at a given minute.
  *
- * This is the guarantee, stated once: the identity of the main line is a fact
- * about the minute, not about the current selection.
+ * A sealed record names the sensor that supplied the displayed sample. Two
+ * consecutive records from one sensor also describe the stroke between them
+ * at normal 1–5 minute sampling intervals. A faster peer must not become main
+ * there just because it has extra samples. This never projects a glucose value.
  *
- * - A **sealed** minute that has a recorded presentation is owned by the sensor
- *   the record names — whichever sensor was main when the minute was first put
- *   in front of the user. Swapping main sensors today does not move it.
- * - Every other minute — inside the grace window, or sealed with no record —
- *   gets **no opinion**. The live merge already embodies the normal
- *   current-primary logic for those, and whatever it chose as the main line is
- *   the main line. Answering "current primary" here instead was a mistake: a
- *   retired sensor's history, with no record and no competitor, was demoted
- *   everywhere because its serial was not today's primary. Nothing is invented,
- *   nothing is persisted; a minute resolves the first time it is presented.
+ * An explicit change of owner, a longer gap, an open end or a still-revisable
+ * record ends that coverage. Outside it the ordinary history merge stands.
  *
  * Rendering, tooltips and anything else that wants to know "who is main here"
  * ask this and draw what it says — and where it says nothing, they draw what
@@ -28,8 +22,8 @@ import tk.glucodata.SensorIdentity
  * one definition and a test for each branch.
  */
 class MainSensorOwnership(
-    /** Recorded owner per minute, keyed by [minuteOf]. */
-    private val recorded: Map<Long, String>,
+    /** A null owner marks an explicit record whose source row is unavailable. */
+    private val recorded: Map<Long, String?>,
     private val nowMs: Long,
     /** The user's grace window; see [DEFAULT_SEAL_GRACE_MS]. */
     private val sealGraceMs: Long = DEFAULT_SEAL_GRACE_MS,
@@ -37,12 +31,27 @@ class MainSensorOwnership(
     private val sealedOwners = recorded.filterKeys { it <= nowMs - sealGraceMs }
 
     /**
-     * The recorded main sensor at [timestampMs], or null where the record has
-     * no opinion — inside the grace window, or with nothing recorded.
+     * The sensor covering [timestampMs], or null where the record has
+     * no opinion — inside the grace window, or outside recorded coverage.
      */
     fun mainSensorAt(timestampMs: Long): String? {
         val minute = minuteOf(timestampMs)
-        return sealedOwners[minute]
+        if (sealedOwners.isEmpty() || minute > nowMs - sealGraceMs) return null
+        // An unresolved record must stop the search just like an explicit
+        // handover, but cannot claim the surviving row for another sensor.
+        if (minute in sealedOwners) return sealedOwners[minute]
+        var left = minute - MINUTE_MS
+        while (minute - left < MAX_SAMPLE_SPAN_MS && left !in sealedOwners) left -= MINUTE_MS
+        val owner = sealedOwners[left] ?: return null
+        var right = minute + MINUTE_MS
+        while (right - left <= MAX_SAMPLE_SPAN_MS) {
+            if (right in sealedOwners) {
+                val next = sealedOwners[right] ?: return null
+                return owner.takeIf { SensorIdentity.matches(it, next) }
+            }
+            right += MINUTE_MS
+        }
+        return null
     }
 
     /**
@@ -69,6 +78,12 @@ class MainSensorOwnership(
 
     companion object {
         const val MINUTE_MS = 60_000L
+
+        // Bound the stroke between presentations, not the driver's interval.
+        // A one-minute source can be displayed every five minutes. Inferring
+        // from recent readings or today's thinning would move old boundaries.
+        // Longer gaps stay undecided, even if the chart connects them.
+        const val MAX_SAMPLE_SPAN_MS = 5 * MINUTE_MS
 
         /**
          * How long a presented minute stays revisable before it is history,

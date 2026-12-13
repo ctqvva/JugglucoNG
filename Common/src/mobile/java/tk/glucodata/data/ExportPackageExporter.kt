@@ -1034,12 +1034,17 @@ object ExportPackageExporter {
     /** Mirrors HistoryRepository's display key: the minute, and nothing else. */
     private fun sealedDisplayKey(timestamp: Long): Long = ReadingDisplay.minuteOf(timestamp)
 
-    private fun HistoryReading.toJson(
+    internal fun HistoryReading.toJson(
         isMmol: Boolean,
         viewModeOf: (String?) -> Int,
         sealedOf: (HistoryReading) -> ReadingDisplay?
     ): JSONObject {
         val sealed = sealedOf(this)
+        // The sealed* columns describe the whole minute. The calibrated
+        // column describes this sensor, even when another won that minute.
+        val own = sealed?.takeIf {
+            it.sensorSerial.isNotBlank() && tk.glucodata.SensorIdentity.matches(sensorSerial, it.sensorSerial)
+        }
         val calibratedMgDl = ExportCalibration.calibratedMgDl(
             autoMgDl = value,
             rawMgDl = rawValue,
@@ -1047,8 +1052,8 @@ object ExportPackageExporter {
             sensorId = sensorSerial,
             viewMode = viewModeOf(sensorSerial),
             isMmol = isMmol,
-            sealedMgDl = sealed?.displayMgdl,
-            sealedViewMode = sealed?.viewMode
+            sealedMgDl = own?.displayMgdl,
+            sealedViewMode = own?.viewMode
         )
         return JSONObject()
             .put("timestamp", timestamp)

@@ -48,13 +48,13 @@ enum class ChartLaneKind {
     RAW,
     AUTO,
     /**
-     * What the calibration in force would make of the primary, where that
+     * What the current lane and calibration would make of a series where that
      * differs from the main line. The main line does not move under a
      * calibration edit — it draws the recorded value — which makes a
      * calibration entered against a past fingerstick invisible, and seeing
      * what it does to the curve is the whole reason for entering one there.
      * So the projection is its own faint lane beside the record, present only
-     * where the two disagree; where they agree there is nothing to preview.
+     * on recorded stretches where the curves diverge, including their crossings.
      */
     CALIBRATION_PREVIEW,
 }

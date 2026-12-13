@@ -213,4 +213,124 @@ class SmoothedRecordedHistoryTests {
         }))
         assertEquals(changed.map { it.value }, database.readingDisplayDao().getAllSince(start).map { it.displayMgdl })
     }
+
+    @Test fun revisitingWithSlowerMainReplacesOnlyVisibleUnsealedCoverage() = runBlocking {
+        val minute = 60_000L
+        val start = ReadingDisplay.minuteOf(System.currentTimeMillis()) - 30 * minute
+        val slow = "slow"
+        fun shown(i: Int, id: String) = HistoryRepository.PresentedMinute(
+            start + i * minute, if (id == slow) 150f else 100f, id, 0,
+        )
+        repository.recordPresentedMinutes((0..12).map { shown(it, serial) })
+        repository.recordPresentedMinutes(listOf(2, 5, 8, 11).map { shown(it, slow) })
+        val remaining = database.readingDisplayDao().getAllSince(start)
+        assertEquals(listOf(0, 1, 2, 5, 8, 11, 12), remaining.map { ((it.timestamp - start) / minute).toInt() })
+        assertEquals(listOf(serial, serial, slow, slow, slow, slow, serial), remaining.map { it.sensorSerial })
+    }
+
+    @Test fun slowSealedMainKeepsItsOwnSamplesAfterSwapAndReopen() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val slow = "slow"
+        val dense = (0..15).map { i ->
+            readings.first().copy(timestamp = start + i * minute + 45_000, value = 110f)
+        }
+        val sparse = (0..15 step 5).map { i ->
+            readings.first().copy(timestamp = start + i * minute + 10_000, sensorSerial = slow, value = 140f)
+        }
+        database.historyDao().insertAll(dense + sparse)
+        repository.recordPresentedMinutes(sparse.map { HistoryRepository.PresentedMinute(it.timestamp, 151f, slow, 1) })
+        val reopened = HistoryRepository(database)
+        for (preferred in listOf(slow, serial)) {
+            val stats = reopened.getDisplayHistoryForStats(preferred, start)
+            assertEquals(sparse.map { it.timestamp }, stats.map { it.timestamp })
+            assertTrue(stats.all { it.sensorSerial == slow && it.value == 140f && it.sealedDisplayValue == 151f })
+            assertEquals(stats, reopened.getDisplayHistoryFlowForStats(preferred, start).first())
+        }
+        assertEquals(sparse.drop(1).map { it.timestamp },
+            reopened.getDisplayHistoryForStats(serial, start + minute).map { it.timestamp })
+        // Even a model resolved before the ownership refresh must not fill those intervals.
+        reopened.recordPresentedMinutes(dense.map { HistoryRepository.PresentedMinute(it.timestamp, 110f, serial, 0) })
+        assertEquals(4, database.readingDisplayDao().getAllSince(start).size)
+    }
+
+    @Test fun exportRetainsMinuteProvenanceButProjectsOnlyTheMatchingSensor() {
+        Applic.app.getSharedPreferences("calibration_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("calibration_sensor_enablement_migrated", true).commit()
+        val record = records.first()
+        for (mmol in listOf(false, true)) {
+            fun export(id: String) = with(ExportPackageExporter) {
+                readings.first().copy(sensorSerial = id).toJson(mmol, { 0 }, { record })
+            }
+            val other = export("another-sensor")
+            assertEquals(record.sensorSerial, other.getString("sealedSensorSerial"))
+            assertEquals(record.displayMgdl.toDouble(), other.getDouble("sealedMgDl"), 0.001)
+            assertTrue(other.isNull("calibratedValueMgDl"))
+            assertEquals(record.displayMgdl.toDouble(), export(serial).getDouble("calibratedValueMgDl"), 0.001)
+        }
+    }
+
+    @Test fun alternatingLockedHourSurvivesBothSelectionsAndLatePresentation() = runBlocking {
+        val start = base + 120 * 60_000L
+        val dense = (0 until 60).map { i ->
+            readings.first().copy(timestamp = start + i * 60_000L + 42_000, value = 110f)
+        }
+        val slow = dense.filterIndexed { i, _ -> i % 3 == 2 }.map {
+            it.copy(timestamp = it.timestamp - 25_000, sensorSerial = "slow", value = 140f)
+        }
+        database.historyDao().insertAll(dense + slow)
+        val mixed = dense.mapIndexed { i, row ->
+            val owner = if (i % 3 == 2) "slow" else serial
+            ReadingDisplay(ReadingDisplay.minuteOf(row.timestamp), owner, 120f + i, 0, 0, start)
+        }
+        database.readingDisplayDao().sealAll(mixed)
+        for (preferred in listOf("slow", serial, null)) {
+            val stats = repository.getDisplayHistoryForStats(preferred, start)
+            assertEquals(mixed.map { it.sensorSerial }, stats.map { it.sensorSerial })
+            assertEquals(mixed.map { it.displayMgdl }, stats.map { it.sealedDisplayValue })
+        }
+        repository.recordPresentedMinutes(slow.map { HistoryRepository.PresentedMinute(it.timestamp, it.value, "slow", 0) })
+        assertEquals(mixed, database.readingDisplayDao().getAllSince(start))
+        // A query starting seconds into a minute must still join its minute key.
+        val firstSlow = slow.first()
+        val point = repository.getDisplayHistory("slow", firstSlow.timestamp).first()
+        assertEquals(mixed[2].displayMgdl, point.sealedDisplayValue)
+    }
+
+    @Test fun recoveredRecordCannotEraseTheSurvivingReplicaOrMoveItsValue() = runBlocking {
+        val start = base + 100 * 60_000L
+        val clone = readings.first().copy(
+            timestamp = start, value = 110f, source = tk.glucodata.GlucoseReadingSource.CLONE_TURN, firstStoredAt = start,
+        )
+        val follower = clone.copy(sensorSerial = "NSF-TEST", source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 1_000L)
+        database.historyDao().insertAll(listOf(clone, follower))
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+        val point = repository.getDisplayHistoryForStats(serial, start).single()
+        assertEquals(serial, point.sensorSerial)
+        assertEquals(110f, point.value, 0f)
+        assertNull(point.sealedDisplayValue)
+    }
+
+    @Test fun discardedReplicaBreaksCoverageBetweenTwoOtherSealedSamples() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val slow = readings.first().copy(timestamp = start, sensorSerial = "slow", value = 140f)
+        val clone = slow.copy(timestamp = start + 2 * minute, sensorSerial = serial, value = 110f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN, firstStoredAt = start)
+        val follower = clone.copy(sensorSerial = "NSF-TEST", source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 1_000L)
+        val last = slow.copy(timestamp = start + 5 * minute)
+        database.historyDao().insertAll(listOf(slow, clone, follower, last))
+        database.readingDisplayDao().sealAll(listOf(slow, follower, last).map {
+            ReadingDisplay(it.timestamp, it.sensorSerial, 145f, 0, 0, start)
+        })
+        for (preferred in listOf("slow", serial, null)) {
+            val stats = repository.getDisplayHistoryForStats(preferred, start)
+            assertEquals(listOf("slow", serial, "slow"), stats.map { it.sensorSerial })
+            assertEquals(listOf(145f, null, 145f), stats.map { it.sealedDisplayValue })
+            assertEquals(110f, stats[1].value, 0f)
+            assertEquals(stats, repository.getDisplayHistoryFlowForStats(preferred, start).first())
+        }
+    }
 }
