@@ -3744,4 +3744,12 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="anytime_setup_qr_invalid">Dies ist kein gültiger Anytime-Kalibrierungs-QR-Code. Leeren Sie das Feld, um ohne QR-Code fortzufahren, oder scannen Sie den Kalibrierungs-QR-Code des Sensors.</string>
     <string name="anytime_setup_qr_wrong_label">Dies scheint ein Produkt-/UDI-Etikett zu sein, kein Kalibrierungs-QR-Code. Leeren Sie das Feld, um ohne QR-Code fortzufahren, oder scannen Sie den Kalibrierungs-QR-Code des Sensors.</string>
     <string name="anytime_setup_qr_accepted">Kalibrierungs-QR-Code akzeptiert · K=%1$s R=%2$s · %3$d T</string>
+    <string name="heart_rate_chart_title">Herzfrequenz im Diagramm</string>
+    <string name="heart_rate_chart_desc">Herzfrequenz aus Health Connect</string>
+    <string name="heart_rate_chart_off">Aus</string>
+    <string name="heart_rate_chart_line">Linie</string>
+    <string name="heart_rate_chart_strip">Streifen</string>
+    <string name="heart_rate_chart_tooltip">Beim Tippen</string>
+    <string name="heart_rate_chart_permission_needed">Herzfrequenz in Health Connect erlauben</string>
+    <string name="heart_rate_tooltip_value">%1$d S/min (%2$d–%3$d)</string>
 </resources>

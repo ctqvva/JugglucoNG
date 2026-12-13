@@ -3723,4 +3723,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="anytime_setup_qr_invalid">Гэта недапушчальны QR-код каліброўкі Anytime. Ачысціце поле, каб працягнуць без QR-кода, або адсканіруйце QR-код каліброўкі датчыка.</string>
     <string name="anytime_setup_qr_wrong_label">Гэта падобна на этыкетку вырабу/UDI, а не на QR-код каліброўкі. Ачысціце поле, каб працягнуць без QR-кода, або адсканіруйце QR-код каліброўкі датчыка.</string>
     <string name="anytime_setup_qr_accepted">QR-код каліброўкі прыняты · K=%1$s R=%2$s · %3$d д</string>
+    <string name="heart_rate_chart_title">Пульс на графіку</string>
+    <string name="heart_rate_chart_desc">Пульс з Health Connect</string>
+    <string name="heart_rate_chart_off">Выкл.</string>
+    <string name="heart_rate_chart_line">Лінія</string>
+    <string name="heart_rate_chart_strip">Паласа</string>
+    <string name="heart_rate_chart_tooltip">Пры націску</string>
+    <string name="heart_rate_chart_permission_needed">Дазвольце пульс у Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d уд/хв (%2$d–%3$d)</string>
 </resources>

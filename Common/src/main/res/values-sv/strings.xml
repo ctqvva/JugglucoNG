@@ -3631,4 +3631,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="anytime_setup_qr_invalid">Det här är inte en giltig kalibrerings-QR-kod för Anytime. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
     <string name="anytime_setup_qr_wrong_label">Det här verkar vara en produkt-/UDI-etikett, inte en kalibrerings-QR-kod. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
     <string name="anytime_setup_qr_accepted">Kalibrerings-QR-kod godkänd · K=%1$s R=%2$s · %3$d d</string>
+    <string name="heart_rate_chart_title">Puls i diagrammet</string>
+    <string name="heart_rate_chart_desc">Puls från Health Connect</string>
+    <string name="heart_rate_chart_off">Av</string>
+    <string name="heart_rate_chart_line">Linje</string>
+    <string name="heart_rate_chart_strip">Remsa</string>
+    <string name="heart_rate_chart_tooltip">Vid tryck</string>
+    <string name="heart_rate_chart_permission_needed">Tillåt puls i Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d slag/min (%2$d–%3$d)</string>
 </resources>

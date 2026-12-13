@@ -3899,4 +3899,12 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="anytime_setup_qr_invalid">Este no es un código QR de calibración válido de Anytime. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
     <string name="anytime_setup_qr_wrong_label">Parece una etiqueta de producto/UDI, no un código QR de calibración. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
     <string name="anytime_setup_qr_accepted">Código QR de calibración aceptado · K=%1$s R=%2$s · %3$d d</string>
+    <string name="heart_rate_chart_title">Frecuencia cardiaca en el gráfico</string>
+    <string name="heart_rate_chart_desc">Frecuencia cardiaca de Health Connect</string>
+    <string name="heart_rate_chart_off">Desactivado</string>
+    <string name="heart_rate_chart_line">Línea</string>
+    <string name="heart_rate_chart_strip">Franja</string>
+    <string name="heart_rate_chart_tooltip">Al tocar</string>
+    <string name="heart_rate_chart_permission_needed">Permitir frecuencia cardiaca en Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d lpm (%2$d–%3$d)</string>
 </resources>

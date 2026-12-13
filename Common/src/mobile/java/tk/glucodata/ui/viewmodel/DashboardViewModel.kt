@@ -192,6 +192,7 @@ class DashboardViewModel(
         const val DASHBOARD_SHOW_DELTA_KEY = tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
+        const val HEART_RATE_CHART_VIEW_KEY = "dashboard_chart_heart_rate_view"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
         const val PREDICTION_CARB_RATIO_KEY = tk.glucodata.settings.KEY_PREDICTION_CARB_RATIO
         const val PREDICTION_INSULIN_SENSITIVITY_KEY = tk.glucodata.settings.KEY_PREDICTION_INSULIN_SENSITIVITY
@@ -520,6 +521,12 @@ class DashboardViewModel(
 
     private val _journalHealthConnectActivityEnabled = MutableStateFlow(false)
     val journalHealthConnectActivityEnabled = _journalHealthConnectActivityEnabled.asStateFlow()
+
+    private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
+    val heartRateChartView = _heartRateChartView.asStateFlow()
+
+    private val _heartRatePermissionGranted = MutableStateFlow(false)
+    val heartRatePermissionGranted = _heartRatePermissionGranted.asStateFlow()
 
     private val _aapsJournalImportEnabled = MutableStateFlow(false)
     val aapsJournalImportEnabled = _aapsJournalImportEnabled.asStateFlow()
@@ -900,6 +907,9 @@ class DashboardViewModel(
             prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
         )
         _journalHealthConnectActivityEnabled.value = tk.glucodata.HealthConnectActivitySync.isEnabled(context)
+        _heartRateChartView.value = tk.glucodata.ui.HeartRateChartView.fromStorage(
+            prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
+        )
         _aapsJournalImportEnabled.value = AapsJournalImport.isEnabled(context)
         _predictiveSimulationEnabled.value =
             tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs)
@@ -1993,6 +2003,35 @@ class DashboardViewModel(
             tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
         )
         _journalHealthConnectActivityEnabled.value = enabled
+    }
+
+    fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
+        val context = tk.glucodata.Applic.app
+        context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+        _heartRateChartView.value = view
+        if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
+        // Only heart rate is asked for, and only when the user picks a view that needs it.
+        viewModelScope.launch {
+            val granted = withContext(Dispatchers.IO) { heartRateGranted(context) }
+            _heartRatePermissionGranted.value = granted
+            if (!granted) tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+        }
+    }
+
+    fun refreshHeartRatePermission() {
+        val context = tk.glucodata.Applic.app
+        viewModelScope.launch {
+            _heartRatePermissionGranted.value = withContext(Dispatchers.IO) { heartRateGranted(context) }
+        }
+    }
+
+    private suspend fun heartRateGranted(context: android.content.Context): Boolean = try {
+        tk.glucodata.HealthConnectHeartRate.isGranted(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        false
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {

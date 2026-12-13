@@ -3673,4 +3673,12 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="anytime_setup_qr_invalid">Dit is geen geldige Anytime-kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
     <string name="anytime_setup_qr_wrong_label">Dit lijkt een product-/UDI-label te zijn, geen kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
     <string name="anytime_setup_qr_accepted">Kalibratie-QR-code geaccepteerd · K=%1$s R=%2$s · %3$d d</string>
+    <string name="heart_rate_chart_title">Hartslag in grafiek</string>
+    <string name="heart_rate_chart_desc">Hartslag uit Health Connect</string>
+    <string name="heart_rate_chart_off">Uit</string>
+    <string name="heart_rate_chart_line">Lijn</string>
+    <string name="heart_rate_chart_strip">Strook</string>
+    <string name="heart_rate_chart_tooltip">Bij tikken</string>
+    <string name="heart_rate_chart_permission_needed">Hartslag toestaan in Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
 </resources>

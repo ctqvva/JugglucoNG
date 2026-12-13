@@ -832,9 +832,11 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
+        heartRate = heartRateChartView != HeartRateChartView.OFF,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&
