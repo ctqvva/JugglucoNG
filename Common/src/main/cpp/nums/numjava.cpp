@@ -60,7 +60,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(setfirstNum)(JNIEnv *env, jclass thiz
 extern "C" JNIEXPORT jboolean JNICALL fromjava(validNumRange)(
         JNIEnv *, jclass, jlong ptr, jint start, jint end, jint firstTime) {
     const auto *data = reinterpret_cast<const Numdata *>(ptr);
-    if (!data || start < 0 || end < start || end > data->capacity())
+    if (!data || firstTime < 0 || start < 0 || end < start || end > data->capacity())
         return false;
     // numsavepos skips out-of-order writes. Check the boundary before applying the batch.
     return !firstTime || !start || static_cast<uint32_t>(firstTime) >= data->at(start - 1).time;

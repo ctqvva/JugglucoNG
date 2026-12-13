@@ -10,7 +10,13 @@ import static consts.consts.*;
 import static org.junit.Assert.*;
 
 public class GarminMessageTest {
+    private Object sent;
     private final AllData data = new AllData() {
+        @Override public boolean realsendmessage(Object message) {
+            sent = message;
+            return true;
+        }
+        @Override int currentTail(int base) { return 49; }
         @Override boolean validRange(int base, int start, int end, int firstTime) {
             return end <= 1000 && (start == 0 || firstTime == 0 || firstTime >= 100);
         }
@@ -31,6 +37,28 @@ public class GarminMessageTest {
         assertEquals(0, data.receivedmessage);
         assertFalse(data.isSending());
         assertEquals("", data.infostr);
+    }
+
+    @Test public void acknowledgementAfterTailDeletionFinishesChunkedSend() {
+        data.usewatch = true;
+        data.sendgoal[1] = 100;
+        data.setSending(true);
+        data.deletelast(1, 49, 100);
+        assertNull(sent);
+        receive(List.of(GOTNUMS, 1, 0, 50));
+        assertTrue(data.receivedmessage > 0);
+        assertEquals(0, data.sendgoal[1]);
+        assertEquals(List.of(DELETE, 1, 49, 100), sent);
+        receive(List.of(DELETED, 1, 49, 100));
+        assertFalse(data.isSending());
+        assertFalse(data.validCommand(List.of(GOTNUMS, 1, 0, 1001)));
+        assertFalse(data.validCommand(List.of(DELETED, 1, 49, 1001)));
+    }
+
+    @Test public void rejectsNonpositiveTimesEvenAtTheFirstPosition() {
+        for (int time : new int[]{Integer.MIN_VALUE, -1, 0}) {
+            assertFalse(data.validCommand(List.of(NUMS, 1, 1, 1, List.of(List.of(time, 1f, 0)))));
+        }
     }
 
     @Test public void laterCommandsSurviveMalformedInputAndUnexpectedRuntimeExceptions() {

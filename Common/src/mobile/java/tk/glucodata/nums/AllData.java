@@ -312,7 +312,7 @@ static private void errorm(String mess) {
     Applic.Toaster(mess);
     }
 static final int sendchunk = 50;
-private int[] sendgoal = {0,0};
+final int[] sendgoal = {0,0};
 public long receivedmessage=0L;
 class IQlisten implements IQApplicationEventListener {
     @Override
@@ -347,6 +347,10 @@ class IQlisten implements IQApplicationEventListener {
 
 boolean validRange(int base, int start, int end, int firstTime) {
     return Natives.validNumRange(numio.numptrs[base], start, end, firstTime);
+}
+
+int currentTail(int base) {
+    return numio.getlastnum(base);
 }
 
 boolean validReference(int label, int meal) {
@@ -384,13 +388,14 @@ boolean validCommand(List<?> command) {
     if (length == 3) {
         if (kind == DELETE) {
             return number < Integer.MAX_VALUE && validRange(base, number, number + 1, 0)
-                    && number < numio.getlastnum(base);
+                    && number < currentTail(base);
         }
         return validRange(base, 0, number, 0);
     }
     // Field 2 is a begin position for acknowledgements and a count for batches.
     if (!(command.get(3) instanceof Integer end) || end < number) return false;
-    if (length == 4) return validRange(base, number, end, 0) && end <= numio.getlastnum(base);
+    // Acknowledgements describe the range sent before any intervening local deletion.
+    if (length == 4) return validRange(base, number, end, 0);
     if (!(command.get(4) instanceof List<?> rows) || rows.size() != number) return false;
 
     // Preflight every row before writeAr can write or delete even the first one.
@@ -444,7 +449,9 @@ private boolean dispatch(List<?> command) {
         }
         case GOTNUMS -> {
             int base = (Integer) command.get(1), end = (Integer) command.get(3);
-            if (!backchanged[base]) Natives.setchangedNumLater(numio.numptrs[base], end);
+            int last = currentTail(base);
+            if (!backchanged[base] && end <= last) Natives.setchangedNumLater(numio.numptrs[base], end);
+            sendgoal[base] = Math.min(sendgoal[base], last);
             if (sendgoal[base] > end) {
                 putnums(base, end, sendgoal[base]);
                 return true;
@@ -588,7 +595,7 @@ private void senddeleteone(int base) {
    }
 private boolean deletelater(int base) {
    if (!todelete(base)) return false;
-   int last=numio.getlastnum(base);
+   int last=currentTail(base);
    if(last>dodelete[base][0])
       dodelete[base][0]=last;
    if(dodelete[base][0]<dodelete[base][1]) {
