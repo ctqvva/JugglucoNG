@@ -15,11 +15,11 @@ data class ReadingDisplayOwner(
 /**
  * Reads and writes [ReadingDisplay] rows.
  *
- * Two writes, and no others. [sealAll] records minutes that have none and
+ * For ordinary presentations, [sealAll] records minutes that have none and
  * ignores those that do. [reviseIfUnsealed] revises a minute that is still
  * inside its grace window, and refuses — in SQL — to touch one that is not.
- * There is no REPLACE and no unconditional update, so no caller can move a
- * sealed value whatever it passes.
+ * A calibration release clears only the number. The minute retains its owner
+ * until the next eligible presentation supplies a replacement.
  */
 @Dao
 interface ReadingDisplayDao {
@@ -42,8 +42,7 @@ interface ReadingDisplayDao {
      * the caller supplies the horizon from the current clock and grace window.
      * Identical presentations are no-ops: changing only recordedAt must not
      * invalidate every chart query observing the table.
-     * A stale or incorrect horizon would weaken this bound. There is no other update
-     * and no REPLACE anywhere in this DAO.
+     * A stale or incorrect horizon would weaken this bound.
      *
      * A view-mode toggle revises like a calibration change does. Unsealed
      * records are never drawn, so the hour before a toggle is already shown in
@@ -100,6 +99,15 @@ interface ReadingDisplayDao {
      */
     @Query("SELECT * FROM reading_display WHERE timestamp < :moment AND recordedAt >= :moment")
     suspend fun getWrittenAfterTheFact(moment: Long): List<ReadingDisplay>
+
+    /** Keep ownership when undoing a retrospective calibration. Idempotent across overlapping points. */
+    @Query("UPDATE reading_display SET displayMgdl = ${ReadingDisplay.RELEASED} " +
+        "WHERE timestamp IN (:minutes) AND displayMgdl > 0")
+    suspend fun releaseValues(minutes: List<Long>): Int
+
+    /** Only inside the presentation transaction, immediately before inserting the accepted replacement. */
+    @Query("DELETE FROM reading_display WHERE timestamp IN (:minutes) AND displayMgdl = ${ReadingDisplay.RELEASED}")
+    suspend fun clearReleasedForRefill(minutes: List<Long>)
 
     /** Which sensor owned the main line, minute by minute, since [startTime]. */
     @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE timestamp >= :startTime")

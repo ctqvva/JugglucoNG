@@ -47,7 +47,7 @@ data class ReadingDisplay(
     val timestamp: Long,
     /** The sensor whose reading won this minute. Provenance, never a key. */
     val sensorSerial: String,
-    /** The number shown, in mg/dL. */
+    /** The number shown in mg/dL, or [RELEASED] while only the owner remains. */
     val displayMgdl: Float,
     /** The lane it came from: 1/3 are raw-primary, 0/2 auto-primary. */
     val viewMode: Int,
@@ -61,6 +61,9 @@ data class ReadingDisplay(
     val calibrationFingerprint: Long,
     val recordedAt: Long,
 ) {
+    val isOwnershipOnly: Boolean get() = displayMgdl == RELEASED
+    val hasOwner: Boolean get() = isUsable || isOwnershipOnly
+
     val isUsable: Boolean
         get() = displayMgdl.isFinite() && displayMgdl > 0f
 
@@ -86,6 +89,10 @@ data class ReadingDisplay(
     fun isSealedAt(nowMs: Long, graceMs: Long): Boolean = (nowMs - timestamp) >= graceMs
 
     companion object {
+        // The existing column is NOT NULL. Reserve one impossible value for
+        // a released calibration. Never project it into a glucose point.
+        internal const val RELEASED = -1f
+
         /**
          * How long a recorded main value stays re-derivable unless the user
          * picked another window — see the default's reasoning at

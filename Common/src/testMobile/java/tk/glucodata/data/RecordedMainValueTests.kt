@@ -68,8 +68,8 @@ class RecordedMainValueTests {
 
     /**
      * The guarantee is only as good as the writes that exist, so this asserts on
-     * the DAO's source: exactly two, and the one that can change a row refuses
-     * in SQL to touch a sealed one.
+     * the DAO's source. Only a retrospective release can clear a sealed
+     * number, and that statement cannot change its owner or set a glucose.
      */
     @Test
     fun noWritePathCanMoveASealedMainValue() {
@@ -95,10 +95,12 @@ class RecordedMainValueTests {
             dao.contains("WHERE timestamp = :timestamp AND timestamp > :sealHorizon"),
         )
         assertEquals(
-            "exactly one UPDATE statement against the table",
-            1,
+            "only a grace revision and a calibration release can update the table",
+            2,
             Regex("UPDATE reading_display").findAll(dao).count(),
         )
+        assertTrue(dao.contains("UPDATE reading_display SET displayMgdl = \${ReadingDisplay.RELEASED} "))
+        assertFalse(record(NOW).copy(displayMgdl = ReadingDisplay.RELEASED).isUsable)
     }
 
     /**

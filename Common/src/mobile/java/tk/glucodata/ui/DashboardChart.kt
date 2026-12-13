@@ -319,14 +319,18 @@ internal data class PeerSensorChartSeries(
 
 /** The whole data-to-model pipeline, in one place so it can run on any thread. */
 internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResolution {
-    val renderData = buildSmoothedChartData(inputs.safeData, inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes)
+    fun smooth(points: List<GlucosePoint>) = buildSmoothedChartData(
+        tk.glucodata.data.HistoryRepository.withoutReleasedSeals(points),
+        inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes,
+    )
+    val renderData = smooth(inputs.safeData)
     val peerChartSeries = inputs.multiSensorDisplay.series.mapNotNull { series ->
         if (series.points.size < 2) return@mapNotNull null
         PeerSensorChartSeries(
             sensorId = series.sensorId,
             viewMode = series.viewMode,
             color = Color(series.colorArgb),
-            points = buildSmoothedChartData(series.points, inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes)
+            points = smooth(series.points)
         )
     }
     val chartModel = buildDashboardChartModel(
@@ -1320,6 +1324,8 @@ fun InteractiveGlucoseChart(
     // Automatic (hash-assigned) colours deliberately do not, or every trace would lose the
     // low/high banding by default.
     val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+    val presentationRevision by tk.glucodata.data.calibration.CalibrationManager.presentationRevision.collectAsStateWithLifecycle()
+    val settlingDisplay = presentationRevision != calibrationRevision
     val isRawModeChart = viewMode == 1 || viewMode == 3
     // A fact, not a decision: whether a calibration applies to the primary lane.
     val inputHasCalibration = remember(calibrationRevision, isRawModeChart, inputPrimarySerial) {
@@ -1341,7 +1347,7 @@ fun InteractiveGlucoseChart(
     val isMmol = if (unit.isNotEmpty()) tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) else tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
     val resolutionInputs = remember(
         safeData, multiSensorDisplay, graphSmoothingMinutes, graphCollapseMinutes,
-        mainSensorOwnership, calibrationRevision, viewMode, inputHasCalibration,
+        mainSensorOwnership, calibrationRevision, settlingDisplay, viewMode, inputHasCalibration,
         hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol,
     ) {
         ChartResolutionInputs(
@@ -1351,6 +1357,7 @@ fun InteractiveGlucoseChart(
             graphCollapseMinutes = graphCollapseMinutes,
             mainSensorOwnership = mainSensorOwnership,
             calibrationRevision = calibrationRevision,
+            settlingDisplay = settlingDisplay,
             viewMode = viewMode,
             hasCalibration = inputHasCalibration,
             hideInitialWhenCalibrated = hideInitialWhenCalibrated,

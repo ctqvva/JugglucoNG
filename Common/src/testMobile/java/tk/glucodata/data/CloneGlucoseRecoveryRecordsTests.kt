@@ -97,6 +97,15 @@ class CloneGlucoseRecoveryRecordsTests {
     }
 
     @Test
+    fun releasedDisplayRoundTripsWithoutEncodingAnInvalidGlucose() {
+        val owner = ReadingDisplay(60_000L, "sensor", ReadingDisplay.RELEASED, 1, 42L, 120_000L)
+        val payload = CloneGlucoseRecoveryRecords.encode(owner)
+        assertEquals(JSONObject.NULL, payload.get("displayMgdl"))
+        assertEquals(owner, CloneGlucoseRecoveryRecords.decodeDisplay(payload))
+        assertIllegalArgument { CloneGlucoseRecoveryRecords.decodeDisplay(payload.put("displayMgdl", -1)) }
+    }
+
+    @Test
     fun unknownOrMissingFieldsAreRejected() {
         val withUnknown = CloneGlucoseRecoveryRecords.encode(validReading())
             .put("unexpected", true)

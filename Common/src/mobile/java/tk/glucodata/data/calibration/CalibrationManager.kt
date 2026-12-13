@@ -276,6 +276,13 @@ object CalibrationManager {
     private var calibrationRevision = 0L
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision
+    // A changed calibration can reach live consumers immediately. Presentation
+    // needs both the new calibration and the matching display record cleanup.
+    private val _presentationRevision = MutableStateFlow<Long?>(0L)
+    internal val presentationRevision: StateFlow<Long?> = _presentationRevision
+
+    internal fun canPresent(revision: Long): Boolean =
+        revision == _presentationRevision.value && revision == _revision.value
     // Includes aliases and different connections: no receiver may compare against
     // a revision whose replacement is still being published by another receiver.
     private val mirrorProfileLock = Any()
@@ -391,6 +398,9 @@ object CalibrationManager {
     private fun dropComputations() {
         calibrationRevision++
         _revision.value = calibrationRevision
+        synchronized(boundaryLock) {
+            if (_presentationRevision.value != null) _presentationRevision.value = calibrationRevision
+        }
         synchronized(calibrationCache) {
             calibrationCache.clear()
         }
@@ -1466,7 +1476,10 @@ object CalibrationManager {
                 if (!calibrationLoadOrder.mayApply(load)) return@synchronized false
                 val relabeled = relabelBeforeBoundaries(list)
                 if (calibrationStateLoaded && _calibrations.value == relabeled) return@synchronized false
-                if (calibrationStateLoaded) unsettledChanges.addLast(_calibrations.value to relabeled)
+                if (calibrationStateLoaded) {
+                    _presentationRevision.value = null
+                    unsettledChanges.addLast(_calibrations.value to relabeled)
+                }
                 _calibrations.value = relabeled
                 calibrationStateLoaded = true
                 // The revision moves with the table: from here on a chart still
@@ -1502,9 +1515,17 @@ object CalibrationManager {
      * Every queued change already has its revision, since both move together.
      */
     private suspend fun settleInOrder() = settleMutex.withLock {
-        while (true) {
-            val (before, after) = synchronized(boundaryLock) { unsettledChanges.removeFirstOrNull() } ?: break
-            settleRecordsOfChangedPoints(before, after)
+        try {
+            while (true) {
+                val (before, after) = synchronized(boundaryLock) { unsettledChanges.removeFirstOrNull() } ?: break
+                settleRecordsOfChangedPoints(before, after)
+            }
+        } finally {
+            // Check the queue and reopen presentation under the same lock
+            // as publication. A later load may already be waiting here.
+            synchronized(boundaryLock) {
+                if (unsettledChanges.isEmpty()) _presentationRevision.value = calibrationRevision
+            }
         }
     }
 
@@ -1882,6 +1903,7 @@ object CalibrationManager {
         synchronized(boundaryLock) {
             if (!keepBoundaries) sessionBoundaries.clear()
             unsettledChanges.clear()
+            _presentationRevision.value = calibrationRevision
             calibrationStateLoaded = false
             _calibrations.value = emptyList()
         }

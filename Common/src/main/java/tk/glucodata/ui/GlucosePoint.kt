@@ -36,4 +36,6 @@ data class GlucosePoint(
      * not take it. Null when nothing was recorded.
      */
     val sealedDisplayViewMode: Int? = null,
+    /** Identifies an obsolete presentation while the dashboard awaits a Room refresh. */
+    val sealedDisplayRecordedAt: Long = 0L,
 )

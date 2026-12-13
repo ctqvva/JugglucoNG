@@ -72,6 +72,23 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     companion object {
         private const val TAG = "HistoryRepo"
 
+        // Dashboard history flows can still hold the previous Room snapshot
+        // after a calibration change settles. Invalidate those specific seals,
+        // never a later presentation at the same minute (even at equal glucose).
+        private val releasedAt = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+        internal fun withoutReleasedSeals(points: List<GlucosePoint>): List<GlucosePoint> {
+            if (releasedAt.isEmpty()) return points
+            var result: MutableList<GlucosePoint>? = null
+            for ((i, point) in points.withIndex()) {
+                if (point.sealedDisplayValue == null ||
+                    releasedAt[ReadingDisplay.minuteOf(point.timestamp)] != point.sealedDisplayRecordedAt) continue
+                if (result == null) result = points.toMutableList()
+                result[i] = point.copy(sealedDisplayValue = null, sealedDisplayViewMode = null, sealedDisplayRecordedAt = 0L)
+            }
+            return result ?: points
+        }
+
         @Volatile
         private var timestampIndexTracker: HistoryTimestampIndexTracker? = null
 
@@ -1411,7 +1428,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         ?.takeIf { it.isUsable && it.isSealedAt(nowMs, graceMs) }
                         ?.takeIf { SensorIdentity.matches(point.sensorSerial, it.sensorSerial) }
                         ?: return@map point
-                    point.copy(sealedDisplayValue = sealed.displayMgdl, sealedDisplayViewMode = sealed.viewMode)
+                    point.copy(sealedDisplayValue = sealed.displayMgdl, sealedDisplayViewMode = sealed.viewMode,
+                        sealedDisplayRecordedAt = sealed.recordedAt)
                 }
             }
         }.flowOn(Dispatchers.IO)
@@ -2034,6 +2052,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 uncertainty = uncertainty[uncertaintyKey(reading)]?.toGlucoseUncertainty(),
                 sealedDisplayValue = sealed?.displayMgdl,
                 sealedDisplayViewMode = sealed?.viewMode,
+                sealedDisplayRecordedAt = sealed?.recordedAt ?: 0L,
             )
         }
     }
@@ -2132,10 +2151,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             // named source. Only surviving, matching rows can supply a value.
             val owners = HashMap<Long, String?>()
             for (record in display.values) {
-                if (record.isUsable && record.isSealedAt(nowMs, graceMs)) owners[record.timestamp] = null
+                if (record.hasOwner && record.isSealedAt(nowMs, graceMs)) owners[record.timestamp] = null
             }
             for (reading in sources) {
-                val record = sealedRecordForLine(reading, display, nowMs, graceMs) ?: continue
+                val record = sealedOwnerForLine(reading, display, nowMs, graceMs) ?: continue
                 owners[record.timestamp] = record.sensorSerial
             }
             MainSensorOwnership(owners, nowMs, graceMs)
@@ -2157,6 +2176,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             source = reading.source,
             sealedDisplayValue = sealed?.displayMgdl,
             sealedDisplayViewMode = sealed?.viewMode,
+            sealedDisplayRecordedAt = sealed?.recordedAt ?: 0L,
         )
     }
 
@@ -2468,6 +2488,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             dao.deleteAllReadings()
             count
         }
+        releasedAt.clear()
         Log.i(TAG, "Cleared $removed readings")
         removed
     }
@@ -2670,7 +2691,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 if (rows.isEmpty()) return@withContext 0
 
                 val (inserted, sealHorizon) = database.withTransaction {
-                    if (calibrationRevision != null && calibrationRevision != CalibrationManager.revision.value) {
+                    if (!CalibrationManager.canPresent(calibrationRevision ?: CalibrationManager.revision.value)) {
                         return@withTransaction null
                     }
                     val writeTime = System.currentTimeMillis()
@@ -2736,16 +2757,24 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         )
         if (existing.isEmpty()) return rows
         val locked = MainSensorOwnership(
-            existing.filter { it.isUsable }.associate { it.timestamp to it.sensorSerial },
+            existing.filter { it.hasOwner }.associate { it.timestamp to it.sensorSerial },
             nowMs, graceMs,
         )
         val accepted = rows.filter { locked.isMainAt(it.sensorSerial, it.timestamp) != false }
+        // The lock above applies even when the value has been released. Only
+        // a presentation from that owner can refill a locked minute. Clear
+        // the empty slot and insert its replacement in the same transaction.
+        if (existing.any { it.isOwnershipOnly }) {
+            val offered = accepted.mapTo(HashSet()) { it.timestamp }
+            existing.filter { it.isOwnershipOnly && it.timestamp in offered }
+                .map { it.timestamp }.chunked(500).forEach { displayDao.clearReleasedForRefill(it) }
+        }
         if (accepted.none { it.timestamp > sealHorizon }) return accepted
 
         // Only the last lock can bound a revisable interval. Anything
         // earlier would skip an explicit handover. A lock in query padding
         // alone is no evidence that the user saw the start of this stroke.
-        val lastLock = existing.lastOrNull { it.isUsable && it.timestamp <= sealHorizon }
+        val lastLock = existing.lastOrNull { it.hasOwner && it.timestamp <= sealHorizon }
         val presented = HashMap<Long, String>()
         for (row in accepted) {
             if (lastLock == null || row.timestamp >= lastLock.timestamp) {
@@ -2790,7 +2819,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * happened, and stays, and so does one recorded while it was switched off,
      * which was never under it. The lock does not apply, since it protects what was
      * seen, and this is a value that no longer has any standing. Released minutes
-     * follow the live line until they are next presented.
+     * follow their recorded sensor's recalculated line until next presented.
      *
      * @param addedAt when the calibration appeared on this device.
      * @param pointSwitches when it was switched, as [CalibrationPointSwitches] has them.
@@ -2822,17 +2851,25 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         autoLane: Boolean,
         pointSwitches: List<Long> = emptyList(),
     ): ReleasedDisplayRecords = withContext(Dispatchers.IO) {
+        val invalidated = HashMap<Long, Long>()
         val result = database.withTransaction {
+            val candidates = displayDao.getWrittenAfterTheFact(addedAt)
             val minutes = RecordedDisplayVoiding.minutesOfCalibratedLane(
-                displayDao.getWrittenAfterTheFact(addedAt), sensorId, rawLane, autoLane, pointSwitches,
+                candidates, sensorId, rawLane, autoLane, pointSwitches,
             )
-            var deleted = 0
-            minutes.chunked(500).forEach { deleted += displayDao.deleteAtMinutes(it, sealHorizon = null) }
+            if (minutes.isNotEmpty()) {
+                val keys = minutes.toHashSet()
+                for (row in candidates) {
+                    if (row.timestamp in keys) invalidated[row.timestamp] = row.recordedAt
+                }
+            }
+            val released = minutes.chunked(500).sumOf { displayDao.releaseValues(it) }
             ReleasedDisplayRecords(
-                count = deleted,
-                earliestMinuteMs = if (deleted > 0) minutes.minOrNull() ?: 0L else 0L,
+                count = released,
+                earliestMinuteMs = if (released > 0) minutes.minOrNull() ?: 0L else 0L,
             )
         }
+        releasedAt.putAll(invalidated)
         tk.glucodata.Log.i(
             TAG,
             "calibration of $sensorId added at $addedAt is gone: released ${result.count} minutes recorded under it"
@@ -2877,9 +2914,16 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         display: Map<Long, ReadingDisplay>,
         nowMs: Long,
         graceMs: Long,
+    ): ReadingDisplay? = sealedOwnerForLine(reading, display, nowMs, graceMs)?.takeIf { it.isUsable }
+
+    private fun sealedOwnerForLine(
+        reading: HistoryReading,
+        display: Map<Long, ReadingDisplay>,
+        nowMs: Long,
+        graceMs: Long,
     ): ReadingDisplay? {
         val record = display[displayKey(reading.timestamp)] ?: return null
-        if (!record.isUsable || !record.isSealedAt(nowMs, graceMs)) return null
+        if (!record.hasOwner || !record.isSealedAt(nowMs, graceMs)) return null
         if (!SensorIdentity.matches(reading.sensorSerial, record.sensorSerial)) return null
         return record
     }
