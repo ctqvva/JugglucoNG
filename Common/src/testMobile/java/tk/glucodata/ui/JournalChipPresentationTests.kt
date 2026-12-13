@@ -114,6 +114,21 @@ class JournalChipPresentationTests {
         assertEquals("30 мин", russian.single().detailText)
     }
 
+    @Test fun fractionalAmountsUseTheSameLocaleAsTheirUnitLabels() {
+        val app = RuntimeEnvironment.getApplication()
+        val russian = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru")) }
+        )
+        val english = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.US) }
+        )
+        val amount = tk.glucodata.ui.journal.journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, russian)
+        assertEquals(russian.getString(R.string.unit_carbs_value, "12,5"), amount)
+        assertEquals(english.getString(R.string.unit_carbs_value, "12.5"),
+            tk.glucodata.ui.journal.journalMarkerAmountText(JournalEntryType.CARBS, 12.5f, english))
+        assertEquals("Б 10,5 г · Ж 5,25 г", journalMealMacroText(JournalMealMacros(10.5f, 5.25f), true, russian))
+    }
+
     @Test fun mealPresetsUseDistinctLeadingFoodSymbolsWithAGenericFallback() {
         assertEquals(Symbols.RestaurantFilled, chartMealIcon(null))
         assertEquals(Symbols.RestaurantFilled, chartMealIcon(JournalMealShape.MIXED))
