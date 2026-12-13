@@ -71,6 +71,13 @@ class HeartRateChartTests {
     }
 
     @Test
+    fun theTooltipShowsAverageMinimumAndMaximum() {
+        val buckets = listOf(bucket(0, avg = 92, min = 78, max = 110))
+        assertEquals(Triple(92, 78, 110), heartRateTooltipValues(buckets, 3 * minute))
+        assertNull(heartRateTooltipValues(buckets, 30 * minute))
+    }
+
+    @Test
     fun theStripIsNotDrawnWhenTheChartIsTooShort() {
         assertNull(heartRateStripBounds(100f, 1f))
         val bounds = heartRateStripBounds(400f, 1f)!!

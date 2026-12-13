@@ -1,5 +1,14 @@
 package tk.glucodata.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 /**
@@ -85,4 +94,55 @@ internal fun heartRateStripBounds(chartHeightPx: Float, density: Float): ClosedF
     val top = (activityRibbonBottom.value + HEART_RATE_STRIP_GAP_DP) * density
     val bottom = top + HEART_RATE_STRIP_HEIGHT_DP * density
     return if (bottom > chartHeightPx) null else top..bottom
+}
+
+/** Average, minimum and maximum at [time] for the chart tooltip, or null when none is near. */
+internal fun heartRateTooltipValues(buckets: List<HeartRateBucket>, time: Long): Triple<Int, Int, Int>? =
+    heartRateAt(buckets, time)?.let { Triple(it.avg, it.min, it.max) }
+
+/**
+ * A faint minimum-to-maximum band with the average as a thin line over it, on the fixed
+ * 40-200 bpm scale between [top] and [top] + [height]. Drawn before the glucose line, so
+ * glucose stays on top.
+ */
+internal fun DrawScope.drawHeartRate(
+    runs: List<List<HeartRateBucket>>,
+    top: Float,
+    height: Float,
+    viewportStart: Long,
+    viewportEnd: Long,
+    dataWidth: Float,
+    color: Color,
+    timeToX: (Long) -> Float,
+) {
+    if (height <= 0f) return
+    val band = Path()
+    val line = Path()
+    val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    clipRect(right = dataWidth, top = top, bottom = top + height) {
+        for (run in runs) {
+            if (run.last().end <= viewportStart || run.first().start >= viewportEnd) continue
+            if (run.size == 1) {
+                val only = run.first()
+                val y = heartRateY(only.avg, top, height)
+                drawLine(color.copy(alpha = 0.7f), Offset(timeToX(only.start), y), Offset(timeToX(only.end), y), stroke.width, StrokeCap.Round)
+                continue
+            }
+            fun x(bucket: HeartRateBucket) = timeToX(bucket.start + (bucket.end - bucket.start) / 2)
+            band.rewind()
+            run.forEachIndexed { index, bucket ->
+                val y = heartRateY(bucket.max, top, height)
+                if (index == 0) band.moveTo(x(bucket), y) else band.lineTo(x(bucket), y)
+            }
+            for (bucket in run.asReversed()) band.lineTo(x(bucket), heartRateY(bucket.min, top, height))
+            band.close()
+            drawPath(band, color.copy(alpha = 0.14f))
+            line.rewind()
+            run.forEachIndexed { index, bucket ->
+                val y = heartRateY(bucket.avg, top, height)
+                if (index == 0) line.moveTo(x(bucket), y) else line.lineTo(x(bucket), y)
+            }
+            drawPath(line, color.copy(alpha = 0.7f), style = stroke)
+        }
+    }
 }

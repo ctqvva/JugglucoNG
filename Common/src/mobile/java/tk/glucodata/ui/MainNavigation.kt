@@ -385,6 +385,7 @@ private fun JournalRoute(
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -438,6 +439,7 @@ private fun JournalRoute(
         calibrations = calibrations,
         journalEntries = journalEntries,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
+        heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,

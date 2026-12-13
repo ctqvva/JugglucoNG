@@ -841,6 +841,7 @@ fun DashboardChartSection(
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
+    heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -914,6 +915,7 @@ fun DashboardChartSection(
                     peerPredictionSeries = peerPredictionSeries,
                     journalMarkers = journalMarkers,
                     healthConnectActivity = healthConnectActivity,
+                    heartRateView = heartRateView,
                     healthConnectExerciseEntries = healthConnectExerciseEntries,
                     activeInsulinSummary = activeInsulinSummary,
                     activeCarbsGrams = activeCarbsGrams,
@@ -1092,6 +1094,7 @@ fun InteractiveGlucoseChart(
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
+    heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1550,6 +1553,15 @@ fun InteractiveGlucoseChart(
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
     val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
+    // Heart rate shows only where steps show, on its own scale (never the glucose range).
+    val effectiveHeartRateView = if (healthConnectActivity) heartRateView else HeartRateChartView.OFF
+    val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTime, visibleDuration)
+    val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
+        if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
+    }
+    val heartRateColor = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onSurface, 0.25f,
+    )
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
     val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
         if (healthConnectActivity) {
@@ -3162,6 +3174,19 @@ fun InteractiveGlucoseChart(
                     activityStepRuns, activityIntervals, viewportStart, viewportEnd,
                     dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
                 )
+                when (effectiveHeartRateView) {
+                    HeartRateChartView.LINE -> drawHeartRate(
+                        heartRateLineRuns, 0f, chartHeight, viewportStart, viewportEnd,
+                        dataWidth, heartRateColor, ::timeToDataX,
+                    )
+                    HeartRateChartView.STRIP -> heartRateStripBounds(chartHeight, density)?.let { strip ->
+                        drawHeartRate(
+                            heartRateLineRuns, strip.start, strip.endInclusive - strip.start,
+                            viewportStart, viewportEnd, dataWidth, heartRateColor, ::timeToDataX,
+                        )
+                    }
+                    else -> Unit
+                }
 
                 // --- 1. DRAW Y-AXIS GRID ---
                 val yStep = if (cYRange < 25) 2f else 50f
@@ -5449,6 +5474,27 @@ fun InteractiveGlucoseChart(
                                 ),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
                             )
+                        }
+                        if (effectiveHeartRateView.showsTooltip) {
+                            heartRateTooltipValues(heartRateBuckets, point.timestamp)?.let { (avg, min, max) ->
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.heart_rate_tooltip_value, avg, min, max),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor.copy(alpha = 0.68f),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
