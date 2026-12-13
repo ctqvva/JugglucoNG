@@ -33,6 +33,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.theme.AppTypography
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -144,12 +146,57 @@ class StatsReportExporterTests {
     }
 
     @Test
+    fun sharedFilenameUsesTheRequestedPeriodRatherThanCalendarDatesTouched() {
+        val dir = File(".")
+        val end = 1_800_000_000_000L
+        val window = StatsDateRange(end - 14L * 86_400_000L + 1L, end)
+        assertTrue(window.daySpan >= 14)
+        val shared = StatsReportExporter.createUniqueShareFile(dir, 14, end).name
+        val saved = StatsReportExporter.suggestedFileName(14)
+        assertTrue(shared, shared.startsWith("JugglucoNG_AGP_14d_"))
+        assertTrue(saved, saved.startsWith("JugglucoNG_AGP_14d_"))
+    }
+
+    @Test
+    fun exportPreparationFailureAndExporterFailureBothReleaseBusyState() = runBlocking {
+        val transitions = mutableListOf<Boolean>()
+        val preparationError = IllegalStateException("prepare")
+        val preparationResult = runStatsExport<Unit>({ transitions.add(it) }) { throw preparationError }
+        assertEquals(preparationError, preparationResult.exceptionOrNull())
+        assertEquals(listOf(true, false), transitions)
+
+        transitions.clear()
+        val writeError = java.io.IOException("write")
+        val writeResult = runStatsExport<Unit>({ transitions.add(it) }) { Result.failure(writeError) }
+        assertEquals(writeError, writeResult.exceptionOrNull())
+        assertEquals(listOf(true, false), transitions)
+
+        transitions.clear()
+        val success = runStatsExport({ transitions.add(it) }) { Result.success("PDF") }
+        assertEquals("PDF", success.getOrThrow())
+        assertEquals(listOf(true, false), transitions)
+    }
+
+    @Test
+    fun exportCancellationPropagatesAndReleasesBusyState() = runBlocking {
+        val transitions = mutableListOf<Boolean>()
+        val cancellation = CancellationException("cancelled")
+        try {
+            runStatsExport<Unit>({ transitions.add(it) }) { Result.failure(cancellation) }
+            throw AssertionError("Cancellation must propagate")
+        } catch (error: CancellationException) {
+            assertEquals(cancellation, error)
+        }
+        assertEquals(listOf(true, false), transitions)
+    }
+
+    @Test
     fun shareCacheCreatesUniqueFilesAndRetainsRecentExports() {
         val dir = kotlin.io.path.createTempDirectory("agp_share_test").toFile()
         try {
             val now = 1_800_000_000_000L
-            val first = StatsReportExporter.createUniqueShareFile(dir, 14, null, now).apply { writeText("a") }
-            val second = StatsReportExporter.createUniqueShareFile(dir, 14, null, now).apply { writeText("b") }
+            val first = StatsReportExporter.createUniqueShareFile(dir, 14, now).apply { writeText("a") }
+            val second = StatsReportExporter.createUniqueShareFile(dir, 14, now).apply { writeText("b") }
             val stale = File(dir, "JugglucoNG_AGP_14d_2025-01-01_000000_old000.pdf").apply {
                 writeText("old")
                 setLastModified(now - 48L * 60 * 60 * 1000L)

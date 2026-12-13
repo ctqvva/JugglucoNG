@@ -197,9 +197,11 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             )
         }
 
-        val trailingArrow = remember(inlineArrows, showArrow, rate, isMmol, glucoseColor, arrowScale) {
+        val trailingArrow = remember(inlineArrows, showArrow, rate, isMmol, glucoseColor, arrowScale, valueBitmap.height) {
             if (!inlineArrows && showArrow && rate.isFinite()) {
-                NotificationChartDrawer.drawArrow(context, rate, isMmol, glucoseColor, arrowScale)
+                NotificationChartDrawer.drawReadingSizedArrow(
+                    context, rate, isMmol, glucoseColor, arrowScale, valueBitmap.height,
+                )
             } else null
         }
 
