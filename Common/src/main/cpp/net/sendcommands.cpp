@@ -383,6 +383,18 @@ int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial
     javaImportMirrorCalibrationProfile(sensorId.c_str(), json.c_str());
     return 1;
 }
+int Connect::pushCloneJournalSnapshot(crypt_t *pass, std::string_view json) {
+    static constexpr std::string_view path = "mirror/journal.json";
+    const auto generation = [this] {
+        return receiverCommandsEnabled.load(std::memory_order_acquire)
+            ? senderConnectionGeneration() : uint64_t{0};
+    };
+    return cloneJournalSnapshot.deliver(generation(), path, {}, json, generation, [&] {
+        return senddata(pass, 0, reinterpret_cast<const senddata_t *>(json.data()),
+                        static_cast<int>(json.size()), path);
+    });
+}
+
 bool Connect::sendBlueWatch(crypt_t *pass,int8_t stream,int8_t nums) {
     LOGGERTAG("sendBlueWatch getSenderIdent()=%d stream=%d nums=%d\n",getSenderIdent(),stream,nums);
     bluewatchstruct data{

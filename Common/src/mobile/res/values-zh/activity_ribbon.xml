@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">步行</string>
+    <string name="activity_ribbon_running">跑步</string>
+    <string name="activity_ribbon_cycling">骑行</string>
+    <string name="activity_ribbon_swimming">游泳</string>
+    <string name="activity_ribbon_strength">力量训练</string>
+    <string name="activity_ribbon_workout">锻炼</string>
+</resources>

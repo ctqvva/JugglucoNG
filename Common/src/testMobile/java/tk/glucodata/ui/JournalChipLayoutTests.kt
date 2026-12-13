@@ -7,6 +7,12 @@ import org.junit.Test
 
 class JournalChipLayoutTests {
 
+    @Test fun openingAPileShrinksItsFrontWithoutMovingTheAttachedEdge() {
+        val aggregate = JournalChipBox(100f, 20f, 206f, 56f)
+        assertEquals(JournalChipBox(100f, 20f, 158f, 56f), aggregate.withLabelWidth(58f, alignRight = false))
+        assertEquals(JournalChipBox(148f, 20f, 206f, 56f), aggregate.withLabelWidth(58f, alignRight = true))
+    }
+
     @Test fun onlyTheMealReservesExtraHeight() {
         val spec = JournalChipLayout.Spec(26f, 10f, 30f, 12f, 4f, 0f, 360f, 8f, 210f)
         val meal = JournalChipRequest(30f, 50f, 80f, null, height = 40f)

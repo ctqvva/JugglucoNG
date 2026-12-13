@@ -77,7 +77,9 @@ private fun bluetoothOn(context: Context): Boolean = runCatching {
  * on every status refresh and every 15 s, since "for a while" passes without any event.
  */
 @Composable
-internal fun rememberSensorReach(serial: String, lastReadingMs: Long): SensorReachState {
+internal fun rememberSensorReach(
+    serial: String, lastReadingMs: Long, connectionOnly: Boolean = false,
+): SensorReachState {
     val context = LocalContext.current
     val revision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -87,7 +89,7 @@ internal fun rememberSensorReach(serial: String, lastReadingMs: Long): SensorRea
             delay(15_000L)
         }
     }
-    return remember(serial, lastReadingMs, revision, nowMs) {
+    return remember(serial, lastReadingMs, revision, nowMs, connectionOnly) {
         val now = System.currentTimeMillis()
         val snapshot = if (serial.isBlank()) null else ManagedSensorRuntime.resolveUiSnapshot(serial, serial)
         if (snapshot == null ||
@@ -108,6 +110,7 @@ internal fun rememberSensorReach(serial: String, lastReadingMs: Long): SensorRea
             linkUp = linkUp,
             linkDownSinceMs = SensorReachPolicy.observeLink(snapshot.serial, linkUp, now),
             catchingUp = snapshot.catchingUp,
+            connectionOnly = connectionOnly,
         )
         SensorReachState(
             reach = reach,
@@ -134,6 +137,7 @@ internal fun SensorOutOfReachChip(
     host: SensorReachPromptHost,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    sensorNames: String? = null,
 ) {
     val content = MaterialTheme.colorScheme.onTertiaryContainer
     val dashboard = host == SensorReachPromptHost.DASHBOARD
@@ -154,11 +158,13 @@ internal fun SensorOutOfReachChip(
             Column(modifier = Modifier.weight(1f)) {
                 // On the card the sensor is the card's own, so the title need not name it.
                 Text(
-                    text = stringResource(
-                        if (dashboard) R.string.sensor_out_of_reach_title else R.string.sensor_out_of_reach_title_short,
-                    ),
+                    text = when {
+                        sensorNames != null -> stringResource(R.string.sensor_out_of_reach_title_short) + " · " + sensorNames
+                        dashboard -> stringResource(R.string.sensor_out_of_reach_title)
+                        else -> stringResource(R.string.sensor_out_of_reach_title_short)
+                    },
                     style = MaterialTheme.typography.titleMediumEmphasized,
-                    maxLines = 1,
+                    maxLines = if (sensorNames == null) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(

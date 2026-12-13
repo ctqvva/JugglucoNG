@@ -1,6 +1,7 @@
 package tk.glucodata
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -29,6 +30,29 @@ class LegacyWidgetFrameTests {
         assertEquals("", WidgetDisplaySource.resolveWidgetFrame(false, 5, { now }, 330_000L) { reading }.deltaText)
         val withoutMeasuredHistory = CurrentDisplaySource.ResolvedReading(deltaSnapshot(at = now), history)
         assertEquals("", WidgetDisplaySource.resolveWidgetFrame(true, 5, { now }, 330_000L) { withoutMeasuredHistory }.deltaText)
+    }
+
+    @Test fun anUnavailablePrimaryNeverUsesTheFreshPeer() {
+        val stale = CurrentDisplaySource.ResolvedReading(
+            deltaSnapshot(at = now - 360_000L, sensor = "primary"), emptyList()
+        )
+        val freshPeer = CurrentDisplaySource.ResolvedReading(
+            deltaSnapshot(at = now, sensor = "peer"), emptyList()
+        )
+
+        val requested = mutableListOf<String>()
+        val frame = WidgetDisplaySource.resolveWidgetFrame(true, 5, { now }, 330_000L) {
+            WidgetDisplaySource.resolveSelectedWidgetReading("primary") {
+                requested += it
+                if (it == "primary") stale else freshPeer
+            }
+        }
+        assertEquals(listOf("primary"), requested)
+        assertSame(stale.snapshot, frame.snapshot)
+        assertEquals("", frame.deltaText)
+        assertNull(WidgetDisplaySource.resolveSelectedWidgetReading("primary") { freshPeer })
+        assertNull(WidgetDisplaySource.resolveSelectedWidgetReading("primary") { null })
+        assertNull(WidgetDisplaySource.resolveSelectedWidgetReading(null) { error("No sensor selected") })
     }
 
     @Test fun currentResolutionRetainsTheMeasuredInputSeparatelyFromItsSmoothedSeries() {

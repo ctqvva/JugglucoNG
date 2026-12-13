@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.util.formatUiPercent
+
 import tk.glucodata.data.journal.JournalActionOrder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.TimePickerDefaults
@@ -104,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -139,6 +142,7 @@ import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryInput
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalFood
 import tk.glucodata.data.journal.JournalInsulinPreset
@@ -150,6 +154,10 @@ import tk.glucodata.data.journal.JournalFoodUse
 import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.healthConnectExerciseId
+import tk.glucodata.ui.loggedActivityIntensity
+import tk.glucodata.ui.LocalActivityChartHistory
+import tk.glucodata.ui.RibbonExercise
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -184,7 +192,9 @@ data class JournalEntryDraft(
     val pairWithDose: Boolean = false,
     val pairedAmountText: String = "",
     val foodItems: List<JournalDraftFoodItem> = emptyList(),
-    val recordFoodUses: Boolean = false
+    val recordFoodUses: Boolean = false,
+    // Preserve the saved value the forecast uses even when the editor cannot prove it was chosen.
+    val unselectedImportedWorkoutIntensity: JournalIntensity? = null,
 )
 
 data class JournalDoseProfile(
@@ -263,6 +273,7 @@ fun buildJournalChartMarkers(
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
+            loggedActivityIntensity = entry.loggedActivityIntensity(),
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
@@ -403,6 +414,7 @@ fun JournalEntrySheet(
     val activeFoods = remember(foods) { foods.filter { !it.isArchived } }
     val foodPicker = rememberFoodPickerState(activeFoods)
     val foodSuggestions = remember(activeFoods) { FoodCatalog.suggestions(activeFoods) }
+    val providerWorkouts = LocalActivityChartHistory.current?.exercises?.value.orEmpty()
     val initialDraft = remember(
         existingEntry?.id,
         initialType,
@@ -420,7 +432,10 @@ fun JournalEntrySheet(
             unit = unit,
             suggestedGlucoseMgDl = suggestedGlucoseMgDl,
             suggestedChartAnchorGlucoseMgDl = suggestedChartAnchorGlucoseMgDl,
-            suggestedAmountFraction = suggestedAmountFraction
+            suggestedAmountFraction = suggestedAmountFraction,
+            originalWorkout = existingEntry?.healthConnectExerciseId?.let { key ->
+                providerWorkouts.firstOrNull { it.recordKey == key }
+            },
         )
     }
     var draft by remember(
@@ -680,8 +695,9 @@ fun JournalEntrySheet(
 
             journalSheetItem(formFocus, key = "date_time") {
                 JournalDateTimeCard(
-                    date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(draft.timestamp)),
-                    time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(draft.timestamp)),
+                    date = DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0])
+                        .format(Date(draft.timestamp)),
+                    time = android.text.format.DateFormat.getTimeFormat(context).format(Date(draft.timestamp)),
                     onDateClick = { showDatePicker = true },
                     onTimeClick = { showTimePicker = true },
                     onTimeLongClick = { draft = draft.copy(timestamp = System.currentTimeMillis()) }
@@ -1185,14 +1201,15 @@ internal fun restoredFoodItem(food: JournalFood, entry: JournalEntry): JournalDr
     return JournalDraftFoodItem(snapshot, tk.glucodata.data.food.FoodAmount(1f), rememberUse = false)
 }
 
-private fun buildDraft(
+internal fun buildDraft(
     existingEntry: JournalEntry?,
     initialType: JournalEntryType,
     selectedTimestamp: Long,
     unit: String,
     suggestedGlucoseMgDl: Float? = null,
     suggestedChartAnchorGlucoseMgDl: Float? = null,
-    suggestedAmountFraction: Float? = null
+    suggestedAmountFraction: Float? = null,
+    originalWorkout: RibbonExercise? = null,
 ): JournalEntryDraft {
     if (existingEntry == null) {
         return JournalEntryDraft(
@@ -1227,7 +1244,10 @@ private fun buildDraft(
         glucoseText = existingEntry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty(),
         durationText = existingEntry.durationMinutes?.toString().orEmpty(),
         note = existingEntry.note.orEmpty(),
-        intensity = existingEntry.intensity,
+        intensity = if (existingEntry.healthConnectExerciseId != null) {
+            existingEntry.loggedActivityIntensity(originalWorkout)
+        } else existingEntry.intensity,
+        unselectedImportedWorkoutIntensity = existingEntry.healthConnectExerciseId?.let { existingEntry.intensity },
         insulinPresetId = existingEntry.insulinPresetId,
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
@@ -1455,7 +1475,7 @@ internal fun JournalEntryDraft.toInput(
                 title = titleValue,
                 note = noteValue,
                 durationMinutes = duration,
-                intensity = intensity,
+                intensity = intensity ?: unselectedImportedWorkoutIntensity,
                 glucoseValueMgDl = chartAnchorGlucoseMgDl
             )
         }
@@ -1803,16 +1823,14 @@ private fun JournalMacroFields(
             onValueChange = onProteinChange,
             onStep = { delta -> onProteinChange(adjustDecimalDraft(proteinText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_protein),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
         JournalStepperField(
             value = fatText,
             onValueChange = onFatChange,
             onStep = { delta -> onFatChange(adjustDecimalDraft(fatText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_fat),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
     }
 }
@@ -2773,9 +2791,9 @@ private fun JournalInsulinActivityCurve(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("100%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("50%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("0%", style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(100f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(50f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(0f), style = MaterialTheme.typography.labelSmall, color = axisColor)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Canvas(
@@ -2870,10 +2888,11 @@ internal fun JournalStepperField(
     /** A word under a prominent field's value, saying where the value came from. */
     caption: String = "",
     showCaption: Boolean = false,
-    inlineSuffix: Boolean = false,
     onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
+    // Keep the baseline-aligned amount and unit together, with extra breathing room by +.
+    val amountRowInset = if (suffix == null) Modifier else Modifier.padding(end = 16.dp)
     val stepWithFeedback: (Int) -> Unit = { delta ->
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onStep(delta)
@@ -2930,8 +2949,9 @@ internal fun JournalStepperField(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Row(
+                                modifier = amountRowInset,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -2954,7 +2974,7 @@ internal fun JournalStepperField(
                                 suffix?.let {
                                     Text(
                                         text = it,
-                                        style = MaterialTheme.typography.titleLargeEmphasized,
+                                        style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         modifier = Modifier.alignByBaseline()
@@ -3024,9 +3044,10 @@ internal fun JournalStepperField(
                                     }
                                     innerTextField()
                                 }
-                                if (inlineSuffix && suffix != null) {
+                                if (suffix != null) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                        modifier = amountRowInset,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                                     ) {
                                         Box(
                                             modifier = Modifier.weight(1f, fill = false)
@@ -3046,14 +3067,6 @@ internal fun JournalStepperField(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { amount() }
-                                        suffix?.let {
-                                            Text(
-                                                text = it,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.align(Alignment.CenterEnd)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -3343,7 +3356,7 @@ private fun JournalEntryType.labelRes(): Int {
     }
 }
 
-private fun JournalIntensity.labelRes(): Int {
+internal fun JournalIntensity.labelRes(): Int {
     return when (this) {
         JournalIntensity.LIGHT -> R.string.journal_intensity_light
         JournalIntensity.MODERATE -> R.string.journal_intensity_moderate

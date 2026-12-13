@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Ходьба</string>
+    <string name="activity_ribbon_running">Бег</string>
+    <string name="activity_ribbon_cycling">Велоспорт</string>
+    <string name="activity_ribbon_swimming">Плавание</string>
+    <string name="activity_ribbon_strength">Силовая тренировка</string>
+    <string name="activity_ribbon_workout">Тренировка</string>
+</resources>

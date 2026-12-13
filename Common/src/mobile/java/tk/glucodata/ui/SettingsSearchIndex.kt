@@ -525,8 +525,6 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.notification_show_delta_title, DISPLAY + R.string.notification_settings_title,
             Symbols.ClearAllFilled, S, route("settings/notification-display"),
             anchor = SettingsSearchAnchors.NOTIFICATION_DELTA),
-        SettingsSearchEntry(R.string.widget_show_delta_title, NOTIFICATION, Symbols.ClearAllFilled, S,
-            route("settings/notification-display"), anchor = row(R.string.widget_show_delta_title)),
         SettingsSearchEntry(R.string.notification_show_iob_title, DISPLAY + R.string.notification_settings_title,
             Symbols.ClearAllFilled, S, route("settings/notification-display"),
             terms = listOf("IOB"), anchor = SettingsSearchAnchors.NOTIFICATION_IOB),

@@ -867,7 +867,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="falling_fast_explanation">Riasztás %1$d egymást követő, egyenként %2$d perces időköz után, ha mindegyikben legalább %3$s a csökkenés (≈ %4$d perc folyamatos csökkenés), és az érték legfeljebb %5$s. Csak a nyers trendet veszi figyelembe, előrejelzés nélkül.</string>
     <string name="rising_fast_explanation">Riasztás %1$d egymást követő, egyenként %2$d perces időköz után, ha mindegyikben legalább %3$s az emelkedés (≈ %4$d perc folyamatos emelkedés), és az érték legalább %5$s. Csak a nyers trendet veszi figyelembe, előrejelzés nélkül.</string>
     <string name="delta_alarm_interval_label">Változások vizsgált időköze</string>
-    <string name="delta_alarm_interval_follow">Ugyanaz, mint Δ (%1$d perc)</string>
+    <string name="delta_alarm_interval_follow">Ugyanaz, mint változás (%1$d perc)</string>
     <string name="delta_early_trigger_label">Korai riasztás</string>
     <string name="delta_early_trigger_desc">Riasztás, amint az összesített változás eléri a %1$s %2$s értéket, a mérések számától függetlenül</string>
     <string name="sensor_expiry_warnings_title">Riasztás lejárat előtt</string>
@@ -1803,7 +1803,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="risk_low">Alacsony</string>
     <string name="risk_moderate">Mérsékelt</string>
     <string name="risk_high">Magas</string>
-    <string name="stats_coverage_active">Aktív %1$d%%</string>
+    <string name="stats_coverage_active">Aktív %1$s</string>
     <string name="stats_tight_range_chip">Szűk %1$d%%</string>
     <string name="stats_tight_range">Szűk tartomány</string>
     <string name="stats_tight_range_description">A %1$s tartományban töltött idő — a céltartománynál szűkebb sáv, amely jelzi, mennyire maradnak a napi értékek a nem cukorbeteg emberek szintjei közelében.</string>
@@ -2129,7 +2129,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="journal_metric_insulin_today">Mai inzulin</string>
     <string name="journal_metric_activity_today">Mai aktivitás</string>
     <string name="journal_no_active_insulin">Nincs aktív inzulin</string>
-    <string name="journal_active_now_percent">%1$d%% aktív</string>
+    <string name="journal_active_now_percent">%1$s aktív</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Felszívódó szénhidrát: %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2145,8 +2145,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="notification_show_cob_title">Felszívódó szénhidrát</string>
     <string name="notification_show_cob_desc">A napló COB értékének megjelenítése az állapotsorban</string>
     <string name="notification_show_delta_title">Változás a nyíl mellett</string>
-    <string name="display_show_delta_title">Delta (Δ) megjelenítése</string>
-    <string name="widget_show_delta_title">Modulok deltája (Δ)</string>
+    <string name="display_show_delta_title">Delta megjelenítése</string>
+    <string name="widget_show_delta_title">Modulok deltája</string>
     <string name="notification_show_delta_desc">Mért változás megjelenítése a trendnyíl mellett</string>
     <string name="notification_show_delta_minutes_desc">%1$d perces változás megjelenítése a trendnyíl mellett</string>
     <string name="dashboard_show_delta_title">Változás az áttekintőn</string>
@@ -2155,8 +2155,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="dashboard_rows_show_delta_desc">Mért változás megjelenítése minden mérés mellett az áttekintőn és az előzményekben</string>
     <string name="dashboard_show_reading_age_title">Mérés kora</string>
     <string name="dashboard_show_reading_age_desc">Az utolsó mérés óta eltelt idő megjelenítése a szenzorpanelen</string>
-    <string name="delta_interval_title">Változás (Δ) időköze</string>
-    <string name="delta_interval_desc">A Δ érték időablaka; a csökkenési és emelkedési riasztások ezt követik, ha nincs saját időablakuk</string>
+    <string name="delta_interval_title">Változás időköze</string>
+    <string name="delta_interval_desc">A változás érték időablaka; a csökkenési és emelkedési riasztások ezt követik, ha nincs saját időablakuk</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 min</string>
     <string name="glucose_range_colors_title">Értékek színezése tartomány szerint</string>
@@ -2245,7 +2245,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="journal_active_insulin_subtitle">Beleszámít az IOB-ba és az előrejelzésekbe</string>
     <string name="journal_use_for_calculation">Használat számításhoz</string>
     <string name="journal_use_for_calculation_subtitle">Adagolási és szénhidrátjavaslatok engedélyezése</string>
-    <string name="journal_active_insulin_summary">%1$d adag · %2$s U · most %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d adag · %2$s U · most %3$s</string>
     <string name="journal_active_insulin_until">Hatás vége: %1$s</string>
     <string name="journal_preset_nph">Közepes hatású / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultrahosszú hatású bázisinzulin</string>
@@ -3695,4 +3695,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="clarity_warning">Nem hivatalos: a JugglucoNG úgy jelentkezik be és tölt fel, mint a Dexcom saját alkalmazása. A Dexcom ezt bármikor megváltoztathatja vagy letilthatja.</string>
     <string name="dashboard_glucose_chart_dots">Glükózértékek megjelenítése pontokként</string>
     <string name="dashboard_glucose_chart_dot_size">Pontméret a glükózgrafikonon</string>
+    <string name="anytime_setup_qr_invalid">Ez nem érvényes Anytime kalibrációs QR-kód. Törölje a mezőt a QR-kód nélküli folytatáshoz, vagy olvassa be az érzékelő kalibrációs QR-kódját.</string>
+    <string name="anytime_setup_qr_wrong_label">Ez termék-/UDI-címkének tűnik, nem kalibrációs QR-kódnak. Törölje a mezőt a QR-kód nélküli folytatáshoz, vagy olvassa be az érzékelő kalibrációs QR-kódját.</string>
+    <string name="anytime_setup_qr_accepted">Kalibrációs QR-kód elfogadva · K=%1$s R=%2$s · %3$d nap</string>
 </resources>

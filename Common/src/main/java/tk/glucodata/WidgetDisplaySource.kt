@@ -1,5 +1,7 @@
 package tk.glucodata
 
+import android.content.Context
+
 object WidgetDisplaySource {
     const val CHART_WINDOW_MS = 6L * 60L * 60L * 1000L
 
@@ -14,9 +16,8 @@ object WidgetDisplaySource {
         maxAgeMillis: Long = Notify.glucosetimeout,
         preferredSensorId: String? = null
     ): CurrentDisplaySource.Snapshot? {
-        val activeSensorSerial = resolveActiveSensorSerial(preferredSensorId)
         return try {
-            CurrentDisplaySource.resolveCurrent(maxAgeMillis, activeSensorSerial)
+            resolveWidgetReading(maxAgeMillis, preferredSensorId)?.snapshot
         } catch (_: Throwable) {
             null
         }
@@ -28,11 +29,29 @@ object WidgetDisplaySource {
     @JvmStatic
     fun resolveWidgetFrame(maxAgeMillis: Long, deltaEnabled: Boolean, intervalMinutes: Int): Frame = try {
         resolveWidgetFrame(deltaEnabled, intervalMinutes, System::currentTimeMillis, maxAgeMillis) {
-            CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, resolveActiveSensorSerial())
+            resolveWidgetReading(maxAgeMillis)
         }
     } catch (error: Throwable) {
         Log.stack("WidgetDisplaySource", "load frame", error)
         Frame(null, "")
+    }
+
+    private fun resolveWidgetReading(
+        maxAgeMillis: Long,
+        preferredSensorId: String? = null
+    ): CurrentDisplaySource.ResolvedReading? =
+        resolveSelectedWidgetReading(resolveActiveSensorSerial(preferredSensorId)) { sensorId ->
+            CurrentDisplaySource.resolveCurrentReading(maxAgeMillis, sensorId)
+        }
+
+    // The legacy widget has no sensor label. Never use a peer's glucose in place
+    // of the selected sensor; preserve its last timestamp for the stale view.
+    internal fun resolveSelectedWidgetReading(
+        sensorId: String?,
+        load: (String) -> CurrentDisplaySource.ResolvedReading?
+    ): CurrentDisplaySource.ResolvedReading? {
+        if (sensorId == null) return null
+        return load(sensorId)?.takeIf { SensorIdentity.matches(it.snapshot.sensorId, sensorId) }
     }
 
     internal fun resolveWidgetFrame(
@@ -75,13 +94,20 @@ object WidgetDisplaySource {
     ): List<GlucosePoint> {
         val activeSensorSerial = current?.sensorId ?: resolveActiveSensorSerial()
         val startTimeMs = (System.currentTimeMillis() - historyWindowMs).coerceAtLeast(0L)
-        val baseHistory = try {
-            NotificationHistorySource.getDisplayHistory(startTimeMs, Applic.unit == 1, activeSensorSerial)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val baseHistory = loadMeasuredHistory(startTimeMs, Applic.unit == 1, activeSensorSerial)
         return DisplayTrendSource.augmentHistory(baseHistory, current, activeSensorSerial, startTimeMs)
     }
+
+    fun loadMeasuredHistory(startTimeMs: Long, isMmol: Boolean, sensorId: String?): List<GlucosePoint> =
+        runCatching { NotificationHistorySource.getDisplayHistory(startTimeMs, isMmol, sensorId) }
+            .getOrDefault(emptyList())
+
+    /** Widgets do not tick during an outage. A fixed date and time cannot become a stale age. */
+    fun unavailableValue(context: Context, readingMillis: Long): String =
+        NotificationMultiSensorSource.unavailableTimestampValue(context, readingMillis)
+
+    fun peerValueItems(context: Context, peers: List<NotificationMultiSensorSource.PeerCurrent>) =
+        NotificationMultiSensorSource.timestampedValueItems(context, peers)
 
     @JvmStatic
     fun resolveDisplaySnapshot(

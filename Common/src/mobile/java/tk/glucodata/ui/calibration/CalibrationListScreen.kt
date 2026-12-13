@@ -69,6 +69,7 @@ import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.StyledSwitch
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -131,7 +132,7 @@ fun CalibrationListScreen(
     val calibrateFromJournal by CalibrationManager.calibrateFromJournal.collectAsStateWithLifecycle()
     val weightMode by CalibrationManager.weightMode.collectAsStateWithLifecycle()
 
-    val dateFormatter = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
+    val dateFormatter = rememberDisplayDateFormat()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current

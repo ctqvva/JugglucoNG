@@ -932,7 +932,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         + SerialNumber + " (liveMain=" + resolvedMainName
                         + ", selectedMain=" + Natives.lastsensorname() + ")");
             }
-            // Still update the screen so charts/history reflect all sensors
+            // Local presentation ages independently of the primary's loss alarm.
+            if (NotificationRefreshPolicy.isFresh(timmsec, System.currentTimeMillis(), Notify.glucosetimeout)) {
+                GlucoseUpdateBroadcaster.armFreshnessDeadline(timmsec);
+            }
             Applic.updatescreen();
             UiRefreshBus.requestDataRefresh();
             return;

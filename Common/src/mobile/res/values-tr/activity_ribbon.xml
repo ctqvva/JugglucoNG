@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Yürüyüş</string>
+    <string name="activity_ribbon_running">Koşu</string>
+    <string name="activity_ribbon_cycling">Bisiklet</string>
+    <string name="activity_ribbon_swimming">Yüzme</string>
+    <string name="activity_ribbon_strength">Kuvvet antrenmanı</string>
+    <string name="activity_ribbon_workout">Antrenman</string>
+</resources>
