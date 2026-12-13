@@ -539,7 +539,7 @@ internal fun DashboardCombinedHeader(
     }
     // Explicit range coloring takes priority over the default sensor tint.
     val heroValueColor = if (valueRangeColorsEnabled && isFreshData) {
-        val fallbackArgb = heroIdentityColor.toArgb()
+        val fallbackArgb = glucoseContentColor.toArgb()
         remember(dvs?.primaryValue, isDark, isMmol, targetLow, targetHigh, veryLowThreshold, veryHighThreshold, fallbackArgb) {
             Color(
                 GlucoseRangeColors.trafficColorForValue(
