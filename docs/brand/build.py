@@ -77,8 +77,8 @@ MONO_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT_MONO, quad_segs=48
            .union(SENSOR.difference(RIM).difference(DOT)))
 
 # ---------------------------------------------------- second installation ---
-# Dub keeps a single trace, but its sensor borrows the trace blue inside a white rim.
-# The monochrome mark reverses the blue face to negative space and the filament to
+# Dub keeps a single trace, but its sensor uses peach inside a white rim.
+# The monochrome mark reverses the filled face to negative space and the filament to
 # positive ink. The resulting bull's-eye distinguishes it without relying on colour.
 DUB_R_SENSOR = 9.0
 DUB_R_CORE = 7.3
@@ -109,7 +109,7 @@ def shapes(c):
 
 # ------------------------------------------------------------------ colours ---
 MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#F5F7FB', rim='#C9D2E3', dot='#0D1430')
-DUB = dict(MAIN, core=MAIN['line'], rim='#3558AC')  # blue sensor inside a white edge
+DUB = dict(MAIN, core='#FFC08F', rim='#3558AC')  # peach sensor inside a white edge
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
 
 # ----------------------------------------------------------------- writers ---
