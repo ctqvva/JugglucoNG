@@ -168,6 +168,56 @@ class SibionicsDeviceBindingTest {
     }
 
     @Test
+    fun gs1ProUdiYieldsStructuredIdentityAndSensToken() {
+        // Packaging values (GS1 Data Matrix UDI): (01) GTIN, (11) 260521,
+        // (17) 271120, (10) batch LTD2260517B, (21) serial 0D2S2260517FR79,
+        // (240) GJ8TV9X458C ending in the printed connection code TV9X458C.
+        val qr = "\u001D01069728316429921126052117271120" +
+            "10LTD2260517B\u001D210D2S2260517FR79\u001D240GJ8TV9X458C"
+        val identity = SibionicsRegistry.buildIdentity(
+            rawInput = qr,
+            bleName = null,
+            variant = SibionicsConstants.Variant.GS1PRO_CN,
+        )
+
+        assertEquals("D22605TV9X", identity.displayName)
+        assertEquals("SIBI:D22605TV9X", identity.sensorId)
+        assertEquals("TV9X458C", identity.shortCode)
+        assertEquals("D22605TV9X", identity.bleName)
+        assertTrue(identity.qrDerived)
+        assertEquals("458C", SibionicsRegistry.parseGs1ProUdi(qr)?.sensToken)
+        assertTrue(
+            SibionicsRegistry.isSupportedQrPayload(qr, SibionicsConstants.Variant.GS1PRO_CN),
+        )
+    }
+
+    @Test
+    fun gs1ProSerialMatchRequiresAgreementWhenBothPresent() {
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", "0d2s2260517fr79"))
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", null))
+        assertTrue(SibionicsRegistry.gs1ProSerialMatches(null, "0D2S2260517FR79"))
+        assertFalse(SibionicsRegistry.gs1ProSerialMatches("0D2S2260517FR79", "0D2S9999999ZZ99"))
+    }
+
+    @Test
+    fun gs1ProManualSerialKeepsTypedIdentityWithoutLegacyWindows() {
+        // Hand-typed (21) serial: not the advertised BLE name. The legacy
+        // positional windows fabricate a B0-prefixed identity that never
+        // matches on air, so GS1 Pro keeps the typed serial verbatim and
+        // leaves the BLE name unknown for manager-side candidate matching.
+        val identity = SibionicsRegistry.buildIdentity(
+            rawInput = "0D2S2260517FR79",
+            bleName = null,
+            variant = SibionicsConstants.Variant.GS1PRO_CN,
+        )
+
+        assertEquals("SIBI:0D2S2260517FR79", identity.sensorId)
+        assertEquals("0D2S2260517FR79", identity.displayName)
+        assertEquals("", identity.bleName)
+        assertFalse(identity.qrDerived)
+    }
+
+    @Test
     fun acceptsObservedGs1QrPayloadsAcrossManagedVariants() {
         val payloads = listOf(
             SibionicsConstants.Variant.EU to
