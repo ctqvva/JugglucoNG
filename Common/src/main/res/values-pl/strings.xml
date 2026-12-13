@@ -3700,4 +3700,5 @@
     <string name="heart_rate_chart_tooltip">Po dotknięciu</string>
     <string name="heart_rate_chart_permission_needed">Zezwól na tętno w Health Connect</string>
     <string name="heart_rate_tooltip_value">%1$d ud/min (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d ud/min</string>
 </resources>

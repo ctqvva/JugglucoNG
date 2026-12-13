@@ -78,6 +78,21 @@ class HeartRateChartTests {
     }
 
     @Test
+    fun theCurrentHeartRateIsTheNewestBucket() {
+        val older = bucket(0, avg = 70)
+        val newer = bucket(5, avg = 74)
+        assertSame(newer, currentHeartRate(listOf(newer, older), now = 12 * minute))
+    }
+
+    @Test
+    fun aHeartRateOlderThanFifteenMinutesIsNotCurrent() {
+        val newest = bucket(0, avg = 70) // ends at 5 min
+        assertSame(newest, currentHeartRate(listOf(newest), now = 20 * minute))
+        assertNull(currentHeartRate(listOf(newest), now = 21 * minute))
+        assertNull(currentHeartRate(emptyList(), now = 21 * minute))
+    }
+
+    @Test
     fun theStripIsNotDrawnWhenTheChartIsTooShort() {
         assertNull(heartRateStripBounds(100f, 1f))
         val bounds = heartRateStripBounds(400f, 1f)!!

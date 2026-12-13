@@ -4226,6 +4226,7 @@ fun InteractiveGlucoseChart(
             var insulinHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var dateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var accessoryHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var heartRateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             fun headerBounds(coordinates: LayoutCoordinates): JournalChipBox? {
                 val plot = plotCoordinates?.takeIf { it.isAttached } ?: return null
                 val bounds = plot.localBoundingBoxOf(coordinates, clipBounds = false)
@@ -4236,7 +4237,7 @@ fun InteractiveGlucoseChart(
                     JournalChipBox(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 }
             }
-            val headerObstacles = listOfNotNull(insulinHeaderBounds, dateHeaderBounds, accessoryHeaderBounds)
+            val headerObstacles = listOfNotNull(insulinHeaderBounds, dateHeaderBounds, accessoryHeaderBounds, heartRateHeaderBounds)
             val activityRibbonY = with(overlayDensity) { activityRibbonCenter.toPx() }
             val activityRibbonFits = chartHeightPx >= with(LocalDensity.current) { activityRibbonBottom.toPx() }
             val activityChipTop = with(LocalDensity.current) { activityRibbonChipTop.toPx() }
@@ -5714,6 +5715,44 @@ fun InteractiveGlucoseChart(
                 }
             }
 
+
+            // The newest heart rate, where the date chip goes on past days: only on today's
+            // chart, and only while it is at most 15 minutes old.
+            val currentHeartRateBucket = if (effectiveHeartRateView.showsTooltip && !showHeaderDate) {
+                currentHeartRate(heartRateBuckets, now)
+            } else {
+                null
+            }
+            currentHeartRateBucket?.let { current ->
+                DisposableEffect(Unit) { onDispose { heartRateHeaderBounds = null } }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(
+                            top = androidx.compose.ui.unit.lerp(16.dp, 0.dp, backdropAlpha),
+                            end = headerDateEndInset
+                        )
+                        .zIndex(1.6f)
+                        .height(32.dp)
+                        .onGloballyPositioned { heartRateHeaderBounds = headerBounds(it) }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                        contentDescription = null,
+                        tint = heartRateColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.heart_rate_current_value, current.avg),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = showHeaderDate,

@@ -152,3 +152,9 @@ internal fun DrawScope.drawHeartRate(
         }
     }
 }
+
+private const val CURRENT_HEART_RATE_MAX_AGE_MS = 15 * 60_000L
+
+/** The newest bucket, if it ended at most fifteen minutes before [now]; else nothing is current. */
+internal fun currentHeartRate(buckets: List<HeartRateBucket>, now: Long): HeartRateBucket? =
+    buckets.maxByOrNull { it.end }?.takeIf { now - it.end <= CURRENT_HEART_RATE_MAX_AGE_MS }

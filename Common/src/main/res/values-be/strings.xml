@@ -3731,4 +3731,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_chart_tooltip">Пры націску</string>
     <string name="heart_rate_chart_permission_needed">Дазвольце пульс у Health Connect</string>
     <string name="heart_rate_tooltip_value">%1$d уд/хв (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d уд/хв</string>
 </resources>
