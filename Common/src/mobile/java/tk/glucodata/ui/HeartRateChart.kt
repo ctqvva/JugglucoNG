@@ -129,9 +129,22 @@ internal fun DrawScope.drawHeartRate(
         for (run in runs) {
             if (run.last().end <= viewportStart || run.first().start >= viewportEnd) continue
             if (run.size == 1) {
+                // An isolated reading keeps its range and the dashes, like a run does.
                 val only = run.first()
+                val left = timeToX(only.start)
+                val right = timeToX(only.end)
+                band.rewind()
+                band.moveTo(left, heartRateY(only.max, top, height))
+                band.lineTo(right, heartRateY(only.max, top, height))
+                band.lineTo(right, heartRateY(only.min, top, height))
+                band.lineTo(left, heartRateY(only.min, top, height))
+                band.close()
+                drawPath(band, color.copy(alpha = 0.14f))
                 val y = heartRateY(only.avg, top, height)
-                drawLine(color.copy(alpha = 0.7f), Offset(timeToX(only.start), y), Offset(timeToX(only.end), y), stroke.width, StrokeCap.Round)
+                drawLine(
+                    color.copy(alpha = 0.7f), Offset(left, y), Offset(right, y),
+                    stroke.width, StrokeCap.Round, pathEffect = stroke.pathEffect,
+                )
                 continue
             }
             fun x(bucket: HeartRateBucket) = timeToX(bucket.start + (bucket.end - bucket.start) / 2)
@@ -158,9 +171,17 @@ internal fun DrawScope.drawHeartRate(
 private const val CURRENT_HEART_RATE_MAX_AGE_MS = 24 * 60 * 60_000L
 private const val HEART_RATE_FRESH_MS = 15 * 60_000L
 
-/** The newest bucket, if it ended at most a day before [now]. */
-internal fun currentHeartRate(buckets: List<HeartRateBucket>, now: Long): HeartRateBucket? =
-    buckets.maxByOrNull { it.end }?.takeIf { now - it.end <= CURRENT_HEART_RATE_MAX_AGE_MS }
+/**
+ * One measured heart rate and the time it was measured. The header uses this, not a bucket:
+ * a bucket's end is the end of its time slice, and its average changes with the zoom.
+ */
+internal data class HeartRateSample(val time: Long, val bpm: Int)
+
+internal fun newestHeartRateSample(samples: List<HeartRateSample>): HeartRateSample? = samples.maxByOrNull { it.time }
+
+/** The newest sample, if it was measured at most a day before [now]. */
+internal fun currentHeartRate(sample: HeartRateSample?, now: Long): HeartRateSample? =
+    sample?.takeIf { now - it.time <= CURRENT_HEART_RATE_MAX_AGE_MS }
 
 /** A value older than fifteen minutes shows its age, so a late sync never looks current. */
-internal fun heartRateShowsAge(bucket: HeartRateBucket, now: Long): Boolean = now - bucket.end > HEART_RATE_FRESH_MS
+internal fun heartRateShowsAge(sample: HeartRateSample, now: Long): Boolean = now - sample.time > HEART_RATE_FRESH_MS

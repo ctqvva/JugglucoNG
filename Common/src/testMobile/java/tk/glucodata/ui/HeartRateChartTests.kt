@@ -78,11 +78,21 @@ class HeartRateChartTests {
         assertNull(heartRateTooltipValues(buckets, 30 * minute))
     }
 
+    // PR #1149 review (Greptile P1): the header used a bucket's end as the reading time, so with
+    // hourly buckets a 14:01 reading looked current at 15:05, and zoom changed the value. The
+    // header now uses the newest real sample and its own time.
     @Test
-    fun theCurrentHeartRateIsTheNewestBucket() {
-        val older = bucket(0, avg = 70)
-        val newer = bucket(5, avg = 74)
-        assertSame(newer, currentHeartRate(listOf(newer, older), now = 12 * minute))
+    fun theCurrentHeartRateIsTheNewestSampleNotABucket() {
+        val samples = listOf(HeartRateSample(14 * minute, 70), HeartRateSample(61 * minute, 74), HeartRateSample(30 * minute, 90))
+        assertEquals(HeartRateSample(61 * minute, 74), newestHeartRateSample(samples))
+        assertNull(newestHeartRateSample(emptyList()))
+    }
+
+    @Test
+    fun anHourOldSampleShowsItsAgeWhateverTheBucketSize() {
+        val sample = HeartRateSample(time = 61 * minute, bpm = 72) // 14:01 in the review's example
+        assertTrue(heartRateShowsAge(sample, now = 125 * minute)) // 15:05
+        assertFalse(heartRateShowsAge(sample, now = 76 * minute))
     }
 
     // Samsung Health can write heart rate hours late, so the chip shows the newest value with
@@ -90,17 +100,10 @@ class HeartRateChartTests {
     @Test
     fun aHeartRateOlderThanADayIsNotShown() {
         val day = 24 * 60 * minute
-        val newest = bucket(0, avg = 70) // ends at 5 min
-        assertSame(newest, currentHeartRate(listOf(newest), now = 5 * minute + day))
-        assertNull(currentHeartRate(listOf(newest), now = 6 * minute + day))
-        assertNull(currentHeartRate(emptyList(), now = 21 * minute))
-    }
-
-    @Test
-    fun theAgeShowsOnlyWhenTheValueIsOlderThanFifteenMinutes() {
-        val newest = bucket(0, avg = 70) // ends at 5 min
-        assertFalse(heartRateShowsAge(newest, now = 20 * minute))
-        assertTrue(heartRateShowsAge(newest, now = 21 * minute))
+        val sample = HeartRateSample(time = 5 * minute, bpm = 70)
+        assertEquals(sample, currentHeartRate(sample, now = 5 * minute + day))
+        assertNull(currentHeartRate(sample, now = 6 * minute + day))
+        assertNull(currentHeartRate(null, now = 21 * minute))
     }
 
     @Test

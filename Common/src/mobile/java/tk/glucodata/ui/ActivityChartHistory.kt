@@ -38,6 +38,7 @@ internal class ActivityChartHistory {
     // re-read steps and the steps path stays as it was.
     val heartRate = HeartRateCache()
     val heartRateReadable = MutableStateFlow(false)
+    val latestHeartRate = MutableStateFlow<HeartRateSample?>(null)
     private val heartRateDays = MutableStateFlow<List<ActivityStepDay>>(emptyList())
     private val heartRateViewportChanged = Channel<Unit>(Channel.CONFLATED)
 

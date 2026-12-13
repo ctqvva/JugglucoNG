@@ -2015,7 +2015,10 @@ class DashboardViewModel(
         viewModelScope.launch {
             val access = withContext(Dispatchers.IO) { heartRateAccess(context) }
             _heartRatePermissionNeeded.value = access.permissionNeeded
-            if (access.shouldRequest(view)) tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            // The check can finish after the user moved on (to Off): ask for the view selected now.
+            if (access.shouldRequest(_heartRateChartView.value)) {
+                tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            }
         }
     }
 

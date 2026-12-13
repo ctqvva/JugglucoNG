@@ -222,6 +222,7 @@ fun JournalSettingsScreen(
                 SettingsSearchAnchors.JOURNAL_INSULIN_CHART,
                 SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR,
                 SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY,
+                SettingsSearchAnchors.JOURNAL_HEART_RATE,
                 SettingsSearchAnchors.JOURNAL_AAPS_IMPORT,
             )
         )

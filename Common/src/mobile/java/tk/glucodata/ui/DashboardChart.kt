@@ -1556,6 +1556,7 @@ fun InteractiveGlucoseChart(
     // Heart rate shows only where steps show, on its own scale (never the glucose range).
     val effectiveHeartRateView = if (healthConnectActivity) heartRateView else HeartRateChartView.OFF
     val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTime, visibleDuration)
+    val latestHeartRate = rememberLatestHeartRate(effectiveHeartRateView.showsTooltip)
     val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
         if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
     }
@@ -4227,6 +4228,7 @@ fun InteractiveGlucoseChart(
             var dateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var accessoryHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var heartRateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var heartRateChipWidthPx by remember { mutableIntStateOf(0) }
             fun headerBounds(coordinates: LayoutCoordinates): JournalChipBox? {
                 val plot = plotCoordinates?.takeIf { it.isAttached } ?: return null
                 val bounds = plot.localBoundingBoxOf(coordinates, clipBounds = false)
@@ -4971,6 +4973,13 @@ fun InteractiveGlucoseChart(
             val isToday = headerDay == localDayIndex(now)
             val isRecent = abs(now - centerTime) < 4 * 60 * 60 * 1000L // 4 Hour buffer for "just started" days
             val showHeaderDate = !isToday && !isRecent
+            // The newest measured heart rate, where the date chip goes on past days: today's
+            // chart only. Older than 15 minutes, it carries its age (Samsung Health syncs late).
+            val currentHeartRateSample = if (effectiveHeartRateView.showsTooltip && isToday) {
+                currentHeartRate(latestHeartRate, now)
+            } else {
+                null
+            }
             val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
             val headerDate = remember(headerDay, headerDateFormatter) {
                 headerDateFormatter.format(java.util.Date(centerTime))
@@ -5215,12 +5224,15 @@ fun InteractiveGlucoseChart(
                 }
                 val beforeDate = if (showHeaderDate) {
                     with(headerDensity) { headerDateWidthPx.toDp() } + headerDateEndInset + 8.dp
+                } else if (currentHeartRateSample != null) {
+                    // The heart rate chip takes the date chip's place on today's chart.
+                    with(headerDensity) { heartRateChipWidthPx.toDp() } + headerDateEndInset + 8.dp
                 } else {
                     0.dp
                 }
                 // Sharing the line, it shrinks to its glyph; it steps aside only when even
                 // that would touch the date (a past day with an IOB pill on a narrow screen).
-                val compact = activeInsulinPillShown || showHeaderDate
+                val compact = activeInsulinPillShown || showHeaderDate || currentHeartRateSample != null
                 if (maxWidth - 12.dp - afterPill - beforeDate >= 40.dp) Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -5716,15 +5728,13 @@ fun InteractiveGlucoseChart(
             }
 
 
-            // The newest heart rate, where the date chip goes on past days: only on today's
-            // chart. Older than 15 minutes, it carries its age (Samsung Health syncs late).
-            val currentHeartRateBucket = if (effectiveHeartRateView.showsTooltip && !showHeaderDate) {
-                currentHeartRate(heartRateBuckets, now)
-            } else {
-                null
-            }
-            currentHeartRateBucket?.let { current ->
-                DisposableEffect(Unit) { onDispose { heartRateHeaderBounds = null } }
+            currentHeartRateSample?.let { current ->
+                DisposableEffect(Unit) {
+                    onDispose {
+                        heartRateHeaderBounds = null
+                        heartRateChipWidthPx = 0
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -5735,6 +5745,7 @@ fun InteractiveGlucoseChart(
                         .zIndex(1.6f)
                         .height(32.dp)
                         .onGloballyPositioned { heartRateHeaderBounds = headerBounds(it) }
+                        .onSizeChanged { heartRateChipWidthPx = it.width }
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 8.dp),
@@ -5746,13 +5757,13 @@ fun InteractiveGlucoseChart(
                         tint = heartRateColor,
                         modifier = Modifier.size(16.dp),
                     )
-                    val value = stringResource(R.string.heart_rate_current_value, current.avg)
+                    val value = stringResource(R.string.heart_rate_current_value, current.bpm)
                     Text(
                         text = if (heartRateShowsAge(current, now)) {
                             stringResource(
                                 R.string.heart_rate_current_value_age,
                                 value,
-                                tk.glucodata.ui.util.rememberSensorReadingAgeText(current.end),
+                                tk.glucodata.ui.util.rememberSensorReadingAgeText(current.time),
                             )
                         } else {
                             value

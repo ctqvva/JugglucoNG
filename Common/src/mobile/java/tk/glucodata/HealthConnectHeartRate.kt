@@ -9,7 +9,10 @@ import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
+import androidx.health.connect.client.request.ReadRecordsRequest
 import tk.glucodata.ui.HeartRateBucket
+import tk.glucodata.ui.HeartRateSample
+import tk.glucodata.ui.newestHeartRateSample
 import tk.glucodata.ui.heartRateBucket
 
 /**
@@ -45,6 +48,21 @@ data class HeartRateAccess(val sdkAvailable: Boolean, val granted: Boolean) {
 
     fun shouldRequest(view: tk.glucodata.ui.HeartRateChartView): Boolean =
         view != tk.glucodata.ui.HeartRateChartView.OFF && permissionNeeded
+}
+
+/** The newest measured sample of the last day, for the chart header. */
+internal suspend fun readNewestHeartRateSample(client: HealthConnectClient, now: Long): HeartRateSample? {
+    val records = client.readRecords(
+        ReadRecordsRequest(
+            HeartRateRecord::class,
+            TimeRangeFilter.between(Instant.ofEpochMilli(now - 86_400_000L), Instant.ofEpochMilli(now)),
+            ascendingOrder = false,
+            pageSize = 5,
+        ),
+    ).records
+    return newestHeartRateSample(records.flatMap { record ->
+        record.samples.map { HeartRateSample(it.time.toEpochMilli(), it.beatsPerMinute.toInt()) }
+    })
 }
 
 /** Average, minimum and maximum per bucket; aggregation merges every app that writes heart rate. */

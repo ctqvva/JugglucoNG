@@ -253,6 +253,15 @@ internal fun rememberHealthConnectHeartRate(enabled: Boolean, center: Long, dura
 }
 
 @Composable
+internal fun rememberLatestHeartRate(enabled: Boolean): HeartRateSample? {
+    if (!enabled) return null
+    val history = LocalActivityChartHistory.current ?: return null
+    val readable by history.heartRateReadable.collectAsStateWithLifecycle()
+    val latest by history.latestHeartRate.collectAsStateWithLifecycle()
+    return if (readable) latest else null
+}
+
+@Composable
 internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExercise> {
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
@@ -298,9 +307,20 @@ private suspend fun refreshChartHeartRate(context: Context, history: ActivityCha
             history.heartRateReadable.value = client != null
             if (client == null) {
                 history.heartRate.clear()
+                history.latestHeartRate.value = null
                 delay(ACTIVITY_REFRESH_MS)
                 continue
             }
+            // A failed or timed-out read keeps the last value; a read with no sample in the last
+            // day clears it.
+            val latest = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    readActivitySafely {
+                        Result.success(tk.glucodata.readNewestHeartRateSample(client, System.currentTimeMillis()))
+                    }
+                }
+            }
+            if (latest != null) history.latestHeartRate.value = latest.getOrNull()
             history.refreshRequestedHeartRate(System.currentTimeMillis()) { start, end, size ->
                 withTimeoutOrNull(4_000L) {
                     withContext(Dispatchers.IO) {
