@@ -232,10 +232,10 @@ class SmoothedRecordedHistoryTests {
         val minute = 60_000L
         val start = base + 100 * minute
         val slow = "slow"
-        val dense = (0..15).map { i ->
+        val dense = (0..16).map { i ->
             readings.first().copy(timestamp = start + i * minute + 45_000, value = 110f)
         }
-        val sparse = (0..15 step 5).map { i ->
+        val sparse = listOf(0, 5, 11, 16).map { i ->
             readings.first().copy(timestamp = start + i * minute + 10_000, sensorSerial = slow, value = 140f)
         }
         database.historyDao().insertAll(dense + sparse)
@@ -249,6 +249,8 @@ class SmoothedRecordedHistoryTests {
         }
         assertEquals(sparse.drop(1).map { it.timestamp },
             reopened.getDisplayHistoryForStats(serial, start + minute).map { it.timestamp })
+        assertEquals(sparse.drop(2).map { it.timestamp },
+            reopened.getDisplayHistoryForStats(serial, start + 6 * minute).map { it.timestamp })
         // Even a model resolved before the ownership refresh must not fill those intervals.
         reopened.recordPresentedMinutes(dense.map { HistoryRepository.PresentedMinute(it.timestamp, 110f, serial, 0) })
         assertEquals(4, database.readingDisplayDao().getAllSince(start).size)
@@ -332,5 +334,54 @@ class SmoothedRecordedHistoryTests {
             assertEquals(110f, stats[1].value, 0f)
             assertEquals(stats, repository.getDisplayHistoryFlowForStats(preferred, start).first())
         }
+    }
+
+    @Test fun visibleRecordedEndpointReconcilesOneRevisableSampleAcrossGrace() = runBlocking {
+        val minute = 60_000L
+        val start = ReadingDisplay.minuteOf(System.currentTimeMillis() - ReadingDisplay.sealGraceMs()) - minute
+        val left = ReadingDisplay(start, "slow", 145f, 0, 0, start)
+        val dao = database.readingDisplayDao()
+        dao.sealAll(listOf(left))
+        repository.recordPresentedMinutes((3..5).map { HistoryRepository.PresentedMinute(start + it * minute, 110f, serial, 0) })
+        val points = listOf(0, 5).map { i ->
+            tk.glucodata.GlucosePoint(start + i * minute, 140f).also {
+                it.sensorSerial = "slow"
+                if (i == 0) it.sealedDisplayValue = left.displayMgdl
+            }
+        }
+        val model = HistoryChartModelBuilder.build(
+            listOf(HistoryChartModelBuilder.SeriesInput("slow", true, 0, 0, points)),
+            repository.mainSensorOwnership(start), HistoryChartModelBuilder.Calibration { _, _, _, _ -> null },
+        )
+        suspend fun show(from: Long) {
+            val visible = model.presentedMainValues(from, start + 5 * minute)
+            assertEquals(listOf(start + 5 * minute), visible.map { it.minuteMs })
+            repository.recordPresentedMinutes(visible.map {
+                HistoryRepository.PresentedMinute(it.minuteMs, it.value, it.sensorId, it.viewMode, it.previousMainMinuteMs)
+            })
+        }
+        show(start + 4 * minute)
+        assertEquals(4, dao.getAllSince(start).size)
+        show(start)
+        val remaining = dao.getAllSince(start)
+        assertEquals(listOf(start, start + 5 * minute), remaining.map { it.timestamp })
+        assertEquals(left, remaining.first())
+    }
+
+    @Test fun newlyPresentedOldEndpointReconcilesAcrossGraceButCannotCrossALockedSwitch() = runBlocking {
+        val minute = 60_000L
+        val start = ReadingDisplay.minuteOf(System.currentTimeMillis() - ReadingDisplay.sealGraceMs()) - 2 * minute
+        val dao = database.readingDisplayDao()
+        fun shown(i: Int, id: String) = HistoryRepository.PresentedMinute(start + i * minute, 120f, id, 0)
+        val middle = shown(4, serial)
+        val presentation = listOf(shown(0, "slow"), shown(5, "slow"))
+        repository.recordPresentedMinutes(listOf(middle))
+        repository.recordPresentedMinutes(presentation)
+        assertEquals(listOf(start, start + 5 * minute), dao.getAllSince(start).map { it.timestamp })
+        val switch = ReadingDisplay(start + minute, "other", 150f, 0, 0, start)
+        dao.sealAll(listOf(switch))
+        repository.recordPresentedMinutes(listOf(middle))
+        repository.recordPresentedMinutes(presentation)
+        assertEquals(listOf("slow", "other", serial, "slow"), dao.getAllSince(start).map { it.sensorSerial })
     }
 }

@@ -1955,6 +1955,7 @@ fun InteractiveGlucoseChart(
                     displayMgdl = if (renderedInputs.isMmol) GlucoseFormatter.mmolToMg(p.value) else p.value,
                     sensorSerial = p.sensorId,
                     viewMode = p.viewMode,
+                    previousMainMinuteMs = p.previousMainMinuteMs,
                 )
             }
         }

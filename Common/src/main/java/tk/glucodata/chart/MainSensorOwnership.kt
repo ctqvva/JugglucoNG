@@ -7,7 +7,7 @@ import tk.glucodata.SensorIdentity
  *
  * A sealed record names the sensor that supplied the displayed sample. Two
  * consecutive records from one sensor also describe the stroke between them
- * at normal 1–5 minute sampling intervals. A faster peer must not become main
+ * within the presentation gap limit. A faster peer must not become main
  * there just because it has extra samples. This never projects a glucose value.
  *
  * An explicit change of owner, a longer gap, an open end or a still-revisable
@@ -80,10 +80,11 @@ class MainSensorOwnership(
         const val MINUTE_MS = 60_000L
 
         // Bound the stroke between presentations, not the driver's interval.
-        // A one-minute source can be displayed every five minutes. Inferring
-        // from recent readings or today's thinning would move old boundaries.
-        // Longer gaps stay undecided, even if the chart connects them.
-        const val MAX_SAMPLE_SPAN_MS = 5 * MINUTE_MS
+        // Five-minute buckets can retain minutes 3 and 9 of a three-minute
+        // stream. Flooring a five-minute pair with a little drift can also
+        // separate its minute keys by six. Keep this independent of today's
+        // sensor settings and thinning, even if the chart joins longer gaps.
+        const val MAX_SAMPLE_SPAN_MS = 6 * MINUTE_MS
 
         /**
          * How long a presented minute stays revisable before it is history,
