@@ -44,7 +44,7 @@ class ChartPresentationTests {
             MainSensorOwnership.NONE, noCalibration,
         )
         assertEquals(138f, model.primary!!.runs.single().points.first().value, 0f)
-        assertEquals(listOf(PresentedChartValue(2*minute, 110f, "A", 0)), model.presentedMainValues(0, 3*minute))
+        assertEquals(listOf(PresentedChartValue(2*minute, 110f, "A", 0, previousMainMinuteMs = minute)), model.presentedMainValues(0, 3*minute))
     }
 
     @Test fun multipleSamplesInOneMinuteProduceOneRecord() {
@@ -115,5 +115,29 @@ class ChartPresentationTests {
         )
         assertEquals(ChartLook.SECONDARY, revisited.primary!!.runs.single().look)
         assertEquals(emptyList<PresentedChartValue>(), revisited.presentedMainValues(4 * minute, 14 * minute))
+    }
+
+    @Test fun fiveMinuteBucketsKeepCoverageAcrossAllTwoAndThreeMinuteSamplingPhases() {
+        for (cadence in 2..3) for (phase in 0 until cadence) {
+            val source = (phase until 60 step cadence).map { point(it * minute, "A", 100f) }
+            val shown = tk.glucodata.NotificationChartModelSource.smoothPoints(source, 0, 5)
+            val gaps = shown.zipWithNext { a, b -> b.timestamp - a.timestamp }
+            assertEquals(6 * minute, gaps.maxOrNull())
+            val recorded = MainSensorOwnership(shown.associate { it.timestamp to "A" }, 1000 * minute)
+            val dense = (0 until 60).map { point(it * minute, "B", 125f) }
+            val swapped = HistoryChartModelBuilder.build(
+                listOf(input("B", true, *dense.toTypedArray())), recorded, noCalibration,
+            )
+            assertEquals(emptyList<PresentedChartValue>(),
+                swapped.presentedMainValues(shown.first().timestamp, shown.last().timestamp))
+        }
+    }
+
+    @Test fun minuteFloorDriftDoesNotCreateAHandoverButLongerGapsStayOpen() {
+        val records = listOf(59_000L, 6 * minute + 1_000L, 13 * minute, 23 * minute)
+        val ownership = MainSensorOwnership(records.associate { MainSensorOwnership.minuteOf(it) to "A" }, 1000 * minute)
+        assertEquals("A", ownership.mainSensorAt(3 * minute))
+        assertEquals(null, ownership.mainSensorAt(9 * minute))
+        assertEquals(null, ownership.mainSensorAt(18 * minute))
     }
 }

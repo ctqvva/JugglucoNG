@@ -2599,6 +2599,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         val displayMgdl: Float,
         val sensorSerial: String,
         val viewMode: Int,
+        val previousMainMinuteMs: Long? = null,
     )
 
     /**
@@ -2675,7 +2676,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     val writeTime = System.currentTimeMillis()
                     val graceMs = ReadingDisplay.sealGraceMs()
                     val sealHorizon = writeTime - graceMs
-                    val accepted = reconcilePresentedCoverage(rows, writeTime, graceMs)
+                    val accepted = reconcilePresentedCoverage(rows, entries, writeTime, graceMs)
                     var count = 0
                     accepted.chunked(NATIVE_BACKFILL_INSERT_CHUNK).forEach { chunk ->
                         count += displayDao.sealAll(chunk).count { it >= 0L }
@@ -2724,6 +2725,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      */
     private suspend fun reconcilePresentedCoverage(
         rows: List<ReadingDisplay>,
+        entries: List<PresentedMinute>,
         nowMs: Long,
         graceMs: Long,
     ): List<ReadingDisplay> {
@@ -2738,10 +2740,26 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             nowMs, graceMs,
         )
         val accepted = rows.filter { locked.isMainAt(it.sensorSerial, it.timestamp) != false }
-        val revisable = accepted.filter { it.timestamp > sealHorizon }
-        if (revisable.size >= 2) {
-            val presented = revisable.associate { it.timestamp to it.sensorSerial }
-            val visible = MainSensorOwnership(presented, nowMs, 0L)
+        if (accepted.none { it.timestamp > sealHorizon }) return accepted
+
+        // Only the last lock can bound a revisable interval. Anything
+        // earlier would skip an explicit handover. A lock in query padding
+        // alone is no evidence that the user saw the start of this stroke.
+        val lastLock = existing.lastOrNull { it.isUsable && it.timestamp <= sealHorizon }
+        val presented = HashMap<Long, String>()
+        for (row in accepted) {
+            if (lastLock == null || row.timestamp >= lastLock.timestamp) {
+                presented[row.timestamp] = row.sensorSerial
+            }
+        }
+        if (lastLock != null && entries.any {
+                it.previousMainMinuteMs == lastLock.timestamp &&
+                    SensorIdentity.matches(presented[it.minuteMs], lastLock.sensorSerial)
+            }) {
+            presented[lastLock.timestamp] = lastLock.sensorSerial
+        }
+        if (presented.size >= 2) {
+            val visible = MainSensorOwnership(presented, maxOf(nowMs, presented.keys.max()), 0L)
             val displaced = existing.mapNotNull { old ->
                 old.timestamp.takeIf { it > sealHorizon && it !in presented &&
                     visible.isMainAt(old.sensorSerial, it) == false }
