@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker only. This static sample never reads sensor data. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="184dp"
+    android:layout_height="168dp"
+    android:scaleType="fitCenter"
+    android:src="@drawable/expressive_widget_picker_preview" />

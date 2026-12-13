@@ -1708,6 +1708,16 @@ public class NotificationChartDrawer {
                 primaryArrowColor, true);
     }
 
+    /** Same glyph box for an inline or trailing widget arrow for the same reading. */
+    public static Bitmap drawReadingSizedArrow(Context context, float rate, boolean isMmol,
+            int color, float arrowSizeFactor, int readingHeightPx) {
+        float density = context.getResources().getDisplayMetrics().density;
+        float safeArrowFactor = arrowSizeFactor > 0f ? arrowSizeFactor : 1.0f;
+        // The text bitmap is rendered at 2x density. drawArrow takes a 20dp-relative scale.
+        float scale = (readingHeightPx * 0.56f * safeArrowFactor) / (20f * density);
+        return drawArrow(context, rate, isMmol, color, scale);
+    }
+
     /** Widget strip: absolute outage timestamps can use their natural width. */
     public static Bitmap drawWidgetGlucoseText(Context context, String primaryText, int primaryColor,
             int secondaryColor, int tertiaryColor, List<ValueItem> peerValues, float fontSizeScale,
@@ -1727,8 +1737,6 @@ public class NotificationChartDrawer {
         float density = context.getResources().getDisplayMetrics().density;
         boolean isDark = useLightOnTransparentPalette(context);
         int baseTextColor = isDark ? Color.WHITE : Color.BLACK;
-        float safeArrowFactor = arrowSizeFactor > 0f ? arrowSizeFactor : 1.0f;
-
         ArrayList<Bitmap> bitmaps = new ArrayList<>();
         ArrayList<Boolean> isArrow = new ArrayList<>();
         ArrayList<Integer> alignmentHeights = new ArrayList<>();
@@ -1739,10 +1747,8 @@ public class NotificationChartDrawer {
         isArrow.add(false);
         alignmentHeights.add(Math.max(1, (int) (28f * density * 2f * fontSizeScale)));
         if (drawArrows && !Float.isNaN(primaryArrowRate)) {
-            // drawArrow renders at 20dp * scale; size the arrow relative to the
-            // value bitmap (text renders at 2x density internally).
-            float arrowScale = (primaryBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-            Bitmap arrow = drawArrow(context, primaryArrowRate, isMmol, primaryArrowColor, arrowScale);
+            Bitmap arrow = drawReadingSizedArrow(context, primaryArrowRate, isMmol,
+                    primaryArrowColor, arrowSizeFactor, primaryBitmap.getHeight());
             bitmaps.add(arrow);
             isArrow.add(true);
             alignmentHeights.add(arrow.getHeight());
@@ -1771,8 +1777,8 @@ public class NotificationChartDrawer {
             isArrow.add(false);
             alignmentHeights.add(peerBitmap.getHeight());
             if (drawArrows && !Float.isNaN(item.rate)) {
-                float arrowScale = (peerBitmap.getHeight() * 0.56f * safeArrowFactor) / (20f * density);
-                Bitmap arrow = drawArrow(context, item.rate, isMmol, subtleColor, arrowScale);
+                Bitmap arrow = drawReadingSizedArrow(context, item.rate, isMmol, subtleColor,
+                        arrowSizeFactor, peerBitmap.getHeight());
                 bitmaps.add(arrow);
                 isArrow.add(true);
                 alignmentHeights.add(arrow.getHeight());

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker only. This static sample never reads sensor data. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="208dp"
+    android:layout_height="66dp"
+    android:scaleType="fitCenter"
+    android:src="@drawable/glucose_widget_picker_preview" />
