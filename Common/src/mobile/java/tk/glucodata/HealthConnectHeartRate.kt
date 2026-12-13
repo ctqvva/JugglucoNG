@@ -20,17 +20,31 @@ import tk.glucodata.ui.heartRateBucket
 object HealthConnectHeartRate {
     val readPermission: String = HealthPermission.getReadPermission(HeartRateRecord::class)
 
-    suspend fun isGranted(context: Context): Boolean {
+    suspend fun access(context: Context): HeartRateAccess {
         if (Build.VERSION.SDK_INT < 28 ||
             HealthConnectClient.getSdkStatus(context) != HealthConnectClient.SDK_AVAILABLE
-        ) return false
+        ) return HeartRateAccess(sdkAvailable = false, granted = false)
         val client = HealthConnectClient.getOrCreate(context.applicationContext)
-        return readPermission in client.permissionController.getGrantedPermissions()
+        return HeartRateAccess(sdkAvailable = true, granted = readPermission in client.permissionController.getGrantedPermissions())
     }
 
+    /** Launching the Health Connect contract can throw where its provider is missing; never let it crash. */
     fun request(activity: MainActivity?) {
-        activity?.permHealth?.request(setOf(readPermission))
+        try {
+            activity?.permHealth?.request(setOf(readPermission))
+        } catch (failure: Exception) {
+            Log.i("HealthConnectHeartRate", "permission request failed: ${failure.javaClass.simpleName}")
+        }
     }
+}
+
+/** Whether Health Connect is there at all, and whether heart rate may be read from it. */
+data class HeartRateAccess(val sdkAvailable: Boolean, val granted: Boolean) {
+    /** Without Health Connect there is nothing the user can allow. */
+    val permissionNeeded: Boolean get() = sdkAvailable && !granted
+
+    fun shouldRequest(view: tk.glucodata.ui.HeartRateChartView): Boolean =
+        view != tk.glucodata.ui.HeartRateChartView.OFF && permissionNeeded
 }
 
 /** Average, minimum and maximum per bucket; aggregation merges every app that writes heart rate. */

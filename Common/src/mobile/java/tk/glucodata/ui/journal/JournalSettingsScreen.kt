@@ -177,7 +177,7 @@ fun JournalSettingsScreen(
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
-    val heartRatePermissionGranted by viewModel.heartRatePermissionGranted.collectAsStateWithLifecycle()
+    val heartRatePermissionNeeded by viewModel.heartRatePermissionNeeded.collectAsStateWithLifecycle()
     // The Health Connect dialog returns to this screen; re-check what it granted.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         viewModel.refreshHeartRatePermission()
@@ -415,14 +415,14 @@ fun JournalSettingsScreen(
                                 )
                                 Text(
                                     text = stringResource(
-                                        if (heartRateChartView != HeartRateChartView.OFF && !heartRatePermissionGranted) {
+                                        if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
                                             R.string.heart_rate_chart_permission_needed
                                         } else {
                                             R.string.heart_rate_chart_desc
                                         }
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (heartRateChartView != HeartRateChartView.OFF && !heartRatePermissionGranted) {
+                                    color = if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
                                         MaterialTheme.colorScheme.error
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant

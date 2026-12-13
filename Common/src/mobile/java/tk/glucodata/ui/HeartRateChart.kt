@@ -3,6 +3,7 @@ package tk.glucodata.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -114,11 +115,16 @@ internal fun DrawScope.drawHeartRate(
     dataWidth: Float,
     color: Color,
     timeToX: (Long) -> Float,
+    dashed: Boolean = false,
 ) {
     if (height <= 0f) return
     val band = Path()
     val line = Path()
-    val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    // Across the glucose plot the average is dashed, so it never reads as a glucose trace.
+    val stroke = Stroke(
+        width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
+        pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null,
+    )
     clipRect(right = dataWidth, top = top, bottom = top + height) {
         for (run in runs) {
             if (run.last().end <= viewportStart || run.first().start >= viewportEnd) continue

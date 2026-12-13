@@ -1559,8 +1559,10 @@ fun InteractiveGlucoseChart(
     val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
         if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
     }
+    // Not a red: the glucose range colours use red for lows, and a resting heart rate is drawn
+    // low in the plot. Tertiary is not a range colour (final review I2).
     val heartRateColor = androidx.compose.ui.graphics.lerp(
-        MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onSurface, 0.25f,
+        MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onSurface, 0.15f,
     )
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
     val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
@@ -3177,7 +3179,7 @@ fun InteractiveGlucoseChart(
                 when (effectiveHeartRateView) {
                     HeartRateChartView.LINE -> drawHeartRate(
                         heartRateLineRuns, 0f, chartHeight, viewportStart, viewportEnd,
-                        dataWidth, heartRateColor, ::timeToDataX,
+                        dataWidth, heartRateColor, ::timeToDataX, dashed = true,
                     )
                     HeartRateChartView.STRIP -> heartRateStripBounds(chartHeight, density)?.let { strip ->
                         drawHeartRate(

@@ -525,8 +525,8 @@ class DashboardViewModel(
     private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
     val heartRateChartView = _heartRateChartView.asStateFlow()
 
-    private val _heartRatePermissionGranted = MutableStateFlow(false)
-    val heartRatePermissionGranted = _heartRatePermissionGranted.asStateFlow()
+    private val _heartRatePermissionNeeded = MutableStateFlow(false)
+    val heartRatePermissionNeeded = _heartRatePermissionNeeded.asStateFlow()
 
     private val _aapsJournalImportEnabled = MutableStateFlow(false)
     val aapsJournalImportEnabled = _aapsJournalImportEnabled.asStateFlow()
@@ -2013,25 +2013,25 @@ class DashboardViewModel(
         if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
         // Only heart rate is asked for, and only when the user picks a view that needs it.
         viewModelScope.launch {
-            val granted = withContext(Dispatchers.IO) { heartRateGranted(context) }
-            _heartRatePermissionGranted.value = granted
-            if (!granted) tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            val access = withContext(Dispatchers.IO) { heartRateAccess(context) }
+            _heartRatePermissionNeeded.value = access.permissionNeeded
+            if (access.shouldRequest(view)) tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
         }
     }
 
     fun refreshHeartRatePermission() {
         val context = tk.glucodata.Applic.app
         viewModelScope.launch {
-            _heartRatePermissionGranted.value = withContext(Dispatchers.IO) { heartRateGranted(context) }
+            _heartRatePermissionNeeded.value = withContext(Dispatchers.IO) { heartRateAccess(context) }.permissionNeeded
         }
     }
 
-    private suspend fun heartRateGranted(context: android.content.Context): Boolean = try {
-        tk.glucodata.HealthConnectHeartRate.isGranted(context)
+    private suspend fun heartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectHeartRate.access(context)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        false
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {
