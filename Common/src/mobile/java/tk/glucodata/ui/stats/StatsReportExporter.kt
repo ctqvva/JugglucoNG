@@ -19,6 +19,7 @@ import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.R
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.util.GlucoseFormatter
+import tk.glucodata.ui.util.formatDisplayDurationDays
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -518,7 +519,7 @@ object StatsReportExporter {
                 ?: summary.firstTimestamp.takeIf { it > 0L }
             val endMs = uiState.activeRange?.endMillis?.takeIf { it > 0L }
                 ?: summary.lastTimestamp.takeIf { it > 0L }
-            if (startMs == null || endMs == null) return context.getString(R.string.auto_reset_days, reportWindowDays)
+            if (startMs == null || endMs == null) return formatReportDays(reportWindowDays)
             val startDate = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate()
             val endDate = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDate()
             return if (startDate == endDate) {
@@ -527,6 +528,9 @@ object StatsReportExporter {
                 "${startDate.format(shortDateFmt)} – ${endDate.format(shortDateFmt)}"
             }
         }
+
+        private fun formatReportDays(days: Int): String =
+            formatDisplayDurationDays(days, context.resources.configuration.locales[0] ?: Locale.getDefault())
 
         private fun cleanStr(@StringRes resId: Int, vararg args: Any): String {
             val raw = if (args.isEmpty()) context.getString(resId) else context.getString(resId, *args)
@@ -1501,7 +1505,7 @@ object StatsReportExporter {
                     contentLeft,
                     contentRight,
                     y,
-                    rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
+                    rightNote = "${formatReportDays(spec.totalDays)} · $unitLabel"
                 )
                 drawDailyOutcomesTable(canvas, y, spec.dailySlice)
             }
@@ -1519,7 +1523,7 @@ object StatsReportExporter {
                 contentLeft,
                 contentRight,
                 y,
-                rightNote = "${cleanStr(R.string.auto_reset_days, spec.totalDays)} · $unitLabel"
+                rightNote = "${formatReportDays(spec.totalDays)} · $unitLabel"
             )
             drawDailyOutcomesTable(canvas, y, spec.dailySlice)
         }
