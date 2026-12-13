@@ -2121,15 +2121,21 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         graceMs: Long,
         startTime: Long,
     ): List<GlucosePoint> {
-        val owners = HashMap<Long, String>()
-        if (display.isNotEmpty()) {
-            for (reading in readings) {
+        if (display.isEmpty()) {
+            val first = readings.indexOfFirst { it.timestamp >= startTime }
+            if (first < 0) return emptyList()
+            return mergeQueryReadings(readings.subList(first, readings.size), preferredSerial)
+                .map { mapReadingForStats(it, null) }
+        }
+        val merged = HistoryDisplayMerge.mergeReadings(readings, preferredSerial) { sources ->
+            val owners = HashMap<Long, String>()
+            for (reading in sources) {
                 val record = sealedRecordForLine(reading, display, nowMs, graceMs) ?: continue
                 owners[record.timestamp] = record.sensorSerial
             }
+            MainSensorOwnership(owners, nowMs, graceMs)
         }
-        val coverage = MainSensorOwnership(owners, nowMs, graceMs)
-        return HistoryDisplayMerge.mergeReadings(readings, preferredSerial, coverage).mapNotNull { reading ->
+        return merged.mapNotNull { reading ->
             if (reading.timestamp < startTime) return@mapNotNull null
             mapReadingForStats(reading, sealedRecordForLine(reading, display, nowMs, graceMs))
         }

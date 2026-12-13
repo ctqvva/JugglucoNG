@@ -91,7 +91,7 @@ internal object HistoryDisplayMerge {
     fun mergeReadings(
         readings: List<HistoryReading>,
         preferredSerial: String?,
-        statsOwnership: MainSensorOwnership = MainSensorOwnership.NONE,
+        statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         if (readings.isEmpty()) return emptyList()
 
@@ -172,7 +172,7 @@ internal object HistoryDisplayMerge {
         coalesced: List<HistoryReading>,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
-        statsOwnership: MainSensorOwnership = MainSensorOwnership.NONE,
+        statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         // A Nightscout pull and Clone can persist the same physical reading under
         // different virtual sensors. Pick its first delivery before applying the
@@ -184,7 +184,9 @@ internal object HistoryDisplayMerge {
             resolver,
             coverage,
             stableDeliveries.winners,
-            statsOwnership,
+            // A recovered record can name the discarded copy. Only surviving
+            // sources can claim a sample, or both copies would be lost.
+            statsOwnership?.invoke(stableDeliveries.readings) ?: MainSensorOwnership.NONE,
         )
         val merged = ArrayList<HistoryReading>(filtered.size)
         var currentTimestamp = Long.MIN_VALUE

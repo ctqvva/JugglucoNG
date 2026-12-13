@@ -296,4 +296,19 @@ class SmoothedRecordedHistoryTests {
         val point = repository.getDisplayHistory("slow", firstSlow.timestamp).first()
         assertEquals(mixed[2].displayMgdl, point.sealedDisplayValue)
     }
+
+    @Test fun recoveredRecordCannotEraseTheSurvivingReplicaOrMoveItsValue() = runBlocking {
+        val start = base + 100 * 60_000L
+        val clone = readings.first().copy(
+            timestamp = start, value = 110f, source = tk.glucodata.GlucoseReadingSource.CLONE_TURN, firstStoredAt = start,
+        )
+        val follower = clone.copy(sensorSerial = "NSF-TEST", source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 1_000L)
+        database.historyDao().insertAll(listOf(clone, follower))
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+        val point = repository.getDisplayHistoryForStats(serial, start).single()
+        assertEquals(serial, point.sensorSerial)
+        assertEquals(110f, point.value, 0f)
+        assertNull(point.sealedDisplayValue)
+    }
 }
