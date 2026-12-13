@@ -27,6 +27,20 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries WHERE sourceRecordId = :sourceRecordId LIMIT 1")
     suspend fun getEntryBySourceRecordId(sourceRecordId: String): JournalEntryEntity?
 
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM journal_entries WHERE source = 'health_connect' AND entryType = 'activity' " +
+            "AND sourceRecordId GLOB 'health_connect:exercise:*' AND title = :legacyTitle " +
+            "AND (originSource IS NULL OR originSource = 'health_connect') AND timestamp >= :since)"
+    )
+    suspend fun hasLegacyHealthConnectExerciseTitles(since: Long, legacyTitle: String): Boolean
+
+    @Query(
+        "UPDATE journal_entries SET title = :title, updatedAt = MAX(updatedAt + 1, :updatedAt) WHERE sourceRecordId = :sourceRecordId " +
+            "AND source = 'health_connect' AND entryType = 'activity' AND title = :legacyTitle " +
+            "AND (originSource IS NULL OR originSource = 'health_connect')"
+    )
+    suspend fun renameLegacyHealthConnectExercise(sourceRecordId: String, legacyTitle: String, title: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM journal_entries WHERE recoveryId = :recoveryId LIMIT 1")
     suspend fun getEntryByRecoveryId(recoveryId: String): JournalEntryEntity?
 

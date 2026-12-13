@@ -537,6 +537,7 @@
     <string name="scan_sensor_title">Сканировать</string>
     <string name="scan_sensor_instruction">QR-код на коробке вашего сенсора Sibionics</string>
     <string name="scan_sensor_instruction_sibionics2">Отсканируйте код подключения на передатчике Sibionics 2 или выберите передатчик через Bluetooth ниже.</string>
+    <string name="scan_sensor_instruction_gs1procn">Отсканируйте код этикетки GS1 Pro или выберите датчик по Bluetooth ниже.</string>
     <string name="scan_qr_button">Сканировать QR</string>
     <string name="select_gallery_button">Выбрать из Галереи</string>
     <string name="skip_fake_sensor">Пропустить (Исп. фиктивный сенсор)</string>
@@ -904,7 +905,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insights">Рекомендации</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
+    <string name="keep_auto_calibration">Сохранить данные автокалибровки</string>
     <string name="last">"Last: "</string>
     <string name="libresetalllabels">First specify for each label what should be done with it.</string>
     <string name="lispro">Insulin Lispro/Humalog</string>
@@ -942,7 +943,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="min">Мин</string>
     <string name="min_glucose">Мин</string>
     <string name="newdata">"New data"</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Подключите датчик непрерывного мониторинга глюкозы, чтобы начать отслеживать её уровень.</string>
     <string name="no_sensor_title">Датчик не подключён</string>
     <string name="nonewdata">"No new data"</string>
     <string name="not">Not</string>
@@ -979,6 +980,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensorstreamed"></string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
     <string name="specifyblood">"First select the label for blood glucose"</string>
     <string name="stability">Стабильность</string>
     <string name="start_tracking">Начните отслеживать уровень глюкозы, чтобы увидеть статистику</string>
@@ -1015,7 +1017,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_udp_port_default">По умолчанию: 3478 (UDP)</string>
     <string name="turn_required_for_stun">Сначала настройте TURN, чтобы использовать его для STUN</string>
     <string name="turnservers">TURN-серверы</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">Датчик будет перезапущен, а алгоритм автокалибровки — сброшен.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>
@@ -1789,7 +1791,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Инсулин сегодня</string>
     <string name="journal_metric_activity_today">Активность сегодня</string>
     <string name="journal_no_active_insulin">Нет активного инсулина</string>
-    <string name="journal_active_now_percent">Активно %1$d%%</string>
+    <string name="journal_active_now_percent">Активно %1$s</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Активные углеводы %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -2039,7 +2041,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mirror_security">Безопасность</string>
     <string name="mirror_password_desc">Должен совпадать на обоих устройствах</string>
     <string name="journal_active_insulin">Активный инсулин</string>
-    <string name="journal_active_insulin_summary">%1$d доз · %2$s ЕД · сейчас %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d доз · %2$s ЕД · сейчас %3$s</string>
     <string name="journal_active_insulin_until">Действует до %1$s</string>
     <string name="alert_delivery_notification">Уведомление</string>
     <string name="alert_delivery_alarm">Будильник</string>
@@ -2473,7 +2475,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Низкий</string>
     <string name="risk_moderate">Умеренный</string>
     <string name="risk_high">Высокий</string>
-    <string name="stats_coverage_active">Активен %1$d%%</string>
+    <string name="stats_coverage_active">Активен %1$s</string>
     <string name="stats_tight_range_chip">Узкий %1$d%%</string>
     <string name="stats_tight_range">Узкий диапазон</string>
     <string name="stats_tight_range_description">Время в пределах %1$s — на шаг уже вашего целевого диапазона, показывает, насколько сутки держатся у недиабетических значений.</string>
@@ -3757,4 +3759,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Неофициально: JugglucoNG входит и загружает данные так же, как приложение Dexcom. Dexcom может изменить или заблокировать это в любой момент.</string>
     <string name="dashboard_glucose_chart_dots">Показывать показания глюкозы точками</string>
     <string name="dashboard_glucose_chart_dot_size">Размер точек на графике глюкозы</string>
+    <string name="anytime_setup_qr_invalid">Это недействительный QR-код калибровки Anytime. Очистите поле, чтобы продолжить без QR-кода, или отсканируйте QR-код калибровки датчика.</string>
+    <string name="anytime_setup_qr_wrong_label">Похоже, это этикетка изделия/UDI, а не QR-код калибровки. Очистите поле, чтобы продолжить без QR-кода, или отсканируйте QR-код калибровки датчика.</string>
+    <string name="anytime_setup_qr_accepted">QR-код калибровки принят · K=%1$s R=%2$s · %3$d дн.</string>
 </resources>

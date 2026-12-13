@@ -95,6 +95,16 @@ class JournalRepository {
 
     internal enum class ActivityWrite { INSERTED, UPDATED, UNCHANGED }
 
+    internal suspend fun hasLegacyHealthConnectExerciseTitles(since: Long): Boolean =
+        dao.hasLegacyHealthConnectExerciseTitles(since, tk.glucodata.LEGACY_HEALTH_CONNECT_EXERCISE_TITLE)
+
+    internal suspend fun renameLegacyHealthConnectExercise(recordId: String, title: String) {
+        val renamed = dao.renameLegacyHealthConnectExercise(
+            recordId, tk.glucodata.LEGACY_HEALTH_CONNECT_EXERCISE_TITLE, title, System.currentTimeMillis(),
+        )
+        if (renamed > 0) tk.glucodata.Natives.wakebackup()
+    }
+
     internal suspend fun upsertHealthConnectActivity(
         input: JournalEntryInput,
         backfill: Boolean,

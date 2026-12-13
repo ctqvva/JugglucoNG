@@ -80,6 +80,39 @@ class ManagedSensorFamilyTests {
     }
 
     @Test
+    fun gs1ProUsesSibionicsFamilyAndStandardPublication() {
+        // GS1 Pro is a normal Sibionics managed sensor: SIBIONICS family on
+        // the native shell, standard live publication path, and only
+        // authoritative activation timestamps persisted (never estimates).
+        val manager = source(
+            "Common/src/main/java/tk/glucodata/drivers/sibionics/SibionicsGs1ProBleManager.kt",
+        )
+        assertTrue(
+            "GS1 Pro manager must stamp the SIBIONICS family on its native shell",
+            manager.contains("Natives.setSensorManagedFamily(") &&
+                manager.contains("ManagedSensorUiFamily.SIBIONICS.nativeCode"),
+        )
+        assertTrue(
+            "GS1 Pro manager must publish through the standard live path",
+            manager.contains("SuperGattCallback.processExternalCurrentReading(") &&
+                manager.contains("NightscoutUploadWake.afterLiveNativeWrite("),
+        )
+        assertTrue(
+            "GS1 Pro timestamps must come only from the authoritative sensor clock anchor",
+            manager.contains("loadGs1ProAnchorSec") &&
+                manager.contains("saveGs1ProAnchorSec") &&
+                !manager.contains("saveStartTimeMs") &&
+                !manager.contains("activation anchor estimated"),
+        )
+        assertTrue(
+            "GS1 Pro must not carry a validation/output-restriction layer",
+            !manager.contains("setSensorNoExternalOutput") &&
+                !manager.contains("validationGateOpen") &&
+                !manager.contains("allowsExternalPublication"),
+        )
+    }
+
+    @Test
     fun theReceiverAsksTheFamilyBeforeItAsksTheLibreLadder() {
         val vm = source("Common/src/mobile/java/tk/glucodata/ui/viewmodel/SensorViewModel.kt")
             .replace(Regex("\\s+"), " ")

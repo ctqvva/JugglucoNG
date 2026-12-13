@@ -23,6 +23,12 @@ class SibionicsSetupPolicyTest {
         assertFalse(SibionicsType.HEMATONIX.acceptsBleSetupDevice("P225043JMV"))
         assertFalse(SibionicsType.CHINESE.acceptsBleSetupDevice("P225043JMV"))
         assertFalse(SibionicsType.CHINESE.acceptsBleSetupDevice(null))
+        // GS1 Pro advertises like a GS1 China sensor (hardware finding): same
+        // discovery filter, explicit type selection decides the protocol.
+        assertTrue(SibionicsType.GS1PRO_CN.acceptsBleSetupDevice("LT260346HU"))
+        assertTrue(SibionicsType.GS1PRO_CN.acceptsBleSetupDevice("D22605TV9X"))
+        assertFalse(SibionicsType.GS1PRO_CN.acceptsBleSetupDevice("P225043JMV"))
+        assertFalse(SibionicsType.GS1PRO_CN.acceptsBleSetupDevice(null))
     }
 
     @Test

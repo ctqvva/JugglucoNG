@@ -879,6 +879,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="scan_sensor_title">QR код уншуулах</string>
     <string name="scan_sensor_instruction">Sibionics мэдрэгчийн хайрцаг дээрх QR кодыг уншуулна уу.</string>
     <string name="scan_sensor_instruction_sibionics2">Sibionics 2 дамжуулагч дээрх холболтын кодыг уншуулна уу, эсвэл доорх Bluetooth-оос дамжуулагчаа сонгоно уу.</string>
+    <string name="scan_sensor_instruction_gs1procn">GS1 Pro шошгоны кодыг уншиж эсвэл доорх Bluetooth-оор мэдрэгчийг сонгоно уу.</string>
     <string name="scan_qr_button">QR код уншуулах</string>
     <string name="select_gallery_button">Галлерейгаас сонгох</string>
     <string name="skip_fake_sensor">Алгасах (Хуурамч мэдрэгч ашиглах)</string>
@@ -1760,7 +1761,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_metric_insulin_today">Өнөөдрийн инсулин</string>
     <string name="journal_metric_activity_today">Өнөөдрийн идэвх</string>
     <string name="journal_no_active_insulin">Идэвхтэй инсулин байхгүй</string>
-    <string name="journal_active_now_percent">%1$d%% идэвхтэй</string>
+    <string name="journal_active_now_percent">%1$s идэвхтэй</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Идэвхтэй нүүрс ус %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1821,7 +1822,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_active_insulin_subtitle">Counts toward IOB and predictions</string>
     <string name="journal_use_for_calculation">Use for calculation</string>
     <string name="journal_use_for_calculation_subtitle">Allows dose and carbohydrate suggestions</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% now</string>
+    <string name="journal_active_insulin_summary">%1$d тун · %2$s нэгж · одоо %3$s</string>
     <string name="journal_active_insulin_until">Running until %1$s</string>
     <string name="journal_preset_nph">Intermediate / NPH</string>
     <string name="journal_preset_ultra_long_basal">Ultra long basal</string>
@@ -2224,6 +2225,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
 
     <!-- Preserved current-main entries added after the translation branch split. -->
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
     <string name="data_smoothing_exchange_only_title">Зөвхөн илгээх хэмжилт</string>
     <string name="data_smoothing_causal_title">Одоогийн утгын Калманы шүүлтүүр</string>
     <string name="data_smoothing_causal_desc">Хамгийн сүүлийн уншилтыг зөвхөн өмнөхөөр тооцоолдог тул дараа нь өөрчлөгдөхгүй. График болон Nightscout жигдлэх цонхыг ашиглана</string>
@@ -2450,7 +2452,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="risk_low">Бага</string>
     <string name="risk_moderate">Дунд</string>
     <string name="risk_high">Өндөр</string>
-    <string name="stats_coverage_active">Идэвхтэй %1$d%%</string>
+    <string name="stats_coverage_active">Идэвхтэй %1$s</string>
     <string name="stats_tight_range_chip">Нарийн %1$d%%</string>
     <string name="stats_tight_range">Нарийн муж</string>
     <string name="stats_tight_range_description">%1$s хооронд байсан хугацаа — таны зорилтот мужаас нэг шат нарийн бөгөөд өдөр чихрийн шижингүй утгад хэр ойр байгааг харуулна.</string>
@@ -3727,4 +3729,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="clarity_warning">Албан бус: JugglucoNG нь Dexcom-ийн өөрийн аппын адилаар нэвтэрч, байршуулдаг. Dexcom үүнийг хэзээ ч өөрчлөх эсвэл хааж болно.</string>
     <string name="dashboard_glucose_chart_dots">Глюкозын хэмжилтийг цэгээр харуулах</string>
     <string name="dashboard_glucose_chart_dot_size">Глюкозын график дахь цэгийн хэмжээ</string>
+    <string name="anytime_setup_qr_invalid">Энэ нь Anytime-ийн тохируулгын хүчинтэй QR код биш байна. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_wrong_label">Энэ нь тохируулгын QR код биш, бүтээгдэхүүний/UDI шошго бололтой. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
+    <string name="anytime_setup_qr_accepted">Тохируулгын QR кодыг хүлээн авлаа · K=%1$s R=%2$s · %3$d хоног</string>
 </resources>

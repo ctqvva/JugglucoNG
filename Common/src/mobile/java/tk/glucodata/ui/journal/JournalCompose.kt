@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.util.formatUiPercent
+
 import tk.glucodata.data.journal.JournalActionOrder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.TimePickerDefaults
@@ -104,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -139,6 +142,7 @@ import tk.glucodata.data.journal.JournalDoseCalculator
 import tk.glucodata.data.journal.JournalDosePresetPolicy
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryInput
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.data.journal.JournalFood
 import tk.glucodata.data.journal.JournalInsulinPreset
@@ -150,6 +154,10 @@ import tk.glucodata.data.journal.JournalFoodUse
 import tk.glucodata.data.food.FoodCatalog
 import tk.glucodata.data.food.FoodMath
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.healthConnectExerciseId
+import tk.glucodata.ui.loggedActivityIntensity
+import tk.glucodata.ui.LocalActivityChartHistory
+import tk.glucodata.ui.RibbonExercise
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.animateSheetContentSize
@@ -184,7 +192,9 @@ data class JournalEntryDraft(
     val pairWithDose: Boolean = false,
     val pairedAmountText: String = "",
     val foodItems: List<JournalDraftFoodItem> = emptyList(),
-    val recordFoodUses: Boolean = false
+    val recordFoodUses: Boolean = false,
+    // Preserve the saved value the forecast uses even when the editor cannot prove it was chosen.
+    val unselectedImportedWorkoutIntensity: JournalIntensity? = null,
 )
 
 data class JournalDoseProfile(
@@ -216,7 +226,8 @@ fun buildJournalChartMarkers(
     entries: List<JournalEntry>,
     presetsById: Map<Long, JournalInsulinPreset>,
     unit: String,
-    foodsById: Map<Long, JournalFood> = emptyMap()
+    foodsById: Map<Long, JournalFood> = emptyMap(),
+    context: android.content.Context? = null,
 ): List<JournalChartMarker> {
     val isMmol = GlucoseFormatter.isMmol(unit)
     val tempBasalEnds = tk.glucodata.data.journal.tempBasalEndsMillis(entries)
@@ -257,11 +268,12 @@ fun buildJournalChartMarkers(
             },
             accentColor = preset?.accentColor ?: food?.accentColor ?: journalTypeColor(entry.type).toArgb(),
             badgeText = journalMarkerBadge(entry.type),
-            detailText = journalMarkerDetail(entry, preset, unit),
+            detailText = journalMarkerDetail(entry, preset, unit, context),
             amount = entry.amount,
             chartGlucoseValue = chartValue,
             chartYFraction = chartYFraction,
             durationMinutes = entry.durationMinutes,
+            loggedActivityIntensity = entry.loggedActivityIntensity(),
             mealMacros = if (entry.type == JournalEntryType.CARBS) {
                 JournalMealMacros.from(entry.proteinGrams, entry.fatGrams)
             } else null,
@@ -402,6 +414,7 @@ fun JournalEntrySheet(
     val activeFoods = remember(foods) { foods.filter { !it.isArchived } }
     val foodPicker = rememberFoodPickerState(activeFoods)
     val foodSuggestions = remember(activeFoods) { FoodCatalog.suggestions(activeFoods) }
+    val providerWorkouts = LocalActivityChartHistory.current?.exercises?.value.orEmpty()
     val initialDraft = remember(
         existingEntry?.id,
         initialType,
@@ -419,7 +432,10 @@ fun JournalEntrySheet(
             unit = unit,
             suggestedGlucoseMgDl = suggestedGlucoseMgDl,
             suggestedChartAnchorGlucoseMgDl = suggestedChartAnchorGlucoseMgDl,
-            suggestedAmountFraction = suggestedAmountFraction
+            suggestedAmountFraction = suggestedAmountFraction,
+            originalWorkout = existingEntry?.healthConnectExerciseId?.let { key ->
+                providerWorkouts.firstOrNull { it.recordKey == key }
+            },
         )
     }
     var draft by remember(
@@ -679,8 +695,9 @@ fun JournalEntrySheet(
 
             journalSheetItem(formFocus, key = "date_time") {
                 JournalDateTimeCard(
-                    date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(draft.timestamp)),
-                    time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(draft.timestamp)),
+                    date = DateFormat.getDateInstance(DateFormat.MEDIUM, LocalConfiguration.current.locales[0])
+                        .format(Date(draft.timestamp)),
+                    time = android.text.format.DateFormat.getTimeFormat(context).format(Date(draft.timestamp)),
                     onDateClick = { showDatePicker = true },
                     onTimeClick = { showTimePicker = true },
                     onTimeLongClick = { draft = draft.copy(timestamp = System.currentTimeMillis()) }
@@ -1184,14 +1201,15 @@ internal fun restoredFoodItem(food: JournalFood, entry: JournalEntry): JournalDr
     return JournalDraftFoodItem(snapshot, tk.glucodata.data.food.FoodAmount(1f), rememberUse = false)
 }
 
-private fun buildDraft(
+internal fun buildDraft(
     existingEntry: JournalEntry?,
     initialType: JournalEntryType,
     selectedTimestamp: Long,
     unit: String,
     suggestedGlucoseMgDl: Float? = null,
     suggestedChartAnchorGlucoseMgDl: Float? = null,
-    suggestedAmountFraction: Float? = null
+    suggestedAmountFraction: Float? = null,
+    originalWorkout: RibbonExercise? = null,
 ): JournalEntryDraft {
     if (existingEntry == null) {
         return JournalEntryDraft(
@@ -1226,7 +1244,10 @@ private fun buildDraft(
         glucoseText = existingEntry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty(),
         durationText = existingEntry.durationMinutes?.toString().orEmpty(),
         note = existingEntry.note.orEmpty(),
-        intensity = existingEntry.intensity,
+        intensity = if (existingEntry.healthConnectExerciseId != null) {
+            existingEntry.loggedActivityIntensity(originalWorkout)
+        } else existingEntry.intensity,
+        unselectedImportedWorkoutIntensity = existingEntry.healthConnectExerciseId?.let { existingEntry.intensity },
         insulinPresetId = existingEntry.insulinPresetId,
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
@@ -1454,7 +1475,7 @@ internal fun JournalEntryDraft.toInput(
                 title = titleValue,
                 note = noteValue,
                 durationMinutes = duration,
-                intensity = intensity,
+                intensity = intensity ?: unselectedImportedWorkoutIntensity,
                 glucoseValueMgDl = chartAnchorGlucoseMgDl
             )
         }
@@ -1802,16 +1823,14 @@ private fun JournalMacroFields(
             onValueChange = onProteinChange,
             onStep = { delta -> onProteinChange(adjustDecimalDraft(proteinText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_protein),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
         JournalStepperField(
             value = fatText,
             onValueChange = onFatChange,
             onStep = { delta -> onFatChange(adjustDecimalDraft(fatText, delta, step = 5f)) },
             label = stringResource(R.string.journal_food_fat),
-            suffix = stringResource(R.string.unit_carbs_short),
-            inlineSuffix = true
+            suffix = stringResource(R.string.unit_carbs_short)
         )
     }
 }
@@ -2159,7 +2178,7 @@ fun JournalInlineChip(
     val tint = food?.let { Color(it.accentColor) }
         ?: insulinPreset?.let { Color(it.accentColor) }
         ?: journalTypeColor(entry.type)
-    val chipContent = journalInlineChipContent(entry, insulinPreset, food, unit, expanded)
+    val chipContent = journalInlineChipContent(entry, insulinPreset, food, unit, expanded, LocalContext.current)
     val inheritedMinimumInteractiveSize = LocalMinimumInteractiveComponentSize.current
     CompositionLocalProvider(
         LocalMinimumInteractiveComponentSize provides if (expanded) {
@@ -2268,19 +2287,20 @@ private fun journalInlineChipContent(
     insulinPreset: JournalInsulinPreset?,
     food: JournalFood?,
     unit: String,
-    expanded: Boolean
+    expanded: Boolean,
+    context: android.content.Context,
 ): JournalInlineChipContent {
     if (!expanded) {
         return JournalInlineChipContent(
-            journalMarkerDetail(entry, insulinPreset, unit).ifBlank { entry.title }
+            journalMarkerDetail(entry, insulinPreset, unit, context).ifBlank { entry.title }
         )
     }
     return when (entry.type) {
         JournalEntryType.INSULIN -> {
-            val amount = entry.amount?.let { Applic.app.getString(R.string.unit_insulin_value, formatFloatForEditor(it)) }
+            val amount = entry.amount?.let { context.getString(R.string.unit_insulin_value, formatJournalDisplayAmount(it, context)) }
             val label = insulinPreset?.displayName.cleanJournalChipText()
                 ?: entry.title.cleanJournalChipText()
-                ?: journalMarkerDetail(entry, insulinPreset, unit)
+                ?: journalMarkerDetail(entry, insulinPreset, unit, context)
             JournalInlineChipContent(
                 label = label,
                 value = amount?.takeUnless { it == label }
@@ -2288,12 +2308,12 @@ private fun journalInlineChipContent(
         }
 
         JournalEntryType.CARBS -> {
-            val amount = entry.amount?.let { Applic.app.getString(R.string.unit_carbs_value, formatFloatForEditor(it)) }
+            val amount = entry.amount?.let { context.getString(R.string.unit_carbs_value, formatJournalDisplayAmount(it, context)) }
             val label = food?.displayName.cleanJournalChipText()
                 ?: entry.title.cleanJournalChipText()
                     ?.takeUnless(::isGenericCarbsChipTitle)
-                ?: Applic.app.getString(R.string.journal_type_food)
-            val macros = journalMealMacroText(JournalMealMacros.from(entry.proteinGrams, entry.fatGrams))
+                ?: context.getString(R.string.journal_type_food)
+            val macros = journalMealMacroText(JournalMealMacros.from(entry.proteinGrams, entry.fatGrams), context = context)
             JournalInlineChipContent(
                 label = label,
                 value = amount?.takeUnless { it == label },
@@ -2302,10 +2322,10 @@ private fun journalInlineChipContent(
         }
 
         JournalEntryType.FINGERSTICK -> {
-            val glucose = entry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }
+            val glucose = entry.glucoseValueMgDl?.let { formatJournalDisplayGlucose(it, unit, context) }
             val label = entry.title.cleanJournalChipText()
                 ?: entry.note.cleanJournalChipText()
-                ?: Applic.app.getString(R.string.journal_type_bg_short)
+                ?: context.getString(R.string.journal_type_bg_short)
             JournalInlineChipContent(
                 label = label,
                 value = glucose?.takeUnless { it == label },
@@ -2314,10 +2334,10 @@ private fun journalInlineChipContent(
         }
 
         JournalEntryType.ACTIVITY -> {
-            val duration = entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) }
+            val duration = entry.durationMinutes?.let { context.getString(R.string.minutes_short_format, it) }
             val label = entry.title.cleanJournalChipText()
-                ?: Applic.app.getString(R.string.journal_type_activity)
-            val intensity = entry.intensity?.let { Applic.app.getString(it.labelRes()) }
+                ?: context.getString(R.string.journal_type_activity)
+            val intensity = entry.intensity?.let { context.getString(it.labelRes()) }
             JournalInlineChipContent(
                 label = label,
                 value = duration?.takeUnless { it == label },
@@ -2328,7 +2348,7 @@ private fun journalInlineChipContent(
         JournalEntryType.NOTE -> {
             val label = entry.title.cleanJournalChipText()
                 ?: entry.note.cleanJournalChipText()
-                ?: journalMarkerDetail(entry, insulinPreset, unit)
+                ?: journalMarkerDetail(entry, insulinPreset, unit, context)
             JournalInlineChipContent(
                 label = label,
                 detail = entry.note.cleanJournalChipText()
@@ -2338,8 +2358,8 @@ private fun journalInlineChipContent(
 
         JournalEntryType.TEMP_BASAL -> {
             JournalInlineChipContent(
-                label = entry.amount?.let { Applic.app.getString(R.string.journal_rate_units_per_hour, formatFloatForEditor(it)) } ?: entry.title,
-                detail = entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) }
+                label = entry.amount?.let { context.getString(R.string.journal_rate_units_per_hour, formatJournalDisplayAmount(it, context)) } ?: entry.title,
+                detail = entry.durationMinutes?.let { context.getString(R.string.minutes_short_format, it) }
             )
         }
     }
@@ -2405,7 +2425,7 @@ private fun JournalEntryChip(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = describeJournalEntry(entry, unit, insulinPreset),
+                    text = describeJournalEntry(entry, unit, insulinPreset, LocalContext.current),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2771,9 +2791,9 @@ private fun JournalInsulinActivityCurve(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("100%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("50%", style = MaterialTheme.typography.labelSmall, color = axisColor)
-                Text("0%", style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(100f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(50f), style = MaterialTheme.typography.labelSmall, color = axisColor)
+                Text(formatUiPercent(0f), style = MaterialTheme.typography.labelSmall, color = axisColor)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Canvas(
@@ -2868,10 +2888,11 @@ internal fun JournalStepperField(
     /** A word under a prominent field's value, saying where the value came from. */
     caption: String = "",
     showCaption: Boolean = false,
-    inlineSuffix: Boolean = false,
     onFocus: () -> Unit = {}
 ) {
     val haptics = LocalHapticFeedback.current
+    // Keep the baseline-aligned amount and unit together, with extra breathing room by +.
+    val amountRowInset = if (suffix == null) Modifier else Modifier.padding(end = 16.dp)
     val stepWithFeedback: (Int) -> Unit = { delta ->
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onStep(delta)
@@ -2928,8 +2949,9 @@ internal fun JournalStepperField(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Row(
+                                modifier = amountRowInset,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -2952,7 +2974,7 @@ internal fun JournalStepperField(
                                 suffix?.let {
                                     Text(
                                         text = it,
-                                        style = MaterialTheme.typography.titleLargeEmphasized,
+                                        style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         modifier = Modifier.alignByBaseline()
@@ -3022,9 +3044,10 @@ internal fun JournalStepperField(
                                     }
                                     innerTextField()
                                 }
-                                if (inlineSuffix && suffix != null) {
+                                if (suffix != null) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                        modifier = amountRowInset,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                                     ) {
                                         Box(
                                             modifier = Modifier.weight(1f, fill = false)
@@ -3044,14 +3067,6 @@ internal fun JournalStepperField(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { amount() }
-                                        suffix?.let {
-                                            Text(
-                                                text = it,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.align(Alignment.CenterEnd)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -3139,47 +3154,48 @@ private const val JOURNAL_HINT_MAX_AGE_MILLIS = 15L * 60 * 1000
 private fun describeJournalEntry(
     entry: JournalEntry,
     unit: String,
-    insulinPreset: JournalInsulinPreset?
+    insulinPreset: JournalInsulinPreset?,
+    context: android.content.Context,
 ): String {
     return when (entry.type) {
         JournalEntryType.INSULIN -> {
-            val amount = entry.amount?.let(::formatFloatForEditor).orEmpty()
+            val amount = entry.amount?.let { formatJournalDisplayAmount(it, context) }.orEmpty()
             val window = insulinPreset?.let {
-                Applic.app.getString(
+                context.getString(
                     R.string.journal_active_window,
-                    Applic.app.getString(R.string.minutes_short_format, it.onsetMinutes),
-                    Applic.app.getString(R.string.minutes_short_format, it.durationMinutes)
+                    context.getString(R.string.minutes_short_format, it.onsetMinutes),
+                    context.getString(R.string.minutes_short_format, it.durationMinutes)
                 )
             }
-            listOfNotNull(Applic.app.getString(R.string.unit_insulin_value, amount).takeIf { amount.isNotBlank() }, window, entry.note).joinToString(" · ")
+            listOfNotNull(context.getString(R.string.unit_insulin_value, amount).takeIf { amount.isNotBlank() }, window, entry.note).joinToString(" · ")
         }
 
         JournalEntryType.CARBS -> {
-            val amount = entry.amount?.let(::formatFloatForEditor).orEmpty()
+            val amount = entry.amount?.let { formatJournalDisplayAmount(it, context) }.orEmpty()
             val curve = entry.durationMinutes?.let {
-                Applic.app.getString(R.string.minutes_short_format, it)
+                context.getString(R.string.minutes_short_format, it)
             }
             val protein = entry.proteinGrams?.takeIf { it > 0f }?.let {
-                Applic.app.getString(R.string.journal_food_protein_short, formatFloatForEditor(it))
+                context.getString(R.string.journal_food_protein_short, formatJournalDisplayAmount(it, context))
             }
             val fat = entry.fatGrams?.takeIf { it > 0f }?.let {
-                Applic.app.getString(R.string.journal_food_fat_short, formatFloatForEditor(it))
+                context.getString(R.string.journal_food_fat_short, formatJournalDisplayAmount(it, context))
             }
-            listOfNotNull(amount.takeIf { it.isNotBlank() }?.let { Applic.app.getString(R.string.unit_carbs_value, it) }, protein, fat, curve, entry.note)
+            listOfNotNull(amount.takeIf { it.isNotBlank() }?.let { context.getString(R.string.unit_carbs_value, it) }, protein, fat, curve, entry.note)
                 .joinToString(" · ")
         }
 
         JournalEntryType.FINGERSTICK -> {
             listOfNotNull(
-                entry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) },
+                entry.glucoseValueMgDl?.let { formatJournalDisplayGlucose(it, unit, context) },
                 entry.note
             ).joinToString(" · ")
         }
 
         JournalEntryType.ACTIVITY -> {
             listOfNotNull(
-                entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) },
-                entry.intensity?.let { Applic.app.getString(it.labelRes()) },
+                entry.durationMinutes?.let { context.getString(R.string.minutes_short_format, it) },
+                entry.intensity?.let { context.getString(it.labelRes()) },
                 entry.note
             ).joinToString(" · ")
         }
@@ -3190,8 +3206,8 @@ private fun describeJournalEntry(
 
         JournalEntryType.TEMP_BASAL -> {
             listOfNotNull(
-                entry.amount?.let { Applic.app.getString(R.string.journal_rate_units_per_hour, formatFloatForEditor(it)) },
-                entry.durationMinutes?.let { Applic.app.getString(R.string.minutes_short_format, it) }
+                entry.amount?.let { context.getString(R.string.journal_rate_units_per_hour, formatJournalDisplayAmount(it, context)) },
+                entry.durationMinutes?.let { context.getString(R.string.minutes_short_format, it) }
             ).joinToString(" · ")
         }
     }
@@ -3211,19 +3227,20 @@ private fun journalMarkerBadge(type: JournalEntryType): String {
 private fun journalMarkerDetail(
     entry: JournalEntry,
     insulinPreset: JournalInsulinPreset?,
-    unit: String
+    unit: String,
+    context: android.content.Context?,
 ): String {
     return when (entry.type) {
         JournalEntryType.INSULIN, JournalEntryType.CARBS -> {
-            entry.amount?.let { journalMarkerAmountText(entry.type, it) }.orEmpty()
+            entry.amount?.let { journalMarkerAmountText(entry.type, it, context ?: Applic.app) }.orEmpty()
         }
 
         JournalEntryType.FINGERSTICK -> {
-            entry.glucoseValueMgDl?.let { formatGlucoseForEditor(it, unit) }.orEmpty()
+            entry.glucoseValueMgDl?.let { formatJournalDisplayGlucose(it, unit, context ?: Applic.app) }.orEmpty()
         }
 
         JournalEntryType.ACTIVITY -> {
-            entry.durationMinutes?.let { "${it}m" } ?: insulinPreset?.displayName.orEmpty()
+            entry.durationMinutes?.let { (context ?: Applic.app).getString(R.string.minutes_short_format, it) } ?: insulinPreset?.displayName.orEmpty()
         }
 
         JournalEntryType.NOTE -> {
@@ -3231,15 +3248,19 @@ private fun journalMarkerDetail(
         }
 
         JournalEntryType.TEMP_BASAL -> {
-            entry.amount?.let { Applic.app.getString(R.string.journal_rate_units_per_hour, formatFloatForEditor(it)) }.orEmpty()
+            entry.amount?.let { (context ?: Applic.app).let { ui -> ui.getString(R.string.journal_rate_units_per_hour, formatJournalDisplayAmount(it, ui)) } }.orEmpty()
         }
     }
 }
 
 /** An insulin or carbs amount as its chart chip shows it, such as "2 U"; null for other types. */
-internal fun journalMarkerAmountText(type: JournalEntryType, amount: Float): String? = when (type) {
-    JournalEntryType.INSULIN -> Applic.app.getString(R.string.unit_insulin_value, formatFloatForEditor(amount))
-    JournalEntryType.CARBS -> Applic.app.getString(R.string.unit_carbs_value, formatFloatForEditor(amount))
+internal fun journalMarkerAmountText(
+    type: JournalEntryType,
+    amount: Float,
+    context: android.content.Context = Applic.app,
+): String? = when (type) {
+    JournalEntryType.INSULIN -> context.getString(R.string.unit_insulin_value, formatJournalDisplayAmount(amount, context))
+    JournalEntryType.CARBS -> context.getString(R.string.unit_carbs_value, formatJournalDisplayAmount(amount, context))
     else -> null
 }
 
@@ -3252,15 +3273,30 @@ internal fun journalMealMacroText(
     listOfNotNull(
         it.proteinGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_protein_grams else R.string.journal_food_protein_short
-            val amount = formatFloatForEditor(value)
+            val amount = formatJournalDisplayAmount(value, context)
             if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
         },
         it.fatGrams.takeIf { value -> value.isFinite() && value > 0f }?.let { value ->
             val res = if (compact) R.string.journal_chart_fat_grams else R.string.journal_food_fat_short
-            val amount = formatFloatForEditor(value)
+            val amount = formatJournalDisplayAmount(value, context)
             if (gram != null) context.getString(res, amount, gram) else context.getString(res, amount)
         }
     ).joinToString(" · ").ifBlank { null }
+}
+
+/** Read-only quantities may use localized digits; editor text keeps its existing parse contract. */
+private fun formatJournalDisplayAmount(value: Float, context: android.content.Context): String {
+    val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+    val displayValue = if (abs(value - value.roundToInt()) < 0.001f) value.roundToInt().toDouble() else value.toDouble()
+    return DecimalFormat("0.##", DecimalFormatSymbols(locale)).format(displayValue)
+}
+
+private fun formatJournalDisplayGlucose(glucoseMgDl: Float, unit: String, context: android.content.Context): String {
+    val isMmol = GlucoseFormatter.isMmol(unit)
+    val value = GlucoseFormatter.displayFromMgDl(glucoseMgDl, isMmol)
+    val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+    return if (isMmol) DecimalFormat("0.#", DecimalFormatSymbols(locale)).format(value)
+    else formatJournalDisplayAmount(value, context)
 }
 
 private fun formatGlucoseForEditor(glucoseMgDl: Float, unit: String): String {
@@ -3320,7 +3356,7 @@ private fun JournalEntryType.labelRes(): Int {
     }
 }
 
-private fun JournalIntensity.labelRes(): Int {
+internal fun JournalIntensity.labelRes(): Int {
     return when (this) {
         JournalIntensity.LIGHT -> R.string.journal_intensity_light
         JournalIntensity.MODERATE -> R.string.journal_intensity_moderate

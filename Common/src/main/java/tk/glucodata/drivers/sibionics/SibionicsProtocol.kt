@@ -193,7 +193,10 @@ object SibionicsProtocol {
 
         SibionicsConstants.Variant.CHINESE -> buildChineseResetPacket()
         SibionicsConstants.Variant.SIBIONICS2,
-        SibionicsConstants.Variant.GS3 -> buildResetPacket(0)
+        SibionicsConstants.Variant.GS3,
+        // GS1PRO_CN is driven by SibionicsGs1ProBleManager, which offers no reset
+        // action; this branch only keeps the when exhaustive.
+        SibionicsConstants.Variant.GS1PRO_CN -> buildResetPacket(0)
     }
 
     fun estimateChineseHistoryTotal(
