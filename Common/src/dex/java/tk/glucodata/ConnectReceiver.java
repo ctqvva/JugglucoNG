@@ -36,6 +36,15 @@ static final private String LOG_ID="ConnectReceiver";
             String id=intent.getAction();
             if(doLog) {Log.i(LOG_ID,"onReceive "+id);};
             if(id!=null) {
+                  if (CareSensAirGattCallback.RECONNECT_ALARM_SCHEME.equals(intent.getScheme())) {
+                        for (var callback : SensorBluetooth.mygatts()) {
+                              if (callback instanceof CareSensAirGattCallback air && id.equals(air.SerialNumber)) {
+                                    air.onReconnectAlarm(intent.getData());
+                                    break;
+                              }
+                        }
+                        return;
+                  }
                   blue.connectNamedDevice(id,0);
                   return;
                   }

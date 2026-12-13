@@ -188,12 +188,15 @@ public class Natives {
         public static native long getSensorEndTime(long dataptr, boolean official);
 
         public static native long[] getSensorUiSnapshot(String sensorname);
+        /** Native history grid in seconds, or zero for an uninitialized grid. */
+        public static native long getWearStreamOrigin(String sensorname);
 
         public static native String getSensorStatusByName(String sensorname);
 
         public static native long getSensorEndTimeFromSensorptr(long sensorptr, boolean official);
 
         public static native String[] activeSensors();
+        public static native String[] wearHistorySensors(long afterSec, long throughSec);
 
         public static native byte[] bluetoothOnKey(byte[] sensorident, byte[] patchinfo);
 
@@ -783,11 +786,11 @@ public class Natives {
          * quickly) to 5 (rising quickly), or 0 for a reading that came without one. */
         public static native int addGlucoseStreamBatchWithTrend(long[] times, float[] glucoses, float[] raws, float[] temperatures, int[] trends, String sensorId);
 
-        /** Import managed Wear history. Local/unknown populated records retain their
-         * origin and occupied samples even while disconnected. Proven peer-only records
-         * retain ordinary import behavior. The provenance check and import are atomic
-         * with local writes; localOwner also forces gap-only import during warm-up. */
-        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner);
+        /** Import WearSync2 history on the existing native grid. A source origin can
+         * initialize a fresh grid. On Wear, ordinary sync may correct mirror slots,
+         * while local or unclassified driver history and repairs only fill gaps.
+         * The provenance check and import are atomic with local writes. */
+        public static native int importWearGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId, boolean localOwner, long sourceOrigin, boolean repairOnly);
 
         /** Stores an upstream final primary with persisted per-reading provenance. */
         public static native int addResolvedGlucoseStreamBatchWithRawTemp(long[] times, float[] glucoses, float[] raws, float[] temperatures, String sensorId);
@@ -1619,20 +1622,22 @@ public class Natives {
         public static native long accuProcessData(long dataptr, byte[] value, long mmsec);
 
         // CareSens Air (cpp/air/java.cpp)
-        public static native long airProcessData(long dataptr, byte[] value, long[] msecptr);
-
-        public static native int airGetLast(long dataptr);
-
-        public static native boolean airSaveSensorInfo(long dataptr, byte[] value);
-
-        public static native boolean airSaveSensorInfo2(long dataptr, byte[] value);
-
-        public static native void airSaveStartSensor(long dataptr, float eapp, float vref, int elapsedSecs);
-
         public static native byte[] airGetPin(long dataptr);
+        public static native byte[] airGetQrSerial(long dataptr);
 
-        /** Debug builds: also run each record through the open engine and log differences. */
-        public static native void airSetOpenCalibrationShadow(boolean on);
+        public static native long airManagedExistingStart(long dataptr);
+        public static native int airManagedExistingTail(long dataptr);
+        public static native byte[] airManagedLegacyCheckpoint(long dataptr);
+        public static native byte[] airBuildManagedFactory(long start, float eapp, float vref,
+                                                            byte[] wire, int[] sizes);
+
+        public static native void airManagedReportError(long dataptr, long receivedSeconds);
+        public static native boolean airManagedSetStart(long dataptr, long startSeconds);
+
+        public static native long airManagedPublish(long dataptr, int sequence, long timestampSeconds,
+                                                    int glucoseMgdl, float rate, boolean live);
+        public static native void airManagedSaveHistory(long dataptr, int sequence, long timestampSeconds,
+                                                        double glucoseMgdl, int[] ids, double[] values);
 
         /**
          * Pass as {@code trendByte} when the AiDex frame carried no trend field — the direct F003

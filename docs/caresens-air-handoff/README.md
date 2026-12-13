@@ -18,4 +18,6 @@ Keep the established seeds, fixture specs, run counts, matching rules and
 reference digest in `caresens-air-format11-v1`. Current coverage is limited to
 the measured outputs and tested state transitions of the pinned reference.
 New investigation requires a concrete discrepancy, captured physical-sensor
-evidence or a new request. The app uses the vendor library for readings.
+evidence or a new request. The vendor library is the frozen reference for
+those checks. See the [managed collector report](../caresens-air-experimental.md)
+for production integration and migration.

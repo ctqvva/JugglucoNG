@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Навіщо потрібен цей дозвіл</string>
+    <string name="permission_details_without">Що буде без дозволу</string>
+    <string name="permission_details_health_title">Синхронізація з Health Connect</string>
+    <string name="permission_details_health_why">Діліться показниками глюкози, імпортуйте тренування й кроки або дозвольте оновлювати активність у фоновому режимі. Кожна функція має окремий дозвіл.</string>
+    <string name="permission_details_health_without">Функції Health Connect, яким ви відмовите в доступі, залишаться вимкненими. Ви й далі можете отримувати й переглядати показники глюкози в застосунку.</string>
+    <string name="permission_details_notifications_title">Показники й сповіщення</string>
+    <string name="permission_details_notifications_why">Сповіщення можуть показувати поточний рівень глюкози, тривоги й стан підключення, поки ви користуєтеся іншими застосунками.</string>
+    <string name="permission_details_notifications_without">Android приховає ці сповіщення. Ви й далі можете переглядати показники в застосунку.</string>
+    <string name="permission_details_nearby_title">Підключення датчиків</string>
+    <string name="permission_details_nearby_why">Через Bluetooth застосунок знаходить сумісні датчики глюкози поблизу, підключається до них і автоматично отримує показники.</string>
+    <string name="permission_details_nearby_without">Пряме підключення до датчиків через Bluetooth не працюватиме. Ви й далі можете отримувати показники з іншого пристрою через мережу.</string>
+    <string name="permission_details_camera_title">Сканування кодів налаштування</string>
+    <string name="permission_details_camera_why">Коли ви обираєте сканування, застосунок використовує камеру для зчитування QR-кодів та інших кодів налаштування.</string>
+    <string name="permission_details_camera_without">Сканування камерою буде недоступним. Код можна ввести, якщо під час налаштування доступне ручне введення.</string>
+</resources>

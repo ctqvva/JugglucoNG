@@ -81,7 +81,7 @@ object WearPrefsSync {
                 // the watch face resolve through; keep it on the phone's primary.
                 if (Applic.isWearable) WearSensorSelectionSync.alignCurrentSensor()
             }
-            UiRefreshBus.requestDataRefresh()
+            UiRefreshBus.requestSyncedDataRefresh()
         }
 
     internal fun applyToPrefs(

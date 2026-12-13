@@ -142,7 +142,7 @@ object GlucoseColorSync {
         // initFromPrefs is the same path app start uses, so the static getters
         // and every Compose reader of the palette pick the change up at once.
         GlucoseRangeColors.initFromPrefs(context)
-        UiRefreshBus.requestDataRefresh()
+        UiRefreshBus.requestSyncedDataRefresh()
         return true
     }
 

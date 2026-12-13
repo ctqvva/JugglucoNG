@@ -36,6 +36,8 @@ interface CalibrationProvider {
 
     fun shouldOverwriteSensorValues(): Boolean = false
 
+    fun shouldFreezeDisplayedValues(): Boolean = false
+
     /**
      * Evaluate the calibration model over a series the way a driver that folds
      * the correction into the values it stores needs it done. Defaults to no

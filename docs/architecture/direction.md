@@ -414,6 +414,7 @@ The project's agent instruction file is not in the repository, so the rules that
 ### 8.3 Always full maintainer review, regardless of recipe
 
 - driver signal processing, timestamps, sensor grids, calibration math
+- insulin dosing, dose calculator, IOB/eIOB/COB and prediction math; behavioral changes require explicit maintainer approval
 - alert thresholds, alert delivery, snooze and quiet-window behaviour
 - Room schemas and migrations; native storage semantics; anything that could drop or withhold a reading
 - phone↔watch sensor ownership and handoff

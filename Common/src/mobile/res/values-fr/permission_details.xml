@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Pourquoi cette autorisation est nécessaire</string>
+    <string name="permission_details_without">Sans cette autorisation</string>
+    <string name="permission_details_health_title">Synchroniser avec Health Connect</string>
+    <string name="permission_details_health_why">Partagez vos mesures de glucose, importez vos entraînements et vos pas ou autorisez la mise à jour des activités en arrière-plan. Chaque option a sa propre autorisation.</string>
+    <string name="permission_details_health_without">Les fonctions Health Connect que vous refusez restent désactivées. Vous pouvez toujours recevoir et consulter vos mesures de glucose dans l’application.</string>
+    <string name="permission_details_notifications_title">Voir les mesures et les alertes</string>
+    <string name="permission_details_notifications_why">Les notifications peuvent afficher le glucose actuel, les alarmes et l’état de la connexion pendant que vous utilisez d’autres applications.</string>
+    <string name="permission_details_notifications_without">Android masquera ces notifications. Vous pourrez toujours consulter les mesures dans l’application.</string>
+    <string name="permission_details_nearby_title">Connecter vos capteurs</string>
+    <string name="permission_details_nearby_why">Le Bluetooth permet à l’application de détecter les capteurs de glucose compatibles à proximité, de s’y connecter et de recevoir automatiquement leurs mesures.</string>
+    <string name="permission_details_nearby_without">La connexion directe aux capteurs par Bluetooth ne fonctionnera pas. Vous pourrez toujours recevoir les mesures d’un autre appareil via le réseau.</string>
+    <string name="permission_details_camera_title">Scanner les codes de configuration</string>
+    <string name="permission_details_camera_why">L’application utilise l’appareil photo pour scanner les codes QR et les autres codes de configuration lorsque vous le demandez.</string>
+    <string name="permission_details_camera_without">Le scan avec l’appareil photo sera indisponible. Vous pourrez saisir un code si la configuration propose la saisie manuelle.</string>
+</resources>

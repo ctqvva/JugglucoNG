@@ -397,11 +397,19 @@ class OttaiRegionalTransportTests {
             server.business = JSONObject("""{"code":"OK","data":{"mac":"001122334455","keyA":"encrypted-key","deviceVersion":"V1.7"}}""")
             val client = OttaiCloudClient.OtaClient(base, common, server::connection, userId = "synthetic-user")
             try {
+                val beforeMs = System.currentTimeMillis()
                 assertEquals("001122334455", client.bindMaterials("001122334455", "V1.7").mac)
+                val afterMs = System.currentTimeMillis()
                 assertEquals("$base/cgm/security/app/server/deviceBind/composite/bindV3", server.calls.last().url)
                 assertEquals("synthetic-user", server.clearBodies.single().getString("userId"))
                 assertEquals("V1.7", server.clearBodies.single().getString("deviceVersion"))
-                assertTrue(server.clearBodies.single().getLong("activeTime") > 0)
+                val expected = if (base == OttaiConstants.API_BASE_SYAI) {
+                    beforeMs..afterMs
+                } else {
+                    (beforeMs / 1_000L)..(afterMs / 1_000L)
+                }
+                val activeTime = server.clearBodies.single().getLong("activeTime")
+                assertTrue("$base sent activeTime=$activeTime, expected $expected", activeTime in expected)
             } finally { client.close() }
         }
     }

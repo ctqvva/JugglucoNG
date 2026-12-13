@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Por que é necessária esta permissão</string>
+    <string name="permission_details_without">O que acontece sem a permissão</string>
+    <string name="permission_details_health_title">Sincronizar com o Health Connect</string>
+    <string name="permission_details_health_why">Partilhe leituras de glicose, importe treinos e passos ou permita a atualização de atividades em segundo plano. Cada opção tem a sua própria permissão.</string>
+    <string name="permission_details_health_without">As funcionalidades do Health Connect que recusar ficam desativadas. Pode continuar a receber e a consultar as leituras de glicose na aplicação.</string>
+    <string name="permission_details_notifications_title">Ver leituras e alertas</string>
+    <string name="permission_details_notifications_why">As notificações podem mostrar a glicose atual, os alarmes e o estado da ligação enquanto utiliza outras aplicações.</string>
+    <string name="permission_details_notifications_without">O Android ocultará estas notificações. Pode continuar a consultar as leituras na aplicação.</string>
+    <string name="permission_details_nearby_title">Ligar aos seus sensores</string>
+    <string name="permission_details_nearby_why">O Bluetooth permite à aplicação encontrar sensores de glicose compatíveis nas proximidades, ligar-se a eles e receber leituras automaticamente.</string>
+    <string name="permission_details_nearby_without">As ligações diretas por Bluetooth aos sensores não funcionarão. Pode continuar a receber leituras de outro dispositivo através da rede.</string>
+    <string name="permission_details_camera_title">Ler códigos de configuração</string>
+    <string name="permission_details_camera_why">A aplicação utiliza a câmara para ler códigos QR e outros códigos de configuração quando escolher essa opção.</string>
+    <string name="permission_details_camera_without">A leitura com a câmara ficará indisponível. Pode introduzir um código quando a configuração permitir a introdução manual.</string>
+</resources>

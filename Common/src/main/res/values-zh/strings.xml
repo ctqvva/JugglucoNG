@@ -443,6 +443,7 @@
     <string name="scan_sensor_title">扫描二维码</string>
     <string name="scan_sensor_instruction">扫描 Sibionics 传感器包装盒上的二维码。</string>
     <string name="scan_sensor_instruction_sibionics2">扫描 Sibionics 2 发射器上的连接码，或在下方通过蓝牙选择发射器。</string>
+    <string name="scan_sensor_instruction_gs1procn">扫描 GS1 Pro 标签码，或从下方蓝牙列表选择传感器。</string>
     <string name="scan_qr_button">扫描二维码</string>
     <string name="select_gallery_button">从图库选择</string>
     <string name="skip_fake_sensor">跳过 (使用模拟传感器)</string>
@@ -909,6 +910,7 @@
     <string name="prelowglucosealarm">即将低血糖预警</string>
     <string name="profile">"配置 "</string>
     <string name="psg">血糖状态</string>
+    <string name="iqr">四分位距</string>
     <string name="psg_elevated">偏高</string>
     <string name="psg_low">偏低</string>
     <string name="psg_stable">稳定</string>
@@ -943,6 +945,7 @@
     <string name="sensorstreamed"></string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
     <string name="specifyblood">"请先选择指尖血糖对应的标签"</string>
     <string name="stability">稳定性</string>
     <string name="start_tracking">开始追踪您的血糖以查看统计数据</string>
@@ -1091,7 +1094,7 @@
     <string name="vertical_offset_dp">垂直偏移：%1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">预估糖化 (GMI)</string>
+    <string name="a1c_gmi_label">预估糖化</string>
     <string name="cv_description">变异系数：标准差除以平均血糖。数值越低，说明血糖越平稳。</string>
     <string name="std_dev_short">标准差</string>
     <string name="std_dev_description">标准差：读数与平均血糖的典型距离。</string>
@@ -1140,7 +1143,7 @@
     <string name="insight_a1c_estimate">A1C 估计</string>
     <string name="insight_a1c_estimate_desc">GMI：%1$.1f%%。略高于 7%% 目标。</string>
     <string name="gvi_title">血糖变异指数</string>
-    <string name="gvi_description">衡量血糖稳定性与波动模式</string>
+    <string name="gvi_description">血糖变异指数：综合衡量血糖波动幅度与变化速度。数值越低，说明血糖越稳定。</string>
     <string name="psg_title">个人血糖状态</string>
     <string name="psg_description">个人血糖状态：您在该时间范围内的典型血糖基线，并附带置信度和趋势背景。</string>
     <string name="iqr_description">四分位距：中间 50% 血糖读数的跨度（P25–P75）。数值越低，表示血糖波动越窄、越稳定。</string>
@@ -1430,7 +1433,7 @@
     <string name="report_daily_average_trend">每日平均血糖与范围</string>
     <string name="report_detailed_metrics">波动性与稳定性</string>
     <string name="report_std_deviation">标准偏差</string>
-    <string name="report_psg_baseline">PSG 基线</string>
+    <string name="report_psg_baseline">PGS 基线</string>
     <string name="report_confidence_value">置信度 %1$s</string>
     <string name="report_min_max_glucose">最低 / 最高血糖</string>
     <string name="report_target_low_high">目标范围</string>
@@ -1703,6 +1706,8 @@
     <string name="journal_food_save_to_library">保存到食物库</string>
     <string name="journal_food_protein_short">%1$s 克蛋白质</string>
     <string name="journal_food_fat_short">%1$s 克脂肪</string>
+    <string name="journal_chart_protein_grams">蛋白 %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">脂肪 %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">根据你的模型建议胰岛素或碳水</string>
     <string name="journal_meal_shape">餐食曲线</string>
     <string name="journal_meal_shape_fast">快速</string>
@@ -1755,7 +1760,7 @@
     <string name="journal_metric_insulin_today">今日胰岛素</string>
     <string name="journal_metric_activity_today">今日活动</string>
     <string name="journal_no_active_insulin">无活跃胰岛素</string>
-    <string name="journal_active_now_percent">%1$d%% 活跃</string>
+    <string name="journal_active_now_percent">%1$s 活跃</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">活性碳水 %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1799,8 +1804,6 @@
     <string name="journal_insulin_chart_separate">每次剂量分开显示</string>
     <string name="notification_settings_title">通知设置</string>
     <string name="notification_settings_subtitle">自定义通知栏</string>
-    <string name="lock_screen_aod">锁屏（AOD）</string>
-    <string name="aod_settings_title">AOD 设置</string>
     <string name="aod_show_on_lockscreen">在锁定屏幕上显示</string>
     <string name="aod_show_on_lockscreen_desc">屏幕点亮且已锁定时也显示</string>
     <string name="customize_always_on_display">自定义息屏显示</string>
@@ -2006,7 +2009,7 @@
     <string name="journal_active_insulin_subtitle">计入 IOB 和预测</string>
     <string name="journal_use_for_calculation">用于计算</string>
     <string name="journal_use_for_calculation_subtitle">允许提供剂量和碳水建议</string>
-    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d 剂 · %2$s U · 当前 %3$s</string>
     <string name="journal_active_insulin_until">持续到 %1$s</string>
     <string name="alert_delivery_notification">通知</string>
     <string name="alert_delivery_alarm">闹钟</string>
@@ -2216,8 +2219,8 @@
     <string name="alert_falling_fast">快速下降</string>
     <string name="alert_rising_fast">快速崛起</string>
     <string name="dashboard_show_delta_desc">趋势箭头下方的 Delta 间隔内测得的变化</string>
-    <string name="dashboard_show_delta_title">仪表板上的 Delta (Δ)</string>
-    <string name="delta_alarm_interval_follow">与 Δ 相同（%1$d 分钟）</string>
+    <string name="dashboard_show_delta_title">仪表板上的 Delta</string>
+    <string name="delta_alarm_interval_follow">与 增量 相同（%1$d 分钟）</string>
     <string name="delta_alarm_interval_label">变化统计窗口</string>
     <string name="delta_border_above_label">仅在上方报警</string>
     <string name="delta_border_below_label">仅在下方报警</string>
@@ -2227,8 +2230,8 @@
     <string name="delta_early_trigger_label">早期触发</string>
     <string name="delta_interval_1min">1分钟</string>
     <string name="delta_interval_5min">5分钟</string>
-    <string name="delta_interval_desc">Δ 读数的时间窗口；除非给定自己的窗口，否则下降/上升警报会跟随它</string>
-    <string name="delta_interval_title">增量 (Δ) 间隔</string>
+    <string name="delta_interval_desc">增量 读数的时间窗口；除非给定自己的窗口，否则下降/上升警报会跟随它</string>
+    <string name="delta_interval_title">增量 间隔</string>
     <string name="falling_fast_explanation">当连续 %1$d 个 %2$d 分钟区间均下降至少 %3$s（约持续下降 %4$d 分钟），且数值等于或低于 %5$s 时发出警告。不做预测，只依据原始趋势。</string>
     <string name="glucose_palette_band_high">高</string>
     <string name="glucose_palette_band_in_range">目标范围</string>
@@ -2250,9 +2253,9 @@
     <string name="glucose_palette_reset_all">重置所有颜色</string>
     <string name="glucose_palette_title">血糖颜色</string>
     <string name="notification_show_delta_desc">箭头旁边测量的增量间隔变化</string>
-    <string name="notification_show_delta_title">显示增量 (Δ)</string>
-    <string name="display_show_delta_title">显示增量 (Δ)</string>
-    <string name="widget_show_delta_title">小部件增量 (Δ)</string>
+    <string name="notification_show_delta_title">显示增量</string>
+    <string name="display_show_delta_title">显示增量</string>
+    <string name="widget_show_delta_title">小部件增量</string>
     <string name="rising_fast_explanation">当连续 %1$d 个 %2$d 分钟区间均上升至少 %3$s（约持续上升 %4$d 分钟），且数值等于或高于 %5$s 时发出警告。不做预测，只依据原始趋势。</string>
     <string name="sensor_expiry_warnings_desc">每个选定的时间每个传感器都会发出一次警告</string>
     <string name="sensor_expiry_warnings_title">到期前警告</string>
@@ -2355,7 +2358,7 @@
     <string name="risk_low">低</string>
     <string name="risk_moderate">中等</string>
     <string name="risk_high">高</string>
-    <string name="stats_coverage_active">覆盖率 %1$d%%</string>
+    <string name="stats_coverage_active">覆盖率 %1$s</string>
     <string name="stats_tight_range_chip">严格 %1$d%%</string>
     <string name="stats_tight_range">严格范围</string>
     <string name="stats_tight_range_description">处于 %1$s 之间的时间，比你的目标范围更严格一档，用来衡量一天有多接近非糖尿病水平。</string>
@@ -3784,4 +3787,9 @@
     <string name="clarity_save_settings_error">无法保存 Clarity 设置</string>
     <string name="clarity_unavailable">此版本不提供 Clarity 上传</string>
     <string name="clarity_warning">非官方：Glucy 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
+    <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
+    <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
+    <string name="anytime_setup_qr_invalid">这不是有效的 Anytime 校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_wrong_label">这似乎是产品/UDI 标签，而不是校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
+    <string name="anytime_setup_qr_accepted">已接受校准二维码 · K=%1$s R=%2$s · %3$d 天</string>
 </resources>

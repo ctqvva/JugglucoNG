@@ -42,10 +42,14 @@ std::string javaExportCalibrationProfile(const char *id) {
 struct Connect {
     std::vector<std::string> paths;
     std::vector<std::string> pulled;
-    bool fail = false;
+    bool fail = false, skipCachedPush = false, failPull = false;
     int pullMirrorCalibrationProfile(crypt_t *, std::string_view id) {
         pulled.emplace_back(id);
-        return 1;
+        return failPull ? 0 : 1;
+    }
+    int pushMirrorCalibrationProfile(crypt_t *pass, const std::string &path, const std::string &json) {
+        if (skipCachedPush) return 2;
+        return senddata(pass, 0, reinterpret_cast<const senddata_t *>(json.data()), json.size(), path);
     }
     bool senddata(crypt_t *, int, const senddata_t *, int, const std::string &path) {
         if (fail) return false;
@@ -146,6 +150,15 @@ int main() {
     assert(con.pulled == (std::vector<std::string>{"OLD", "LATEST"}));
 
     con.paths.clear();
+    con.pulled.clear();
+    con.skipCachedPush = true;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) == 2);
+    assert(con.paths.empty());
+    assert(con.pulled == (std::vector<std::string>{"OLD", "LATEST"}));
+    con.failPull = true;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) == 0);
+    con.skipCachedPush = false;
+    con.failPull = false;
     con.pulled.clear();
     unexportableId = "OLD";
     assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);

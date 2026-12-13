@@ -600,7 +600,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
     }
 
     // @RequiresApi(api = Build.VERSION_CODES.M)
-    private static boolean hasonAvailable = false;
     private static final Set<Long> availableInternetNetworks = ConcurrentHashMap.newKeySet();
     private static final NetworkHandoverPolicy networkHandoverPolicy = new NetworkHandoverPolicy();
     private static final Object networkTransitionLock = new Object();
@@ -725,7 +724,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
                     new ConnectivityManager.NetworkCallback() {
                         @Override
                         public void onAvailable(Network network) {
-                            hasonAvailable = true;
                             availableInternetNetworks.add(networkId(network));
                             {
                                 if (doLog) {
@@ -773,6 +771,7 @@ public class Applic extends Application implements androidx.work.Configuration.P
 
                         @Override
                         public void onCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities) {
+                            if (!doLog) return;
                             var down = networkCapabilities.getLinkDownstreamBandwidthKbps();
                             var up = networkCapabilities.getLinkUpstreamBandwidthKbps();
                             var wifi = networkCapabilities.hasTransport(TRANSPORT_WIFI);
@@ -825,7 +824,6 @@ public class Applic extends Application implements androidx.work.Configuration.P
                             if (wearos) {
                                 MessageSender.reinit();
                             }
-                            // if(hasonAvailable)
                             if (wearos) {
                                 Applic.wakemirrors();
                                 Applic.scheduler.schedule(() -> {
@@ -1180,25 +1178,9 @@ public class Applic extends Application implements androidx.work.Configuration.P
         }
     }
 
-    // static private Runnable updater=null;
-    static private ArrayList<Runnable> updaters = new ArrayList<Runnable>();
-
-    public static void setscreenupdater(Runnable up) {
-        updaters.add(up);
-        // updater=up;
-    }
-
-    public static void removescreenupdater(Runnable up) {
-        updaters.remove(up);
-        // updater=up;
-    }
-
     static void updatescreen() {
         if (app.curve != null)
             app.curve.requestRender();
-        for (var el : updaters)
-            el.run();
-        updaters.clear();
     }
 
     static float headfontsize;
@@ -1375,6 +1357,7 @@ public class Applic extends Application implements androidx.work.Configuration.P
         }
 
         updatescreen();
+        if (isWearable) UiRefreshBus.requestScreenRedraw();
         Notify.showoldglucose();
         return ok;
     }

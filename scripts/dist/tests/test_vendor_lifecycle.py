@@ -259,7 +259,7 @@ class RetiredNativeLibraries(unittest.TestCase):
     RETIRED = {
         'libalgorithm-jni.so', 'libcgat-lib.so', 'libobjectbox-jni.so',
         'libscannative.so', 'libjniPdfium.so', 'libmodpdfium.so',
-        'libmodft2.so', 'libmodpng.so', 'libmarsxlog.so', 'libmmkv.so',
+        'libmodft2.so', 'libmodpng.so', 'libmarsxlog.so', 'libmmkv.so', 'libCALCULATION.so',
     }
 
     def setUp(self):

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Sababta oggolaanshahan loogu baahan yahay</string>
+    <string name="permission_details_without">Waxa dhacaya oggolaanshaha la’aantiis</string>
+    <string name="permission_details_health_title">La jaanqaad Health Connect</string>
+    <string name="permission_details_health_why">Wadaag cabbirrada gulukoosta, soo geli jimicsiyada iyo tallaabooyinka ama oggolow cusboonaysiinta dhaqdhaqaaqa gadaal. Ikhtiyaar kastaa wuxuu leeyahay oggolaansho u gaar ah.</string>
+    <string name="permission_details_health_without">Hawlaha Health Connect ee aad diiddo way dansanaanayaan. Weli waad heli kartaa oo ka arki kartaa cabbirrada gulukoosta abka.</string>
+    <string name="permission_details_notifications_title">Arag cabbirrada iyo digniinaha</string>
+    <string name="permission_details_notifications_why">Ogeysiisyadu waxay muujin karaan gulukoosta hadda, digniinaha iyo xaaladda isku xidhka markaad adeegsanayso ab kale.</string>
+    <string name="permission_details_notifications_without">Android wuu qarin doonaa ogeysiisyadan. Weli cabbirrada waad ka arki kartaa abka.</string>
+    <string name="permission_details_nearby_title">Ku xidh dareemayaashaada</string>
+    <string name="permission_details_nearby_why">Bluetooth wuxuu abka u oggolaanayaa inuu helo oo ku xidhmo dareemayaasha gulukoosta ee la jaanqaadaya ee kuu dhow, cabbirradana si toos ah u helo.</string>
+    <string name="permission_details_nearby_without">Isku xidhka tooska ah ee Bluetooth ee dareemayaashu ma shaqayn doono. Weli cabbirro ayaad qalab kale uga heli kartaa shabakadda.</string>
+    <string name="permission_details_camera_title">Iskaan garee koodhadhka dejinta</string>
+    <string name="permission_details_camera_why">Abku wuxuu adeegsadaa kamaradda si uu u akhriyo koodhadhka QR iyo koodhadhka kale ee dejinta markaad doorato iskaanka.</string>
+    <string name="permission_details_camera_without">Iskaanka kamaradda lama heli doono. Waxaad gacanta ku geli kartaa koodhka marka dejintu kuu oggolaato.</string>
+</resources>

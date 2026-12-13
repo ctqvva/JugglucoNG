@@ -104,6 +104,24 @@ class WearJournalSyncCodecTests {
     }
 
     @Test
+    fun repeatedPayloadsWithAnAmountlessNoteAndAPresetCompareEqual() {
+        val data = payload(
+            enabled = true,
+            entries = listOf(Triple(9_000L, 8L, WearJournalSync.TYPE_NOTE to Float.NaN)),
+            titles = listOf("Note"),
+            presets = listOf(3L to "Rapid"),
+        )
+        val first = WearJournalSync.decode(data)
+        val resend = WearJournalSync.decode(data)
+        assertTrue(first.entries.single().amount.isNaN())
+        assertTrue(first.presets.single().units.isNaN())
+        assertEquals(first.entries, resend.entries)
+        assertEquals(first.presets, resend.presets)
+        assertEquals(first, resend)
+        assertEquals(first.hashCode(), resend.hashCode())
+    }
+
+    @Test
     fun aV1PayloadStillDecodesWithoutTheNewFields() {
         // An older phone sends no preset id and no curve; the watch must read
         // the entries it can rather than reject the whole journal, and a

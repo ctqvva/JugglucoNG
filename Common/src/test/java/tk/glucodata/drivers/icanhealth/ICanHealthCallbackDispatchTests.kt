@@ -60,7 +60,7 @@ class ICanHealthCallbackDispatchTests {
 
     @Test fun repairAttemptsBelongToAcceptedFirstChunkDispatchNotScheduling() {
         val schedule = manager.substringAfter("private fun scheduleCorrectCodeWrite(")
-            .substringBefore("private fun scheduleCorrectCodeRecheck()")
+            .substringBefore("private fun startObservingCorrectCode(")
         assertFalse(schedule.contains("repairState.startWrite"))
         val dispatch = manager.substringAfter("private fun drainGattQueue()")
             .substringBefore("private fun reconnectAlarmPendingIntent(")

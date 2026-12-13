@@ -209,6 +209,7 @@ object AlertRepository {
         prefs.edit {
             putString(KEY_NOTIFICATION_DISMISS_ACTION, action.name)
         }
+        runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
 
     /**
@@ -226,6 +227,7 @@ object AlertRepository {
         prefs.edit {
             putInt(KEY_SAME_DIRECTION_SUPPRESSION_MINUTES, sanitizeSameDirectionSuppressionMinutes(minutes))
         }
+        runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
 
     /** Whether acknowledged rising-side alerts may cover HIGH during the quiet period. */
@@ -240,6 +242,7 @@ object AlertRepository {
         prefs.edit {
             putBoolean(KEY_ACKNOWLEDGED_HIGH_COVERAGE, enabled)
         }
+        runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
 
     private fun sanitizeSameDirectionSuppressionMinutes(minutes: Int): Int {
@@ -469,6 +472,50 @@ object AlertRepository {
     }
 
     /**
+     * Watch: applies a complete built-in alert configuration mirrored from the phone.
+     *
+     * Marks legacy default-threshold migration complete so a phone-authored threshold
+     * matching a retired default (such as High 10.0 mmol/L) is never rewritten to the
+     * newer default on a subsequent load, and skips echoing back to the phone.
+     */
+    fun applySyncedConfigFromPhone(config: AlertConfig) {
+        ensureHiddenLegacyAlertCleanup()
+        synchronized(this) {
+            if (!defaultThresholdMigrationDone) {
+                prefs.edit { putBoolean(DEFAULT_THRESHOLD_MIGRATION_KEY, true) }
+                defaultThresholdMigrationDone = true
+            }
+        }
+        val previousLoss = if (config.type == AlertType.LOSS) loadConfig(AlertType.LOSS) else null
+        saveToPrefs(config)
+        prefs.edit {
+            putBoolean(keyOverrideDndFromPhone(config.type.id), true)
+        }
+        syncNativeAlarmSettings(config, resetLossTimer = false)
+        if (config.type == AlertType.LOSS && config.enabled &&
+            previousLoss != null && (!previousLoss.enabled || previousLoss.durationMinutes != config.durationMinutes)
+        ) {
+            tk.glucodata.SuperGlucoseAlarms.rescheduleLossAlarmFromLastReading(!previousLoss.enabled)
+        }
+    }
+
+    /** Watch: applies phone-owned global alert evaluation/dismiss preferences without echoing. */
+    fun applySyncedGlobalsFromPhone(
+        sameDirectionSuppressionMinutes: Int,
+        acknowledgedHighCoverageEnabled: Boolean,
+        notificationDismissAction: AlertNotificationDismissAction,
+    ) {
+        prefs.edit {
+            putInt(
+                KEY_SAME_DIRECTION_SUPPRESSION_MINUTES,
+                sanitizeSameDirectionSuppressionMinutes(sameDirectionSuppressionMinutes),
+            )
+            putBoolean(KEY_ACKNOWLEDGED_HIGH_COVERAGE, acknowledgedHighCoverageEnabled)
+            putString(KEY_NOTIFICATION_DISMISS_ACTION, notificationDismissAction.name)
+        }
+    }
+
+    /**
      * Save configuration for an alert type.
      * For legacy types, writes to both SharedPreferences and Natives.
      */
@@ -488,6 +535,7 @@ object AlertRepository {
         // change; on the watch this is a no-op, since a watch-side change has
         // already gone through the phone to get here.
         runCatching { tk.glucodata.WearToggleSync.push() }
+        runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
     
     private fun saveToPrefs(config: AlertConfig) {
@@ -544,7 +592,7 @@ object AlertRepository {
         }
     }
     
-    private fun syncNativeAlarmSettings(config: AlertConfig) {
+    private fun syncNativeAlarmSettings(config: AlertConfig, resetLossTimer: Boolean = true) {
         val typeId = config.type.id
 
         // Compose alert settings must not silently toggle hidden legacy-only alert types
@@ -571,7 +619,7 @@ object AlertRepository {
                 config.flashEnabled,
                 config.vibrationEnabled
             );
-            if (config.type == AlertType.LOSS && config.enabled) {
+            if (resetLossTimer && config.type == AlertType.LOSS && config.enabled) {
                 SuperGattCallback.glucosealarms?.setLossAlarm()
             }
         } else if (typeId == AlertType.VERY_LOW.id || typeId == AlertType.VERY_HIGH.id ||

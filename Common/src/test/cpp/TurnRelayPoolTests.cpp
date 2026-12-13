@@ -1,6 +1,8 @@
 #include "net/ICE/TurnRelayPool.hpp"
 #include "net/ICE/TurnStreamFrames.hpp"
 #include "net/ICE/TurnTokenResponse.hpp"
+// Exercise the real wire log gate without writing to the app log.
+#define LOGGER(format, value) static_cast<void>(value)
 #include "net/ICE/IceLogPrivacy.hpp"
 #include <array>
 #include <cassert>
@@ -14,10 +16,28 @@ TurnRelay relay(std::string host, TurnRelayTransport transport = TurnRelayTransp
 }
 
 int main() {
-    assert(iceLogContainsCredentials("Got username: synthetic-user"));
-    assert(iceLogContainsCredentials("STUN integrity check failed, password=\"synthetic\""));
-    assert(iceLogContainsCredentials("Parsed remote description: ufrag=\"synthetic\", pwd=\"secret\""));
-    assert(!iceLogContainsCredentials("TURN authentication failed"));
+#if defined(NOLOG)
+    static_assert(iceJuiceLogLevel == JUICE_LOG_LEVEL_NONE);
+#elif defined(JUGGLUCO_ICE_WIRE_TRACE)
+    static_assert(iceJuiceLogLevel == JUICE_LOG_LEVEL_VERBOSE);
+#else
+    static_assert(iceJuiceLogLevel == JUICE_LOG_LEVEL_WARN);
+#endif
+    int wireArgumentsEvaluated=0;
+    LOGGERICEWIRE("%d",++wireArgumentsEvaluated);
+#if defined(JUGGLUCO_ICE_WIRE_TRACE) && !defined(NOLOG)
+    assert(wireArgumentsEvaluated==1);
+#else
+    assert(wireArgumentsEvaluated==0);
+#endif
+    assert(iceLogContainsPrivateDetails("STUN local ufrag check failed, expected=\"current\", actual=\"previous\""));
+    assert(iceLogContainsPrivateDetails("Failed to parse remote SDP candidate: synthetic candidate"));
+    assert(iceLogContainsPrivateDetails("a=candidate: synthetic candidate"));
+    assert(iceLogContainsPrivateDetails("Failed to parse candidate: synthetic candidate"));
+    assert(iceLogContainsPrivateDetails("Got username: synthetic-user"));
+    assert(iceLogContainsPrivateDetails("STUN integrity check failed, password=\"synthetic\""));
+    assert(iceLogContainsPrivateDetails("Parsed remote description: ufrag=\"synthetic\", pwd=\"secret\""));
+    assert(!iceLogContainsPrivateDetails("TURN authentication failed"));
     const auto token=TurnTokenReader(R"({"ice_servers":[{"username":"nested"}],"password":"p\/ass","ttl":600,"username":"\u0075ser"})").read();
     assert(token && token->username=="user" && token->password=="p/ass" && token->ttlSeconds==600);
     const auto quotedTtl=TurnTokenReader(R"({"username":"u","password":"p","ttl":"86400"})").read();

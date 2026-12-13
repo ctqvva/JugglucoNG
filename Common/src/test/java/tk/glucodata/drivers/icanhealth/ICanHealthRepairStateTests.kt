@@ -116,4 +116,42 @@ class ICanHealthRepairStateTests {
         state.observeSequence(9516, stall + 1) // an older packet is not forward progress
         assertEquals(retry, state.decisionAt(2 * stall - 1))
     }
+
+    @Test fun statusProbeDueAllowsOneBoundedProbeAfterAMissedReadingWindow() {
+        val state = stalled()
+        state.statusProbeRequested(143_000L)
+        assertFalse(state.statusProbeDue(165_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(0L))
+        // A reading window at 180s elapsed after the 143s probe; allow one probe immediately.
+        assertFalse(state.statusProbeDue(187_000L))
+        assertTrue(state.statusProbeDueForMissedWindow(180_000L))
+        state.statusProbeRequested(187_000L)
+        // Rapid reconnects within the same missed window remain throttled.
+        assertFalse(state.statusProbeDue(195_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(180_000L))
+        assertFalse(state.statusProbeDue(240_000L))
+        assertFalse(state.statusProbeDueForMissedWindow(180_000L))
+        // Normal 60s throttle or the next missed window opens probing again.
+        assertTrue(state.statusProbeDue(247_000L))
+        state.statusProbeRequested(330_000L)
+        assertTrue(state.statusProbeDueForMissedWindow(360_000L))
+    }
+    @Test fun explicitRejectionsBackOffPerFactorySerialUntilACompletedWrite() {
+        val state = stalled()
+        var now = 100L
+        val factorySerial = "ABC0000005900"
+        for (minutes in listOf(1, 2, 4, 8, 16, 32, 60, 60)) {
+            state.recordF2Rejection(factorySerial, now)
+            val delay = minutes * 60_000L
+            state.selectSensor("verified-$now")
+            state.observeSequence(9522, now + 1)
+            assertEquals(delay - 1, state.f2RejectionRemainingMs(factorySerial, now + 1))
+            assertEquals(0, state.f2RejectionRemainingMs("ABC0000005800", now))
+            now += delay
+            assertEquals(0, state.f2RejectionRemainingMs(factorySerial, now))
+        }
+        state.clearF2Rejection(factorySerial)
+        state.recordF2Rejection(factorySerial, now)
+        assertEquals(60_000L, state.f2RejectionRemainingMs(factorySerial, now))
+    }
 }

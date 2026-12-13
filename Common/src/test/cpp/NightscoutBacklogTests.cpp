@@ -33,12 +33,19 @@ constexpr int interval = 60;
 struct Sensor {
     std::vector<uint32_t> times;
     int nightiter = 0;
+    bool populated = true;
+    bool follower = false;
+    bool loaded = true;
+    bool finished = false;
+    uint32_t endtime = 0;
+    uint32_t largemaxtime = 0;
+    int opens = 0;
 };
 
 /* The phone's store, the uploader's settings and a Nightscout that remembers what it got. */
 struct World {
     std::vector<Sensor> sensors;
-    int nightsensor = 0;
+    uint32_t mintime = 0;
     RecentUploads<8> recents;
     bool wake = false; // a live reading is waiting (wakestream)
     int requests = 0;
@@ -57,15 +64,43 @@ struct World {
             Sensor sensor;
             for (int index = 0; index < lengths[id]; index++)
                 sensor.times.push_back(1000000u * (id + 1) + index * interval);
+            if (!sensor.times.empty()) {
+                sensor.endtime = sensor.times.back();
+                sensor.largemaxtime = sensor.times.front() + 15u * 24u * 60u * 60u;
+            }
             sensors.push_back(std::move(sensor));
         }
     }
 
     int last() const { return static_cast<int>(sensors.size()) - 1; }
 
+    SensorSlotMeta inspect(int sensorid) const {
+        SensorSlotMeta meta{};
+        if (sensorid < 0 || sensorid >= static_cast<int>(sensors.size()))
+            return meta;
+        const Sensor &s = sensors[sensorid];
+        meta.populated = s.populated;
+        meta.follower = s.follower;
+        return meta;
+    }
+
+    Sensor &openSensor(int sensorid) {
+        Sensor &s = sensors[sensorid];
+        if (!s.loaded) {
+            s.loaded = true;
+            s.opens++;
+        }
+        return s;
+    }
+
     void appendLive(int sensorid) {
-        auto &times = sensors[sensorid].times;
-        times.push_back(times.back() + interval);
+        auto &sensor = sensors[sensorid];
+        auto &times = sensor.times;
+        const uint32_t next = times.empty() ? std::max(mintime + interval, 1000000u) : times.back() + interval;
+        times.push_back(next);
+        sensor.loaded = true;
+        sensor.finished = false;
+        sensor.endtime = next;
         wake = true;
     }
 
@@ -92,15 +127,18 @@ struct World {
 
     bool uploadRecent(int sensorid) {
         const auto &times = sensors[sensorid].times;
-        if (times.empty())
+        for (int iter = static_cast<int>(times.size()) - 1; iter >= 0; --iter) {
+            if (times[iter] <= mintime)
+                continue;
+            // Not pruned: the newest reading is far ahead of the cursor, which releases the ranges.
+            if (recents.covered(sensorid, times[iter]))
+                return true;
+            if (!send(sensorid, times[iter]))
+                return false;
+            const uint32_t before = (iter > 0 && times[iter - 1] > mintime) ? times[iter - 1] : 0;
+            recents.remember(sensorid, times[iter], before);
             return true;
-        const int iter = static_cast<int>(times.size()) - 1;
-        // Not pruned: the newest reading is far ahead of the cursor, which releases the ranges.
-        if (recents.covered(sensorid, times[iter]))
-            return true;
-        if (!send(sensorid, times[iter]))
-            return false;
-        recents.remember(sensorid, times[iter], iter > 0 ? times[iter - 1] : 0);
+        }
         return true;
     }
 
@@ -112,10 +150,13 @@ struct World {
     }
 
     bool everythingSent() const {
-        for (size_t id = 0; id < sensors.size(); id++)
+        for (size_t id = 0; id < sensors.size(); id++) {
+            if (!sensors[id].populated || sensors[id].follower)
+                continue;
             for (uint32_t time : sensors[id].times)
-                if (!received.count({static_cast<int>(id), time}))
+                if (time > mintime && !received.count({static_cast<int>(id), time}))
                     return false;
+        }
         return true;
     }
 
@@ -123,93 +164,129 @@ struct World {
     void restart() {
         recents.clear();
         wake = false;
+        for (auto &sensor : sensors)
+            sensor.loaded = false;
+    }
+
+    /* Explicit Resend (reset() in uploader.cpp): resets every sensor cursor and loads slots. */
+    void resendReset() {
+        recents.clear();
+        for (int id = 0; id <= last(); id++) {
+            if (sensors[id].populated) {
+                openSensor(id).nightiter = 0;
+            }
+        }
     }
 };
 
 /* uploadCGM3(): one request per reading. */
 Pass passV3(World &world, bool prioritizeRecent) {
     world.passes++;
-    const Sweep swept = sweep(world.last(), world.nightsensor, [&](const int sensorid) -> Turn {
-        Sensor &sensor = world.sensors[sensorid];
-        const int len = static_cast<int>(sensor.times.size());
-        const int left = len - sensor.nightiter;
-        if (left < 0)
-            return Turn::idle;
-        if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
-            return Turn::failed;
-        return drainEach(
-            sensor.nightiter, len, [&] { return sensor.nightiter; },
-            [&](const int pos) -> Item {
-                const uint32_t time = sensor.times[pos];
-                world.recents.prune(sensorid, time);
-                if (world.recents.covered(sensorid, time))
-                    return Item::covered;
-                return world.send(sensorid, time) ? Item::sent : Item::refused;
-            },
-            [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
-            [&] { return world.wake; });
-    });
-    world.nightsensor = swept.nightsensor;
-    return swept.pass;
+    return sweepSensors(
+        world.last(),
+        [&](const int sensorid) { return world.inspect(sensorid); },
+        [&](const int sensorid) -> Turn {
+            Sensor &sensor = world.openSensor(sensorid);
+            if (!sensor.populated || sensor.follower)
+                return Turn::idle;
+            const int len = static_cast<int>(sensor.times.size());
+            if (len == 0)
+                return Turn::idle;
+            const int left = len - sensor.nightiter;
+            if (left <= 0)
+                return Turn::idle;
+            const uint32_t maxTail = maxValidTimeInRange(
+                sensor.nightiter, len, [&](const int pos) { return sensor.times[pos]; });
+            if (maxTail <= world.mintime)
+                return Turn::idle;
+            if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
+                return Turn::failed;
+            return drainEach(
+                sensor.nightiter, len, [&] { return sensor.nightiter; },
+                [&](const int pos) -> Item {
+                    const uint32_t time = sensor.times[pos];
+                    if (time <= world.mintime)
+                        return Item::skip;
+                    world.recents.prune(sensorid, time);
+                    if (world.recents.covered(sensorid, time))
+                        return Item::covered;
+                    return world.send(sensorid, time) ? Item::sent : Item::refused;
+                },
+                [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
+                [&] { return world.wake; });
+        });
 }
 
 /* uploadCGM(): one request per chunk of up to 40, then 120, readings. */
 Pass passV1(World &world, bool prioritizeRecent) {
     world.passes++;
-    const Sweep swept = sweep(world.last(), world.nightsensor, [&](const int sensorid) -> Turn {
-        Sensor &sensor = world.sensors[sensorid];
-        const int len = static_cast<int>(sensor.times.size());
-        const int left = len - sensor.nightiter;
-        if (left < 0)
-            return Turn::idle;
-        if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
-            return Turn::failed;
-        return drainChunks(
-            sensor.nightiter, len, [&] { return sensor.nightiter; },
-            [](const int pos) { return pos < 120 ? 40 : 120; },
-            [&](const int pos, const int end) -> Chunk {
-                std::vector<uint32_t> batch;
-                for (int iter = pos; iter < end; iter++) {
-                    const uint32_t time = sensor.times[iter];
-                    world.recents.prune(sensorid, time);
-                    if (!world.recents.covered(sensorid, time))
-                        batch.push_back(time);
-                }
-                if (batch.empty())
-                    return Chunk::nothing;
-                // The chunk is one request, and nothing in it is stored unless it is accepted.
-                world.requests++;
-                if (world.refuse && world.refuse(world))
-                    return Chunk::refused;
-                if (world.conflict && world.conflict(world))
-                    return Chunk::conflict;
-                for (const uint32_t time : batch) {
-                    world.received[{sensorid, time}]++;
-                    world.arrivedAt.emplace(std::make_pair(sensorid, time), world.requests);
-                }
-                if (world.afterRequest)
-                    world.afterRequest(world);
-                return Chunk::sent;
-            },
-            [&](const int pos, const int end) -> Turn {
-                // uploadV1ChunkIndividually(): the same readings, a request each.
-                return drainEach(
-                    pos, end, [&] { return sensor.nightiter; },
-                    [&](const int at) -> Item {
-                        const uint32_t time = sensor.times[at];
+    return sweepSensors(
+        world.last(),
+        [&](const int sensorid) { return world.inspect(sensorid); },
+        [&](const int sensorid) -> Turn {
+            Sensor &sensor = world.openSensor(sensorid);
+            if (!sensor.populated || sensor.follower)
+                return Turn::idle;
+            const int len = static_cast<int>(sensor.times.size());
+            if (len == 0)
+                return Turn::idle;
+            const int left = len - sensor.nightiter;
+            if (left <= 0)
+                return Turn::idle;
+            const uint32_t maxTail = maxValidTimeInRange(
+                sensor.nightiter, len, [&](const int pos) { return sensor.times[pos]; });
+            if (maxTail <= world.mintime)
+                return Turn::idle;
+            if (prioritizeRecent && left > 1 && !world.uploadRecent(sensorid))
+                return Turn::failed;
+            return drainChunks(
+                sensor.nightiter, len, [&] { return sensor.nightiter; },
+                [](const int pos) { return pos < 120 ? 40 : 120; },
+                [&](const int pos, const int end) -> Chunk {
+                    std::vector<uint32_t> batch;
+                    for (int iter = pos; iter < end; iter++) {
+                        const uint32_t time = sensor.times[iter];
+                        if (time <= world.mintime)
+                            continue;
                         world.recents.prune(sensorid, time);
-                        if (world.recents.covered(sensorid, time))
-                            return Item::covered;
-                        return world.send(sensorid, time) ? Item::sent : Item::refused;
-                    },
-                    [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
-                    [&] { return world.wake; });
-            },
-            [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
-            [&] { return world.wake; });
-    });
-    world.nightsensor = swept.nightsensor;
-    return swept.pass;
+                        if (!world.recents.covered(sensorid, time))
+                            batch.push_back(time);
+                    }
+                    if (batch.empty())
+                        return Chunk::nothing;
+                    // The chunk is one request, and nothing in it is stored unless it is accepted.
+                    world.requests++;
+                    if (world.refuse && world.refuse(world))
+                        return Chunk::refused;
+                    if (world.conflict && world.conflict(world))
+                        return Chunk::conflict;
+                    for (const uint32_t time : batch) {
+                        world.received[{sensorid, time}]++;
+                        world.arrivedAt.emplace(std::make_pair(sensorid, time), world.requests);
+                    }
+                    if (world.afterRequest)
+                        world.afterRequest(world);
+                    return Chunk::sent;
+                },
+                [&](const int pos, const int end) -> Turn {
+                    // uploadV1ChunkIndividually(): the same readings, a request each.
+                    return drainEach(
+                        pos, end, [&] { return sensor.nightiter; },
+                        [&](const int at) -> Item {
+                            const uint32_t time = sensor.times[at];
+                            if (time <= world.mintime)
+                                return Item::skip;
+                            world.recents.prune(sensorid, time);
+                            if (world.recents.covered(sensorid, time))
+                                return Item::covered;
+                            return world.send(sensorid, time) ? Item::sent : Item::refused;
+                        },
+                        [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
+                        [&] { return world.wake; });
+                },
+                [&](const int next) { sensor.nightiter = std::max(sensor.nightiter, next); },
+                [&] { return world.wake; });
+        });
 }
 
 using PassFn = Pass (*)(World &, bool);
@@ -355,7 +432,6 @@ void aRefusalLeavesTheLowerBoundAlone(PassFn pass) {
     const Pass first = pass(world, false);
 
     CHECK(first == Pass::failed);
-    CHECK(world.nightsensor == 0);
     CHECK(world.received.count({2, world.sensors[2].times.back()}) == 1);
 
     runUntilQuiet(world, pass);
@@ -490,7 +566,6 @@ void aRefusalWhileSendingOneByOneLeavesTheCursorAtTheReading() {
     CHECK(first == Pass::failed);
     // Request 1 was the array, 2..8 stored seven readings, 9 was refused.
     CHECK(world.sensors[1].nightiter == 7);
-    CHECK(world.nightsensor == 0);
     world.refuse = nullptr;
     runUntilQuiet(world, &passV1);
     CHECK(world.everythingSent());
@@ -520,37 +595,360 @@ void liveReadingsAfterAGapAreNotSentTwice(PassFn pass, int every) {
 
 // ---------------------------------------------------------------------------------------
 
-void sweepBookkeeping() {
-    // Ran to the end: the bound rises to the lowest sensor that still had work.
-    {
-        const auto swept = sweep(4, 0, [](int id) { return id == 3 || id == 2 ? Turn::busy : Turn::idle; });
-        CHECK(swept.pass == Pass::done);
-        CHECK(swept.nightsensor == 2);
+void nonmonotonicSensorOrderingDoesNotSkipLowerSlot(PassFn pass) {
+    // Reproduces the 1.3.3-Alpha incident shape:
+    //   slot 0: newer sensor (started Nov 17, readings within 30d window, marked finished)
+    //   slot 1: ancient unloaded finished sensor (Sep, outside 30d window)
+    //   slot 2: older sensor spanning the 30d cutoff (what firstafter(mintime) returned as 2)
+    //   slot 3: newest-slot sensor (Nov 17..30)
+    // Previously, firstafter(mintime) returned 2 and sweep(3, 2) skipped slot 0 permanently.
+    constexpr uint32_t day = 24u * 60u * 60u;
+    constexpr uint32_t mintime = 1793881767u; // Nov 5
+    World world({});
+    world.mintime = mintime;
+
+    // Slot 0: started Nov 17 (after slot 2), active/recent readings up to Dec 5, finished=1.
+    Sensor slot0;
+    slot0.loaded = false;
+    slot0.finished = true;
+    slot0.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 60; i++)
+        slot0.times.push_back(mintime + 29u * day + i * interval);
+    slot0.endtime = slot0.times.back();
+
+    // Slot 1: ancient Sep sensor, unloaded and well outside the 30d window.
+    Sensor slot1;
+    slot1.loaded = false;
+    slot1.finished = true;
+    slot1.endtime = mintime - 42u * day;
+    slot1.largemaxtime = mintime - 41u * day;
+    for (int i = 0; i < 30; i++)
+        slot1.times.push_back(mintime - 43u * day + i * interval);
+
+    // Slot 2: spans the 30d boundary (half <= mintime, half > mintime).
+    Sensor slot2;
+    slot2.loaded = false;
+    slot2.finished = true;
+    slot2.largemaxtime = mintime + 13u * day;
+    for (int i = 0; i < 20; i++)
+        slot2.times.push_back(mintime - (20 - i) * interval);
+    for (int i = 1; i <= 40; i++)
+        slot2.times.push_back(mintime + i * interval);
+    slot2.endtime = slot2.times.back();
+
+    // Slot 3: Nov 17..30.
+    Sensor slot3;
+    slot3.loaded = false;
+    slot3.finished = true;
+    slot3.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 50; i++)
+        slot3.times.push_back(mintime + 18u * day + i * interval);
+    slot3.endtime = slot3.times.back();
+
+    world.sensors = {slot0, slot1, slot2, slot3};
+
+    runUntilQuiet(world, pass);
+
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+    // Slot 0 (lower numeric slot than chronological boundary slot 2) must be uploaded.
+    for (uint32_t t : world.sensors[0].times)
+        CHECK(world.received.count({0, t}) == 1);
+    // Slot 1's readings are all <= mintime so none are sent.
+    for (uint32_t t : world.sensors[1].times)
+        CHECK(world.received.count({1, t}) == 0);
+    // Slot 2's pre-window readings must stay excluded; in-window readings must be uploaded.
+    for (uint32_t t : world.sensors[2].times)
+        CHECK(world.received.count({2, t}) == (t > mintime ? 1u : 0u));
+}
+
+void explicitResendReconsidersLowerSlotAfterNonmonotonicOrder(PassFn pass) {
+    constexpr uint32_t day = 24u * 60u * 60u;
+    constexpr uint32_t mintime = 1793881767u;
+    World world({});
+    world.mintime = mintime;
+
+    Sensor slot0;
+    slot0.loaded = false;
+    slot0.finished = true;
+    slot0.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 45; i++)
+        slot0.times.push_back(mintime + 29u * day + i * interval);
+    slot0.endtime = slot0.times.back();
+
+    Sensor slot1;
+    slot1.loaded = false;
+    slot1.finished = true;
+    slot1.endtime = mintime - 42u * day;
+    slot1.largemaxtime = mintime - 41u * day;
+    for (int i = 0; i < 20; i++)
+        slot1.times.push_back(mintime - 43u * day + i * interval);
+
+    Sensor slot2;
+    slot2.loaded = false;
+    slot2.finished = true;
+    slot2.largemaxtime = mintime + 13u * day;
+    for (int i = 0; i < 10; i++)
+        slot2.times.push_back(mintime - (10 - i) * interval);
+    for (int i = 1; i <= 35; i++)
+        slot2.times.push_back(mintime + i * interval);
+    slot2.endtime = slot2.times.back();
+
+    Sensor slot3;
+    slot3.loaded = false;
+    slot3.finished = true;
+    slot3.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 40; i++)
+        slot3.times.push_back(mintime + 18u * day + i * interval);
+    slot3.endtime = slot3.times.back();
+
+    world.sensors = {slot0, slot1, slot2, slot3};
+    runUntilQuiet(world, pass);
+    CHECK(world.everythingSent());
+
+    // Explicit Resend resets every sensor's nightiter and re-runs the full sweep.
+    world.resendReset();
+    world.received.clear();
+    runUntilQuiet(world, pass);
+
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+    for (uint32_t t : world.sensors[0].times)
+        CHECK(world.received.count({0, t}) == 1);
+    for (uint32_t t : world.sensors[1].times)
+        CHECK(world.received.count({1, t}) == 0);
+}
+
+void reactivatedOrLateHistoryLowerSlotIsReconsidered(PassFn pass) {
+    // Pass 1: slot 0 is idle (no data yet), slot 1 is an extended-life sensor past its nominal
+    // largemaxtime that is currently caught up, slot 2 uploads and finishes (previously raising
+    // nightsensor to 2).
+    // Pass 2: slot 0 receives late history / live readings and slot 1 (extended-life, even after
+    // restart with finished=false) receives a new reading. Both must be uploaded without resending
+    // anything from slot 2.
+    constexpr uint32_t day = 24u * 60u * 60u;
+    constexpr uint32_t mintime = 1793881767u;
+    World world({});
+    world.mintime = mintime;
+
+    Sensor slot0; // initially empty
+    slot0.loaded = false;
+    slot0.finished = false;
+    slot0.endtime = 0;
+    slot0.largemaxtime = mintime + 14u * day;
+
+    Sensor slot1; // extended-life sensor whose activation date is > 30 days ago
+    slot1.loaded = false;
+    slot1.finished = false;
+    slot1.largemaxtime = mintime - 5u * day; // nominal end > 30d ago
+    for (int i = 0; i < 10; i++)
+        slot1.times.push_back(mintime + 10u * day + i * interval);
+    slot1.endtime = slot1.times.back();
+    slot1.nightiter = 10; // already caught up
+
+    Sensor slot2;
+    slot2.loaded = false;
+    slot2.finished = false;
+    slot2.largemaxtime = mintime + 20u * day;
+    for (int i = 0; i < 50; i++)
+        slot2.times.push_back(mintime + 15u * day + i * interval);
+    slot2.endtime = slot2.times.back();
+
+    world.sensors = {slot0, slot1, slot2};
+    for (uint32_t t : world.sensors[1].times)
+        world.received[{1, t}] = 1;
+
+    runUntilQuiet(world, pass);
+    CHECK(world.everythingSent());
+    const int requestsAfterPass1 = world.requests;
+
+    // Simulate process restart, then late readings arrive on lower-index slots 0 and 1.
+    world.restart();
+    const uint32_t late0 = mintime + 25u * day;
+    world.sensors[0].times.push_back(late0);
+    world.sensors[0].endtime = late0;
+    world.sensors[0].loaded = true;
+
+    const uint32_t ext1 = mintime + 26u * day;
+    world.sensors[1].times.push_back(ext1);
+    world.sensors[1].endtime = ext1;
+    // Leave slot 1 unloaded with finished=false and largemaxtime <= mintime to verify restart safety.
+    world.sensors[1].loaded = false;
+
+    runUntilQuiet(world, pass);
+
+    CHECK(world.received.count({0, late0}) == 1);
+    CHECK(world.received.count({1, ext1}) == 1);
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0); // slot 2 was NOT resent
+    CHECK(world.requests > requestsAfterPass1);
+}
+
+void completedSensorCursorPreservedAcrossPasses(PassFn pass) {
+    World world({20, 40, 60});
+    runUntilQuiet(world, pass);
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+    const int requestsBefore = world.requests;
+
+    // A quiet pass reconsiders all slots via their persisted nightiter and sends 0 requests.
+    CHECK(pass(world, false) == Pass::done);
+    CHECK(world.requests == requestsBefore);
+
+    // One new reading on slot 0 sends only that reading; slots 1 and 2 resend nothing.
+    world.appendLive(0);
+    runUntilQuiet(world, pass);
+    CHECK(world.requests == requestsBefore + 1);
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+}
+
+void nonmonotonicPollTimestampsWithinSingleSensor(PassFn pass) {
+    // Regression for P1: storage positions within one sensor are not guaranteed monotonic
+    // (e.g. indexed poll writes or clock jumps). Having the final storage slot <= mintime
+    // must NOT exclude earlier storage positions containing eligible (> mintime) readings.
+    constexpr uint32_t mintime = 1793881767u;
+    for (const bool prioritize : {false, true}) {
+        World world({});
+        world.mintime = mintime;
+
+        Sensor s;
+        s.times = {
+            mintime - 300u,
+            mintime + 600u,  // eligible
+            0u,              // invalid/empty hole
+            mintime + 1200u, // eligible
+            mintime - 120u,  // nonmonotonic final storage slot <= mintime
+        };
+        world.sensors = {s};
+
+        CHECK(pass(world, prioritize) == Pass::done);
+
+        CHECK(world.received.count({0, mintime + 600u}) == 1);
+        CHECK(world.received.count({0, mintime + 1200u}) == 1);
+        CHECK(world.received.count({0, mintime - 300u}) == 0);
+        CHECK(world.received.count({0, mintime - 120u}) == 0);
+        CHECK(world.received.count({0, 0u}) == 0);
+        CHECK(world.duplicates() == 0);
     }
-    // Nothing to do anywhere: the bound is not moved.
+}
+
+void staleRosterMetadataAfterRestartStillUploadsEligiblePolls(PassFn pass) {
+    // Regression for P2: after a restart, a sensor may have stale sensors.dat metadata
+    // (finished=true, endtime <= mintime, largemaxtime <= mintime) while its persisted
+    // polls.dat holds eligible readings > mintime (e.g. extended-life sensor marked finished
+    // without refreshing endtime, restored backup, or historically corrected/rewound sensor).
+    constexpr uint32_t day = 24u * 60u * 60u;
+    constexpr uint32_t mintime = 1793881767u;
+    World world({});
+    world.mintime = mintime;
+
+    // Slot 0: stale metadata (finished + endtime & largemaxtime > 30d old), yet persisted
+    // polls contain eligible readings > mintime with nightiter rewound to 0.
+    Sensor slot0;
+    slot0.finished = true;
+    slot0.endtime = mintime - 40u * day;
+    slot0.largemaxtime = mintime - 39u * day;
+    slot0.times = {
+        mintime - 41u * day,
+        mintime + 20u * day,
+        mintime + 20u * day + interval,
+    };
+    slot0.nightiter = 0;
+
+    // Slot 1: already caught-up newer sensor whose acknowledged readings must not be resent.
+    Sensor slot1;
+    slot1.finished = false;
+    slot1.largemaxtime = mintime + 28u * day;
+    for (int i = 0; i < 20; i++)
+        slot1.times.push_back(mintime + 15u * day + i * interval);
+    slot1.endtime = slot1.times.back();
+    slot1.nightiter = 20;
+
+    world.sensors = {slot0, slot1};
+    for (uint32_t t : world.sensors[1].times)
+        world.received[{1, t}] = 1;
+
+    // Simulate process restart (all sensors unloaded).
+    world.restart();
+    CHECK(!world.sensors[0].loaded);
+
+    runUntilQuiet(world, pass);
+
+    CHECK(world.sensors[0].opens == 1);
+    CHECK(world.received.count({0, mintime + 20u * day}) == 1);
+    CHECK(world.received.count({0, mintime + 20u * day + interval}) == 1);
+    CHECK(world.received.count({0, mintime - 41u * day}) == 0);
+    CHECK(world.everythingSent());
+    CHECK(world.duplicates() == 0);
+}
+
+void slotDecisionAndSweepRules() {
+    // Empty slot is skipped without opening.
+    CHECK(decideSlot(SensorSlotMeta{.populated = false}) == SlotDecision::skipEmpty);
+    // Nightscout follower (NSF-*) is skipped without opening.
+    CHECK(decideSlot(SensorSlotMeta{.populated = true, .follower = true}) == SlotDecision::skipFollower);
+    // Any populated non-follower slot is included (stale roster metadata cannot exclude it).
+    CHECK(decideSlot(SensorSlotMeta{.populated = true, .follower = false}) == SlotDecision::include);
+
+    // maxValidTimeInRange finds the true maximum across nonmonotonic storage positions.
     {
-        const auto swept = sweep(4, 1, [](int) { return Turn::idle; });
-        CHECK(swept.pass == Pass::done);
-        CHECK(swept.nightsensor == 1);
+        const std::vector<uint32_t> empty{};
+        CHECK(maxValidTimeInRange(0, 0, [&](int i) { return empty[i]; }) == 0u);
+        const std::vector<uint32_t> nonmono{500u, 2000u, 0u, 1500u, 100u};
+        CHECK(maxValidTimeInRange(0, 5, [&](int i) { return nonmono[i]; }) == 2000u);
+        CHECK(maxValidTimeInRange(2, 5, [&](int i) { return nonmono[i]; }) == 1500u);
+        CHECK(maxValidTimeInRange(4, 5, [&](int i) { return nonmono[i]; }) == 100u);
     }
-    // Stopped for a live reading on sensor 2 after sensor 3 was done: sensors 1 and 0 are
-    // unseen, so the bound stays where it was.
+
+    // sweepSensors visits eligible slots from last down to 0 and skips empty/follower slots.
     {
-        const auto swept = sweep(4, 0, [](int id) { return id == 4 || id == 3 ? Turn::busy : id == 2 ? Turn::interrupted : Turn::idle; });
-        CHECK(swept.pass == Pass::interrupted);
-        CHECK(swept.nightsensor == 0);
+        std::vector<int> visited;
+        std::vector<std::pair<int, SlotDecision>> skipped;
+        const auto pass = sweepSensors(
+            3,
+            [](int id) {
+                if (id == 2)
+                    return SensorSlotMeta{.populated = true, .follower = true};
+                if (id == 1)
+                    return SensorSlotMeta{.populated = false};
+                return SensorSlotMeta{.populated = true};
+            },
+            [&](int id) {
+                visited.push_back(id);
+                return Turn::idle;
+            },
+            [&](int id, const SensorSlotMeta &, SlotDecision decision) {
+                skipped.push_back({id, decision});
+            });
+        CHECK(pass == Pass::done);
+        CHECK((visited == std::vector<int>{3, 0}));
+        CHECK(skipped.size() == 2);
+        CHECK(skipped[0].first == 2 && skipped[0].second == SlotDecision::skipFollower);
+        CHECK(skipped[1].first == 1 && skipped[1].second == SlotDecision::skipEmpty);
     }
-    // A refusal is the same, whether or not that sensor had sent something first.
+    // Stops immediately on interruption or failure without visiting lower slots in that pass.
     {
-        const auto swept = sweep(4, 1, [](int id) { return id == 4 ? Turn::busy : id == 3 ? Turn::failed : Turn::idle; });
-        CHECK(swept.pass == Pass::failed);
-        CHECK(swept.nightsensor == 1);
+        std::vector<int> visited;
+        const auto pass = sweepSensors(
+            3, [](int) { return SensorSlotMeta{.populated = true}; },
+            [&](int id) {
+                visited.push_back(id);
+                return id == 2 ? Turn::interrupted : Turn::busy;
+            });
+        CHECK(pass == Pass::interrupted);
+        CHECK((visited == std::vector<int>{3, 2}));
     }
-    // Sensors are visited newest first, down to and including the bound.
     {
-        std::vector<int> order;
-        sweep(3, 1, [&](int id) { order.push_back(id); return Turn::idle; });
-        CHECK((order == std::vector<int>{3, 2, 1}));
+        std::vector<int> visited;
+        const auto pass = sweepSensors(
+            3, [](int) { return SensorSlotMeta{.populated = true}; },
+            [&](int id) {
+                visited.push_back(id);
+                return id == 2 ? Turn::failed : Turn::busy;
+            });
+        CHECK(pass == Pass::failed);
+        CHECK((visited == std::vector<int>{3, 2}));
     }
 }
 
@@ -640,9 +1038,7 @@ void resendIsConsumedBetweenPasses(PassFn pass) {
         queued.count_down();
     });
     resetting.count_down();
-    world.recents.clear();
-    world.nightsensor = 0;
-    for (auto &sensor : world.sensors) sensor.nightiter = 0;
+    world.resendReset();
     queued.wait();
     ui.join();
     CHECK(!world.recents.covered(0, 999999999));
@@ -701,11 +1097,17 @@ int main() {
         resendIsConsumedBetweenPasses(mode.pass);
         liveReadingsAfterAGapAreNotSentTwice(mode.pass, mode.often);
         liveReadingsAfterAGapAreNotSentTwice(mode.pass, mode.seldom);
+        nonmonotonicSensorOrderingDoesNotSkipLowerSlot(mode.pass);
+        explicitResendReconsidersLowerSlotAfterNonmonotonicOrder(mode.pass);
+        reactivatedOrLateHistoryLowerSlotIsReconsidered(mode.pass);
+        completedSensorCursorPreservedAcrossPasses(mode.pass);
+        nonmonotonicPollTimestampsWithinSingleSensor(mode.pass);
+        staleRosterMetadataAfterRestartStillUploadsEligiblePolls(mode.pass);
     }
     aConflictingChunkGivesWayBetweenItsReadings();
     aConflictingChunkIsStillSentWhenNothingWaits();
     aRefusalWhileSendingOneByOneLeavesTheCursorAtTheReading();
-    sweepBookkeeping();
+    slotDecisionAndSweepRules();
     carriedWakes();
     numsOnlyWakeSendsTreatments();
     recentRanges();

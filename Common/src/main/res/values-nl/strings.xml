@@ -530,6 +530,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="scan_sensor_title">Scan QR-code</string>
     <string name="scan_sensor_instruction">Scan de QR-code op je generieke Sibionics-sensordoos.</string>
     <string name="scan_sensor_instruction_sibionics2">Scan de verbindingscode op de Sibionics 2-zender, of kies de zender hieronder via Bluetooth.</string>
+    <string name="scan_sensor_instruction_gs1procn">Scan de GS1 Pro-labelcode of kies de sensor hieronder via Bluetooth.</string>
     <string name="scan_qr_button">QR-code scannen</string>
     <string name="select_gallery_button">Selecteer uit galerij</string>
     <string name="skip_fake_sensor">Overslaan (Gebruik nepsensor)</string>
@@ -774,7 +775,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="accuchek_scan_instruction">Scan de datamatrix op uw Accu-Chek SmartGuide-sensor</string>
     <string name="accuchek_setup_title">Accu-Chek-installatie</string>
     <string name="add_sensor">Sensor toevoegen</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Geavanceerd</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Verbonden!</string>
     <string name="aidex_connecting_to">Verbinding maken met %1$s…</string>
@@ -815,7 +816,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="auto_reset_title">Automatisch resetten</string>
     <string name="autoqr">Auto QR</string>
     <string name="avg">Gem</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Kalibratiealgoritme</string>
     <string name="caresens_air_scan_instruction">Scan de sensorcode op uw CareSens Air-pakket</string>
     <string name="caresens_air_setup_title">CareSens Air-installatie</string>
     <string name="chsibionics">Sibionics GS1 China</string>
@@ -860,15 +861,15 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="fiasp">Fiasp</string>
     <string name="finish_setup">Afwerking</string>
     <string name="floatglucoseshort">@string/floatglucose</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">De sensor wordt uit de lijst verwijderd. De sensor kan weer verschijnen als je deze opnieuw scant.</string>
+    <string name="forget_sensor_title">Sensor vergeten?</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Uitstekende stabiliteit</string>
-    <string name="gvi_good">Goede stabiliteit</string>
-    <string name="gvi_moderate">Matige variabiliteit</string>
-    <string name="gvi_poor">Hoge variabiliteit</string>
+    <string name="gvi_excellent">Zeer stabiel</string>
+    <string name="gvi_good">Stabiel</string>
+    <string name="gvi_moderate">Matig</string>
+    <string name="gvi_poor">Instabiel</string>
     <string name="hematonix">Hematonix</string>
     <string name="high_label">Hoog</string>
     <string name="high_range">Hoog</string>
@@ -878,10 +879,10 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="in_range">Binnen bereik</string>
     <string name="insights">Inzichten</string>
     <string name="interval">Interval</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Gegevens van automatische kalibratie behouden</string>
+    <string name="keep_data">Sensorinformatie behouden</string>
     <string name="remove_sensor_history">Glucosegeschiedenis verwijderen</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Laatste BLE-status</string>
     <string name="last_ble_error">Laatste BLE-fout</string>
     <string name="sensor_connection_log">Verbindingslogboek</string>
     <string name="libre_setup_done">Klaar</string>
@@ -936,18 +937,19 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="min_glucose">Min</string>
     <string name="mmolL">mmol/L</string>
     <string name="no_data_available">No data available</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Verbind een continue glucosemonitor om je glucosewaarden te volgen.</string>
     <string name="no_sensor_title">Geen sensor verbonden</string>
     <string name="nothing"></string>
     <string name="off">Off</string>
     <string name="one">1</string>
     <string name="overlaypermissionmessage">adb shell pm grant tk.glucodata android.permission.SYSTEM_ALERT_WINDOW</string>
     <string name="patchedlibrebroadcast">Patched Libre</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Verhoogde basislijn</string>
-    <string name="psg_low">Lage basislijn</string>
-    <string name="psg_stable">Stabiele basislijn</string>
-    <string name="psg_unstable">Onstabiel patroon</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Verhoogd</string>
+    <string name="psg_low">Laag</string>
+    <string name="psg_stable">Stabiel</string>
+    <string name="psg_unstable">Instabiel</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -968,13 +970,14 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="resettitle">Reset</string>
     <string name="scan_accuchek">Accu-Chek scannen</string>
     <string name="scan_caresens_air">Scan CareSens Air</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Adres</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Gestart</string>
     <string name="sensors_title">Sensoren</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
     <string name="stability">Stabiliteit</string>
     <string name="start_tracking">Begin met het bijhouden van uw glucose om statistieken te bekijken</string>
     <string name="statistics_subtitle">Uw glucoseanalyses</string>
@@ -984,9 +987,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="streamingnotenabled">" Streaming not enabled"</string>
     <string name="success">Success</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Licht</string>
+    <string name="theme_system">Systeemstandaard</string>
+    <string name="theme_title">Thema</string>
     <string name="trend_falling">The trend is falling by %1$s percent.</string>
     <string name="trend_rising">The trend is rising by %1$s percent.</string>
     <string name="trend_unchanged">The trend remains unchanged.</string>
@@ -1018,7 +1021,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="turn_udp_port_default">Standaard: 3478 (UDP)</string>
     <string name="turn_required_for_stun">TURN moet zijn ingesteld voordat het voor STUN gebruikt kan worden</string>
     <string name="turnservers">TURN-servers</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">De sensor wordt opnieuw gestart en het automatische kalibratiealgoritme wordt gereset.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="upload">Upload</string>
@@ -1118,9 +1121,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="vertical_offset_dp">Verticale offset: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Variatiecoëfficiënt: standaardafwijking gedeeld door gemiddelde glucose. Lagere waarden duiden op een stabielere glucosespiegel.</string>
-    <string name="std_dev_short">Standaard ontwikkelaar</string>
+    <string name="std_dev_short">Std.-afw.</string>
     <string name="show_sensors_only">Alleen sensoren tonen</string>
     <string name="see_all_devices">Alle apparaten bekijken</string>
     <string name="aidex_not_recognized">%1$s • niet herkend als AiDex</string>
@@ -1167,7 +1170,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="insight_a1c_estimate">A1C-schatting</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Iets boven het 7%%-doel.</string>
     <string name="gvi_title">Glucosevariabiliteitsindex</string>
-    <string name="gvi_description">Meet glucosestabiliteit en variabiliteitspatronen</string>
+    <string name="gvi_description">Glucosevariabiliteitsindex: combineert spreiding en hoe snel metingen veranderen. Lagere waarden wijzen op stabielere glucose.</string>
     <string name="psg_title">Persoonlijke glycemische toestand</string>
     <string name="psg_description">Persoonlijke glykemische toestand: uw typische glucosebasislijn in dit bereik, met context voor betrouwbaarheid en trend.</string>
     <string name="iqr_description">Interkwartielafstand: de spreiding van de middelste 50% van de glucosemetingen (P25-P75). Lagere waarden betekenen een nauwer en stabieler glucosebereik.</string>
@@ -1457,7 +1460,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="report_daily_average_trend">Dagelijks gemiddelde &amp; bereik</string>
     <string name="report_detailed_metrics">Variabiliteit &amp; stabiliteit</string>
     <string name="report_std_deviation">Std-afwijking</string>
-    <string name="report_psg_baseline">PSG-basislijn</string>
+    <string name="report_psg_baseline">PGS-basislijn</string>
     <string name="report_confidence_value">Vertrouwen %1$s</string>
     <string name="report_min_max_glucose">Min / Max glucose</string>
     <string name="report_target_low_high">Doelbereik</string>
@@ -1730,6 +1733,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_food_save_to_library">Opslaan in bibliotheek</string>
     <string name="journal_food_protein_short">%1$s g eiwit</string>
     <string name="journal_food_fat_short">%1$s g vet</string>
+    <string name="journal_chart_protein_grams">E %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">V %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Insuline of koolhydraten voorstellen op basis van je model</string>
     <string name="journal_meal_shape">Maaltijdcurve</string>
     <string name="journal_meal_shape_fast">Snel</string>
@@ -1782,7 +1787,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_metric_insulin_today">Insuline vandaag</string>
     <string name="journal_metric_activity_today">Activiteit vandaag</string>
     <string name="journal_no_active_insulin">Geen actieve insuline</string>
-    <string name="journal_active_now_percent">%1$d%% actief</string>
+    <string name="journal_active_now_percent">%1$s actief</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Actieve koolhydraten %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1826,8 +1831,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_insulin_chart_separate">Elke dosis apart</string>
     <string name="notification_settings_title">Meldingsinstellingen</string>
     <string name="notification_settings_subtitle">Notificatiepaneel aanpassen</string>
-    <string name="lock_screen_aod">Vergrendelscherm (AOD)</string>
-    <string name="aod_settings_title">AOD-instellingen</string>
     <string name="aod_show_on_lockscreen">Op het vergrendelscherm tonen</string>
     <string name="aod_show_on_lockscreen_desc">Ook tonen als het scherm aan en vergrendeld is</string>
     <string name="customize_always_on_display">Always-on-display aanpassen</string>
@@ -2033,7 +2036,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_active_insulin_subtitle">Telt mee voor IOB en voorspellingen</string>
     <string name="journal_use_for_calculation">Gebruiken voor berekeningen</string>
     <string name="journal_use_for_calculation_subtitle">Staat dosis- en koolhydraatsuggesties toe</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s E · nu %3$d%%</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s E · nu %3$s</string>
     <string name="journal_active_insulin_until">Actief tot %1$s</string>
     <string name="alert_delivery_notification">Melding</string>
     <string name="alert_delivery_alarm">Alarm</string>
@@ -2243,8 +2246,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="alert_falling_fast">Snel vallen</string>
     <string name="alert_rising_fast">Snel stijgen</string>
     <string name="dashboard_show_delta_desc">Gemeten verandering over het delta-interval, onder de trendpijl</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) op het dashboard</string>
-    <string name="delta_alarm_interval_follow">Zoals Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta op het dashboard</string>
+    <string name="delta_alarm_interval_follow">Zoals delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Veranderingen tellen over</string>
     <string name="delta_border_above_label">Alarm alleen hierboven</string>
     <string name="delta_border_below_label">Alarm alleen hieronder</string>
@@ -2254,8 +2257,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="delta_early_trigger_label">Vroege trigger</string>
     <string name="delta_interval_1min">1 min</string>
     <string name="delta_interval_5min">5 minuten</string>
-    <string name="delta_interval_desc">Tijdvenster voor de Δ-uitlezing; de dalende/stijgende alarmen volgen dit, tenzij ze een eigen venster krijgen</string>
-    <string name="delta_interval_title">Delta (Δ)-interval</string>
+    <string name="delta_interval_desc">Tijdvenster voor de delta-uitlezing; de dalende/stijgende alarmen volgen dit, tenzij ze een eigen venster krijgen</string>
+    <string name="delta_interval_title">Delta-interval</string>
     <string name="falling_fast_explanation">Waarschuwt na %1$d opeenvolgende intervallen van %2$d-minuten die elk met ten minste %3$s dalen (≈ %4$d min aanhoudende daling) terwijl de waarde op of onder %5$s ligt. Geen voorspelling, alleen de ruwe trend.</string>
     <string name="glucose_palette_band_high">Hoog</string>
     <string name="glucose_palette_band_in_range">Binnen bereik</string>
@@ -2277,9 +2280,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="glucose_palette_reset_all">Alle kleuren resetten</string>
     <string name="glucose_palette_title">Glucosekleuren</string>
     <string name="notification_show_delta_desc">Gemeten verandering over het delta-interval, naast de pijl</string>
-    <string name="notification_show_delta_title">Toon delta (Δ)</string>
-    <string name="display_show_delta_title">Toon delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta in widgets (Δ)</string>
+    <string name="notification_show_delta_title">Toon delta</string>
+    <string name="display_show_delta_title">Toon delta</string>
+    <string name="widget_show_delta_title">Delta in widgets</string>
     <string name="rising_fast_explanation">Waarschuwt na %1$d opeenvolgende intervallen van %2$d-minuten die elk stijgen met ten minste %3$s (≈ %4$d min. aanhoudende stijging) terwijl de waarde op of boven %5$s ligt. Geen voorspelling, alleen de ruwe trend.</string>
     <string name="sensor_expiry_warnings_desc">Elke geselecteerde tijd waarschuwt één keer per sensor</string>
     <string name="sensor_expiry_warnings_title">Waarschuw vóór de vervaldatum</string>
@@ -2382,7 +2385,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="risk_low">Laag</string>
     <string name="risk_moderate">Matig</string>
     <string name="risk_high">Hoog</string>
-    <string name="stats_coverage_active">Actief %1$d%%</string>
+    <string name="stats_coverage_active">Actief %1$s</string>
     <string name="stats_tight_range_chip">Strak %1$d%%</string>
     <string name="stats_tight_range">Strak bereik</string>
     <string name="stats_tight_range_description">Tijd binnen %1$s — één stap strakker dan je streefbereik, om te volgen hoe dicht de dag bij niet-diabetische waarden blijft.</string>
@@ -3664,4 +3667,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_save_settings_error">Kan de Clarity-instellingen niet opslaan</string>
     <string name="clarity_unavailable">Clarity-upload is niet beschikbaar in deze versie</string>
     <string name="clarity_warning">Onofficieel: Glucy meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
+    <string name="dashboard_glucose_chart_dots">Glucosemetingen als stippen weergeven</string>
+    <string name="dashboard_glucose_chart_dot_size">Grootte van de stippen in de glucosegrafiek</string>
+    <string name="anytime_setup_qr_invalid">Dit is geen geldige Anytime-kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Dit lijkt een product-/UDI-label te zijn, geen kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
+    <string name="anytime_setup_qr_accepted">Kalibratie-QR-code geaccepteerd · K=%1$s R=%2$s · %3$d d</string>
 </resources>

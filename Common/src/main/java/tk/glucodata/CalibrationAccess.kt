@@ -178,6 +178,12 @@ object CalibrationAccess {
             .getOrNull() ?: false
 
     @JvmStatic
+    fun shouldFreezeDisplayedValues(): Boolean =
+        runCatching { provider?.shouldFreezeDisplayedValues() }
+            .onFailure { Log.stack(TAG, "shouldFreezeDisplayedValues failed", it) }
+            .getOrNull() ?: false
+
+    @JvmStatic
     fun getRevision(): Long =
         runCatching { provider?.getRevision() }
             .onFailure { Log.stack(TAG, "getRevision failed", it) }

@@ -18,5 +18,6 @@
     <string-array name="android_wear_capabilities" tools:ignore="UnusedResources" translatable="false">
         <!-- declaring the provided capabilities -->
         <item>juggluco</item>
+        <item>juggluco_phone_forecast_v1</item>
     </string-array>
 </resources>

@@ -403,6 +403,7 @@
      <string name="hematonix">Hematonix</string>
      <string name="sibionics2">Sibionics 2</string>
      <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
      <string name="datapresent">"Datos presentes: "</string>
      <string name="overwrite">¿Sobrescribir?</string>
      <string name="autoqr">QR automático</string>
@@ -961,7 +962,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="falling_fast_explanation">Avisa tras %1$d intervalos consecutivos de %2$d minutos cada uno bajando al menos %3$s (≈ %4$d min de caída sostenida) mientras el valor está en o por debajo de %5$s. Sin predicción, solo la tendencia bruta.</string>
      <string name="rising_fast_explanation">Avisa tras %1$d intervalos consecutivos de %2$d minutos cada uno subiendo al menos %3$s (≈ %4$d min de subida sostenida) mientras el valor está en o por encima de %5$s. Sin predicción, solo la tendencia bruta.</string>
      <string name="delta_alarm_interval_label">Contar cambios en</string>
-     <string name="delta_alarm_interval_follow">Igual que Δ (%1$d min)</string>
+     <string name="delta_alarm_interval_follow">Igual que delta (%1$d min)</string>
      <string name="delta_early_trigger_label">Disparo temprano</string>
      <string name="delta_early_trigger_desc">Dispara en cuanto el cambio total alcance %1$s %2$s, por pocas lecturas que haya tomado</string>
      <!-- Sensor-expiry pre-warnings -->
@@ -1004,6 +1005,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="scan_sensor_title">Escanear código QR</string>
      <string name="scan_sensor_instruction">Escanea el código QR de la caja de tu sensor Sibionics genérico.</string>
      <string name="scan_sensor_instruction_sibionics2">Escanea el código de conexión del transmisor Sibionics 2 o elige el transmisor por Bluetooth a continuación.</string>
+    <string name="scan_sensor_instruction_gs1procn">Escanea el código de la etiqueta GS1 Pro o selecciona el sensor por Bluetooth abajo.</string>
      <string name="scan_qr_button">Escanear código QR</string>
      <string name="select_gallery_button">Seleccionar de la galería</string>
      <string name="skip_fake_sensor">Omitir (usar sensor falso)</string>
@@ -1302,7 +1304,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="statistics_subtitle">Tu analítica de glucosa</string>
      <string name="time_in_range">Tiempo en rango</string>
      <string name="average_glucose">Promedio</string>
-     <string name="a1c_gmi_label">A1C (GMI)</string>
+     <string name="a1c_gmi_label">HbA1c</string>
      <string name="in_range">En rango</string>
      <string name="low_range">Bajo</string>
      <string name="high_range">Alto</string>
@@ -1355,18 +1357,18 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      
      <!-- GVI and PSG (xDrip-style metrics) -->
      <string name="gvi_title">Índice de variabilidad de glucosa</string>
-     <string name="gvi_description">Mide la estabilidad y los patrones de variabilidad de la glucosa</string>
+     <string name="gvi_description">Índice de variabilidad de glucosa: combina la dispersión y la rapidez con que cambian las lecturas. Valores más bajos indican mayor estabilidad.</string>
      <string name="psg_title">Estado glucémico personal</string>
      <string name="psg_description">Estado glucémico personal: tu línea base típica de glucosa en este rango, con contexto de confianza y tendencia.</string>
      <string name="iqr_description">Rango intercuartílico: dispersión del 50% central de las lecturas de glucosa (P25-P75). Valores más bajos significan un rango de glucosa más estrecho y estable.</string>
-     <string name="gvi_excellent">Estabilidad excelente</string>
-     <string name="gvi_good">Buena estabilidad</string>
-     <string name="gvi_moderate">Variabilidad moderada</string>
-     <string name="gvi_poor">Alta variabilidad</string>
-     <string name="psg_stable">Línea base estable</string>
-     <string name="psg_elevated">Línea base elevada</string>
-     <string name="psg_low">Línea base baja</string>
-     <string name="psg_unstable">Patrón inestable</string>
+     <string name="gvi_excellent">Muy estable</string>
+     <string name="gvi_good">Estable</string>
+     <string name="gvi_moderate">Moderada</string>
+     <string name="gvi_poor">Inestable</string>
+     <string name="psg_stable">Estable</string>
+     <string name="psg_elevated">Elevada</string>
+     <string name="psg_low">Baja</string>
+     <string name="psg_unstable">Inestable</string>
      
      <!-- Time Range Labels -->
      <string name="range_1d">1D</string>
@@ -1394,7 +1396,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="min">Mín</string>
      <string name="max">Máx</string>
      <string name="gvi">GVI</string>
-     <string name="psg">PSG</string>
+     <string name="psg">PGS</string>
+     <string name="iqr">IQR</string>
      <string name="stability">Estabilidad</string>
      <string name="confidence">Confianza</string>
      <string name="variability">Variabilidad</string>
@@ -1783,7 +1786,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="report_page1_title">Resumen de glucosa y AGP</string>
      <string name="report_page1_subtitle">Rango %1$s · Lecturas %2$d · Ventana %3$s a %4$s</string>
      <string name="report_estimated_a1c">A1C estimada</string>
-     <string name="report_below_target">Por debajo del objetivo</string>
+     <string name="report_below_target">Bajo el objetivo</string>
      <string name="report_above_target">Por encima del objetivo</string>
     <string name="report_data_density">Tiempo CGM activo</string>
      <string name="report_capture_cadence">%1$s de cadencia de 5 min</string>
@@ -1800,7 +1803,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="report_daily_average_trend">Media y rango diario de glucosa</string>
     <string name="report_detailed_metrics">Variabilidad y estabilidad</string>
      <string name="report_std_deviation">Desv. estándar</string>
-     <string name="report_psg_baseline">Línea base PSG</string>
+     <string name="report_psg_baseline">Línea base PGS</string>
      <string name="report_confidence_value">Confianza %1$s</string>
      <string name="report_min_max_glucose">Glucosa mín / máx</string>
     <string name="report_target_low_high">Rango objetivo</string>
@@ -1912,7 +1915,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="risk_moderate">Moderado</string>
      <string name="risk_high">Alto</string>
      <!-- Statistics: window context -->
-     <string name="stats_coverage_active">Activo %1$d%%</string>
+     <string name="stats_coverage_active">Activo %1$s</string>
      <string name="stats_tight_range_chip">Estrecho %1$d%%</string>
      <string name="stats_tight_range">Rango estrecho</string>
      <string name="stats_tight_range_description">Tiempo dentro de %1$s — un paso más estrecho que tu banda objetivo, para seguir lo cerca que se queda el día de los niveles no diabéticos.</string>
@@ -2187,6 +2190,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_food_save_to_library">Guardar en biblioteca</string>
      <string name="journal_food_protein_short">%1$s g proteína</string>
      <string name="journal_food_fat_short">%1$s g grasa</string>
+     <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+     <string name="journal_chart_fat_grams">G %1$s %2$s</string>
      <string name="journal_dose_calculator_desc">Sugerir insulina o carbohidratos usando tu modelo</string>
      <string name="journal_meal_shape">Curva de comida</string>
      <string name="journal_meal_shape_fast">Rápida</string>
@@ -2239,7 +2244,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_metric_insulin_today">Insulina hoy</string>
      <string name="journal_metric_activity_today">Actividad hoy</string>
      <string name="journal_no_active_insulin">Sin insulina activa</string>
-     <string name="journal_active_now_percent">%1$d%% activo</string>
+     <string name="journal_active_now_percent">%1$s activo</string>
      <string name="journal_cob_value">COB %1$s</string>
      <string name="dashboard_cob_full">Carbohidratos activos %1$s</string>
      <string name="journal_metric_iob">IOB</string>
@@ -2255,8 +2260,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="notification_show_cob_title">Carbohidratos activos</string>
      <string name="notification_show_cob_desc">Mostrar COB del Diario en la línea de estado</string>
      <string name="notification_show_delta_title">Delta junto a la flecha</string>
-     <string name="display_show_delta_title">Mostrar delta (Δ)</string>
-     <string name="widget_show_delta_title">Delta del widget (Δ)</string>
+     <string name="display_show_delta_title">Mostrar delta</string>
+     <string name="widget_show_delta_title">Delta del widget</string>
      <string name="notification_show_delta_desc">Mostrar el cambio medido junto a la flecha de tendencia</string>
      <string name="notification_show_delta_minutes_desc">Mostrar el cambio a %1$d minutos junto a la flecha de tendencia</string>
      <string name="dashboard_show_delta_title">Delta del panel</string>
@@ -2265,8 +2270,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="dashboard_rows_show_delta_desc">Mostrar el cambio medido junto a cada lectura, en el panel y en el historial</string>
      <string name="dashboard_show_reading_age_title">Antigüedad de la lectura</string>
      <string name="dashboard_show_reading_age_desc">Mostrar el tiempo desde la última lectura en el panel del sensor</string>
-     <string name="delta_interval_title">Intervalo de delta (Δ)</string>
-     <string name="delta_interval_desc">Ventana de tiempo para la lectura de Δ; las alarmas de bajada/subida la siguen salvo que tengan su propia ventana</string>
+     <string name="delta_interval_title">Intervalo de delta</string>
+     <string name="delta_interval_desc">Ventana de tiempo para la lectura de delta; las alarmas de bajada/subida la siguen salvo que tengan su propia ventana</string>
      <string name="delta_interval_1min">1 min</string>
      <string name="delta_interval_5min">5 min</string>
      <string name="glucose_range_colors_title">Colorear valores por rango</string>
@@ -2357,7 +2362,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="journal_active_insulin_subtitle">Cuenta para IOB y predicciones</string>
      <string name="journal_use_for_calculation">Usar para cálculo</string>
      <string name="journal_use_for_calculation_subtitle">Permite sugerencias de dosis y carbohidratos</string>
-     <string name="journal_active_insulin_summary">%1$d dosis · %2$s U · %3$d%% ahora</string>
+     <string name="journal_active_insulin_summary">%1$d dosis · %2$s U · %3$s ahora</string>
      <string name="journal_active_insulin_until">En ejecución hasta %1$s</string>
      <string name="journal_preset_nph">Intermedia / NPH</string>
      <string name="journal_preset_ultra_long_basal">Basal ultra prolongada</string>
@@ -3888,4 +3893,9 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="clarity_save_settings_error">No se pueden guardar los ajustes de Clarity</string>
     <string name="clarity_unavailable">La subida a Clarity no está disponible en esta versión</string>
     <string name="clarity_warning">No oficial: Glucy inicia sesión y sube datos igual que la propia app de Dexcom. Dexcom puede cambiarlo o bloquearlo en cualquier momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar las lecturas de glucosa como puntos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamaño de los puntos del gráfico de glucosa</string>
+    <string name="anytime_setup_qr_invalid">Este no es un código QR de calibración válido de Anytime. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Parece una etiqueta de producto/UDI, no un código QR de calibración. Borra el campo para continuar sin código QR o escanea el código QR de calibración del sensor.</string>
+    <string name="anytime_setup_qr_accepted">Código QR de calibración aceptado · K=%1$s R=%2$s · %3$d d</string>
 </resources>

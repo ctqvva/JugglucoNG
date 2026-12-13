@@ -64,6 +64,26 @@ public  void setLossAlarm() {
        }
 }
 
+/**
+ * Reschedules the loss-of-sensor check from the last real reading without
+ * mutating {@link SuperGattCallback#lastfoundL}. Safe to call when mirrored
+ * alert settings change so an ongoing outage is never postponed.
+ */
+public static void rescheduleLossAlarmFromLastReading(boolean resetSaidLoss) {
+    if (!hasalarmloss()) return;
+    if (resetSaidLoss && SuperGattCallback.glucosealarms instanceof SuperGlucoseAlarms) {
+        ((SuperGlucoseAlarms) SuperGattCallback.glucosealarms).saidloss = false;
+    }
+    long lastReading = SuperGattCallback.lastfoundL;
+    if (lastReading <= 0L) {
+        lastReading = Natives.lastglucosetime();
+    }
+    if (lastReading <= 0L) return;
+    final long now = System.currentTimeMillis();
+    final long target = Math.max(now, lastReading + waitmmsec());
+    LossOfSensorAlarm.setalarm(Applic.app, target);
+}
+
     @Override
 public void setagealarm(final long numsec,long showtime) {
     Notify.stoplossalarm();

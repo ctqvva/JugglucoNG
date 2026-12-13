@@ -366,6 +366,13 @@ public:
     // phone running an older build sees only code & 7: 8 is unknown, but 9
     // aliases MQ, 10 AiDex, etc. Clone peers need the four-bit family support.
     uint8_t managedFamilyHigh : 1;
+    // Set only by generic shell initialization. Existing files read zero.
+    uint8_t temporaryStreamStart : 1;
+
+    void setStreamStart(uint32_t start) {
+      starttime = start;
+      temporaryStreamStart = false;
+    }
 
     static constexpr unsigned maxManagedFamilyCode = 15;
     unsigned managedFamilyCode() const {
@@ -608,6 +615,7 @@ public:
     inf.interval = interval;
     inf.starttime = time(nullptr);
     inf.lastscantime = inf.starttime;
+    inf.temporaryStreamStart = true;
     inf.warmup = 60;
     inf.wearduration =
         static_cast<uint16_t>((days ? days : static_cast<uint8_t>(14)) * 24 *
@@ -1518,6 +1526,17 @@ static int getgeneration(const char *info) {
     const auto *info = getinfo();
     return info && isLibre2() && !isAiDex() && !hasLibrePatchInfo() &&
            !info->scancount && !info->endhistory;
+  }
+  bool hasTemporaryStreamOrigin() const {
+    const auto *info = getinfo();
+    // An older writer can change the origin without clearing the new bit.
+    // Retain every populated grid and any origin that no longer matches the
+    // shell's initialization timestamp.
+    return info && info->temporaryStreamStart &&
+           info->starttime == info->lastscantime && !info->pollcount &&
+           !info->pollstart && !info->scancount && !info->endhistory &&
+           !info->endStreamhistory && !isDexcom() && !isSibionics() &&
+           !isAccuChek() && !isAir() && !isLibre3() && !hasLibrePatchInfo();
   }
   bool isAccuChek() const { return getinfo()->accuChek; }
   bool isAiDex() const { return getinfo()->aidex; }
@@ -3088,6 +3107,7 @@ void setbackuptime(int ind,uint32_t starttime) {
     }
 
     info->starttime = starttime;
+    info->temporaryStreamStart = false;
     info->pollcount = 0;
     info->pollstart = 0;
     info->lastHistoricLifeCountReceivedPos = 12;

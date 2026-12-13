@@ -14,6 +14,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.json.JSONArray
+import org.json.JSONObject
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
@@ -108,6 +109,32 @@ class ICanHealthCorrectCodeTests {
             chunks.forEachIndexed { chunk, bytes ->
                 assertEquals("SDK case $index chunk $chunk", case.getJSONArray("packets").getString(chunk),
                     bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) })
+            }
+        }
+    }
+
+    @Test
+    fun bothKeyFamiliesMatchTheVendorPacker() {
+        val fixture = javaClass.getResourceAsStream("/ican/provisioning-key-families.json")!!
+            .bufferedReader().use { JSONObject(it.readText()) }
+        val values = fixture.getJSONArray("table")
+        val table = (1..values.length()).associate { "x$it" to values.getDouble(it - 1).toFloat() }
+        val cases = fixture.getJSONArray("cases")
+        assertEquals(6, cases.length())
+        repeat(cases.length()) { index ->
+            val case = cases.getJSONObject(index)
+            val f3 = case.getString("challenge").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val serial = case.getString("factorySerial")
+            for (family in listOf("old", "new")) {
+                val expected = case.getJSONArray(family)
+                val actual = ICanHealthCorrectCode.buildCorrectCodeChunks(
+                    table, f3, serial, useNewKey = family == "new",
+                )!!
+                assertEquals(expected.length(), actual.size)
+                actual.forEachIndexed { block, bytes ->
+                    val hex = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                    assertEquals("$family case $index block $block", expected.getString(block), hex)
+                }
             }
         }
     }

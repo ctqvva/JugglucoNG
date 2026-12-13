@@ -90,6 +90,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(aidexProcessData)(
   int internalVal = 0;
   int rawVal = 0;
   int id = 0;
+  std::unique_lock<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   if (!prepareAidexStore(dataptr, mmsec, glucose, rawGlucose, sdata, sens,
                          timsec, internalVal, rawVal, id)) {
     return 1LL;
@@ -112,6 +113,7 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(aidexProcessData)(
     return 0LL;
   }
   sens->savepollallIDs<60>(timsec, id, internalVal, trendindex, change, rawVal);
+  writing.unlock();
 
   // Trigger UI and Notification sync
   jlong res = glucoseback(timsec, internalVal, change, sens);
@@ -139,6 +141,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexStoreHistoryData)(
   int internalVal = 0;
   int rawVal = 0;
   int id = 0;
+  const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   if (!prepareAidexStore(dataptr, mmsec, glucose, rawGlucose, sdata, sens,
                          timsec, internalVal, rawVal, id)) {
     return;
@@ -156,6 +159,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
                                                               jlong timeMs) {
   aidexstream *sdata = reinterpret_cast<aidexstream *>(dataptr);
   if (sdata && sdata->hist) {
+    const std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
     auto *info = sdata->hist->getinfo();
     const uint32_t newstart = timeMs / 1000L;
     const uint32_t oldstart = info->starttime;
@@ -167,7 +171,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(aidexSetStartTime)(JNIEnv *env,
       sdata->hist->rebaseDirectStreamWindow(newstart);
       info = sdata->hist->getinfo();
     } else {
-      info->starttime = newstart;
+      info->setStreamStart(newstart);
     }
     if (info->days >= 10 && info->days <= maxdays && !info->wearduration2) {
       info->wearduration2 = static_cast<uint16_t>(info->days * 24 * 60);

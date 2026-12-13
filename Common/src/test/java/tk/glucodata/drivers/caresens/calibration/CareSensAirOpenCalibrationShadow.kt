@@ -9,22 +9,12 @@
 
 package tk.glucodata.drivers.caresens.calibration
 
-import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
-/**
- * Real-sensor check of the open engine in debug builds.
- *
- * For every record the native driver passes the vendor library's state from
- * before the record, the record itself and the vendor's outputs. The engine
- * takes over that state, processes the one record and the results are
- * compared and logged. Nothing here changes what the app shows: the vendor
- * result stays the one used.
- */
+/** Compares recorded vendor output against a Kotlin takeover for the fixture tests. */
 object CareSensAirOpenCalibrationShadow {
-    private const val TAG = "CareSensAirOpen"
     private const val OUTPUT_SIZE = 155
 
     data class Comparison(
@@ -33,39 +23,12 @@ object CareSensAirOpenCalibrationShadow {
         val detail: String,
     )
 
-    private var checked = 0
-    private var mismatches = 0
-    private var skipped = 0
-
-    @JvmStatic
-    fun check(device: ByteArray, vendorState: ByteArray, input: ByteArray, outputs: ByteArray, count: Int) {
-        val c = try {
-            compare(device, vendorState, input, outputs, count)
-        } catch (e: RuntimeException) {
-            Comparison(false, false, "engine failed: $e")
-        }
-        if (!c.matches) Log.w(TAG, c.detail)
-        recordComparison(c)?.let { Log.i(TAG, it) }
-    }
-
-    @Synchronized
-    private fun recordComparison(c: Comparison): String? {
-        if (!c.compared) skipped++ else {
-            checked++
-            if (!c.matches) mismatches++
-        }
-        return if ((checked + skipped) % 288 == 0) {
-            "open engine: $checked compared, $mismatches differ, $skipped not comparable"
-        } else null
-    }
-
     private fun close(actual: Double, expected: Double): Boolean =
         actual == expected || (actual.isNaN() && expected.isNaN()) ||
             (actual.isFinite() && expected.isFinite() && abs(actual - expected) <= 1e-6)
 
     private fun eligible(error: Int, glucose: Double) = error == 0 && glucose > 35.0 && glucose < 505.0
 
-    /** Pure comparison, for tests. */
     fun compare(device: ByteArray, vendorState: ByteArray, input: ByteArray, outputs: ByteArray, count: Int): Comparison {
         if (count !in 1..4 || outputs.size < count * OUTPUT_SIZE) {
             return Comparison(false, false, "invalid or missing vendor outputs (count=$count, bytes=${outputs.size})")

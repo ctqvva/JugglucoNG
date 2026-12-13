@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Зачем нужно это разрешение</string>
+    <string name="permission_details_without">Что будет без разрешения</string>
+    <string name="permission_details_health_title">Синхронизация с Health Connect</string>
+    <string name="permission_details_health_why">Делитесь показаниями глюкозы, импортируйте тренировки и шаги или разрешите обновление активности в фоновом режиме. Для каждой функции требуется отдельное разрешение.</string>
+    <string name="permission_details_health_without">Функции Health Connect, для которых вы не дали разрешение, останутся выключенными. Показания глюкозы по-прежнему можно получать и просматривать в приложении.</string>
+    <string name="permission_details_notifications_title">Показания и оповещения</string>
+    <string name="permission_details_notifications_why">Уведомления могут показывать текущий уровень глюкозы, сигналы тревоги и состояние подключения, пока вы пользуетесь другими приложениями.</string>
+    <string name="permission_details_notifications_without">Android скроет эти уведомления. Показания по-прежнему можно смотреть в приложении.</string>
+    <string name="permission_details_nearby_title">Подключение датчиков</string>
+    <string name="permission_details_nearby_why">По Bluetooth приложение находит совместимые датчики глюкозы поблизости, подключается к ним и автоматически получает показания.</string>
+    <string name="permission_details_nearby_without">Прямое подключение к датчикам по Bluetooth не будет работать. Можно по-прежнему получать показания с другого устройства по сети.</string>
+    <string name="permission_details_camera_title">Сканирование кодов настройки</string>
+    <string name="permission_details_camera_why">Когда вы выбираете сканирование, приложение использует камеру для чтения QR-кодов и других кодов настройки.</string>
+    <string name="permission_details_camera_without">Сканирование камерой будет недоступно. Если при настройке доступен ручной ввод, вы можете ввести код.</string>
+</resources>

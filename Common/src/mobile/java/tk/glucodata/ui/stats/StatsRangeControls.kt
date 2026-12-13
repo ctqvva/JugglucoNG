@@ -2,19 +2,20 @@
 
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DateRangePickerState
@@ -31,7 +32,7 @@ import tk.glucodata.ui.components.StableModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import tk.glucodata.R
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -59,6 +61,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
+
+/** Date labels use a skeleton so the locale chooses the actual field order and punctuation. */
+internal fun localizedStatsDateFormatter(
+    skeleton: String,
+    locale: Locale = Locale.getDefault(),
+): DateTimeFormatter = DateTimeFormatter.ofPattern(
+    android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton),
+    locale,
+)
 
 fun formatStatsDateRange(range: StatsDateRange?, locale: Locale = Locale.getDefault()): String? {
     if (range == null) return null
@@ -111,16 +122,17 @@ fun pickerUtcDateMillisToLocalEnd(utcDateMillis: Long): Long {
 
 private fun formatPickerHeadline(
     startUtcMillis: Long?,
-    endUtcMillis: Long?
+    endUtcMillis: Long?,
+    locale: Locale = Locale.getDefault(),
 ): String? {
     if (startUtcMillis == null && endUtcMillis == null) return null
-    val monthDayFormatter = SimpleDateFormat("d MMM", Locale.getDefault()).apply {
+    val monthDayFormatter = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
-    val monthDayYearFormatter = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).apply {
+    val monthDayYearFormatter = SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(locale, "yMMMd"), locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
-    val yearFormatter = SimpleDateFormat("yyyy", Locale.getDefault()).apply {
+    val yearFormatter = SimpleDateFormat("yyyy", locale).apply {
         timeZone = java.util.TimeZone.getTimeZone("UTC")
     }
 
@@ -140,8 +152,9 @@ fun StatsDateRangePickerHeadline(
     state: DateRangePickerState,
     modifier: Modifier = Modifier
 ) {
-    val headline = remember(state.selectedStartDateMillis, state.selectedEndDateMillis) {
-        formatPickerHeadline(state.selectedStartDateMillis, state.selectedEndDateMillis)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val headline = remember(state.selectedStartDateMillis, state.selectedEndDateMillis, locale) {
+        formatPickerHeadline(state.selectedStartDateMillis, state.selectedEndDateMillis, locale)
     }
     if (!headline.isNullOrBlank()) {
         Text(
@@ -189,46 +202,35 @@ fun StatsRangeSelectorControl(
             modifier = Modifier.fillMaxWidth(),
             stackGap = 12.dp,
             trailing = {
-                Surface(
-                    modifier = Modifier.heightIn(min = 36.dp),
+                val custom = selectedRange == null
+                FilledTonalButton(
                     onClick = onCustomRangeClick,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    color = if (selectedRange == null) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (selectedRange == null) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = if (custom) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (custom) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .animateContentSize()
-                            .heightIn(min = 36.dp)
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Symbols.DateRangeFilled,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                    Icon(
+                        imageVector = Symbols.DateRangeFilled,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    AnimatedContent(
+                        targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "statsRangeSubtitle",
+                    ) { targetSubtitle ->
+                        Text(
+                            text = targetSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        AnimatedContent(
-                            targetState = subtitle ?: stringResource(R.string.statistics_subtitle),
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "statsRangeSubtitle"
-                        ) { targetSubtitle ->
-                            Text(
-                                text = targetSubtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
             },
@@ -238,7 +240,7 @@ fun StatsRangeSelectorControl(
                     JoinedOrStackedText(
                         first = countText,
                         second = coveragePercent?.let {
-                            stringResource(R.string.stats_coverage_active, it.roundToInt()).replace(' ', '\u00A0')
+                            stringResource(R.string.stats_coverage_active, formatDisplayPercent(it.roundToInt().toFloat(), locale = locale)).replace(' ', '\u00A0')
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -359,7 +361,7 @@ fun StatsDateRangeSheet(
                 )
                 Text(
                     text = if (dayCount > 0) {
-                        val span = formatPickerHeadline(startUtc, endUtc).orEmpty()
+                        val span = formatPickerHeadline(startUtc, endUtc, LocalConfiguration.current.locales[0] ?: Locale.getDefault()).orEmpty()
                         "$span · ${stringResource(R.string.stats_span_days, dayCount)}"
                     } else {
                         stringResource(R.string.stats_custom_range_hint)

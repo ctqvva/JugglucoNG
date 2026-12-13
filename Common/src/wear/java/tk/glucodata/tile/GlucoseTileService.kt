@@ -21,6 +21,7 @@ import java.util.concurrent.Executors
 import tk.glucodata.Applic
 import tk.glucodata.Log
 import tk.glucodata.MainActivity
+import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.glucosecomplication.ComplicationRenderer
 import tk.glucodata.glucosecomplication.GlucoseComplicationData
@@ -37,11 +38,13 @@ class GlucoseTileService : TileService() {
 
     /** One rendering: the picture's PNG, or null when there is no reading to show. */
     private class Frame(
-        val version: String,
-        val png: ByteArray?,
-        val widthPx: Int,
-        val heightPx: Int,
-    )
+        val png: ByteArray? = null,
+        val widthPx: Int = 0,
+        val heightPx: Int = 0,
+        val readingTimeMillis: Long = 0L,
+    ) {
+        val version = GlucoseTileFrame.version(readingTimeMillis, png)
+    }
 
     @Volatile
     private var lastFrame: Frame? = null
@@ -57,13 +60,13 @@ class GlucoseTileService : TileService() {
         return background("tile") {
             val frame = render(device.screenWidthDp, device.screenHeightDp, device.screenDensity)
             lastFrame = frame
-            TileBuilders.Tile.Builder()
-                .setResourcesVersion(frame.version)
-                .setFreshnessIntervalMillis(FRESHNESS_MS)
-                .setTileTimeline(
-                    TimelineBuilders.Timeline.fromLayoutElement(layout(frame, device.screenDensity)),
-                )
-                .build()
+            buildGlucoseTile(
+                version = frame.version,
+                noValue = layout(null, device.screenDensity),
+                reading = frame.takeIf { it.png != null }?.let { layout(it, device.screenDensity) },
+                readingTimeMillis = frame.readingTimeMillis,
+                tileCreatedAtMillis = System.currentTimeMillis(),
+            )
         }
     }
 
@@ -72,18 +75,18 @@ class GlucoseTileService : TileService() {
     ): ListenableFuture<ResourceBuilders.Resources> {
         val device = requestParams.deviceConfiguration
         return background("resources") {
-            // Answer for the version the system asked about, not whichever reading is current:
-            // a saved tile is paired with its own resources version, and a service the system
-            // recreated has no frame left, so the picture is redrawn from current data and
-            // handed back under the requested version.
+            // A saved layout has a validity window for one reading. On service recreation,
+            // only redraw the image if the current reading still has that timestamp.
             val version = requestParams.version
             val frame = lastFrame?.takeIf { it.version == version }
-                ?: render(device.screenWidthDp, device.screenHeightDp, device.screenDensity)
+                ?: GlucoseTileFrame.readingTimeFromVersion(version)?.takeIf { it > 0L }?.let {
+                    render(device.screenWidthDp, device.screenHeightDp, device.screenDensity, it)
+                }
             // Always name the image: a layout saved while a reading was shown still points at
             // it, and the reading may have expired since. A blank one stands in then.
-            val png = frame.png ?: blankPng
-            val widthPx = if (frame.png == null) 1 else frame.widthPx
-            val heightPx = if (frame.png == null) 1 else frame.heightPx
+            val png = frame?.png ?: blankPng
+            val widthPx = if (frame?.png == null) 1 else frame.widthPx
+            val heightPx = if (frame?.png == null) 1 else frame.heightPx
             ResourceBuilders.Resources.Builder()
                 .setVersion(version)
                 .addIdToImageMapping(
@@ -103,15 +106,17 @@ class GlucoseTileService : TileService() {
         }
     }
 
-    private fun render(screenWidthDp: Int, screenHeightDp: Int, density: Float): Frame {
-        val now = System.currentTimeMillis()
+    private fun render(
+        screenWidthDp: Int,
+        screenHeightDp: Int,
+        density: Float,
+        expectedReadingTimeMillis: Long? = null,
+    ): Frame {
         val isMmol = ComplicationRenderer.isMmol()
         val size = GlucoseTileFrame.chartSize(screenWidthDp, screenHeightDp, density)
         val reading = runCatching { GlucoseComplicationData.currentReading() }.getOrNull()
-        val version = GlucoseTileFrame.version(
-            size, reading?.text, reading?.timeMillis ?: 0L, reading?.rate ?: Float.NaN, isMmol, now,
-        )
-        if (reading == null) return Frame(version, null, 0, 0)
+            ?.takeIf { expectedReadingTimeMillis == null || it.timeMillis == expectedReadingTimeMillis }
+        if (reading == null) return Frame()
         val bitmap = runCatching {
             ComplicationRenderer.chartBitmap(
                 width = size.widthPx,
@@ -128,16 +133,16 @@ class GlucoseTileService : TileService() {
                 GlucoseTileFrame.valueSide(size), reading.text, reading.value, reading.rate, isMmol,
             )
         }.onFailure { Log.stack(LOG_ID, "render", it) }.getOrNull()
-            ?: return Frame(version, null, 0, 0)
-        return Frame(version, bitmap.toPng(), bitmap.width, bitmap.height)
+            ?: return Frame()
+        return Frame(bitmap.toPng(), bitmap.width, bitmap.height, reading.timeMillis)
     }
 
-    private fun layout(frame: Frame, density: Float): LayoutElementBuilders.LayoutElement {
+    private fun layout(frame: Frame?, density: Float): LayoutElementBuilders.LayoutElement {
         val open = ModifiersBuilders.Clickable.Builder()
             .setId("open")
             .setOnClick(ActionBuilders.launchAction(ComponentName(this, MainActivity::class.java)))
             .build()
-        val content: LayoutElementBuilders.LayoutElement = if (frame.png == null) {
+        val content: LayoutElementBuilders.LayoutElement = if (frame?.png == null) {
             LayoutElementBuilders.Text.Builder()
                 .setText(getString(R.string.novalue))
                 .setFontStyle(
@@ -186,9 +191,6 @@ class GlucoseTileService : TileService() {
         private const val IMAGE_ID = "glucose"
         private const val TEXT_COLOR = 0xFFE3E2DE.toInt()
 
-        /** A new reading arrives about every minute; the tile is re-asked at that pace too. */
-        private const val FRESHNESS_MS = 60_000L
-
         private val worker = Executors.newSingleThreadExecutor()
 
         /** Redraw an added tile after a new reading, like the complications. */
@@ -198,4 +200,35 @@ class GlucoseTileService : TileService() {
             }
         }
     }
+}
+
+/** Wear OS switches to the fallback at expiry without calling back into the service. */
+internal fun buildGlucoseTile(
+    version: String,
+    noValue: LayoutElementBuilders.LayoutElement,
+    reading: LayoutElementBuilders.LayoutElement?,
+    readingTimeMillis: Long,
+    tileCreatedAtMillis: Long,
+): TileBuilders.Tile {
+    val timeline = TimelineBuilders.Timeline.Builder()
+        .addTimelineEntry(TimelineBuilders.TimelineEntry.fromLayoutElement(noValue))
+    if (reading != null && readingTimeMillis > 0) {
+        timeline.addTimelineEntry(
+            TimelineBuilders.TimelineEntry.Builder()
+                .setLayout(LayoutElementBuilders.Layout.fromLayoutElement(reading))
+                .setValidity(
+                    TimelineBuilders.TimeInterval.Builder()
+                        // The reading already passed freshness checks. A peer clock ahead of
+                        // the watch must not delay showing it.
+                        .setStartMillis(minOf(tileCreatedAtMillis, readingTimeMillis))
+                        .setEndMillis(readingTimeMillis + Notify.glucosetimeout)
+                        .build(),
+                )
+                .build(),
+        )
+    }
+    return TileBuilders.Tile.Builder()
+        .setResourcesVersion(version)
+        .setTileTimeline(timeline.build())
+        .build()
 }

@@ -208,16 +208,35 @@ class CloneReceptionSafetyTests {
             ice.indexOf("static RendezvousAttemptResult stoppedAttempt"),
         )
 
+        val failover = source("Common/src/main/cpp/net/ICE/RendezvousFailover.hpp")
+            .replace(Regex("\\s+"), " ")
         assertTrue(ice.contains(".timeoutMilliseconds=10000"))
         assertTrue(ice.contains(".superseded=attempt?attempt->superseded:nullptr"))
         assertTrue(https.contains("superseded->load(std::memory_order_acquire)"))
-        assertTrue(ice.contains("waitForAttempt(con,agent,attempt,5)"))
+        assertTrue(ice.contains("waitForAttempt(con,agent,generation,attempt,retryDelay)"))
         assertTrue(retryWait.contains("std::min<int64_t>(remaining,250)"))
         assertTrue(!retryWait.contains("sleep(1)"))
-        assertTrue(attemptWait.contains("std::min<int64_t>(remaining,250)"))
+        assertTrue(attemptWait.contains("rendezvousRetryWake.wait("))
         assertTrue(attemptWait.contains("!attempt.isSuperseded()"))
-        assertTrue(!attemptWait.contains("sleep(1)"))
+        assertFalse(attemptWait.contains("sleep_for"))
+        assertTrue(failover.contains("elapsedRealtimeMilliseconds"))
+        assertTrue(failover.contains("std::min(remaining, maxSlice)"))
         assertTrue(connection.contains("cancelRendezvous();"))
+    }
+
+    @Test
+    fun failedIceInitializationReleasesDiscoveryBeforeDestroyingAgent() {
+        val connection = source("Common/src/main/cpp/net/ICE/ICEConnect.hpp")
+        val localSignalHeader = source("Common/src/main/cpp/net/ICE/LocalICESignal.hpp")
+        val failed = connection.substringAfter("if(!initAgent(theagent,allindex)||endConnect.load()||finish.load())")
+            .substringBefore("return -1;")
+        assertTrue(failed.indexOf("cancelLocalSignal();") in 0 until failed.indexOf("juice_destroy(current)"))
+        val endConn = connection.substringAfter("void endConnection() override{")
+            .substringAfter("if(initrunning.test_and_set())")
+            .substringBefore("int  connect(")
+        assertTrue(endConn.indexOf("cancelLocalSignal();") in 0 until endConn.indexOf("juice_destroy(wasagent)"))
+        assertTrue(localSignalHeader.contains("class LocalICESignalSlot"))
+        assertTrue(localSignalHeader.contains("std::lock_guard<std::mutex> lifecycleLock(lifecycleMutex)"))
     }
 
     @Test
@@ -226,6 +245,7 @@ class CloneReceptionSafetyTests {
             .replace(Regex("\\s+"), " ")
         val connection = source("Common/src/main/cpp/net/ICE/ICEConnect.hpp")
             .replace(Regex("\\s+"), " ")
+        val recovery = source("Common/src/main/cpp/net/ICE/RecoveryWakeLease.hpp")
 
         assertTrue(ice.contains("restartRejectedNegotiation(con,agent,generation,allindex"))
         assertTrue(ice.contains("local candidate rejected"))
@@ -233,7 +253,10 @@ class CloneReceptionSafetyTests {
         assertTrue(ice.contains("generation rejected"))
         assertTrue(ice.contains("if(con->endConnect.load()||!stillworking(allindex))"))
         assertTrue(connection.contains("requestReconnectIfCurrent"))
-        assertTrue(connection.contains("endConnect.compare_exchange_strong(expected,true)"))
+        assertTrue(connection.contains("return claimIceRestart(endConnect,scope,"))
+        assertTrue(recovery.replace(Regex("\\s+"), "").contains(
+            "endConnect.compare_exchange_strong(expected,true)",
+        ))
     }
 
     @Test

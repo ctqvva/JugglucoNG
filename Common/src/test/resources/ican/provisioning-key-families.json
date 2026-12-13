@@ -1,0 +1,106 @@
+{
+  "referenceSha256": "956f2e3f8454f9ffbf4a2cfd0a000834b34921df03adac7dccbe647a1fc8e5a4",
+  "table": [
+    0.012,
+    31.0,
+    24.2,
+    1.02,
+    0.82,
+    0.01,
+    38.0,
+    0.31,
+    1.0,
+    1.2,
+    14.0,
+    1.51,
+    0.01,
+    3.55,
+    15.0
+  ],
+  "cases": [
+    {
+      "factorySerial": "9AB99A1115824",
+      "challenge": "10203040",
+      "old": [
+        "f2102864ea7df57c1674138a81d6849ec37c",
+        "f2100bc5aea2fe89d4191a4af95f46970150",
+        "f2105ed8e1cdb3a340c21ca5344ce9aa5f82"
+      ],
+      "new": [
+        "f2104657f9849c1f49be8b0c0bc910abf24e",
+        "f210ac67b9a6d1f377bb15bc2874403239d3",
+        "f2107a5636620d0c3f7ecf2eccd331faceaa"
+      ]
+    },
+    {
+      "factorySerial": "9AB99A1115824",
+      "challenge": "ffeeddcc",
+      "old": [
+        "f2104f84f5f57b320f827ae058d11889909b",
+        "f210ef3b38f8c9ce6acde63b367a2f52b1b9",
+        "f2106a7d42959b936880c28f809842eb96ce"
+      ],
+      "new": [
+        "f210e89dbece2bfa1fb9b22310016f0fc3b9",
+        "f21071eb445d304ea00771816ead2ed926ea",
+        "f2106a2c9242793247e37f85a21b69d7bc3b"
+      ]
+    },
+    {
+      "factorySerial": "9AB99A1115824",
+      "challenge": "007f80ff",
+      "old": [
+        "f210eb6001d0ac340e1bdcd7b124dde0574a",
+        "f210c62eeb5b0f43a9626ce8052a2618161f",
+        "f210602a50a30fdb4021721b70d26283df6f"
+      ],
+      "new": [
+        "f210e197bfc793517091d504e2d3e669d0a2",
+        "f210648371885b15e4511628a971d51b7473",
+        "f21060f0ecf3ca1d4417d5318cc553dc40e4"
+      ]
+    },
+    {
+      "factorySerial": "9AB99A1116724",
+      "challenge": "10203040",
+      "old": [
+        "f2102864ea7df57c1674138a81d6849ec37c",
+        "f2100bc5aea2fe89d4191a4af95f46970150",
+        "f210325c94c5df9f594b48b924071693817e"
+      ],
+      "new": [
+        "f2104657f9849c1f49be8b0c0bc910abf24e",
+        "f210ac67b9a6d1f377bb15bc2874403239d3",
+        "f2105e3105e12c64a2126651302d94f9124c"
+      ]
+    },
+    {
+      "factorySerial": "9AB99A1116724",
+      "challenge": "ffeeddcc",
+      "old": [
+        "f2104f84f5f57b320f827ae058d11889909b",
+        "f210ef3b38f8c9ce6acde63b367a2f52b1b9",
+        "f210afeda2e6ab91501570f474f769735c5a"
+      ],
+      "new": [
+        "f210e89dbece2bfa1fb9b22310016f0fc3b9",
+        "f21071eb445d304ea00771816ead2ed926ea",
+        "f210a93f01bc5902f63aeaa9905cfb7522ed"
+      ]
+    },
+    {
+      "factorySerial": "9AB99A1116724",
+      "challenge": "007f80ff",
+      "old": [
+        "f210eb6001d0ac340e1bdcd7b124dde0574a",
+        "f210c62eeb5b0f43a9626ce8052a2618161f",
+        "f210d7b1747465a0e53a63fe10ee1d932675"
+      ],
+      "new": [
+        "f210e197bfc793517091d504e2d3e669d0a2",
+        "f210648371885b15e4511628a971d51b7473",
+        "f210dce22cd9495c461bdfd1a5e84f798e16"
+      ]
+    }
+  ]
+}

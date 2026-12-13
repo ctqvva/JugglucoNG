@@ -32,10 +32,15 @@ methods = '\n'.join(method(s) for s in [
     'public DexGattCallback(', 'private void preferBackgroundConnect(',
     'protected boolean useAutoConnect(', 'protected long connectionAttemptTimeoutMillis(',
     'protected void onConnectionAttemptTimeout(', 'public synchronized boolean connectDevice(',
-    'public synchronized void setPause(', 'public synchronized void bonded(',
+    'private static boolean canUseIdleAlarmForShortReconnect(', 'private void acquireReconnectLock(',
+    'private void waitShortReconnect(', 'private void runShortReconnect(',
+    'protected synchronized void pendingConnectEnded(', 'private synchronized void cancelShortReconnect(',
+    'private synchronized void releaseReconnectLock(',
+    'public synchronized void setPause(', 'public synchronized void free(',
+    'public synchronized void bonded(',
     'public synchronized void onConnectionStateChange(', 'public synchronized void close(',
     'static private PendingIntent mkintents(', 'static  PendingIntent  setalarm(',
-    'private void cancelalarm(',
+    'static PendingIntent setIdleAlarm(', 'private void cancelalarm(',
     'public synchronized void onDescriptorWrite(', 'public synchronized void onServicesDiscovered(',
     'public synchronized void onCharacteristicChanged(' if 'public synchronized void onCharacteristicChanged(' in source
     else 'public void onCharacteristicChanged(',
@@ -69,6 +74,10 @@ class System {
     static void arraycopy(Object a,int ai,Object b,int bi,int n){java.lang.System.arraycopy(a,ai,b,bi,n);}
     static final java.io.PrintStream out=java.lang.System.out;
 }
+class SystemClock {
+    static long elapsed=500_000L;
+    static long elapsedRealtime(){return elapsed;}
+}
 class SuperGattCallback {
     static boolean defaultAuto, alarmClock, doLog=false, isWearable=false;
     static final String LOG_ID="test", ALARM_SERVICE="alarm", POWER_SERVICE="power";
@@ -86,13 +95,18 @@ class SuperGattCallback {
     long[] constatchange={0,0}, wrotepass={0,0};
     BluetoothGatt mBluetoothGatt;BluetoothDevice mActiveBluetoothDevice=new BluetoothDevice();
     int directCalls, closes, rescans, disconnects, dataCommands;
+    boolean scheduledConnect;
     static Applic app=Applic.app;
     long executorDelay=-1;
     SuperGattCallback(String serial,long ptr,int gen){SerialNumber=serial;dataptr=ptr;mActiveDeviceAddress=Natives.getDeviceAddress(ptr,true);}
     protected boolean useAutoConnect(){return defaultAuto;}
     protected long connectionAttemptTimeoutMillis(){return 0;}
     protected void onConnectionAttemptTimeout(){}
-    public synchronized boolean connectDevice(long delay){directCalls++;executorDelay=delay;mBluetoothGatt=new BluetoothGatt();return true;}
+    protected synchronized boolean connectScheduled(){return scheduledConnect;}
+    protected void pendingConnectEnded(){}
+    public synchronized boolean connectDevice(long delay){
+        directCalls++;executorDelay=delay;mBluetoothGatt=new BluetoothGatt();return true;
+    }
     public void close(){closes++;mBluetoothGatt=null;}
     public void setPause(boolean pause){stop=pause;}
     public void onConnectionStateChange(BluetoothGatt g,int status,int state){}
@@ -134,7 +148,7 @@ class BluetoothDevice {static final int BOND_BONDING=11;String name;boolean deny
 class BluetoothGatt {static final int GATT_CONNECTION_TIMEOUT=147,GATT_SUCCESS=0;BluetoothDevice getDevice(){return new BluetoothDevice();}int discoveries;boolean discoveryResult=true;boolean discoverServices(){if(!Thread.holdsLock(PowerManager.owner))throw new AssertionError("discovery outside callback monitor");discoveries++;return discoveryResult;}}
 class BluetoothGattCharacteristic {static final int WRITE_TYPE_DEFAULT=2;void setWriteType(int t){}UUID getUuid(){return UUID.randomUUID();}}
 class BluetoothGattDescriptor {BluetoothGattCharacteristic characteristic;BluetoothGattDescriptor(BluetoothGattCharacteristic c){characteristic=c;}BluetoothGattCharacteristic getCharacteristic(){return characteristic;}byte[] getValue(){return new byte[]{0};}UUID getUuid(){return UUID.randomUUID();}}
-class Build {static class VERSION {static int SDK_INT=36;}static class VERSION_CODES {static int M=23,P=28,TIRAMISU=33;}}
+class Build {static class VERSION {static int SDK_INT=36;}static class VERSION_CODES {static int M=23,P=28,S=31,TIRAMISU=33;}}
 class android {static class os {static class Build extends tk.glucodata.Build {}}}
 class CloneSensorRegistry {static boolean clone;static boolean isCloneSensor(String s){return clone;}}
 class SensorOwnershipRuntime {static boolean blocked;static boolean blocksLocalConnection(String s){return blocked;}}
@@ -173,11 +187,16 @@ class Context {String getPackageName(){return "test";}static final int MODE_PRIV
 class PowerManager {
     static final int PARTIAL_WAKE_LOCK=1;
     static Object owner;static int releases;
+    boolean ignoringBatteryOptimizations;
     List<WakeLock> created=new ArrayList<>();
+    boolean isIgnoringBatteryOptimizations(String pkg){return ignoringBatteryOptimizations;}
     WakeLock newWakeLock(int level,String tag){WakeLock w=new WakeLock();created.add(w);return w;}
     static class WakeLock {
-        boolean held;
-        void acquire(){held=true;}
+        boolean held, referenceCounted=true;long timeout;
+        void setReferenceCounted(boolean r){referenceCounted=r;}
+        boolean isHeld(){return held;}
+        void acquire(){held=true;timeout=0;}
+        void acquire(long ms){held=true;timeout=ms;}
         void release(){
             if(!Thread.holdsLock(owner))throw new AssertionError("wake lock released outside callback monitor");
             if(!held)throw new AssertionError("wake lock released twice");
@@ -189,9 +208,12 @@ class Intent {String action;Intent(Context c,Class<?> cls){}void setAction(Strin
 class ConnectReceiver {}
 class PendingIntent {static final int FLAG_IMMUTABLE=1;String serial;PendingIntent(String s){serial=s;}}
 class AlarmManager {
-    boolean refused;int scheduled,cancelled;long at;PendingIntent pending;
+    static final int RTC_WAKEUP=0, ELAPSED_REALTIME_WAKEUP=2;
+    boolean refused, idleRefused, canScheduleExact=true;int scheduled, idleScheduled, cancelled, idleType;long at;PendingIntent pending;
     static class AlarmClockInfo {long at;AlarmClockInfo(long a,PendingIntent p){at=a;}}
     void setAlarmClock(AlarmClockInfo info,PendingIntent p){if(refused)throw new SecurityException();scheduled++;at=info.at;pending=p;}
+    boolean canScheduleExactAlarms(){return canScheduleExact;}
+    void setExactAndAllowWhileIdle(int type,long triggerAt,PendingIntent p){if(idleRefused)throw new SecurityException();idleScheduled++;idleType=type;at=triggerAt;pending=p;}
     void cancel(PendingIntent p){cancelled++;if(p==pending)pending=null;}
 }
 class Prefs {
@@ -207,7 +229,25 @@ class Prefs {
 class Applic extends Context {
     static boolean isWearable;static Applic app=new Applic();static Prefs prefs=new Prefs();static AlarmManager alarms=new AlarmManager();
     static PowerManager power=new PowerManager();
-    static class Scheduler {void schedule(Runnable r,long delay,TimeUnit unit){}}
+    static class Scheduled implements ScheduledFuture<Object> {
+        final Runnable task;final long delayMs;boolean cancelled;
+        Scheduled(Runnable r,long d){task=r;delayMs=d;}
+        public boolean cancel(boolean mayInterrupt){cancelled=true;return true;}
+        public boolean isCancelled(){return cancelled;}
+        public boolean isDone(){return cancelled;}
+        public Object get(){return null;}
+        public Object get(long t,TimeUnit u){return null;}
+        public long getDelay(TimeUnit u){return delayMs;}
+        public int compareTo(Delayed o){return 0;}
+    }
+    static class Scheduler {
+        List<Scheduled> queued=new ArrayList<>();
+        ScheduledFuture<?> schedule(Runnable r,long delay,TimeUnit unit){
+            Scheduled s=new Scheduled(r,unit.toMillis(delay));queued.add(s);return s;
+        }
+        void runLast(){Scheduled s=queued.remove(queued.size()-1);s.task.run();}
+        void clear(){queued.clear();}
+    }
     static Scheduler scheduler=new Scheduler();
     void redraw(){}
     static List<Runnable> ui=new ArrayList<>();static void RunOnUiThread(Runnable r){ui.add(r);}
@@ -227,12 +267,28 @@ public class DexGattCallback extends SuperGattCallback {
     static void check(boolean b,String message){if(!b)throw new AssertionError(message);}
     static DexGattCallback fresh(){
         Applic.prefs=new Prefs();Applic.alarms=new AlarmManager();
-        Applic.power=new PowerManager();PowerManager.releases=0;Applic.ui.clear();
+        Applic.power=new PowerManager();Applic.scheduler.clear();PowerManager.releases=0;Applic.ui.clear();
         defaultAuto=false;alarmClock=false;isWearable=false;CloneSensorRegistry.clone=false;SensorOwnershipRuntime.blocked=false;
         Natives.lastGlucose=-1;Natives.aesSuccess=true;Natives.resets=0;Natives.authenticated=true;
         Natives.sampleAge=0;Natives.result=100;Natives.saveName=false;Natives.packetStatus=0;System.now=1_760_000_000_000L;
         Natives.warmupMinutes=30;
         DexGattCallback cb=new DexGattCallback("sensor-A",1);PowerManager.owner=cb;cb.connectDevice(0);return cb;
+    }
+    static boolean waitsUnderLock(DexGattCallback cb,long delayMs){
+        return Applic.alarms.pending==null&&cb.shortReconnectPending
+            &&!Applic.scheduler.queued.isEmpty()
+            &&Applic.scheduler.queued.get(Applic.scheduler.queued.size()-1).delayMs==delayMs
+            &&cb.reconnectlock!=null&&cb.reconnectlock.held&&!cb.reconnectlock.referenceCounted
+            &&cb.reconnectlock.timeout==delayMs+2000;
+    }
+    static boolean waitsOnIdleAlarm(DexGattCallback cb,long delayMs){
+        return Applic.alarms.scheduled==0&&Applic.alarms.idleScheduled==1
+            &&Applic.alarms.idleType==AlarmManager.ELAPSED_REALTIME_WAKEUP&&Applic.alarms.pending!=null
+            &&Applic.alarms.at==SystemClock.elapsedRealtime()+delayMs&&!cb.shortReconnectPending
+            &&(cb.reconnectlock==null||!cb.reconnectlock.held);
+    }
+    static boolean shortWaitEnded(DexGattCallback cb){
+        return cb.reconnectlock==null||!cb.reconnectlock.held;
     }
     static void publicationAndTeardownFinish(boolean remove) throws Exception {
         final DexGattCallback cb=fresh();
@@ -365,19 +421,19 @@ public class DexGattCallback extends SuperGattCallback {
             check(cb.datatime==received&&cb.sampletime==received-120000,"response/sample clocks were mixed");
             check(cb.lastPublishedTime==received-120000,"published glucose lost its actual timestamp");
             cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+7000&&cb.directCalls==1,"old sample caused immediate post-reading reconnect");
+            check(waitsUnderLock(cb,7000)&&cb.directCalls==1,"old sample caused immediate post-reading reconnect");
             check(cb.useAutoConnect()&&cb.wakelock==null,"post-reading policy/wake lock regressed");
             cb.connectDevice(0);gatt=cb.mBluetoothGatt;
             cb.onConnectionStateChange(gatt,0,2);
             check(!cb.connected&&cb.wakelock==null,"old sample bypassed recent-response guard");
             cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+5000&&cb.directCalls==2,"recent-response link loss redialled immediately");
+            check(waitsUnderLock(cb,5000)&&cb.directCalls==2,"recent-response link loss redialled immediately");
 
             cb=fresh();isWearable=wear;gatt=cb.mBluetoothGatt;
             cb.onConnectionStateChange(gatt,0,2);Natives.sampleAge=120000;
             cb.onCharacteristicChanged(gatt,cb.charact[0],new byte[]{0x4e});
             System.now+=10000;cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+5000&&cb.directCalls==1,"elapsed quiet period bypassed reconnect floor");
+            check(waitsUnderLock(cb,5000)&&cb.directCalls==1,"elapsed quiet period bypassed reconnect floor");
 
             cb=fresh();isWearable=wear;alarmClock=true;gatt=cb.mBluetoothGatt;
             Natives.sampleAge=120000;cb.onCharacteristicChanged(gatt,cb.charact[0],new byte[]{0x4e});
@@ -394,7 +450,7 @@ public class DexGattCallback extends SuperGattCallback {
             cb=fresh();isWearable=wear;alarmClock=true;gatt=cb.mBluetoothGatt;
             Natives.sampleAge=280000;cb.onCharacteristicChanged(gatt,cb.charact[0],new byte[]{0x4e});
             cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+5000,"past slot alarm bypassed reconnect floor");
+            check(waitsUnderLock(cb,5000),"past slot alarm bypassed reconnect floor");
 
             cb=fresh();isWearable=wear;alarmClock=true;gatt=cb.mBluetoothGatt;
             cb.datatime=System.now;cb.justdata=true;cb.sampletime=0;
@@ -403,9 +459,9 @@ public class DexGattCallback extends SuperGattCallback {
 
             cb=fresh();isWearable=wear;gatt=cb.mBluetoothGatt;
             cb.onConnectionStateChange(gatt,0,2);cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+5000&&cb.directCalls==1&&!cb.useAutoConnect(),"empty live session redialled immediately or changed direct policy");
+            check(waitsUnderLock(cb,5000)&&cb.directCalls==1&&!cb.useAutoConnect(),"empty live session redialled immediately or changed direct policy");
             cb.setPause(true);
-            check(Applic.alarms.pending==null,"pause retained empty-session reconnect alarm");
+            check(shortWaitEnded(cb)&&Applic.alarms.pending==null,"pause retained empty-session reconnect wait");
 
             cb=fresh();isWearable=wear;gatt=cb.mBluetoothGatt;
             cb.onConnectionStateChange(gatt,133,0);
@@ -428,7 +484,92 @@ public class DexGattCallback extends SuperGattCallback {
             Natives.result=0;Natives.warmupMinutes=62;cb.sensorstartmsec=System.now-40*60000;
             cb.onCharacteristicChanged(gatt,cb.charact[0],new byte[]{0x4e});
             cb.onConnectionStateChange(gatt,19,0);
-            check(Applic.alarms.at==System.now+7000,"sensor failure delayed reconnect until warmup ended");
+            check(waitsUnderLock(cb,7000),"sensor failure delayed reconnect until warmup ended");
+        }
+    }
+    static void shortReconnectWaits() {
+        for(boolean wear:new boolean[]{false,true}) {
+            // Non-exempt: short wait runs under bounded partial wake lock, never setAlarmClock.
+            DexGattCallback cb=fresh();isWearable=wear;cb.close();
+            int calls=cb.directCalls;
+            check(cb.connectDevice(5000)&&waitsUnderLock(cb,5000)&&Applic.alarms.scheduled==0&&Applic.alarms.idleScheduled==0,"non-exempt 5s wait did not use timed wake lock");
+            cb.scheduledConnect=true;
+            Applic.scheduler.runLast();
+            check(cb.directCalls==calls+1&&cb.reconnectlock.held,"lock released before async connect ended");
+            cb.scheduledConnect=false;cb.pendingConnectEnded();
+            check(shortWaitEnded(cb),"pendingConnectEnded did not release short-wait lock");
+
+            // Superseded short wait cancels previous ScheduledFuture and ignores stale runnable.
+            cb=fresh();isWearable=wear;cb.close();calls=cb.directCalls;
+            cb.connectDevice(5000);
+            Applic.Scheduled first=Applic.scheduler.queued.get(0);
+            cb.connectDevice(6000);
+            check(first.cancelled,"superseded short-wait future was not cancelled");
+            first.task.run();
+            check(cb.directCalls==calls&&cb.reconnectlock.held,"stale short-wait runnable fired");
+            cb.free();
+            check(shortWaitEnded(cb)&&!cb.shortReconnectPending,"free() leaked short-wait lock");
+
+            // Long delay replaces short wait and releases short-wait lock.
+            cb=fresh();isWearable=wear;cb.close();
+            cb.connectDevice(5000);
+            cb.connectDevice(300000);
+            check(shortWaitEnded(cb)&&Applic.alarms.scheduled==1&&Applic.alarms.at==System.now+300000,"long delay did not replace short wait");
+        }
+    }
+    static void idleAlarmShortReconnects() {
+        for(boolean wear:new boolean[]{false,true}) {
+            // Exempt post-reading quiet wait sleeps on setExactAndAllowWhileIdle without holding a wake lock.
+            DexGattCallback cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;
+            BluetoothGatt gatt=cb.mBluetoothGatt;
+            cb.onConnectionStateChange(gatt,0,2);
+            cb.onCharacteristicChanged(gatt,cb.charact[0],new byte[]{0x4e});
+            cb.onConnectionStateChange(gatt,19,0);
+            check(waitsOnIdleAlarm(cb,7000)&&Applic.power.created.size()==1,"exempt post-reading quiet wait held a wake lock or used an alarm clock");
+
+            // Alarm fires with an async scheduled connect: acquires short handoff lock, releases in pendingConnectEnded().
+            int calls=cb.directCalls;cb.scheduledConnect=true;
+            check(cb.connectDevice(0)&&cb.directCalls==calls+1&&Applic.alarms.pending==null,"idle alarm connect did not dial");
+            check(cb.reconnectlock!=null&&cb.reconnectlock.held&&cb.reconnectlock.timeout==2000,"alarm handoff did not protect async connect");
+            cb.scheduledConnect=false;cb.pendingConnectEnded();
+            check(shortWaitEnded(cb),"pendingConnectEnded did not release alarm handoff lock");
+
+            // Alarm fires and completes synchronously (not scheduled): releases handoff lock immediately.
+            cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+            cb.connectDevice(5000);check(waitsOnIdleAlarm(cb,5000),"5s exempt wait did not use idle alarm");
+            cb.scheduledConnect=false;cb.connectDevice(0);
+            check(shortWaitEnded(cb)&&Applic.alarms.pending==null,"synchronous alarm connect kept handoff lock");
+
+            // Exact idle alarm refused: falls back to partial wake lock and cancels any prior alarm.
+            cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+            cb.connectDevice(300000);check(Applic.alarms.scheduled==1&&Applic.alarms.pending!=null,"setup long alarm failed");
+            Applic.alarms.idleRefused=true;
+            cb.connectDevice(5000);
+            check(waitsUnderLock(cb,5000)&&Applic.alarms.pending==null,"refused idle alarm did not fall back or left old alarm");
+
+            // API 31+ exact-alarm permission denied: falls back without calling setExactAndAllowWhileIdle.
+            cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+            Applic.alarms.canScheduleExact=false;
+            cb.connectDevice(5000);
+            check(waitsUnderLock(cb,5000)&&Applic.alarms.idleScheduled==0,"denied exact-alarm permission attempted idle alarm");
+
+            // Pause and long alarm cancel the idle alarm and release any handoff lock.
+            cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+            cb.connectDevice(5000);cb.setPause(true);
+            check(Applic.alarms.pending==null&&shortWaitEnded(cb),"pause kept idle alarm");
+
+            cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+            cb.connectDevice(5000);cb.connectDevice(300000);
+            check(Applic.alarms.scheduled==1&&Applic.alarms.at==System.now+300000,"long delay did not replace idle alarm");
+
+            // Pre-M never calls setExactAndAllowWhileIdle.
+            int savedSdk=Build.VERSION.SDK_INT;
+            try {
+                Build.VERSION.SDK_INT=22;
+                cb=fresh();isWearable=wear;Applic.power.ignoringBatteryOptimizations=true;cb.close();
+                cb.connectDevice(5000);
+                check(waitsUnderLock(cb,5000)&&Applic.alarms.idleScheduled==0,"pre-M attempted idle alarm");
+            } finally {Build.VERSION.SDK_INT=savedSdk;}
         }
     }
     static byte requestedSlot(DexGattCallback cb){
@@ -520,7 +661,7 @@ public class DexGattCallback extends SuperGattCallback {
         cb=fresh();first=cb.mBluetoothGatt;cb.onConnectionStateChange(first,0,2);cb.close();cb.connectDevice(0);cb.onConnectionStateChange(cb.mBluetoothGatt,147,0);
         check(cb.useAutoConnect(),"missing old disconnect prevented new-attempt fallback");
         cb=fresh();first=cb.mBluetoothGatt;cb.datatime=System.currentTimeMillis();cb.justdata=true;cb.onConnectionStateChange(first,19,0);
-        check(cb.useAutoConnect()&&Applic.alarms.scheduled==1&&cb.directCalls==1,"data reconnect did not use wakeup alarm");
+        check(cb.useAutoConnect()&&waitsUnderLock(cb,7000)&&cb.directCalls==1,"data reconnect did not use short quiet wait");
         cb=fresh();first=cb.mBluetoothGatt;cb.justdata=true;cb.lastDataInvalidDuringWarmup=true;cb.lastWarmupRetryAt=System.currentTimeMillis()+600000;cb.onConnectionStateChange(first,19,0);
         check(Applic.alarms.scheduled==1&&cb.directCalls==1,"warmup used executor timer");
         cb=fresh();cb.close();calls=cb.directCalls;cb.connectDevice(300000);
@@ -556,6 +697,7 @@ public class DexGattCallback extends SuperGattCallback {
         cb=fresh();current=cb.mBluetoothGatt;current.discoveryResult=false;cb.bonded();Applic.runUi();check(cb.disconnects==1,"current discovery failure lost recovery");
         publicationAndTeardownFinish(false);publicationAndTeardownFinish(true);stableRosterSnapshots();
         preservesBondBeforeFirstReading();recognizesVerifiedSensor();quietReconnectsRespectReceptionAndSampleTime();
+        shortReconnectWaits();idleAlarmShortReconnects();
         authSlots();
         challengeReplies();
         // mygetDeviceName: persisted name after restart, blank mDeviceName ignored, SecurityException never leaks.

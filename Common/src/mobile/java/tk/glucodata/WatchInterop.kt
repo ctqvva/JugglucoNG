@@ -63,6 +63,7 @@ object WatchInterop {
             val revokedRoutes = if (enabled) {
                 emptyList()
             } else {
+                MessageSender.withdrawHistoryRepairCapability()
                 // Send the stop while the transport is still allowed. Disabling
                 // the component first used to strand the watch on sensor BLE.
                 WearRoutingRequest.revokeAllDirectSensors().also { routes ->

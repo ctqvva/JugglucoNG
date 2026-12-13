@@ -20,7 +20,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -56,10 +55,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -71,6 +72,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +86,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.rememberDatePickerState
@@ -120,7 +124,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -130,8 +136,8 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -142,9 +148,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -176,17 +184,26 @@ import tk.glucodata.R
 import tk.glucodata.DataSmoothing
 import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalChartMarker
+import tk.glucodata.ui.journal.journalTypeColor
 import tk.glucodata.data.journal.JournalCurveEvidence
+import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.GlucosePredictionSeries
 import tk.glucodata.data.prediction.GlucosePredictionSeriesKind
 import tk.glucodata.data.prediction.StateDoseHint
 import tk.glucodata.data.prediction.StateDoseHintKind
 import tk.glucodata.ui.getDisplayValues
+import tk.glucodata.ui.journal.JournalMealShape
+import tk.glucodata.ui.journal.chartMealIcon
 import tk.glucodata.ui.journal.journalMarkerAmountText
+import tk.glucodata.ui.journal.journalMealMacroText
+import tk.glucodata.ui.journal.labelRes
 import tk.glucodata.ui.util.ExpressiveMotion
+import tk.glucodata.ui.util.rememberDisplayDateFormat
 import tk.glucodata.ui.util.GlucoseFormatter
+import tk.glucodata.ui.util.formatUiPercent
 import tk.glucodata.ui.viewmodel.SensorColors
 import java.text.NumberFormat
 import kotlin.math.abs
@@ -501,6 +518,20 @@ private fun buildSmoothedChartData(
 )
 
 
+private fun Path.addGlucoseSample(x: Float, y: Float, first: Boolean, dots: Boolean, diameter: Float) {
+    if (dots) {
+        addOval(androidx.compose.ui.geometry.Rect(Offset(x, y), diameter / 2f))
+    } else if (first) {
+        moveTo(x, y)
+    } else {
+        lineTo(x, y)
+    }
+}
+
+private fun glucoseSampleStyle(dots: Boolean, width: Float) =
+    if (dots) androidx.compose.ui.graphics.drawscope.Fill
+    else Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 @Composable
 private fun PreviewWindowNavigator(
     modifier: Modifier = Modifier,
@@ -637,6 +668,9 @@ private fun PreviewWindowNavigator(
                     cornerRadius = CornerRadius(10f, 10f)
                 )
 
+                val dots = GlucoseChartDots.enabled
+                val dotScale = if (dots) GlucoseChartDots.scale else 1f
+                val previewStroke = 2.5.dp.toPx()
                 val previewPath = Path()
                 var started = false
                 var lastTimestamp = 0L
@@ -658,25 +692,24 @@ private fun PreviewWindowNavigator(
                         lastSensorSerial != null &&
                         sensorSerial != null &&
                         sensorSerial != lastSensorSerial
-                    if (!started || (timestamp - lastTimestamp) > gapThreshold || sensorChanged) {
-                        previewPath.moveTo(x, y)
+                    val first = !started || (timestamp - lastTimestamp) > gapThreshold || sensorChanged
+                    previewPath.addGlucoseSample(x, y, first, dots, previewStroke * dotScale)
+                    if (first) {
                         previewRun.begin(x, y)
                         started = true
                     } else {
-                        previewPath.lineTo(x, y)
                         previewRun.extend()
                     }
                     lastTimestamp = timestamp
                     lastSensorSerial = sensorSerial
                 }
                 previewRun.flush()
-                val previewStroke = 2.5.dp.toPx()
                 drawPath(
                     path = previewPath,
                     brush = rangeBrush,
-                    style = Stroke(width = previewStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = glucoseSampleStyle(dots, previewStroke)
                 )
-                previewRun.isolatedPoints.forEach { point ->
+                if (!dots) previewRun.isolatedPoints.forEach { point ->
                     drawCircle(brush = rangeBrush, radius = previewStroke / 2f, center = point)
                 }
 
@@ -807,6 +840,8 @@ fun DashboardChartSection(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    healthConnectActivity: Boolean = false,
+    healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -878,6 +913,8 @@ fun DashboardChartSection(
                     mainSensorOwnership = mainSensorOwnership,
                     peerPredictionSeries = peerPredictionSeries,
                     journalMarkers = journalMarkers,
+                    healthConnectActivity = healthConnectActivity,
+                    healthConnectExerciseEntries = healthConnectExerciseEntries,
                     activeInsulinSummary = activeInsulinSummary,
                     activeCarbsGrams = activeCarbsGrams,
                     stateDoseHint = stateDoseHint,
@@ -987,6 +1024,65 @@ private data class ChartBleedClipShape(
 /** Marks the chart's plot area, which is composed whether or not there are readings. */
 internal const val GLUCOSE_CHART_PLOT_TAG = "glucose_chart_plot"
 
+internal data class DashboardCursorMarker(
+    val center: Offset,
+    val radius: Float,
+    val face: Color,
+    val rim: Color,
+)
+
+/** Sample the same vertical gradient used for the main trace at the selected point. */
+internal fun dashboardCursorTraceColor(
+    stops: List<Pair<Float, Color>>,
+    position: Float,
+    fallback: Color,
+): Color {
+    if (!position.isFinite() || stops.isEmpty()) return fallback
+    val p = position.coerceIn(0f, 1f)
+    for (i in 1 until stops.size) {
+        val (end, endColor) = stops[i]
+        if (p < end) {
+            val (start, startColor) = stops[i - 1]
+            return androidx.compose.ui.graphics.lerp(startColor, endColor, (p - start) / (end - start))
+        }
+    }
+    return stops.last().second
+}
+
+// Keep the pre-restyle marker footprints: the rim and aperture fit inside them.
+internal val DashboardCursorRadius = 5.dp
+internal val DashboardPeerRunCursorRadius = 3.75.dp
+internal val DashboardPeerLaneCursorRadius = 3.5.dp
+
+private const val PEER_RUN_ALPHA = 0.88f
+private const val PEER_LANE_ALPHA = 0.68f
+
+private data class DashboardPeerInk(
+    val stops: List<Pair<Float, Color>>,
+    val brush: Brush,
+)
+
+internal fun dashboardCursorFace(stroke: Color, surface: Color, band: Color): Color =
+    band.compositeOver(stroke.compositeOver(surface))
+
+/** Resolve the crosshair ink against the bare plot, not the underlying trace. */
+internal fun dashboardSecondaryCursorRim(crosshair: Color, surface: Color, band: Color): Color =
+    crosshair.compositeOver(band.compositeOver(surface))
+
+internal fun DrawScope.drawDashboardCursorMarkers(
+    markers: List<DashboardCursorMarker>,
+    surface: Color,
+) {
+    for ((center, radius, face, rim) in markers) {
+        val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.25f)
+        // An opaque base keeps the crosshair and grid out of the marker.
+        drawCircle(rim, radius, center)
+        drawCircle(face, radius * 0.82f, center)
+        drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.105f))
+        drawCircle(surface, radius * 0.21f, center)
+    }
+}
+
 @Composable
 fun InteractiveGlucoseChart(
     fullData: List<GlucosePoint>,
@@ -995,6 +1091,8 @@ fun InteractiveGlucoseChart(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    healthConnectActivity: Boolean = false,
+    healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
     stateDoseHint: StateDoseHint? = null,
@@ -1065,6 +1163,8 @@ fun InteractiveGlucoseChart(
         Color(GlucoseRangeColors.targetBackground(isDark)).copy(alpha = 0.12f)
 //    val targetBandColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
     val hoverLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val cursorMarkerSurface = MaterialTheme.colorScheme.surface
+    val cursorMarkerRim = androidx.compose.ui.graphics.lerp(cursorMarkerSurface, pointColor, 0.85f)
     val minMaxLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
     // Axis labels were android.graphics.Color.GRAY and the min/max labels DKGRAY, which is
     // near-invisible on a dark surface. Theme roles instead: quiet for the axis, full
@@ -1075,6 +1175,11 @@ fun InteractiveGlucoseChart(
     val chartUnderlayBottomDp = expandedUnderlayBottom * safeExpandedProgress
     val chartUnderlayBottomPx = with(LocalDensity.current) { chartUnderlayBottomDp.toPx() }
     val chartUnderlayBottomIntPx = with(LocalDensity.current) { chartUnderlayBottomDp.roundToPx() }
+    // Resolve the visibility before the large chart content lambda captures it.
+    // R8 has reused the captured progress register as an object in that lambda,
+    // producing release DEX the Android verifier rejected before startup.
+    val showPreviewWindow = previewWindowMode == PREVIEW_WINDOW_MODE_ALWAYS ||
+        (previewWindowMode == PREVIEW_WINDOW_MODE_EXPANDED_ONLY && chartBoostProgress > 0.02f)
     val previewRevealProgress = when (previewWindowMode) {
         PREVIEW_WINDOW_MODE_ALWAYS -> 1f
         PREVIEW_WINDOW_MODE_NEVER -> 0f
@@ -1311,7 +1416,11 @@ fun InteractiveGlucoseChart(
 
     // --- FORMATTERS & TOOLS (Hoisted for Performance) ---
     val cal = remember { java.util.Calendar.getInstance() }
-    val formatDate = remember { java.text.SimpleDateFormat("EEE dd", java.util.Locale.getDefault()) }
+    val chartLocale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val formatDate = remember(chartLocale) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(chartLocale, "EEEd")
+        java.text.SimpleDateFormat(pattern, chartLocale)
+    }
 
     // Reusable objects to avoid allocation on every frame
     // The ribbon is a display preference, and it is also gated on the data
@@ -1356,7 +1465,7 @@ fun InteractiveGlucoseChart(
 
     // Label Cache to avoid SimpleDateFormat overhead during scroll
     // Maps Timestamp -> Formatted String
-    val labelCache = remember { mutableMapOf<Long, String>() }
+    val labelCache = remember(chartLocale) { mutableMapOf<Long, String>() }
     val axisLabelBounds = remember { android.graphics.Rect() }
     val indicatorLabelBounds = remember { android.graphics.Rect() }
 
@@ -1439,6 +1548,55 @@ fun InteractiveGlucoseChart(
     
     var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
+    val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
+    val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
+    val ribbonResources = androidx.compose.ui.platform.LocalResources.current
+    val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
+        if (healthConnectActivity) {
+            mergeRibbonExercises(
+                observedExercises, healthConnectExerciseEntries,
+                ribbonResources.getString(R.string.activity_ribbon_workout),
+            ) { ribbonResources.getString(R.string.minutes_short_format, it) }
+        } else {
+            emptyList()
+        }
+    }
+    // Provider-only sessions still deserve labels. Give them chart-local IDs,
+    // separate from positive journal IDs, so they can use the same chip placement.
+    val exerciseByChipId = remember(ribbonExercises) {
+        ribbonExercises.mapIndexed { index, exercise ->
+            (exercise.entryId ?: Long.MIN_VALUE + index) to exercise
+        }.toMap()
+    }
+    fun ribbonIntensity(marker: JournalChartMarker): JournalIntensity? =
+        exerciseByChipId[marker.entryId]?.loggedIntensity ?: marker.loggedActivityIntensity
+    val activityIntervals = remember(journalMarkers, ribbonExercises) {
+        journalMarkers.mapNotNull { marker ->
+            marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, ribbonIntensity(marker)) }
+        } + ribbonExercises.filter { it.entryId == null }.map { ActivityRibbonInterval(it.start, it.end) }
+    }
+    val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
+        if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
+    }
+    val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
+    val overlayJournalMarkers = remember(journalMarkers, exerciseByChipId, activityColor) {
+        journalMarkers + exerciseByChipId.mapNotNull { (id, exercise) ->
+            if (exercise.entryId != null) null
+            else JournalChartMarker(
+                entryId = id,
+                timestamp = exercise.start,
+                type = JournalEntryType.ACTIVITY,
+                title = exercise.title,
+                accentColor = activityColor.toArgb(),
+                badgeText = "",
+                detailText = exercise.title,
+                activeEndMillis = exercise.end,
+            )
+        }
+    }
+    val activityTraceColor = androidx.compose.ui.graphics.lerp(
+        activityColor, MaterialTheme.colorScheme.onSurface, 0.30f,
+    )
     var previewCenterTime by rememberSaveable {
         mutableLongStateOf(livePreviewCenterTimeFor(latestDataTimestamp.takeIf { it > 0L } ?: now, visibleDuration))
     }
@@ -2093,6 +2251,7 @@ fun InteractiveGlucoseChart(
 
     // Where the gesture surface sits on screen, to hand the held finger to the journal menu.
     var gestureSurfaceOnScreen by remember { mutableStateOf(Offset.Zero) }
+    var plotCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     // How far the range picker reaches up into the plot when expanded, to sit close to the
     // axis labels. Laid out rather than offset: an offset only moved the picker's paint,
     // and left the space it was measured into as a hole underneath it.
@@ -2109,7 +2268,10 @@ fun InteractiveGlucoseChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(GLUCOSE_CHART_PLOT_TAG)
-                .onGloballyPositioned { gestureSurfaceOnScreen = it.positionOnScreen() }
+                .onGloballyPositioned {
+                    plotCoordinates = it
+                    gestureSurfaceOnScreen = it.positionOnScreen()
+                }
                 .pointerInput(previewWindowReservedIntPx) {
                     // Manual Gesture Handler for:
                     // 1. Pan / Inertia
@@ -2641,14 +2803,6 @@ fun InteractiveGlucoseChart(
                 kotlinx.coroutines.delay(350L)
                 journalChipLayoutZoom = visibleDuration
             }
-            // Carbs sit on the curve at the time they were eaten, so their label hangs a fixed
-            // height above the glucose rather than at a height that stands for the amount.
-            fun journalTraceValue(marker: JournalChartMarker): Float? {
-                if (marker.type != JournalEntryType.CARBS) return null
-                return chartModel.primary
-                    ?.lineValueNear(marker.timestamp, JOURNAL_TRACE_MAX_GAP_MILLIS)
-                    ?.takeIf { it.isFinite() && it > 0.1f }
-            }
             val journalActionIndicatorProgress by animateFloatAsState(
                 targetValue = if (journalActionTimestamp != null && selectedPoint == null) 1f else 0f,
                 animationSpec = spring(
@@ -2677,7 +2831,7 @@ fun InteractiveGlucoseChart(
             val limitYLow = thresholdY(rangeThresholds.low)
             val limitYVeryLow = thresholdY(rangeThresholds.veryLow)
 
-            val gradientBrush = remember(
+            val primaryGradientStops = remember(
                 limitYVeryHigh,
                 limitYHigh,
                 limitYLow,
@@ -2685,32 +2839,33 @@ fun InteractiveGlucoseChart(
                 chartHeightPx,
                 primaryTracePalette,
             ) {
-                if (chartHeightPx <= 0f) {
+                // Share the trace's stops with the marker face. Don't reclassify
+                // the reading or round it to a different band at the cursor.
+                GlucoseChartBands.verticalStops(
+                    veryHigh = primaryTracePalette.veryHigh,
+                    high = primaryTracePalette.high,
+                    inRange = primaryTracePalette.inRange,
+                    low = primaryTracePalette.low,
+                    veryLow = primaryTracePalette.veryLow,
+                    yVeryHigh = limitYVeryHigh,
+                    yHigh = limitYHigh,
+                    yLow = limitYLow,
+                    yVeryLow = limitYVeryLow,
+                    chartHeightPx = chartHeightPx
+                )
+            }
+            val gradientBrush = remember(primaryGradientStops, chartHeightPx) {
+                if (primaryGradientStops.isEmpty()) {
                     Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
                 } else {
-                    // Stop geometry lives in GlucoseChartBands so the watch's
-                    // curve bands on the same lines this one does.
-                    val stops = GlucoseChartBands.verticalStops(
-                        veryHigh = primaryTracePalette.veryHigh,
-                        high = primaryTracePalette.high,
-                        inRange = primaryTracePalette.inRange,
-                        low = primaryTracePalette.low,
-                        veryLow = primaryTracePalette.veryLow,
-                        yVeryHigh = limitYVeryHigh,
-                        yHigh = limitYHigh,
-                        yLow = limitYLow,
-                        yVeryLow = limitYVeryLow,
-                        chartHeightPx = chartHeightPx
-                    )
-
                     Brush.verticalGradient(
-                        *stops.toTypedArray(),
+                        *primaryGradientStops.toTypedArray(),
                         startY = 0f,
                         endY = chartHeightPx
                     )
                 }
             }
-            val peerBrushes = remember(
+            val peerInk = remember(
                 peerChartSeries,
                 limitYVeryHigh,
                 limitYHigh,
@@ -2752,10 +2907,10 @@ fun InteractiveGlucoseChart(
                         addStop(limitYVeryLow, veryLow)
                         addStop(chartHeightPx, veryLow)
 
-                        series.sensorId to Brush.verticalGradient(
-                            *stops.sortedBy { it.first }.toTypedArray(),
-                            startY = 0f,
-                            endY = chartHeightPx
+                        val orderedStops = stops.sortedBy { it.first }
+                        series.sensorId to DashboardPeerInk(
+                            orderedStops,
+                            Brush.verticalGradient(*orderedStops.toTypedArray(), startY = 0f, endY = chartHeightPx)
                         )
                     }
                 }
@@ -2833,6 +2988,112 @@ fun InteractiveGlucoseChart(
                     return (normalized * cYRange) + cYMin
                 }
 
+                // Lane colours: the other signal beside the main line. The
+                // theme greys when the primary is the only sensor and has no
+                // picked colour — as before — and otherwise the same greys
+                // nudged toward the sensor's own colour, so a sensor's lanes
+                // read as that sensor's without competing with its main
+                // line. A tinted lane reads louder than a grey one, so it
+                // gets a touch less alpha. The tertiary lane is the fainter
+                // of the two either way.
+                val laneIdentity = primaryPickedColor
+                    ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
+                fun laneColor(tertiary: Boolean): Color {
+                    val grey = if (tertiary) tertiaryColor else secondaryColor
+                    if (laneIdentity == null) return grey
+                    return androidx.compose.ui.graphics.lerp(
+                        grey,
+                        laneIdentity,
+                        tk.glucodata.SensorVisuals.LANE_IDENTITY_TINT,
+                    ).copy(alpha = if (tertiary) 0.4f else 0.62f)
+                }
+                val rawLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 2)
+                val autoLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 3)
+                // The primary drawn where it is not main: its own identity
+                // colour, thin, faded — the same treatment a peer gets.
+                val demotedColor = androidx.compose.ui.graphics.lerp(
+                    Color(chartModel.primary?.colorArgb ?: primaryIdentityColor.toArgb()),
+                    peerNeutralBase,
+                    0.46f
+                ).copy(alpha = 0.44f)
+
+                fun peerFallback(color: Color, alpha: Float): Color =
+                    androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * alpha)
+
+                val selection = selectedPoint
+                val cursorX = selection?.let { timeToDataX(it.timestamp) }?.takeIf { it in 0f..width }
+                val cursorMarkers = if (selection != null && cursorX != null) buildList {
+                    val radius = DashboardCursorRadius.toPx()
+                    fun addMarker(
+                        value: Float,
+                        stroke: Color,
+                        stops: List<Pair<Float, Color>>? = null,
+                        opacity: Float = 1f,
+                        markerRadius: Float = radius,
+                        isMainTrace: Boolean = false,
+                    ) {
+                        if (!value.isFinite() || value <= 0.1f) return
+                        val y = valToY(value)
+                        if (!y.isFinite()) return
+                        val paint = if (stops == null) stroke else {
+                            val sampled = dashboardCursorTraceColor(stops, y / chartHeightPx, stroke)
+                            sampled.copy(alpha = sampled.alpha * opacity)
+                        }
+                        val band = if (value in targetLow..targetHigh) targetBandColor else Color.Transparent
+                        val rim = if (isMainTrace) cursorMarkerRim
+                            else dashboardSecondaryCursorRim(hoverLineColor, cursorMarkerSurface, band)
+                        add(
+                            DashboardCursorMarker(
+                                Offset(cursorX, y), markerRadius,
+                                dashboardCursorFace(paint, cursorMarkerSurface, band), rim,
+                            )
+                        )
+                    }
+                    // Use the plot's paint order so the primary stays on top at crossings.
+                    for (series in chartModel.peers) {
+                        val cursor = series.cursorAt(selection.timestamp) ?: continue
+                        val color = Color(series.colorArgb)
+                        val stops = peerInk[series.sensorId]?.stops
+                        cursor.lanes.forEach { lane ->
+                            addMarker(
+                                lane.value, peerFallback(color, PEER_LANE_ALPHA), stops, PEER_LANE_ALPHA,
+                                markerRadius = DashboardPeerLaneCursorRadius.toPx(),
+                            )
+                        }
+                        cursor.line?.let { line ->
+                            if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
+                                addMarker(line.value, primaryColor, primaryGradientStops, isMainTrace = true)
+                            } else {
+                                addMarker(
+                                    line.value, peerFallback(color, PEER_RUN_ALPHA), stops, PEER_RUN_ALPHA,
+                                    markerRadius = DashboardPeerRunCursorRadius.toPx(),
+                                )
+                            }
+                        }
+                    }
+                    chartModel.primary?.cursorAt(selection.timestamp)?.let { cursor ->
+                        cursor.lanes.forEach { lane ->
+                            val color = if (lane.kind == tk.glucodata.chart.ChartLaneKind.RAW) rawLaneColor else autoLaneColor
+                            addMarker(lane.value, color)
+                        }
+                        cursor.line?.let { line ->
+                            if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
+                                addMarker(line.value, primaryColor, primaryGradientStops, isMainTrace = true)
+                            } else {
+                                addMarker(line.value, demotedColor)
+                            }
+                        }
+                    }
+                } else emptyList()
+
+                fun drawTargetBand() {
+                    val yHigh = valToY(targetHigh)
+                    val yLow = valToY(targetLow)
+                    if (yHigh.isFinite() && yLow.isFinite()) {
+                        drawRect(targetBandColor, topLeft = Offset(0f, yHigh), size = Size(width, yLow - yHigh))
+                    }
+                }
+
                 // Min/max of the visible series, found before the axis is drawn: the min/max
                 // labels sit in the axis label column, and an axis label at nearly the same
                 // height ("3,8" over "4") has to step aside rather than print underneath.
@@ -2896,6 +3157,11 @@ fun InteractiveGlucoseChart(
                         )
                     }
                 }
+
+                drawActivityRibbon(
+                    activityStepRuns, activityIntervals, viewportStart, viewportEnd,
+                    dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
+                )
 
                 // --- 1. DRAW Y-AXIS GRID ---
                 val yStep = if (cYRange < 25) 2f else 50f
@@ -3052,6 +3318,8 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
+                val dots = GlucoseChartDots.enabled
+                val dotScale = if (dots) GlucoseChartDots.scale else 1f
                 // --- PEER LINES (from the resolved model) ---
                 if (chartModel.peers.isNotEmpty()) {
                     val peerStroke = 2.dp.toPx()
@@ -3059,7 +3327,7 @@ fun InteractiveGlucoseChart(
                     val cullMargin = ChartGap.THRESHOLD_MS
                     for (series in chartModel.peers) {
                         val color = Color(series.colorArgb)
-                        val brush = peerBrushes[series.sensorId]
+                        val brush = peerInk[series.sensorId]?.brush
                         // The peer's other lane first, under its main run: the
                         // same subtle treatment, a touch fainter and thinner so
                         // the two lanes of one sensor still read as one sensor.
@@ -3077,23 +3345,26 @@ fun InteractiveGlucoseChart(
                                     val px = timeToDataX(point.timestamp)
                                     val py = valToY(point.value)
                                     if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                    if (first) { reusablePeerPath.moveTo(px, py); first = false } else reusablePeerPath.lineTo(px, py)
+                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, peerStroke * 0.84f * dotScale)
+                                    first = false
                                     hasPath = true
                                 }
                                 if (!hasPath) continue
-                                val style = Stroke(width = peerStroke * 0.84f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val style = glucoseSampleStyle(dots, peerStroke * 0.84f)
                                 if (brush != null) {
-                                    drawPath(path = reusablePeerPath, brush = brush, alpha = 0.68f, style = style)
+                                    drawPath(path = reusablePeerPath, brush = brush, alpha = PEER_LANE_ALPHA, style = style)
                                 } else {
                                     drawPath(
                                         path = reusablePeerPath,
-                                        color = androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * 0.68f),
+                                        color = peerFallback(color, PEER_LANE_ALPHA),
                                         style = style
                                     )
                                 }
                             }
                         }
                         for (run in series.runs) {
+                            val width = if (run.look == tk.glucodata.chart.ChartLook.MAIN) mainStroke else peerStroke
+                            val dotDiameter = width * dotScale
                             reusablePeerPath.rewind()
                             val peerRun = ChartLineRun()
                             var hasPath = false
@@ -3106,22 +3377,22 @@ fun InteractiveGlucoseChart(
                                 val px = timeToDataX(point.timestamp)
                                 val py = valToY(point.value)
                                 if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                if (first) { reusablePeerPath.moveTo(px, py); peerRun.begin(px, py); first = false }
-                                else { reusablePeerPath.lineTo(px, py); peerRun.extend() }
+                                reusablePeerPath.addGlucoseSample(px, py, first, dots, dotDiameter)
+                                if (first) { peerRun.begin(px, py); first = false } else peerRun.extend()
                                 hasPath = true
                             }
                             if (!hasPath) continue
                             peerRun.flush()
                             if (run.look == tk.glucodata.chart.ChartLook.MAIN) {
                                 // The main look, exactly as the primary line gets it.
-                                val style = Stroke(width = mainStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                val style = glucoseSampleStyle(dots, mainStroke)
                                 drawPath(path = reusablePeerPath, brush = gradientBrush, style = style)
-                                peerRun.isolatedPoints.forEach { dot -> drawCircle(color = primaryColor, radius = mainStroke / 2f, center = dot) }
+                                if (!dots) peerRun.isolatedPoints.forEach { dot -> drawCircle(color = primaryColor, radius = mainStroke / 2f, center = dot) }
                             } else {
-                                val alpha = 0.88f
-                                val style = Stroke(width = peerStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                val dotColor = androidx.compose.ui.graphics.lerp(color, peerNeutralBase, 0.46f).copy(alpha = 0.5f * alpha)
-                                peerRun.isolatedPoints.forEach { dot -> drawCircle(color = dotColor, radius = peerStroke / 2f, center = dot) }
+                                val alpha = PEER_RUN_ALPHA
+                                val style = glucoseSampleStyle(dots, peerStroke)
+                                val dotColor = peerFallback(color, alpha)
+                                if (!dots) peerRun.isolatedPoints.forEach { dot -> drawCircle(color = dotColor, radius = peerStroke / 2f, center = dot) }
                                 if (brush != null) {
                                     drawPath(path = reusablePeerPath, brush = brush, alpha = alpha, style = style)
                                 } else {
@@ -3139,8 +3410,6 @@ fun InteractiveGlucoseChart(
                 run {
                     val primarySeries = chartModel.primary ?: return@run
                     if (primarySeries.isEmpty) return@run
-                    val strokeCap = StrokeCap.Round
-                    val strokeJoin = StrokeJoin.Round
                     val timeScale = dataWidth / animDur
                     val yScale = if (cYRange < 0.001f) 0f else chartHeight / cYRange
                     val cullMargin = ChartGap.THRESHOLD_MS
@@ -3148,36 +3417,8 @@ fun InteractiveGlucoseChart(
                     val mainStroke = 3.dp.toPx()
                     val laneStroke = 2.dp.toPx()
                     val doTintMain = true
-                    // Lane colours: the other signal beside the main line. The
-                    // theme greys when the primary is the only sensor and has no
-                    // picked colour — as before — and otherwise the same greys
-                    // nudged toward the sensor's own colour, so a sensor's lanes
-                    // read as that sensor's without competing with its main
-                    // line. A tinted lane reads louder than a grey one, so it
-                    // gets a touch less alpha. The tertiary lane is the fainter
-                    // of the two either way.
-                    val laneIdentity = primaryPickedColor
-                        ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
-                    fun laneColor(tertiary: Boolean): Color {
-                        val grey = if (tertiary) tertiaryColor else secondaryColor
-                        if (laneIdentity == null) return grey
-                        return androidx.compose.ui.graphics.lerp(
-                            grey,
-                            laneIdentity,
-                            tk.glucodata.SensorVisuals.LANE_IDENTITY_TINT,
-                        ).copy(alpha = if (tertiary) 0.4f else 0.62f)
-                    }
-                    val rawLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 2)
-                    val autoLaneColor = laneColor(tertiary = hasCalibration && renderViewMode == 3)
-                    // The primary drawn where it is not main: its own identity
-                    // colour, thin, faded — the same treatment a peer gets.
-                    val demotedColor = androidx.compose.ui.graphics.lerp(
-                        Color(primarySeries.colorArgb),
-                        peerNeutralBase,
-                        0.46f
-                    ).copy(alpha = 0.44f)
 
-                    fun addRun(path: Path, run: tk.glucodata.chart.ChartRun, lineRun: ChartLineRun) {
+                    fun addRun(path: Path, run: tk.glucodata.chart.ChartRun, lineRun: ChartLineRun, width: Float) {
                         var first = true
                         var lastX = -10000f
                         var lastY = -10000f
@@ -3198,16 +3439,17 @@ fun InteractiveGlucoseChart(
                             // Decimation: nothing to see between two points that
                             // land on the same pixel.
                             if (!first && kotlin.math.abs(px - lastX) < 0.8f && kotlin.math.abs(py - lastY) < 1.0f) continue
+                            path.addGlucoseSample(px, py, first, dots, width * dotScale)
                             if (first) {
-                                path.moveTo(px, py); lineRun.begin(px, py); first = false
+                                lineRun.begin(px, py); first = false
                             } else {
-                                path.lineTo(px, py); lineRun.extend()
+                                lineRun.extend()
                             }
                             lastX = px; lastY = py
                         }
                     }
                     fun drawIsolated(run: ChartLineRun, color: Color, strokeWidth: Float) {
-                        run.isolatedPoints.forEach { point -> drawCircle(color = color, radius = strokeWidth / 2f, center = point) }
+                        if (!dots) run.isolatedPoints.forEach { point -> drawCircle(color = color, radius = strokeWidth / 2f, center = point) }
                     }
 
                     // Secondary lanes first, under everything.
@@ -3219,7 +3461,8 @@ fun InteractiveGlucoseChart(
                         }
                         path.rewind()
                         val lineRun = ChartLineRun()
-                        lane.runs.forEach { addRun(path, it, lineRun) }
+                        val width = if (lane.kind == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) 1.dp.toPx() else laneStroke
+                        lane.runs.forEach { addRun(path, it, lineRun, width) }
                         lineRun.flush()
                         when (lane.kind) {
                             tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW -> {
@@ -3227,12 +3470,12 @@ fun InteractiveGlucoseChart(
                                 // it can never read as the value.
                                 val previewColor = primaryColor.copy(alpha = 0.45f)
                                 val previewStroke = 1.dp.toPx()
-                                drawPath(path, previewColor, style = Stroke(width = previewStroke, cap = strokeCap, join = strokeJoin))
+                                drawPath(path, previewColor, style = glucoseSampleStyle(dots, previewStroke))
                                 drawIsolated(lineRun, previewColor, previewStroke)
                             }
                             else -> {
                                 val color = if (lane.kind == tk.glucodata.chart.ChartLaneKind.RAW) rawLaneColor else autoLaneColor
-                                drawPath(path, color, style = Stroke(width = laneStroke, cap = strokeCap, join = strokeJoin))
+                                drawPath(path, color, style = glucoseSampleStyle(dots, laneStroke))
                                 drawIsolated(lineRun, color, laneStroke)
                             }
                         }
@@ -3244,17 +3487,17 @@ fun InteractiveGlucoseChart(
                     val demotedRun = ChartLineRun()
                     val mainRun = ChartLineRun()
                     for (run in primarySeries.runs) {
-                        if (run.look == tk.glucodata.chart.ChartLook.MAIN) addRun(reusablePath, run, mainRun)
-                        else addRun(reusableDemotedPath, run, demotedRun)
+                        if (run.look == tk.glucodata.chart.ChartLook.MAIN) addRun(reusablePath, run, mainRun, mainStroke)
+                        else addRun(reusableDemotedPath, run, demotedRun, laneStroke)
                     }
                     demotedRun.flush()
                     mainRun.flush()
-                    drawPath(reusableDemotedPath, demotedColor, style = Stroke(width = laneStroke, cap = strokeCap, join = strokeJoin))
+                    drawPath(reusableDemotedPath, demotedColor, style = glucoseSampleStyle(dots, laneStroke))
                     drawIsolated(demotedRun, demotedColor, laneStroke)
                     if (doTintMain) {
-                        drawPath(reusablePath, brush = gradientBrush, style = Stroke(width = mainStroke, cap = strokeCap, join = strokeJoin))
+                        drawPath(reusablePath, brush = gradientBrush, style = glucoseSampleStyle(dots, mainStroke))
                     } else {
-                        drawPath(reusablePath, primaryColor, style = Stroke(width = mainStroke, cap = strokeCap, join = strokeJoin))
+                        drawPath(reusablePath, primaryColor, style = glucoseSampleStyle(dots, mainStroke))
                     }
                     drawIsolated(mainRun, primaryColor, mainStroke)
                 }
@@ -3468,12 +3711,7 @@ fun InteractiveGlucoseChart(
                 }
 
                 // --- 5. TARGET RANGE ---
-                val yHigh = valToY(targetHigh)
-                val yLow = valToY(targetLow)
-                // Only draw if valid
-                if (yHigh.isFinite() && yLow.isFinite()) {
-                    drawRect(targetBandColor, topLeft = Offset(0f, yHigh), size = Size(width, yLow - yHigh))
-                }
+                drawTargetBand()
 
                 // --- 6. CALIBRATION MARKERS ---
                 // Draw permanent vertical lines for calibration points in visible range (respects mode)
@@ -3860,10 +4098,11 @@ fun InteractiveGlucoseChart(
                         )
                         val markerEdgeInset = 6.dp.toPx()
                         visibleEventMarkers.forEach { marker ->
+                            if (activityMarkerRibbonY(marker, chartHeight) != null) return@forEach
                             val markerX = timeToDataX(marker.timestamp)
                             if (markerX !in 0f..dataWidth) return@forEach
                             val tint = Color(marker.accentColor)
-                            val markerY = (marker.chartGlucoseValue ?: journalTraceValue(marker))
+                            val markerY = marker.chartGlucoseValue
                                 ?.let(::valToY)
                                 ?.takeIf { it.isFinite() }
                                 ?.let { coerceChartYToDrawableRange(it, chartHeight, markerEdgeInset) }
@@ -3872,16 +4111,12 @@ fun InteractiveGlucoseChart(
                                     ?.takeIf { it.isFinite() }
                                     ?.let { coerceChartYToDrawableRange(it, chartHeight, markerEdgeInset) }
                                 ?: eventRailY
-                            if (marker.type == JournalEntryType.ACTIVITY && marker.durationMinutes != null) {
-                                val endX = timeToDataX(marker.timestamp + marker.durationMinutes.coerceAtLeast(1) * 60_000L)
-                                    .coerceIn(0f, dataWidth)
-                                drawLine(
-                                    color = tint.copy(alpha = 0.26f),
-                                    start = Offset(markerX, markerY),
-                                    end = Offset(endX, markerY),
-                                    strokeWidth = 3.dp.toPx(),
-                                    cap = StrokeCap.Round
-                                )
+                            marker.activityEnd?.let { end ->
+                                val endX = timeToDataX(end).coerceIn(0f, dataWidth)
+                                clipRect(right = dataWidth) {
+                                    drawActivityDuration(markerX, endX, markerY, tint, ribbonIntensity(marker))
+                                }
+                                return@forEach
                             }
                             if (marker.type == JournalEntryType.FINGERSTICK) {
                                 drawCircle(
@@ -3934,41 +4169,9 @@ fun InteractiveGlucoseChart(
                 }
 
                 // --- 7. CURSOR ---
-                val cursorX = selectedPoint?.let { timeToDataX(it.timestamp) }
-                if (cursorX != null && cursorX in 0f..width) {
-                    drawMomentLine(hoverLineColor, cursorX, 2.dp.toPx())
-
-                    selectedPoint?.let { p ->
-                        val dotRadius = 5.dp.toPx()
-                        // Every dot is read from the resolved model — the same points the
-                        // lines were stroked from — so a dot cannot sit on a line that was
-                        // not drawn: an uncalibrated source, an unsmoothed peer, a lane the
-                        // "hide source values" setting removed.
-                        fun dot(value: Float, color: Color, radius: Float) {
-                            if (!value.isFinite() || value <= 0.1f) return
-                            val py = valToY(value)
-                            if (py.isFinite()) drawCircle(color, radius, Offset(cursorX, py))
-                        }
-                        chartModel.primary?.cursorAt(p.timestamp)?.let { cursor ->
-                            cursor.lanes.forEach { lane -> dot(lane.value, secondaryColor, dotRadius) }
-                            cursor.line?.let { line ->
-                                val color = if (line.look == tk.glucodata.chart.ChartLook.MAIN) primaryColor else secondaryColor
-                                dot(line.value, color, dotRadius)
-                            }
-                        }
-                        for (series in chartModel.peers) {
-                            val cursor = series.cursorAt(p.timestamp) ?: continue
-                            val peerColor = Color(series.colorArgb)
-                            cursor.lanes.forEach { lane -> dot(lane.value, peerColor.copy(alpha = 0.32f), dotRadius * 0.7f) }
-                            cursor.line?.let { line ->
-                                if (line.look == tk.glucodata.chart.ChartLook.MAIN) {
-                                    dot(line.value, primaryColor, dotRadius)
-                                } else {
-                                    dot(line.value, peerColor.copy(alpha = 0.46f), dotRadius * 0.75f)
-                                }
-                            }
-                        }
-                    }
+                if (cursorX != null) {
+                    drawMomentLine(hoverLineColor, cursorX, 1.5.dp.toPx())
+                    drawDashboardCursorMarkers(cursorMarkers, cursorMarkerSurface)
                 }
                 } finally { android.os.Trace.endSection() }
             }
@@ -3991,8 +4194,28 @@ fun InteractiveGlucoseChart(
                 val range = (renderedYMax - renderedYMin).takeIf { it > 0.001f } ?: 1f
                 (chartHeightPx - ((value - renderedYMin) / range) * chartHeightPx).coerceIn(0f, chartHeightPx)
             }
+            val overlayDensity = LocalDensity.current
+            val overlayDirection = LocalLayoutDirection.current
+            var insulinHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var dateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var accessoryHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            fun headerBounds(coordinates: LayoutCoordinates): JournalChipBox? {
+                val plot = plotCoordinates?.takeIf { it.isAttached } ?: return null
+                val bounds = plot.localBoundingBoxOf(coordinates, clipBounds = false)
+                if (bounds.isEmpty) return null
+                return if (overlayDirection == LayoutDirection.Rtl) {
+                    JournalChipBox(plot.size.width - bounds.right, bounds.top, plot.size.width - bounds.left, bounds.bottom)
+                } else {
+                    JournalChipBox(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                }
+            }
+            val headerObstacles = listOfNotNull(insulinHeaderBounds, dateHeaderBounds, accessoryHeaderBounds)
+            val activityRibbonY = with(overlayDensity) { activityRibbonCenter.toPx() }
+            val activityRibbonFits = chartHeightPx >= with(LocalDensity.current) { activityRibbonBottom.toPx() }
+            val activityChipTop = with(LocalDensity.current) { activityRibbonChipTop.toPx() }
             fun markerOverlayY(marker: JournalChartMarker): Float? {
-                return (marker.chartGlucoseValue ?: journalTraceValue(marker))
+                overlayDensity.activityMarkerRibbonY(marker, chartHeightPx)?.let { return it }
+                return marker.chartGlucoseValue
                     ?.let(overlayValueToY)
                     ?.takeIf { it.isFinite() }
                     ?: marker.chartYFraction
@@ -4010,7 +4233,6 @@ fun InteractiveGlucoseChart(
             val journalCurveDensity = LocalDensity.current
             fun insulinCurveHeightFor(amount: Float?): Float =
                 with(journalCurveDensity) { insulinSeparateCurveHeight(amount, chartHeightPx) }
-            val journalChipMaxTopPx = (chartHeightPx - with(LocalDensity.current) { 34.dp.toPx() }).coerceAtLeast(journalChipMinTopPx)
             val connectorStrokePx = with(LocalDensity.current) { INSULIN_SECONDARY_LINE_WIDTH_DP.dp.toPx() }
             val connectorUnderlapPx = with(LocalDensity.current) { 8.dp.toPx() }
             val insulinConnectorY = chartHeightPx - with(LocalDensity.current) { 1.dp.toPx() }
@@ -4018,21 +4240,50 @@ fun InteractiveGlucoseChart(
             // Chip geometry, measured rather than assumed: the label pill, and the touch-sized
             // box it is centred in.
             val journalChipTextStyle = MaterialTheme.typography.labelMedium
+            val journalChipMacroStyle = MaterialTheme.typography.labelSmall
+            val hasMealMacros = remember(journalMarkers) { journalMarkers.any { it.mealMacros != null } }
             val journalChipTextMeasurer = rememberTextMeasurer()
+            val journalChipContext = LocalContext.current
             val journalChipDensity = LocalDensity.current
-            val journalChipWidthCache = remember(journalChipTextStyle, journalChipDensity) { HashMap<String, Float>() }
-            fun journalChipTextWidth(text: String): Float = journalChipWidthCache.getOrPut(text) {
+            val journalChipWidthCache = remember(journalChipTextStyle, journalChipMacroStyle, journalChipDensity) {
+                HashMap<Pair<String, Boolean>, Float>()
+            }
+            fun journalChipTextWidth(text: String, macro: Boolean = false): Float = journalChipWidthCache.getOrPut(text to macro) {
                 if (journalChipWidthCache.size > 256) journalChipWidthCache.clear()
-                journalChipTextMeasurer.measure(text, style = journalChipTextStyle, maxLines = 1).size.width.toFloat()
+                val style = if (macro) journalChipMacroStyle else journalChipTextStyle
+                journalChipTextMeasurer.measure(text, style = style, maxLines = 1).size.width.toFloat()
             }
             val journalChipPillHeightPx = remember(journalChipTextStyle, journalChipDensity) {
                 journalChipTextMeasurer.measure("0", style = journalChipTextStyle, maxLines = 1).size.height +
                     with(journalChipDensity) { 10.dp.toPx() }
             }
-            val journalChipTouchPx = with(LocalDensity.current) { 48.dp.toPx() }
-            val journalChipPillInsetYPx = ((journalChipTouchPx - journalChipPillHeightPx) / 2f).coerceAtLeast(0f)
-            val journalChipChromePx = with(LocalDensity.current) { (8.dp + 14.dp + 6.dp + 8.dp).toPx() }
-            val journalChipMaxTextPx = with(LocalDensity.current) { 88.dp.toPx() }
+            val journalChipMacroHeightPx = remember(journalChipMacroStyle, journalChipDensity) {
+                journalChipTextMeasurer.measure("0", style = journalChipMacroStyle, maxLines = 1).size.height.toFloat()
+            }
+            val journalChipTouchPx = with(journalChipDensity) { 48.dp.toPx() }
+            fun journalChipInsetY(height: Float) = ((journalChipTouchPx - height) / 2f).coerceAtLeast(0f)
+            val journalChipPillInsetYPx = journalChipInsetY(journalChipPillHeightPx)
+            val journalChipChromePx = with(journalChipDensity) { (8.dp + 14.dp + 6.dp + 8.dp).toPx() }
+            val journalChipMaxTextPx = with(journalChipDensity) { 88.dp.toPx() }
+            val journalChipMaxMacroPx = with(journalChipDensity) { 104.dp.toPx() }
+            val widestJournalChipPx = journalChipChromePx + maxOf(
+                journalChipMaxTextPx,
+                journalChipMaxMacroPx
+            )
+            val journalChipMaxTopPx = (chartHeightPx - with(journalChipDensity) { 34.dp.toPx() })
+                .coerceAtLeast(journalChipMinTopPx)
+            fun journalChipWidth(label: String, macros: String?): Float {
+                val labelWidth = journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx)
+                val macroWidth = macros?.let {
+                    journalChipTextWidth(it, macro = true).coerceAtMost(journalChipMaxMacroPx)
+                } ?: 0f
+                return journalChipChromePx + maxOf(labelWidth, macroWidth) + 1f
+            }
+            // Only meal slots can grow to show a macro line, including on a collapsed pile.
+            fun journalChipReservedHeight(marker: JournalChartMarker) =
+                if (hasMealMacros && marker.type == JournalEntryType.CARBS) {
+                    journalChipPillHeightPx + journalChipMacroHeightPx
+                } else journalChipPillHeightPx
             val journalChipGapPx = with(LocalDensity.current) { 4.dp.toPx() }
             val journalChipNudgePx = with(LocalDensity.current) { 12.dp.toPx() }
             val journalChipDotClearPx = with(LocalDensity.current) { 5.dp.toPx() }
@@ -4047,24 +4298,23 @@ fun InteractiveGlucoseChart(
                 minTop = journalChipMinTopPx + journalChipPillInsetYPx,
                 maxTop = journalChipMaxTopPx + journalChipPillInsetYPx,
                 peek = with(LocalDensity.current) { 12.dp.toPx() },
-                repeatReach = journalChipChromePx + journalChipMaxTextPx
+                repeatReach = widestJournalChipPx
             )
 
             // Entries just past either edge keep their chips, so a chip glides off the screen
             // with the chart instead of vanishing the moment its entry's time leaves the view.
-            val journalChipReachPx = journalChipSideOffsetPx + journalChipChromePx + journalChipMaxTextPx +
+            val journalChipReachPx = journalChipSideOffsetPx + widestJournalChipPx +
                 journalChipLayoutSpec.maxNudge * journalChipNudgePx
             val journalChipReachMillis = (journalChipReachPx * overlayDuration / overlayDataWidthPx).toLong()
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
-            val chipMarkers = journalMarkers
-                .filter { marker ->
-                    marker.type != JournalEntryType.TEMP_BASAL &&
-                        marker.timestamp in (overlayViewportStart - journalChipReachMillis)..(overlayViewportEnd + journalChipReachMillis)
-                }
-                .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
-            val chipAnchorXs = chipMarkers.map { marker ->
-                overlayDataWidthPx * ((marker.timestamp - overlayViewportStart).toFloat() / overlayDuration)
+            val anchoredChips = overlayJournalMarkers.mapNotNull { marker ->
+                marker.chipAnchorTime(overlayViewportStart, overlayViewportEnd, journalChipReachMillis)
+                    ?.let { marker to it }
+            }.sortedWith(compareBy({ it.first.timestamp }, { it.first.entryId }))
+            val chipMarkers = anchoredChips.map { it.first }
+            val chipAnchorXs = anchoredChips.map { (_, anchorTime) ->
+                overlayDataWidthPx * ((anchorTime - overlayViewportStart).toFloat() / overlayDuration)
             }
             fun journalChipBaseTop(marker: JournalChartMarker): Float = when (marker.type) {
                 JournalEntryType.FINGERSTICK ->
@@ -4076,9 +4326,12 @@ fun InteractiveGlucoseChart(
                     } else {
                         insulinBandHeightPx
                     }).coerceAtLeast(journalChipMinTopPx)
-                else ->
+                else -> if (overlayDensity.activityMarkerRibbonY(marker, chartHeightPx) != null) {
+                    activityChipTop.coerceIn(journalChipMinTopPx, journalChipMaxTopPx)
+                } else {
                     ((markerOverlayY(marker) ?: eventBaseTopPx) - fingerstickLiftPx)
                         .coerceIn(journalChipMinTopPx, journalChipMaxTopPx)
+                }
             }
 
             // Each chip takes the cheapest free spot near its entry: its own height to the right
@@ -4091,24 +4344,39 @@ fun InteractiveGlucoseChart(
             val journalChipLastTucks = remember(journalChipLayoutZoom) { HashMap<Long, Long>() }
             // How wide each pile front's total was last frame, so it is laid out with room for it.
             val journalChipLastTotalWidths = remember(journalChipLayoutZoom) { HashMap<Long, Float>() }
-            val chipLabels = chipMarkers.map { marker -> marker.detailText.ifBlank { marker.title.take(10) } }
-            val chipWidths = chipLabels.map { label ->
-                // A pixel of slack so a chip laid out at its measured width never ellipsizes.
-                journalChipChromePx + journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx) + 1f
+            fun chipLabel(marker: JournalChartMarker): String {
+                val localized = when (marker.type) {
+                    JournalEntryType.ACTIVITY -> marker.durationMinutes?.let {
+                        journalChipContext.getString(R.string.minutes_short_format, it)
+                    }
+                    else -> marker.amount?.let { journalMarkerAmountText(marker.type, it, journalChipContext) }
+                }
+                return localized ?: marker.detailText.ifBlank { marker.title.take(10) }
+            }
+            val chipLabels = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map(::chipLabel)
+            }
+            val chipMacros = remember(chipMarkers, chartLocale, journalChipContext) {
+                chipMarkers.map { journalMealMacroText(it.mealMacros, compact = true, context = journalChipContext) }
+            }
+            val chipWidths = chipLabels.mapIndexed { index, label ->
+                journalChipWidth(label, chipMacros[index])
             }
             // Compact overlapping preferred label rectangles before the solver spreads them
             // across the curve. Keep the ordinary icon chips and their existing totals,
             // counts and tap-to-spread interaction; there is no separate rail or dot legend.
             val densityPileOfEntry = remember(
-                journalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
-                journalChipTextStyle, journalChipDensity, renderedYMin, renderedYMax, chartModel, insulinStyle
+                overlayJournalMarkers, journalChipLayoutZoom, overlayDataWidthPx, chartHeightPx,
+                journalChipTextStyle, journalChipMacroStyle, journalChipDensity, renderedYMin, renderedYMax, insulinStyle,
+                chartLocale
             ) {
-                val entries = journalMarkers
+                val entries = overlayJournalMarkers
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
                 val leaders = JournalChipDensity.leaders(
                     entries.map { marker ->
-                        val label = marker.detailText.ifBlank { marker.title.take(10) }
+                        val label = chipLabel(marker)
+                        val macros = journalMealMacroText(marker.mealMacros, compact = true, context = journalChipContext)
                         val mergeKey = when {
                             marker.amount == null || !marker.amount.isFinite() -> null
                             marker.type == JournalEntryType.CARBS || marker.type == JournalEntryType.INSULIN -> journalChipKind(marker)
@@ -4116,9 +4384,11 @@ fun InteractiveGlucoseChart(
                         }
                         JournalChipDensity.Entry(
                             marker.timestamp,
-                            journalChipChromePx + journalChipTextWidth(label).coerceAtMost(journalChipMaxTextPx) + 1f,
+                            journalChipWidth(label, macros),
                             mergeKey,
-                            journalChipBaseTop(marker) + journalChipPillInsetYPx
+                            journalChipBaseTop(marker) + journalChipPillInsetYPx,
+                            height = journalChipReservedHeight(marker),
+                            isMeal = marker.type == JournalEntryType.CARBS
                         )
                     },
                     journalChipLayoutZoom, overlayDataWidthPx, journalChipPillHeightPx, journalChipGapPx
@@ -4153,6 +4423,17 @@ fun InteractiveGlucoseChart(
             )
             val chipIndexOfEntry = HashMap<Long, Int>(chipMarkers.size * 2)
             chipMarkers.forEachIndexed { index, marker -> chipIndexOfEntry[marker.entryId] = index }
+            val activityRibbonObstacles = if (activityRibbonFits && (
+                activityIntervals.any { (start, end) -> start < overlayViewportEnd && end > overlayViewportStart } ||
+                    activityStepRuns.any { it.first().start < overlayViewportEnd && it.last().end > overlayViewportStart }
+                )
+            ) {
+                val halfTrace = with(journalChipDensity) { 8.dp.toPx() }
+                listOf(JournalChipBox(0f, activityRibbonY - halfTrace, overlayDataWidthPx, activityRibbonY + halfTrace))
+            } else {
+                emptyList()
+            }
+            val chartObstacles = headerObstacles + activityRibbonObstacles
             val chipPlacements = JournalChipLayout.place(
                 chipMarkers.mapIndexed { index, marker ->
                     JournalChipRequest(
@@ -4167,7 +4448,8 @@ fun InteractiveGlucoseChart(
                             ?.let(chipIndexOfEntry::get)
                             ?.let(::JournalChipTuck),
                         // Keep each insulin, carbs and notes in separate piles.
-                        kind = journalChipKind(marker)
+                        kind = journalChipKind(marker),
+                        height = journalChipReservedHeight(marker)
                     )
                 },
                 journalChipLayoutSpec,
@@ -4178,7 +4460,7 @@ fun InteractiveGlucoseChart(
                     val dotY = markerOverlayY(marker) ?: eventRailOverlayY
                     val x = chipAnchorXs[index]
                     JournalChipBox(x - journalChipDotClearPx, dotY - journalChipDotClearPx, x + journalChipDotClearPx, dotY + journalChipDotClearPx)
-                }
+                } + chartObstacles
             )
             if (journalChipLastSlots.size + journalChipLastTucks.size > chipMarkers.size * 2 + 64) {
                 journalChipLastSlots.clear()
@@ -4200,6 +4482,7 @@ fun InteractiveGlucoseChart(
                 }
             }
             val chipBoxes = chipPlacements.map { it.box }
+            val spreadObstacles = chipBoxes + chartObstacles
 
             // Where chips pile up, a repeat behind its twin or a chip with no free spot, the
             // pile's front shows how many chips it holds. The pile spreads apart while tapped or
@@ -4232,6 +4515,15 @@ fun InteractiveGlucoseChart(
             val journalChipMaxSpread = 24
             fun spreadablePart(group: IntArray) = if (group.size > journalChipMaxSpread) group.copyOf(journalChipMaxSpread) else group
             val openChipGroup = openChipPile?.let(::spreadablePart)
+            // The closed front reserves the total's width, but open labels show individual values.
+            val openChipBoxes = if (openChipGroup == null) chipBoxes else chipBoxes.toMutableList().apply {
+                openChipGroup.forEach { index ->
+                    this[index] = this[index].withLabelWidth(
+                        chipWidths[index], alignRight = chipPlacements[index].slot.side < 0
+                    )
+                }
+            }
+            val openSpreadObstacles = if (openChipGroup == null) spreadObstacles else openChipBoxes + chartObstacles
             val journalChipSpreadRadiusPx = with(LocalDensity.current) { 160.dp.toPx() }
             // A peek only shows the way a chip will go, so it looks for room close by and more
             // coarsely: it is worked out for every pile on every frame, and a full chart has
@@ -4247,7 +4539,7 @@ fun InteractiveGlucoseChart(
                 // A pile whose entries have all left the screen keeps peeking as it rides off.
                 val offScreen = peeking && members.all { chipAnchorXs[it] !in 0f..overlayDataWidthPx }
                 val spread = JournalChipLayout.spread(
-                    boxes = chipBoxes,
+                    boxes = if (peeking) spreadObstacles else openSpreadObstacles,
                     members = members,
                     minX = if (offScreen) -overlayDataWidthPx else 0f,
                     maxX = if (offScreen) overlayDataWidthPx * 2f else overlayDataWidthPx,
@@ -4256,6 +4548,7 @@ fun InteractiveGlucoseChart(
                     gapPx = journalChipGapPx,
                     ringStepPx = if (peeking) journalChipPeekStepPx else journalChipGapPx,
                     maxRadiusPx = if (peeking) journalChipPeekRadiusPx else journalChipSpreadRadiusPx,
+                    maxBottom = chartHeightPx,
                     preferred = Array(members.size) { journalChipLastShifts[chipMarkers[members[it]].entryId] }
                 )
                 if (keep) {
@@ -4309,28 +4602,20 @@ fun InteractiveGlucoseChart(
             // beside the count, so 2 U and 2 U read "4 U ×2". The front is laid out at last
             // frame's total width; a total wider than that, new this frame, grows away from the
             // entry, staying on the chart, until the next frame makes room for it.
-            fun pileTotal(group: IntArray): String? {
-                val lead = chipMarkers[group[0]]
-                if (lead.type != JournalEntryType.INSULIN && lead.type != JournalEntryType.CARBS) return null
-                var total = 0.0
-                for (index in group) {
-                    val marker = chipMarkers[index]
-                    if (marker.type != lead.type) return null
-                    if (lead.type == JournalEntryType.INSULIN && (marker.title != lead.title || marker.accentColor != lead.accentColor)) return null
-                    total += marker.amount ?: return null
-                }
-                return journalMarkerAmountText(lead.type, total.toFloat())
-            }
             val chipShownLabels = chipLabels.toTypedArray()
-            val chipShownWidths = FloatArray(chipMarkers.size) { chipBoxes[it].right - chipBoxes[it].left }
-            val chipShownLefts = FloatArray(chipMarkers.size) { chipBoxes[it].left }
+            val chipShownMacros = chipMacros.toTypedArray()
+            val chipShownDurations = Array(chipMarkers.size) { chipMarkers[it].durationMinutes }
+            val chipShownWidths = FloatArray(chipMarkers.size) { openChipBoxes[it].right - openChipBoxes[it].left }
+            val chipShownLefts = FloatArray(chipMarkers.size) { openChipBoxes[it].left }
             val chipTotalWidths = HashMap<Long, Float>()
             chipGroups.forEach { group ->
                 val front = group[0]
-                val total = pileTotal(group) ?: return@forEach
-                val width = journalChipChromePx + journalChipTextWidth(total).coerceAtMost(journalChipMaxTextPx) + 1f
+                val summary = journalChipTotal(group.map { chipMarkers[it] }) ?: return@forEach
+                val total = journalMarkerAmountText(chipMarkers[front].type, summary.amount, journalChipContext) ?: return@forEach
+                val macros = journalMealMacroText(summary.mealMacros, compact = true, context = journalChipContext)
+                val width = journalChipWidth(total, macros)
                 chipTotalWidths[chipMarkers[front].entryId] = width
-                // Open, the front shows its own value again, in the room kept for the total.
+                // Open, the front also uses its own label width.
                 if (openChipGroup?.contains(front) == true) return@forEach
                 val laidOut = chipShownWidths[front]
                 var left = chipShownLefts[front]
@@ -4338,6 +4623,8 @@ fun InteractiveGlucoseChart(
                 val shown = maxOf(width, laidOut)
                 if (chipAnchorXs[front] in 0f..overlayDataWidthPx) left = left.coerceIn(0f, (overlayDataWidthPx - shown).coerceAtLeast(0f))
                 chipShownLabels[front] = total
+                chipShownMacros[front] = macros
+                chipShownDurations[front] = summary.mealDuration
                 chipShownWidths[front] = shown
                 chipShownLefts[front] = left
             }
@@ -4346,6 +4633,9 @@ fun InteractiveGlucoseChart(
 
             // Every chip rests in the chart's own frame: x relative to its entry, so panning
             // moves it with the chart at once.
+            val chipShownHeights = chipShownMacros.map {
+                journalChipPillHeightPx + if (it != null) journalChipMacroHeightPx else 0f
+            }
             val chipTargets = chipMarkers.indices.map { index ->
                 val peek = chipPeeks[index]?.takeIf { openChipGroup?.contains(index) != true }
                 Offset(chipShownLefts[index] - chipAnchorXs[index], chipBoxes[index].top) + chipSpreads[index] +
@@ -4390,7 +4680,8 @@ fun InteractiveGlucoseChart(
                 val bandTopAt = HashMap<Long, Float>()
                 if (insulinStyle != InsulinChartStyle.SEPARATE && insulinBandScale > 0f) {
                     val doseTimes = chipMarkers.filterIndexed { index, marker ->
-                        chipComposed[index] && marker.type == JournalEntryType.INSULIN
+                        marker.type == JournalEntryType.INSULIN &&
+                            (chipComposed[index] || (chipComposed[chipPlacements[index].front] && chipAnchorXs[index] in 0f..overlayDataWidthPx))
                     }.map { it.timestamp }.distinct().sorted()
                     if (doseTimes.isNotEmpty()) {
                         val nearby = insulinDoses.filter { dose ->
@@ -4402,12 +4693,16 @@ fun InteractiveGlucoseChart(
                         }
                     }
                 }
+                val connectorDedupePx = 4.dp.toPx()
+                val drawnPileAnchors = HashMap<Int, MutableList<Offset>>()
                 chipMarkers.forEachIndexed { index, marker ->
-                    if (!chipComposed[index]) return@forEachIndexed
+                    val targetIndex = if (chipComposed[index]) index else chipPlacements[index].front
+                    if (!chipComposed[targetIndex]) return@forEachIndexed
                     val anchorX = chipAnchorXs[index]
-                    val position = chipMotions[index].position
-                    val chipLeft = anchorX + position.x
-                    val chipRight = chipLeft + chipShownWidths[index]
+                    if (targetIndex != index && anchorX !in 0f..overlayDataWidthPx) return@forEachIndexed
+                    val position = chipMotions[targetIndex].position
+                    val chipLeft = chipAnchorXs[targetIndex] + position.x
+                    val chipRight = chipLeft + chipShownWidths[targetIndex]
                     val sourceY = when (marker.type) {
                         JournalEntryType.FINGERSTICK -> marker.chartGlucoseValue
                             ?.let(overlayValueToY)
@@ -4416,16 +4711,42 @@ fun InteractiveGlucoseChart(
                         JournalEntryType.INSULIN -> insulinConnectorY
                         else -> markerOverlayY(marker) ?: eventRailOverlayY
                     }
+                    val anchorY = sourceY.coerceIn(0f, chartHeightPx)
+                    val anchors = drawnPileAnchors.getOrPut(targetIndex) { ArrayList() }
+                    if (targetIndex != index && anchors.any { kotlin.math.hypot(it.x - anchorX, it.y - anchorY) < connectorDedupePx }) {
+                        return@forEachIndexed
+                    }
+                    anchors.add(Offset(anchorX, anchorY))
                     // The line tucks under the chip's near edge, whichever side of its entry
                     // the chip is on right now.
-                    val edgeX = if (chipLeft + chipShownWidths[index] / 2f >= anchorX) {
+                    val edgeX = if (chipLeft + chipShownWidths[targetIndex] / 2f >= anchorX) {
                         chipLeft + connectorUnderlapPx
                     } else {
                         chipRight - connectorUnderlapPx
                     }
                     val connectorColor = Color(marker.accentColor).copy(alpha = INSULIN_SECONDARY_LINE_ALPHA)
-                    val chipY = (position.y + journalChipPillHeightPx / 2f).coerceIn(0f, chartHeightPx)
-                    val anchorY = sourceY.coerceIn(0f, chartHeightPx)
+                    val chipY = (position.y + chipShownHeights[targetIndex] / 2f).coerceIn(0f, chartHeightPx)
+                    val activityEnd = marker.activityEnd
+                    if (activityEnd != null) {
+                        val endX = (activityEnd - overlayViewportStart).toFloat() / overlayDuration * overlayDataWidthPx
+                        val (ribbonX, chipX) = activityConnectorX(
+                            anchorX, endX, chipLeft, chipRight, connectorUnderlapPx,
+                        )
+                        val halfRibbonHeight = activityDurationHeight(ribbonIntensity(marker)).toPx() / 2f
+                        val chipAbove = chipY < anchorY
+                        val ribbonEdgeY = (anchorY + if (chipAbove) -halfRibbonHeight else halfRibbonHeight)
+                            .coerceIn(0f, chartHeightPx)
+                        val chipEdgeY = (chipY + (journalChipPillHeightPx / 2f - connectorUnderlapPx) *
+                            if (chipAbove) 1f else -1f).coerceIn(0f, chartHeightPx)
+                        drawLine(
+                            color = connectorColor,
+                            start = Offset(ribbonX, ribbonEdgeY),
+                            end = Offset(chipX, chipEdgeY),
+                            strokeWidth = connectorStrokePx,
+                            cap = StrokeCap.Round
+                        )
+                        return@forEachIndexed
+                    }
                     val bandTop = bandTopAt[marker.timestamp]?.takeIf { marker.type == JournalEntryType.INSULIN }
                     if (bandTop != null && bandTop < anchorY - connectorStrokePx && chipY < bandTop) {
                         // To the band's top at the dose's time, then straight down through the
@@ -4476,18 +4797,32 @@ fun InteractiveGlucoseChart(
                 }
                 val hiddenInPile = group != null && group[0] != index && !inOpenGroup
                 val widthPx = chipShownWidths[index]
-                val touchInsetX = ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f)
+                val exercise = exerciseByChipId[marker.entryId]
+                val providerOnly = exercise != null && exercise.entryId == null
+                val hasChipAction = !providerOnly || group != null && !inOpenGroup
+                val touchInsetX = if (hasChipAction) ((journalChipTouchPx - widthPx) / 2f).coerceAtLeast(0f) else 0f
+                val activityDescription = exercise?.label ?: ribbonIntensity(marker)?.let {
+                    "${marker.title} · ${stringResource(it.labelRes())}"
+                }
                 key(marker.entryId) {
                     LaunchedEffect(spot) { motion.settle() }
                     JournalMarkerChip(
                         marker = marker,
                         label = chipShownLabels[index],
+                        macros = chipShownMacros[index],
+                        mealDuration = chipShownDurations[index],
                         activePointerIds = activeJournalMarkerPointers,
                         widthPx = widthPx,
                         stackCount = stackCount,
                         dimmed = hiddenInPile,
                         hiddenFromAccessibility = hiddenInPile,
+                        icon = if (marker.type == JournalEntryType.ACTIVITY) {
+                            activityChipIcon(exercise?.exerciseType, ribbonIntensity(marker))
+                        } else {
+                            null
+                        },
                         modifier = Modifier
+                            .then(if (activityDescription != null) Modifier.semantics { contentDescription = activityDescription } else Modifier)
                             .align(Alignment.TopStart)
                             // Each layer of a pile sits under the one above it, and a front with
                             // a count over its neighbours so the count stays clear. An open
@@ -4504,7 +4839,7 @@ fun InteractiveGlucoseChart(
                                 val position = motion.position
                                 androidx.compose.ui.unit.IntOffset(
                                     x = (anchorX + position.x - touchInsetX).roundToInt(),
-                                    y = (position.y - journalChipPillInsetYPx).roundToInt()
+                                    y = (position.y - if (hasChipAction) journalChipInsetY(chipShownHeights[index]) else 0f).roundToInt()
                                 )
                             },
                         onHoverChange = { hovering ->
@@ -4514,7 +4849,7 @@ fun InteractiveGlucoseChart(
                                 hoveredJournalChipId = null
                             }
                         },
-                        onClick = {
+                        onClick = if (!hasChipAction) null else ({
                             val stuck = when {
                                 group == null -> 0
                                 inOpenGroup -> openChipGroupStuck
@@ -4527,9 +4862,9 @@ fun InteractiveGlucoseChart(
                                 expandedJournalChipId = marker.entryId
                             } else {
                                 expandedJournalChipId = null
-                                onJournalMarkerClick?.invoke(marker.entryId)
+                                if (!providerOnly) onJournalMarkerClick?.invoke(marker.entryId)
                             }
-                        }
+                        })
                     )
                 }
             }
@@ -4590,7 +4925,7 @@ fun InteractiveGlucoseChart(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                text = rememberDisplayDateFormat(dateSkeleton = "")
                                     .format(java.util.Date(actionTimestamp)),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4608,8 +4943,9 @@ fun InteractiveGlucoseChart(
             val isToday = headerDay == localDayIndex(now)
             val isRecent = abs(now - centerTime) < 4 * 60 * 60 * 1000L // 4 Hour buffer for "just started" days
             val showHeaderDate = !isToday && !isRecent
-            val headerDate = remember(headerDay) {
-                java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(java.util.Date(centerTime))
+            val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
+            val headerDate = remember(headerDay, headerDateFormatter) {
+                headerDateFormatter.format(java.util.Date(centerTime))
             }
 
             val dateTextBaselinePx = chartHeaderTextBaseline(headerDate, backdropAlpha)
@@ -4620,12 +4956,14 @@ fun InteractiveGlucoseChart(
                 activeInsulinSummary != null || activeCarbsGrams != null || stateDoseHint != null
             var activeInsulinPillWidthPx by remember { mutableIntStateOf(0) }
             if (activeInsulinPillShown) {
+                DisposableEffect(Unit) { onDispose { insulinHeaderBounds = null } }
                 val summary = activeInsulinSummary
+                val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
                 val unitsLabel = { units: Float ->
                     if (units % 1f < 0.05f) {
-                        units.roundToInt().toString()
+                        String.format(quantityLocale, "%d", units.roundToInt())
                     } else {
-                        String.format(java.util.Locale.getDefault(), "%.1f", units)
+                        String.format(quantityLocale, "%.1f", units)
                     }
                 }
                 val iobValue = summary?.let { stringResource(R.string.unit_insulin_value, unitsLabel(it.iobUnits)) }
@@ -4635,9 +4973,9 @@ fun InteractiveGlucoseChart(
                     LocalContext.current,
                     summary?.activeUntil?.minus(System.currentTimeMillis())
                 )
-                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount) {
+                val doseHintAmount = remember(stateDoseHint?.kind, stateDoseHint?.amount, quantityLocale) {
                     stateDoseHint?.let { hint ->
-                        NumberFormat.getNumberInstance().apply {
+                        NumberFormat.getNumberInstance(quantityLocale).apply {
                             minimumFractionDigits =
                                 if (hint.kind == StateDoseHintKind.INSULIN) 1 else 0
                             maximumFractionDigits = minimumFractionDigits
@@ -4724,6 +5062,7 @@ fun InteractiveGlucoseChart(
                 ) {
                     Column(
                         modifier = Modifier
+                            .onGloballyPositioned { insulinHeaderBounds = headerBounds(it) }
                             .animateContentSize(animationSpec = activeInsulinMotionSpec())
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -4809,7 +5148,7 @@ fun InteractiveGlucoseChart(
                                     R.string.journal_active_insulin_summary,
                                     summary.activeEntryCount,
                                     totalUnitsLabel,
-                                    summary.weightedActivityPercent
+                                    formatUiPercent(summary.weightedActivityPercent.toFloat())
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4818,7 +5157,7 @@ fun InteractiveGlucoseChart(
                                 Text(
                                     text = stringResource(
                                         R.string.journal_active_insulin_until,
-                                        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                        rememberDisplayDateFormat(dateSkeleton = "")
                                             .format(java.util.Date(activeUntil))
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
@@ -4863,7 +5202,10 @@ fun InteractiveGlucoseChart(
                         )
                         .zIndex(1.6f)
                 ) {
-                    accessory(compact)
+                    DisposableEffect(Unit) { onDispose { accessoryHeaderBounds = null } }
+                    Box(Modifier.onGloballyPositioned { accessoryHeaderBounds = headerBounds(it) }) {
+                        accessory(compact)
+                    }
                 }
             }
 
@@ -5352,12 +5694,14 @@ fun InteractiveGlucoseChart(
                 Box(
                     modifier = Modifier
                         .height(32.dp)
+                        .onGloballyPositioned { dateHeaderBounds = headerBounds(it) }
                         .onSizeChanged { headerDateWidthPx = it.width }
                         .clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    DisposableEffect(Unit) { onDispose { dateHeaderBounds = null } }
                     // Crossing midnight slides the new date in from the side the pan came
                     // from, so the label moves with the finger instead of blinking. The
                     // pill itself is outside this, so only the text travels; SizeTransform
@@ -5443,9 +5787,6 @@ fun InteractiveGlucoseChart(
             }
             */
 
-            val showPreviewWindow = previewWindowMode == PREVIEW_WINDOW_MODE_ALWAYS ||
-                (previewWindowMode == PREVIEW_WINDOW_MODE_EXPANDED_ONLY && chartBoostProgress > 0.02f)
-
             androidx.compose.animation.AnimatedVisibility(
                 visible = showPreviewWindow,
                 enter = fadeIn(),
@@ -5479,7 +5820,6 @@ fun InteractiveGlucoseChart(
         // Refined based on user feedback:
         // 1. Alignment: Centered Horizontally (Arrangement) and Vertically.
         // 2. Spacing: Top 16dp, Bottom reduced to 4dp (tighter).
-        val configuration = LocalConfiguration.current
         val density = LocalDensity.current
         val items = TimeRange.values()
         val now = System.currentTimeMillis()
@@ -5504,22 +5844,26 @@ fun InteractiveGlucoseChart(
         val baseInterItemSpacing = 2.dp // Consistent 1dp everywhere for ranges
         val baseLabelStyle = MaterialTheme.typography.labelLarge // Richer, chunkier font (16sp) to match bigger layout
 
+        val outerButtonColors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
         val rangeLabels = items.map { stringResource(it.labelResId, it.labelAmount) }
         val rangeTextMeasurer = rememberTextMeasurer()
-        // Reserve the bold width for every label so changing selection cannot resize the picker.
+        // Budget both weights before scaling the picker to the available width.
         val selectedLabelStyle = MaterialTheme.typography.labelLargeEmphasized
-        val rangeLabelsWidth = remember(rangeLabels, selectedLabelStyle, rangeTextMeasurer, density) {
+        val rangeLabelWidths = remember(rangeLabels, baseLabelStyle, selectedLabelStyle, rangeTextMeasurer, density) {
             with(density) {
-                rangeLabels.sumOf { label ->
-                    rangeTextMeasurer.measure(
-                        text = label,
-                        style = selectedLabelStyle,
-                        softWrap = false,
-                        maxLines = 1
-                    ).size.width
-                }.toDp()
+                rangeLabels.map { label ->
+                    fun widthOf(style: androidx.compose.ui.text.TextStyle) =
+                        rangeTextMeasurer.measure(label, style, softWrap = false, maxLines = 1).size.width.toDp()
+                    widthOf(baseLabelStyle) to widthOf(selectedLabelStyle)
+                }
             }
         }
+        val rangeLabelsWidth = rangeLabelWidths.sumOf { (regular, selected) ->
+            maxOf(regular, selected).value.toDouble()
+        }.dp
 
         // Two-phase dynamic shrink: measure the ideal pill width against the available
         // screen width. Phase 1 reduces inter-item spacing. Phase 2 scales everything.
@@ -5554,7 +5898,7 @@ fun InteractiveGlucoseChart(
             val fixedWidth = (baseInnerPadding * 2) + 
                 baseOuterButtonWidth + baseOuterButtonGap + // date button + gap
                 baseOuterButtonGap + baseOuterButtonWidth   // gap + back-to-now button
-            val idealWidth = fixedWidth + rangesWidth + rangeGapsWidth + 16.dp // tighter safety margin
+            val idealWidth = fixedWidth + rangesWidth + rangeGapsWidth + 16.dp
             val available = maxWidth
             val rangeSpacing = baseInterItemSpacing
 
@@ -5601,21 +5945,16 @@ fun InteractiveGlucoseChart(
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Fixed Left: Date Picker Button
-                Box(
-                    modifier = Modifier
-                        .requiredSize(width = scaled(baseOuterButtonWidth), height = scaled(baseOuterButtonHeight))
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable { showDatePicker = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Symbols.DateRangeFilled,
-                        contentDescription = stringResource(R.string.chart_jump_to_date),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.requiredSize(scaled(baseOuterIconSize))
-                    )
+                val dateLabel = stringResource(R.string.chart_jump_to_date)
+                IconButtonTooltip(dateLabel) {
+                    FilledTonalIconButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.requiredSize(scaled(baseOuterButtonWidth), scaled(baseOuterButtonHeight)),
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = outerButtonColors,
+                    ) {
+                        Icon(Symbols.DateRangeFilled, dateLabel, Modifier.requiredSize(scaled(baseOuterIconSize)))
+                    }
                 }
 
                 // Consistent gap after date picker
@@ -5653,94 +5992,82 @@ fun InteractiveGlucoseChart(
                         label = "IconRotation"
                     )
 
-                    // Match ConnectedButtonGroup shape morphing
-                    val fullRadiusPercent = 50
-                    val smallRadiusPercent = 16
-                    
-                    val targetTopStart = if (isSel || index == 0) fullRadiusPercent else smallRadiusPercent
-                    val targetBottomStart = if (isSel || index == 0) fullRadiusPercent else smallRadiusPercent
-                    val targetTopEnd = if (isSel || index == items.lastIndex) fullRadiusPercent else smallRadiusPercent
-                    val targetBottomEnd = if (isSel || index == items.lastIndex) fullRadiusPercent else smallRadiusPercent
-                    val topStart by animateIntAsState(targetTopStart, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "topStart")
-                    val bottomStart by animateIntAsState(targetBottomStart, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "bottomStart")
-                    val topEnd by animateIntAsState(targetTopEnd, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "topEnd")
-                    val bottomEnd by animateIntAsState(targetBottomEnd, animationSpec = spring(stiffness = Spring.StiffnessMediumLow), label = "bottomEnd")
+                    val (normalWidth, selectedWidth) = rangeLabelWidths[index]
+                    val labelWidth = if (isSel) selectedWidth else normalWidth
+                    val padding = if (isSel) 8.dp else baseRangeHorizontalPadding
+                    val clockWidth = if (isSel) baseRangeClockSize + baseRangeClockGap else 0.dp
+                    ToggleButton(
+                        checked = isSel,
+                        onCheckedChange = {
+                            val now = System.currentTimeMillis()
+                            performSubtleTick()
+                            markProgrammaticViewportChange(now)
+                            cancelAutoScroll()
 
-                    val chipShape = RoundedCornerShape(
-                        topStartPercent = topStart,
-                        topEndPercent = topEnd,
-                        bottomEndPercent = bottomEnd,
-                        bottomStartPercent = bottomStart
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .height(scaled(baseRangeHeight))
-                            .clip(chipShape)
-                            .background(containerColor)
-                            .clickable {
-                                val now = System.currentTimeMillis()
-                                performSubtleTick()
-                                markProgrammaticViewportChange(now)
-                                cancelAutoScroll()
-
-                                if (isSel) {
-                                    startAutoScrollTo(
-                                        liveCenterTimeFor(
-                                            latestDataTimestamp.takeIf { it > 0L } ?: now,
-                                            visibleDuration
-                                        )
-                                    )
-                                } else {
-                                    applyTimeRangeDuration(rangeDur)
-                                    onTimeRangeSelected?.invoke(range)
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(
-                                horizontal = scaled(if (isSel) 8.dp else baseRangeHorizontalPadding)
-                            )
-                        ) {
                             if (isSel) {
-                                Icon(
-                                    imageVector = Symbols.AccessTimeFilled,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier
-                                        .padding(end = scaled(baseRangeClockGap))
-                                        .requiredSize(scaled(baseRangeClockSize))
-                                        .graphicsLayer { rotationZ = iconRotation }
+                                startAutoScrollTo(
+                                    liveCenterTimeFor(
+                                        latestDataTimestamp.takeIf { it > 0L } ?: now,
+                                        visibleDuration
+                                    )
                                 )
+                            } else {
+                                applyTimeRangeDuration(rangeDur)
+                                onTimeRangeSelected?.invoke(range)
                             }
-
-                            Text(
-                                text = stringResource(range.labelResId, range.labelAmount),
-                                style = if (isSel) selectedLabelStyle else baseLabelStyle,
-                                // The picker changes scale throughout collapse. Keep glyph
-                                // layout stable; scale the layer and its occupied bounds instead.
-                                modifier = Modifier.layout { measurable, constraints ->
-                                    val label = measurable.measure(Constraints())
-                                    val width = (label.width * safeUniformScale).roundToInt()
-                                        .coerceIn(constraints.minWidth, constraints.maxWidth)
-                                    val height = (label.height * safeUniformScale).roundToInt()
-                                        .coerceIn(constraints.minHeight, constraints.maxHeight)
-                                    layout(width, height) {
-                                        label.placeWithLayer(0, 0) {
-                                            scaleX = safeUniformScale
-                                            scaleY = safeUniformScale
-                                            transformOrigin = TransformOrigin(0f, 0f)
-                                        }
-                                    }
-                                },
-                                color = contentColor,
-                                softWrap = false,
-                                maxLines = 1
+                        },
+                        modifier = Modifier
+                            .width(scaled(labelWidth + padding * 2 + clockWidth))
+                            .heightIn(max = scaled(baseRangeHeight)),
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = containerColor,
+                            checkedContainerColor = containerColor,
+                            contentColor = contentColor,
+                            checkedContentColor = contentColor,
+                        ),
+                        elevation = null,
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        if (isSel) {
+                            Icon(
+                                imageVector = Symbols.AccessTimeFilled,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .padding(end = scaled(baseRangeClockGap))
+                                    .requiredSize(scaled(baseRangeClockSize))
+                                    .graphicsLayer { rotationZ = iconRotation }
                             )
                         }
+
+                        Text(
+                            text = stringResource(range.labelResId, range.labelAmount),
+                            style = if (isSel) selectedLabelStyle else baseLabelStyle,
+                            // The picker changes scale throughout collapse. Keep glyph
+                            // layout stable; scale the layer and its occupied bounds instead.
+                            modifier = Modifier.layout { measurable, constraints ->
+                                val label = measurable.measure(Constraints())
+                                val width = (label.width * safeUniformScale).roundToInt()
+                                    .coerceIn(constraints.minWidth, constraints.maxWidth)
+                                val height = (label.height * safeUniformScale).roundToInt()
+                                    .coerceIn(constraints.minHeight, constraints.maxHeight)
+                                layout(width, height) {
+                                    label.placeWithLayer(0, 0) {
+                                        scaleX = safeUniformScale
+                                        scaleY = safeUniformScale
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    }
+                                }
+                            },
+                            color = contentColor,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -5754,24 +6081,24 @@ fun InteractiveGlucoseChart(
                         // Consistent gap before back-to-now
                         Spacer(Modifier.width(buttonGap))
 
-                        Box(
-                            modifier = Modifier
-                                .requiredSize(width = scaled(baseOuterButtonWidth), height = scaled(baseOuterButtonHeight))
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .clickable {
+                        val backLabel = stringResource(R.string.chart_back_to_now)
+                        IconButtonTooltip(backLabel) {
+                            FilledTonalIconButton(
+                                onClick = {
                                     performSubtleTick()
                                     markProgrammaticViewportChange()
                                     startAutoScrollTo(targetTime)
                                 },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isScrolledRight) Symbols.FirstPageFilled else Symbols.LastPageFilled,
-                                contentDescription = stringResource(R.string.chart_back_to_now),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.requiredSize(scaled(baseBackIconSize))
-                            )
+                                modifier = Modifier.requiredSize(scaled(baseOuterButtonWidth), scaled(baseOuterButtonHeight)),
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = outerButtonColors,
+                            ) {
+                                Icon(
+                                    imageVector = if (isScrolledRight) Symbols.FirstPageFilled else Symbols.LastPageFilled,
+                                    contentDescription = backLabel,
+                                    modifier = Modifier.requiredSize(scaled(baseBackIconSize)),
+                                )
+                            }
                         }
                     }
                 }
@@ -5861,6 +6188,11 @@ private class JournalChipMotion(private var spot: JournalChipSpot, private var t
     }
 }
 
+private fun chartMealShape(marker: JournalChartMarker, duration: Int?): JournalMealShape? =
+    if (marker.type == JournalEntryType.CARBS) {
+        JournalMealShape.entries.firstOrNull { it != JournalMealShape.MIXED && it.durationMinutes == duration }
+    } else null
+
 @Composable
 internal fun JournalMarkerChip(
     marker: JournalChartMarker,
@@ -5871,14 +6203,17 @@ internal fun JournalMarkerChip(
     stackCount: Int = 0,
     dimmed: Boolean = false,
     hiddenFromAccessibility: Boolean = false,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onHoverChange: (Boolean) -> Unit = {},
-    onClick: () -> Unit
+    macros: String? = null,
+    mealDuration: Int? = marker.durationMinutes,
+    onClick: (() -> Unit)?
 ) {
     val tint = Color(marker.accentColor)
     // The input handler is keyed on this callback; a stable one keeps it from restarting
     // whenever the chip recomposes while a group moves.
     val currentOnClick by rememberUpdatedState(onClick)
-    val activate = remember { { currentOnClick() } }
+    val activate = remember { { currentOnClick?.invoke() ?: Unit } }
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     val currentOnHoverChange by rememberUpdatedState(onHoverChange)
@@ -5886,6 +6221,7 @@ internal fun JournalMarkerChip(
     DisposableEffect(Unit) { onDispose { currentOnHoverChange(false) } }
     // The chart lays chips out at their measured width, so the chip takes exactly that width.
     val widthDp = with(LocalDensity.current) { widthPx.toDp() }
+    val mealShape = chartMealShape(marker, mealDuration)
     val countDescription = if (stackCount > 1) {
         pluralStringResource(R.plurals.journal_chart_marker_count_description, stackCount, stackCount)
     } else {
@@ -5895,7 +6231,7 @@ internal fun JournalMarkerChip(
     val dim by animateFloatAsState(if (dimmed) 1f else 0f, ExpressiveMotion.defaultEffects(), label = "JournalChipDim")
     Box(
         modifier = modifier
-            .journalMarkerInput(activePointerIds, activate)
+            .then(if (onClick != null) Modifier.journalMarkerInput(activePointerIds, activate) else Modifier)
             .hoverable(hoverSource)
             .then(if (hiddenFromAccessibility) Modifier.semantics { hideFromAccessibility() } else Modifier)
     ) {
@@ -5921,27 +6257,39 @@ internal fun JournalMarkerChip(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = when (marker.type) {
+                    imageVector = icon ?: when (marker.type) {
                         JournalEntryType.INSULIN -> Symbols.VaccinesFilled
-                        JournalEntryType.CARBS -> Symbols.RestaurantFilled
+                        JournalEntryType.CARBS -> chartMealIcon(mealShape)
                         JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
                         JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
                         JournalEntryType.NOTE -> Symbols.LabelFilled
                         JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
                     },
-                    contentDescription = null,
+                    contentDescription = mealShape?.let { stringResource(it.labelRes) },
                     tint = tint,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                // ui-guardrails: allow-end
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 88.dp)
-                )
+                Column {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 88.dp)
+                    )
+                    // ui-guardrails: allow-end
+                    if (macros != null) {
+                        Text(
+                            text = macros,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 104.dp)
+                        )
+                    }
+                }
             }
         }
         // Sits on the pill's corner rather than inside it, so a count coming and going never
@@ -6005,7 +6353,7 @@ internal fun Density.insulinSeparateCurveHeight(amount: Float?, chartHeight: Flo
     return base + extra * amountFactor
 }
 
-private fun Modifier.journalMarkerInput(
+internal fun Modifier.journalMarkerInput(
     activePointerIds: MutableSet<PointerId>,
     activateMarker: () -> Unit
 ): Modifier = this

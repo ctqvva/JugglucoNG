@@ -33,6 +33,9 @@ object MobileCalibrationProvider : CalibrationProvider {
     override fun shouldOverwriteSensorValues(): Boolean =
         CalibrationManager.shouldOverwriteSensorValues()
 
+    override fun shouldFreezeDisplayedValues(): Boolean =
+        CalibrationManager.shouldFreezeDisplayedValues()
+
     override fun getIntegratedCalibratedSeries(
         values: FloatArray,
         timestamps: LongArray,

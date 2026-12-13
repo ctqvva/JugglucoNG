@@ -312,7 +312,7 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                                 // tap, and a few seconds of the old lanes reads
                                 // as the control having done nothing.
                                 tk.glucodata.ui.WearGlucoseStore.refresh(force = true)
-                                UiRefreshBus.requestDataRefresh()
+                                UiRefreshBus.requestImmediateDataRefresh()
                             }
                         },
                     )

@@ -764,6 +764,9 @@ public:
     LOGGER("resethost(%s)\n", ph.getnameif());
     if (ph.index >= 0) {
       int tohost = ph.index;
+      if (auto *connect = getupdatedata()->tosend[tohost].getConnect()) {
+        connect->resetCloneDeliveryCaches();
+      }
       clearhost(tohost);
     }
   }

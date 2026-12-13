@@ -348,6 +348,10 @@ Factory provisioning follows #727's reported version gates:
 - Refreshed preactivation materials are saved with `activeTimeMs = 0`: the bind response's
   echoed request timestamp is not an activation time. Warmup starts from the later actual
   activation, and corroborated live anchors can then establish the confirmed start.
+- On Syai, both the preparation bind (`newBindType=2`) and final activation bind
+  (`newBindType=1`) send `activeTime` in epoch milliseconds. If a cloud report uses an older
+  preparation value in seconds as milliseconds, a December 2026 start appears in January 1970.
+  JugglucoNG already converts older seconds values when loading sensor materials.
 
 Only the recovered V1.3–V1.8 profiles and version-named HTTPS `.gbl` offers are accepted.
 Download redirects must remain HTTPS; cloud authorization headers are not sent to download

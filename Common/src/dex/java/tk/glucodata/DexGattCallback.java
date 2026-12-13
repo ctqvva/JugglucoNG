@@ -52,6 +52,7 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 
 import androidx.annotation.NonNull;
@@ -59,6 +60,7 @@ import androidx.annotation.NonNull;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 import static tk.glucodata.util.sleep;
@@ -70,6 +72,15 @@ private static final long DEXCOM_RESULT_WARMUP = 1L;
 private static final long DEXCOM_RESULT_DISPLAY_ONLY = 2L;
 private static final long DEXCOM_CONNECT_ATTEMPT_TIMEOUT_MS = 45_000L;
 private static final long DEXCOM_RECONNECT_QUIET_MS = 5_000L;
+// Short quiet waits avoid setAlarmClock() (which exits Doze and shows as the next alarm):
+// use setExactAndAllowWhileIdle when battery-optimization exempt, or a timed partial wake
+// lock otherwise (non-exempt deep Doze throttles allow-while-idle alarms to ~7/hr).
+private static final long DEXCOM_SHORT_RECONNECT_MAX_MS = 7_000L;
+private static final long DEXCOM_SHORT_RECONNECT_LOCK_SLACK_MS = 2_000L;
+private PowerManager.WakeLock reconnectlock;
+private long shortReconnectSeq;
+private boolean shortReconnectPending;
+private ScheduledFuture<?> shortReconnectFuture;
 private static final String DEX_CONNECT_PREFS = "dex_connect";
 private static final String DIRECT_CONNECT_UNREACHABLE_PREFIX = "direct_unreachable_";
 private volatile boolean directConnectUnreachable;
@@ -264,6 +275,20 @@ private boolean connected=false;
     public synchronized boolean connectDevice(long delayMillis) {
         if (stop || dataptr == 0L || CloneSensorRegistry.isCloneSensor(SerialNumber)
                 || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return false;
+        if (delayMillis > 0L && delayMillis <= DEXCOM_SHORT_RECONNECT_MAX_MS) {
+            if (canUseIdleAlarmForShortReconnect()) {
+                cancelShortReconnect();
+                final PendingIntent scheduled = setIdleAlarm(
+                        SystemClock.elapsedRealtime() + delayMillis, onalarm, SerialNumber);
+                if (scheduled != null) {
+                    onalarm = scheduled;
+                    return true;
+                }
+            }
+            waitShortReconnect(delayMillis);
+            return true;
+        }
+        cancelShortReconnect();
         if (delayMillis > 0L) {
             // An executor timer cannot wake a suspended CPU, and its pending latch
             // would prevent an alarm/scan from requesting an immediate connection.
@@ -272,8 +297,88 @@ private boolean connected=false;
             // Keep recovery queued if the OS refuses the wakeup alarm.
             return super.connectDevice(0L);
         }
+        final boolean fromAlarm = onalarm != null;
         cancelalarm();
-        return super.connectDevice(0L);
+        if (fromAlarm)
+            acquireReconnectLock(DEXCOM_SHORT_RECONNECT_LOCK_SLACK_MS);
+        final boolean scheduled = super.connectDevice(0L);
+        if (fromAlarm && !connectScheduled())
+            releaseReconnectLock();
+        return scheduled;
+    }
+
+    private static boolean canUseIdleAlarmForShortReconnect() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M)
+            return false;
+        try {
+            final PowerManager pm = (PowerManager) Applic.app.getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(Applic.app.getPackageName());
+        } catch (Throwable e) {
+            Log.stack(LOG_ID, "canUseIdleAlarmForShortReconnect", e);
+            return false;
+        }
+    }
+
+    private void acquireReconnectLock(long timeoutMs) {
+        if (reconnectlock == null) {
+            reconnectlock = ((PowerManager) Applic.app.getSystemService(POWER_SERVICE))
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Juggluco::DexcomReconnect");
+            reconnectlock.setReferenceCounted(false);
+        }
+        reconnectlock.acquire(timeoutMs);
+    }
+
+    private void waitShortReconnect(long delayMillis) {
+        cancelalarm();
+        if (shortReconnectFuture != null) {
+            shortReconnectFuture.cancel(false);
+            shortReconnectFuture = null;
+        }
+        acquireReconnectLock(delayMillis + DEXCOM_SHORT_RECONNECT_LOCK_SLACK_MS);
+        final long seq = ++shortReconnectSeq;
+        shortReconnectPending = true;
+        shortReconnectFuture = Applic.scheduler.schedule(
+                () -> runShortReconnect(seq), delayMillis, TimeUnit.MILLISECONDS);
+    }
+
+    private void runShortReconnect(long seq) {
+        final boolean handled;
+        synchronized (this) {
+            if (!shortReconnectPending || seq != shortReconnectSeq) return;
+            shortReconnectPending = false;
+            shortReconnectFuture = null;
+            handled = stop || connectDevice(0L);
+            if (!shortReconnectPending && !connectScheduled())
+                releaseReconnectLock();
+        }
+        if (!handled) {
+            final var sensorbluetooth = SensorBluetooth.blueone;
+            if (sensorbluetooth != null)
+                sensorbluetooth.connectToActiveDevice(this, 0L);
+        }
+    }
+
+    @Override
+    protected synchronized void pendingConnectEnded() {
+        if (!shortReconnectPending)
+            releaseReconnectLock();
+    }
+
+    private synchronized void cancelShortReconnect() {
+        ++shortReconnectSeq;
+        if (shortReconnectFuture != null) {
+            shortReconnectFuture.cancel(false);
+            shortReconnectFuture = null;
+        }
+        if (!shortReconnectPending) return;
+        shortReconnectPending = false;
+        releaseReconnectLock();
+    }
+
+    private synchronized void releaseReconnectLock() {
+        final var lock = reconnectlock;
+        if (lock != null && lock.isHeld())
+            lock.release();
     }
 
     @Override
@@ -281,6 +386,8 @@ private boolean connected=false;
         super.setPause(pause);
         if (pause) {
             cancelalarm();
+            cancelShortReconnect();
+            releaseReconnectLock();
             releaselock();
         }
     }
@@ -1047,9 +1154,11 @@ public synchronized boolean changeAuthSlot(int slot) {
     }
 
     @Override
-    public void free() {
+    public synchronized void free() {
         releaselock();
         cancelalarm();
+        cancelShortReconnect();
+        releaseReconnectLock();
         unbond();
         super.free();
     }
@@ -1307,6 +1416,31 @@ static  PendingIntent  setalarm(long alarmtime,PendingIntent onalarm,String Seri
         {if(doLog) {Log.i(LOG_ID,"after setalarm");};};
         }
     }
+static PendingIntent setIdleAlarm(long elapsedAt, PendingIntent onalarm, String SerialNumber) {
+    try {
+        Context context = Applic.app;
+        if (onalarm == null)
+            onalarm = mkintents(context, SerialNumber, alarmrequest);
+        {if(doLog) {Log.i(LOG_ID, "setIdleAlarm " + elapsedAt);};};
+        AlarmManager manager = (AlarmManager) context.getSystemService(ALARM_SERVICE);
+        if (manager == null) {
+            return null;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
+            return null;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedAt, onalarm);
+            return onalarm;
+        }
+        return null;
+    } catch (Throwable e) {
+        Log.stack(LOG_ID, "setIdleAlarm", e);
+        return null;
+    } finally {
+        {if(doLog) {Log.i(LOG_ID, "after setIdleAlarm");};};
+    }
+}
 private void cancelalarm() {
     if(onalarm!=null) {
         {if(doLog) {Log.i(LOG_ID,"cancelalarm");};};

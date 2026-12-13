@@ -1,10 +1,24 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 
 uint64_t acquireCloneRecoveryWake();
 void releaseCloneRecoveryWake(uint64_t token);
+
+enum class IceRestartScope { AnyState, BeforeTransportConnected };
+
+// Called while the recovery lease serializes restart requests. Read the
+// transport state here, after the HTTPS request, not when it starts.
+template<class Current, class TransportConnected>
+bool claimIceRestart(std::atomic_bool &endConnect, IceRestartScope scope,
+                     Current current, TransportConnected connected) {
+    if (!current() || (scope == IceRestartScope::BeforeTransportConnected && connected()))
+        return false;
+    bool expected = false;
+    return endConnect.compare_exchange_strong(expected, true);
+}
 
 // One bounded platform lease across replacement-agent creation. Retries do not
 // refresh it, and a late success from the superseded agent cannot release it.

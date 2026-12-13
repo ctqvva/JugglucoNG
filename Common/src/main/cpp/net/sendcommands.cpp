@@ -323,6 +323,22 @@ bool Connect::sendStartSendCalibrate(crypt_t *pass,const uint16_t sensorindex) {
     return senduint16(pass,sStartSendCalibrate,sensorindex);
     }
 
+int Connect::pushMirrorCalibrationProfile(crypt_t *pass, std::string_view path,
+                                          std::string_view json) {
+    const auto writeProfile = [&] {
+        return senddata(pass, 0, reinterpret_cast<const senddata_t *>(json.data()),
+                        static_cast<int>(json.size()), path);
+    };
+    if (!isICE())
+        return writeProfile() ? 1 : 0;
+    const auto generation = [this] {
+        return receiverCommandsEnabled.load(std::memory_order_acquire)
+            ? senderConnectionGeneration() : uint64_t{0};
+    };
+    return cloneCalibrationProfiles.deliver(generation(), path, {}, json,
+                                             generation, writeProfile);
+}
+
 int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial) {
     const uint64_t generation = senderConnectionGeneration();
     const std::string path = std::string(mirrorCalibrationPrefix) + std::string(serial) +
@@ -367,6 +383,18 @@ int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial
     javaImportMirrorCalibrationProfile(sensorId.c_str(), json.c_str());
     return 1;
 }
+int Connect::pushCloneJournalSnapshot(crypt_t *pass, std::string_view json) {
+    static constexpr std::string_view path = "mirror/journal.json";
+    const auto generation = [this] {
+        return receiverCommandsEnabled.load(std::memory_order_acquire)
+            ? senderConnectionGeneration() : uint64_t{0};
+    };
+    return cloneJournalSnapshot.deliver(generation(), path, {}, json, generation, [&] {
+        return senddata(pass, 0, reinterpret_cast<const senddata_t *>(json.data()),
+                        static_cast<int>(json.size()), path);
+    });
+}
+
 bool Connect::sendBlueWatch(crypt_t *pass,int8_t stream,int8_t nums) {
     LOGGERTAG("sendBlueWatch getSenderIdent()=%d stream=%d nums=%d\n",getSenderIdent(),stream,nums);
     bluewatchstruct data{

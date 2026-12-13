@@ -8,6 +8,7 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import tk.glucodata.ui.screens.AlertTestScreen
 import tk.glucodata.ui.screens.AlertsScreen
 import tk.glucodata.ui.screens.CalibrationScreen
 import tk.glucodata.ui.screens.ChartScreen
@@ -21,6 +22,7 @@ object WearRoutes {
     const val MAIN = "main"
     const val CHART = "chart"
     const val ALERTS = "alerts"
+    const val ALERT_TEST = "alerttest"
     const val SENSOR = "sensor"
     const val CALIBRATE = "calibrate"
     const val CALIBRATIONS = "calibrations"
@@ -111,7 +113,12 @@ fun WearApp() {
                     },
                 )
             }
-            composable(WearRoutes.ALERTS) { AlertsScreen() }
+            composable(WearRoutes.ALERTS) {
+                AlertsScreen(
+                    onOpenTestAlerts = { navController.navigate(WearRoutes.ALERT_TEST) },
+                )
+            }
+            composable(WearRoutes.ALERT_TEST) { AlertTestScreen() }
             composable(WearRoutes.SENSOR) {
                 SensorScreen(onCalibrate = { navController.navigate(WearRoutes.CALIBRATE) })
             }

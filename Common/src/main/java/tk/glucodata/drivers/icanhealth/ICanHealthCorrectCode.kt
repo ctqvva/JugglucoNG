@@ -44,6 +44,9 @@ object ICanHealthCorrectCode {
     /** Cleartext chunk header: opcode 0xF2, payload length 0x10. */
     val CHUNK_HEADER = byteArrayOf(0xF2.toByte(), 0x10)
 
+    // The RU SDK uses the same packer layout with a separate legacy F2 key.
+    private const val LEGACY_AES_KEY_ASCII = "b1D52RI67E2%5p8C"
+
     private const val AES_BLOCK = 16
 
     /** Value 12 (vendor x12) splits: low byte in block 1 tail, high byte in block 2 head. */
@@ -66,15 +69,14 @@ object ICanHealthCorrectCode {
      * four bytes as they followed `06 F3 01` in the F3 response.
      */
     @JvmStatic
-    fun encodeTable(values: IntArray, challenge: ByteArray): List<ByteArray>? {
+    fun encodeTable(values: IntArray, challenge: ByteArray, useNewKey: Boolean = true): List<ByteArray>? {
         if (values.size != TABLE_VALUES || challenge.size != 4) return null
         val plaintext = buildAuxPlaintext(values.size, challenge)
         placeData(plaintext, values)
-        val key = ICanHealthConstants.DEFAULT_CORRECT_CODE_AES_KEY_ASCII
-            .toByteArray(Charsets.US_ASCII)
+        val key = if (useNewKey) ICanHealthConstants.DEFAULT_CORRECT_CODE_AES_KEY_ASCII else LEGACY_AES_KEY_ASCII
         val encrypted = runCatching {
             val cipher = Cipher.getInstance("AES/ECB/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key.toByteArray(Charsets.US_ASCII), "AES"))
             cipher.doFinal(plaintext)
         }.getOrNull() ?: return null
         return List(BLOCKS_PER_TABLE) { block ->
@@ -94,12 +96,13 @@ object ICanHealthCorrectCode {
         correctCode: Map<String, Float>,
         challenge: ByteArray,
         factorySerial: String,
+        useNewKey: Boolean = true,
     ): List<ByteArray>? {
         val boxCode = ICanHealthProvisioningPolicy.factoryCode(factorySerial) ?: return null
         if (ICanHealthProvisioningPolicy.isGenericTable(correctCode)) return null
         val perBox = correctCode.toMutableMap()
         perBox["x13"] = boxCode
-        return encodeTable(valuesFromCorrectCode(perBox) ?: return null, challenge)
+        return encodeTable(valuesFromCorrectCode(perBox) ?: return null, challenge, useNewKey)
     }
 
     /** Concatenates chunks for a single ATT write when the MTU allows it (3 × 18 bytes). */

@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattService
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import java.time.Duration
 import java.util.UUID
 import org.junit.After
@@ -215,6 +216,67 @@ class ICanHealthCorrectCodeReadbackTests {
         assertFalse(get("correctCodeChainActive") as Boolean)
     }
 
+    @Test fun aNewGattCannotRetryAnExplicitRejectionBeforeItsDeadline() {
+        cacheFactoryTable(serial)
+        set("startCommandIssuedThisConnection", false)
+        armChain(index = 0)
+        notify(0x1c, 0xf2, 2)
+        shadowOf(handler.looper).idle()
+
+        manager.javaClass.getDeclaredMethod("resetConnectionAttemptState").apply { isAccessible = true }
+            .invoke(manager)
+        replaceTransport()
+        set("startCommandIssuedThisConnection", false)
+        notify(0x1c, 0xf6, 1, 0xff, 0xff)
+        shadowOf(handler.looper).idleFor(Duration.ofMillis(59_999))
+        assertTrue(radio.writes.isEmpty())
+        shadowOf(handler.looper).idleFor(Duration.ofMillis(1))
+        assertEquals(1, radio.writes.size)
+        assertEquals(0xf2, radio.writes.single()[0].toInt() and 0xff)
+    }
+
+    @Test fun matchingCacheCommitUsesTheExistingQueueAndEligibleTime() {
+        set("startCommandIssuedThisConnection", false)
+        set("rawSerialFromDevice", "9ab99a990003000000000000")
+        set("gattOpActive", true)
+        assertFalse(scheduleCorrectCode())
+
+        cacheFactoryTable("ABC0000005800")
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(4))
+        assertFalse(get("correctCodeChainActive") as Boolean)
+
+        cacheFactoryTable(serial)
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(handler.looper).idle()
+        assertTrue(get("correctCodeChainActive") as Boolean)
+        assertTrue(radio.writes.isEmpty())
+        // A stale F2 reply while the new packet is only queued must not start backoff.
+        notify(0x1c, 0xf2, 2)
+        shadowOf(handler.looper).idle()
+        assertTrue(get("correctCodeChainActive") as Boolean)
+        manager.javaClass.getDeclaredMethod("finishGattOp").apply { isAccessible = true }.invoke(manager)
+        val expected = ICanHealthCorrectCode.buildCorrectCodeChunks(
+            (1..25).associate { "x$it" to 1f }, byteArrayOf(1, 2, 3, 4), serial, useNewKey = false,
+        )!!
+        assertArrayEquals(expected.first(), radio.writes.single())
+    }
+
+    @Test fun aCacheCommitFromTheOldConnectionCannotArmTheReplacement() {
+        set("startCommandIssuedThisConnection", false)
+        assertFalse(scheduleCorrectCode())
+        cacheFactoryTable(serial)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        manager.javaClass.getDeclaredMethod("resetConnectionAttemptState").apply { isAccessible = true }
+            .invoke(manager)
+        replaceTransport()
+        set("startCommandIssuedThisConnection", false)
+        shadowOf(handler.looper).idleFor(Duration.ofSeconds(4))
+        assertTrue(radio.writes.isEmpty())
+        assertFalse(get("correctCodeChainActive") as Boolean)
+    }
+
     @Test fun readbackWaitsForTheFinalGattWriteToFinish() {
         armChain(completeWrite = false)
         notify(0x1c, 0xf2, 1)
@@ -418,6 +480,16 @@ class ICanHealthCorrectCodeReadbackTests {
         }
         radio.writes.clear()
     }
+
+    private fun cacheFactoryTable(factorySerial: String) {
+        val table = (1..25).joinToString(prefix = "{", postfix = "}") { "\"x$it\":1.0" }
+        Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit()
+            .putString(ICanHealthConstants.PREF_CGM_CODE_PREFIX + factorySerial, table).commit()
+    }
+
+    private fun scheduleCorrectCode(): Boolean =
+        manager.javaClass.getDeclaredMethod("scheduleCorrectCodeWrite", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(manager, false) as Boolean
 
     private fun replaceTransport() {
         val service = radio.service!!

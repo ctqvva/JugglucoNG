@@ -2,8 +2,11 @@ package tk.glucodata
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.drivers.ManagedSensorUiFamily
+import tk.glucodata.drivers.ManagedSensorUiSnapshot
 
 /**
  * Shared sensor display-name resolution and WearPrefsSync map codec.
@@ -17,6 +20,51 @@ class SensorDisplayNameTests {
     private val fullDexcom = "1111122222333331"
     private val shortDexcom = "22222333331"
     private val watchListingDexcom = "333331"
+
+    @Test
+    fun managedLibre3AndPlusUseTheirOwnSerialsAndLingoKeepsItsName() {
+        val libre3 = ManagedSensorUiSnapshot(
+            serial = "0D1234ABC",
+            displayName = "FreeStyle Libre 3",
+            deviceAddress = "",
+            uiFamily = ManagedSensorUiFamily.LIBRE3,
+            vendorModel = "Libre 3",
+        )
+        val plus = libre3.copy(serial = "0D5678DEF", displayName = "FreeStyle Libre 3 Plus", vendorModel = "Libre 3 Plus")
+        val lingo = libre3.copy(displayName = "Lingo", vendorModel = "Lingo")
+        assertEquals(libre3.serial, SensorDisplayName.managedDisplayName(libre3))
+        assertEquals(plus.serial, SensorDisplayName.managedDisplayName(plus))
+        assertEquals("Lingo", SensorDisplayName.managedDisplayName(lingo))
+        assertNull(SensorDisplayName.serialLabel(SensorTypeName.DEXCOM_G7, shortDexcom))
+    }
+
+    @Test
+    fun libre3LabelsNormalizeBothLegacyRecordFormats() {
+        for (legacyName in listOf("XX0D1234ABC", "E07A-XX0D1234ABC")) {
+            assertEquals("0D1234ABC", SensorDisplayName.serialLabel(SensorTypeName.LIBRE_3, legacyName))
+        }
+    }
+
+    @Test
+    fun libre2LabelsUseTheSerialForAMatchingBluetoothName() {
+        val serial = "0M01234ABCD"
+        val name = "ABBOTT$serial"
+        assertEquals(serial, SensorDisplayName.serialLabel(SensorTypeName.LIBRE_2, serial))
+        assertEquals(serial, SensorDisplayName.labelForSourceName(serial, name))
+        assertEquals(name, SensorDisplayName.labelForSourceName(shortDexcom, name))
+    }
+
+    @Test
+    fun olderMirroredLibreNamesUseTheFullSerialEvenForShortWatchAliases() {
+        val mirrored = mapOf(
+            "E07A-XX0D1234ABC" to "FreeStyle Libre 3",
+            "0D5678DEF" to "FreeStyle Libre 3 Plus",
+            "E007-0M01234ABCD" to "ABBOTT0M01234ABCD",
+        )
+        assertEquals("0D1234ABC", SensorDisplayName.lookupMirrored("234ABC", mirrored))
+        assertEquals("0D5678DEF", SensorDisplayName.lookupMirrored("0D5678DEF", mirrored))
+        assertEquals("0M01234ABCD", SensorDisplayName.lookupMirrored("34ABCD", mirrored))
+    }
 
     @Test
     fun managedDisplayNameTakesPrecedenceOverCallbackAndMirrored() {

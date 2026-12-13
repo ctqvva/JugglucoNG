@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Why this permission is needed</string>
+    <string name="permission_details_without">What happens without it</string>
+    <string name="permission_details_health_title">Sync with Health Connect</string>
+    <string name="permission_details_health_why">Share glucose readings, import workouts and steps, or allow activity updates in the background. Each option has its own permission.</string>
+    <string name="permission_details_health_without">Any Health Connect feature you decline stays off. You can still receive and view glucose readings in the app.</string>
+    <string name="permission_details_notifications_title">See readings and alerts</string>
+    <string name="permission_details_notifications_why">Notifications can show current glucose, alarms, and connection status while you use other apps.</string>
+    <string name="permission_details_notifications_without">Android will hide these notifications. You can still view readings in the app.</string>
+    <string name="permission_details_nearby_title">Connect to your sensors</string>
+    <string name="permission_details_nearby_why">Bluetooth lets the app find and connect to compatible glucose sensors nearby and receive readings automatically.</string>
+    <string name="permission_details_nearby_without">Direct Bluetooth sensor connections will not work. You can still receive readings from another device over the network.</string>
+    <string name="permission_details_camera_title">Scan setup codes</string>
+    <string name="permission_details_camera_why">The app uses the camera to scan QR and other setup codes when you choose to scan.</string>
+    <string name="permission_details_camera_without">Camera scanning will be unavailable. You can enter a code where setup offers manual entry.</string>
+</resources>

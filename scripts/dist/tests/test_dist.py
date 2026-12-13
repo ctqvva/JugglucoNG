@@ -31,6 +31,10 @@ class Requests(unittest.TestCase):
         self.assertIsNone(request.requested_target('pull_request', {}))
         self.assertIsNone(request.requested_target('workflow_dispatch', {'inputs': {'target': 'untrusted'}}))
 
+    def test_comment_commands_keep_surrounding_whitespace_support(self):
+        event = {'comment': {'user': {'id': 3178592}, 'body': '\n\t /build-dist wear-all \u00a0\n'}}
+        self.assertEqual(request.requested_target('issue_comment', event), 'wear-all')
+
 
 class TestApkStaging(unittest.TestCase):
     def setUp(self):

@@ -213,6 +213,17 @@ internal object ICanHealthCloudCode {
     @JvmStatic
     fun isFetchInFlight(sn: String): Boolean = attemptsInFlight.contains(sn.trim())
 
+    /** Observe commits for one factory serial, including scheduled cloud retries. */
+    fun observeCachedCode(context: Context, sn: String, onCached: () -> Unit): () -> Unit {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val key = ICanHealthConstants.PREF_CGM_CODE_PREFIX + sn
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == key) onCached()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     /**
      * The vendor cloud's own answer for a device SN it has no row for, captured 2026-10-23
      * with blind probes (two different unknown SNs returned this table byte-identically,

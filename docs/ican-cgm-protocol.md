@@ -215,20 +215,19 @@ Decrypted with AES-128-CBC/PKCS7, session IV, glucose key:
   is implemented by packed (ijiami) native code — but both halves are more reachable than an earlier
   revision of this section claimed. The API paths and the data model are readable in the RU SDK
   (`sino-deviceaccess/sdk/authentication|check-device|cgm-code-encrypt`, a 25-float JSON code), the
-  write key material is the sensor's own `0xF3` payload rather than a server secret — the vendor
-  passes the whole 7-byte notification into its native chunker, and how that expands into a 16-byte
-  key is not statically readable — the write sequence is
-  visible in Java with `F6` readable afterwards as an on-hardware check of each attempt, and the
-  native pieces can be invoked rather than reimplemented. Pointing the vendor app at an unknown
-  sensor remains a non-repair (its lifecycle operations act on the account's bound device).
+  chunker uses the sensor's own `0xF3` challenge. The vendor passes the whole
+  7-byte notification and the launcher-selected key family into the chunker.
+  The write sequence is visible in Java, and the native packer can be invoked
+  offline. On hardware, read `F6` to check the installed state. The vendor
+  app's lifecycle operations act on the account's bound device.
 * **What the driver does now.** It reads `F6` after auth and warns when it is `0xFFFF` (#687). For a
   fresh sensor with the full 13-character box serial it looks up the per-serial table
   (`ICanHealthCloudCode`), builds the three `F2 10 <16 B>` chunks itself (`ICanHealthCorrectCode`,
   `x13` from the box serial as the vendor SDK does) and writes them, each acked `1C F2 01` (#711).
   A lookup that returns the vendor's generic fallback table is never written. A sensor that already
-  holds a table is not touched, except for the stall rescue below. Unprovisioned sensors stop
-  producing after about seven days, and writing a table into a stalled one has revived it, so the
-  driver retries the write (at most three times per app run, 20 min apart) while a sensor with a table stays
+  holds a table is not touched, except for the stall rescue below. Some unprovisioned sensors have
+  stopped producing after about a week, and writing a table into a stalled one has revived it, so the
+  driver retries the write (up to three attempts per stall, 20 min apart) while a sensor with a table stays
   silent for 10 min (#744, #749; `ICanHealthProvisioningPolicy.repairDecision`). That the factory
   `x13` gives correct glucose is not established: on the one sensor with a confirmed match the
   readings still ran high (see `ICanHealthProvisioningPolicyTests`).
@@ -246,6 +245,139 @@ Decrypted with AES-128-CBC/PKCS7, session IV, glucose key:
   activation capture (2026-10-20) shows the order `1A` → session start time → three `F2` → RACP,
   with no `F7`, and `F6` first reads the new value at the next bind ~64 s later; an `F6` of `0xFFFF`
   read straight after the last `F2` ack is therefore not proof that the write failed.
+
+### 6.1 CN i3, firmware 3.2.9 / software V01.00.07.00_B0006
+
+The December 4 field trace covers two `iCGM-t3` sensors. Both received a 25-float
+per-serial table that passed NG's generic-table check, and both authenticated. The
+second sensor accepted `1A` and returned the written session time. Every one of
+the 539 observed `F6` replies contained `FFFF`, with zero complete F2 chains.
+
+| Trace event | First sensor | Second sensor |
+|---|---:|---:|
+| Chunk 1 scheduled in the GATT queue | 146 | 380 |
+| Chunk 1 logged at GATT dispatch | 145 | 379 |
+| Chunk 1 returned `1C F2 02` | 139 | 364 |
+| Chunk 1 returned `1C F2 01`, then chunk 2 returned `1C F2 02` | 1 | 2 |
+| Logged chunk 1 dispatches without an F2 result on that link | 5 | 13 |
+
+NG logs a dispatch before calling Android's GATT write API. The peer's F2
+reply is the confirmation of packet delivery in this trace.
+
+#### Vendor provisioning key selection
+
+The RU SDK's F2 call passes two independent flags into its profile builder and
+packer. The profile builder selects 25 values when the BLE launcher serial's
+hexadecimal field `substring(14, 16)` is `01`. It selects 15 values for the
+observed `00`. The packer selects its newer key path when
+`substring(10, 12)` is in `04..07`. The October 20 CE capture had selector
+`07`. Both affected sensors have selector `03`, which selects the older
+packer branch in the RU SDK. These fields come from the BLE launcher serial.
+The short factory serial still supplies the box coefficient `x13`.
+
+The Android 13 offline probe used the vendor builder and packer from
+`luch-ru-cgm-0.1.0-vc39.apk` (SHA-256
+`956f2e3f8454f9ffbf4a2cfd0a000834b34921df03adac7dccbe647a1fc8e5a4`).
+With two synthetic factory serials, a synthetic table and three challenges per
+serial, the 15-value profile produced three `F2 10 <16 B>` writes in both key
+families. Changing only the family changed all three payloads in every case.
+The probe's independent implementation of NG's encoding matched the newer
+branch on all 18 chunks and the older branch on zero. The 25-value profile
+produced five chunks for both families. The RU builder derived `x13` from
+the short factory serial in both profile sizes.
+Both launchers received the CE-verified newer-key encoding in the field
+trace. This mismatch is the leading explanation for the F2 failures.
+
+#### Partial acknowledgements and timing
+
+Offline replay of the captured CE F2 bytes and all 527 logged NG dispatches
+verified their fixed and challenge-dependent slots with NG's CE encoder.
+The three first-chunk successes carried the same normalized first-block
+profile as each sensor's rejected packets, using different challenges. Both
+observed second chunks for the second sensor also normalized to the same
+profile. The three successes were on authenticated reconnects, three logged
+seconds after `F6`. Many first-chunk failures also occurred three seconds
+after `F6`. Two successes had four RACP refusals before F2. In the third,
+RACP traffic interleaved before chunk 2 reached GATT dispatch. The first
+two proceeded from chunk 1 acknowledgement to chunk 2 dispatch in the same
+logged second. The CE capture did that in 9–10 ms, compared with NG's
+configured 250 ms queue delay. The field log has one-second resolution.
+The traces establish `02` as a negative F2 result under NG's acknowledgement
+handling. They give no device-side reason for it or for the three partial
+successes.
+
+The second activation ran on 1.3.3-Alpha. The table arrived in the same logged
+second as the successful `1A` and session-time write. NG waited for its
+20-second cloud-fetch recheck and then its three-second F2 delay. CE sent F2
+3.04 seconds after its start acknowledgement. The effect of that difference
+on a fresh CN activation remains open. The first CN activation F2 was
+rejected before that link issued RACP, and later prompt reconnect writes
+failed with and without preceding RACP traffic.
+
+#### Retries and remaining evidence
+
+On explicit rejection NG clears the in-flight chain. A new authenticated
+`FFFF` read can immediately arm the ordinary provisioning route again.
+The 20-minute stall-repair gate applies to a sensor with a table already
+installed. It is bypassed on the ordinary route, even though dispatch records
+the last write time. The shortest observed gaps between first-chunk dispatches
+were 14 and 11 seconds, respectively. A cached table also clears the cloud
+pending notice when the chain is armed, before a positive F6 readback.
+
+The two releases in the trace logged 2,150 active RACP failures, plus four
+wire-level `0A` indications outside that count. Their history client tried
+both command families and retried at the live edge. The current driver's
+history recovery changes from #1063 are separate from F2 rejection handling.
+The sensor counters continued to advance after NG began rejecting out-of-range
+values. The second sensor still reported 47% battery. The trace cannot
+establish that missing calibration caused the upward drift or quantify
+the battery cost of the retries.
+
+The locally available CN artifact is `com.sino.care` 2.4.0 (47), SHA-256
+`e05f2d17788201534af1fb7a8c8f97c0a363b7fb5c9960e38cbd626db7708279`.
+Its packed DEX did not expose the F2 packer statically. The app crashed
+with `SIGSEGV` during offline startup on Android 13 on two launches, before
+the packer could be exercised. A successful CN vendor trace or direct encoder
+output with a known profile, launcher serial and challenge would establish
+whether its older branch matches the RU reference. A successful write should
+be verified with all F2 acknowledgements and later F6 readback. The reference
+and trace replay were performed offline.
+
+#### Factory provisioning change
+
+The three-chunk encoder selects the F2 key using the same raw launcher
+serial field as the RU SDK. Auth, measurement and software calibration
+continue to use their existing paths. The old and new F2 keys share the
+same challenge mixing, fixed-point packing and framing. The regression
+fixture `Common/src/test/resources/ican/provisioning-key-families.json`
+contains all 36 vendor packets from six synthetic profile/challenge cases
+in both key families. These vectors come directly from the pinned RU
+vendor packer. The existing encoder vectors also cover the newer key.
+
+An explicit F2 rejection backs off for 1, 2, 4, 8, 16, 32, then 60 minutes
+between attempts. The deadline is scoped to the factory serial and survives
+reconnects in the running process. A completed chain clears its rejection
+streak. The installed-table stall repair retains its separate eligibility
+and attempt limits. A cooldown expiry can retry via the queue on the same
+eligible connection, or on a later authenticated reconnect. It requires no
+new sensor session.
+
+On a new sensor, the provisioning window opens after the `1A` success queues
+the session-time write. On a running sensor, authenticated setup opens the
+window. A matching cloud cache commit wakes the transport handler for the
+current GATT connection and challenge. The first F2 stays on the serialized
+queue and waits until at least three seconds after the window opened, so a
+fast fetch can use the original window and a later fetch can proceed promptly.
+The existing deferred cache check covers fetch completion without a valid
+table. No provisioning timer sends BLE writes directly.
+
+Hardware confirmation requires updating the installed phone app in place,
+keeping the existing sensor registration and session. On a matching CN i3,
+check for all three `1C F2 01` replies and then an `F6` marker other than
+`FFFF` at readback or a later bind. Record any rejection stage and delay
+before the next attempt. Vendor packet parity and queue tests establish
+offline behavior. CN acceptance, glucose accuracy and recovery of an
+already-affected sensor remain unverified on hardware.
 
 ## 7. Session clock
 
@@ -291,10 +423,10 @@ original-history key and an auth key (`DEFAULT_{OLD,NEW}_{GLUCOSE,ORIGINAL_HISTO
   unaffected) — do not read that as evidence that ECB is correct anywhere in this protocol.
   `ICanHealthConstants` carried an outdated header comment claiming "glucose payloads:
   AES-128-ECB"; corrected to CBC/PKCS7 in PR #694.
-* Encryption direction: the auth token is CBC/PKCS7 too (`ICanHealthCrypto.encryptCbcPkcs7`). The
-  `F2` calibration chunks are different: one AES-128-ECB block per chunk under a fixed key
-  (`DEFAULT_CORRECT_CODE_AES_KEY_ASCII`), with the challenge mixed into the plaintext rather than
-  the IV (`ICanHealthCorrectCode`).
+* The auth token uses CBC/PKCS7 (`ICanHealthCrypto.encryptCbcPkcs7`). The
+  `F2` writer uses one AES-128-ECB block per chunk with the launcher-selected
+  provisioning key. It mixes the challenge into the plaintext
+  (`ICanHealthCorrectCode`).
 
 ## 9. Lifecycle opcodes
 

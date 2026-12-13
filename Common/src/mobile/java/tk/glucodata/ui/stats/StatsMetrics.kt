@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import android.util.DisplayMetrics
 import android.view.HapticFeedbackConstants
@@ -83,12 +84,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tk.glucodata.R
+import tk.glucodata.ui.withoutEnlargement
 import tk.glucodata.ui.components.CompactSheetDragHandle
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.util.AdaptiveWindowWidthClass
 import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
-import java.text.NumberFormat
+import tk.glucodata.ui.util.formatDisplayPercent
+import tk.glucodata.ui.util.formatUiPercent
 import java.util.Locale
 import tk.glucodata.ui.symbols.Symbols
 
@@ -112,6 +115,7 @@ internal data class MetricSpec(
  * think a title fits beside its value when it does not, and the title ellipsizes to "…".
  */
 private val ScoreTileHorizontalPadding = 16.dp
+private val ScoreTileShape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 20.dp)
 
 @Composable
 internal fun ScoreTile(
@@ -136,22 +140,21 @@ internal fun ScoreTile(
     val expandable = !infoText.isNullOrBlank()
     val hasStatus = status.isNotBlank() || reserveStatus
     val hasMeta = meta.isNotBlank() || reserveMeta
-    val tileShape = RoundedCornerShape(topStart = 20.dp, topEnd = 12.dp, bottomStart = 12.dp, bottomEnd = 20.dp)
     val tileColor = tone.copy(alpha = 0.09f)
         .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
-    val titleStyle = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)
+    val titleStyle = MaterialTheme.typography.titleMediumEmphasized.copy(lineHeight = 22.sp)
     val statusStyle = MaterialTheme.typography.titleSmall.copy(lineHeight = 20.sp)
     val valueStyle = valueStyleOverride ?: scoreTileValueStyle()
     Box(
         modifier = modifier
             .animateContentSize()
             .graphicsLayer {
-                shape = tileShape
+                shape = ScoreTileShape
                 clip = true
             }
             .background(
                 color = tileColor,
-                shape = tileShape
+                shape = ScoreTileShape
             )
             .then(
                 if (expandable) Modifier.clickable(onClick = onToggleExpanded) else Modifier
@@ -196,6 +199,15 @@ internal fun ScoreTile(
                     }
                 }
                 val statusNeedsOwnRow = forceStatusOwnRow ?: autoStatusNeedsOwnRow
+                val statusAutoSize = if (density.fontScale > 1f) {
+                    TextAutoSize.StepBased(
+                        minFontSize = statusStyle.fontSize.withoutEnlargement(density),
+                        maxFontSize = statusStyle.fontSize,
+                        stepSize = 0.5.sp
+                    )
+                } else {
+                    null
+                }
                 val autoTitleNeedsOwnRow = remember(
                     forceTitleOwnRow, title, value, expandable, textMeasurer, density,
                     valueStyle, titleStyle, sharedWidthPx
@@ -232,27 +244,49 @@ internal fun ScoreTile(
                             titleStyle = titleStyle,
                             maxLines = 2
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Text(
-                                text = status,
-                                style = statusStyle,
-                                color = tone,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        if (statusNeedsOwnRow) {
                             Text(
                                 text = value,
                                 style = valueStyle,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(start = 8.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 maxLines = 1,
                                 softWrap = false,
                                 textAlign = TextAlign.End
                             )
+                            if (hasStatus) {
+                                Text(
+                                    text = status,
+                                    style = statusStyle,
+                                    autoSize = statusAutoSize,
+                                    color = tone,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Text(
+                                    text = status,
+                                    style = statusStyle,
+                                    color = tone,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = value,
+                                    style = valueStyle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.End
+                                )
+                            }
                         }
                     }
                 } else
@@ -286,6 +320,7 @@ internal fun ScoreTile(
                         Text(
                             text = status,
                             style = statusStyle,
+                            autoSize = statusAutoSize,
                             color = tone,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -372,6 +407,18 @@ private fun TileTitle(
     modifier: Modifier = Modifier,
     maxLines: Int = 1
 ) {
+    val density = LocalDensity.current
+    val singleWordWrapGuard = maxLines > 1 && density.fontScale > 1f && title.none { it.isWhitespace() }
+    val effectiveMaxLines = if (singleWordWrapGuard) 1 else maxLines
+    val titleAutoSize = if (singleWordWrapGuard) {
+        TextAutoSize.StepBased(
+            minFontSize = titleStyle.fontSize.withoutEnlargement(density),
+            maxFontSize = titleStyle.fontSize,
+            stepSize = 0.5.sp
+        )
+    } else {
+        null
+    }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -380,9 +427,10 @@ private fun TileTitle(
         Text(
             text = title,
             style = titleStyle,
+            autoSize = titleAutoSize,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f, fill = false),
-            maxLines = maxLines,
+            maxLines = effectiveMaxLines,
             overflow = TextOverflow.Ellipsis
         )
         if (expandable) {
@@ -446,7 +494,7 @@ internal fun rememberScoreTileTitleNeedsOwnRow(
 ): Boolean {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val titleStyle = MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp)
+    val titleStyle = MaterialTheme.typography.titleMediumEmphasized.copy(lineHeight = 22.sp)
     return remember(contentWidth, title, value, expandable, density, textMeasurer, titleStyle, valueStyle) {
         titleOverflows(
             title = title,
@@ -504,11 +552,8 @@ internal fun rememberScoreTileNeedsOwnRow(
  * [percent] (0–100) in the locale's percent pattern: "7.0%" in English, "7,0 %" in German,
  * "%7,0" in Turkish. A literal "%" after the number is wrong in those.
  */
-internal fun formatLocalePercent(percent: Float, fractionDigits: Int = 0): String =
-    NumberFormat.getPercentInstance(Locale.getDefault()).apply {
-        minimumFractionDigits = fractionDigits
-        maximumFractionDigits = fractionDigits
-    }.format(percent / 100.0)
+internal fun formatLocalePercent(percent: Float, fractionDigits: Int = 0, locale: Locale = Locale.getDefault()): String =
+    formatDisplayPercent(percent, fractionDigits, locale)
 
 @Composable
 internal fun metricSpec(
@@ -532,11 +577,8 @@ internal fun metricSpec(
     val swingyWord = stringResource(R.string.gvi_poor)
     val typicalWord = stringResource(R.string.typical)
     val noneWord = stringResource(R.string.stats_metric_none)
-    val rangeWord = stringResource(R.string.range)
     val targetWord = stringResource(R.string.gmi_target)
     val tirWord = stringResource(R.string.tir)
-    val stabilityWord = stringResource(R.string.stability)
-    val trendWord = stringResource(R.string.stats_trend)
 
     fun bandTone(valueMgDl: Float): Color = when {
         valueMgDl < targets.lowMgDl || valueMgDl > targets.highMgDl -> TirVeryHighColor
@@ -560,16 +602,16 @@ internal fun metricSpec(
 
     return when (metric) {
         StatsMetric.TIME_IN_RANGE -> spec(
-            value = String.format(Locale.getDefault(), "%.0f%%", summary.tir.inRangePercent),
+            value = formatUiPercent(summary.tir.inRangePercent, fractionDigits = 0),
             status = if (summary.tir.inRangePercent >= 70f) onTargetWord else belowTargetWord,
-            meta = "$rangeWord $targetRange",
+            meta = targetRange,
             tone = tirHeatColor(summary.tir.inRangePercent)
         )
 
         StatsMetric.AVERAGE -> spec(
             value = formatMgDl(summary.avgMgDl, unit),
             status = bandStatus(summary.avgMgDl),
-            meta = "$rangeWord $targetRange",
+            meta = targetRange,
             tone = bandTone(summary.avgMgDl)
         )
 
@@ -578,9 +620,9 @@ internal fun metricSpec(
             // number "target" and colour it like the worst one at the same time.
             val band = GmiBand.of(summary.gmiPercent)
             spec(
-                value = String.format(Locale.getDefault(), "%.1f%%", summary.gmiPercent),
+                value = formatUiPercent(summary.gmiPercent, fractionDigits = 1),
                 status = if (band == GmiBand.AT_TARGET) targetWord else highWord,
-                meta = "$targetWord <${formatLocalePercent(GmiBand.TARGET_PERCENT, fractionDigits = 1)}",
+                meta = "<${formatUiPercent(GmiBand.TARGET_PERCENT, fractionDigits = 1)}",
                 tone = when (band) {
                     GmiBand.AT_TARGET -> TirInRangeColor
                     GmiBand.ABOVE_TARGET -> TirHighColor
@@ -590,7 +632,7 @@ internal fun metricSpec(
         }
 
         StatsMetric.CV -> spec(
-            value = String.format(Locale.getDefault(), "%.1f%%", summary.cvPercent),
+            value = formatUiPercent(summary.cvPercent, fractionDigits = 1),
             status = when {
                 summary.cvPercent < 32f -> steadyWord
                 summary.cvPercent < 40f -> middlingWord
@@ -599,7 +641,7 @@ internal fun metricSpec(
             // The consensus threshold, the same way A1c states its own. The tile reserved
             // this line for its neighbour's benefit and then left it blank, which is a
             // hole where a number every CV reading is judged against could sit.
-            meta = "$targetWord ${String.format(Locale.getDefault(), "<%.0f%%", 36f)}",
+            meta = "<${formatUiPercent(36f, fractionDigits = 0)}",
             tone = when {
                 summary.cvPercent < 32f -> TirInRangeColor
                 summary.cvPercent < 40f -> TirHighColor
@@ -612,7 +654,7 @@ internal fun metricSpec(
             val (low, high) = StatsAnalytics.tightRangeBounds(targets)
             val bounds = "${formatMgDl(low, unit)}–${formatMgDl(high, unit)}"
             spec(
-                value = String.format(Locale.getDefault(), "%.0f%%", summary.tightRangePercent),
+                value = formatUiPercent(summary.tightRangePercent, fractionDigits = 0),
                 status = if (summary.tightRangePercent >= 50f) onTargetWord else belowTargetWord,
                 meta = bounds,
                 tone = when {
@@ -627,7 +669,7 @@ internal fun metricSpec(
         StatsMetric.MEDIAN -> spec(
             value = formatMgDl(summary.medianMgDl, unit),
             status = bandStatus(summary.medianMgDl),
-            meta = "$typicalWord · ${String.format(Locale.getDefault(), "%.0f%% %s", summary.tir.inRangePercent, tirWord)}",
+            meta = "${formatUiPercent(summary.tir.inRangePercent, fractionDigits = 0)} $tirWord",
             tone = bandTone(summary.medianMgDl)
         )
 
@@ -657,7 +699,7 @@ internal fun metricSpec(
             // One deviation either side of the mean, stated the way IQR states its own
             // bounds. A spread is only meaningful against the level it is a spread around,
             // and the tile was reserving this line and leaving it empty.
-            meta = "${formatMgDl((summary.avgMgDl - summary.stdDevMgDl).coerceAtLeast(0f), unit)}-" +
+            meta = "${formatMgDl((summary.avgMgDl - summary.stdDevMgDl).coerceAtLeast(0f), unit)}–" +
                 formatMgDl(summary.avgMgDl + summary.stdDevMgDl, unit),
             tone = when {
                 summary.cvPercent < 32f -> TirInRangeColor
@@ -684,7 +726,7 @@ internal fun metricSpec(
         )
 
         StatsMetric.COVERAGE -> spec(
-            value = String.format(Locale.getDefault(), "%.0f%%", summary.coverage.percent),
+            value = formatUiPercent(summary.coverage.percent, fractionDigits = 0),
             status = if (summary.coverage.percent >= 85f) onTargetWord else belowTargetWord,
             meta = stringResource(R.string.stats_metric_readings, summary.coverage.readingCount),
             tone = when {
@@ -705,7 +747,7 @@ internal fun metricSpec(
                     else -> R.string.risk_high
                 }
             ),
-            meta = "$targetWord ${String.format(Locale.getDefault(), "<%.1f", 2.5f)}",
+            meta = String.format(Locale.getDefault(), "<%.1f", 2.5f),
             tone = if (summary.risk.lbgi < 2.5f) TirInRangeColor else TirVeryLowColor,
             infoText = stringResource(R.string.lbgi_description)
         )
@@ -719,7 +761,7 @@ internal fun metricSpec(
                     else -> R.string.risk_high
                 }
             ),
-            meta = "$targetWord ${String.format(Locale.getDefault(), "<%.1f", 4.5f)}",
+            meta = String.format(Locale.getDefault(), "<%.1f", 4.5f),
             tone = if (summary.risk.hbgi < 4.5f) TirInRangeColor else TirVeryHighColor,
             infoText = stringResource(R.string.hbgi_description)
         )
@@ -739,9 +781,7 @@ internal fun metricSpec(
         StatsMetric.GVI -> spec(
             value = String.format(Locale.getDefault(), "%.2f", summary.gvi.value),
             status = stringResource(summary.gvi.labelResId),
-            // Rate of change dropped: it never fitted on one line in any language, and
-            // GVI is already a rate-of-change score.
-            meta = "$stabilityWord ${String.format(Locale.getDefault(), "%.0f%%", summary.gvi.stability)}",
+            meta = String.format(Locale.getDefault(), "<%.2f", 1.55f),
             tone = when {
                 summary.gvi.value < 1.55f -> TirInRangeColor
                 summary.gvi.value < 1.90f -> TirHighColor
@@ -762,7 +802,7 @@ internal fun metricSpec(
                 summary.dawnRiseMgDl < 55f -> middlingWord
                 else -> swingyWord
             },
-            meta = "00:00-09:00",
+            meta = "00:00–09:00",
             tone = when {
                 summary.dawnRiseMgDl < 30f -> TirInRangeColor
                 summary.dawnRiseMgDl < 55f -> TirHighColor
@@ -778,7 +818,7 @@ internal fun metricSpec(
                 summary.mageMgDl < 90f -> middlingWord
                 else -> swingyWord
             },
-            meta = "$targetWord <${formatMgDl(45f, unit)}",
+            meta = "<${formatMgDl(45f, unit)}",
             tone = when {
                 summary.mageMgDl < 45f -> TirInRangeColor
                 summary.mageMgDl < 90f -> TirHighColor
@@ -795,7 +835,7 @@ internal fun metricSpec(
                 summary.moddMgDl < 60f -> middlingWord
                 else -> swingyWord
             },
-            meta = "$targetWord <${formatMgDl(36f, unit)}",
+            meta = "<${formatMgDl(36f, unit)}",
             tone = when {
                 summary.moddMgDl < 36f -> TirInRangeColor
                 summary.moddMgDl < 60f -> TirHighColor
@@ -815,7 +855,7 @@ internal fun metricSpec(
         StatsMetric.PSG -> spec(
             value = formatMgDl(summary.psg.baselineMgDl, unit),
             status = stringResource(summary.psg.labelResId),
-            meta = "${String.format(Locale.getDefault(), "%.0f%%", summary.psg.confidence)} · $trendWord ${if (summary.psg.trend >= 0f) "+" else ""}${String.format(Locale.getDefault(), "%.0f%%", summary.psg.trend * 100f)}",
+            meta = "${formatUiPercent(summary.psg.confidence, fractionDigits = 0)} · ${if (summary.psg.trend >= 0f) "+" else ""}${formatUiPercent(summary.psg.trend * 100f, fractionDigits = 0)}",
             tone = when (summary.psg.labelResId) {
                 R.string.psg_stable -> TirInRangeColor
                 R.string.psg_low -> TirLowColor
@@ -966,7 +1006,7 @@ private fun MetricRow(
                 valueStyleOverride = valueStyle,
                 modifier = Modifier
                     .weight(1f)
-                    .metricDrag(leftSpec.metric, dragState)
+                    .metricDrag(leftSpec.metric, dragState, ScoreTileShape)
             )
             if (rightSpec != null) {
                 ScoreTile(
@@ -985,7 +1025,7 @@ private fun MetricRow(
                     valueStyleOverride = valueStyle,
                     modifier = Modifier
                         .weight(1f)
-                        .metricDrag(rightSpec.metric, dragState)
+                        .metricDrag(rightSpec.metric, dragState, ScoreTileShape)
                 )
             }
         }
@@ -993,15 +1033,22 @@ private fun MetricRow(
 }
 
 /**
- * Lift-and-drop for one tile. Nothing is applied when no drag state is supplied, so the
- * dashboard chips and any other reuse stay inert.
+ * Lift-and-drop for one tile. Use the visible tile outline for the lift shadow.
  */
 @Composable
-private fun Modifier.metricDrag(metric: StatsMetric, dragState: MetricDragState?): Modifier {
+private fun Modifier.metricDrag(
+    metric: StatsMetric,
+    dragState: MetricDragState?,
+    tileShape: Shape,
+): Modifier {
     if (dragState == null) return this
     val view = LocalView.current
     val isDragging = dragState.dragging == metric
-    val lift by animateFloatAsState(if (isDragging) 1f else 0f, label = "metricLift")
+    val lift by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = ExpressiveMotion.fastEffects(),
+        label = "metricLift",
+    )
     // A tile that has been hidden must stop offering itself as a drop target.
     DisposableEffect(metric, dragState) {
         onDispose { dragState.forget(metric) }
@@ -1014,7 +1061,8 @@ private fun Modifier.metricDrag(metric: StatsMetric, dragState: MetricDragState?
             translationY = if (isDragging) dragState.offset.y else 0f
             scaleX = 1f + 0.03f * lift
             scaleY = 1f + 0.03f * lift
-            shadowElevation = 10.dp.toPx() * lift
+            shape = tileShape
+            shadowElevation = 4.dp.toPx() * lift
         }
         .draggableMetric(
             metric = metric,
@@ -1044,7 +1092,8 @@ internal fun PinnedMetricChip(
      * ellipsised, value not clipped. The strip settles its default on this. Null when
      * nobody is asking.
      */
-    onLaidOut: ((whole: Boolean) -> Unit)? = null
+    onLaidOut: ((whole: Boolean) -> Unit)? = null,
+    shape: Shape = statsCardShape(16.dp * contentScale, 10.dp * contentScale),
 ) {
     var titleWhole by remember { mutableStateOf<Boolean?>(null) }
     var valueWhole by remember { mutableStateOf<Boolean?>(null) }
@@ -1079,7 +1128,7 @@ internal fun PinnedMetricChip(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(statsCardShape(16.dp * contentScale, 10.dp * contentScale))
+            .clip(shape)
             .background(tone.copy(alpha = 0.11f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh))
             .then(
                 if (onClick != null) {
@@ -1293,10 +1342,12 @@ internal fun PinnedStatsStrip(
         pinned.forEachIndexed { index, metric ->
             val spec = pinnedSpecs[index]
             add { cellModifier, contentScale ->
+                val tileShape = statsCardShape(16.dp * contentScale, 10.dp * contentScale)
                 PinnedMetricChip(
                     spec = spec,
                     tir = pinnedState.summary.tir.takeIf { metric == StatsMetric.TIME_IN_RANGE },
-                    modifier = cellModifier.metricDrag(metric, dragState),
+                    modifier = cellModifier.metricDrag(metric, dragState, tileShape),
+                    shape = tileShape,
                     contentScale = contentScale,
                     onClick = {
                         // A long press that became a drag must not also open the picker.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="activity_ribbon_walking">Алхалт</string>
+    <string name="activity_ribbon_running">Гүйлт</string>
+    <string name="activity_ribbon_cycling">Дугуй унах</string>
+    <string name="activity_ribbon_swimming">Усанд сэлэх</string>
+    <string name="activity_ribbon_strength">Хүчний бэлтгэл</string>
+    <string name="activity_ribbon_workout">Дасгал</string>
+</resources>

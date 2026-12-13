@@ -51,7 +51,7 @@ enum class StatsMetric(@param:StringRes val titleResId: Int) {
     AVERAGE(R.string.average_glucose),
     GMI(R.string.a1c_gmi_label),
     MEDIAN(R.string.median),
-    IQR(R.string.report_iqr_short),
+    IQR(R.string.iqr),
     STD_DEV(R.string.std_dev_short),
     CV(R.string.cv),
     GVI(R.string.gvi),

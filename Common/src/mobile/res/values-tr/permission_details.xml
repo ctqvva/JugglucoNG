@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Bu izin neden gerekli?</string>
+    <string name="permission_details_without">İzin verilmezse ne olur?</string>
+    <string name="permission_details_health_title">Health Connect ile eşitleyin</string>
+    <string name="permission_details_health_why">Glukoz ölçümlerini paylaşın, egzersizleri ve adımları içe aktarın veya arka planda etkinliklerin güncellenmesine izin verin. Her seçeneğin kendi izni vardır.</string>
+    <string name="permission_details_health_without">İzin vermediğiniz Health Connect özellikleri kapalı kalır. Uygulamada glukoz ölçümlerini almaya ve görmeye devam edebilirsiniz.</string>
+    <string name="permission_details_notifications_title">Ölçümleri ve uyarıları görün</string>
+    <string name="permission_details_notifications_why">Bildirimler, başka uygulamaları kullanırken güncel glukozu, alarmları ve bağlantı durumunu gösterebilir.</string>
+    <string name="permission_details_notifications_without">Android bu bildirimleri gizler. Ölçümleri uygulamada görmeye devam edebilirsiniz.</string>
+    <string name="permission_details_nearby_title">Sensörlerinizi bağlayın</string>
+    <string name="permission_details_nearby_why">Bluetooth, uygulamanın yakındaki uyumlu glukoz sensörlerini bulup bağlanmasını ve ölçümleri otomatik almasını sağlar.</string>
+    <string name="permission_details_nearby_without">Sensörlere doğrudan Bluetooth bağlantısı çalışmaz. Ağ üzerinden başka bir cihazdan ölçüm almaya devam edebilirsiniz.</string>
+    <string name="permission_details_camera_title">Kurulum kodlarını tarayın</string>
+    <string name="permission_details_camera_why">Taramayı seçtiğinizde uygulama, QR kodlarını ve diğer kurulum kodlarını okumak için kamerayı kullanır.</string>
+    <string name="permission_details_camera_without">Kamera ile tarama yapılamaz. Kurulumda elle giriş sunuluyorsa kodu yazabilirsiniz.</string>
+</resources>

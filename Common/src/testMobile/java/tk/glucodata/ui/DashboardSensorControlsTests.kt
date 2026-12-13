@@ -1,10 +1,13 @@
 package tk.glucodata.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -36,6 +39,29 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DashboardSensorControlsTests {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun shortSensorNameKeepsItsLeadingInset() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) {
+                SensorIdentityControl(
+                    name = "Sensor",
+                    selected = true,
+                    selectable = true,
+                    color = Color(0xFFBD8550),
+                    onToggle = {},
+                    onPickColor = {},
+                    modifier = Modifier.width(240.dp),
+                )
+            }
+        }
+
+        val toggle = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
+            .fetchSemanticsNode()
+        val name = compose.onNodeWithText("Sensor", useUnmergedTree = true).fetchSemanticsNode()
+        // 12 dp inset, 20 dp check, 8 dp gap.
+        val expected = with(toggle.layoutInfo.density) { 40.dp.toPx() }
+        assertEquals(expected, name.boundsInRoot.left - toggle.boundsInRoot.left, 1f)
+    }
 
     @Test fun reorderAndVisibilityTargetTheIntendedSensors() {
         var choices by mutableStateOf(

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Warum diese Berechtigung nötig ist</string>
+    <string name="permission_details_without">Was ohne Berechtigung passiert</string>
+    <string name="permission_details_health_title">Mit Health Connect synchronisieren</string>
+    <string name="permission_details_health_why">Teile Glukosewerte, importiere Trainings und Schritte oder erlaube Aktivitätsaktualisierungen im Hintergrund. Jede Option hat eine eigene Berechtigung.</string>
+    <string name="permission_details_health_without">Abgelehnte Health-Connect-Funktionen bleiben deaktiviert. Du kannst weiterhin Glukosewerte empfangen und in der App ansehen.</string>
+    <string name="permission_details_notifications_title">Messwerte und Warnungen sehen</string>
+    <string name="permission_details_notifications_why">Benachrichtigungen können den aktuellen Glukosewert, Alarme und den Verbindungsstatus anzeigen, während du andere Apps nutzt.</string>
+    <string name="permission_details_notifications_without">Android blendet diese Benachrichtigungen aus. Die Messwerte bleiben in der App sichtbar.</string>
+    <string name="permission_details_nearby_title">Sensoren verbinden</string>
+    <string name="permission_details_nearby_why">Über Bluetooth findet und verbindet die App kompatible Glukosesensoren in der Nähe und empfängt automatisch Messwerte.</string>
+    <string name="permission_details_nearby_without">Direkte Bluetooth-Verbindungen zu Sensoren funktionieren nicht. Werte von einem anderen Gerät kannst du weiterhin über das Netzwerk empfangen.</string>
+    <string name="permission_details_camera_title">Einrichtungscodes scannen</string>
+    <string name="permission_details_camera_why">Die App nutzt die Kamera, um auf Wunsch QR-Codes und andere Einrichtungscodes zu scannen.</string>
+    <string name="permission_details_camera_without">Scannen mit der Kamera ist nicht möglich. Wenn die Einrichtung eine manuelle Eingabe anbietet, kannst du den Code eingeben.</string>
+</resources>

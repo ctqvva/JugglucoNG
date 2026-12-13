@@ -22,6 +22,7 @@ import tk.glucodata.NotificationHistorySource
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.WearJournalSync
+import tk.glucodata.data.prediction.WearForecastAnchor
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -91,6 +92,7 @@ object WearGlucoseStore {
         val viewMode: Int = 0,
         val sensorId: String? = null,
         val loadedAtMs: Long = 0L,
+        val forecastAnchor: WearForecastAnchor? = null,
     ) {
         val isLoaded: Boolean get() = loadedAtMs > 0L
 
@@ -111,6 +113,7 @@ object WearGlucoseStore {
                 isMmol == other.isMmol &&
                 viewMode == other.viewMode &&
                 sensorId == other.sensorId &&
+                forecastAnchor == other.forecastAnchor &&
                 points === other.points &&
                 readings === other.readings &&
                 peers === other.peers
@@ -143,9 +146,14 @@ object WearGlucoseStore {
      * sensor, because the peers are corrected on the same pass as the primary
      * and a single shared cache thrashed between them.
      */
+    private data class CalibrationCacheEntry(
+        val inputBits: Int,
+        val output: Float,
+    )
+
     private class CalibrationCache(val key: String) {
-        val auto = HashMap<Long, Float>()
-        val raw = HashMap<Long, Float>()
+        val auto = HashMap<Long, CalibrationCacheEntry>()
+        val raw = HashMap<Long, CalibrationCacheEntry>()
     }
     private val calibrationCaches = HashMap<String, CalibrationCache>()
     private const val CALIBRATION_CACHE_MAX = 25_000
@@ -279,6 +287,7 @@ object WearGlucoseStore {
         // Which of several sensors the screens follow, rather than whatever
         // native happens to call "main".
         val sensor = WearSensorSelection.resolve()
+        val calibrationRevision = CalibrationAccess.getRevision()
         // The mode belongs to the sensor being displayed; resolving it from
         // whatever native called "main" showed one sensor's readings under
         // another's mode as soon as the user pinned a second sensor.
@@ -295,10 +304,15 @@ object WearGlucoseStore {
                 isRawMode,
             )
         }.getOrDefault(DoubleArray(0))
-        // Calibrate first, then smooth: smoothing a lane and correcting the
-        // result is not the same as correcting each reading and smoothing those,
-        // and the phone corrects at display time before its chart pipeline runs.
-        val (points, readings) = smoothLanes(calibrate(rawPoints, sensor, isRawMode))
+        // Calibrate first, then smooth, then apply phone-sealed historical values last:
+        // smoothing a calibrated series matches the phone's pipeline, while sealed values
+        // must override the smoothed output verbatim rather than being smoothed again.
+        val (smoothedChart, smoothedReadings) = smoothLanes(calibrate(rawPoints, sensor, isRawMode, isMmol))
+        val points = applySealedValues(smoothedChart, isRawMode)
+        val readings = if (smoothedReadings === smoothedChart) points else applySealedValues(smoothedReadings, isRawMode)
+        val forecastAnchor = runCatching {
+            WearPhoneForecast.anchor(sensor, rawPoints.lastOrNull(), points.lastOrNull(), viewMode, isMmol, now)
+        }.getOrNull()
         val peers = loadPeers(maxOf(horizonStart, now - PEER_HORIZON_MS), now, isMmol)
         synchronized(calibrationCaches) {
             val live = (peers.map { it.sensorId } + sensor.orEmpty()).toSet()
@@ -315,6 +329,7 @@ object WearGlucoseStore {
             viewMode = viewMode,
             sensorId = sensor,
             loadedAtMs = now,
+            forecastAnchor = forecastAnchor?.takeIf { CalibrationAccess.getRevision() == calibrationRevision },
         )
     }
 
@@ -339,7 +354,9 @@ object WearGlucoseStore {
                 Log.i(TAG, "peer $peer mode=$viewMode points=${raw.size} last=${raw.lastOrNull()?.let { "${it.value}/${it.rawValue}" } ?: "-"}")
             }
             if (raw.isEmpty()) return@mapNotNull null
-            val (points, readings) = smoothLanes(calibrate(raw, peer, isRawMode))
+            val (smoothedChart, smoothedReadings) = smoothLanes(calibrate(raw, peer, isRawMode, isMmol))
+            val points = applySealedValues(smoothedChart, isRawMode)
+            val readings = if (smoothedReadings === smoothedChart) points else applySealedValues(smoothedReadings, isRawMode)
             PeerSeries(
                 sensorId = peer,
                 points = points,
@@ -355,11 +372,16 @@ object WearGlucoseStore {
      * Applies the user's calibration to a series, as the phone does at display
      * time. Before this the watch drew whatever was stored, which since the
      * lanes started travelling uncalibrated meant raw values everywhere.
+     *
+     * Sealed historical display metadata is preserved across calibration and
+     * smoothing and applied afterwards via [applySealedValues] so frozen values
+     * are never smoothed again or smeared into neighboring unsealed readings.
      */
-    private fun calibrate(
+    internal fun calibrate(
         points: List<GlucosePoint>,
         sensor: String?,
         isRawMode: Boolean,
+        isMmol: Boolean,
     ): List<GlucosePoint> {
         if (points.isEmpty()) return points
         val hasCalibration = runCatching {
@@ -369,10 +391,10 @@ object WearGlucoseStore {
 
         val revision = runCatching { CalibrationAccess.getRevision() }.getOrDefault(0L)
         val cacheId = "${sensor.orEmpty()}|$isRawMode"
-        val key = "$cacheId|$revision"
+        val key = "$cacheId|$revision|$isMmol"
         val cache = synchronized(calibrationCaches) {
             val existing = calibrationCaches[cacheId]
-            if (existing == null || existing.key != key || existing.auto.size > CALIBRATION_CACHE_MAX) {
+            if (existing == null || existing.key != key || existing.auto.size + existing.raw.size > CALIBRATION_CACHE_MAX) {
                 CalibrationCache(key).also { calibrationCaches[cacheId] = it }
             } else {
                 existing
@@ -382,11 +404,16 @@ object WearGlucoseStore {
         fun corrected(value: Float, timestamp: Long, rawLane: Boolean): Float {
             if (!value.isFinite() || value <= 0f) return value
             val lane = if (rawLane) cache.raw else cache.auto
-            synchronized(cache) { lane[timestamp] }?.let { return it }
+            val inputBits = value.toRawBits()
+            synchronized(cache) {
+                lane[timestamp]?.takeIf { it.inputBits == inputBits }?.output
+            }?.let { return it }
             val result = runCatching {
                 CalibrationAccess.getCalibratedValue(value, timestamp, rawLane, false, sensor)
             }.getOrDefault(value).takeIf { it.isFinite() && it > 0f } ?: value
-            synchronized(cache) { lane[timestamp] = result }
+            synchronized(cache) {
+                lane[timestamp] = CalibrationCacheEntry(inputBits, result)
+            }
             return result
         }
 
@@ -399,9 +426,45 @@ object WearGlucoseStore {
         return points.map { point ->
             val value = if (isRawMode) point.value else corrected(point.value, point.timestamp, false)
             val raw = if (isRawMode) corrected(point.rawValue, point.timestamp, true) else point.rawValue
-            if (value == point.value && raw == point.rawValue) point
-            else GlucosePoint(point.timestamp, value, raw)
+            if (value == point.value && raw == point.rawValue) {
+                point
+            } else {
+                GlucosePoint(point.timestamp, value, raw).also {
+                    it.color = point.color
+                    it.sensorSerial = point.sensorSerial
+                    it.sealedDisplayValue = point.sealedDisplayValue
+                    it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                }
+            }
         }
+    }
+
+    /**
+     * Overlays phone-sealed historical display values onto the primary lane after
+     * calibration and smoothing, matching `SealedGlucoseValue` on the phone.
+     */
+    internal fun applySealedValues(points: List<GlucosePoint>, isRawMode: Boolean): List<GlucosePoint> {
+        if (points.isEmpty()) return points
+        if (points.none { it.sealedDisplayValue.isFinite() && it.sealedDisplayValue > 0.1f }) return points
+        return points.map { point ->
+            val sealed = point.sealedDisplayValue.takeIf { it.isFinite() && it > 0.1f } ?: return@map point
+            val value = if (isRawMode) point.value else sealed
+            val raw = if (isRawMode) sealed else point.rawValue
+            if (value == point.value && raw == point.rawValue) {
+                point
+            } else {
+                GlucosePoint(point.timestamp, value, raw).also {
+                    it.color = point.color
+                    it.sensorSerial = point.sensorSerial
+                    it.sealedDisplayValue = point.sealedDisplayValue
+                    it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                }
+            }
+        }
+    }
+
+    internal fun clearCalibrationCachesForTests() {
+        synchronized(calibrationCaches) { calibrationCaches.clear() }
     }
 
     /**
@@ -432,7 +495,7 @@ object WearGlucoseStore {
         return chart to readings
     }
 
-    private fun smooth(points: List<GlucosePoint>, minutes: Int, collapseMinutes: Int): List<GlucosePoint> {
+    internal fun smooth(points: List<GlucosePoint>, minutes: Int, collapseMinutes: Int): List<GlucosePoint> {
         if (minutes <= 0 && collapseMinutes <= 0) return points
         return runCatching {
             GlucoseSmoothing.smooth(
@@ -442,7 +505,14 @@ object WearGlucoseStore {
                 timestamp = { it.timestamp },
                 value = { it.value },
                 rawValue = { it.rawValue },
-                withValues = { point, auto, raw -> GlucosePoint(point.timestamp, auto, raw) },
+                withValues = { point, auto, raw ->
+                    GlucosePoint(point.timestamp, auto, raw).also {
+                        it.color = point.color
+                        it.sensorSerial = point.sensorSerial
+                        it.sealedDisplayValue = point.sealedDisplayValue
+                        it.sealedDisplayViewMode = point.sealedDisplayViewMode
+                    }
+                },
             )
         }.getOrElse {
             Log.stack(TAG, "smooth", it)

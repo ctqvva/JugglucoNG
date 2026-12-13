@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_details_why">Miért szükséges ez az engedély?</string>
+    <string name="permission_details_without">Mi történik az engedély nélkül?</string>
+    <string name="permission_details_health_title">Szinkronizálás a Health Connecttel</string>
+    <string name="permission_details_health_why">Oszd meg glükózértékeidet, importáld az edzéseket és lépéseket, vagy engedélyezd a mozgásadatok háttérbeli frissítését. Mindegyik beállításhoz külön engedély tartozik.</string>
+    <string name="permission_details_health_without">Az elutasított Health Connect-funkciók kikapcsolva maradnak. Az alkalmazás továbbra is fogadhatja és megjelenítheti a glükózértékeket.</string>
+    <string name="permission_details_notifications_title">Értékek és riasztások megjelenítése</string>
+    <string name="permission_details_notifications_why">Az értesítések más alkalmazások használata közben is mutathatják az aktuális glükózértéket, a riasztásokat és a kapcsolat állapotát.</string>
+    <string name="permission_details_notifications_without">Az Android elrejti ezeket az értesítéseket. Az értékeket továbbra is megnézheted az alkalmazásban.</string>
+    <string name="permission_details_nearby_title">Csatlakozás az érzékelőkhöz</string>
+    <string name="permission_details_nearby_why">A Bluetooth segítségével az alkalmazás megkeresi a közeli kompatibilis glükózérzékelőket, csatlakozik hozzájuk, és automatikusan fogadja a méréseket.</string>
+    <string name="permission_details_nearby_without">A közvetlen Bluetooth-kapcsolat az érzékelőkkel nem működik. Másik eszközről a hálózaton keresztül továbbra is érkezhetnek mérések.</string>
+    <string name="permission_details_camera_title">Beállítási kódok beolvasása</string>
+    <string name="permission_details_camera_why">Ha a beolvasást választod, az alkalmazás a kamerával olvassa be a QR-kódokat és az egyéb beállítási kódokat.</string>
+    <string name="permission_details_camera_without">A kamerás beolvasás nem lesz elérhető. Ha a beállítás lehetővé teszi, kézzel is beírhatod a kódot.</string>
+</resources>

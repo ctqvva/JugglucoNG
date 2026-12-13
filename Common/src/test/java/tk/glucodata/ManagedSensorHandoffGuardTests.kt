@@ -63,4 +63,13 @@ class ManagedSensorHandoffGuardTests {
         assertEquals(true, parts!!.managed)
         assertEquals(true, parts.dexcom)
     }
+
+    @Test
+    fun medtrumHandoffDoesNotOverwriteAnActiveLocalMedtrumSession() {
+        assertFalse(shouldApplyMedtrumHandoff("493008040", "493008040", reads("493008040")))
+        assertFalse(shouldApplyMedtrumHandoff("177195435", "493008040", reads("177195435")))
+        assertFalse(shouldApplyMedtrumHandoff(null, "493008040", reads("493008040")))
+        assertTrue(shouldApplyMedtrumHandoff("177195435", "493008040", reads("OTHER")))
+        assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads()))
+    }
 }

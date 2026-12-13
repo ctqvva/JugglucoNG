@@ -336,6 +336,7 @@
     <string name="scan_sensor_title">Escanear Código QR</string>
     <string name="scan_sensor_instruction">Escaneie o código QR na caixa do sensor Sibionics genérico.</string>
     <string name="scan_sensor_instruction_sibionics2">Digitalize o código de ligação no transmissor Sibionics 2 ou escolha o transmissor por Bluetooth abaixo.</string>
+    <string name="scan_sensor_instruction_gs1procn">Escaneie o código do rótulo GS1 Pro ou selecione o sensor por Bluetooth abaixo.</string>
     <string name="scan_qr_button">Escanear QR</string>
     <string name="select_gallery_button">Selecionar da Galeria</string>
     <string name="skip_fake_sensor">Pular (Usar sensor falso)</string>
@@ -576,7 +577,7 @@
     <string name="accuchek_setup_title">Configuração Accu-Chek</string>
     <string name="active">Ativo</string>
     <string name="add_sensor">Adicionar sensor</string>
-    <string name="advanced_title">Advanced</string>
+    <string name="advanced_title">Avançado</string>
     <string name="afrezza">Afrezza</string>
     <string name="aidex_connected">Conectado!</string>
     <string name="aidex_connecting_to">Conectando a %1$s…</string>
@@ -630,7 +631,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibrated">Calibrated</string>
     <string name="calibratepast">Apply to past</string>
     <string name="calibration">Calibração</string>
-    <string name="calibration_algorithm">Calibration Algorithm</string>
+    <string name="calibration_algorithm">Algoritmo de calibração</string>
     <string name="calibrations">Calibrations</string>
     <string name="can_t_play">"Can't play "</string>
     <string name="can_t_use_specification">Can\'t use specification</string>
@@ -707,18 +708,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="fontsize">Font size</string>
     <string name="fonttoolarge">Font size too large: max=</string>
     <string name="foreground">Foreground</string>
-    <string name="forget_sensor_desc">This will remove the sensor from the list. It may reappear if scanned again.</string>
-    <string name="forget_sensor_title">Forget Sensor?</string>
+    <string name="forget_sensor_desc">O sensor será removido da lista. Poderá reaparecer se for lido novamente.</string>
+    <string name="forget_sensor_title">Esquecer sensor?</string>
     <string name="fromlibreview">From Libreview</string>
     <string name="fullchain">Full Chain</string>
     <string name="getaccountid">Get Account ID</string>
     <string name="glulisine">Insulin Glulisine/Apidra</string>
     <string name="googlescan">Google scan</string>
     <string name="gvi">GVI</string>
-    <string name="gvi_excellent">Excelente estabilidade</string>
-    <string name="gvi_good">Boa estabilidade</string>
-    <string name="gvi_moderate">Variabilidade moderada</string>
-    <string name="gvi_poor">Alta Variabilidade</string>
+    <string name="gvi_excellent">Muito estável</string>
+    <string name="gvi_good">Estável</string>
+    <string name="gvi_moderate">Moderada</string>
+    <string name="gvi_poor">Instável</string>
     <string name="hematonix">Hematonix</string>
     <string name="hide">Hide</string>
     <string name="high_label">Alto</string>
@@ -727,17 +728,17 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="hour12">12h</string>
     <string name="humaninsulin">Human Insulin/Humulin R/Novolin R</string>
     <string name="icelabel">ICE Label</string>
-    <string name="in_range">Dentro do alcance</string>
+    <string name="in_range">No alvo</string>
     <string name="insights">Informações</string>
     <string name="interval">Interval</string>
     <string name="invalidport">" invalid port number"</string>
     <string name="isconnected">Connected</string>
     <string name="isdisconnected">Disconnected</string>
-    <string name="keep_auto_calibration">Keep auto-calibration data</string>
-    <string name="keep_data">Keep sensor info</string>
+    <string name="keep_auto_calibration">Manter dados de calibração automática</string>
+    <string name="keep_data">Manter informações do sensor</string>
     <string name="remove_sensor_history">Eliminar histórico de glicose</string>
     <string name="last">"Last: "</string>
-    <string name="last_ble_status">Last BLE status</string>
+    <string name="last_ble_status">Último estado BLE</string>
     <string name="last_ble_error">Último erro de BLE</string>
     <string name="sensor_connection_log">Registo de ligação</string>
     <string name="libre_setup_done">Concluído</string>
@@ -826,7 +827,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="newsecret">"new api_secret: "</string>
     <string name="no_data_available">No data available</string>
     <string name="no_ringtone_picker_found">No Ringtone Picker found</string>
-    <string name="no_sensor_description">Connect a continuous glucose monitor to start tracking your glucose levels.</string>
+    <string name="no_sensor_description">Ligue um monitor contínuo de glicose para começar a acompanhar os seus níveis de glicose.</string>
     <string name="no_sensor_title">Nenhum sensor conectado</string>
     <string name="noaccountidspecified">"No account id specified "</string>
     <string name="noapplisteningto">"No app listening to "</string>
@@ -856,11 +857,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="prelowglucosealarm">Alarm when soon below</string>
     <string name="privatekey">Private Key</string>
     <string name="profile">"Profile "</string>
-    <string name="psg">PSG</string>
-    <string name="psg_elevated">Linha de base elevada</string>
-    <string name="psg_low">Linha de base baixa</string>
-    <string name="psg_stable">Linha de base estável</string>
-    <string name="psg_unstable">Padrão instável</string>
+    <string name="psg">PGS</string>
+    <string name="iqr">IQR</string>
+    <string name="psg_elevated">Elevada</string>
+    <string name="psg_low">Baixa</string>
+    <string name="psg_stable">Estável</string>
+    <string name="psg_unstable">Instável</string>
     <string name="range_14d">14D</string>
     <string name="range_1d">1D</string>
     <string name="range_30d">30D</string>
@@ -889,7 +891,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="secondsbetween">Seconds between</string>
     <string name="secret">api_secret</string>
     <string name="sendfrom">"Send from: "</string>
-    <string name="sensor_address">Address</string>
+    <string name="sensor_address">Endereço</string>
     <string name="sensor_ends_officially">Ends Officially</string>
     <string name="sensor_expected_end">Expected End</string>
     <string name="sensor_started">Iniciado</string>
@@ -900,6 +902,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="separate">Separate</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
+    <string name="gs1procn">Sibionics GS1 Pro</string>
     <string name="speakalarms">Speak alarms</string>
     <string name="speakglucose">Speak glucose</string>
     <string name="speakmessages">Speak messages</string>
@@ -917,9 +920,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="talker">Voice</string>
     <string name="test">Test</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_system">System Default</string>
-    <string name="theme_title">Theme</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_system">Predefinição do sistema</string>
+    <string name="theme_title">Tema</string>
     <string name="threshold">Threshold</string>
     <string name="too_large">" too large"</string>
     <string name="too_large_maximum_65535">" too large, maximum=65535, "</string>
@@ -963,7 +966,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="turn_required_for_stun">É preciso configurar o TURN antes de o usar para STUN</string>
     <string name="turnservers">Servidores TURN</string>
     <string name="type">"Type: "</string>
-    <string name="unified_reset_desc">This will restart the sensor and reset the auto-calibration algorithm.</string>
+    <string name="unified_reset_desc">O sensor será reiniciado e o algoritmo de calibração automática será reposto.</string>
     <string name="unit_mg">mg/dL</string>
     <string name="unit_mmol">mmol/L</string>
     <string name="untouchablequestion">Make floating glucose untouchable?</string>
@@ -1077,9 +1080,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="vertical_offset_dp">Deslocamento vertical: %1$d dp</string>
 
     <!-- Auto-added statistics explainer strings -->
-    <string name="a1c_gmi_label">A1C (GMI)</string>
+    <string name="a1c_gmi_label">HbA1c</string>
     <string name="cv_description">Coeficiente de variação: desvio padrão dividido pela glicose média. Valores mais baixos indicam glicose mais estável.</string>
-    <string name="std_dev_short">Desenvolvimento padrão</string>
+    <string name="std_dev_short">Desv. padrão</string>
     <string name="std_dev_description">Desvio padrão: distância típica das leituras em relação à sua glicose média.</string>
 
     <string name="stats">Estatísticas</string>
@@ -1121,7 +1124,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_a1c_estimate">Estimativa A1C</string>
     <string name="insight_a1c_estimate_desc">GMI: %1$.1f%%. Um pouco acima da meta 7%%.</string>
     <string name="gvi_title">Índice de Variabilidade da Glicose</string>
-    <string name="gvi_description">Mede a estabilidade da glicose e os padrões de variabilidade</string>
+    <string name="gvi_description">Índice de variabilidade glicémica: combina a dispersão e a rapidez das variações. Valores mais baixos indicam glicose mais estável.</string>
     <string name="show_sensors_only">Mostrar apenas sensores</string>
     <string name="see_all_devices">Ver todos os dispositivos</string>
     <string name="aidex_not_recognized">%1$s • não reconhecido como AiDex</string>
@@ -1416,7 +1419,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="report_daily_average_trend">Média e faixa diária de glicose</string>
     <string name="report_detailed_metrics">Variabilidade e estabilidade</string>
     <string name="report_std_deviation">Desvio padrão</string>
-    <string name="report_psg_baseline">Linha de base do PSG</string>
+    <string name="report_psg_baseline">Linha de base PGS</string>
     <string name="report_confidence_value">Confiança %1$s</string>
     <string name="report_min_max_glucose">Glicose mín/máx</string>
     <string name="report_target_low_high">Faixa-alvo</string>
@@ -1689,6 +1692,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_food_save_to_library">Salvar na biblioteca</string>
     <string name="journal_food_protein_short">%1$s g proteína</string>
     <string name="journal_food_fat_short">%1$s g gordura</string>
+    <string name="journal_chart_protein_grams">P %1$s %2$s</string>
+    <string name="journal_chart_fat_grams">G %1$s %2$s</string>
     <string name="journal_dose_calculator_desc">Sugerir insulina ou carboidratos com base no seu modelo</string>
     <string name="journal_meal_shape">Curva da refeição</string>
     <string name="journal_meal_shape_fast">Rápida</string>
@@ -1741,7 +1746,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_metric_insulin_today">Insulina hoje</string>
     <string name="journal_metric_activity_today">Atividade hoje</string>
     <string name="journal_no_active_insulin">Sem insulina ativa</string>
-    <string name="journal_active_now_percent">%1$d%% ativo</string>
+    <string name="journal_active_now_percent">%1$s ativo</string>
     <string name="journal_cob_value">COB %1$s</string>
     <string name="dashboard_cob_full">Hidratos ativos %1$s</string>
     <string name="journal_metric_iob">IOB</string>
@@ -1785,8 +1790,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_insulin_chart_separate">Cada dose separada</string>
     <string name="notification_settings_title">Configurações de notificação</string>
     <string name="notification_settings_subtitle">Personalize a bandeja de notificações</string>
-    <string name="lock_screen_aod">Tela de bloqueio (AOD)</string>
-    <string name="aod_settings_title">Configurações de AOD</string>
     <string name="aod_show_on_lockscreen">Mostrar no ecrã de bloqueio</string>
     <string name="aod_show_on_lockscreen_desc">Mostrar também quando o ecrã está ligado e bloqueado</string>
     <string name="customize_always_on_display">Personalize a tela sempre ativa</string>
@@ -1992,7 +1995,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_active_insulin_subtitle">Conta para IOB e previsões</string>
     <string name="journal_use_for_calculation">Usar nos cálculos</string>
     <string name="journal_use_for_calculation_subtitle">Permite sugestões de dose e carboidratos</string>
-    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$d%% agora</string>
+    <string name="journal_active_insulin_summary">%1$d doses · %2$s U · %3$s agora</string>
     <string name="journal_active_insulin_until">Ativa até %1$s</string>
     <string name="alert_delivery_notification">Notificação</string>
     <string name="alert_delivery_alarm">Alarme</string>
@@ -2203,8 +2206,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="alert_falling_fast">Caindo rápido</string>
     <string name="alert_rising_fast">Subindo rapidamente</string>
     <string name="dashboard_show_delta_desc">Mudança medida ao longo do intervalo delta, abaixo da seta de tendência</string>
-    <string name="dashboard_show_delta_title">Delta (Δ) no painel</string>
-    <string name="delta_alarm_interval_follow">Como Δ (%1$d min)</string>
+    <string name="dashboard_show_delta_title">Delta no painel</string>
+    <string name="delta_alarm_interval_follow">Como delta (%1$d min)</string>
     <string name="delta_alarm_interval_label">Contar variações ao longo de</string>
     <string name="delta_border_above_label">Alarme apenas acima</string>
     <string name="delta_border_below_label">Alarme apenas abaixo</string>
@@ -2214,8 +2217,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delta_early_trigger_label">Gatilho antecipado</string>
     <string name="delta_interval_1min">1 minuto</string>
     <string name="delta_interval_5min">5 minutos</string>
-    <string name="delta_interval_desc">Janela de tempo para leitura de Δ; os alarmes de queda/aumento seguem-no, a menos que tenham sua própria janela</string>
-    <string name="delta_interval_title">Intervalo delta (Δ)</string>
+    <string name="delta_interval_desc">Janela de tempo para leitura de delta; os alarmes de queda/aumento seguem-no, a menos que tenham sua própria janela</string>
+    <string name="delta_interval_title">Intervalo delta</string>
     <string name="falling_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um caindo em pelo menos %3$s (≈ %4$d min de queda sustentada) enquanto o valor estiver igual ou inferior a %5$s. Nenhuma previsão, apenas a tendência bruta.</string>
     <string name="glucose_palette_band_high">Alto</string>
     <string name="glucose_palette_band_in_range">No intervalo</string>
@@ -2237,9 +2240,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="glucose_palette_reset_all">Redefinir todas as cores</string>
     <string name="glucose_palette_title">Cores da glicose</string>
     <string name="notification_show_delta_desc">Mudança medida ao longo do intervalo delta, próximo à seta</string>
-    <string name="notification_show_delta_title">Mostrar delta (Δ)</string>
-    <string name="display_show_delta_title">Mostrar delta (Δ)</string>
-    <string name="widget_show_delta_title">Delta nos widgets (Δ)</string>
+    <string name="notification_show_delta_title">Mostrar delta</string>
+    <string name="display_show_delta_title">Mostrar delta</string>
+    <string name="widget_show_delta_title">Delta nos widgets</string>
     <string name="rising_fast_explanation">Avisa após %1$d intervalos consecutivos de %2$d minutos, cada um aumentando em pelo menos %3$s (≈ %4$d min de aumento sustentado) enquanto o valor estiver igual ou superior a %5$s. Nenhuma previsão, apenas a tendência bruta.</string>
     <string name="sensor_expiry_warnings_desc">Cada horário selecionado avisa uma vez por sensor</string>
     <string name="sensor_expiry_warnings_title">Avisar antes de expirar</string>
@@ -2341,7 +2344,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="risk_low">Baixo</string>
     <string name="risk_moderate">Moderado</string>
     <string name="risk_high">Alto</string>
-    <string name="stats_coverage_active">Ativo %1$d%%</string>
+    <string name="stats_coverage_active">Ativo %1$s</string>
     <string name="stats_tight_range_chip">Estreito %1$d%%</string>
     <string name="stats_tight_range">Intervalo estreito</string>
     <string name="stats_tight_range_description">Tempo dentro de %1$s — um grau mais exigente do que o seu intervalo-alvo, para acompanhar o quanto o dia se mantém perto de valores não diabéticos.</string>
@@ -3624,4 +3627,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_save_settings_error">Não é possível salvar as configurações do Clarity</string>
     <string name="clarity_unavailable">O envio para o Clarity não está disponível nesta versão</string>
     <string name="clarity_warning">Não oficial: o Glucy faz login e envia dados como o próprio app da Dexcom. A Dexcom pode alterar ou bloquear isso a qualquer momento.</string>
+    <string name="dashboard_glucose_chart_dots">Mostrar as leituras de glicose como pontos</string>
+    <string name="dashboard_glucose_chart_dot_size">Tamanho dos pontos no gráfico de glicose</string>
+    <string name="anytime_setup_qr_invalid">Este não é um código QR de calibração Anytime válido. Limpe o campo para continuar sem código QR ou leia o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_wrong_label">Parece ser uma etiqueta de produto/UDI, e não um código QR de calibração. Limpe o campo para continuar sem código QR ou leia o código QR de calibração do sensor.</string>
+    <string name="anytime_setup_qr_accepted">Código QR de calibração aceite · K=%1$s R=%2$s · %3$d d</string>
 </resources>
