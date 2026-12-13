@@ -41,6 +41,7 @@ internal class ChartResolutionInputs(
     val hideInitialWhenCalibrated: Boolean,
     val primarySerial: String?,
     val primaryColorArgb: Int,
+    val isMmol: Boolean = true,
 ) {
     /** Old primary + new peers (or the reverse) can briefly name the same sensor twice. */
     fun isCoherent(): Boolean = primarySerial == null || multiSensorDisplay.series.none {
@@ -58,6 +59,7 @@ internal class ChartResolutionInputs(
             hasCalibration == other.hasCalibration &&
             hideInitialWhenCalibrated == other.hideInitialWhenCalibrated &&
             primarySerial == other.primarySerial &&
+            isMmol == other.isMmol &&
             primaryColorArgb == other.primaryColorArgb
 }
 

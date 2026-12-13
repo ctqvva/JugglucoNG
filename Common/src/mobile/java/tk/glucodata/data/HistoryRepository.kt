@@ -1396,7 +1396,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> =
         kotlinx.coroutines.flow.combine(
             points,
-            displayDao.getFlow(startTime)
+            displayDao.getFlow(ReadingDisplay.minuteOf(startTime))
         ) { mapped, display ->
             if (display.isEmpty() ||
                 !runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)
@@ -1510,18 +1510,17 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         // Stats deliberately skip the uncertainty join (they consume the value
         // only), but not the display record: a statistic computed over numbers
         // the user was never shown would disagree with the chart it summarises.
+        val from = statsQueryStart(startTime)
         return kotlinx.coroutines.flow.combine(
-            dao.getHistoryFlow(startTime),
-            displayDao.getFlow(startTime),
+            dao.getHistoryFlow(from),
+            displayDao.getFlow(from),
         ) { readings, display ->
             val indexed = display.indexedDisplay()
             val freezeEnabled = indexed.isNotEmpty() &&
                 runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)
             val nowMs = System.currentTimeMillis()
             val graceMs = ReadingDisplay.sealGraceMs()
-            mergeQueryReadings(readings, preferredSerial).map { reading ->
-                mapReadingForStats(reading, indexed, freezeEnabled, nowMs, graceMs)
-            }
+            statsHistory(readings, preferredSerial, if (freezeEnabled) indexed else emptyMap(), nowMs, graceMs, startTime)
         }.flowOn(Dispatchers.IO)
     }
 
@@ -1591,13 +1590,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     suspend fun getDisplayHistoryForStats(preferredSerial: String?, startTime: Long): List<GlucosePoint> {
         return withContext(Dispatchers.IO) {
             try {
-                val readings = dao.getReadingsSince(startTime)
-                val display = displayRecordsFor(startTime)
+                val from = statsQueryStart(startTime)
+                val readings = dao.getReadingsSince(from)
+                val display = displayRecordsFor(from)
                 val nowMs = System.currentTimeMillis()
                 val graceMs = ReadingDisplay.sealGraceMs()
-                mergeQueryReadings(readings, preferredSerial).map { reading ->
-                    mapReadingForStats(reading, display, display.isNotEmpty(), nowMs, graceMs)
-                }
+                statsHistory(readings, preferredSerial, display, nowMs, graceMs, startTime)
             } catch (e: Exception) {
                 Log.e(TAG, "Error getting stats display history", e)
                 emptyList()
@@ -1816,7 +1814,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         startTime,
                     )
                 }.getOrDefault(emptyList())
-                mapDisplayReadings(readings, preferredSerial, uncertainty.indexed())
+                mapDisplayReadings(readings, preferredSerial, uncertainty.indexed(), displayRecordsFor(startTime))
             } catch (e: Exception) {
                 Log.e(TAG, "Error getting display history", e)
                 emptyList()
@@ -1836,7 +1834,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return kotlinx.coroutines.flow.combine(
             dao.getHistoryFlow(startTime),
             uncertaintyDao.getFlow(startTime),
-            displayDao.getFlow(startTime),
+            displayDao.getFlow(ReadingDisplay.minuteOf(startTime)),
         ) { readings, uncertainty, display ->
             mapDisplayReadings(
                 readings,
@@ -2052,7 +2050,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         if (!runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)) {
             return emptyMap()
         }
-        return runCatching { displayDao.getBetween(startTime, endTime).indexedDisplay() }
+        return runCatching { displayDao.getBetween(ReadingDisplay.minuteOf(startTime), endTime).indexedDisplay() }
             .getOrDefault(emptyMap())
     }
 
@@ -2105,28 +2103,39 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             .onFailure { Log.w(TAG, "clearUncertaintyForSensor failed for $serial", it) }
     }
 
+    // A report may begin between two sealed samples. Include the left
+    // endpoint for ownership only, then trim by the actual reading time.
+    private fun statsQueryStart(startTime: Long) =
+        ReadingDisplay.minuteOf(startTime) - MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+
     /**
-     * @param freezeEnabled must be the same answer the chart got. This used to
-     *   apply the record unconditionally while [mapReadings] gated it on the
-     *   setting, so turning the freeze off un-froze the line and left the
-     *   statistics summarising numbers that were no longer on screen.
+     * The current merge can have an entirely different cadence. Overlay the
+     * recorded samples using their own source rows, including those absent
+     * from the merge. Keep the ordinary merge outside recorded coverage.
      */
-    private fun mapReadingForStats(
-        reading: HistoryReading,
-        display: Map<Long, ReadingDisplay> = emptyMap(),
-        freezeEnabled: Boolean = false,
-        nowMs: Long = System.currentTimeMillis(),
-        graceMs: Long = ReadingDisplay.sealGraceMs(),
-    ): GlucosePoint {
-        // The lane tag travels with the value as provenance. It does not gate
-        // the record: a statistic describes the main value that was shown,
-        // whichever lane showed it — see HistoryChartModelBuilder.recordedMainValue.
-        val sealed = if (!freezeEnabled) {
-            null
-        } else {
-            display[displayKey(reading.timestamp)]
-                ?.takeIf { it.isUsable && it.isSealedAt(nowMs, graceMs) }
+    private fun statsHistory(
+        readings: List<HistoryReading>,
+        preferredSerial: String?,
+        display: Map<Long, ReadingDisplay>,
+        nowMs: Long,
+        graceMs: Long,
+        startTime: Long,
+    ): List<GlucosePoint> {
+        val owners = HashMap<Long, String>()
+        if (display.isNotEmpty()) {
+            for (reading in readings) {
+                val record = sealedRecordForLine(reading, display, nowMs, graceMs) ?: continue
+                owners[record.timestamp] = record.sensorSerial
+            }
         }
+        val coverage = MainSensorOwnership(owners, nowMs, graceMs)
+        return HistoryDisplayMerge.mergeReadings(readings, preferredSerial, coverage).mapNotNull { reading ->
+            if (reading.timestamp < startTime) return@mapNotNull null
+            mapReadingForStats(reading, sealedRecordForLine(reading, display, nowMs, graceMs))
+        }
+    }
+
+    private fun mapReadingForStats(reading: HistoryReading, sealed: ReadingDisplay?): GlucosePoint {
         return GlucosePoint(
             value = reading.value,
             time = "",
@@ -2625,7 +2634,6 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return withContext(Dispatchers.IO) {
             try {
                 val nowMs = System.currentTimeMillis()
-                val sealHorizon = nowMs - ReadingDisplay.sealGraceMs()
                 val fingerprints = HashMap<String, Long>()
                 val rows = entries.mapNotNull { entry ->
                     if (!entry.displayMgdl.isFinite() || entry.displayMgdl <= 0f) return@mapNotNull null
@@ -2649,21 +2657,25 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 }
                 if (rows.isEmpty()) return@withContext 0
 
-                val inserted = database.withTransaction {
+                val (inserted, sealHorizon) = database.withTransaction {
                     if (calibrationRevision != null && calibrationRevision != CalibrationManager.revision.value) {
                         return@withTransaction null
                     }
+                    val writeTime = System.currentTimeMillis()
+                    val graceMs = ReadingDisplay.sealGraceMs()
+                    val sealHorizon = writeTime - graceMs
+                    val accepted = reconcilePresentedCoverage(rows, writeTime, graceMs)
                     var count = 0
-                    rows.chunked(NATIVE_BACKFILL_INSERT_CHUNK).forEach { chunk ->
+                    accepted.chunked(NATIVE_BACKFILL_INSERT_CHUNK).forEach { chunk ->
                         count += displayDao.sealAll(chunk).count { it >= 0L }
                     }
-                    rows.filter { it.timestamp > sealHorizon }.forEach { row ->
+                    accepted.filter { it.timestamp > sealHorizon }.forEach { row ->
                         displayDao.reviseIfUnsealed(
                             row.timestamp, row.sensorSerial, row.displayMgdl, row.viewMode,
                             row.calibrationFingerprint, row.recordedAt, sealHorizon,
                         )
                     }
-                    count
+                    count to sealHorizon
                 } ?: return@withContext null
                 // No data refresh here. Recording a presentation changes nothing
                 // that is displayed — the value written is the value already on
@@ -2690,6 +2702,42 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 null
             }
         }
+    }
+
+    /**
+     * Inside the write transaction, reconcile only the settled viewport.
+     * Dense → sparse: retire intervening, still-editable presentations from
+     * the previous main. Sparse → dense: a stale model must not insert a
+     * different owner between already sealed samples. Never fill a gap with
+     * a glucose value, touch a sealed row or extrapolate past either endpoint.
+     */
+    private suspend fun reconcilePresentedCoverage(
+        rows: List<ReadingDisplay>,
+        nowMs: Long,
+        graceMs: Long,
+    ): List<ReadingDisplay> {
+        val sealHorizon = nowMs - graceMs
+        val padding = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+        val existing = displayDao.getBetween(
+            rows.minOf { it.timestamp } - padding, rows.maxOf { it.timestamp } + padding,
+        )
+        if (existing.isEmpty()) return rows
+        val locked = MainSensorOwnership(
+            existing.filter { it.isUsable }.associate { it.timestamp to it.sensorSerial },
+            nowMs, graceMs,
+        )
+        val accepted = rows.filter { locked.isMainAt(it.sensorSerial, it.timestamp) != false }
+        val revisable = accepted.filter { it.timestamp > sealHorizon }
+        if (revisable.size >= 2) {
+            val presented = revisable.associate { it.timestamp to it.sensorSerial }
+            val visible = MainSensorOwnership(presented, nowMs, 0L)
+            val displaced = existing.mapNotNull { old ->
+                old.timestamp.takeIf { it > sealHorizon && it !in presented &&
+                    visible.isMainAt(old.sensorSerial, it) == false }
+            }
+            displaced.chunked(500).forEach { displayDao.deleteAtMinutes(it, sealHorizon) }
+        }
+        return accepted
     }
 
     /**
@@ -2778,7 +2826,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         }
         val recorded = withContext(Dispatchers.IO) {
             runCatching {
-                displayDao.mainLineOwners(startTime).associate { it.timestamp to it.sensorSerial }
+                val from = ReadingDisplay.minuteOf(startTime) - MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+                displayDao.mainLineOwners(from).associate { it.timestamp to it.sensorSerial }
             }.getOrDefault(emptyMap())
         }
         return MainSensorOwnership(recorded, nowMs, ReadingDisplay.sealGraceMs())
@@ -2792,8 +2841,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * reading the merge produced for that minute — so after a swap, the new
      * main's line snapped to the old main's recorded numbers wherever the
      * calibrated lane consulted the record, with a cliff where the records
-     * stopped. Statistics are different: they want the main value shown at the
-     * minute whoever showed it, and take the record without this check.
+     * stopped. Statistics also use this check to find the original source row.
      */
     private fun sealedRecordForLine(
         reading: HistoryReading,
