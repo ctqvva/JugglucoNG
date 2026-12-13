@@ -531,10 +531,15 @@ internal fun DashboardCombinedHeader(
             veryHighThreshold = veryHighThreshold
         )
     }
-    // Optional GDH-style traffic coloring of the value itself: green in
-    // target range, yellow up to the alarm bounds, red beyond.
+    val sensorColorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
+    val heroIdentityColor = remember(glucoseContentColor, sensorName, selectedSensorIds, sensorColorRevision, isFreshData) {
+        if (isFreshData) Color(
+            tk.glucodata.SensorVisuals.primaryValueColor(glucoseContentColor.toArgb(), sensorName, selectedSensorIds)
+        ) else glucoseContentColor
+    }
+    // Explicit range coloring takes priority over the default sensor tint.
     val heroValueColor = if (valueRangeColorsEnabled && isFreshData) {
-        val fallbackArgb = glucoseContentColor.toArgb()
+        val fallbackArgb = heroIdentityColor.toArgb()
         remember(dvs?.primaryValue, isDark, isMmol, targetLow, targetHigh, veryLowThreshold, veryHighThreshold, fallbackArgb) {
             Color(
                 GlucoseRangeColors.trafficColorForValue(
@@ -550,7 +555,7 @@ internal fun DashboardCombinedHeader(
             )
         }
     } else {
-        glucoseContentColor
+        heroIdentityColor
     }
     // Arrow: optionally colored by the 30-minute linear forecast (the value
     // says where you are, the arrow where you're heading). isFreshData uses

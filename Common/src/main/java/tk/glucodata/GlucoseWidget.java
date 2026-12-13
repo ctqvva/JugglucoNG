@@ -126,11 +126,14 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
       }
    RemoteViews  views;
    int id= R.id.arrowandvalue;
+   final var current = frame.getSnapshot();
+   final var selectedSensorIds = current != null
+         ? NotificationMultiSensorSource.selectedSensorIds(current.getSensorId())
+         : java.util.Collections.<String>emptyList();
    synchronized (widgetLock) {
       if (remote == null) {
          setWidth(widthdip == 0 ? 200 : widthdip);
       }
-	      final var current = frame.getSnapshot();
       if (current != null) {
          final var now = System.currentTimeMillis();
          final var time = current.getTimeMillis();
@@ -140,7 +143,7 @@ static private void updateAppWidget(Context context, AppWidgetManager appWidgetM
             id = R.id.content;
          } else {
             GlucoseUpdateBroadcaster.armFreshnessDeadline(time);
-            views = remote.widgetRemote(current, frame.getDeltaText());
+            views = remote.widgetRemote(current, frame.getDeltaText(), selectedSensorIds);
          }
       } else {
          views = remoteMessage("\n  " + context.getString(R.string.novalue));

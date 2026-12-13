@@ -208,13 +208,9 @@ public class NotificationChartDrawer {
     }
 
     public static int notificationChartPrimaryValueColor(
-            Context context,
-            float value,
-            boolean isMmol,
-            String sensorId,
-            boolean multiSensor) {
+            Context context, String sensorId, List<String> selectedSensorIds) {
         boolean isDark = useLightOnTransparentPalette(context);
-        return notificationPrimaryLineColor(isDark);
+        return SensorVisuals.primaryValueColor(notificationPrimaryLineColor(isDark), sensorId, selectedSensorIds);
     }
 
     public static int notificationChartSecondaryValueColor(Context context) {
