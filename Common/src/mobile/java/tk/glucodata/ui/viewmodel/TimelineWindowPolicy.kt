@@ -90,6 +90,12 @@ object TimelineWindowPolicy {
         }
     }
 
+    /** The part of the chart window not already held by the live tail. */
+    internal fun olderWindow(tailStartMs: Long, window: TimelineWindow?): LongRange? {
+        if (window == null || window.startMs >= tailStartMs) return null
+        return window.startMs..minOf(window.endMs, tailStartMs - 1L)
+    }
+
     /** Whether a tail anchored at [tailStartMs] has drifted far enough behind [nowMs] to be re-anchored. */
     fun liveTailNeedsReanchor(tailStartMs: Long, nowMs: Long): Boolean =
         nowMs - tailStartMs > LIVE_TAIL_REANCHOR_MS

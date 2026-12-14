@@ -123,13 +123,14 @@ interface ReadingUncertaintyDao {
         LEFT JOIN reading_uncertainty u
           ON u.sensorSerial = r.sensorSerial
          AND u.timestamp = (r.timestamp / 60000) * 60000
-        WHERE r.sensorSerial IN (:serials) AND r.timestamp >= :startTime
+        WHERE r.sensorSerial IN (:serials) AND r.timestamp BETWEEN :startTime AND :endTime
         ORDER BY r.timestamp ASC
         """
     )
     fun getReadingsWithUncertaintyFlow(
         serials: List<String>,
-        startTime: Long
+        startTime: Long,
+        endTime: Long
     ): Flow<List<HistoryReadingWithUncertainty>>
 
     @Query(
