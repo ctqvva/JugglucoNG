@@ -226,7 +226,9 @@ class FutanAppSink(
         UiRefreshBus.requestDataRefresh()
     },
     private val deleteLegacyStockHistory: (String) -> Unit = { sensorId ->
-        HistorySyncAccess.deleteReadingsForSensorAfter(sensorId, 1L)
+        checkNotNull(HistorySyncAccess.deleteReadingsForSensorAfterOrNull(sensorId, 1L)) {
+            "legacy Futan history deletion failed"
+        }
     },
     private val storeHistoryBatch: (String, LongArray, FloatArray, FloatArray) -> Boolean = { sensorId, timestamps, values, raws ->
         HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, raws)

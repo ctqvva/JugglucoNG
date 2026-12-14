@@ -34,6 +34,19 @@ class FutanQrParsingTests {
     }
 
     @Test
+    fun credentialsAreDerivedFromATypedSerial() {
+        val derived = FutanQrCode.fromSerial(" 0001020304abcd ")!!
+        assertEquals("0001020304ABCD", derived.serialNumber)
+        assertEquals("68766C776F464A50", derived.authKeyHex)
+        assertEquals("C0:04:03:02:01:00", derived.mac)
+    }
+
+    @Test
+    fun aTypedSerialWithANonHexHeadYieldsNoCredentials() {
+        assertNull(FutanQrCode.fromSerial("ZZZZZZZZZZABCD"))
+    }
+
+    @Test
     fun aPayloadShorterThanTheUsedLengthIsRejected() {
         assertNull(FutanQrCode.parse("01abcdefghijklmnopqrstuvwxyz"))
     }

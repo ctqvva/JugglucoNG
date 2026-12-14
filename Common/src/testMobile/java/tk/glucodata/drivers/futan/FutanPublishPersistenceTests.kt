@@ -15,8 +15,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tk.glucodata.CalibrationAccess
 import tk.glucodata.CalibrationProvider
+import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.HistoryRepositoryBridge
 import tk.glucodata.ManagedSensorHandoff
 import tk.glucodata.drivers.ManagedSensorUiFamily
+import java.lang.reflect.Proxy
 import java.nio.charset.StandardCharsets
 
 @RunWith(RobolectricTestRunner::class)
@@ -491,6 +494,54 @@ class FutanPublishPersistenceTests {
         assertEquals(3, deleteAttempts)
         assertEquals(FutanPersistence.ALGORITHM_SCHEMA_VERSION, FutanPersistence.getAlgorithmSchemaVersion(context))
         assertEquals(0, upgraded.processedOrder())
+    }
+
+    @Test
+    fun aFailedProductionDeletionDefersTheSchemaUpgradeUntilItSucceeds() {
+        val context = context()
+        val prefs = context.getSharedPreferences(FutanPersistence.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("futan_alg_state_v1", "Q1NBMQ==")
+            .putInt("futan_last_index", 100)
+            .remove("futan_alg_schema_version")
+            .commit()
+
+        var failDelete = true
+        val bridgeField = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
+        val oldBridge = bridgeField.get(HistoryRepositoryAccess)
+        HistoryRepositoryAccess.register(Proxy.newProxyInstance(
+            HistoryRepositoryBridge::class.java.classLoader,
+            arrayOf(HistoryRepositoryBridge::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "deleteReadingsForSensorAfterBlocking" ->
+                    if (failDelete) throw IllegalStateException("db busy") else 3
+                else -> null
+            }
+        } as HistoryRepositoryBridge)
+        try {
+            val upgraded = FutanAppSink(
+                context = context,
+                serial = serial,
+                family = ManagedSensorUiFamily.FUTAN,
+                publishLive = { _, _, _ -> },
+            )
+            assertTrue(
+                "legacy state must survive a failed production delete",
+                FutanPersistence.hasLegacyPreV2116State(context),
+            )
+            assertEquals(0, FutanPersistence.getAlgorithmSchemaVersion(context))
+
+            failDelete = false
+            upgraded.reloadFromPersistence()
+            assertFalse(FutanPersistence.hasLegacyPreV2116State(context))
+            assertEquals(
+                FutanPersistence.ALGORITHM_SCHEMA_VERSION,
+                FutanPersistence.getAlgorithmSchemaVersion(context),
+            )
+        } finally {
+            bridgeField.set(HistoryRepositoryAccess, oldBridge)
+        }
     }
 
     @Test

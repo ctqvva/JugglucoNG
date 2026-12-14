@@ -147,10 +147,23 @@ class FutanSession(
                 historyInFlight = false
                 historyGapEndOrder = -1
 
+                var retryingPrefix = false
                 if (batchCount > 0 && batchStart >= 0 && batchMin > batchStart) {
-                    // Sensor returned history starting strictly after the requested index,
-                    // confirming that [batchStart .. batchMin - 1] are no longer in sensor memory.
-                    actions += Action.GapUnrecoverable(batchStart, batchMin - 1)
+                    // Never declare an order absent that an earlier reply in this recovery
+                    // already delivered: keep the lowest gap end seen since the retries began.
+                    val confirmedEnd = if (gapEnd >= batchStart) minOf(batchMin - 1, gapEnd) else batchMin - 1
+                    val attempts = (gapRequestAttempts[batchStart] ?: 0) + 1
+                    gapRequestAttempts[batchStart] = attempts
+                    if (attempts < MAX_GAP_REQUEST_ATTEMPTS) {
+                        // A lost packet looks exactly like a deleted prefix. Retry the missing
+                        // orders before declaring them absent so recoverable history survives.
+                        actions += startHistoryBatch(batchStart, gapEndOrder = confirmedEnd)
+                        retryingPrefix = true
+                    } else {
+                        // Sensor returned history starting strictly after the requested index
+                        // across all bounded retries: [batchStart .. confirmedEnd] are gone.
+                        actions += Action.GapUnrecoverable(batchStart, confirmedEnd)
+                    }
                 } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0 &&
                     (gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS
                 ) {
@@ -159,14 +172,16 @@ class FutanSession(
                     actions += Action.GapUnrecoverable(batchStart, gapEnd)
                 }
 
-                val madeProgress = batchCount > 0 && batchMax >= batchStart
-                val nextBatchStart = batchMax + 1
-                if (madeProgress && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
-                    nextBatchStart <= FutanProtocol.MAX_ORDER
-                ) {
-                    actions += startHistoryBatch(nextBatchStart)
-                } else {
-                    actions += Action.HistoryComplete
+                if (!retryingPrefix) {
+                    val madeProgress = batchCount > 0 && batchMax >= batchStart
+                    val nextBatchStart = batchMax + 1
+                    if (madeProgress && historyTargetIndex >= 0 && nextBatchStart <= historyTargetIndex &&
+                        nextBatchStart <= FutanProtocol.MAX_ORDER
+                    ) {
+                        actions += startHistoryBatch(nextBatchStart)
+                    } else {
+                        actions += Action.HistoryComplete
+                    }
                 }
             }
             actions

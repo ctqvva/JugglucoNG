@@ -16,6 +16,13 @@ class FutanTransportTests {
             ?: error("$name.kt not found in ${candidates.map { it.path }}")
     }
 
+    private fun javaSourceOf(name: String): String {
+        val relative = "src/main/java/tk/glucodata/$name.java"
+        val candidates = listOf(File("Common", relative), File(relative), File("../Common", relative))
+        return candidates.firstOrNull { it.isFile }?.readText()
+            ?: error("$name.java not found in ${candidates.map { it.path }}")
+    }
+
     @Test
     fun publicationStaysInsideValidatedSink() {
         val forbidden = listOf("processExternalCurrentReading", "HistorySyncAccess", "mirrorToNative")
@@ -257,6 +264,18 @@ class FutanTransportTests {
         assertFalse(redactedSerial.contains("7F07"))
         assertFalse(redactedMac.contains("51"))
         assertFalse(redactedMac.contains("26"))
+    }
+
+    @Test
+    fun sharedBluetoothLogSitesUseTheRedactionHooks() {
+        val source = javaSourceOf("SensorBluetooth")
+        val leakedSerial = source.lines().filter { line ->
+            line.contains("Log.") &&
+                listOf("cb.SerialNumber", "one.SerialNumber", "callback.SerialNumber").any { line.contains(it) }
+        }
+        assertTrue("shared logs must not print a raw callback serial: $leakedSerial", leakedSerial.isEmpty())
+        assertTrue(source.contains("cb.logSerial()"))
+        assertTrue(source.contains("cb.logAddress(cb.mActiveDeviceAddress)"))
     }
 
 }

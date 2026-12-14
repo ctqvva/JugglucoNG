@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +36,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tk.glucodata.Log
 import tk.glucodata.R
 import tk.glucodata.drivers.futan.FutanPersistence
@@ -74,6 +77,8 @@ fun FutanSetupWizard(
     var scanRejection by remember { mutableStateOf(false) }
     var scannerTouched by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<FutanInput?>(null) }
+    var credentialsEdited by remember { mutableStateOf(false) }
+    val derived = remember(snInput) { FutanQrCode.fromSerial(snInput) }
 
     fun applyScanned(raw: String): Boolean {
         val payload = FutanQrCode.parse(raw) ?: run {
@@ -83,6 +88,7 @@ fun FutanSetupWizard(
         snInput = payload.serialNumber
         keyInput = payload.authKeyHex
         macInput = payload.mac
+        credentialsEdited = true
         scanRejection = false
         failed = false
         return true
@@ -106,7 +112,9 @@ fun FutanSetupWizard(
         step = FutanSetupStep.CONNECTING
         scope.launch {
             val sensorId = try {
-                FutanRegistry.addSensor(context, input.sn, input.key, input.mac)
+                withContext(Dispatchers.IO) {
+                    FutanRegistry.addSensor(context, input.sn, input.key, input.mac)
+                }
             } catch (t: Throwable) {
                 Log.stack(TAG, "addSensor", t)
                 null
@@ -208,6 +216,11 @@ fun FutanSetupWizard(
                         onValueChange = { input ->
                             failed = false
                             snInput = input
+                            if (!credentialsEdited) {
+                                val credentials = FutanQrCode.fromSerial(input)
+                                keyInput = credentials?.authKeyHex.orEmpty()
+                                macInput = credentials?.mac.orEmpty()
+                            }
                         },
                         label = { Text(stringResource(R.string.serial_number_label)) },
                         placeholder = { Text(stringResource(R.string.futan_serial_hint)) },
@@ -223,8 +236,10 @@ fun FutanSetupWizard(
                         value = keyInput,
                         onValueChange = { input ->
                             failed = false
+                            credentialsEdited = true
                             keyInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(16).uppercase()
                         },
+                        readOnly = derived != null && !credentialsEdited,
                         label = { Text(stringResource(R.string.futan_key_label)) },
                         placeholder = { Text(stringResource(R.string.futan_key_hint)) },
                         singleLine = true,
@@ -239,8 +254,10 @@ fun FutanSetupWizard(
                         value = macInput,
                         onValueChange = { input ->
                             failed = false
+                            credentialsEdited = true
                             macInput = input.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }.take(17).uppercase()
                         },
+                        readOnly = derived != null && !credentialsEdited,
                         label = { Text(stringResource(R.string.futan_mac_label)) },
                         placeholder = { Text(stringResource(R.string.futan_mac_hint)) },
                         singleLine = true,
@@ -248,6 +265,12 @@ fun FutanSetupWizard(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    if (derived != null && !credentialsEdited) {
+                        TextButton(onClick = { credentialsEdited = true }) {
+                            Text(stringResource(R.string.advanced))
+                        }
+                    }
 
                     if (failed) {
                         Spacer(modifier = Modifier.height(ui.spacerSmall))
@@ -262,7 +285,7 @@ fun FutanSetupWizard(
 
                     Button(
                         onClick = {
-                            if (valid) requestPermissionsAndAttach(FutanInput(sn, key, mac))
+                            if (valid) requestPermissionsAndAttach(FutanInput(derived?.serialNumber ?: sn, key, mac))
                         },
                         enabled = valid,
                         shapes = ButtonDefaults.shapes(),

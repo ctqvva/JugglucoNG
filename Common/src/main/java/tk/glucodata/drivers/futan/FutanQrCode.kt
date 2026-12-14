@@ -19,11 +19,16 @@ object FutanQrCode {
     fun parse(raw: String): FutanQrPayload? {
         val code = raw.replace(GS_SEPARATOR, ' ').trim().uppercase()
         if (code.length < MIN_LENGTH) return null
-        val serial = code.takeLast(SERIAL_LENGTH)
-        if (!FutanPersistence.isValidSn(serial)) return null
-        val head = serial.take(10).chunked(2).mapNotNull { it.toIntOrNull(16) }
+        return fromSerial(code.takeLast(SERIAL_LENGTH))
+    }
+
+    /** Everything the radio needs when only the 14-character serial is known. */
+    fun fromSerial(serial: String): FutanQrPayload? {
+        val sn = serial.trim().uppercase()
+        if (!FutanPersistence.isValidSn(sn)) return null
+        val head = sn.take(10).chunked(2).mapNotNull { it.toIntOrNull(16) }
         if (head.size != 5) return null
-        return FutanQrPayload(serial, authKeyHex(head), mac(serial))
+        return FutanQrPayload(sn, authKeyHex(head), mac(sn))
     }
 
     /**

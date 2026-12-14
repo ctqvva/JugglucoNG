@@ -137,6 +137,21 @@ class FutanProtocolTests {
     }
 
     @Test
+    fun anEmptyHistoryCompletionParses() {
+        val out = ByteArray(6 + 1 + 2)
+        out[0] = 0x02
+        out[1] = out.size.toByte()
+        out[2] = 0x3D
+        out[3] = 0
+        out[5] = 1
+        out[6] = 0x03
+        put16(out, out.size - 2, FutanProtocol.crc16(out.copyOf(out.size - 2)))
+        val packet = FutanProtocol.parseNotification(out) as FutanProtocol.Packet.History
+        assertTrue(packet.records.isEmpty())
+        assertTrue(packet.last)
+    }
+
+    @Test
     fun parsesBothRecordSizes() {
         val short = FutanProtocol.parseRecord(record52(), eightByteTimestamp = false)!!
         assertEquals(42, short.order)

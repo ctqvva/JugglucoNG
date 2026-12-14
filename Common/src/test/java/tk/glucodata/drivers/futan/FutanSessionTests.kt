@@ -272,7 +272,7 @@ class FutanSessionTests {
     }
 
     @Test
-    fun sensorSkippingPastRequestedStartEmitsGapUnrecoverableOnlyOnLastPacket() {
+    fun aSkippedPrefixIsRetriedBeforeItIsDeclaredUnrecoverable() {
         val s = session(lastIndex = -1)
         s.onPacket(FutanProtocol.Packet.AuthOk)
         val initReq = s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 25, 0))
@@ -285,14 +285,37 @@ class FutanSessionTests {
         )
         assertTrue(partial.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
 
-        // Final packet of batch arrives (last=true) with min order 10 > requested start 0:
-        // sensor confirmed orders 0..9 are absent from flash!
-        val finalActs = s.onPacket(
-            FutanProtocol.Packet.History((16..25).map { encryptedRecord(it) }, last = true),
-        )
-        val gap = finalActs.filterIsInstance<FutanSession.Action.GapUnrecoverable>().single()
+        // Final packet arrives (last=true) with min order 10 > requested start 0. A lost packet
+        // looks identical, so the prefix must be re-requested a bounded number of times first.
+        var gap: FutanSession.Action.GapUnrecoverable? = null
+        repeat(FutanSession.MAX_GAP_REQUEST_ATTEMPTS) { attempt ->
+            val reply = s.onPacket(
+                FutanProtocol.Packet.History((16..25).map { encryptedRecord(it) }, last = true),
+            )
+            if (attempt < FutanSession.MAX_GAP_REQUEST_ATTEMPTS - 1) {
+                assertEquals(null, reply.filterIsInstance<FutanSession.Action.GapUnrecoverable>().singleOrNull())
+                assertEquals(0, reply.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+            } else {
+                gap = reply.filterIsInstance<FutanSession.Action.GapUnrecoverable>().single()
+                assertTrue(reply.any { it is FutanSession.Action.HistoryComplete })
+            }
+        }
         assertEquals(FutanSession.Action.GapUnrecoverable(0, 9), gap)
-        assertTrue(finalActs.any { it is FutanSession.Action.HistoryComplete })
+    }
+
+    @Test
+    fun aPrefixRecoveredOnRetryDoesNotBecomeAPermanentGap() {
+        val s = session(lastIndex = -1)
+        s.onPacket(FutanProtocol.Packet.AuthOk)
+        s.onPacket(settings(FutanProtocol.SUB_LATEST_INDEX, 25, 0))
+        val skipped = s.onPacket(FutanProtocol.Packet.History((10..25).map { encryptedRecord(it) }, last = true))
+        assertEquals(0, skipped.filterIsInstance<FutanSession.Action.RequestHistory>().single().start)
+
+        val recovered = s.onPacket(
+            FutanProtocol.Packet.History((0..25).map { encryptedRecord(it) }, last = true),
+        )
+        assertTrue(recovered.filterIsInstance<FutanSession.Action.GapUnrecoverable>().isEmpty())
+        assertTrue(recovered.filterIsInstance<FutanSession.Action.RequestHistory>().isEmpty())
     }
 
     @Test

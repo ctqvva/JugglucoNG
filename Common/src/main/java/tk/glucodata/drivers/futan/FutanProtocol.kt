@@ -188,12 +188,15 @@ object FutanProtocol {
             0x3D -> {
                 if (!crcOk) return null
                 val count = data[3].toInt() and 0xFF
-                if (count == 0) return null
                 val bodyEnd = ends.firstOrNull { end ->
                     val span = end - 6
-                    span > 0 && span % count == 0 && (span / count == 52 || span / count == 56)
+                    if (count == 0) {
+                        span == 0
+                    } else {
+                        span > 0 && span % count == 0 && (span / count == 52 || span / count == 56)
+                    }
                 } ?: return null
-                val stride = (bodyEnd - 6) / count
+                val stride = if (count == 0) 0 else (bodyEnd - 6) / count
                 val records = (0 until count).map { data.copyOfRange(6 + it * stride, 6 + (it + 1) * stride) }
                 return Packet.History(records, (data[5].toInt() and 1) == 1)
             }
