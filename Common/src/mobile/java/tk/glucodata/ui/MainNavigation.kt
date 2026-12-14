@@ -168,7 +168,8 @@ private fun HistoryRoute(
     // swap — loaded around the chart's viewport plus the live tail. The chart
     // reports where it is looking through onVisibleRangeChanged and the view
     // model loads accordingly; the store's ends come from timelineExtents.
-    val glucoseHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val loadedHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val glucoseHistory = loadedHistory.points
     val timelineExtents by dashboardViewModel.timelineExtents.collectAsStateWithLifecycle()
     val unit by dashboardViewModel.unit.collectAsStateWithLifecycle()
     val viewMode by dashboardViewModel.viewMode.collectAsStateWithLifecycle()
@@ -224,6 +225,7 @@ private fun HistoryRoute(
 
     HistoryBrowseScreen(
         glucoseHistory = glucoseHistory,
+        selectionRevision = loadedHistory.selectionRevision,
         unit = unit,
         viewMode = viewMode,
         sensorId = sensorName,
@@ -353,7 +355,8 @@ private fun JournalRoute(
     useStatusBarsPadding: Boolean = true,
     bottomContentPadding: Dp = 104.dp
 ) {
-    val glucoseHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val loadedHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val glucoseHistory = loadedHistory.points
     val timelineExtents by dashboardViewModel.timelineExtents.collectAsStateWithLifecycle()
     // The ledger's readings come from bounded reads around the entries, not from
     // the loaded list; nothing else needs them, so they start with this screen.
@@ -385,6 +388,7 @@ private fun JournalRoute(
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -426,6 +430,7 @@ private fun JournalRoute(
 
     JournalScreen(
         glucoseHistory = glucoseHistory,
+        selectionRevision = loadedHistory.selectionRevision,
         unit = unit,
         viewMode = viewMode,
         graphLow = graphLow,
@@ -438,6 +443,7 @@ private fun JournalRoute(
         calibrations = calibrations,
         journalEntries = journalEntries,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
+        heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,
@@ -832,9 +838,11 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
+        heartRate = heartRateChartView != HeartRateChartView.OFF,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&

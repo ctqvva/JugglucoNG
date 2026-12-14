@@ -841,12 +841,14 @@ private fun List<GlucosePoint>.sliceByTimestampRange(startMillis: Long, endMilli
 fun DashboardChartSection(
     modifier: Modifier,
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
+    heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -912,6 +914,7 @@ fun DashboardChartSection(
                 // viewport moves to the live edge when the first data arrives.
                 InteractiveGlucoseChart(
                     fullData = glucoseHistory,
+                    selectionRevision = selectionRevision,
                     primarySensorId = primarySensorId,
                     dataBounds = dataBounds,
                     onVisibleRangeChanged = onVisibleRangeChanged,
@@ -920,6 +923,7 @@ fun DashboardChartSection(
                     peerPredictionSeries = peerPredictionSeries,
                     journalMarkers = journalMarkers,
                     healthConnectActivity = healthConnectActivity,
+                    heartRateView = heartRateView,
                     healthConnectExerciseEntries = healthConnectExerciseEntries,
                     activeInsulinSummary = activeInsulinSummary,
                     activeCarbsGrams = activeCarbsGrams,
@@ -1092,12 +1096,14 @@ internal fun DrawScope.drawDashboardCursorMarkers(
 @Composable
 fun InteractiveGlucoseChart(
     fullData: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
+    heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1347,7 +1353,7 @@ fun InteractiveGlucoseChart(
     val isMmol = if (unit.isNotEmpty()) tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) else tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
     val resolutionInputs = remember(
         safeData, multiSensorDisplay, graphSmoothingMinutes, graphCollapseMinutes,
-        mainSensorOwnership, calibrationRevision, settlingDisplay, viewMode, inputHasCalibration,
+        mainSensorOwnership, calibrationRevision, selectionRevision, settlingDisplay, viewMode, inputHasCalibration,
         hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol,
     ) {
         ChartResolutionInputs(
@@ -1357,6 +1363,7 @@ fun InteractiveGlucoseChart(
             graphCollapseMinutes = graphCollapseMinutes,
             mainSensorOwnership = mainSensorOwnership,
             calibrationRevision = calibrationRevision,
+            selectionRevision = selectionRevision,
             settlingDisplay = settlingDisplay,
             viewMode = viewMode,
             hasCalibration = inputHasCalibration,
@@ -1561,6 +1568,18 @@ fun InteractiveGlucoseChart(
     var centerTime by rememberSaveable { mutableLongStateOf(now - visibleDuration / 2) }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTime, visibleDuration)
     val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
+    // Heart rate shows only where steps show, on its own scale (never the glucose range).
+    val effectiveHeartRateView = if (healthConnectActivity) heartRateView else HeartRateChartView.OFF
+    val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTime, visibleDuration)
+    val latestHeartRate = rememberLatestHeartRate(effectiveHeartRateView.showsTooltip)
+    val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
+        if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
+    }
+    // Not a red: the glucose range colours use red for lows, and a resting heart rate is drawn
+    // low in the plot. Tertiary is not a range colour (final review I2).
+    val heartRateColor = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onSurface, 0.15f,
+    )
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
     val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
         if (healthConnectActivity) {
@@ -1941,6 +1960,7 @@ fun InteractiveGlucoseChart(
         // Separately from the model: a change that redraws nothing leaves an
         // equal model, and a write under the old revision is refused.
         renderedInputs.calibrationRevision,
+        renderedInputs.selectionRevision,
     ) {
         if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
         if (!resolutionCurrent) return@LaunchedEffect
@@ -1967,7 +1987,7 @@ fun InteractiveGlucoseChart(
             }
         }
         PresentedMinuteRecorder.recordVisible(
-            presentedRecorderRepository, visible, renderedInputs.calibrationRevision
+            presentedRecorderRepository, visible, renderedInputs
         )
     }
 
@@ -3175,6 +3195,19 @@ fun InteractiveGlucoseChart(
                     activityStepRuns, activityIntervals, viewportStart, viewportEnd,
                     dataWidth, chartHeight, activityTraceColor, ::timeToDataX,
                 )
+                when (effectiveHeartRateView) {
+                    HeartRateChartView.LINE -> drawHeartRate(
+                        heartRateLineRuns, 0f, chartHeight, viewportStart, viewportEnd,
+                        dataWidth, heartRateColor, ::timeToDataX, dashed = true,
+                    )
+                    HeartRateChartView.STRIP -> heartRateStripBounds(chartHeight, density)?.let { strip ->
+                        drawHeartRate(
+                            heartRateLineRuns, strip.start, strip.endInclusive - strip.start,
+                            viewportStart, viewportEnd, dataWidth, heartRateColor, ::timeToDataX,
+                        )
+                    }
+                    else -> Unit
+                }
 
                 // --- 1. DRAW Y-AXIS GRID ---
                 val yStep = if (cYRange < 25) 2f else 50f
@@ -4220,6 +4253,8 @@ fun InteractiveGlucoseChart(
             var insulinHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var dateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
             var accessoryHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var heartRateHeaderBounds by remember { mutableStateOf<JournalChipBox?>(null) }
+            var heartRateChipWidthPx by remember { mutableIntStateOf(0) }
             fun headerBounds(coordinates: LayoutCoordinates): JournalChipBox? {
                 val plot = plotCoordinates?.takeIf { it.isAttached } ?: return null
                 val bounds = plot.localBoundingBoxOf(coordinates, clipBounds = false)
@@ -4230,7 +4265,7 @@ fun InteractiveGlucoseChart(
                     JournalChipBox(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 }
             }
-            val headerObstacles = listOfNotNull(insulinHeaderBounds, dateHeaderBounds, accessoryHeaderBounds)
+            val headerObstacles = listOfNotNull(insulinHeaderBounds, dateHeaderBounds, accessoryHeaderBounds, heartRateHeaderBounds)
             val activityRibbonY = with(overlayDensity) { activityRibbonCenter.toPx() }
             val activityRibbonFits = chartHeightPx >= with(LocalDensity.current) { activityRibbonBottom.toPx() }
             val activityChipTop = with(LocalDensity.current) { activityRibbonChipTop.toPx() }
@@ -4964,6 +4999,13 @@ fun InteractiveGlucoseChart(
             val isToday = headerDay == localDayIndex(now)
             val isRecent = abs(now - centerTime) < 4 * 60 * 60 * 1000L // 4 Hour buffer for "just started" days
             val showHeaderDate = !isToday && !isRecent
+            // The newest measured heart rate, where the date chip goes on past days: today's
+            // chart only. Older than 15 minutes, it carries its age (Samsung Health syncs late).
+            val currentHeartRateSample = if (effectiveHeartRateView.showsTooltip && isToday) {
+                currentHeartRate(latestHeartRate, now)
+            } else {
+                null
+            }
             val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
             val headerDate = remember(headerDay, headerDateFormatter) {
                 headerDateFormatter.format(java.util.Date(centerTime))
@@ -5208,12 +5250,15 @@ fun InteractiveGlucoseChart(
                 }
                 val beforeDate = if (showHeaderDate) {
                     with(headerDensity) { headerDateWidthPx.toDp() } + headerDateEndInset + 8.dp
+                } else if (currentHeartRateSample != null) {
+                    // The heart rate chip takes the date chip's place on today's chart.
+                    with(headerDensity) { heartRateChipWidthPx.toDp() } + headerDateEndInset + 8.dp
                 } else {
                     0.dp
                 }
                 // Sharing the line, it shrinks to its glyph; it steps aside only when even
                 // that would touch the date (a past day with an IOB pill on a narrow screen).
-                val compact = activeInsulinPillShown || showHeaderDate
+                val compact = activeInsulinPillShown || showHeaderDate || currentHeartRateSample != null
                 if (maxWidth - 12.dp - afterPill - beforeDate >= 40.dp) Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -5471,6 +5516,27 @@ fun InteractiveGlucoseChart(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
                             )
                         }
+                        if (effectiveHeartRateView.showsTooltip) {
+                            heartRateTooltipValues(heartRateBuckets, point.timestamp)?.let { (avg, min, max) ->
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.heart_rate_tooltip_value, avg, min, max),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor.copy(alpha = 0.68f),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -5687,6 +5753,53 @@ fun InteractiveGlucoseChart(
                 }
             }
 
+
+            currentHeartRateSample?.let { current ->
+                DisposableEffect(Unit) {
+                    onDispose {
+                        heartRateHeaderBounds = null
+                        heartRateChipWidthPx = 0
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(
+                            top = androidx.compose.ui.unit.lerp(16.dp, 0.dp, backdropAlpha),
+                            end = headerDateEndInset
+                        )
+                        .zIndex(1.6f)
+                        .height(32.dp)
+                        .onGloballyPositioned { heartRateHeaderBounds = headerBounds(it) }
+                        .onSizeChanged { heartRateChipWidthPx = it.width }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                        contentDescription = null,
+                        tint = heartRateColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    val value = stringResource(R.string.heart_rate_current_value, current.bpm)
+                    Text(
+                        text = if (heartRateShowsAge(current, now)) {
+                            stringResource(
+                                R.string.heart_rate_current_value_age,
+                                value,
+                                tk.glucodata.ui.util.rememberSensorReadingAgeText(current.time),
+                            )
+                        } else {
+                            value
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(start = 4.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = showHeaderDate,

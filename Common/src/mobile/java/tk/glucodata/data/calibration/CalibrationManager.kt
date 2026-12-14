@@ -902,6 +902,7 @@ object CalibrationManager {
         }
         persistDisabledSensorSet(isRawMode, updated)
         invalidateComputationCache("setEnabledForMode(${if (isRawMode) "raw" else "auto"})")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration(sensorId, isRawMode)
         deferGlucoseAlertsUntilNextReading()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSync(sensorId)
@@ -952,6 +953,7 @@ object CalibrationManager {
         }
         runCatching { Natives.setCalibratePast(enabled) }
         invalidateComputationCache("setApplyToPast")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Apply calibration to past: $enabled")
@@ -969,6 +971,7 @@ object CalibrationManager {
             prefs.edit().putBoolean(KEY_LOCK_PAST_HISTORY, enabled).apply()
         }
         invalidateComputationCache("setLockPastHistory")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Lock past history calibration rewrite: $enabled")
@@ -986,6 +989,7 @@ object CalibrationManager {
             prefs.edit().putBoolean(KEY_KEEP_DISABLED_HISTORY, enabled).apply()
         }
         invalidateComputationCache("setKeepDisabledHistory")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Keep disabled calibrations for locked history: $enabled")
@@ -1176,6 +1180,7 @@ object CalibrationManager {
             prefs.edit().putString(KEY_WEIGHT_MODE, mode.storageValue).apply()
         }
         invalidateComputationCache("setWeightMode")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         refreshDiagnosticsPreview(isRawMode = true, force = true)
         refreshDiagnosticsPreview(isRawMode = false, force = true)
         deferGlucoseAlertsUntilNextReading()
@@ -1204,6 +1209,7 @@ object CalibrationManager {
             }
         }
         invalidateComputationCache("setAlgorithmForMode(${if (isRawMode) "raw" else "auto"})")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration(raw = isRawMode)
         refreshDiagnosticsPreview(isRawMode = isRawMode, force = true)
         deferGlucoseAlertsUntilNextReading()
         requestUiRefreshAfterCalibrationChange()
@@ -1608,6 +1614,14 @@ object CalibrationManager {
                     earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, outcome.earliestMinuteMs)
                 }
             }
+        }
+        // Match the sensor and lane of the recorded presentation, even if
+        // another sensor is now primary. A driver-owned lane is refreshed
+        // when its replacement source actually reaches Room.
+        val changedPoints = changes.gone + changes.arrived + changes.switched
+        tk.glucodata.data.EditableDisplayHistory(HistoryDatabase.getInstance(Applic.app)).recalibrate { owner, raw ->
+            changedPoints.any { matchesMode(it, raw) && sensorMatches(it.sensorId, owner) } &&
+                !tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(owner, raw)
         }
         // A released minute may come back with the very value this guard
         // remembers, and it would never be recorded again in this process.

@@ -27,6 +27,7 @@ class MainSensorOwnership(
     private val nowMs: Long,
     /** The user's grace window; see [DEFAULT_SEAL_GRACE_MS]. */
     private val sealGraceMs: Long = DEFAULT_SEAL_GRACE_MS,
+    private val windows: List<LongRange>? = null,
 ) {
     private val sealedOwners = recorded.filterKeys { it <= nowMs - sealGraceMs }
 
@@ -35,6 +36,7 @@ class MainSensorOwnership(
      * no opinion — inside the grace window, or outside recorded coverage.
      */
     fun mainSensorAt(timestampMs: Long): String? {
+        if (windows != null && windows.none { timestampMs in it }) return null
         val minute = minuteOf(timestampMs)
         if (sealedOwners.isEmpty() || minute > nowMs - sealGraceMs) return null
         // An unresolved record must stop the search just like an explicit
@@ -71,10 +73,10 @@ class MainSensorOwnership(
     // sealed record does, including when returning after the UI was stopped.
     override fun equals(other: Any?): Boolean =
         other is MainSensorOwnership &&
-            other.sealedOwners == sealedOwners &&
+            other.sealedOwners == sealedOwners && other.windows == windows &&
             other.hasRecordedOwnership == hasRecordedOwnership
 
-    override fun hashCode(): Int = 31 * sealedOwners.hashCode() + hasRecordedOwnership.hashCode()
+    override fun hashCode(): Int = 31 * (31 * sealedOwners.hashCode() + windows.hashCode()) + hasRecordedOwnership.hashCode()
 
     companion object {
         const val MINUTE_MS = 60_000L

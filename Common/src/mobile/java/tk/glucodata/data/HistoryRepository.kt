@@ -434,6 +434,28 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
         )
 
+        /** Preference setters can run on the UI thread. Use the existing history IO scope. */
+        internal fun refreshEditableCalibration(sensor: String? = null, raw: Boolean? = null) {
+            historyBatchScope.launch {
+                val app = Applic.app ?: return@launch
+                if (!CalibrationManager.shouldFreezeDisplayedValues() || !CalibrationManager.isCalibrationStateLoaded()) return@launch
+                val points = CalibrationManager.calibrations.value
+                if (points.isEmpty()) return@launch
+                EditableDisplayHistory(HistoryDatabase.getInstance(app)).recalibrate { owner, lane ->
+                    (raw == null || raw == lane) &&
+                        (sensor == null || CalibrationManager.calibrationMatchesSensor(sensor, owner)) &&
+                        !tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(owner, lane) &&
+                        points.any { CalibrationManager.matchesMode(it, lane) &&
+                            CalibrationManager.calibrationMatchesSensor(it.sensorId, owner) }
+                }
+            }
+        }
+
+        /** Only explicit primary changes can reassign off-screen minutes. */
+        internal suspend fun primaryChanged(sensor: String) {
+            EditableDisplayHistory(HistoryDatabase.getInstance(Applic.app)).changePrimary(sensor)
+        }
+
         /** Every asynchronous batch write; the direct writes below keep their order with it. */
         internal val batchWriter: HistoryBatchWriter by lazy {
             HistoryBatchWriter(
@@ -964,6 +986,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
         }
         if (stored.rows.isNotEmpty()) onStored(stored.rows)
+        if (stored.refreshDisplay) {
+            EditableDisplayHistory(database).recalibrate { owner, raw ->
+                (if (raw) invalidateRawDisplayRecords else invalidateAutoDisplayRecords) &&
+                    SensorIdentity.matches(owner, sensorSerial)
+            }
+        }
         afterBucketsStored(stored.rows)
         return stored.outcome
     }
@@ -1022,6 +1050,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     bucketDurationMs = bucketDurationMs,
                 ) ?: return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 var earliestReleasedMinuteMs = Long.MAX_VALUE
+                var refreshDisplay = false
                 val storedReadings = database.withTransaction {
                     if (preserveExistingBuckets) {
                         val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
@@ -1084,7 +1113,14 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         } else null
                         if (minutes.isNotEmpty()) {
                             var released = 0
-                            minutes.chunked(500).forEach { released += displayDao.deleteAtMinutes(it, sealHorizon) }
+                            // Wait for the driver's actual replacement before
+                            // recalculating. Keep the existing keys even if a
+                            // calibration removal already cleared the value.
+                            refreshDisplay = sealHorizon != null && minutes.any { it > sealHorizon }
+                            minutes.chunked(500).forEach {
+                                released += if (sealHorizon == null) displayDao.deleteAtMinutes(it, null)
+                                else displayDao.releaseValues(it, sealHorizon)
+                            }
                             if (released > 0) {
                                 minutes.minOrNull()?.let { minTs ->
                                     earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, minTs)
@@ -1141,7 +1177,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     logEvery = 20L,
                     detail = "serial=$sensorSerial size=${collapsedReadings.size} bucket=${bucketDurationMs}"
                 )
-                HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings)
+                HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings, refreshDisplay)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2662,6 +2698,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     suspend fun recordPresentedMinutes(
         entries: List<PresentedMinute>,
         calibrationRevision: Long? = null,
+        selectionRevision: Long? = null,
     ): Int? {
         if (entries.isEmpty()) return 0
         if (!runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)) {
@@ -2693,7 +2730,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 }
                 if (rows.isEmpty()) return@withContext 0
 
-                val (inserted, sealHorizon) = database.withTransaction {
+                val (inserted, revised, acceptedCount) = database.withTransaction {
+                    if (selectionRevision != null && selectionRevision != tk.glucodata.MultiSensorSelection.revision.value) {
+                        return@withTransaction null
+                    }
                     if (!CalibrationManager.canPresent(calibrationRevision ?: CalibrationManager.revision.value)) {
                         return@withTransaction null
                     }
@@ -2705,13 +2745,14 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     accepted.chunked(NATIVE_BACKFILL_INSERT_CHUNK).forEach { chunk ->
                         count += displayDao.sealAll(chunk).count { it >= 0L }
                     }
+                    var revised = 0
                     accepted.filter { it.timestamp > sealHorizon }.forEach { row ->
-                        displayDao.reviseIfUnsealed(
+                        revised += displayDao.reviseIfUnsealed(
                             row.timestamp, row.sensorSerial, row.displayMgdl, row.viewMode,
                             row.calibrationFingerprint, row.recordedAt, sealHorizon,
                         )
                     }
-                    count to sealHorizon
+                    Triple(count, revised, accepted.size)
                 } ?: return@withContext null
                 // No data refresh here. Recording a presentation changes nothing
                 // that is displayed — the value written is the value already on
@@ -2726,8 +2767,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 // from this class, because nothing here could be seen.
                 tk.glucodata.Log.i(
                     TAG,
-                    "presented ${entries.size} minutes: recorded $inserted new, " +
-                        "${rows.size - inserted} already held, horizon=$sealHorizon"
+                    "presented ${entries.size} minutes: inserted=$inserted revised=$revised " +
+                        "unchanged=${acceptedCount - inserted - revised} rejected=${entries.size - acceptedCount}"
                 )
                 inserted
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2896,18 +2937,17 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         }
         val recorded = withContext(Dispatchers.IO) {
             runCatching {
-                val span = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
-                val live = displayDao.mainLineOwners(ReadingDisplay.minuteOf(startTime) - span)
+                val padding = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+                val live = displayDao.mainLineOwners(ReadingDisplay.minuteOf(startTime) - padding)
                 val older = olderWindow?.let {
-                    displayDao.mainLineOwnersBetween(
-                        ReadingDisplay.minuteOf(it.first) - span,
-                        ReadingDisplay.minuteOf(it.last) + span,
-                    )
+                    displayDao.mainLineOwnersBetween(ReadingDisplay.minuteOf(it.first) - padding, it.last + padding)
                 }.orEmpty()
                 (older.asSequence() + live.asSequence()).associate { it.timestamp to it.sensorSerial }
             }.getOrDefault(emptyMap())
         }
-        return MainSensorOwnership(recorded, nowMs, ReadingDisplay.sealGraceMs())
+        // The extra anchors are context, not another loaded chart range.
+        val windows = olderWindow?.let { listOf(it, startTime..Long.MAX_VALUE) }
+        return MainSensorOwnership(recorded, nowMs, ReadingDisplay.sealGraceMs(), windows)
     }
 
     /**

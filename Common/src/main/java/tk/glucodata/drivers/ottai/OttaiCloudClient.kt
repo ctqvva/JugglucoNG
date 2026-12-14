@@ -1621,7 +1621,7 @@ object OttaiCloudClient {
 
     /**
      * POST /user/mail/signUp — register (email + emailed code + password + display name), then
-     * upgrade the fresh web session to a mobile one exactly like [mailLogin]. Persists creds.
+     * sign in to obtain a mobile session like [mailLogin]. Persists creds.
      */
     fun signUp(ctx: Context, email: String, password: String, profileName: String, requestId: String, validCode: String, webBase: String = WEB_BASE): LoginResult? {
         val em = email.trim()
@@ -1652,36 +1652,54 @@ object OttaiCloudClient {
     }
 
     /**
-     * syai registration is a 3-step flow (vs Ottai's 2-step) and has no display name: sendMail (the
-     * caller already did this for the requestId) -> verifyMail (plaintext {validCode} -> activates the
-     * requestId) -> signUp (encryptInfo={email,password}, the password is in the sig, no validCode).
-     * Shapes derived from syai's web chunks; NOT round-trip-verified (disposable mailboxes don't
-     * receive syai's codes), so this is best-effort until tested on a real account.
+     * Syai registration is a 3-step web flow (vs Ottai's 2-step) with no display name:
+     * sendMail (caller already obtained requestId) -> verifyMail (plaintext {validCode}) ->
+     * signUp (encryptInfo={email,password}, sig over requestId+email). Once the account is
+     * created, sign in via [syaiMailLogin] so the stored session uses the Syai Tag mobile
+     * identity; upgrading the registration web JWT through getUser fails with
+     * AuthFailed_TokenInvalid on-device (2026-12-14).
      */
-    private fun syaiSignUp(ctx: Context, em: String, password: String, requestId: String, validCode: String, webBase: String): LoginResult? {
-        // 1) verify the emailed code — plaintext body, code in the signature.
-        val verify = webPostRetry(webBase, "/user/mail/verifyMail") { _, ts ->
-            JSONObject().apply {
-                put("type", "SIGN_UP")
-                put("validCode", validCode)
-                put("requestId", requestId)
-                put("email", em)
-                put("signature", webSign(WEB_APP_SYAI, ts.toString(), requestId, em, validCode))
-            }
-        }
+    private fun syaiSignUp(ctx: Context, em: String, password: String, requestId: String, validCode: String, webBase: String): LoginResult? =
+        completeSyaiSignUp(
+            verifyMail = {
+                // 1) verify the emailed code — plaintext body, code in the signature.
+                webPostRetry(webBase, "/user/mail/verifyMail") { _, ts ->
+                    JSONObject().apply {
+                        put("type", "SIGN_UP")
+                        put("validCode", validCode)
+                        put("requestId", requestId)
+                        put("email", em)
+                        put("signature", webSign(WEB_APP_SYAI, ts.toString(), requestId, em, validCode))
+                    }
+                }
+            },
+            signUp = {
+                // 2) complete registration — encryptInfo={email,password}; the sig is requestId+email ONLY
+                // (the password rides inside encryptInfo, NOT the signature — verified empirically: a sig with
+                // the password gives SignatureInvalid, while requestId+email gets past it).
+                val encInfo = webEncrypt(JSONObject().put("email", em).put("password", password).toString())
+                webPostRetry(webBase, "/user/mail/signUp") { _, ts ->
+                    JSONObject().apply {
+                        put("encryptInfo", encInfo)
+                        put("requestId", requestId)
+                        put("signature", webSign(WEB_APP_SYAI, ts.toString(), requestId, em))
+                    }
+                }
+            },
+            mobileLogin = { syaiMailLogin(ctx, em, password) },
+        )
+
+    internal fun completeSyaiSignUp(
+        verifyMail: () -> JSONObject?,
+        signUp: () -> JSONObject?,
+        mobileLogin: () -> LoginResult?,
+    ): LoginResult? {
+        val verify = verifyMail()
         if (verify == null || !verify.optString("code").equals("OK", ignoreCase = true)) return null
-        // 2) complete registration — encryptInfo={email,password}; the sig is requestId+email ONLY
-        // (the password rides inside encryptInfo, NOT the signature — verified empirically: a sig with
-        // the password gives SignatureInvalid, while requestId+email gets past it).
-        val encInfo = webEncrypt(JSONObject().put("email", em).put("password", password).toString())
-        val resp = webPostRetry(webBase, "/user/mail/signUp") { _, ts ->
-            JSONObject().apply {
-                put("encryptInfo", encInfo)
-                put("requestId", requestId)
-                put("signature", webSign(WEB_APP_SYAI, ts.toString(), requestId, em))
-            }
-        } ?: return null
-        return upgradeWebSession(ctx, resp, password, webBase)
+        val resp = signUp() ?: return null
+        val code = resp.optString("code").orEmptyIfNull()
+        if (code.isNotBlank() && code != "200" && !code.equals("OK", ignoreCase = true)) return null
+        return mobileLogin()?.takeIf { it.ok }
     }
 
     /** Map a web API host to the matching mobile CGM API base for subsequent validate/list calls. */

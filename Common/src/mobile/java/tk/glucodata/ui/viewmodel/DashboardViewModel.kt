@@ -129,6 +129,7 @@ class DashboardViewModel(
         val uncertaintyCount: Int,
         val lastUncertaintyBits: Long,
         val recordedDisplayHash: Int,
+        val selectionRevision: Long = -1L,
     )
 
     private data class DashboardHistoryCacheKey(
@@ -191,6 +192,7 @@ class DashboardViewModel(
         const val DASHBOARD_SHOW_DELTA_KEY = tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
+        const val HEART_RATE_CHART_VIEW_KEY = "dashboard_chart_heart_rate_view"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
         const val PREDICTION_CARB_RATIO_KEY = tk.glucodata.settings.KEY_PREDICTION_CARB_RATIO
         const val PREDICTION_INSULIN_SENSITIVITY_KEY = tk.glucodata.settings.KEY_PREDICTION_INSULIN_SENSITIVITY
@@ -287,7 +289,10 @@ class DashboardViewModel(
      * Not the same list as [currentSensorTail], and the difference is the whole
      * point — see that property.
      */
-    private val _glucoseHistory = MutableStateFlow<List<tk.glucodata.ui.GlucosePoint>>(emptyList())
+    data class LoadedHistory(val points: List<GlucosePoint>, val selectionRevision: Long)
+
+    private val historySelectionRevision = MutableStateFlow(-1L)
+    private val _glucoseHistory = MutableStateFlow(LoadedHistory(emptyList(), -1L))
     val glucoseHistory = _glucoseHistory.asStateFlow()
 
     /**
@@ -522,6 +527,12 @@ class DashboardViewModel(
 
     private val _journalHealthConnectActivityEnabled = MutableStateFlow(false)
     val journalHealthConnectActivityEnabled = _journalHealthConnectActivityEnabled.asStateFlow()
+
+    private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
+    val heartRateChartView = _heartRateChartView.asStateFlow()
+
+    private val _heartRatePermissionNeeded = MutableStateFlow(false)
+    val heartRatePermissionNeeded = _heartRatePermissionNeeded.asStateFlow()
 
     private val _aapsJournalImportEnabled = MutableStateFlow(false)
     val aapsJournalImportEnabled = _aapsJournalImportEnabled.asStateFlow()
@@ -902,6 +913,9 @@ class DashboardViewModel(
             prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
         )
         _journalHealthConnectActivityEnabled.value = tk.glucodata.HealthConnectActivitySync.isEnabled(context)
+        _heartRateChartView.value = tk.glucodata.ui.HeartRateChartView.fromStorage(
+            prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
+        )
         _aapsJournalImportEnabled.value = AapsJournalImport.isEnabled(context)
         _predictiveSimulationEnabled.value =
             tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs)
@@ -966,6 +980,9 @@ class DashboardViewModel(
     }
 
     private fun refreshSensorSnapshot() {
+        // Capture before resolving the primary. A concurrent selection then
+        // invalidates this entire load, even if the new query finishes later.
+        val selectionRevision = MultiSensorSelection.revision.value
         // Never fall back to the name cached here: that is how a removed sensor stayed on the
         // dashboard. The resolver already keeps every sensor that is still in use.
         var sName = SensorIdentity.resolveMainSensor()
@@ -990,6 +1007,7 @@ class DashboardViewModel(
 
         if (!sName.isNullOrEmpty() && sName.isNotBlank()) {
             glucoseRepository.refreshSensorSerial(sName)
+            historySelectionRevision.value = selectionRevision
             _sensorName.value = sName
             val hasNativeBacking = SensorIdentity.hasNativeSensorBacking(sName)
             val managedSnapshot = ManagedSensorRuntime.resolveUiSnapshot(sName, sName)
@@ -1073,6 +1091,7 @@ class DashboardViewModel(
             }
         } else {
             glucoseRepository.refreshSensorSerial()
+            historySelectionRevision.value = selectionRevision
             _sensorName.value = ""
             _sensorStatus.value = ""
             _viewMode.value = 0
@@ -1134,7 +1153,7 @@ class DashboardViewModel(
         historyJob?.cancel()
         timelineExtentsJob?.cancel()
         activeHistoryMode = mode
-        _isLoading.value = _glucoseHistory.value.isEmpty()
+        _isLoading.value = _glucoseHistory.value.points.isEmpty()
 
         timelineExtentsJob = viewModelScope.launch {
             glucoseRepository.getTimelineExtentsFlow().collect { extents ->
@@ -1162,7 +1181,7 @@ class DashboardViewModel(
         // HistoryRepository.observeMergedWindow for why the answer is still the
         // whole timeline's.
         historyJob = viewModelScope.launch {
-            val hasRetainedHistory = _glucoseHistory.value.isNotEmpty()
+            val hasRetainedHistory = _glucoseHistory.value.points.isNotEmpty()
             var hasSeenHistoryEmission = false
             // A warm cache is already painted: skip the quick-sample stage,
             // or the chart would jump back to the first-paint window and
@@ -1195,11 +1214,15 @@ class DashboardViewModel(
             }
             combine(
                 _unit,
-                combine(tailFlow, windowFlow) { tail, window -> mergeSortedTimelines(tail, window) }
-                    // Signed once, off the main thread: the signature is the
-                    // change gate and the display cache's key.
-                    .map { rawHistory -> rawHistory to historyEdgeSignature(rawHistory) }
-                    .distinctUntilChangedBy { it.second }
+                // Restart both cold queries together after refreshSensorSerial.
+                // Neither a retained tail nor a retained older window may be
+                // relabelled with the new selection while its query is pending.
+                historySelectionRevision.flatMapLatest { revision ->
+                    combine(tailFlow, windowFlow) { tail, window ->
+                        val raw = mergeSortedTimelines(tail, window)
+                        raw to historyEdgeSignature(raw).copy(selectionRevision = revision)
+                    }
+                }.distinctUntilChangedBy { it.second }
                     .flowOn(Dispatchers.Default)
             ) { unitStr, signedHistory ->
                 unitStr to signedHistory
@@ -1219,9 +1242,11 @@ class DashboardViewModel(
                     detail = "mode=$mode size=${rawHistory.size}"
                 )
                 if (tk.glucodata.BuildConfig.DEBUG) {
-                    android.util.Log.d("DashboardHistory", "publish mode=$mode count=${rawHistory.size} latest=${rawHistory.lastOrNull()?.timestamp} previous=${_glucoseHistory.value.lastOrNull()?.timestamp}")
+                    android.util.Log.d("DashboardHistory", "publish mode=$mode count=${rawHistory.size} latest=${rawHistory.lastOrNull()?.timestamp} previous=${_glucoseHistory.value.points.lastOrNull()?.timestamp}")
                 }
-                _glucoseHistory.value = resolveHistoryDisplayList(rawHistory, unitStr, signature)
+                _glucoseHistory.value = LoadedHistory(
+                    resolveHistoryDisplayList(rawHistory, unitStr, signature), signature.selectionRevision,
+                )
                 _isLoading.value = false
                 rawHistory.lastOrNull()?.let { tk.glucodata.ReadingPipelineTrace.historyEmitted(it.timestamp, rawHistory.size) }
             }
@@ -1517,8 +1542,10 @@ class DashboardViewModel(
     fun promoteSensorToPrimary(sensorId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val previous = SensorIdentity.resolveMainSensor()
                 MultiSensorSelection.moveToFront(sensorId)
                 SensorBluetooth.setCurrentSensorSelection(sensorId)
+                if (!SensorIdentity.matches(previous, sensorId)) tk.glucodata.data.HistoryRepository.primaryChanged(sensorId)
                 tk.glucodata.data.HistorySync.mergeFullSyncForSensor(sensorId)
                 UiRefreshBus.requestDataRefresh()
             }.onFailure {
@@ -2003,6 +2030,38 @@ class DashboardViewModel(
             tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
         )
         _journalHealthConnectActivityEnabled.value = enabled
+    }
+
+    fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
+        val context = tk.glucodata.Applic.app
+        context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+        _heartRateChartView.value = view
+        if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
+        // Only heart rate is asked for, and only when the user picks a view that needs it.
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { heartRateAccess(context) }
+            _heartRatePermissionNeeded.value = access.permissionNeeded
+            // The check can finish after the user moved on (to Off): ask for the view selected now.
+            if (access.shouldRequest(_heartRateChartView.value)) {
+                tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            }
+        }
+    }
+
+    fun refreshHeartRatePermission() {
+        val context = tk.glucodata.Applic.app
+        viewModelScope.launch {
+            _heartRatePermissionNeeded.value = withContext(Dispatchers.IO) { heartRateAccess(context) }.permissionNeeded
+        }
+    }
+
+    private suspend fun heartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectHeartRate.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {

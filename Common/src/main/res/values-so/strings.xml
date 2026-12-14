@@ -3815,4 +3815,14 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="anytime_setup_qr_invalid">Kani ma aha koodh QR oo sax ah oo lagu kalibareeyo Anytime. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaan koodhka QR ee kalibareynta dareemaha.</string>
     <string name="anytime_setup_qr_wrong_label">Tani waxay u egtahay summadda badeecadda/UDI, ee ma aha koodhka QR ee kalibareynta. Nadiifi goobta si aad u sii waddo QR la’aan, ama iskaan koodhka QR ee kalibareynta dareemaha.</string>
     <string name="anytime_setup_qr_accepted">Koodhka QR ee kalibareynta waa la aqbalay · K=%1$s R=%2$s · %3$d maalmood</string>
+    <string name="heart_rate_chart_title">Garaaca wadnaha jaantuska</string>
+    <string name="heart_rate_chart_desc">Garaaca wadnaha Health Connect</string>
+    <string name="heart_rate_chart_off">Dami</string>
+    <string name="heart_rate_chart_line">Xariiq</string>
+    <string name="heart_rate_chart_strip">Qayb</string>
+    <string name="heart_rate_chart_tooltip">Marka la taabto</string>
+    <string name="heart_rate_chart_permission_needed">U oggolow garaaca wadnaha Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d garaac/daq (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d garaac/daq</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

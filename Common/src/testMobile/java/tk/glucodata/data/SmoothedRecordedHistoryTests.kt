@@ -91,13 +91,11 @@ class SmoothedRecordedHistoryTests {
     @Test fun historicalSensorWindowKeepsBothSensorsAndOnlyItsOwnRecordedOwnership() = runBlocking {
         val peer = "X-000000PEER"
         val older = base + 2 * 60_000L
-        val tail = base + 30 * 60_000L
+        val tail = base + 6 * 60_000L
         database.historyDao().insertAll(listOf(
             HistoryReading(timestamp = older, sensorSerial = peer, value = 130f, rawValue = 130f, rate = null),
             HistoryReading(timestamp = tail, sensorSerial = peer, value = 131f, rawValue = 131f, rate = null),
         ))
-
-        database.readingDisplayDao().sealAll(listOf(records[2].copy(timestamp = tail)))
 
         val rows = repository.getHistoryFlowForDisplaySensors(listOf(serial, peer), older, older).first()
         assertEquals(2, rows.size)
@@ -109,7 +107,18 @@ class SmoothedRecordedHistoryTests {
         val owner = repository.mainSensorOwnership(startTime = tail, olderWindow = older..older)
         assertEquals(serial, owner.mainSensorAt(older))
         assertEquals(serial, owner.mainSensorAt(tail))
-        assertNull(owner.mainSensorAt(older + 15 * 60_000L))
+        assertNull(owner.mainSensorAt(older + 60_000L))
+    }
+
+    @Test fun boundedOwnershipUsesBothOffscreenAnchorsWithoutExposingTheGap() = runBlocking {
+        val minute = ReadingDisplay.MINUTE_MS
+        val dao = database.readingDisplayDao()
+        dao.deleteAll()
+        dao.sealAll(listOf(records.first(), records.first().copy(timestamp = base + 3 * minute)))
+        val older = base + minute + 5_000L
+        val ownership = repository.mainSensorOwnership(startTime = base + 60 * minute, olderWindow = older..older)
+        assertEquals(serial, ownership.mainSensorAt(older))
+        assertNull(ownership.mainSensorAt(base + 3 * minute))
     }
 
     @Test fun chartAndStatsQueriesKeepEveryRecordIncludingSmoothedValues() = runBlocking {
@@ -221,7 +230,10 @@ class SmoothedRecordedHistoryTests {
         }
     }
 
-    @Test fun aRewriteStillReleasesRecentRecordsInsideTheGraceWindow() = runBlocking {
+    @Test fun aDriverRewriteRefreshesAlreadyPresentedMinutesInsideGraceWithoutAChart() = runBlocking {
+        // Already migrated on a running phone. This fixture has no native current sensor.
+        Applic.app.getSharedPreferences("calibration_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("calibration_sensor_enablement_migrated", true).commit()
         val start = ReadingDisplay.minuteOf(System.currentTimeMillis()) - 20 * 60_000L
         val recent = readings.mapIndexed { index, row -> row.copy(timestamp = start + index * 60_000L) }
         val recentRecords = records.mapIndexed { index, row -> row.copy(timestamp = recent[index].timestamp) }
@@ -230,9 +242,11 @@ class SmoothedRecordedHistoryTests {
         val changed = recent.map { it.copy(value = it.value + 40f) }
         assertTrue(repository.storeReadingsReplacingSensorBuckets(serial, changed, 60_000L,
             invalidateAutoDisplayRecords = true))
-        assertTrue(database.readingDisplayDao().getAllSince(start).isEmpty())
+        val refreshed = database.readingDisplayDao().getAllSince(start)
+        assertEquals(changed.map { it.value }, refreshed.map { it.displayMgdl })
+        assertTrue(refreshed.all { it.sensorSerial == serial })
         assertTrue(repository.getHistoryForDisplaySensor(serial, start).all { it.sealedDisplayValue == null })
-        assertEquals(changed.size, repository.recordPresentedMinutes(changed.map {
+        assertEquals(0, repository.recordPresentedMinutes(changed.map {
             HistoryRepository.PresentedMinute(it.timestamp, it.value, serial, 0)
         }))
         assertEquals(changed.map { it.value }, database.readingDisplayDao().getAllSince(start).map { it.displayMgdl })

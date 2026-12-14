@@ -3731,4 +3731,14 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="anytime_setup_qr_invalid">Энэ нь Anytime-ийн тохируулгын хүчинтэй QR код биш байна. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
     <string name="anytime_setup_qr_wrong_label">Энэ нь тохируулгын QR код биш, бүтээгдэхүүний/UDI шошго бололтой. QR кодгүй үргэлжлүүлэхийн тулд талбарыг цэвэрлэх эсвэл мэдрэгчийн тохируулгын QR кодыг уншуулна уу.</string>
     <string name="anytime_setup_qr_accepted">Тохируулгын QR кодыг хүлээн авлаа · K=%1$s R=%2$s · %3$d хоног</string>
+    <string name="heart_rate_chart_title">График дээрх зүрхний цохилт</string>
+    <string name="heart_rate_chart_desc">Health Connect-ийн зүрхний цохилт</string>
+    <string name="heart_rate_chart_off">Унтраах</string>
+    <string name="heart_rate_chart_line">Шугам</string>
+    <string name="heart_rate_chart_strip">Зурвас</string>
+    <string name="heart_rate_chart_tooltip">Дарахад</string>
+    <string name="heart_rate_chart_permission_needed">Health Connect-д зүрхний цохилтыг зөвшөөрнө үү</string>
+    <string name="heart_rate_tooltip_value">%1$d цохилт/мин (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d цохилт/мин</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

@@ -10,12 +10,13 @@ class ChartResolutionCacheTests {
     private fun inputs(
         data: List<GlucosePoint> = emptyList(),
         calibrationRevision: Long = 0L,
+        selectionRevision: Long = 0L,
         smoothing: Int = 0,
         viewMode: Int = 0,
         ownership: MainSensorOwnership = MainSensorOwnership.NONE,
     ) = ChartResolutionInputs(
         data, MultiSensorDisplayData.EMPTY, smoothing, 0, ownership,
-        calibrationRevision, viewMode, false, false, "A", 0,
+        calibrationRevision, viewMode, false, false, "A", 0, selectionRevision = selectionRevision,
     )
 
     private fun resolution() = ChartResolution(emptyList(), emptyList(), HistoryChartModel.EMPTY)
@@ -31,6 +32,7 @@ class ChartResolutionCacheTests {
         val cache = ChartResolutionCache()
         cache.put(inputs(), resolution())
         assertNull(cache.get(inputs(calibrationRevision = 1)))
+        assertNull(cache.get(inputs(selectionRevision = 1)))
         assertNull(cache.get(inputs(smoothing = 5)))
         assertNull(cache.get(inputs(viewMode = 1)))
         assertNull(cache.get(inputs(ownership = MainSensorOwnership(mapOf(0L to "B"), 100_000_000L))))

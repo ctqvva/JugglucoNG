@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">共享治疗记录</string>
+    <string name="webserver_share_treatments_desc">允许客户端读取日志记录和用量，包括胰岛素、碳水化合物和备注</string>
+</resources>

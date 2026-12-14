@@ -3657,4 +3657,14 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="anytime_setup_qr_invalid">Bu, geçerli bir Anytime kalibrasyon QR kodu değil. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
     <string name="anytime_setup_qr_wrong_label">Bu bir kalibrasyon QR kodu değil, ürün/UDI etiketi gibi görünüyor. QR kodu olmadan devam etmek için alanı temizleyin veya sensörün kalibrasyon QR kodunu tarayın.</string>
     <string name="anytime_setup_qr_accepted">Kalibrasyon QR kodu kabul edildi · K=%1$s R=%2$s · %3$d gün</string>
+    <string name="heart_rate_chart_title">Grafikte nabız</string>
+    <string name="heart_rate_chart_desc">Health Connect nabız verisi</string>
+    <string name="heart_rate_chart_off">Kapalı</string>
+    <string name="heart_rate_chart_line">Çizgi</string>
+    <string name="heart_rate_chart_strip">Şerit</string>
+    <string name="heart_rate_chart_tooltip">Dokununca</string>
+    <string name="heart_rate_chart_permission_needed">Health Connect\'te nabza izin verin</string>
+    <string name="heart_rate_tooltip_value">%1$d atım/dk (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d atım/dk</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

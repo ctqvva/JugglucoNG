@@ -206,4 +206,74 @@ class OttaiCloudSessionTests {
         assertFalse(OttaiCloudClient.LoginResult("42", "", "secret").ok)
         assertTrue(OttaiCloudClient.LoginResult("42", "mobile-token", "secret").ok)
     }
+
+    @Test
+    fun syaiSignUpSignsInWithMobileFlowAfterSuccessfulRegistration() {
+        val expected = OttaiCloudClient.LoginResult("42", "mobile-token", "sensor-root")
+        for (signUpReply in listOf(
+            """{"code":"OK","data":{"jwtToken":{"accessToken":"unusable-web-jwt"}}}""",
+            """{"code":"200"}""",
+            """{}""",
+        )) {
+            val steps = mutableListOf<String>()
+            val result = OttaiCloudClient.completeSyaiSignUp(
+                verifyMail = {
+                    steps += "verify"
+                    JSONObject("""{"code":"OK"}""")
+                },
+                signUp = {
+                    steps += "signUp"
+                    JSONObject(signUpReply)
+                },
+                mobileLogin = {
+                    steps += "mobileLogin"
+                    expected
+                },
+            )
+            assertEquals(expected, result)
+            assertEquals(listOf("verify", "signUp", "mobileLogin"), steps)
+        }
+    }
+
+    @Test
+    fun syaiSignUpStopsWhenVerifyMailFails() {
+        for (verifyReply in listOf(null, JSONObject("""{"code":"User_CodeInvalid"}"""))) {
+            var signUpCalls = 0
+            var loginCalls = 0
+            val result = OttaiCloudClient.completeSyaiSignUp(
+                verifyMail = { verifyReply },
+                signUp = { signUpCalls++; JSONObject("""{"code":"OK"}""") },
+                mobileLogin = { loginCalls++; OttaiCloudClient.LoginResult("42", "mobile-token", "sensor-root") },
+            )
+            assertNull(result)
+            assertEquals(0, signUpCalls)
+            assertEquals(0, loginCalls)
+        }
+    }
+
+    @Test
+    fun syaiSignUpStopsWhenRegistrationFails() {
+        for (signUpReply in listOf(null, JSONObject("""{"code":"USER_REGISTERED"}"""))) {
+            var loginCalls = 0
+            val result = OttaiCloudClient.completeSyaiSignUp(
+                verifyMail = { JSONObject("""{"code":"OK"}""") },
+                signUp = { signUpReply },
+                mobileLogin = { loginCalls++; OttaiCloudClient.LoginResult("42", "mobile-token", "sensor-root") },
+            )
+            assertNull(result)
+            assertEquals(0, loginCalls)
+        }
+    }
+
+    @Test
+    fun syaiSignUpRejectsIncompleteMobileLoginSession() {
+        for (loginReply in listOf(null, OttaiCloudClient.LoginResult("42", "mobile-token", ""))) {
+            val result = OttaiCloudClient.completeSyaiSignUp(
+                verifyMail = { JSONObject("""{"code":"OK"}""") },
+                signUp = { JSONObject("""{"code":"OK","data":{"jwtToken":{"accessToken":"web-jwt"}}}""") },
+                mobileLogin = { loginReply },
+            )
+            assertNull(result)
+        }
+    }
 }
