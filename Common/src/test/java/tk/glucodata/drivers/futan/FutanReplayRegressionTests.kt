@@ -184,10 +184,12 @@ class FutanReplayRegressionTests {
         assertEquals(450..869, harness.ordered.missingRange())
         assertEquals(56, harness.ordered.pendingCount())
         assertEquals(listOf(450, 450, 450), gapRequests)
-        assertEquals(listOf(FutanSession.Action.GapUnrecoverable(450, 869)), unrecoverableGaps)
+        // An empty completion only proves the requested 50-order window absent; the rest of the
+        // gap is probed by a later recovery request instead of being skipped in one declaration.
+        assertEquals(listOf(FutanSession.Action.GapUnrecoverable(450, 499)), unrecoverableGaps)
         assertTrue("flush must never skip unresolved gap", harness.ordered.flush().isEmpty())
 
-        // Applying the sensor-confirmed GapUnrecoverable(450..869) unblocks buffered 870..878 cleanly
+        // Applying the full sensor-confirmed gap 450..869 unblocks buffered 870..878 cleanly
         // and stops cleanly at the next gap (879..879)!
         assertTrue(harness.ordered.markGapUnrecoverable(450, 869))
         while (true) {

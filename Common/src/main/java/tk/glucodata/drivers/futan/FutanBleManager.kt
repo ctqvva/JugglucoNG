@@ -102,6 +102,8 @@ class FutanBleManager(
 
     override fun getService(): UUID? = null
 
+    override fun nativeSensorPtr(): Long = runCatching { Natives.str2sensorptr(SerialNumber) }.getOrDefault(0L)
+
     protected override fun logSerial(): String = FutanLogRedaction.redactSerial(SerialNumber)
 
     protected override fun logAddress(address: String?): String = FutanLogRedaction.redactAddress(address)
@@ -174,7 +176,7 @@ class FutanBleManager(
                 resetTransport()
                 handler.post {
                     sink.flushPending().filterNot { it.isHistory }
-                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
+                        .forEach { acceptLiveReading(it.record.timestampMs) }
                 }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
@@ -350,6 +352,11 @@ class FutanBleManager(
         }
     }
 
+    private fun acceptLiveReading(timestampMs: Long) {
+        markLocalReadingAccepted(timestampMs)
+        exportToHealthConnect()
+    }
+
     private fun execute(actions: List<FutanSession.Action>) {
         if (stopped) return
         actions.forEach { action ->
@@ -365,9 +372,9 @@ class FutanBleManager(
                 is FutanSession.Action.Record -> {
                     val beforeProcessed = sink.processedOrder()
                     val accepted = sink.onRecord(FutanRawRecord(action.value, action.isHistory))
-                    if (accepted && !action.isHistory) markLocalReadingAccepted(action.value.timestampMs)
+                    if (accepted && !action.isHistory) acceptLiveReading(action.value.timestampMs)
                     val drainedLive = sink.drainPublishedLiveTimestamps()
-                    drainedLive.forEach { markLocalReadingAccepted(it) }
+                    drainedLive.forEach { acceptLiveReading(it) }
                     val afterProcessed = sink.processedOrder()
                     session?.onProcessedOrderAdvanced(afterProcessed)
                     var recoveryLaunched = false
@@ -394,8 +401,8 @@ class FutanBleManager(
                 is FutanSession.Action.GapUnrecoverable -> {
                     sink.onGapUnrecoverable(action.fromOrder, action.toOrder)
                         .filterNot { it.isHistory }
-                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
-                    sink.drainPublishedLiveTimestamps().forEach { markLocalReadingAccepted(it) }
+                        .forEach { acceptLiveReading(it.record.timestampMs) }
+                    sink.drainPublishedLiveTimestamps().forEach { acceptLiveReading(it) }
                     session?.onProcessedOrderAdvanced(sink.processedOrder())
                 }
                 is FutanSession.Action.Battery -> {
@@ -432,8 +439,8 @@ class FutanBleManager(
                 }
                 FutanSession.Action.HistoryComplete -> {
                     sink.flushPending().filterNot { it.isHistory }
-                        .forEach { markLocalReadingAccepted(it.record.timestampMs) }
-                    sink.drainPublishedLiveTimestamps().forEach { markLocalReadingAccepted(it) }
+                        .forEach { acceptLiveReading(it.record.timestampMs) }
+                    sink.drainPublishedLiveTimestamps().forEach { acceptLiveReading(it) }
                     val missing = sink.missingHistoryRange()
                     if (missing != null) {
                         val recovery = session?.requestMissingHistory(missing.first, missing.last).orEmpty()

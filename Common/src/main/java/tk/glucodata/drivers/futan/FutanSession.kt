@@ -173,9 +173,12 @@ class FutanSession(
                 } else if (batchCount == 0 && gapEnd >= batchStart && batchStart >= 0 &&
                     (gapRequestAttempts[batchStart] ?: 0) >= MAX_GAP_REQUEST_ATTEMPTS
                 ) {
-                    // Sensor returned empty completed history batches across all bounded recovery
-                    // attempts for a gap that has newer records buffered behind it.
-                    actions += Action.GapUnrecoverable(batchStart, gapEnd)
+                    // The empty replies only cover the requested window, so probe the rest of
+                    // the gap separately instead of declaring it all absent at once.
+                    actions += Action.GapUnrecoverable(
+                        batchStart,
+                        minOf(gapEnd, batchStart + HISTORY_COUNT - 1),
+                    )
                 }
 
                 if (!retryingPrefix) {
