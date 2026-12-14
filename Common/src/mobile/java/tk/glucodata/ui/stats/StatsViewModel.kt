@@ -1157,12 +1157,12 @@ class StatsViewModel : ViewModel() {
             // Native stream samples already carry their own timestamps. Merge by minute
             // rather than stretching older temperature values across the selected chart.
             val nativePoints = runCatching {
-                Natives.getStreamTemperatures(serial)?.mapNotNull { packed ->
+                Natives.getStreamTemperatures(serial)?.asSequence()?.mapNotNull { packed ->
                     val tenths = (packed and 0xFFFFL).toInt()
                     val timestamp = (packed shr 16) * 1000L
                     if (tenths <= 0 || timestamp <= 0L) null
                     else TemperaturePoint(timestamp = timestamp, temperatureCelsius = tenths / 10f)
-                }.orEmpty()
+                }?.toList().orEmpty()
             }.getOrDefault(emptyList())
             if (nativePoints.isNotEmpty()) {
                 return (nativePoints + iCanPoints).associateBy { it.timestamp / 60_000L }
