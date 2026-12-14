@@ -27,7 +27,10 @@ KNOTS = [(0, 46), (33, 67), (61, 41), (80, 56), (108, 45)]  # trace: enters high
 NOW_X = 47.5      # the sensor sits on the trace here
 W = 7.0           # trace width
 R_SENSOR = 8.2    # sensor radius
-R_DOT = 2.25      # keep the filament hole legible at notification size
+R_DOT = R_SENSOR * 0.23
+FACE_RADIUS = R_SENSOR * 0.79
+INSET_RADIUS = R_SENSOR * 0.60
+INSET_HALF_WIDTH = R_SENSOR * 0.06
 CUT = 1.0         # gap between trace and sensor, so the trace reads as passing behind it
 CUT_MONO = 1.1    # slightly wider in the single-colour themed icon
 
@@ -55,10 +58,16 @@ def smooth(points, k=0.38):
 LINE = LineString(cubic(smooth(KNOTS)))
 NOW = min(LINE.coords, key=lambda p: abs(p[0] - NOW_X))
 TRACE = LINE.buffer(W / 2, quad_segs=16)
-SENSOR = Point(*NOW).buffer(R_SENSOR, quad_segs=48)
-DOT = Point(*NOW).buffer(R_DOT, quad_segs=24)
-# Use an edge rim like the chart cursor, not a second outline inside the face.
-RIM = SENSOR.difference(Point(*NOW).buffer(6.85, quad_segs=48))
+def cursor_disc(radius):
+    return Point(*NOW).buffer(radius, quad_segs=48)
+
+
+SENSOR = cursor_disc(R_SENSOR)
+FACE = cursor_disc(FACE_RADIUS)
+DOT = cursor_disc(R_DOT)
+INSET_INNER = cursor_disc(INSET_RADIUS - INSET_HALF_WIDTH)
+INSET_OUTER = cursor_disc(INSET_RADIUS + INSET_HALF_WIDTH)
+RIM = INSET_OUTER.difference(INSET_INNER)
 BELOW = Polygon(list(LINE.coords) + [(108, 108), (0, 108)]).buffer(0)  # two-tone variant only
 
 
@@ -72,45 +81,28 @@ def d(geom):
     return ''.join(out)
 
 
-TRACE_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT, quad_segs=48)))
-SENSOR_D, RIM_D, DOT_D, BELOW_D = d(SENSOR), d(RIM), d(DOT), d(BELOW)
-MONO_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT_MONO, quad_segs=48))
-           .union(SENSOR.difference(DOT)))  # solid face in mono; Dub is the inverted bull’s-eye
-
-# ---------------------------------------------------- second installation ---
-# Dub keeps a single trace, but its sensor uses peach inside a white rim.
-# The monochrome mark reverses the filled face to negative space and the filament to
-# positive ink. The resulting bull's-eye distinguishes it without relying on colour.
-DUB_R_SENSOR = 9.0
-DUB_R_CORE = 7.3
-DUB_R_HOLE = 2.15
-
-
-def _dub_shapes():
-    sensor = Point(NOW).buffer(DUB_R_SENSOR, quad_segs=48)
-    core = Point(NOW).buffer(DUB_R_CORE, quad_segs=48)
-    rim = core.difference(Point(NOW).buffer(DUB_R_CORE - 1.45, quad_segs=48))
-    dot = Point(NOW).buffer(DUB_R_HOLE, quad_segs=24)
-    cut = lambda gap: Point(NOW).buffer(DUB_R_SENSOR + gap, quad_segs=48)
-    mono_face = Point(NOW).buffer(6.5, quad_segs=48)
-    mono_filament = Point(NOW).buffer(2.7, quad_segs=24)
-    mono_sensor = sensor.difference(mono_face).union(mono_filament)
-    mono = TRACE.difference(cut(CUT_MONO)).union(mono_sensor)
-    return dict(trace=d(TRACE.difference(cut(CUT))), sensor=d(sensor), core=d(core),
-                rim=d(rim), dot=d(dot), mono=d(mono))
-
-
-_MAIN_SHAPES = dict(trace=TRACE_D, sensor=SENSOR_D, rim=RIM_D, dot=DOT_D, mono=MONO_D)
-_DUB_SHAPES = _dub_shapes()
-
-
-def shapes(c):
-    return _DUB_SHAPES if 'core' in c else _MAIN_SHAPES
+TRACE_D = d(TRACE.difference(cursor_disc(R_SENSOR + CUT)))
+SENSOR_D, FACE_D, RIM_D, DOT_D, BELOW_D = map(d, (SENSOR, FACE, RIM, DOT, BELOW))
+MONO_TRACE = TRACE.difference(cursor_disc(R_SENSOR + CUT_MONO))
+# Launcher3 tints the alpha mask. Use disjoint regions so a tinted face never
+# fills either variant's deliberate cutout, including when both themes are light.
+MONO_EDGE = MONO_TRACE.union(SENSOR.difference(FACE))
+MONO_FACE_OUTSIDE = FACE.difference(INSET_OUTER)
+MONO_MAIN = (
+    (d(MONO_EDGE), 1.0),
+    (d(MONO_FACE_OUTSIDE.union(DOT)), 0.85),
+    (RIM_D, 0.68),
+)
+MONO_DUB = (
+    (d(MONO_EDGE), 1.0),
+    (d(MONO_FACE_OUTSIDE.union(INSET_INNER.difference(DOT))), 0.85),
+)
 
 
 # ------------------------------------------------------------------ colours ---
-MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#F5F7FB', rim='#C9D2E3', dot='#0D1430')
-DUB = dict(MAIN, core='#FFC08F', rim='#3558AC')  # peach sensor inside a white edge
+MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#FAFBFD', core='#B6BCC6',
+            rim='#808894', dot='#0D1430')
+DUB = dict(MAIN, core='#FFC08F', rim='#B98563')  # the same inset, shaded from peach
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
 
 # ----------------------------------------------------------------- writers ---
@@ -127,17 +119,21 @@ def background_xml(c):
 
 
 def foreground_xml(c):
-    g = shapes(c)
-    core = f'    <path android:fillColor="{ARGB(c["core"])}" android:pathData="{g["core"]}"/>\n' if 'core' in c else ''
     return HEAD + (
-        f'    <path android:fillColor="{ARGB(c["line"])}" android:pathData="{g["trace"]}"/>\n'
-        f'    <path android:fillColor="{ARGB(c["sensor"])}" android:pathData="{g["sensor"]}"/>\n'
-        + core + f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{g["rim"]}"/>\n'
-        f'    <path android:fillColor="{ARGB(c["dot"])}" android:pathData="{g["dot"]}"/>\n</vector>\n')
+        f'    <path android:fillColor="{ARGB(c["line"])}" android:pathData="{TRACE_D}"/>\n'
+        f'    <path android:fillColor="{ARGB(c["sensor"])}" android:pathData="{SENSOR_D}"/>\n'
+        f'    <path android:fillColor="{ARGB(c["core"])}" android:pathData="{FACE_D}"/>\n'
+        f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{RIM_D}"/>\n'
+        f'    <path android:fillColor="{ARGB(c["dot"])}" android:pathData="{DOT_D}"/>\n</vector>\n')
 
 
-def monochrome_xml(c=MAIN):
-    return HEAD + f'    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="{shapes(c)["mono"]}"/>\n</vector>\n'
+def monochrome_xml(regions=MONO_MAIN):
+    return HEAD + ''.join(
+        f'    <path android:fillColor="#FFFFFFFF" android:fillAlpha="{alpha}" '
+        f'android:fillType="evenOdd" android:pathData="{path}"/>\n'
+        for path, alpha in regions
+    ) + '</vector>\n'
+
 
 ADAPTIVE_XML = ('<?xml version="1.0" encoding="utf-8"?>\n'
                 '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
@@ -148,13 +144,11 @@ ADAPTIVE_XML = ('<?xml version="1.0" encoding="utf-8"?>\n'
 
 
 def svg(c, view='18 18 72 72', size=512):
-    g = shapes(c)
     below = f'<path d="{BELOW_D}" fill="{c["below"]}"/>' if 'below' in c else ''
-    core = f'<path d="{g["core"]}" fill="{c["core"]}"/>' if 'core' in c else ''
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" width="{size}" height="{size}">'
             f'<rect width="108" height="108" fill="{c["bg"]}"/>{below}'
-            f'<path d="{g["trace"]}" fill="{c["line"]}"/><path d="{g["sensor"]}" fill="{c["sensor"]}"/>'
-            f'{core}<path d="{g["rim"]}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{g["dot"]}" fill="{c["dot"]}"/></svg>\n')
+            f'<path d="{TRACE_D}" fill="{c["line"]}"/><path d="{SENSOR_D}" fill="{c["sensor"]}"/>'
+            f'<path d="{FACE_D}" fill="{c["core"]}"/><path d="{RIM_D}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{DOT_D}" fill="{c["dot"]}"/></svg>\n')
 
 
 # ------------------------------------------------------- wordmark and lockup ---
@@ -187,7 +181,8 @@ def lockup_svg():
     badge = (f'<g transform="scale({D / 72:.5f}) translate(-18 -18)">'
              f'<clipPath id="b"><circle cx="54" cy="54" r="36"/></clipPath><g clip-path="url(#b)">'
              f'<rect width="108" height="108" fill="{LOCKUP_BADGE}"/><path d="{TRACE_D}" fill="{LOCKUP_INK}"/>'
-             f'<path d="{SENSOR_D}" fill="{MAIN["sensor"]}"/><path d="{RIM_D}" fill="{MAIN["rim"]}" fill-rule="evenodd"/>'
+             f'<path d="{SENSOR_D}" fill="{MAIN["sensor"]}"/><path d="{FACE_D}" fill="{MAIN["core"]}"/>'
+             f'<path d="{RIM_D}" fill="{MAIN["rim"]}" fill-rule="evenodd"/>'
              f'<path d="{DOT_D}" fill="{LOCKUP_BADGE}"/></g></g>')
     text = f'<g transform="translate({D + gap:.2f} {D / 2 - cap / 2:.2f}) scale({k:.4f})">{body}</g>'
     W, H = D + gap + w * k, max(D, D / 2 - cap / 2 + DESC * k)
@@ -257,7 +252,8 @@ def social_svg(w=1280, h=640):
     x0, y0 = (w - lock_w * s) / 2, (h - D * s) / 2
     badge = (f'<clipPath id="b"><circle cx="54" cy="54" r="36"/></clipPath><g clip-path="url(#b)">'
              f'<rect width="108" height="108" fill="{MAIN["bg"]}"/><path d="{TRACE_D}" fill="{MAIN["line"]}"/>'
-             f'<path d="{SENSOR_D}" fill="{MAIN["sensor"]}"/><path d="{RIM_D}" fill="{MAIN["rim"]}" fill-rule="evenodd"/>'
+             f'<path d="{SENSOR_D}" fill="{MAIN["sensor"]}"/><path d="{FACE_D}" fill="{MAIN["core"]}"/>'
+             f'<path d="{RIM_D}" fill="{MAIN["rim"]}" fill-rule="evenodd"/>'
              f'<path d="{DOT_D}" fill="{MAIN["dot"]}"/></g>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
             f'<title>Glucy</title><rect width="{w}" height="{h}" fill="{SOCIAL_BG}"/>'
@@ -289,15 +285,19 @@ def main():
         mobile_res / 'drawable/glucy_wordmark_dark.xml': wordmark_vector(DARK_WEIGHT),
         dub_res / 'drawable/ic_launcher_background.xml': background_xml(DUB),
         dub_res / 'drawable/ic_launcher_foreground.xml': foreground_xml(DUB),
-        dub_res / 'drawable/ic_launcher_monochrome.xml': monochrome_xml(DUB),
+        dub_res / 'drawable/ic_launcher_monochrome.xml': monochrome_xml(MONO_DUB),
         HERE / 'icon.svg': svg(MAIN),
         HERE / 'icon-dub.svg': svg(DUB),
         HERE / 'icon-two-tone.svg': svg(TWO_TONE),
         HERE / 'wordmark-on-light.svg': wordmark_svg(),
         HERE / 'wordmark-on-dark.svg': wordmark_svg(dark=True),
         HERE / 'lockup.svg': lockup_svg(),
-        HERE / 'monochrome.svg': (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">'
-                                  f'<path d="{MONO_D}" fill="#000" fill-rule="evenodd"/></svg>\n'),
+        HERE / 'monochrome.svg': (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="432" height="432">'
+            + ''.join(f'<path d="{path}" fill="#000" fill-opacity="{alpha}" fill-rule="evenodd"/>'
+                      for path, alpha in MONO_MAIN)
+            + '</svg>\n'
+        ),
     }
     for path, text in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)

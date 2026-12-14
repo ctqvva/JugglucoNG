@@ -2,7 +2,7 @@
 
 <img alt="Glucy" src="lockup.svg" width="360">
 
-The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge. The standard sensor has a cool outer rim in colour, like the chart cursor. In monochrome it is a solid face with a clear filament hole; Dub keeps the inverted bull’s-eye.
+The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge. The standard cursor has a pale rim, a fog-grey face, a fine shaded inset, and a dark centre. In the themed version, the band inside the inset is a cutout around a light centre.
 
 The wordmark is custom lettering drawn in [`lettering.py`](lettering.py), so no font file is involved. Its details are deliberate, and some look like inconsistencies:
 
@@ -36,7 +36,7 @@ The lockup is one file for both themes. GitHub's `<picture>` and `#gh-dark-mode-
 
 ## Second installation
 
-The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two people, typically a parent following two children ([#714](https://github.com/ctqvva/JugglucoNG/issues/714)). It keeps the same single wave, but the sensor uses pale peach inside a white rim, with a deeper blue ring and a navy filament hole. The themed version inverts the sensor's face and filament into a hollow ring around a solid centre dot. This bull's-eye differs from the original solid face with a centre hole, so the two marks don't rely on colour. Glucy Dub 2 still uses the main mark.
+The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two people, typically a parent following two children ([#714](https://github.com/ctqvva/JugglucoNG/issues/714)). It keeps the standard wave, rim, and cursor proportions, but with a peach face and a warm inset. In the themed icon the inner face remains filled, and the thin inset and centre are cutouts. Glucy Dub 2 still uses the main mark.
 
 ## Colours
 
@@ -45,11 +45,12 @@ The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two p
 | `navy` | `#0D1430` | launcher background, lockup badge, sensor dot, wordmark on light |
 | `trace` | `#5B86F5` | launcher trace |
 | `trace-muted` | `#6A89D7` | lockup wordmark and badge trace: `trace` with saturation × 0.65 at the same luminance |
-| `sensor` | `#F5F7FB` | sensor body |
-| `rim` | `#C9D2E3` | sensor rim |
+| `sensor` | `#FAFBFD` | pale outer rim |
+| `core` | `#B6BCC6` | standard fog-grey face |
+| `rim` | `#808894` | standard shaded inset |
 | `paper` | `#F0F3F8` | wordmark on dark |
 | `card` | `#141E3F` | social preview background, a lifted navy so the badge still reads as a disc |
-| `dub-ring` | `#3558AC` | deeper blue ring in the Dub sensor |
+| `dub-ring` | `#B98563` | shaded peach inset |
 | `dub-core` | `#FFC08F` | peach fill inside the Dub sensor |
 | `two-tone` | `#0B1020` above, `#121B36` below the trace | two-tone variant |
 
