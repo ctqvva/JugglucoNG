@@ -72,6 +72,7 @@ class FutanBleManager(
     private var deviceRejected = false
     private var stopped = false
     private var failedAttempts = 0
+    private var linkUsable = false
     private val sink: FutanPublishSink = Applic.app?.let { app ->
         FutanAppSink(app, SerialNumber, ManagedSensorUiFamily.FUTAN, readingLock) { stop || stopped }
     } ?: FutanNoopSink()
@@ -150,7 +151,7 @@ class FutanBleManager(
             BluetoothProfile.STATE_CONNECTED -> {
                 linkUp = true
                 authRejected = false
-                failedAttempts = 0
+                linkUsable = false
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { address ->
@@ -177,7 +178,7 @@ class FutanBleManager(
                 }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
-                if (!wasUp) failedAttempts++
+                if (!wasUp || !linkUsable) failedAttempts++
                 if (failedAttempts < MAX_FAILED_ATTEMPTS) {
                     handler.postDelayed(reconnectRunnable, 3_000L)
                 }
@@ -331,8 +332,7 @@ class FutanBleManager(
         characteristic: BluetoothGattCharacteristic,
     ) {
         val data = characteristic.value
-        val hex = data?.joinToString(" ") { "%02X".format(it) } ?: "-"
-        Log.i(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} size=${data?.size ?: -1} hex=$hex")
+        Log.i(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} size=${data?.size ?: -1}")
         if (stopped || mBluetoothGatt !== gatt) return
         if (data == null) return
         val fromAuth = characteristic.uuid == FutanProtocol.AUTH_NOTIFY_UUID
@@ -340,7 +340,7 @@ class FutanBleManager(
             Log.w(TAG, "t=${System.currentTimeMillis()} notify ${characteristic.uuid} not parsed")
             return
         }
-        Log.i(TAG, "t=${System.currentTimeMillis()} packet=$packet")
+        Log.d(TAG, "t=${System.currentTimeMillis()} packet=${packet.javaClass.simpleName}")
         val current = session ?: return
         handler.post {
             // A late notification must not touch the link that replaced it: its AuthFailed
@@ -418,6 +418,7 @@ class FutanBleManager(
                     Applic.app?.let { FutanPersistence.setIntervalSecondsForSensor(it, SerialNumber, action.seconds) }
                 }
 
+
                 is FutanSession.Action.Calibration -> {
                     val saved = Applic.app?.let {
                         FutanPersistence.setCalibrationForSensor(it, SerialNumber, action.calibration)
@@ -448,6 +449,10 @@ class FutanBleManager(
                     )
                 }
             }
+        }
+        if (session?.isAuthorized == true) {
+            failedAttempts = 0
+            linkUsable = true
         }
     }
 
@@ -517,6 +522,8 @@ class FutanBleManager(
     override fun softDisconnect() {
         setPause(true)
         paused = true
+        linkUp = false
+        connectionStatus = ManagedSensorStatusText.get(R.string.status_disconnected, "Disconnected")
         resetTransport()
         mBluetoothGatt?.let { runCatching { it.disconnect() } }
         UiRefreshBus.requestStatusRefresh()

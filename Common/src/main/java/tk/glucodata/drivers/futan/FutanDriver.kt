@@ -29,7 +29,7 @@ interface FutanDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDr
             deviceAddress = getDeviceAddress().ifBlank { "Unknown" },
             uiFamily = ManagedSensorUiFamily.FUTAN,
             connectionStatus = getConnectionStatus(),
-            isActive = activeSensorId?.takeIf { it.isNotBlank() }?.let { it == sn } ?: false,
+            isActive = activeSensorId?.trim()?.equals(sn.trim(), ignoreCase = true) == true,
             isVendorConnected = isConnected(),
             startTimeMs = getSensorStartMs(),
             batteryPercent = getBatteryPercent(),

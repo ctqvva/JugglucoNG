@@ -51,6 +51,7 @@ class FutanSession(
     private var historyBatchReceivedCount: Int = 0
     private var historyGapEndOrder: Int = -1
     private val gapRequestAttempts = HashMap<Int, Int>()
+    private val prefixRetryAttempts = HashMap<Int, Int>()
     private var expectedSettingsSubcode: Int? = null
     private val handshakeAdvanced = HashSet<Int>()
     private var authFailed: Boolean = false
@@ -69,6 +70,7 @@ class FutanSession(
         historyBatchReceivedCount = 0
         historyGapEndOrder = -1
         gapRequestAttempts.clear()
+        prefixRetryAttempts.clear()
         expectedSettingsSubcode = null
         handshakeAdvanced.clear()
         val key = keyBytes ?: return listOf(Action.Status("invalid auth key"))
@@ -79,6 +81,10 @@ class FutanSession(
         val iter = gapRequestAttempts.entries.iterator()
         while (iter.hasNext()) {
             if (iter.next().key <= processedOrder) iter.remove()
+        }
+        val retries = prefixRetryAttempts.entries.iterator()
+        while (retries.hasNext()) {
+            if (retries.next().key <= processedOrder) retries.remove()
         }
     }
 
@@ -152,8 +158,8 @@ class FutanSession(
                     // Never declare an order absent that an earlier reply in this recovery
                     // already delivered: keep the lowest gap end seen since the retries began.
                     val confirmedEnd = if (gapEnd >= batchStart) minOf(batchMin - 1, gapEnd) else batchMin - 1
-                    val attempts = (gapRequestAttempts[batchStart] ?: 0) + 1
-                    gapRequestAttempts[batchStart] = attempts
+                    val attempts = (prefixRetryAttempts[batchStart] ?: 0) + 1
+                    prefixRetryAttempts[batchStart] = attempts
                     if (attempts < MAX_GAP_REQUEST_ATTEMPTS) {
                         // A lost packet looks exactly like a deleted prefix. Retry the missing
                         // orders before declaring them absent so recoverable history survives.
@@ -276,17 +282,23 @@ class FutanSession(
 
         FutanProtocol.SUB_LATEST_INDEX -> {
             val latest = u16le(packet.params, 0)
-            if (latest == 0xFFFF || historyInFlight || !shouldAdvanceHandshake(FutanProtocol.SUB_LATEST_INDEX, allowOutOfOrder = true)) {
+            if (latest == 0xFFFF || !shouldAdvanceHandshake(FutanProtocol.SUB_LATEST_INDEX, allowOutOfOrder = true)) {
                 emptyList()
             } else {
                 val cappedLatest = latest.coerceAtMost(FutanProtocol.MAX_ORDER)
                 latestAdvertisedIndex = cappedLatest
                 if (cappedLatest > historyTargetIndex) historyTargetIndex = cappedLatest
-                val start = nextStart(lastIndex)
-                if (start <= historyTargetIndex && start <= FutanProtocol.MAX_ORDER) {
-                    startHistoryBatch(start)
+                if (historyInFlight) {
+                    // Keep the advertised extent for the batch that is already running;
+                    // its completion resumes pagination toward this target.
+                    emptyList()
                 } else {
-                    listOf(Action.HistoryComplete)
+                    val start = nextStart(lastIndex)
+                    if (start <= historyTargetIndex && start <= FutanProtocol.MAX_ORDER) {
+                        startHistoryBatch(start)
+                    } else {
+                        listOf(Action.HistoryComplete)
+                    }
                 }
             }
         }

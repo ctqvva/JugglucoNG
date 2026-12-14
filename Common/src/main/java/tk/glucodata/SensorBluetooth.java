@@ -845,6 +845,9 @@ public class SensorBluetooth {
         for (SuperGattCallback cb : gattcallbacks) {
             if (address.equalsIgnoreCase(cb.mActiveDeviceAddress)) return cb.logAddress(address);
         }
+        if (tk.glucodata.drivers.futan.FutanLogRedaction.isFutanAddress(address)) {
+            return tk.glucodata.drivers.futan.FutanLogRedaction.redactAddress(address);
+        }
         return address;
     }
 

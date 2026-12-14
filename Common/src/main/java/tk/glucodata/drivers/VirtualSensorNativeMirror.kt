@@ -132,6 +132,7 @@ internal class VirtualSensorNativeMirror(
             .toList()
         if (ordered.isEmpty()) return Result(0, 0)
 
+        val loggedSerial = redactedSerial(sensorSerial, logLabel)
         val existingCapacity = readCapacityMinutes(sensorSerial)
         val boundedMinutes = if (existingCapacity > 0) minOf(windowMinutes, existingCapacity) else windowMinutes
         val startSeconds = openWindow(
@@ -151,7 +152,7 @@ internal class VirtualSensorNativeMirror(
             Log.i(
                 TAG,
                 "Skipped ${ordered.size - writable.size} $logLabel points outside the native " +
-                    "mirror window of $sensorSerial (start=$startSeconds)"
+                    "mirror window of $loggedSerial (start=$startSeconds)"
             )
         }
         if (writable.isEmpty()) return Result(0, 0)
@@ -169,7 +170,7 @@ internal class VirtualSensorNativeMirror(
             primaryIsResolved,
         )
         if (stored <= 0) {
-            Log.w(TAG, "Native mirror stored no $logLabel points for $sensorSerial")
+            Log.w(TAG, "Native mirror stored no $logLabel points for $loggedSerial")
         }
         return Result(stored, writable.size)
     }
@@ -186,11 +187,7 @@ internal class VirtualSensorNativeMirror(
         windowMinutes: Int,
         allowRebase: Boolean,
     ): Long {
-        val loggedSerial = if (logLabel.equals("Futan", ignoreCase = true)) {
-            tk.glucodata.drivers.futan.FutanLogRedaction.redactSerial(sensorSerial)
-        } else {
-            tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
-        }
+        val loggedSerial = redactedSerial(sensorSerial, logLabel)
         val existing = readShellStartSeconds(sensorSerial)
         if (existing <= 0L) {
             val start = maxOf(oldestSeconds - 60L, newestSeconds - windowMinutes * 60L + 60L).coerceAtLeast(1L)
@@ -212,4 +209,11 @@ internal class VirtualSensorNativeMirror(
         // ever lowers an existing start, so the window may not be where we put it.
         return readShellStartSeconds(sensorSerial)
     }
+
+    private fun redactedSerial(sensorSerial: String, logLabel: String): String =
+        if (logLabel.equals("Futan", ignoreCase = true)) {
+            tk.glucodata.drivers.futan.FutanLogRedaction.redactSerial(sensorSerial)
+        } else {
+            tk.glucodata.drivers.futan.FutanLogRedaction.redactIfFutan(sensorSerial) ?: sensorSerial
+        }
 }

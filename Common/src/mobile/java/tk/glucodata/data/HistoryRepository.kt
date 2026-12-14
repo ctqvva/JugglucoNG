@@ -2566,7 +2566,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 removedCount
             } catch (e: Exception) {
                 Log.e(TAG, "Error deleting future readings for $sensorSerial after $timestampExclusive", e)
-                0
+                throw e
             }
         }
     }

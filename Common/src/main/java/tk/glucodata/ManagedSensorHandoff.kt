@@ -152,6 +152,7 @@ object ManagedSensorHandoff {
             val localFutanId = FutanPersistence.getSerialNumber(ctx).trim().takeIf { it.isNotEmpty() }
             val applyFutan = hasFutanEntries && shouldApplyFutanHandoff(
                 incomingFutanId = incomingFutanId,
+                declaredSensorId = managedSensor,
                 readsHere = { SensorOwnershipRuntime.readsLocally(it) },
             )
             if (hasFutanEntries && !applyFutan) {
@@ -578,9 +579,11 @@ internal fun shouldApplyMedtrumHandoff(
  */
 internal fun shouldApplyFutanHandoff(
     incomingFutanId: String?,
+    declaredSensorId: String?,
     readsHere: (String) -> Boolean,
 ): Boolean {
-    if (incomingFutanId.isNullOrBlank()) return false
+    if (incomingFutanId.isNullOrBlank() || !FutanPersistence.isValidSn(incomingFutanId)) return false
+    if (declaredSensorId == null || !SensorIdentity.matches(declaredSensorId, incomingFutanId)) return false
     if (readsHere(incomingFutanId)) return false
     return true
 }

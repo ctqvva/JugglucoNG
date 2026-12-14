@@ -88,7 +88,6 @@ fun FutanSetupWizard(
         snInput = payload.serialNumber
         keyInput = payload.authKeyHex
         macInput = payload.mac
-        credentialsEdited = true
         scanRejection = false
         failed = false
         return true
