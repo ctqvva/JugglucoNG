@@ -152,6 +152,17 @@ class BioeParserTests {
     }
 
     @Test
+    fun frameLengthFollowsTheCommandHeader() {
+        assertEquals(12, BioeParser.frameLength(hex("8aa80200")))
+        assertEquals(8, BioeParser.frameLength(hex("8aa80900")))
+        assertEquals(208, BioeParser.frameLength(hex("8aa80a0664006400")))
+        assertEquals(207, BioeParser.frameLength(hex("8aa8040001006400")))
+        assertEquals(-1, BioeParser.frameLength(hex("8aa80a0664")))
+        assertEquals(0, BioeParser.frameLength(hex("8aa80d00")))
+        assertEquals(0, BioeParser.frameLength(hex("aabb02")))
+    }
+
+    @Test
     fun calibrationRejectsMissingOrNegativeK() {
         assertFalse(BioeCalibration(0.0, -33.0).isUsable)
         assertFalse(BioeCalibration(-1.0, -33.0).isUsable)

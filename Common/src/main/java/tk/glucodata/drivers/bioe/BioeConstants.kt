@@ -29,6 +29,7 @@ object BioeConstants {
     const val SAMPLE_INTERVAL_MS = 60_000L
     const val HISTORY_PAGE_SIZE = 100
     const val MAX_FLASH_REQUEST = 100
+    const val REQUESTED_MTU = 220
 
     const val MGDL_PER_MMOL = 18.0182f
     const val SENSOR_GEN = 0

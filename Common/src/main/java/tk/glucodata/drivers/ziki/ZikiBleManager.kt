@@ -812,6 +812,7 @@ class ZikiBleManager(
                     logLabel = "Ziki",
                     backfill = true,
                     mirrorToNative = true,
+                    mirrorPrimaryIsResolved = false,
                     source = tk.glucodata.GlucoseReadingSource.SENSOR,
                     nativeFamily = ManagedSensorUiFamily.ZIKI,
                     failOnStorageError = true,
@@ -984,6 +985,7 @@ class ZikiBleManager(
         clearSetupTimeout()
         phase = Phase.ERROR
         runCatching { closeGattTransport() }
+        resetSession()
         scheduleReconnect(nextReconnectDelay())
     }
 
@@ -991,6 +993,7 @@ class ZikiBleManager(
         Log.w(TAG, "Dropping link: $reason")
         phase = Phase.IDLE
         runCatching { closeGattTransport() }
+        resetSession()
         scheduleReconnect(RECONNECT_DELAY_MS)
     }
 
