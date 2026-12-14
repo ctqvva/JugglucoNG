@@ -105,6 +105,9 @@ interface ReadingDisplayDao {
     @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE timestamp >= :startTime")
     suspend fun mainLineOwners(startTime: Long): List<ReadingDisplayOwner>
 
+    @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE timestamp BETWEEN :startTime AND :endTime")
+    suspend fun mainLineOwnersBetween(startTime: Long, endTime: Long): List<ReadingDisplayOwner>
+
     /** The newest minute already recorded, so a seal pass resumes rather than rescans. */
     @Query("SELECT MAX(timestamp) FROM reading_display")
     suspend fun getNewestSealedMinute(): Long?
