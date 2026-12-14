@@ -261,6 +261,10 @@ fun SensorScreen(
     var showAnytimeWizard by remember { mutableStateOf(false) }
     var showOttaiWizard by remember { mutableStateOf(false) }
     var showMedtrumWizard by remember { mutableStateOf(false) }
+    var showBioeWizard by remember { mutableStateOf(false) }
+    var showScgmWizard by remember { mutableStateOf(false) }
+    var showNovoWizard by remember { mutableStateOf(false) }
+    var showZikiWizard by remember { mutableStateOf(false) }
 
     val openWizard: (tk.glucodata.ui.components.SensorType) -> Unit = { type ->
         when (type) {
@@ -275,6 +279,10 @@ fun SensorScreen(
             tk.glucodata.ui.components.SensorType.ANYTIME -> showAnytimeWizard = true
             tk.glucodata.ui.components.SensorType.OTTAI -> showOttaiWizard = true
             tk.glucodata.ui.components.SensorType.MEDTRUM -> showMedtrumWizard = true
+            tk.glucodata.ui.components.SensorType.BIOE -> showBioeWizard = true
+            tk.glucodata.ui.components.SensorType.SCGM -> showScgmWizard = true
+            tk.glucodata.ui.components.SensorType.NOVO -> showNovoWizard = true
+            tk.glucodata.ui.components.SensorType.ZIKI -> showZikiWizard = true
         }
     }
 
@@ -296,6 +304,10 @@ fun SensorScreen(
         if (tk.glucodata.ui.components.SensorType.ANYTIME !in allowed) showAnytimeWizard = false
         if (tk.glucodata.ui.components.SensorType.OTTAI !in allowed) showOttaiWizard = false
         if (tk.glucodata.ui.components.SensorType.MEDTRUM !in allowed) showMedtrumWizard = false
+        if (tk.glucodata.ui.components.SensorType.BIOE !in allowed) showBioeWizard = false
+        if (tk.glucodata.ui.components.SensorType.SCGM !in allowed) showScgmWizard = false
+        if (tk.glucodata.ui.components.SensorType.NOVO !in allowed) showNovoWizard = false
+        if (tk.glucodata.ui.components.SensorType.ZIKI !in allowed) showZikiWizard = false
         if (allowed.isEmpty()) showSensorPicker = false
     }
     val canAddSensor = allowedSensorTypes == null || allowedSensorTypes.isNotEmpty()
@@ -408,6 +420,54 @@ fun SensorScreen(
             onNavigateToReadiness = onNavigateToReadiness,
             onComplete = {
                 showMedtrumWizard = false
+                viewModel.refreshSensors()
+            }
+        )
+        return
+    }
+
+    if (showBioeWizard) {
+        tk.glucodata.ui.setup.BioeSetupWizard(
+            onDismiss = { showBioeWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showBioeWizard = false
+                viewModel.refreshSensors()
+            }
+        )
+        return
+    }
+
+    if (showScgmWizard) {
+        tk.glucodata.ui.setup.ScgmSetupWizard(
+            onDismiss = { showScgmWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showScgmWizard = false
+                viewModel.refreshSensors()
+            }
+        )
+        return
+    }
+
+    if (showNovoWizard) {
+        tk.glucodata.ui.setup.NovoSetupWizard(
+            onDismiss = { showNovoWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showNovoWizard = false
+                viewModel.refreshSensors()
+            }
+        )
+        return
+    }
+
+    if (showZikiWizard) {
+        tk.glucodata.ui.setup.ZikiSetupWizard(
+            onDismiss = { showZikiWizard = false },
+            onNavigateToReadiness = onNavigateToReadiness,
+            onComplete = {
+                showZikiWizard = false
                 viewModel.refreshSensors()
             }
         )

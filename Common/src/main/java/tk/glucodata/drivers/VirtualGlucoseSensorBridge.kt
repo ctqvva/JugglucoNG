@@ -140,6 +140,7 @@ object VirtualGlucoseSensorBridge {
         backfill: Boolean = true,
         nearDuplicateWindowMs: Long = 0L,
         mirrorToNative: Boolean = false,
+        mirrorPrimaryIsResolved: Boolean = true,
         source: String = GlucoseReadingSource.SENSOR,
         nativeFamily: ManagedSensorUiFamily = ManagedSensorUiFamily.GENERIC,
         failOnStorageError: Boolean = false,
@@ -158,7 +159,13 @@ object VirtualGlucoseSensorBridge {
         // addressed by minute slot and idempotent, so re-offering the whole page
         // each poll is what refills a mirror that started out behind.
         if (mirrorToNative) {
-            mirrorIntoNative(sensorSerial, validReadings, logLabel, nativeFamily)
+            mirrorIntoNative(
+                sensorSerial,
+                validReadings,
+                logLabel,
+                nativeFamily,
+                primaryIsResolved = mirrorPrimaryIsResolved,
+            )
         }
         val latestRoomTimestamp = if (backfill) 0L else HistorySyncAccess.getLatestTimestampForSensor(sensorSerial)
         val existingTimestamps = if (nearDuplicateWindowMs > 0L) {
