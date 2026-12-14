@@ -841,6 +841,7 @@ private fun List<GlucosePoint>.sliceByTimestampRange(startMillis: Long, endMilli
 fun DashboardChartSection(
     modifier: Modifier,
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
@@ -913,6 +914,7 @@ fun DashboardChartSection(
                 // viewport moves to the live edge when the first data arrives.
                 InteractiveGlucoseChart(
                     fullData = glucoseHistory,
+                    selectionRevision = selectionRevision,
                     primarySensorId = primarySensorId,
                     dataBounds = dataBounds,
                     onVisibleRangeChanged = onVisibleRangeChanged,
@@ -1094,6 +1096,7 @@ internal fun DrawScope.drawDashboardCursorMarkers(
 @Composable
 fun InteractiveGlucoseChart(
     fullData: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
@@ -1350,7 +1353,7 @@ fun InteractiveGlucoseChart(
     val isMmol = if (unit.isNotEmpty()) tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) else tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
     val resolutionInputs = remember(
         safeData, multiSensorDisplay, graphSmoothingMinutes, graphCollapseMinutes,
-        mainSensorOwnership, calibrationRevision, settlingDisplay, viewMode, inputHasCalibration,
+        mainSensorOwnership, calibrationRevision, selectionRevision, settlingDisplay, viewMode, inputHasCalibration,
         hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol,
     ) {
         ChartResolutionInputs(
@@ -1360,6 +1363,7 @@ fun InteractiveGlucoseChart(
             graphCollapseMinutes = graphCollapseMinutes,
             mainSensorOwnership = mainSensorOwnership,
             calibrationRevision = calibrationRevision,
+            selectionRevision = selectionRevision,
             settlingDisplay = settlingDisplay,
             viewMode = viewMode,
             hasCalibration = inputHasCalibration,
@@ -1956,12 +1960,10 @@ fun InteractiveGlucoseChart(
         // Separately from the model: a change that redraws nothing leaves an
         // equal model, and a write under the old revision is refused.
         renderedInputs.calibrationRevision,
+        renderedInputs.selectionRevision,
     ) {
         if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
         if (!resolutionCurrent) return@LaunchedEffect
-        // A primary change can finish reconciling Room while this old
-        // viewport is still settling, before its replacement reaches Compose.
-        val selectionRevision = tk.glucodata.MultiSensorSelection.revision.value
         kotlinx.coroutines.delay(PresentedMinuteRecorder.SETTLE_MS)
 
         val viewportStart = centerTime - visibleDuration / 2L
@@ -1985,7 +1987,7 @@ fun InteractiveGlucoseChart(
             }
         }
         PresentedMinuteRecorder.recordVisible(
-            presentedRecorderRepository, visible, renderedInputs.calibrationRevision, selectionRevision
+            presentedRecorderRepository, visible, renderedInputs
         )
     }
 

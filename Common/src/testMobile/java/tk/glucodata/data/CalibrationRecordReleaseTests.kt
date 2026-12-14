@@ -26,6 +26,7 @@ import tk.glucodata.chart.ChartLaneKind
 import tk.glucodata.ui.ChartResolutionInputs
 import tk.glucodata.ui.MultiSensorDisplayData
 import tk.glucodata.ui.PeerSensorSeries
+import tk.glucodata.ui.PresentedMinuteRecorder
 import tk.glucodata.ui.resolveDashboardChart
 import tk.glucodata.data.calibration.CalibrationArchiveTestApplication
 import tk.glucodata.data.calibration.CalibrationDatabase
@@ -245,6 +246,25 @@ class CalibrationRecordReleaseTests {
     }
 
     @Test
+    fun backfillDuringRecalculationInvalidatesEvenAnUnrecordedSmoothingNeighbour() = runBlocking {
+        val start = now - HOUR
+        val sample = start + MINUTE
+        DataSmoothing.setMinutes(Applic.app, 3)
+        fun reading(offset: Int, value: Float) = HistoryReading(
+            timestamp = start + offset * MINUTE, sensorSerial = OTTAI, value = value, rawValue = value, rate = null,
+        )
+        database.historyDao().insertAll(listOf(reading(0, 100f), reading(1, 100f)))
+        display.sealAll(listOf(record(sample, 80f, now)))
+        var attempts = 0
+        EditableDisplayHistory(database) {
+            if (attempts++ == 0) database.historyDao().insertAll(listOf(reading(2, 160f)))
+        }.recalibrate { _, _ -> true }
+        assertEquals(120f, recorded().getValue(sample), 0.01f)
+        assertEquals(setOf(sample), recorded().keys)
+        assertEquals(2, attempts)
+    }
+
+    @Test
     fun explicitPriorityChangeRevisesOnlyPresentedCoverageAndSkipsMissingHistory() = runBlocking {
         val start = now - HOUR
         val locked = now - 4 * HOUR
@@ -259,13 +279,24 @@ class CalibrationRecordReleaseTests {
         MultiSensorSelection.setSelectedOrder(listOf(AIDEX, OTTAI))
         HistoryRepository.primaryChanged(OTTAI)
         assertTrue(display.getAllSince(0).all { it.sensorSerial == AIDEX })
-        val previousSelection = MultiSensorSelection.revision.value
+        val oldChart = resolveDashboardChart(ChartResolutionInputs(
+            listOf(tk.glucodata.ui.GlucosePoint(100f, "", start, sensorSerial = AIDEX)),
+            MultiSensorDisplayData.EMPTY, 0, 0, repository.mainSensorOwnership(startTime = start),
+            CalibrationManager.revision.value, 0, false, false, AIDEX, 0, isMmol = false,
+            selectionRevision = MultiSensorSelection.revision.value,
+        ))
         MultiSensorSelection.moveToFront(OTTAI)
         HistoryRepository.primaryChanged(OTTAI)
-        assertNull(repository.recordPresentedMinutes(
-            listOf(HistoryRepository.PresentedMinute(start, 100f, AIDEX, 0)),
-            CalibrationManager.revision.value, previousSelection,
-        ))
+        // Reopening a retained chart starts a fresh recording effect after the
+        // change. It must still submit the revision that produced its points.
+        PresentedMinuteRecorder.reset()
+        val visible = oldChart.chartModel.presentedMainValues(start, start + MINUTE).map {
+            HistoryRepository.PresentedMinute(it.minuteMs, it.value, it.sensorId, it.viewMode)
+        }
+        assertEquals(1, visible.size)
+        val inputs = checkNotNull(oldChart.inputs)
+        assertEquals(0, PresentedMinuteRecorder.recordVisible(repository, visible, inputs))
+        assertNull(repository.recordPresentedMinutes(visible, inputs.calibrationRevision, inputs.selectionRevision))
         val after = display.getAllSince(0).associateBy { it.timestamp }
         assertEquals(AIDEX, after.getValue(locked).sensorSerial)
         assertNull(after[start + 18 * MINUTE])

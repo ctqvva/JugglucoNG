@@ -43,6 +43,7 @@ internal class ChartResolutionInputs(
     val primaryColorArgb: Int,
     val isMmol: Boolean = true,
     val settlingDisplay: Boolean = false,
+    val selectionRevision: Long = -1L,
 ) {
     /** Old primary + new peers (or the reverse) can briefly name the same sensor twice. */
     fun isCoherent(): Boolean = !settlingDisplay && (primarySerial == null || multiSensorDisplay.series.none {
@@ -56,6 +57,7 @@ internal class ChartResolutionInputs(
             graphCollapseMinutes == other.graphCollapseMinutes &&
             mainSensorOwnership === other.mainSensorOwnership &&
             calibrationRevision == other.calibrationRevision &&
+            selectionRevision == other.selectionRevision &&
             settlingDisplay == other.settlingDisplay &&
             viewMode == other.viewMode &&
             hasCalibration == other.hasCalibration &&
