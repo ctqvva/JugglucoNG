@@ -385,6 +385,7 @@ private fun JournalRoute(
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -438,6 +439,7 @@ private fun JournalRoute(
         calibrations = calibrations,
         journalEntries = journalEntries,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
+        heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,
@@ -832,9 +834,11 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
+        heartRate = heartRateChartView != HeartRateChartView.OFF,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&

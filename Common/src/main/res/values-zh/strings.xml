@@ -3793,4 +3793,14 @@
     <string name="anytime_setup_qr_invalid">这不是有效的 Anytime 校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
     <string name="anytime_setup_qr_wrong_label">这似乎是产品/UDI 标签，而不是校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
     <string name="anytime_setup_qr_accepted">已接受校准二维码 · K=%1$s R=%2$s · %3$d 天</string>
+    <string name="heart_rate_chart_title">图表上的心率</string>
+    <string name="heart_rate_chart_desc">来自 Health Connect 的心率</string>
+    <string name="heart_rate_chart_off">关闭</string>
+    <string name="heart_rate_chart_line">曲线</string>
+    <string name="heart_rate_chart_strip">条带</string>
+    <string name="heart_rate_chart_tooltip">点按时</string>
+    <string name="heart_rate_chart_permission_needed">在 Health Connect 中允许心率</string>
+    <string name="heart_rate_tooltip_value">%1$d 次/分 (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d 次/分</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>
