@@ -89,6 +89,7 @@ class CalibrationRecordReleaseTests {
         CalibrationManager.loadCalibrations()
         database = HistoryDatabase.getInstance(context)
         repository = HistoryRepository(context)
+        database.historyDao().deleteAllReadings()
         display.deleteAll()
     }
 
@@ -262,6 +263,96 @@ class CalibrationRecordReleaseTests {
         assertEquals(120f, recorded().getValue(sample), 0.01f)
         assertEquals(setOf(sample), recorded().keys)
         assertEquals(2, attempts)
+    }
+
+    @Test fun explicitSelectionUsesTheLastLockWithoutChangingIt() = runBlocking {
+        val left = now - 3 * HOUR
+        val locked = record(left, 137f, now)
+        display.sealAll(listOf(locked) + (1..5).map { record(left + it * MINUTE, 90f, now, AIDEX) })
+        database.historyDao().insertAll(listOf(HistoryReading(
+            timestamp = left + 5 * MINUTE, sensorSerial = OTTAI, value = 110f, rawValue = 110f, rate = null,
+        )))
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        // Same phone bridge used for an explicit watch selection.
+        MobileHistorySyncBridge.primaryChanged(OTTAI)
+        val active = withTimeout(5_000) { display.getFlow(left).first { it.size == 2 } }
+        assertEquals(0, display.markCovered(listOf(left), left))
+        assertEquals(locked, active.first())
+        assertEquals(110f, active.last().displayMgdl, 0f)
+        assertEquals(active, display.getRecoveryPage(0, 100))
+        assertEquals(active, display.getPageAfter(0, 100))
+        assertEquals(6, display.presentationSlots(left, now).size)
+        val ownership = repository.mainSensorOwnership(left, now + HOUR)
+        assertTrue((0..5).all { ownership.mainSensorAt(left + it * MINUTE) == OTTAI })
+    }
+
+    @Test fun integratedReplayChangesOnlyAnUnrecordedSmoothingNeighbour() = runBlocking {
+        val start = now - HOUR
+        DataSmoothing.setMinutes(Applic.app, 3)
+        val rows = (0..2).map { HistoryReading(
+            timestamp = start + it * MINUTE, sensorSerial = AIDEX, value = 100f, rawValue = 90f, rate = null,
+        ) }
+        database.historyDao().insertAll(rows)
+        display.sealAll(listOf(record(start + MINUTE, 100f, now, AIDEX)))
+        assertTrue(repository.storeReadingsReplacingSensorBuckets(
+            AIDEX, listOf(rows.last().copy(value = 160f)), MINUTE, invalidateAutoDisplayRecords = true,
+        ))
+        assertEquals(mapOf(start + MINUTE to 120f), recorded())
+    }
+
+    @Test fun threeMinuteRoundTripOffScreen() = roundTrip(3, 0)
+    @Test fun fiveMinuteRoundTripOffScreen() = roundTrip(5, 0)
+    @Test fun offsetRoundTripOffScreen() = roundTrip(5, 2)
+    @Test fun offsetRoundTripWithAnIntermediateChartVisit() = roundTrip(5, 2, revisit = true)
+
+    private fun roundTrip(interval: Int, phase: Int, revisit: Boolean = false) = runBlocking {
+        val start = now - 2 * HOUR
+        val minutes = (0 until 60).map { start + it * MINUTE }
+        val slow = (phase until 60 step interval).map { minutes[it] }
+        fun reading(t: Long, sensor: String, value: Float) = HistoryReading(
+            timestamp = t, sensorSerial = sensor, value = value, rawValue = value, rate = null,
+        )
+        // Source data also exists just outside the presentation.
+        database.historyDao().insertAll((minutes + (start + HOUR)).map { reading(it + 5_000, OTTAI, 100f) } +
+            slow.map { reading(it + 47_000, AIDEX, 150f) })
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        repository.recordPresentedMinutes(minutes.map { HistoryRepository.PresentedMinute(it, 100f, OTTAI, 0) })
+        MultiSensorSelection.moveToFront(AIDEX)
+        if (revisit) {
+            repository.recordPresentedMinutes(slow.map { HistoryRepository.PresentedMinute(it, 150f, AIDEX, 0) })
+        } else {
+            HistoryRepository.primaryChanged(AIDEX)
+        }
+        val sparse = display.getAllSince(start)
+        assertEquals(slow, sparse.filter { it.sensorSerial == AIDEX }.map { it.timestamp })
+        assertEquals(slow, sparse.filter { it.timestamp in slow.first()..slow.last() }.map { it.timestamp })
+        if (phase != 0) {
+            // Editing the displaced sensor cannot reactivate covered minutes.
+            addPastCalibration()
+            assertEquals(sparse.map { it.timestamp }, recorded().keys.toList())
+            removeCalibration()
+            assertEquals(sparse.map { it.timestamp }, recorded().keys.toList())
+        }
+        MultiSensorSelection.moveToFront(OTTAI)
+        HistoryRepository.primaryChanged(OTTAI)
+        assertEquals(60, recorded().size)
+        assertEquals(minutes, recorded().keys.toList())
+        addPastCalibration()
+        val corrected = recorded()
+        assertTrue(corrected.values.all { it > 100f })
+        // No viewport passes. Move all sixty minutes past the lock, reopen
+        // and change the calibration again while the other sensor is primary.
+        CalibrationManager.setDisplaySealGraceHours(1)
+        MultiSensorSelection.moveToFront(AIDEX)
+        HistoryRepository.primaryChanged(AIDEX)
+        CalibrationManager.addCalibration(start - MINUTE, 100f, 90f, 108f, sensorId = OTTAI)
+        val reopened = HistoryRepository(database)
+        assertEquals(corrected, recorded())
+        val stats = reopened.getDisplayHistoryForStats(AIDEX, start).filter { it.timestamp < start + HOUR }
+        assertEquals(minutes.map { it + 5_000 }, stats.map { it.timestamp })
+        assertEquals(corrected.values.toList(), stats.map { it.sealedDisplayValue })
+        val chart = reopened.getHistoryForSensor(OTTAI, start)
+        assertEquals(corrected.values.toList() + listOf(null), chart.map { it.sealedDisplayValue })
     }
 
     @Test

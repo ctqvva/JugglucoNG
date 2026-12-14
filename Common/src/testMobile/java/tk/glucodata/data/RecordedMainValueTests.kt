@@ -95,12 +95,16 @@ class RecordedMainValueTests {
             dao.contains("WHERE timestamp = :timestamp AND timestamp > :sealHorizon"),
         )
         assertEquals(
-            "only a grace revision and a calibration release can update the table",
-            2,
+            "only a grace revision, covered slot and calibration release can update the table",
+            3,
             Regex("UPDATE reading_display").findAll(dao).count(),
         )
         assertTrue(dao.contains("UPDATE reading_display SET displayMgdl = \${ReadingDisplay.RELEASED} "))
         assertFalse(record(NOW).copy(displayMgdl = ReadingDisplay.RELEASED).isUsable)
+        val cover = dao.substringAfter("UPDATE reading_display SET displayMgdl = \${ReadingDisplay.COVERED} ")
+            .substringBefore("suspend fun markCovered")
+        assertTrue(cover.contains("WHERE timestamp IN (:minutes) AND timestamp > :sealHorizon"))
+        assertFalse(record(NOW).copy(displayMgdl = ReadingDisplay.COVERED).hasOwner)
     }
 
     /**

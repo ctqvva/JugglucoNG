@@ -47,7 +47,7 @@ data class ReadingDisplay(
     val timestamp: Long,
     /** The sensor whose reading won this minute. Provenance, never a key. */
     val sensorSerial: String,
-    /** The number shown in mg/dL, or [RELEASED] while only the owner remains. */
+    /** Positive mg/dL, [RELEASED] for owner only, or [COVERED] for presentation only. */
     val displayMgdl: Float,
     /** The lane it came from: 1/3 are raw-primary, 0/2 auto-primary. */
     val viewMode: Int,
@@ -89,9 +89,14 @@ data class ReadingDisplay(
     fun isSealedAt(nowMs: Long, graceMs: Long): Boolean = (nowMs - timestamp) >= graceMs
 
     companion object {
-        // The existing column is NOT NULL. Reserve one impossible value for
-        // a released calibration. Never project it into a glucose point.
+        // The existing column is NOT NULL. Neither state is a glucose value.
         internal const val RELEASED = -1f
+
+        // This minute was presented but now lies between a slower main's
+        // samples. Only its key is eligible for another explicit selection
+        // during grace. Its former serial is retained for sensor deletion,
+        // never as an owner. Coverage still comes from real sample pairs.
+        internal const val COVERED = -2f
 
         /**
          * How long a recorded main value stays re-derivable unless the user
