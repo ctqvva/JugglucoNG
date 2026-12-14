@@ -29,7 +29,8 @@ W = 7.0           # trace width
 R_SENSOR = 8.2    # sensor radius
 R_DOT = R_SENSOR * 0.23
 FACE_RADIUS = R_SENSOR * 0.79
-INSET_RADIUS = R_SENSOR * 0.60
+INSET_RADIUS = R_SENSOR * 0.66  # same centerline ratio as the DashboardChart cursor
+DUB_INSET_RADIUS = R_SENSOR * 0.60
 INSET_HALF_WIDTH = R_SENSOR * 0.06
 CUT = 1.0         # gap between trace and sensor, so the trace reads as passing behind it
 CUT_MONO = 1.1    # slightly wider in the single-colour themed icon
@@ -68,6 +69,9 @@ DOT = cursor_disc(R_DOT)
 INSET_INNER = cursor_disc(INSET_RADIUS - INSET_HALF_WIDTH)
 INSET_OUTER = cursor_disc(INSET_RADIUS + INSET_HALF_WIDTH)
 RIM = INSET_OUTER.difference(INSET_INNER)
+DUB_INSET_INNER = cursor_disc(DUB_INSET_RADIUS - INSET_HALF_WIDTH)
+DUB_INSET_OUTER = cursor_disc(DUB_INSET_RADIUS + INSET_HALF_WIDTH)
+DUB_RIM = DUB_INSET_OUTER.difference(DUB_INSET_INNER)
 BELOW = Polygon(list(LINE.coords) + [(108, 108), (0, 108)]).buffer(0)  # two-tone variant only
 
 
@@ -83,6 +87,7 @@ def d(geom):
 
 TRACE_D = d(TRACE.difference(cursor_disc(R_SENSOR + CUT)))
 SENSOR_D, FACE_D, RIM_D, DOT_D, BELOW_D = map(d, (SENSOR, FACE, RIM, DOT, BELOW))
+DUB_RIM_D = d(DUB_RIM)
 MONO_TRACE = TRACE.difference(cursor_disc(R_SENSOR + CUT_MONO))
 # Launcher3 tints the alpha mask. Use disjoint regions so a tinted face never
 # fills either variant's deliberate cutout, including when both themes are light.
@@ -95,14 +100,14 @@ MONO_MAIN = (
 )
 MONO_DUB = (
     (d(MONO_EDGE), 1.0),
-    (d(MONO_FACE_OUTSIDE.union(INSET_INNER.difference(DOT))), 0.85),
+    (d(FACE.difference(DUB_INSET_OUTER).union(DUB_INSET_INNER.difference(DOT))), 0.85),
 )
 
 
 # ------------------------------------------------------------------ colours ---
 MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#FAFBFD', core='#FFFFFF',
             rim='#808894', dot='#0D1430')
-DUB = dict(MAIN, core='#FFC08F', rim='#B98563')  # the same inset, shaded from peach
+DUB = dict(MAIN, core='#FFC08F', rim='#B98563', rim_path=DUB_RIM_D)
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
 
 # ----------------------------------------------------------------- writers ---
@@ -123,7 +128,7 @@ def foreground_xml(c):
         f'    <path android:fillColor="{ARGB(c["line"])}" android:pathData="{TRACE_D}"/>\n'
         f'    <path android:fillColor="{ARGB(c["sensor"])}" android:pathData="{SENSOR_D}"/>\n'
         f'    <path android:fillColor="{ARGB(c["core"])}" android:pathData="{FACE_D}"/>\n'
-        f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{RIM_D}"/>\n'
+        f'    <path android:fillColor="{ARGB(c["rim"])}" android:fillType="evenOdd" android:pathData="{c.get("rim_path", RIM_D)}"/>\n'
         f'    <path android:fillColor="{ARGB(c["dot"])}" android:pathData="{DOT_D}"/>\n</vector>\n')
 
 
@@ -148,7 +153,7 @@ def svg(c, view='18 18 72 72', size=512):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" width="{size}" height="{size}">'
             f'<rect width="108" height="108" fill="{c["bg"]}"/>{below}'
             f'<path d="{TRACE_D}" fill="{c["line"]}"/><path d="{SENSOR_D}" fill="{c["sensor"]}"/>'
-            f'<path d="{FACE_D}" fill="{c["core"]}"/><path d="{RIM_D}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{DOT_D}" fill="{c["dot"]}"/></svg>\n')
+            f'<path d="{FACE_D}" fill="{c["core"]}"/><path d="{c.get("rim_path", RIM_D)}" fill="{c["rim"]}" fill-rule="evenodd"/><path d="{DOT_D}" fill="{c["dot"]}"/></svg>\n')
 
 
 # ------------------------------------------------------- wordmark and lockup ---
