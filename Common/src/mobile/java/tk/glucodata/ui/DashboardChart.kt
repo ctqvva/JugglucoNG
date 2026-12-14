@@ -1201,6 +1201,9 @@ fun InteractiveGlucoseChart(
     val previewWindowReservedPx = with(LocalDensity.current) { previewWindowReservedDp.toPx() }
     val previewWindowReservedIntPx = with(LocalDensity.current) { previewWindowReservedDp.roundToPx() }
     val labelsLiftPx = with(LocalDensity.current) { (4.dp * safeExpandedProgress).toPx() }
+    // Resolve the axis inset outside the oversized chart render lambda.
+    val calibrationAxisBottomInsetPx =
+        chartUnderlayBottomPx + previewWindowReservedPx + labelsLiftPx + 28f
     val chartPlotBottomGapPx = with(LocalDensity.current) { (4.dp * safeExpandedProgress).toPx() }
     val bottomAxisHeightPx = with(LocalDensity.current) { 32.dp.toPx() }
     // The grid that carries on past the chart's top and bottom edges when expanded. It is
@@ -5622,21 +5625,8 @@ fun InteractiveGlucoseChart(
             }
             // Brace removed here to keep subsequent elements inside BoxWithConstraints
 
-            // --- CALIBRATION TOOLTIPS ---
-            // Show permanent tooltips for calibration points in visible range (respects mode)
-            // Keep the timestamp glyph on the same baseline as the Canvas-drawn x-axis labels.
-            // The old implementation positioned the whole chip from the bottom of the chart and
-            // compensated with a guessed dp lift, so the chip's internal Text baseline drifted.
-            val chartTimeLabelBaselinePx = (
-                constraints.maxHeight.toFloat() -
-                    chartUnderlayBottomPx -
-                    previewWindowReservedPx -
-                    labelsLiftPx -
-                    28f
-                ).coerceAtLeast(0f)
-            val calibrationTimestampTextMeasurer = rememberTextMeasurer()
-            val calibrationTimestampTextStyle = MaterialTheme.typography.labelSmall
-            val calibrationTimestampChipHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
+            // Saved calibration markers in the visible range.
+            val calibrationTextMeasurer = rememberTextMeasurer()
             val viewportStartTooltip = overlayViewportStart
             val viewportEndTooltip = overlayViewportEnd
             val visibleCalibrationsTooltip = visibleCalibrations.filter {
@@ -5644,37 +5634,13 @@ fun InteractiveGlucoseChart(
             }
 
             val calibrationLabelLocale = java.util.Locale.getDefault()
-            val calibrationLabelTimeZone = java.util.TimeZone.getDefault()
             visibleCalibrationsTooltip.forEach { cal ->
                 val calXFraction = (cal.timestamp - viewportStartTooltip).toFloat() / overlayDuration
                 val calXOffset = (overlayDataWidthPx * calXFraction).coerceIn(0f, overlayDataWidthPx)
-                // Collapse/scroll changes pixel positions every frame, not these labels.
-                val calTimeStr = remember(cal.timestamp, calibrationLabelLocale, calibrationLabelTimeZone) {
-                    java.text.SimpleDateFormat("HH:mm", calibrationLabelLocale).apply {
-                        timeZone = calibrationLabelTimeZone
-                    }.format(java.util.Date(cal.timestamp))
-                }
                 val calValueStr = remember(cal.userValue, unit, calibrationLabelLocale) {
                     String.format(calibrationLabelLocale, if (unit.contains("mmol", true)) "%.1f" else "%.0f", cal.userValue)
                 }
-                val calibrationTimestampTextLayout = remember(
-                    calTimeStr,
-                    calibrationTimestampTextStyle
-                ) {
-                    calibrationTimestampTextMeasurer.measure(
-                        text = calTimeStr,
-                        style = calibrationTimestampTextStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                val calibrationTimestampTextBaselineOffsetPx =
-                    (calibrationTimestampChipHeightPx - calibrationTimestampTextLayout.size.height) / 2f +
-                        calibrationTimestampTextLayout.firstBaseline
-                val calibrationTimestampChipTopPx =
-                    chartTimeLabelBaselinePx - calibrationTimestampTextBaselineOffsetPx
-
-                val valueTextLayout = calibrationTimestampTextMeasurer.measure(
+                val valueTextLayout = calibrationTextMeasurer.measure(
                     text = calValueStr,
                     style = MaterialTheme.typography.labelMediumEmphasized,
                     maxLines = 1,
@@ -5725,32 +5691,12 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                // Bottom: Time chip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .zIndex(1f) // Below scrubbing tooltip
-                        .offset {
-                            androidx.compose.ui.unit.IntOffset(
-                                x = calXOffset.toInt(),
-                                y = calibrationTimestampChipTopPx.roundToInt()
-                            )
-                        }
-                        .graphicsLayer { translationX = -size.width / 2f }
-                        .height(24.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                            RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = calTimeStr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                CalibrationTimestampChip(
+                    timestamp = cal.timestamp,
+                    xPx = calXOffset,
+                    axisBottomInsetPx = calibrationAxisBottomInsetPx,
+                    textMeasurer = calibrationTextMeasurer,
+                )
             }
 
 
