@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,6 +24,7 @@ import tk.glucodata.data.food.FoodDetailsBackup
 import tk.glucodata.data.food.FoodDetailsEntity
 import tk.glucodata.data.food.FoodLibrary
 import tk.glucodata.data.food.FoodLibraryDatabase
+import tk.glucodata.data.food.recordFoodRestoreCommit
 import tk.glucodata.data.food.FoodPortions
 import tk.glucodata.data.journal.JournalFoodEntity
 import tk.glucodata.data.journal.JournalInsulinPresetEntity
@@ -77,19 +80,10 @@ object SettingsExporter {
         val journalFoods: Int
     )
 
-    private data class JournalRestoreData(
-        val entries: List<JournalEntryEntity>,
-        val insulinPresets: List<JournalInsulinPresetEntity>,
-        val foods: List<JournalFoodEntity>?,
-        val foodDetails: List<FoodDetailsEntity>,
-        val cloneTombstones: List<CloneJournalTombstoneEntity>
-    )
-
-    private data class ValidatedImport(
-        val preferences: JSONObject,
-        val nativeFiles: JSONObject,
-        val journal: JournalRestoreData?,
-        val preferenceValueCount: Int
+    private data class JournalImportSummary(
+        val entries: Int = 0,
+        val insulinPresets: Int = 0,
+        val foods: Int = 0
     )
 
     private sealed interface ValidatedPreferenceValue {
@@ -193,8 +187,12 @@ object SettingsExporter {
                 val payload = read(appContext)
                 val validated = parseImport(payload, requireJournalData)
                 val summary = importMutex.withLock {
-                    restoreSettings(appContext, validated, writeNativeFile, replaceNativeFile)
+                    coroutineContext.ensureActive()
+                    withContext(NonCancellable) {
+                        restoreSettings(appContext, validated, writeNativeFile, replaceNativeFile)
+                    }
                 }
+                coroutineContext.ensureActive()
                 Result.success(summary)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -202,13 +200,6 @@ object SettingsExporter {
                 Log.e(TAG, "Settings import failed", failure)
                 Result.failure(failure)
             }
-            coroutineContext.ensureActive()
-            Result.success(summary)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            Log.e(TAG, "Settings import failed", failure)
-            Result.failure(failure)
         }
     }
 
@@ -352,6 +343,14 @@ object SettingsExporter {
         val parsedInsulins = insulinPresets.toInsulinPresets()
         val parsedFoods = foods?.toFoods().orEmpty()
         val parsedTombstones = cloneTombstonesArray?.toCloneTombstones().orEmpty()
+
+        requireUnique("journal entry IDs", parsedEntries.map { it.id }.filter { it != 0L })
+        requireUnique("journal source IDs", parsedEntries.mapNotNull { it.sourceRecordId })
+        requireUnique("journal recovery IDs", parsedEntries.mapNotNull { it.recoveryId })
+        requireUnique("insulin preset IDs", parsedInsulins.map { it.id }.filter { it != 0L })
+        requireUnique("food IDs", parsedFoods.map { it.id }.filter { it != 0L })
+        requireUnique("food detail IDs", parsedFoodDetails.map { it.foodId })
+        requireUnique("Clone tombstone IDs", parsedTombstones.map { it.entryId })
 
         return ValidatedJournalData(
             entries = parsedEntries,
@@ -992,74 +991,50 @@ object SettingsExporter {
         val historyDatabase = HistoryDatabase.getInstance(context)
         val journalDao = historyDatabase.journalDao()
         val foodDatabase = if (journalData.hasFoods) FoodLibraryDatabase.getInstance(context) else null
-        val foodDetailsDao = foodDatabase?.foodDetailsDao()
-        val foodLibrary = foodDetailsDao?.let { FoodLibrary(journalDao, it) }
+        val foodLibrary = foodDatabase?.let { FoodLibrary(historyDatabase, it) }
         val restoredFoodIds = journalData.foods.mapTo(HashSet()) { it.id }
         val detailsToStore = journalData.foodDetails.filter { it.foodId in restoredFoodIds }
+        var nativeFileCount = 0
 
-        suspend fun runInsideFoodLock(): Pair<JournalImportSummary, Int> {
-            val previousFoodDetails = foodDetailsDao?.getAll()
-            var foodDetailsMutated = false
-            try {
-                val nativeFileCount = historyDatabase.withTransaction {
-                    journalDao.deleteAllEntries()
-                    journalDao.deleteAllInsulinPresets()
-                    journalDao.deleteAllCloneJournalTombstones()
-                    if (journalData.hasFoods) {
-                        journalDao.deleteAllFoods()
-                        if (journalData.foods.isNotEmpty()) {
-                            journalDao.insertFoods(journalData.foods.sortedBy { it.id == 0L })
-                        }
-                    }
-                    if (journalData.insulinPresets.isNotEmpty()) {
-                        journalDao.insertInsulinPresets(journalData.insulinPresets.sortedBy { it.id == 0L })
-                    }
-                    if (journalData.entries.isNotEmpty()) {
-                        journalDao.upsertEntries(journalData.entries.sortedBy { it.id == 0L })
-                    }
-                    if (journalData.cloneTombstones.isNotEmpty()) {
-                        journalDao.upsertCloneJournalTombstones(journalData.cloneTombstones)
-                    }
-                    if (foodDatabase != null && foodDetailsDao != null) {
-                        foodDetailsMutated = true
-                        foodDatabase.withTransaction {
-                            foodDetailsDao.deleteAll()
-                            if (detailsToStore.isNotEmpty()) {
-                                foodDetailsDao.upsertAll(detailsToStore)
-                            }
-                        }
-                    }
-                    // Commit staged native files before releasing the Room transaction so any
-                    // native write/sync failure automatically rolls back all journal tables.
-                    commitNativeFiles()
-                }
-                return JournalImportSummary(
-                    entries = journalData.entries.size,
-                    insulinPresets = journalData.insulinPresets.size,
-                    foods = if (journalData.hasFoods) journalData.foods.size else 0
-                ) to nativeFileCount
-            } catch (failure: Throwable) {
-                if (foodDetailsMutated && foodDatabase != null && foodDetailsDao != null && previousFoodDetails != null) {
-                    try {
-                        foodDatabase.withTransaction {
-                            foodDetailsDao.deleteAll()
-                            if (previousFoodDetails.isNotEmpty()) {
-                                foodDetailsDao.upsertAll(previousFoodDetails)
-                            }
-                        }
-                    } catch (rollbackFailure: Throwable) {
-                        failure.addSuppressed(rollbackFailure)
+        suspend fun commitJournal(foodRestoreToken: String?) {
+            historyDatabase.withTransaction {
+                journalDao.deleteAllEntries()
+                journalDao.deleteAllInsulinPresets()
+                journalDao.deleteAllCloneJournalTombstones()
+                if (journalData.hasFoods) {
+                    journalDao.deleteAllFoods()
+                    if (journalData.foods.isNotEmpty()) {
+                        journalDao.insertFoods(journalData.foods.sortedBy { it.id == 0L })
                     }
                 }
-                throw failure
+                if (journalData.insulinPresets.isNotEmpty()) {
+                    journalDao.insertInsulinPresets(journalData.insulinPresets.sortedBy { it.id == 0L })
+                }
+                if (journalData.entries.isNotEmpty()) {
+                    journalDao.upsertEntries(journalData.entries.sortedBy { it.id == 0L })
+                }
+                if (journalData.cloneTombstones.isNotEmpty()) {
+                    journalDao.upsertCloneJournalTombstones(journalData.cloneTombstones)
+                }
+                if (foodRestoreToken != null) {
+                    historyDatabase.recordFoodRestoreCommit(foodRestoreToken)
+                }
+                // Commit staged native files before releasing the Room transaction so any
+                // native write/sync failure automatically rolls back all journal tables.
+                nativeFileCount = commitNativeFiles()
             }
         }
 
-        return if (foodLibrary != null) {
-            foodLibrary.withWrites { runInsideFoodLock() }
+        if (foodLibrary != null) {
+            foodLibrary.restoreWithJournal(detailsToStore) { token -> commitJournal(token) }
         } else {
-            runInsideFoodLock()
+            commitJournal(null)
         }
+        return JournalImportSummary(
+            entries = journalData.entries.size,
+            insulinPresets = journalData.insulinPresets.size,
+            foods = if (journalData.hasFoods) journalData.foods.size else 0
+        ) to nativeFileCount
     }
 
     private fun JournalEntryEntity.toJson(): JSONObject {
@@ -1254,6 +1229,10 @@ object SettingsExporter {
     private fun JSONObject.requireRawField(name: String, label: String): Any {
         require(has(name) && !isNull(name)) { "Missing value for $label" }
         return opt(name) ?: throw IllegalArgumentException("Missing value for $label")
+    }
+
+    private fun requireUnique(label: String, ids: List<Any>) {
+        require(ids.toSet().size == ids.size) { "Duplicate $label in settings backup" }
     }
 
     private fun JSONObject.strictLong(name: String): Long? {

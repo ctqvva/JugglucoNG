@@ -13,6 +13,9 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -513,6 +516,26 @@ class SettingsExporterValidationTests {
         assertExistingStatePreserved()
         assertEquals(settingsInodeBefore, fileKey(settingsFile))
         assertFalse(File(context.filesDir, "orbackup.dat").exists())
+        assertNoTempFilesLeft()
+    }
+
+    @Test
+    fun cancelledImportAfterFoodCommitRestoresFoodDetails() = runBlocking {
+        lateinit var importJob: Job
+        importJob = launch {
+            SettingsExporter.importPayloadForTest(
+                context = context,
+                payload = validV4Payload(entryId = 99L),
+                replaceNativeFile = { _, _, _, _ ->
+                    importJob.cancel()
+                    throw CancellationException("simulated cancellation during native commit")
+                }
+            )
+        }
+        importJob.join()
+
+        assertTrue(importJob.isCancelled)
+        assertExistingStatePreserved()
         assertNoTempFilesLeft()
     }
 
