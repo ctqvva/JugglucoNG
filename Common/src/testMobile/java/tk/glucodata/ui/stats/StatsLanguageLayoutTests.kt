@@ -1,5 +1,7 @@
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.formatDisplayPercent
+
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
@@ -46,7 +48,13 @@ class StatsLanguageLayoutTests {
     private val originalLocale = Locale.getDefault()
     @After fun restoreLocale() { Locale.setDefault(originalLocale) }
 
-    private val tags = listOf("en", "be", "de", "fr", "hu", "it", "mn", "nl", "pl", "pt", "ru", "so", "sv", "tr", "uk", "zh")
+    private val tags = listOf("en", "en-SE", "be", "de", "fr", "hu", "it", "mn", "nl", "pl", "pt", "ru", "so", "sv", "tr", "uk", "zh")
+    private fun expectedPercent(percent: Float): String = java.text.NumberFormat.getPercentInstance(Locale.getDefault()).apply {
+        minimumFractionDigits = 1
+        maximumFractionDigits = 1
+        roundingMode = java.math.RoundingMode.HALF_UP
+    }.format(percent / 100.0)
+
     private val percentages = listOf(0.7f, 1.9f, 75.2f, 8.2f, 14.6f)
     private val labels = listOf(R.string.very_high, R.string.high_range, R.string.in_range, R.string.low_range, R.string.very_low)
     private val range = StatsDateRange(
@@ -78,6 +86,23 @@ class StatsLanguageLayoutTests {
             // No lone final letter from a squeezed translated word.
             if (result.lineCount > 1 && result.layoutInput.text.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) assertTrue("single-letter line: ${result.layoutInput.text}", result.getLineEnd(line, visibleEnd = true) - result.getLineStart(line) > 1)
         }
+    }
+
+    @Test fun percentageUsesAppConfigurationEvenWhenProcessLocaleDiffers() {
+        Locale.setDefault(Locale.US)
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        var language by mutableStateOf("tr-TR")
+        compose.setContent {
+            val configuration = Configuration(base.resources.configuration).apply {
+                setLocales(LocaleList(Locale.forLanguageTag(language)))
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                androidx.compose.material3.Text(tk.glucodata.ui.util.formatUiPercent(92.5f, 1))
+            }
+        }
+        compose.onNodeWithText(formatDisplayPercent(92.5f, 1, Locale.forLanguageTag("tr-TR"))).assertExists()
+        compose.runOnIdle { language = "en-SE" }
+        compose.onNodeWithText(formatDisplayPercent(92.5f, 1, Locale.forLanguageTag("en-SE"))).assertExists()
     }
 
     @Test fun shippingLanguagesKeepTheOverviewCompactAndTheWholeScreenAligned() {
@@ -131,7 +156,7 @@ class StatsLanguageLayoutTests {
             assertTrue("overview too tall in $tag $scale $u: ${overview.height}", overview.height <= if (scale > 1f) 520f else 380f)
             var right: Float? = null
             for (p in percentages) {
-                val node = compose.onNode(hasText(String.format(Locale.getDefault(), "%.1f%%", p)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true)
+                val node = compose.onNode(hasText(expectedPercent(p)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true)
                 node.assertFits()
                 val end = node.fetchSemanticsNode().boundsInRoot.right
                 right?.let { assertEquals("percent column drift in $tag", it, end, 0.5f) }
@@ -149,7 +174,7 @@ class StatsLanguageLayoutTests {
                 assertEquals(AppTypography.titleMediumEmphasized.fontSize, avgTitleStyle.fontSize)
                 assertEquals(AppTypography.titleMediumEmphasized.fontWeight, avgTitleStyle.fontWeight)
                 assertEquals(AppTypography.headlineMediumEmphasized.fontSize,
-                    compose.onNodeWithText(String.format(Locale.getDefault(), "%.1f%%", 75.2f), useUnmergedTree = true).layout().layoutInput.style.fontSize)
+                    compose.onNodeWithText(expectedPercent(75.2f), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.titleLargeEmphasized.fontSize,
                     compose.onNode(hasText(context.getString(R.string.in_range)) and hasAnyAncestor(hasTestTag("overview")), useUnmergedTree = true).layout().layoutInput.style.fontSize)
                 assertEquals(AppTypography.bodyMedium.fontSize,
@@ -168,7 +193,7 @@ class StatsLanguageLayoutTests {
             assertEquals(1, patterns.layout().lineCount)
             for (choice in StatsTimeRange.entries) compose.onNodeWithText(context.getString(choice.labelResId), useUnmergedTree = true).assertFits()
             compose.onNodeWithText(formatStatsDateRange(range, Locale.forLanguageTag(tag))!!, useUnmergedTree = true).assertFits()
-            val active = context.getString(R.string.stats_coverage_active, 97).replace(' ', '\u00A0')
+            val active = context.getString(R.string.stats_coverage_active, formatDisplayPercent(97f, locale = Locale.forLanguageTag(tag))).replace(' ', '\u00A0')
             compose.onNode(hasText(active, substring = true), useUnmergedTree = true).assertFits()
 
         }
@@ -201,7 +226,7 @@ class StatsLanguageLayoutTests {
                 val bounds = row.fetchSemanticsNode().boundsInRoot
                 assertTrue("row outside the card at $w/$d/$s", bounds.left >= card.left && bounds.right <= card.right && bounds.bottom <= card.bottom)
             }
-            for (p in percentages) compose.onNodeWithText(String.format(Locale.getDefault(), "%.1f%%", p), useUnmergedTree = true).assertFits()
+            for (p in percentages) compose.onNodeWithText(expectedPercent(p), useUnmergedTree = true).assertFits()
         }
         compose.onNodeWithText("High", useUnmergedTree = true).performClick()
         compose.runOnIdle { assertEquals(TirBand.HIGH, selected) }

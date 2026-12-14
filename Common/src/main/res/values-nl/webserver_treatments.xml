@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Behandelingen delen</string>
+    <string name="webserver_share_treatments_desc">Clients mogen dagboekgegevens en hoeveelheden lezen, waaronder insuline, koolhydraten en notities</string>
+</resources>

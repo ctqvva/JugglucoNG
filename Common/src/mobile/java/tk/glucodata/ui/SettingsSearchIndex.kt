@@ -66,6 +66,7 @@ internal object SettingsSearchAnchors {
     const val JOURNAL_INSULIN_CHART = "journal/insulin-chart"
     const val JOURNAL_DOSE_CALCULATOR = "journal/dose-calculator"
     const val JOURNAL_HEALTH_ACTIVITY = "journal/health-activity"
+    const val JOURNAL_HEART_RATE = "journal/heart-rate"
     const val JOURNAL_AAPS_IMPORT = "journal/aaps-import"
     const val PREDICTION_MOMENTUM = "prediction/momentum"
     const val PREDICTION_NOTIFICATION_CHART = "prediction/notification-chart"
@@ -111,6 +112,9 @@ internal enum class SettingsSearchCondition {
 
     /** "Use the current time" only shows while the dashboard + button does. */
     JOURNAL_QUICK_ADD,
+
+    /** "Heart rate on chart" only shows while the journal and Health Connect activity are on. */
+    JOURNAL_HEALTH_ACTIVITY,
 
     /** Lumiflex cloud is offered in Russian only, as its Settings row is. */
     LUMIFLEX,
@@ -449,6 +453,10 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.journal_import_health_activity, JOURNAL_IMPORT, Symbols.DirectionsRunFilled, P,
             route("settings/journal"), keywords = listOf(R.string.journal_import_health_activity_desc),
             terms = listOf("Health Connect"), anchor = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY),
+        SettingsSearchEntry(R.string.heart_rate_chart_title, JOURNAL_IMPORT, Symbols.DirectionsRunFilled, P,
+            route("settings/journal"), condition = SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY,
+            keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm"),
+            anchor = SettingsSearchAnchors.JOURNAL_HEART_RATE, otherwise = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY),
         SettingsSearchEntry(R.string.journal_aaps_import_title, JOURNAL_IMPORT, Symbols.RestoreFilled, P,
             route("settings/journal"), terms = listOf("AAPS", "AndroidAPS"),
             anchor = SettingsSearchAnchors.JOURNAL_AAPS_IMPORT),
@@ -525,8 +533,6 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.notification_show_delta_title, DISPLAY + R.string.notification_settings_title,
             Symbols.ClearAllFilled, S, route("settings/notification-display"),
             anchor = SettingsSearchAnchors.NOTIFICATION_DELTA),
-        SettingsSearchEntry(R.string.widget_show_delta_title, NOTIFICATION, Symbols.ClearAllFilled, S,
-            route("settings/notification-display"), anchor = row(R.string.widget_show_delta_title)),
         SettingsSearchEntry(R.string.notification_show_iob_title, DISPLAY + R.string.notification_settings_title,
             Symbols.ClearAllFilled, S, route("settings/notification-display"),
             terms = listOf("IOB"), anchor = SettingsSearchAnchors.NOTIFICATION_IOB),
@@ -692,6 +698,9 @@ internal object SettingsSearchIndex {
             route("settings/turnserver"), terms = listOf("TURN"), anchor = row(R.string.use_custom_turn_server)),
         SettingsSearchEntry(R.string.webserver, SHARING, Symbols.DnsFilled, T, route("settings/webserver"),
             keywords = listOf(R.string.settings_webserver_desc), terms = listOf("HTTP", "HTTPS", "17580")),
+        SettingsSearchEntry(R.string.webserver_share_treatments, WEB_SERVER, Symbols.DnsFilled, T, route("settings/webserver"),
+            keywords = listOf(R.string.webserver_share_treatments_desc), terms = listOf("treatments", "bolus", "journal"),
+            anchor = row(R.string.webserver_share_treatments)),
         SettingsSearchEntry(R.string.localonly, WEB_SERVER, Symbols.DevicesFilled, T, route("settings/webserver"),
             anchor = row(R.string.localonly)),
         SettingsSearchEntry(R.string.port, WEB_SERVER, Symbols.SettingsEthernetFilled, T, route("settings/webserver"),

@@ -27,6 +27,15 @@ class JournalInsulinFormatTests {
     }
 
     @Test
+    fun explicitAppLocaleKeepsDosePrecisionAndIobDecimals() {
+        val ru = Locale.forLanguageTag("ru")
+        assertEquals("12,25", formatJournalDose(12.25f, ru))
+        assertEquals("10", formatJournalDose(10f, ru))
+        assertEquals("12,0", formatJournalIob(12f, ru))
+        assertEquals("6,8", formatJournalIob(6.75f, ru))
+    }
+
+    @Test
     fun iobShowsOneDecimalAtEverySize() {
         assertEquals("10.5", formatJournalIob(10.5f))
         assertEquals("6.8", formatJournalIob(6.75f))

@@ -1,7 +1,11 @@
 package tk.glucodata.ui
 
 /** A chip's label pill on the chart, in pixels. */
-internal data class JournalChipBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
+internal data class JournalChipBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    /** Use the width of the label being painted without moving its anchor-side edge. */
+    fun withLabelWidth(width: Float, alignRight: Boolean): JournalChipBox =
+        if (alignRight) copy(left = right - width) else copy(right = left + width)
+}
 
 /** Where one chip sits relative to its entry: which side, how far lifted or dropped, how far pushed out. */
 internal data class JournalChipSlot(val side: Int, val lift: Int, val nudge: Int) {

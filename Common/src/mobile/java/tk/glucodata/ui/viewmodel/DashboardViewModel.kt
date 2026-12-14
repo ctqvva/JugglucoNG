@@ -143,14 +143,13 @@ class DashboardViewModel(
         val sensorViewModes: Map<String, Int>
     )
 
-    /** Display-unit peer history plus the peer ids it covers. */
-    private data class PeerRawHistory(
+    private data class SelectedSensorHistory(
         val selectedSensorIds: List<String>,
-        val peerIds: List<String>,
+        val unit: String,
         val points: List<tk.glucodata.ui.GlucosePoint>
     ) {
         companion object {
-            val EMPTY = PeerRawHistory(emptyList(), emptyList(), emptyList())
+            val EMPTY = SelectedSensorHistory(emptyList(), "", emptyList())
         }
     }
 
@@ -190,9 +189,10 @@ class DashboardViewModel(
         const val ARROW_FORECAST_COLORS_KEY = "glucose_arrow_forecast_colors_enabled"
         const val CHART_RANGE_COLORS_KEY = "glucose_chart_range_colors_enabled"
         const val APP_CHART_RANGE_COLORS_KEY = "glucose_app_chart_range_colors_enabled"
-        const val DASHBOARD_SHOW_DELTA_KEY = "dashboard_show_delta"
+        const val DASHBOARD_SHOW_DELTA_KEY = tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
+        const val HEART_RATE_CHART_VIEW_KEY = "dashboard_chart_heart_rate_view"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
         const val PREDICTION_CARB_RATIO_KEY = tk.glucodata.settings.KEY_PREDICTION_CARB_RATIO
         const val PREDICTION_INSULIN_SENSITIVITY_KEY = tk.glucodata.settings.KEY_PREDICTION_INSULIN_SENSITIVITY
@@ -327,10 +327,10 @@ class DashboardViewModel(
         _mainSensorOwnership.value = historyRepository.mainSensorOwnership(startTime = startTimeMs)
     }
 
-    // Raw (display-unit) peer history kept separate from view-mode resolution so
+    // Raw (display-unit) selected sensor history kept separate from view-mode resolution so
     // the display data rebuilds when a peer's auto/raw mode changes natively,
     // without re-querying Room.
-    private val _multiSensorRawHistory = MutableStateFlow(PeerRawHistory.EMPTY)
+    private val _multiSensorRawHistory = MutableStateFlow(SelectedSensorHistory.EMPTY)
 
     private val _peerCurrentReadings = MutableStateFlow<List<PeerCurrentReading>>(emptyList())
     val peerCurrentReadings = _peerCurrentReadings.asStateFlow()
@@ -521,6 +521,12 @@ class DashboardViewModel(
 
     private val _journalHealthConnectActivityEnabled = MutableStateFlow(false)
     val journalHealthConnectActivityEnabled = _journalHealthConnectActivityEnabled.asStateFlow()
+
+    private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
+    val heartRateChartView = _heartRateChartView.asStateFlow()
+
+    private val _heartRatePermissionNeeded = MutableStateFlow(false)
+    val heartRatePermissionNeeded = _heartRatePermissionNeeded.asStateFlow()
 
     private val _aapsJournalImportEnabled = MutableStateFlow(false)
     val aapsJournalImportEnabled = _aapsJournalImportEnabled.asStateFlow()
@@ -901,6 +907,9 @@ class DashboardViewModel(
             prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
         )
         _journalHealthConnectActivityEnabled.value = tk.glucodata.HealthConnectActivitySync.isEnabled(context)
+        _heartRateChartView.value = tk.glucodata.ui.HeartRateChartView.fromStorage(
+            prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
+        )
         _aapsJournalImportEnabled.value = AapsJournalImport.isEnabled(context)
         _predictiveSimulationEnabled.value =
             tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs)
@@ -1374,7 +1383,7 @@ class DashboardViewModel(
         if (mode != CollectionMode.DASHBOARD) {
             multiSensorHistoryJob?.cancel()
             multiSensorHistoryJob = null
-            _multiSensorRawHistory.value = PeerRawHistory.EMPTY
+            _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
             _multiSensorDisplay.value = tk.glucodata.ui.MultiSensorDisplayData.EMPTY
             _peerCurrentReadings.value = emptyList()
             return
@@ -1391,30 +1400,30 @@ class DashboardViewModel(
                     raw to modes
                 }
                     .collectLatest { (raw, modes) ->
-                        _multiSensorDisplay.value = if (raw.peerIds.isEmpty() || raw.points.isEmpty()) {
+                        _multiSensorDisplay.value = if (raw.selectedSensorIds.isEmpty() || raw.points.isEmpty()) {
                             tk.glucodata.ui.MultiSensorDisplayData.EMPTY
                         } else {
                             withContext(Dispatchers.Default) {
                                 tk.glucodata.ui.MultiSensorDisplay.buildDisplayData(
                                     points = raw.points,
-                                    selectedPeerIds = raw.peerIds,
+                                    selectedPeerIds = raw.selectedSensorIds.drop(1),
                                     sensorViewModes = modes,
-                                    selectedSensorIdsForColors = raw.selectedSensorIds
+                                    selectedSensorIdsForColors = raw.selectedSensorIds,
+                                    primarySensorId = raw.selectedSensorIds.firstOrNull(),
+                                    unit = raw.unit
                                 )
                             }
                         }
                     }
             }
 
-            // Query: feed raw display-unit peer history into _multiSensorRawHistory.
+            // One bounded query gives the rows each selected sensor's own readings.
             combine(
                 _unit,
                 _sensorName,
-                MultiSensorSelection.revision
-            ) { unitStr, primarySensor, _ ->
-                val activeSensors = runCatching { Natives.activeSensors() }.getOrNull()
-                val availableSensors = availableDisplaySensorIds(activeSensors, primarySensor)
-                _availableSensorIds.value = availableSensors
+                MultiSensorSelection.revision,
+                _availableSensorIds
+            ) { unitStr, primarySensor, _, availableSensors ->
                 val selectedSensors = MultiSensorSelection.selectedAvailable(
                     availableSensorIds = availableSensors,
                     primarySensorId = primarySensor
@@ -1441,27 +1450,35 @@ class DashboardViewModel(
                 // pick up newly sealed minutes without emitting for clock drift.
                 refreshMainSensorOwnership(startTimeMs)
                 if (peerSensors.isEmpty()) {
-                    _multiSensorRawHistory.value = PeerRawHistory.EMPTY
+                    _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
                     _peerCurrentReadings.value = emptyList()
                     return@collectLatest
                 }
 
+                var previousRaw = emptyList<GlucosePoint>()
+                var previousDisplay = emptyList<GlucosePoint>()
                 var hasSeenPeerEmission = false
-                historyRepository.getHistoryFlowForDisplaySensors(peerSensors, startTimeMs)
+                historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, startTimeMs)
                     .conflate()
-                    .distinctUntilChangedBy(::historyEdgeSignature)
+                    // A correction to an existing peer minute need not change the
+                    // endpoints or count of the combined list.
+                    .distinctUntilChanged()
                     .flowOn(Dispatchers.Default)
                     .collectLatest { rawHistory ->
                         if (hasSeenPeerEmission) {
                             delay(DASHBOARD_HISTORY_COALESCE_MS)
                         }
                         hasSeenPeerEmission = true
-                        val converted = withContext(Dispatchers.Default) {
-                            rawHistory.inDisplayUnit(config.unit)
+                        val update = withContext(Dispatchers.Default) {
+                            updateSelectedSensorHistory(previousRaw, previousDisplay, rawHistory, config.unit, config.selectedSensorIds.firstOrNull())
                         }
-                        _multiSensorRawHistory.value = PeerRawHistory(config.selectedSensorIds, peerSensors, converted)
-                        refreshPeerCurrentReadings(peerSensors)
+                        _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, update.points)
+                        if (!update.sameMinutePrimaryAppend) refreshPeerCurrentReadings(peerSensors)
                         refreshMainSensorOwnership(startTimeMs)
+                        // Advance only after the collector finishes; a canceled coalesced update
+                        // must not hide an interior change or a peer refresh on the next emission.
+                        previousRaw = rawHistory
+                        previousDisplay = update.points
                     }
                 }
         }
@@ -1929,6 +1946,7 @@ class DashboardViewModel(
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
         prefs.edit().putBoolean(DASHBOARD_SHOW_DELTA_KEY, enabled).apply()
         _dashboardShowDelta.value = enabled
+        tk.glucodata.GlucoseUpdateBroadcaster.sendNow(context)
     }
 
     fun setDashboardRowsShowDelta(enabled: Boolean) {
@@ -1985,6 +2003,38 @@ class DashboardViewModel(
             tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
         )
         _journalHealthConnectActivityEnabled.value = enabled
+    }
+
+    fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
+        val context = tk.glucodata.Applic.app
+        context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+        _heartRateChartView.value = view
+        if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
+        // Only heart rate is asked for, and only when the user picks a view that needs it.
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { heartRateAccess(context) }
+            _heartRatePermissionNeeded.value = access.permissionNeeded
+            // The check can finish after the user moved on (to Off): ask for the view selected now.
+            if (access.shouldRequest(_heartRateChartView.value)) {
+                tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            }
+        }
+    }
+
+    fun refreshHeartRatePermission() {
+        val context = tk.glucodata.Applic.app
+        viewModelScope.launch {
+            _heartRatePermissionNeeded.value = withContext(Dispatchers.IO) { heartRateAccess(context) }.permissionNeeded
+        }
+    }
+
+    private suspend fun heartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectHeartRate.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {
@@ -2375,4 +2425,39 @@ class DashboardViewModel(
         if (!isFinite() || step <= 0f) return this
         return (this / step).roundToInt() * step
     }
+}
+
+internal data class SelectedSensorHistoryUpdate(
+    val points: List<GlucosePoint>,
+    val sameMinutePrimaryAppend: Boolean,
+)
+
+/** Reuse unchanged unit conversions; compare complete points, not window endpoints. */
+internal fun updateSelectedSensorHistory(
+    previousRaw: List<GlucosePoint>,
+    previousDisplay: List<GlucosePoint>,
+    incoming: List<GlucosePoint>,
+    unit: String,
+    primaryId: String?,
+): SelectedSensorHistoryUpdate {
+    var prefix = 0
+    val commonSize = minOf(previousRaw.size, incoming.size)
+    while (prefix < commonSize && previousRaw[prefix] == incoming[prefix]) prefix++
+    var suffix = 0
+    while (suffix < commonSize - prefix &&
+        previousRaw[previousRaw.lastIndex - suffix] == incoming[incoming.lastIndex - suffix]
+    ) suffix++
+    val endOfChanges = incoming.size - suffix
+    val points = if (!tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) incoming else buildList(incoming.size) {
+        addAll(previousDisplay.subList(0, prefix))
+        for (index in prefix until endOfChanges) add(incoming[index].inDisplayUnit(true))
+        addAll(previousDisplay.subList(previousDisplay.size - suffix, previousDisplay.size))
+    }
+    val lastMinute = previousRaw.lastOrNull()?.timestamp?.div(60_000L)
+    val sameMinutePrimaryAppend = primaryId != null && lastMinute != null &&
+        prefix == previousRaw.size && incoming.size > prefix &&
+        incoming.subList(prefix, incoming.size).all {
+            it.timestamp / 60_000L == lastMinute && SensorIdentity.matches(it.sensorSerial, primaryId)
+        }
+    return SelectedSensorHistoryUpdate(points, sameMinutePrimaryAppend)
 }

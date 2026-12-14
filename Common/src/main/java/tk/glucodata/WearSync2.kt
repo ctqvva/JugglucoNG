@@ -26,7 +26,7 @@ import tk.glucodata.wear.WearHistoryRepair
  * Wire format (big-endian), version 1:
  *  request  (receiver→owner, SYNC2_REQ_PATH):  [u8 ver][i64 fromSec]
  *  chunk    (owner→receiver, SYNC2_CHUNK_PATH):
- *   [u8 ver][u8 flags bit0=final][u16 count][u8 serialLen][serial utf8]
+ *   [u8 ver][u8 flags bit0=final, bit4=live watch tail end][u16 count][u8 serialLen][serial utf8]
  *   [count × (i64 timeSec, i32 auto10, i32 raw10)]
  *  calibration (phone→watch, SYNC2_CAL_PATH): see [WearCalibrationPayload].
  *
@@ -40,6 +40,9 @@ object WearSync2 {
     /** Bounds the message volume when several sensors are running at once. */
     private const val MAX_SERVED_SENSORS = WearHistoryRepair.MAX_SENSORS
     private const val VERSION = 1
+    // Older v1 receivers ignore this previously unused bit. It annotates
+    // the final accepted watch reading, not the overlapping history before it.
+    private const val FLAG_WATCH_LIVE_END = 16
     private const val MAX_TRIPLES_PER_CHUNK = 360 // ~8.6KB; smaller messages survive better
     // After the triples: "L3GZ" and the Libre 3 grid the readings are dated on (Libre3LifeCount).
     // Earlier builds read exactly the triples and ignore it.
@@ -78,6 +81,12 @@ object WearSync2 {
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
     private val liveTailPending = AtomicBoolean(false)
+    private val watchLiveReceipts = WearLiveReadingReceipts { serial ->
+        (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
+    }
+
+    internal fun watchReadingArrivalMs(serial: String?, sampleMs: Long): Long? =
+        watchLiveReceipts.arrivalFor(serial, sampleMs)
     private val removalTombstones = ConcurrentHashMap<String, Long>()
     // Accessed only by the sync executor.
     private var pendingRepair: Pair<String, WearHistoryRepair.Exchange>? = null
@@ -105,7 +114,7 @@ object WearSync2 {
         executor.execute {
             if (!liveTailPending.compareAndSet(true, false)) return@execute
             if (MessageSender.peerUnreachable()) return@execute
-            runCatching { serveSince(tailStartSec()) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
+            runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
         }
     }
 
@@ -409,13 +418,15 @@ object WearSync2 {
         )
     }
 
-    private fun serveSince(fromSec: Long, allowTailInterleave: Boolean = false): Boolean {
+    private fun serveSince(
+        fromSec: Long, allowTailInterleave: Boolean = false, liveTail: Boolean = false,
+    ): Boolean {
         if (!wearCompanionEnabled()) return false
         val serials = serveSerials()
         if (serials.isEmpty()) return true
         var allCompleted = true
         serials.forEach { serial ->
-            if (!serveSensorSince(serial, fromSec, allowTailInterleave)) {
+            if (!serveSensorSince(serial, fromSec, allowTailInterleave, liveTail = liveTail)) {
                 allCompleted = false
             }
         }
@@ -428,6 +439,7 @@ object WearSync2 {
         fromSec: Long,
         allowTailInterleave: Boolean = false,
         repair: RepairReply? = null,
+        liveTail: Boolean = false,
     ): Boolean {
         // Calibrations live on the phone; the watch must not echo back the
         // anchors it was given or the two would fight over the revision.
@@ -506,6 +518,10 @@ object WearSync2 {
             if (!sendChunk(
                     serial, triples, index, count, final, libre3Grid, includeSealedTrailer,
                     freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
+                    watchLiveEnd = Applic.isWearable && liveTail && final &&
+                        SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(
+                            serial, triples[(index + count - 1) * 3], 2 * PUSH_THROTTLE_MS,
+                        ),
                 )
             ) {
                 Log.w(LOG_ID, "history send stopped for $serial at $index/$total")
@@ -517,7 +533,7 @@ object WearSync2 {
             if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
                 !MessageSender.peerUnreachable()
             ) {
-                serveSince(tailStartSec(), allowTailInterleave = false)
+                serveSince(tailStartSec(), liveTail = true)
             }
         }
         if (repair == null) {
@@ -561,11 +577,13 @@ object WearSync2 {
         sealedViewModes: ByteArray?,
         sourceOrigin: Long,
         repair: RepairReply?,
+        watchLiveEnd: Boolean = false,
     ): Boolean {
         val data = encodeChunk(
             serial, triples, offset, count, final, libre3Grid, includeSealedTrailer, freezeEnabled,
             sealedMgdl10, sealedViewModes, sourceOrigin, repair?.request?.ticket ?: 0L,
             advertiseRepair = !Applic.isWearable && repair == null,
+            watchLiveEnd = watchLiveEnd,
         )
         return if (repair == null) MessageSender.sendSyncMessageAwait(
             WearMessagePath.SYNC2_CHUNK, data, timeoutSeconds = 5L,
@@ -606,6 +624,7 @@ object WearSync2 {
         sourceOrigin: Long = 0L,
         repairTicket: Long = 0L,
         advertiseRepair: Boolean = false,
+        watchLiveEnd: Boolean = false,
     ): ByteArray {
         val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
         val serialBytes = canonical.toByteArray(Charsets.UTF_8)
@@ -624,7 +643,8 @@ object WearSync2 {
         buf.put(VERSION.toByte())
         val flags = (if (final) 1 else 0) or
             (if (repairTicket != 0L) WearHistoryRepair.FLAG_REPAIR else 0) or
-            (if (advertiseRepair) WearHistoryRepair.FLAG_REPAIR_CAPABLE else 0)
+            (if (advertiseRepair) WearHistoryRepair.FLAG_REPAIR_CAPABLE else 0) or
+            (if (watchLiveEnd && final && count > 0 && repairTicket == 0L) FLAG_WATCH_LIVE_END else 0)
         buf.put(flags.toByte())
         buf.putShort(count.toShort())
         buf.put(serialBytes.size.toByte())
@@ -1136,13 +1156,20 @@ object WearSync2 {
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
             if (written > 0 && !Applic.isWearable) {
+                val newest = written - 1
+                // Only the annotated final wire row is live. In particular,
+                // never animate a preceding row when the end row was rejected.
+                if (final && !repair && flags and FLAG_WATCH_LIVE_END != 0 &&
+                    stamps[newest] / 1000L == buf.getLong(triplesStart + (count - 1) * 16)
+                ) {
+                    watchLiveReceipts.note(serial, stamps[newest], System.currentTimeMillis())
+                }
                 HistorySyncAccess.storeSensorHistoryBatchAsync(
                     serial,
                     stamps.copyOf(written),
                     values.copyOf(written),
                     raws.copyOf(written),
                 )
-                val newest = written - 1
                 HistorySyncAccess.storeCurrentReadingAsync(
                     stamps[newest],
                     values[newest],

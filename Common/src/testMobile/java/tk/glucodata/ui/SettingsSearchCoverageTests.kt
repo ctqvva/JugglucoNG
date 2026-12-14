@@ -158,9 +158,15 @@ class SettingsSearchCoverageTests {
 
     @Test
     fun everyAnchorAResultUsesIsWornByARow() {
-        val screens = uiSources.filter { it.name != "SettingsSearchIndex.kt" }.map { it.readText() }
-        val wornByRow = screens.flatMap { text -> rowAnchor.findAll(text).map { it.groupValues[1] }.toList() }.toSet()
-        val wornByName = screens.flatMap { text -> namedAnchor.findAll(text).map { it.groupValues[1] }.toList() }.toSet()
+        val wornByRow = mutableSetOf<String>()
+        val wornByName = mutableSetOf<String>()
+        // Keep only matched IDs, not every UI source file at once, in the shared test worker.
+        for (file in uiSources) {
+            if (file.name == "SettingsSearchIndex.kt") continue
+            val text = file.readText()
+            rowAnchor.findAll(text).forEach { wornByRow += it.groupValues[1] }
+            namedAnchor.findAll(text).forEach { wornByName += it.groupValues[1] }
+        }
         val named = SettingsSearchAnchors::class.java.declaredFields
             .filter { it.type == String::class.java }
             .associate { it.isAccessible = true; it.get(null) as String to it.name }
@@ -178,6 +184,15 @@ class SettingsSearchCoverageTests {
         }
         assertTrue("Results whose row does not wear their anchor (they would open at the top):\n" +
             unworn.joinToString("\n"), unworn.isEmpty())
+    }
+
+    @Test
+    fun webServerTreatmentSearchCanRevealAnUncomposedRow() {
+        val screen = uiSources.single { it.name == "ExchangeSettingsScreens.kt" }.readText()
+            .substringAfter("fun WebServerSettingsScreen(")
+        val reveal = screen.substringBefore("LazyColumn(").substringAfter("RevealSettingsSearchAnchor(")
+        assertTrue("The web server must scroll to the treatment-sharing row before it composes",
+            reveal.contains("SettingsSearchAnchors.forRow(R.string.webserver_share_treatments)"))
     }
 
     @Test

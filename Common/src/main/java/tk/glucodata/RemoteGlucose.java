@@ -162,7 +162,8 @@ class RemoteGlucose {
       }
    }
 
-   final RemoteViews widgetRemote(CurrentDisplaySource.Snapshot snapshot, String deltaText) {
+   final RemoteViews widgetRemote(CurrentDisplaySource.Snapshot snapshot, String deltaText,
+         java.util.List<String> selectedSensorIds) {
       RemoteViews remoteViews = new RemoteViews(Applic.app.getPackageName(), R.layout.arrowandvalue);
       if (snapshot == null) {
          return remoteViews;
@@ -171,7 +172,8 @@ class RemoteGlucose {
       final boolean isMmol = snapshot.isMmol();
       // Keep the legacy widget on its fixed legacy foreground instead of
       // following notification/system light-dark theme flips.
-      final int glucoseColor = baseForegroundColor;
+      final int glucoseColor = SensorVisuals.primaryValueColor(
+            baseForegroundColor, snapshot.getSensorId(), selectedSensorIds);
       final float useglsize = glucosesize;
       final float usedensity = density;
       final int canvasWidth = canvas.getWidth();
@@ -203,7 +205,7 @@ class RemoteGlucose {
       String timestr = Applic.systemtimeformat()
             ? DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(snapshot.getTimeMillis()))
             : minhourstr(snapshot.getTimeMillis());
-      final String deltaLabel = deltaText.isEmpty() ? "" : "Δ " + deltaText;
+      final String deltaLabel = deltaText;
       glucosePaint.setTextSize(reducedTimeSize);
       Rect timeBounds = new Rect();
       glucosePaint.getTextBounds(timestr, 0, timestr.length(), timeBounds);
@@ -274,6 +276,7 @@ class RemoteGlucose {
          drawarrow(canvas, glucosePaint, usedensity, rate, clusterCenterX, clusterTop + arrowHeight / 2f);
       }
 
+      glucosePaint.setColor(baseForegroundColor);
       glucosePaint.setTextSize(reducedTimeSize);
       glucosePaint.setTextAlign(Paint.Align.CENTER);
       glucosePaint.setAlpha(200);

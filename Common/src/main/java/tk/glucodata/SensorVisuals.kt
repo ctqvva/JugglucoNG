@@ -24,6 +24,7 @@ object SensorVisuals {
      * peers are identifiable, still far from the raw palette color.
      */
     const val PEER_TEXT_BLEND = 0.45f
+    const val UNAVAILABLE_AGE_ALPHA = 0.76f
 
     /**
      * Blend fraction of the identity colour mixed into the theme grey of a
@@ -190,6 +191,18 @@ object SensorVisuals {
         return selectedColors.entries.firstOrNull { (selected, _) ->
             SensorIdentity.matches(selected, normalized)
         }?.value ?: colorArgb(normalized)
+    }
+
+    /** Keep single-sensor and unknown readings neutral. Reuse the selected palette,
+     * including collision handling, so the value follows its sensor after a swap. */
+    @JvmStatic
+    fun primaryValueColor(base: Int, sensorId: String?, selectedSensorIds: List<String?>): Int {
+        if (sensorId.isNullOrBlank() || selectedSensorIds.size < 2) return base
+        val colors = distinctColorArgbMap(selectedSensorIds)
+        if (colors.size < 2) return base
+        val identityColor = colors.entries.firstOrNull { SensorIdentity.matches(it.key, sensorId) }?.value
+            ?: return base
+        return blendArgb(base, identityColor, PRIMARY_TEXT_BLEND)
     }
 
     /**
