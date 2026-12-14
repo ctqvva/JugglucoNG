@@ -88,6 +88,39 @@ class SmoothedRecordedHistoryTests {
         assertTrue(repository.getHistoryForSensor(serial, end, start).isEmpty())
     }
 
+    @Test fun historicalSensorWindowKeepsBothSensorsAndOnlyItsOwnRecordedOwnership() = runBlocking {
+        val peer = "X-000000PEER"
+        val older = base + 2 * 60_000L
+        val tail = base + 6 * 60_000L
+        database.historyDao().insertAll(listOf(
+            HistoryReading(timestamp = older, sensorSerial = peer, value = 130f, rawValue = 130f, rate = null),
+            HistoryReading(timestamp = tail, sensorSerial = peer, value = 131f, rawValue = 131f, rate = null),
+        ))
+
+        val rows = repository.getHistoryFlowForDisplaySensors(listOf(serial, peer), older, older).first()
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { it.timestamp == older })
+        assertEquals(setOf(serial, peer), rows.map { it.sensorSerial }.toSet())
+        assertEquals(records[2].displayMgdl, rows.single { it.sensorSerial == serial }.sealedDisplayValue)
+        assertNull(rows.single { it.sensorSerial == peer }.sealedDisplayValue)
+
+        val owner = repository.mainSensorOwnership(startTime = tail, olderWindow = older..older)
+        assertEquals(serial, owner.mainSensorAt(older))
+        assertEquals(serial, owner.mainSensorAt(tail))
+        assertNull(owner.mainSensorAt(older + 60_000L))
+    }
+
+    @Test fun boundedOwnershipUsesBothOffscreenAnchorsWithoutExposingTheGap() = runBlocking {
+        val minute = ReadingDisplay.MINUTE_MS
+        val dao = database.readingDisplayDao()
+        dao.deleteAll()
+        dao.sealAll(listOf(records.first(), records.first().copy(timestamp = base + 3 * minute)))
+        val older = base + minute + 5_000L
+        val ownership = repository.mainSensorOwnership(startTime = base + 60 * minute, olderWindow = older..older)
+        assertEquals(serial, ownership.mainSensorAt(older))
+        assertNull(ownership.mainSensorAt(base + 3 * minute))
+    }
+
     @Test fun chartAndStatsQueriesKeepEveryRecordIncludingSmoothedValues() = runBlocking {
         val expected = records.map { it.displayMgdl }
         val histories = listOf(

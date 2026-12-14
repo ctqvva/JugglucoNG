@@ -6,6 +6,8 @@
     android:minHeight="80dp"
     android:minResizeWidth="140dp"
     android:minResizeHeight="80dp"
+    android:previewImage="@drawable/expressive_widget_picker_preview"
+    android:previewLayout="@layout/expressive_widget_picker_preview"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

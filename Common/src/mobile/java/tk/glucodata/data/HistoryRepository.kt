@@ -1383,7 +1383,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return withSealedDisplay(
             serials,
             startTime,
-            withUncertainty(dao.getHistoryFlowForSensors(serials, startTime), serials, startTime) {
+            withUncertainty(serials, startTime) {
                 readings, uncertainty ->
                 mapReadings(mergeQueryReadings(readings, serial), uncertainty)
             }
@@ -1406,7 +1406,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return withSealedDisplay(
             serials,
             startTime,
-            withUncertainty(dao.getHistoryFlowForSensors(serials, startTime), serials, startTime) {
+            withUncertainty(serials, startTime) {
                 readings, uncertainty ->
                 mapReadings(mergeQueryReadings(readings, serial), uncertainty)
             }
@@ -1425,12 +1425,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      * export paths deliberately do not, and say so at their call site.
      */
     private fun withUncertainty(
-        @Suppress("UNUSED_PARAMETER") readings: kotlinx.coroutines.flow.Flow<List<HistoryReading>>,
         serials: List<String>,
         startTime: Long,
+        endTime: Long = Long.MAX_VALUE,
         map: (List<HistoryReading>, Map<Long, ReadingUncertainty>) -> List<GlucosePoint>
     ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> =
-        uncertaintyDao.getReadingsWithUncertaintyFlow(serials, startTime)
+        uncertaintyDao.getReadingsWithUncertaintyFlow(serials, startTime, endTime)
             .map { joined -> map(joined.map { it.toReading() }, joined.indexedUncertainty()) }
             .flowOn(Dispatchers.IO)
 
@@ -1445,11 +1445,13 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     private fun withSealedDisplay(
         serials: List<String>,
         startTime: Long,
-        points: kotlinx.coroutines.flow.Flow<List<GlucosePoint>>
+        points: kotlinx.coroutines.flow.Flow<List<GlucosePoint>>,
+        endTime: Long = Long.MAX_VALUE,
     ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> =
         kotlinx.coroutines.flow.combine(
             points,
-            displayDao.getFlow(ReadingDisplay.minuteOf(startTime))
+            if (endTime == Long.MAX_VALUE) displayDao.getFlow(ReadingDisplay.minuteOf(startTime))
+            else displayDao.getBetweenFlow(ReadingDisplay.minuteOf(startTime), endTime)
         ) { mapped, display ->
             if (display.isEmpty() ||
                 !runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)
@@ -1505,7 +1507,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
      */
     fun getHistoryFlowForDisplaySensors(
         sensorIds: List<String>,
-        startTime: Long = 0L
+        startTime: Long,
+        endTime: Long = Long.MAX_VALUE,
     ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> {
         val serials = sensorIds
             .flatMap { resolveDisplayQuerySensorSerials(it) }
@@ -1516,10 +1519,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return withSealedDisplay(
             serials,
             startTime,
-            withUncertainty(dao.getHistoryFlowForSensors(serials, startTime), serials, startTime) {
-                readings, uncertainty ->
+            withUncertainty(serials, startTime, endTime) { readings, uncertainty ->
                 mapReadings(readings, uncertainty)
-            }
+            },
+            endTime,
         )
     }
 
@@ -2919,25 +2922,32 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     }
 
     /**
-     * The main-sensor ownership for every minute since [startTime].
+     * The main-sensor ownership for the live tail and optional older chart window.
      *
      * Only sealed records carry an opinion; everywhere else the predicate says
      * nothing and the live merge stands. See [MainSensorOwnership].
      */
     suspend fun mainSensorOwnership(
         startTime: Long,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        olderWindow: LongRange? = null,
     ): MainSensorOwnership {
         if (!runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)) {
             return MainSensorOwnership.NONE
         }
         val recorded = withContext(Dispatchers.IO) {
             runCatching {
-                val from = ReadingDisplay.minuteOf(startTime) - MainSensorOwnership.MAX_SAMPLE_SPAN_MS
-                displayDao.mainLineOwners(from).associate { it.timestamp to it.sensorSerial }
+                val padding = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+                val live = displayDao.mainLineOwners(ReadingDisplay.minuteOf(startTime) - padding)
+                val older = olderWindow?.let {
+                    displayDao.mainLineOwnersBetween(ReadingDisplay.minuteOf(it.first) - padding, it.last + padding)
+                }.orEmpty()
+                (older.asSequence() + live.asSequence()).associate { it.timestamp to it.sensorSerial }
             }.getOrDefault(emptyMap())
         }
-        return MainSensorOwnership(recorded, nowMs, ReadingDisplay.sealGraceMs())
+        // The extra anchors are context, not another loaded chart range.
+        val windows = olderWindow?.let { listOf(it, startTime..Long.MAX_VALUE) }
+        return MainSensorOwnership(recorded, nowMs, ReadingDisplay.sealGraceMs(), windows)
     }
 
     /**

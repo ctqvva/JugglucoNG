@@ -175,7 +175,6 @@ class DashboardViewModel(
         private const val DASHBOARD_DATA_REFRESH_COALESCE_MS = 1_000L
         const val HISTORY_RECOVERY_TOLERANCE_MS = 5L * 60L * 1000L
         const val HISTORY_RECOVERY_TAIL_TOLERANCE_MS = 2L * 60L * 1000L
-        const val DASHBOARD_PEER_HISTORY_WINDOW_MS = 72L * 60L * 60L * 1000L
         const val JOURNAL_DOSE_CALCULATOR_KEY = "dashboard_journal_dose_calculator_enabled"
         const val JOURNAL_NAVIGATION_TAB_KEY = "dashboard_journal_navigation_tab_enabled"
         const val SENSOR_SETUP_SKIPPED_KEY = "dashboard_sensor_setup_skipped"
@@ -192,6 +191,7 @@ class DashboardViewModel(
         const val DASHBOARD_SHOW_DELTA_KEY = tk.glucodata.DisplayDeltaSource.DASHBOARD_ENABLED
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
+        const val HEART_RATE_CHART_VIEW_KEY = "dashboard_chart_heart_rate_view"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
         const val PREDICTION_CARB_RATIO_KEY = tk.glucodata.settings.KEY_PREDICTION_CARB_RATIO
         const val PREDICTION_INSULIN_SENSITIVITY_KEY = tk.glucodata.settings.KEY_PREDICTION_INSULIN_SENSITIVITY
@@ -322,8 +322,11 @@ class DashboardViewModel(
     private val _mainSensorOwnership = MutableStateFlow(tk.glucodata.chart.MainSensorOwnership.NONE)
     val mainSensorOwnership = _mainSensorOwnership.asStateFlow()
 
-    private suspend fun refreshMainSensorOwnership(startTimeMs: Long) {
-        _mainSensorOwnership.value = historyRepository.mainSensorOwnership(startTime = startTimeMs)
+    private suspend fun refreshMainSensorOwnership(tailStartMs: Long, olderWindow: LongRange?) {
+        _mainSensorOwnership.value = historyRepository.mainSensorOwnership(
+            startTime = tailStartMs,
+            olderWindow = olderWindow,
+        )
     }
 
     // Raw (display-unit) selected sensor history kept separate from view-mode resolution so
@@ -520,6 +523,12 @@ class DashboardViewModel(
 
     private val _journalHealthConnectActivityEnabled = MutableStateFlow(false)
     val journalHealthConnectActivityEnabled = _journalHealthConnectActivityEnabled.asStateFlow()
+
+    private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
+    val heartRateChartView = _heartRateChartView.asStateFlow()
+
+    private val _heartRatePermissionNeeded = MutableStateFlow(false)
+    val heartRatePermissionNeeded = _heartRatePermissionNeeded.asStateFlow()
 
     private val _aapsJournalImportEnabled = MutableStateFlow(false)
     val aapsJournalImportEnabled = _aapsJournalImportEnabled.asStateFlow()
@@ -900,6 +909,9 @@ class DashboardViewModel(
             prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
         )
         _journalHealthConnectActivityEnabled.value = tk.glucodata.HealthConnectActivitySync.isEnabled(context)
+        _heartRateChartView.value = tk.glucodata.ui.HeartRateChartView.fromStorage(
+            prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
+        )
         _aapsJournalImportEnabled.value = AapsJournalImport.isEnabled(context)
         _predictiveSimulationEnabled.value =
             tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs)
@@ -1407,7 +1419,7 @@ class DashboardViewModel(
                     }
             }
 
-            // One bounded query gives the rows each selected sensor's own readings.
+            // Load each selected sensor's own rows in the same windows as the chart.
             combine(
                 _unit,
                 _sensorName,
@@ -1426,50 +1438,58 @@ class DashboardViewModel(
                 )
             }.distinctUntilChanged()
                 .collectLatest { config ->
-                _selectedSensorIds.value = config.selectedSensorIds
-                _activeSensorList.value = config.selectedSensorIds
-                _sensorViewModes.value = config.sensorViewModes
+                    _selectedSensorIds.value = config.selectedSensorIds
+                    _activeSensorList.value = config.selectedSensorIds
+                    _sensorViewModes.value = config.sensorViewModes
 
-                val peerSensors = config.selectedSensorIds.drop(1)
-                val startTimeMs = System.currentTimeMillis() - DASHBOARD_PEER_HISTORY_WINDOW_MS
-                // Ownership is resolved here, beside the peer history, because
-                // both change on the same events: a swap, or the record gaining
-                // a minute. With a single sensor there is nothing to contest,
-                // but the answer is still the record's to give.
-                // Equality compares effective ownership, so a warm refresh can
-                // pick up newly sealed minutes without emitting for clock drift.
-                refreshMainSensorOwnership(startTimeMs)
-                if (peerSensors.isEmpty()) {
-                    _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
-                    _peerCurrentReadings.value = emptyList()
-                    return@collectLatest
-                }
-
-                var previousRaw = emptyList<GlucosePoint>()
-                var previousDisplay = emptyList<GlucosePoint>()
-                var hasSeenPeerEmission = false
-                historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, startTimeMs)
-                    .conflate()
-                    // A correction to an existing peer minute need not change the
-                    // endpoints or count of the combined list.
-                    .distinctUntilChanged()
-                    .flowOn(Dispatchers.Default)
-                    .collectLatest { rawHistory ->
-                        if (hasSeenPeerEmission) {
-                            delay(DASHBOARD_HISTORY_COALESCE_MS)
+                    val peerSensors = config.selectedSensorIds.drop(1)
+                    val windows = combine(_liveTailStart, _chartWindow) { tailStart, window ->
+                        tailStart to TimelineWindowPolicy.olderWindow(tailStart, window)
+                    }.distinctUntilChanged()
+                    if (peerSensors.isEmpty()) {
+                        _multiSensorRawHistory.value = SelectedSensorHistory.EMPTY
+                        _peerCurrentReadings.value = emptyList()
+                        windows.collectLatest { (tailStart, older) ->
+                            refreshMainSensorOwnership(tailStart, older)
                         }
-                        hasSeenPeerEmission = true
-                        val update = withContext(Dispatchers.Default) {
-                            updateSelectedSensorHistory(previousRaw, previousDisplay, rawHistory, config.unit, config.selectedSensorIds.firstOrNull())
-                        }
-                        _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, update.points)
-                        if (!update.sameMinutePrimaryAppend) refreshPeerCurrentReadings(peerSensors)
-                        refreshMainSensorOwnership(startTimeMs)
-                        // Advance only after the collector finishes; a canceled coalesced update
-                        // must not hide an interior change or a peer refresh on the next emission.
-                        previousRaw = rawHistory
-                        previousDisplay = update.points
+                        return@collectLatest
                     }
+
+                    var previousRaw = emptyList<GlucosePoint>()
+                    var previousDisplay = emptyList<GlucosePoint>()
+                    var hasSeenPeerEmission = false
+                    windows.flatMapLatest { (tailStart, older) ->
+                        val tail = historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, tailStart)
+                        val points = if (older == null) tail else combine(
+                            historyRepository.getHistoryFlowForDisplaySensors(config.selectedSensorIds, older.first, older.last),
+                            tail,
+                        ) { historical, live ->
+                            // Disjoint time ranges: keep both sensors even at identical timestamps.
+                            historical + live
+                        }
+                        // Include the window in the emission so an empty historical
+                        // slice still updates the ownership policy for that range.
+                        points.map { Triple(tailStart, older, it) }
+                    }
+                        .conflate()
+                        .distinctUntilChanged()
+                        .flowOn(Dispatchers.Default)
+                        .collectLatest { (tailStart, older, rawHistory) ->
+                            if (hasSeenPeerEmission) {
+                                delay(DASHBOARD_HISTORY_COALESCE_MS)
+                            }
+                            hasSeenPeerEmission = true
+                            val update = withContext(Dispatchers.Default) {
+                                updateSelectedSensorHistory(previousRaw, previousDisplay, rawHistory, config.unit, config.selectedSensorIds.firstOrNull())
+                            }
+                            refreshMainSensorOwnership(tailStart, older)
+                            _multiSensorRawHistory.value = SelectedSensorHistory(config.selectedSensorIds, config.unit, update.points)
+                            if (!update.sameMinutePrimaryAppend) refreshPeerCurrentReadings(peerSensors)
+                            // Advance only after the collector finishes; a canceled coalesced update
+                            // must not hide an interior change or a peer refresh on the next emission.
+                            previousRaw = rawHistory
+                            previousDisplay = update.points
+                        }
                 }
         }
     }
@@ -1995,6 +2015,38 @@ class DashboardViewModel(
             tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
         )
         _journalHealthConnectActivityEnabled.value = enabled
+    }
+
+    fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
+        val context = tk.glucodata.Applic.app
+        context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+        _heartRateChartView.value = view
+        if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
+        // Only heart rate is asked for, and only when the user picks a view that needs it.
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { heartRateAccess(context) }
+            _heartRatePermissionNeeded.value = access.permissionNeeded
+            // The check can finish after the user moved on (to Off): ask for the view selected now.
+            if (access.shouldRequest(_heartRateChartView.value)) {
+                tk.glucodata.HealthConnectHeartRate.request(tk.glucodata.MainActivity.thisone)
+            }
+        }
+    }
+
+    fun refreshHeartRatePermission() {
+        val context = tk.glucodata.Applic.app
+        viewModelScope.launch {
+            _heartRatePermissionNeeded.value = withContext(Dispatchers.IO) { heartRateAccess(context) }.permissionNeeded
+        }
+    }
+
+    private suspend fun heartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectHeartRate.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {

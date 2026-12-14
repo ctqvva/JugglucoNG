@@ -47,6 +47,7 @@ import tk.glucodata.NotificationChartDrawer
 import tk.glucodata.NotificationChartModelSource
 import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.Notify
+import tk.glucodata.SensorVisuals
 import tk.glucodata.WidgetDisplaySource
 import tk.glucodata.ui.util.GlucoseFormatter
 
@@ -82,6 +83,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
                     viewMode = state.viewMode,
                     hasCalibration = state.hasCalibration,
                     peers = state.peers,
+                    selectedSensorIds = state.selectedSensorIds,
                     peerSeries = state.peerSeries,
                     chartModel = state.chartModel
                 )
@@ -98,6 +100,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val viewMode: Int,
         val hasCalibration: Boolean,
         val peers: List<NotificationChartDrawer.ValueItem>,
+        val selectedSensorIds: List<String?>,
         val peerSeries: List<NotificationChartDrawer.PeerSeries>,
         val chartModel: tk.glucodata.chart.HistoryChartModel?
     )
@@ -145,6 +148,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             viewMode = viewMode,
             hasCalibration = hasCalibration,
             peers = WidgetDisplaySource.peerValueItems(context, peerCurrents),
+            selectedSensorIds = listOf(activeSensorSerial) + peerCurrents.map { it.sensorId },
             peerSeries = peerSeries,
             chartModel = chartModel
         )
@@ -160,6 +164,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         viewMode: Int,
         hasCalibration: Boolean,
         peers: List<NotificationChartDrawer.ValueItem>,
+        selectedSensorIds: List<String?>,
         peerSeries: List<NotificationChartDrawer.PeerSeries>,
         chartModel: tk.glucodata.chart.HistoryChartModel?
     ) {
@@ -177,8 +182,11 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val arrowScale = prefs.getFloat("notification_arrow_size", 1.0f)
 
         val displayValue = currentDisplay?.primaryValue ?: 0f
-        val glucoseColor = remember(displayValue, isMmol) {
-            NotificationChartDrawer.getGlucoseColor(context, displayValue, isMmol)
+        val sensorColorRevision by SensorVisuals.colorRevision.collectAsState()
+        val glucoseColor = remember(context, displayValue, isMmol, currentDisplay?.sensorId,
+            selectedSensorIds, sensorColorRevision) {
+            val neutral = NotificationChartDrawer.getGlucoseColor(context, displayValue, isMmol)
+            SensorVisuals.primaryValueColor(neutral, currentDisplay?.sensorId, selectedSensorIds)
         }
         val valueText = currentDisplay?.fullFormatted ?: unavailableText
         val rate = currentDisplay?.rate ?: Float.NaN
@@ -188,7 +196,7 @@ class ExpressiveAppWidget : GlanceAppWidget() {
         val valueBitmap = remember(valueText, glucoseColor, peers, fontSize, fontWeight, useSystemFont,
             showArrow, rate, arrowScale, isMmol, currentDisplay != null, activeSensorSerial) {
             val color = if (currentDisplay != null) glucoseColor else
-                NotificationChartDrawer.notificationChartPrimaryValueColor(context, Float.NaN, isMmol, activeSensorSerial, peers.isNotEmpty())
+                NotificationChartDrawer.notificationChartPrimaryValueColor(context, null, emptyList())
             NotificationChartDrawer.drawWidgetGlucoseText(
                 context, valueText, color,
                 NotificationChartDrawer.notificationChartSecondaryValueColor(context),
@@ -197,9 +205,11 @@ class ExpressiveAppWidget : GlanceAppWidget() {
             )
         }
 
-        val trailingArrow = remember(inlineArrows, showArrow, rate, isMmol, glucoseColor, arrowScale) {
+        val trailingArrow = remember(inlineArrows, showArrow, rate, isMmol, glucoseColor, arrowScale, valueBitmap.height) {
             if (!inlineArrows && showArrow && rate.isFinite()) {
-                NotificationChartDrawer.drawArrow(context, rate, isMmol, glucoseColor, arrowScale)
+                NotificationChartDrawer.drawReadingSizedArrow(
+                    context, rate, isMmol, glucoseColor, arrowScale, valueBitmap.height,
+                )
             } else null
         }
 

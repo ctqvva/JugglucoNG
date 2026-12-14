@@ -44,6 +44,12 @@ for a standard phone.
 
 Browse [all releases](https://github.com/ctqvva/JugglucoNG/releases) for older versions.
 
+## APK verification
+
+To verify the authenticity of official APKs using AppVerifier or similar tools, use the following signing certificate SHA-256 fingerprint:
+`271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
+
+[Individual APK checksums](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) are also available for phone builds.
 </details>
 
 <!-- download-links:start -->

@@ -749,10 +749,10 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(ICanHealthConstants.CGM_STATUS), radio().reads)
     }
 
-    @Test fun aTransientlyUnanchoredRecordRetriesPromptlyAndRecoversOnceClockCatchesUp() {
+    @Test fun reconnectHistoryUsesCoveredCadenceWhenTheSessionClockIsAhead() {
         roomFails = false
         val now = System.currentTimeMillis()
-        val edgeTime = now - 3 * 60_000L
+        val edgeTime = now - 183_000L
         rows[edgeTime] = 110f
         prefs().edit()
             .putInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, runningSequence)
@@ -760,29 +760,21 @@ class ICanHealthHistoryPersistenceTests {
             .commit()
         manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(manager, true)
-        // Session timeline sits 12 seconds ahead of wall clock, matching the field trace.
-        set("currentSequenceNumber", runningSequence + 3)
+        val recoveredSequence = runningSequence + 3
+        set("currentSequenceNumber", recoveredSequence)
         set("currentSequenceObservedAtMs", now)
-        set("sessionStartEpochMs", now + 12_000L - (runningSequence + 3) * 60_000L)
+        // The sensor returns this slot now, but its session clock dates it 24 seconds ahead.
+        set("sessionStartEpochMs", now + 24_000L - recoveredSequence * 60_000L)
 
         requestHistory()
-        assertEquals(listOf(483), radio().historyStarts())
-        deliverSnHistory(483, 832)
+        assertEquals(listOf(recoveredSequence), radio().historyStarts())
+        deliverSnHistory(recoveredSequence, 832)
         complete()
-        // The unanchored slot has its own short deadline, not a sensor-wide cooldown.
-        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistorySlotCooldown(483))
-        assertEquals(0L, get("historyRetryAtMs"))
-        assertEquals(listOf(edgeTime), rows.keys.toList())
 
-        // Once wall clock moves past the 12s offset (60s later), the retry anchors and stores 483.
-        set("sessionStartEpochMs", now - 48_000L - (runningSequence + 3) * 60_000L)
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(60))
-        shadowOf(historyWorker.looper).idle()
-        assertEquals(listOf(483, 483), radio().historyStarts())
-        deliverSnHistory(483, 832)
-        complete()
-        assertEquals(2, rows.size)
-        assertEquals(0L, get("historyRetryAtMs"))
+        assertEquals(listOf(edgeTime, edgeTime + 180_000L), rows.keys.toList())
+        assertEquals(1, writes)
+        assertEquals(0L, get("lastGlucoseReceiptRealtimeMs"))
+        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
     }
 
     @Test fun aPersistentlyUnanchoredRecentRecordStaysBoundedAndReopensOnLiveGapAnchor() {
@@ -797,7 +789,7 @@ class ICanHealthHistoryPersistenceTests {
         manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(manager, true)
         // Session timeline sits 90s ahead (within MAX_SESSION_TIMESTAMP_FUTURE_DRIFT_MS, but > now),
-        // so history rejects the future candidate across retries until a live gap provides an anchor.
+        // beyond the one-sequence-minute agreement required to use the covered-edge fallback.
         set("currentSequenceNumber", runningSequence + 3)
         set("currentSequenceObservedAtMs", now)
         set("sessionStartEpochMs", now + 90_000L - (runningSequence + 3) * 60_000L)

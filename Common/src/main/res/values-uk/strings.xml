@@ -3728,4 +3728,14 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="anytime_setup_qr_invalid">Це недійсний QR-код калібрування Anytime. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
     <string name="anytime_setup_qr_wrong_label">Схоже, це етикетка виробу/UDI, а не QR-код калібрування. Очистьте поле, щоб продовжити без QR-коду, або відскануйте QR-код калібрування сенсора.</string>
     <string name="anytime_setup_qr_accepted">QR-код калібрування прийнято · K=%1$s R=%2$s · %3$d дн.</string>
+    <string name="heart_rate_chart_title">Пульс на графіку</string>
+    <string name="heart_rate_chart_desc">Пульс з Health Connect</string>
+    <string name="heart_rate_chart_off">Вимк.</string>
+    <string name="heart_rate_chart_line">Лінія</string>
+    <string name="heart_rate_chart_strip">Смуга</string>
+    <string name="heart_rate_chart_tooltip">При натисканні</string>
+    <string name="heart_rate_chart_permission_needed">Дозвольте пульс у Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d уд/хв (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d уд/хв</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
 </resources>

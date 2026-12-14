@@ -33,4 +33,31 @@ internal class ActivityChartHistory {
     suspend fun awaitNextStepRefresh() {
         withTimeoutOrNull(ACTIVITY_REFRESH_MS) { viewportChanged.receive() }
     }
+
+    // Heart rate has its own days and its own wake-up, so a heart rate pan does not
+    // re-read steps and the steps path stays as it was.
+    val heartRate = HeartRateCache()
+    val heartRateReadable = MutableStateFlow(false)
+    val latestHeartRate = MutableStateFlow<HeartRateSample?>(null)
+    private val heartRateDays = MutableStateFlow<List<ActivityStepDay>>(emptyList())
+    private val heartRateViewportChanged = Channel<Unit>(Channel.CONFLATED)
+
+    fun requestHeartRate(days: List<ActivityStepDay>) {
+        if (heartRateDays.value == days) return
+        heartRateDays.value = days
+        heartRateViewportChanged.trySend(Unit)
+    }
+
+    suspend fun refreshRequestedHeartRate(
+        now: Long,
+        read: suspend (start: Long, end: Long, bucketMinutes: Long) -> List<HeartRateBucket>?,
+    ) {
+        heartRateViewportChanged.tryReceive()
+        val requested = heartRateDays.value
+        heartRate.refresh(requested, now, isCurrent = { heartRateDays.value == requested }, read = read)
+    }
+
+    suspend fun awaitNextHeartRateRefresh() {
+        withTimeoutOrNull(ACTIVITY_REFRESH_MS) { heartRateViewportChanged.receive() }
+    }
 }
