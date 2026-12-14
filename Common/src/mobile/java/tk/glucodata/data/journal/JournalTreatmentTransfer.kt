@@ -303,7 +303,7 @@ object JournalTreatmentTransfer {
         val insulin = treatment.optPositiveFloat("insulin", "enteredInsulin", "enteredinsulin", "bolus")
             ?: treatment.optPositiveFloat("amount").takeIf { explicitType == JournalEntryType.INSULIN }
         if (insulin != null) {
-            val preset = chooseInsulinPreset(insulinPresets, treatment, source == JournalEntrySource.NIGHTSCOUT)
+            val preset = chooseInsulinPreset(insulinPresets, treatment, source)
             inputs.add(
                 JournalEntryInput(
                     timestamp = safeTimestamp,
@@ -447,17 +447,25 @@ object JournalTreatmentTransfer {
     private fun chooseInsulinPreset(
         presets: List<JournalInsulinPreset>,
         treatment: JSONObject,
-        isNightscout: Boolean
+        source: JournalEntrySource
     ): JournalInsulinPreset? {
+        val isNightscout = source == JournalEntrySource.NIGHTSCOUT
         val markedBasal = treatment.optBoolean("isBasalInsulin", false)
-        if (isNightscout) {
+        if (isNightscout || source == JournalEntrySource.AAPS) {
             treatment.optNonBlankString("insulinType")?.let { name ->
-                val candidates = if (markedBasal) presets.filter { it.isBasalForNightscout() } else presets
+                val candidates = when {
+                    markedBasal -> presets.filter { it.isBasalForImport() }
+                    source == JournalEntrySource.AAPS &&
+                        treatment.optString("isBasalInsulin").equals("false", ignoreCase = true) ->
+                        presets.filterNot { it.isBasalForImport() }
+                    else -> presets
+                }
                 val matches = candidates.filter { it.displayName.equals(name, ignoreCase = true) }.ifEmpty {
                     candidates.filter { it.scientificName.equals(name, ignoreCase = true) }
                 }
-                // A named injection should never pick up a different product's activity curve.
-                return matches.filterNot { it.isArchived }.ifEmpty { matches }.singleOrNull()
+                val match = matches.filterNot { it.isArchived }.ifEmpty { matches }.singleOrNull()
+                // Nightscout leaves unmatched names unassigned. AAPS retains its existing fallback.
+                if (match != null || isNightscout) return match
             }
         }
         val text = listOfNotNull(
@@ -470,7 +478,7 @@ object JournalTreatmentTransfer {
             text.contains("long") ||
             text.contains("nph")
         if (isNightscout) {
-            return presets.filter { it.isBasalForNightscout() == isBasal && it.countsTowardIob != isBasal }
+            return presets.filter { it.isBasalForImport() == isBasal && it.countsTowardIob != isBasal }
                 .minWithOrNull(compareBy<JournalInsulinPreset> { it.isArchived }.thenBy { it.sortOrder })
         }
         val candidates = presets.filter { !it.isArchived }
@@ -484,7 +492,7 @@ object JournalTreatmentTransfer {
         }
     }
 
-    private fun JournalInsulinPreset.isBasalForNightscout(): Boolean =
+    private fun JournalInsulinPreset.isBasalForImport(): Boolean =
         isBasalProfile(curveProfileId) ?: !countsTowardIob
 
     private fun JSONObject.optRemoteId(): String? =
