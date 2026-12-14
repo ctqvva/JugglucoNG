@@ -17,6 +17,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import tk.glucodata.Applic
 import tk.glucodata.SensorIdentity
+import tk.glucodata.chart.ChartLaneKind
+import tk.glucodata.ui.ChartResolutionInputs
+import tk.glucodata.ui.MultiSensorDisplayData
+import tk.glucodata.ui.PeerSensorSeries
+import tk.glucodata.ui.resolveDashboardChart
 import tk.glucodata.data.calibration.CalibrationArchiveTestApplication
 import tk.glucodata.data.calibration.CalibrationDatabase
 import tk.glucodata.data.calibration.CalibrationEntity
@@ -52,7 +57,7 @@ class CalibrationRecordReleaseTests {
         ReadingDisplay(minute, serial, value, viewMode, 1L, recordedAt)
 
     private suspend fun recorded(): Map<Long, Float> =
-        display.getAllSince(0L).associate { it.timestamp to it.displayMgdl }
+        display.getAllSince(0L).filterNot { it.isOwnershipOnly }.associate { it.timestamp to it.displayMgdl }
 
     private suspend fun addPastCalibration(atMs: Long = now - 8 * HOUR, serial: String = OTTAI, raw: Boolean = false) {
         CalibrationManager.addCalibration(atMs, 100f, 90f, 138f, sensorId = serial, isRawMode = raw)
@@ -97,6 +102,79 @@ class CalibrationRecordReleaseTests {
         removeCalibration()
 
         assertEquals(mapOf(seenBefore to 80f), recorded())
+    }
+
+    @Test
+    fun releaseKeepsTheOwnerOffScreenAndOnlyThatSensorCanRefillAfterASwap() = runBlocking {
+        val start = now - 6 * HOUR
+        val samples = listOf(start, start + 3 * MINUTE)
+        val dense = (0..3).map { start + it * MINUTE }
+        fun reading(t: Long, serial: String, mgdl: Float) =
+            HistoryReading(timestamp = t, sensorSerial = serial, value = mgdl, rawValue = mgdl, rate = null)
+        database.historyDao().insertAll(samples.map { reading(it, OTTAI, 100f) } +
+            dense.map { reading(it, AIDEX, 140f) })
+        addPastCalibration()
+        val shown = samples.map { HistoryRepository.PresentedMinute(it, 138f, OTTAI, 0) }
+        assertEquals(2, repository.recordPresentedMinutes(shown))
+        // The dashboard can still hold this peer snapshot after Room commits.
+        val oldPeer = repository.getHistoryForSensor(OTTAI, start)
+        assertEquals(listOf(138f, 138f), oldPeer.map { it.sealedDisplayValue })
+        removeCalibration()
+
+        val reopened = HistoryRepository(database)
+        val ownership = reopened.mainSensorOwnership(startTime = start)
+        assertEquals(List(4) { OTTAI }, dense.map { ownership.mainSensorAt(it) })
+        val stats = reopened.getDisplayHistoryForStats(AIDEX, start)
+        assertEquals(samples, stats.map { it.timestamp })
+        assertTrue(stats.all { it.sensorSerial == OTTAI && it.value == 100f && it.sealedDisplayValue == null })
+        val primary = reopened.getHistoryForSensor(AIDEX, start)
+        fun chart(peer: List<tk.glucodata.ui.GlucosePoint>) = resolveDashboardChart(ChartResolutionInputs(
+            primary, MultiSensorDisplayData(listOf(PeerSensorSeries(OTTAI, 0, 0, peer)), emptyMap()),
+            0, 0, ownership, CalibrationManager.revision.value, 0, false, false, AIDEX, 0, isMmol = false,
+        )).chartModel
+        val redrawn = chart(oldPeer)
+        val owner = redrawn.series.single { it.sensorId == OTTAI }
+        assertTrue(owner.secondaryLanes.none { it.kind == ChartLaneKind.CALIBRATION_PREVIEW })
+        assertEquals(listOf(100f, 100f), redrawn.presentedMainValues(start, samples.last()).map { it.value })
+        assertEquals(0, reopened.recordPresentedMinutes(dense.map {
+            HistoryRepository.PresentedMinute(it, 140f, AIDEX, 0)
+        }))
+        assertEquals(emptyMap<Long, Float>(), recorded())
+        assertEquals(2, reopened.recordPresentedMinutes(shown.map { it.copy(displayMgdl = 100f, viewMode = 1) }))
+        assertEquals(0, reopened.recordPresentedMinutes(shown))
+        assertEquals(samples.associateWith { 100f }, recorded())
+        assertTrue(display.getAllSince(start).all { it.viewMode == 1 && it.sensorSerial == OTTAI })
+        val refreshed = chart(reopened.getHistoryForSensor(OTTAI, start))
+        assertTrue(refreshed.presentedMainValues(start, samples.last()).isEmpty())
+    }
+
+    @Test
+    fun newRevisionCannotRecordUntilRemovalHasSettled() = runBlocking {
+        val minute = now - 6 * HOUR
+        addPastCalibration()
+        val shown = HistoryRepository.PresentedMinute(minute, 138f, OTTAI, 0)
+        repository.recordPresentedMinutes(listOf(shown))
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        CalibrationManager.beforeSettlingForTests = {
+            reached.countDown()
+            resume.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        try {
+            val removing = async(Dispatchers.IO) { removeCalibration() }
+            assertTrue(reached.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(CalibrationManager.calibrations.value.isEmpty())
+            assertNull(CalibrationManager.presentationRevision.value)
+            assertEquals(mapOf(minute to 138f), recorded())
+            val next = shown.copy(minuteMs = minute + MINUTE, displayMgdl = 100f)
+            assertNull(repository.recordPresentedMinutes(listOf(next), CalibrationManager.revision.value))
+            resume.countDown()
+            removing.await()
+            assertEquals(1, repository.recordPresentedMinutes(listOf(next), CalibrationManager.revision.value))
+        } finally {
+            resume.countDown()
+            CalibrationManager.beforeSettlingForTests = null
+        }
     }
 
     @Test

@@ -269,6 +269,13 @@ class SmoothedRecordedHistoryTests {
             assertEquals(record.displayMgdl.toDouble(), other.getDouble("sealedMgDl"), 0.001)
             assertTrue(other.isNull("calibratedValueMgDl"))
             assertEquals(record.displayMgdl.toDouble(), export(serial).getDouble("calibratedValueMgDl"), 0.001)
+            val released = with(ExportPackageExporter) {
+                readings.first().toJson(mmol, { 0 }, { record.copy(displayMgdl = ReadingDisplay.RELEASED) })
+            }
+            assertEquals(serial, released.getString("sealedSensorSerial"))
+            assertTrue(released.isNull("sealedMgDl"))
+            assertTrue(released.isNull("sealedViewMode"))
+            assertTrue(released.isNull("calibratedValueMgDl") || released.getDouble("calibratedValueMgDl") > 0)
         }
     }
 

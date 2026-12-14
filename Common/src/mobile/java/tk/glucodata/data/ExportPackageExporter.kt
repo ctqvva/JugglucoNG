@@ -563,7 +563,7 @@ object ExportPackageExporter {
             } else {
                 runCatching {
                     displayDao.getBetween(fromMs, toMs)
-                        .filter { it.isUsable && it.isSealedAt(nowMs, graceMs) }
+                        .filter { it.hasOwner && it.isSealedAt(nowMs, graceMs) }
                         .associateBy { sealedDisplayKey(it.timestamp) }
                 }.getOrDefault(emptyMap())
             }
@@ -1039,7 +1039,10 @@ object ExportPackageExporter {
         viewModeOf: (String?) -> Int,
         sealedOf: (HistoryReading) -> ReadingDisplay?
     ): JSONObject {
-        val sealed = sealedOf(this)
+        // A retrospective release retains the winning sensor, but there is
+        // no displayed number or lane to export until the next presentation.
+        val owner = sealedOf(this)?.takeIf { it.hasOwner }
+        val sealed = owner?.takeIf { it.isUsable }
         // The sealed* columns describe the whole minute. The calibrated
         // column describes this sensor, even when another won that minute.
         val own = sealed?.takeIf {
@@ -1063,7 +1066,7 @@ object ExportPackageExporter {
             .put("calibratedValueMgDl", calibratedMgDl?.toDouble() ?: JSONObject.NULL)
             .put("sealedMgDl", sealed?.displayMgdl?.toDouble() ?: JSONObject.NULL)
             .put("sealedViewMode", sealed?.viewMode ?: JSONObject.NULL)
-            .put("sealedSensorSerial", sealed?.sensorSerial ?: JSONObject.NULL)
+            .put("sealedSensorSerial", owner?.sensorSerial ?: JSONObject.NULL)
             .put("rate", rate?.toDouble() ?: JSONObject.NULL)
             .put("source", source)
             .put("firstStoredAt", firstStoredAt)
