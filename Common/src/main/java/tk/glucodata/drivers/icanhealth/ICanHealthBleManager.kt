@@ -498,6 +498,9 @@ class ICanHealthBleManager(
     private var temperatureProbeStart = -1
     private var temperatureProbeAnchorSequence = -1
     private var temperatureProbeAnchorTime = 0L
+    // Do not grab RACP inline with glucose catch-up. Start only shortly after a
+    // fresh accepted live sample, with a quiet window before the next expected sample.
+    private val temperatureProbeStartRunnable = transportTask { maybeRequestTemperatureHistory() }
     private val temperatureProbeTimeout = transportTask {
         if (temperatureProbeActive) {
             // RACP has no transaction ID: do not start a glucose transfer on a link
@@ -508,10 +511,15 @@ class ICanHealthBleManager(
     }
 
     private fun finishTemperatureProbe(reason: String) {
+        handler.removeCallbacks(temperatureProbeStartRunnable)
         if (!temperatureProbeActive) return
         temperatureProbeActive = false
         handler.removeCallbacks(temperatureProbeTimeout)
         Log.i(TAG, "iCan original-history temperature: $reason")
+        if (!historyTimedOutThisConnection && shouldRequestAuthenticatedHistoryBackfill &&
+            reason.startsWith("completed")) {
+            handler.post(historyRetryRunnable)
+        }
     }
 
     private fun maybeRequestTemperatureHistory() {
@@ -523,7 +531,10 @@ class ICanHealthBleManager(
             historyCoverageQuery != null || historyAttemptAwaitingStorage != null ||
             historyImport.hasUnsaved() || gattOpActive || gattQueue.isNotEmpty() ||
             missingHistoryEdge != null || missingHistory.isNotEmpty() ||
-            now < temperatureProbeNextAt || lastHandledLiveSequence < readingIntervalMinutes() ||
+            now < temperatureProbeNextAt || lastLiveGlucoseElapsedMs <= 0L ||
+            now - lastLiveGlucoseElapsedMs !in 10_000L..20_000L ||
+            readingIntervalMs() - (now - lastLiveGlucoseElapsedMs) < 15_000L ||
+            lastHandledLiveSequence < readingIntervalMinutes() ||
             lastHandledLiveTimestampMs <= 0L || launcherState != ICanHealthConstants.LAUNCHER_STATE_RUNNING
         ) return
         temperatureProbeAnchorSequence = lastHandledLiveSequence
@@ -2741,7 +2752,11 @@ class ICanHealthBleManager(
             if (isAuthenticated && shouldRequestAuthenticatedHistoryBackfill && !historyBackfillRequested) {
                 requestHistoryBackfill()
             }
-            if (!shouldRequestAuthenticatedHistoryBackfill) maybeRequestTemperatureHistory()
+            handler.removeCallbacks(temperatureProbeStartRunnable)
+            if (isAuthenticated && !temperatureProbeActive &&
+                SystemClock.elapsedRealtime() >= temperatureProbeNextAt) {
+                handler.postDelayed(temperatureProbeStartRunnable, 10_000L)
+            }
             if (!isAuthenticated) {
                 handler.removeCallbacks(postMeasurementDisconnectRunnable)
                 handler.postDelayed(postMeasurementDisconnectRunnable, POST_MEASUREMENT_DISCONNECT_DELAY_MS)
@@ -3689,6 +3704,7 @@ class ICanHealthBleManager(
                 ICanHealthConstants.RACP_RESULT_NOT_SUPPORTED, ICanHealthConstants.RACP_RESULT_FAILED -> {
                     temperatureProbeNextAt = SystemClock.elapsedRealtime() + 6L * 60L * 60L * 1000L
                     finishTemperatureProbe("refused result=$result")
+                    if (shouldRequestAuthenticatedHistoryBackfill) handler.post(historyRetryRunnable)
                 }
             }
             return
@@ -4370,7 +4386,6 @@ class ICanHealthBleManager(
                 return
             }
             shouldRequestAuthenticatedHistoryBackfill = false
-            maybeRequestTemperatureHistory()
             return
         }
         if (startSequence == null) {
@@ -5859,6 +5874,7 @@ class ICanHealthBleManager(
         clearReconnect: Boolean = true,
         clearServices: Boolean = true,
     ) {
+        finishTemperatureProbe("clearing transport")
         lastSensorInfoMarker = null
         resetCorrectCodeState()
         clearPendingCalibration()
