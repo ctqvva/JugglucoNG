@@ -172,6 +172,9 @@ internal fun OttaiFirmwareDialogContent(
             }
         }
     }
+    LaunchedEffect(state?.linkClosed) {
+        if (state?.linkClosed == true) action = null
+    }
     LaunchedEffect(closeWhenIdle, working) { if (closeWhenIdle && !working) onLeave() }
 
     val selected = action
