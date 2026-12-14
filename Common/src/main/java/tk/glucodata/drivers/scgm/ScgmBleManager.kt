@@ -109,13 +109,13 @@ class ScgmBleManager(
 
     private val writeTimeoutRunnable = Runnable {
         if (stop) return@Runnable
-        val gatt = mBluetoothGatt ?: return@Runnable
-        val frame = synchronized(stateLock) {
-            if (!txInFlight) return@Runnable
-            inFlightFrame
-        } ?: return@Runnable
-        Log.w(TAG, "No write callback; retrying or resetting the link")
-        onWriteFailed(gatt, frame)
+        synchronized(stateLock) {
+            if (!txInFlight || inFlightFrame == null) return@Runnable
+        }
+        // A late callback for this write must not release a newer one: retire the
+        // whole session instead of retrying on top of an unconfirmed write.
+        Log.w(TAG, "No write callback; resetting the session")
+        resetFailedSession()
     }
 
     private fun armSetupTimeout() {

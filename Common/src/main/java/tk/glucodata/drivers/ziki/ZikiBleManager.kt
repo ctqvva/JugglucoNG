@@ -64,6 +64,7 @@ class ZikiBleManager(
         private const val RECONNECT_DELAY_MS = 3_000L
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_DIRECT_FAILURES = 3
+        private const val MAX_WRITE_START_RETRIES = 3
         private const val MGDL_PER_MMOL = ZikiFormula.MGDL_PER_MMOL
 
         /** How long a known command may wait for its count field before bytes are dropped. */
@@ -145,6 +146,7 @@ class ZikiBleManager(
     private var flashPayloadLengthByte = 0
 
     private var cachedStartMs = 0L
+    private var writeStartRetries = 0
 
     override var viewMode: Int = 0
 
@@ -909,9 +911,16 @@ class ZikiBleManager(
         if (!started) {
             txInFlight = false
             txQueue.addFirst(command)
+            writeStartRetries++
+            if (writeStartRetries > MAX_WRITE_START_RETRIES) {
+                Log.w(TAG, "writeCharacteristic rejected repeatedly; resetting the link")
+                failLink("write start rejected")
+                return
+            }
             Log.w(TAG, "writeCharacteristic did not start — will retry")
             handler.postDelayed({ synchronized(txLock) { pumpTxQueueLocked() } }, 500L)
         } else {
+            writeStartRetries = 0
             // Some stacks omit onCharacteristicWrite for this peripheral; release the
             // queue so the follow-up request is not stuck behind a lost callback.
             handler.postDelayed(writeCompletionFallback, 2_000L)
@@ -1075,6 +1084,7 @@ class ZikiBleManager(
         synchronized(rxLock) { rxBuffer.reset() }
         notifyCharacteristic = null
         writeCharacteristic = null
+        writeStartRetries = 0
         flashTotal = 0
         flashNext = 0
         flashNewestAtMs = 0L

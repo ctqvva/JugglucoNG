@@ -44,6 +44,7 @@ import tk.glucodata.drivers.bioe.BioeApi
 import tk.glucodata.drivers.bioe.BioeApiResult
 import tk.glucodata.drivers.bioe.BioeRegistry
 import tk.glucodata.drivers.novo.NovoCalibration
+import tk.glucodata.drivers.novo.NovoConstants
 import tk.glucodata.drivers.novo.NovoRegistry
 import tk.glucodata.ui.components.AppTopBar
 
@@ -87,8 +88,13 @@ fun NovoSetupWizard(
     val passwordsValid =
         (passwordLowInput.isBlank() || passwordLow != null) &&
             (passwordHighInput.isBlank() || passwordHigh != null)
-    val valid = NovoRegistry.isValidDeviceCode(deviceCode) &&
-        k != null && k > 0.0 && k.isFinite() && b != null && b.isFinite() && passwordsValid
+    // The NOVO driver does not use K/B yet, so blank coefficients must not block setup.
+    val coefficientsValid = when {
+        kInput.isBlank() && bInput.isBlank() -> true
+        kInput.isBlank() || bInput.isBlank() -> false
+        else -> k != null && k > 0.0 && k.isFinite() && b != null && b.isFinite()
+    }
+    val valid = NovoRegistry.isValidDeviceCode(deviceCode) && coefficientsValid && passwordsValid
 
     fun save(calibration: NovoCalibration) {
         val sensorId = NovoRegistry.addSensor(
@@ -296,7 +302,12 @@ fun NovoSetupWizard(
                         if (!valid) {
                             showError = true
                         } else {
-                            requestPermissionsAndSave(NovoCalibration(k, b))
+                            requestPermissionsAndSave(
+                                NovoCalibration(
+                                    k ?: NovoConstants.DEFAULT_K,
+                                    b ?: NovoConstants.DEFAULT_B,
+                                )
+                            )
                         }
                     },
                     enabled = valid,
