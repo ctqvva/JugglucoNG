@@ -35,11 +35,7 @@ object ICanTemperatureStore {
     @Synchronized
     fun load(context: Context, sensorId: String): List<Sample> = runCatching {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val matching = prefs.all.filterKeys {
-            ICanHealthConstants.matchesCanonicalOrKnownNativeAlias(it, sensorId)
-        }
-        // Never mix two physical sensors that happen to share an alias.
-        val exact = matching[ICanHealthConstants.canonicalSensorId(sensorId)]
-        decode((exact ?: matching.values.singleOrNull()) as? String ?: "")
+        // A short native alias is not proof of physical sensor identity.
+        decode(prefs.getString(ICanHealthConstants.canonicalSensorId(sensorId), "").orEmpty())
     }.getOrDefault(emptyList())
 }
