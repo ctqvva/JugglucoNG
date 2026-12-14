@@ -247,17 +247,25 @@ class InstaraBleManager(
             return
         }
         val current = session ?: return
-        handler.post { execute(current.onPacket(packet)) }
+        handler.post {
+            if (stop || mBluetoothGatt !== gatt || session !== current) return@post
+            execute(current, current.onPacket(packet))
+        }
     }
 
-    private fun execute(actions: List<InstaraSession.Action>) {
-        if (stop) return
+    private fun execute(source: InstaraSession, actions: List<InstaraSession.Action>) {
+        if (stop || session !== source) return
         router.route(actions.filterIsInstance<InstaraSession.Action.PublishReading>())
         actions.forEach { action ->
             when (action) {
                 is InstaraSession.Action.Send -> {
-                    if (action.delayMs > 0L) handler.postDelayed({ enqueue(action) }, action.delayMs)
-                    else enqueue(action)
+                    if (action.delayMs > 0L) {
+                        handler.postDelayed({
+                            if (!stop && session === source) enqueue(action)
+                        }, action.delayMs)
+                    } else {
+                        enqueue(action)
+                    }
                 }
                 is InstaraSession.Action.PublishReading -> Unit
                 is InstaraSession.Action.PublishBattery -> {

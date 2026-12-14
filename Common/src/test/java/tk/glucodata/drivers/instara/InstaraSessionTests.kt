@@ -93,6 +93,50 @@ class InstaraSessionTests {
     }
 
     @Test
+    fun unknownActivationBuffersHistoryUntilItsOriginIsKnown() {
+        val s = InstaraSession("ABC12345", 0L, 300_000L).also {
+            it.onPacket(InstaraProtocol.Packet.SnAuth(true))
+        }
+        s.onPacket(InstaraProtocol.Packet.HistoryHeader(2))
+        val first = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 100, 5, listOf(80f, 90f)))
+        assertTrue(first.filterIsInstance<InstaraSession.Action.PublishReading>().isEmpty())
+
+        val second = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 102, 5, listOf(100f)))
+        val readings = second.filterIsInstance<InstaraSession.Action.PublishReading>()
+        assertEquals(listOf(100, 101, 102), readings.map { it.sequenceId })
+        assertTrue(readings.all { it.timestampMs <= System.currentTimeMillis() })
+        assertEquals(listOf(300_000L, 300_000L), readings.zipWithNext { a, b -> b.timestampMs - a.timestampMs })
+    }
+
+    @Test
+    fun activationDefaultedToNowIsBufferedInsteadOfCollapsingPoints() {
+        val s = InstaraSession("ABC12345", System.currentTimeMillis(), 300_000L).also {
+            it.onPacket(InstaraProtocol.Packet.SnAuth(true))
+        }
+        s.onPacket(InstaraProtocol.Packet.HistoryHeader(1))
+        val readings = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 500, 5, listOf(80f, 90f)))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+        assertEquals(2, readings.size)
+        assertEquals(300_000L, readings[1].timestampMs - readings[0].timestampMs)
+        assertTrue(readings[1].timestampMs <= System.currentTimeMillis())
+    }
+
+    @Test
+    fun realtimeAnchorsBufferedHistory() {
+        val s = InstaraSession("ABC12345", 0L, 300_000L).also {
+            it.onPacket(InstaraProtocol.Packet.SnAuth(true))
+        }
+        s.onPacket(InstaraProtocol.Packet.HistoryHeader(5))
+        s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 100, 5, listOf(80f)))
+        val history = s.onPacket(InstaraProtocol.Packet.Realtime(110, 70f))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+            .filter { it.isHistory }
+        assertEquals(1, history.size)
+        val expected = System.currentTimeMillis() - 10 * 300_000L
+        assertTrue(kotlin.math.abs(history[0].timestampMs - expected) < 2_000L)
+    }
+
+    @Test
     fun authRequestsHistoryFromTheGivenCursor() {
         val s = InstaraSession("ABC12345", 1_000L, 300_000L, historyCursor = 41)
         val sends = s.onPacket(InstaraProtocol.Packet.SnAuth(true))

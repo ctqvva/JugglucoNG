@@ -8,13 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +42,12 @@ import tk.glucodata.Log
 import tk.glucodata.R
 import tk.glucodata.drivers.instara.InstaraPersistence
 import tk.glucodata.drivers.instara.InstaraRegistry
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.SensorType
+import tk.glucodata.ui.components.SensorWizardHero
+import tk.glucodata.ui.components.rememberSensorHeroCompact
+import tk.glucodata.ui.components.scrollsUnderTopBar
 
 private const val TAG = "InstaraSetup"
 private const val CONNECT_TIMEOUT_MS = 90_000L
@@ -152,7 +158,7 @@ fun InstaraSetupWizard(
         }
     }
 
-    Scaffold(
+    AppScaffold(
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.instara_sensor),
@@ -162,10 +168,18 @@ fun InstaraSetupWizard(
         },
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState().scrollsUnderTopBar())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            SensorWizardHero(
+                SensorType.INSTARA,
+                compact = rememberSensorHeroCompact(sharesScreen = true),
+            )
             Text(
                 stringResource(R.string.instara_sensor_desc),
                 style = MaterialTheme.typography.bodyMedium,

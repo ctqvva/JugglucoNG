@@ -29,6 +29,8 @@ class InstaraSession(
 
     private var expectedFrames = 0
     private var receivedFrames = 0
+    private var pendingHistory: MutableList<Action.PublishReading>? = null
+    private var bufferHistory: Boolean? = null
 
     fun onConnected(): List<Action> {
         isAuthorized = false
@@ -36,6 +38,8 @@ class InstaraSession(
         currentSequenceId = 0
         expectedFrames = 0
         receivedFrames = 0
+        pendingHistory = null
+        bufferHistory = null
         return emptyList()
     }
 
@@ -66,16 +70,21 @@ class InstaraSession(
         is InstaraProtocol.Packet.Realtime -> {
             if (!isAuthorized) return emptyList()
             currentSequenceId = packet.sequenceId
-            listOf(
+            val nowMs = System.currentTimeMillis()
+            val actions = mutableListOf<Action>(
                 Action.Send(InstaraProtocol.ack(InstaraProtocol.RSP_BLOOD)),
-                Action.PublishReading(packet.glucoseRaw, packet.sequenceId, System.currentTimeMillis()),
+                Action.PublishReading(packet.glucoseRaw, packet.sequenceId, nowMs),
             )
+            flushPendingHistory(nowMs, packet.sequenceId, actions)
+            actions
         }
 
         is InstaraProtocol.Packet.HistoryHeader -> {
             expectedFrames = packet.frameCount
             receivedFrames = 0
             historyComplete = false
+            pendingHistory = null
+            bufferHistory = null
             emptyList()
         }
 
@@ -83,19 +92,32 @@ class InstaraSession(
             if (!isAuthorized) return emptyList()
             val nowMs = System.currentTimeMillis()
             val actions = mutableListOf<Action>(Action.Send(InstaraProtocol.ack(InstaraProtocol.RSP_HISTORY)))
-            packet.values.forEachIndexed { index, value ->
+            val readings = packet.values.mapIndexed { index, value ->
                 val seq = packet.startSequenceId + index
-                actions += Action.PublishReading(
+                Action.PublishReading(
                     value,
                     seq,
                     timestampFor(activationMs, seq, samplingIntervalMs, nowMs),
                     isHistory = true,
                 )
             }
+            val buffering = bufferHistory ?: (
+                activationMs <= 0L ||
+                    readings.any { activationMs + it.sequenceId.toLong() * samplingIntervalMs > nowMs }
+                ).also { bufferHistory = it }
+            if (buffering) {
+                val pending = pendingHistory ?: mutableListOf<Action.PublishReading>().also {
+                    pendingHistory = it
+                }
+                readings.forEach { pending += it.copy(timestampMs = 0L) }
+            } else {
+                actions += readings
+            }
             currentSequenceId = packet.startSequenceId + packet.values.size - 1
             receivedFrames++
             if (expectedFrames > 0 && receivedFrames >= expectedFrames) {
                 historyComplete = true
+                flushPendingHistory(nowMs, null, actions)
                 actions += Action.HistoryComplete
             }
             actions
@@ -112,6 +134,26 @@ class InstaraSession(
         )
 
         else -> emptyList()
+    }
+
+    private fun flushPendingHistory(
+        nowMs: Long,
+        anchorSequenceId: Int?,
+        actions: MutableList<Action>,
+    ) {
+        val pending = pendingHistory ?: return
+        pendingHistory = null
+        if (pending.isEmpty()) return
+        val newest = anchorSequenceId
+            ?.coerceAtLeast(pending.maxOf { it.sequenceId })
+            ?: pending.maxOf { it.sequenceId }
+        val origin = nowMs - newest.toLong() * samplingIntervalMs
+        pending.forEach { reading ->
+            actions += reading.copy(
+                timestampMs = (origin + reading.sequenceId.toLong() * samplingIntervalMs)
+                    .coerceAtMost(nowMs),
+            )
+        }
     }
 
     companion object {
