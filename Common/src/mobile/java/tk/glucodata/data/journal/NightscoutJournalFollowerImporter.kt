@@ -109,6 +109,11 @@ object NightscoutJournalFollowerImporter : NightscoutTreatmentImportBridge {
             if (JournalTreatmentTransfer.hasAnyRemoteIdentifier(treatment, ownUploadedRemoteIds)) continue
             if (JournalTreatmentTransfer.hasAnyRemoteIdentifier(treatment, pendingDeleteRemoteIds)) continue
             if (JournalTreatmentTransfer.hasAnyRemoteIdentifier(treatment, inFlightRemoteIds)) continue
+            if (identity != null) {
+                if (identity.revision < newestInsulinRevisions.getValue(identity.baseId)) continue
+                val stored = storedInsulinIdentities[sourceIds.getValue(identity.baseId)]
+                if (stored?.baseId == identity.baseId && stored.revision > identity.revision) continue
+            }
             val parsed = JournalTreatmentTransfer.parseTreatment(
                 context = context,
                 treatment = treatment,

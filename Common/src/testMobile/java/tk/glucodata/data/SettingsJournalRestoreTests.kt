@@ -250,7 +250,7 @@ class SettingsJournalRestoreTests {
             }
         }
         withDatabases { reopenedHistory, reopenedFood ->
-            assertEquals(32, reopenedHistory.openHelper.writableDatabase.version)
+            assertEquals(HISTORY_DATABASE_VERSION, reopenedHistory.openHelper.writableDatabase.version)
             assertEquals(2, reopenedFood.openHelper.writableDatabase.version)
             assertEquals(listOf(currentDetail), FoodLibrary(reopenedHistory, reopenedFood).snapshot().second)
         }
