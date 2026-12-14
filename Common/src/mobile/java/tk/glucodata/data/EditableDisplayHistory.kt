@@ -52,7 +52,11 @@ internal class EditableDisplayHistory(
             repeat(2) {
                 val revision = CalibrationManager.revision.value
                 val now = System.currentTimeMillis()
-                val records = display.getBetween(now - ReadingDisplay.sealGraceMs() + 1, now)
+                val grace = ReadingDisplay.sealGraceMs()
+                val horizon = now - grace
+                val from = horizon - MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+                val slots = display.presentationSlots(from, now)
+                val records = slots.filter { it.timestamp > horizon && (primary != null || it.hasOwner) }
                 if (records.isEmpty()) return@withContext
                 val (projections, sources) = resolve(records, primary, affected, now)
                 if (projections.isEmpty()) return@withContext
@@ -67,34 +71,15 @@ internal class EditableDisplayHistory(
                     if (primary != null && !SensorIdentity.matches(MultiSensorSelection.selectedOrder().firstOrNull(), primary)) {
                         return@withTransaction true
                     }
-                    val writtenAt = System.currentTimeMillis()
-                    val horizon = writtenAt - ReadingDisplay.sealGraceMs()
-                    val current = display.getBetween(records.first().timestamp, records.last().timestamp)
-                    // Never overwrite a newer presentation, a released seal or a
-                    // driver correction that arrived during the calculation.
-                    if (current != records) return@withTransaction false
-                    val eligible = projections.filter { it.timestamp > horizon }
-                    var revised = 0
-                    for (row in eligible) {
-                        revised += display.reviseIfUnsealed(
-                            row.timestamp, row.sensorSerial, row.displayMgdl, row.viewMode,
-                            row.calibrationFingerprint, writtenAt, horizon,
-                        )
-                    }
-                    // A slower primary displaces intervening samples only where
-                    // two existing minutes actually switched to its stroke.
-                    var displaced = 0
-                    if (primary != null && eligible.size >= 2) {
-                        val anchors = eligible.associate { it.timestamp to it.sensorSerial }
-                        val coverage = MainSensorOwnership(anchors, writtenAt, 0L)
-                        val extra = records.filter { it.timestamp > horizon && it.timestamp !in anchors &&
-                            coverage.isMainAt(it.sensorSerial, it.timestamp) == false }
-                        extra.map { it.timestamp }.chunked(500).forEach {
-                            displaced += display.deleteAtMinutes(it, horizon)
-                        }
-                    }
+                    // Include the predecessor and the whole editable range in
+                    // the check, even when a new presentation extends the range.
+                    if (display.presentationSlots(from, now) != slots) return@withTransaction false
+                    if (ReadingDisplay.sealGraceMs() != grace) return@withTransaction false
+                    val writes = display.applyPresentation(
+                        projections, slots, System.currentTimeMillis(), grace, changePrimary = primary != null,
+                    )
                     Log.i("HistoryRepo", "editable display: primaryChange=${primary != null} " +
-                        "matched=${eligible.size} revised=$revised displaced=$displaced")
+                        "matched=${writes.accepted} revised=${writes.revised}")
                     true
                 }
                 if (applied) return@withContext

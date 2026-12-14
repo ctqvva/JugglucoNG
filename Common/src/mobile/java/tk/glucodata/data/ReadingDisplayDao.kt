@@ -6,6 +6,9 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+// Only presentation writers may see slots without an active sample.
+private const val ACTIVE = "displayMgdl != ${ReadingDisplay.COVERED}"
+
 /** Which sensor owned the main line for one minute. */
 data class ReadingDisplayOwner(
     val timestamp: Long,
@@ -72,23 +75,30 @@ interface ReadingDisplayDao {
         sealHorizon: Long,
     ): Int
 
-    @Query("SELECT * FROM reading_display WHERE timestamp >= :startTime ORDER BY timestamp ASC")
+    @Query("SELECT * FROM reading_display WHERE timestamp BETWEEN :start AND :end ORDER BY timestamp")
+    suspend fun presentationSlots(start: Long, end: Long): List<ReadingDisplay>
+
+    @Query("UPDATE reading_display SET displayMgdl = ${ReadingDisplay.COVERED} " +
+        "WHERE timestamp IN (:minutes) AND timestamp > :sealHorizon AND $ACTIVE")
+    suspend fun markCovered(minutes: List<Long>, sealHorizon: Long): Int
+
+    @Query("SELECT * FROM reading_display WHERE $ACTIVE AND timestamp >= :startTime ORDER BY timestamp ASC")
     suspend fun getAllSince(startTime: Long): List<ReadingDisplay>
 
-    @Query("SELECT * FROM reading_display WHERE timestamp > :afterTimestamp ORDER BY timestamp ASC LIMIT :limit")
+    @Query("SELECT * FROM reading_display WHERE $ACTIVE AND timestamp > :afterTimestamp ORDER BY timestamp ASC LIMIT :limit")
     suspend fun getPageAfter(afterTimestamp: Long, limit: Int): List<ReadingDisplay>
 
     @Query(
-        "SELECT * FROM reading_display WHERE timestamp >= :startTime AND timestamp <= :endTime " +
+        "SELECT * FROM reading_display WHERE $ACTIVE AND timestamp >= :startTime AND timestamp <= :endTime " +
             "ORDER BY timestamp ASC"
     )
     suspend fun getBetween(startTime: Long, endTime: Long): List<ReadingDisplay>
 
-    @Query("SELECT * FROM reading_display WHERE timestamp >= :startTime ORDER BY timestamp ASC")
+    @Query("SELECT * FROM reading_display WHERE $ACTIVE AND timestamp >= :startTime ORDER BY timestamp ASC")
     fun getFlow(startTime: Long): Flow<List<ReadingDisplay>>
 
     @Query(
-        "SELECT * FROM reading_display WHERE timestamp >= :startTime AND timestamp <= :endTime " +
+        "SELECT * FROM reading_display WHERE $ACTIVE AND timestamp >= :startTime AND timestamp <= :endTime " +
             "ORDER BY timestamp ASC"
     )
     fun getBetweenFlow(startTime: Long, endTime: Long): Flow<List<ReadingDisplay>>
@@ -97,7 +107,7 @@ interface ReadingDisplayDao {
      * Records written or revised at or after [moment] for minutes older than
      * it, so whatever produced their value was applied after the fact.
      */
-    @Query("SELECT * FROM reading_display WHERE timestamp < :moment AND recordedAt >= :moment")
+    @Query("SELECT * FROM reading_display WHERE $ACTIVE AND timestamp < :moment AND recordedAt >= :moment")
     suspend fun getWrittenAfterTheFact(moment: Long): List<ReadingDisplay>
 
     /** Keep ownership when undoing a retrospective calibration. Idempotent across overlapping points. */
@@ -106,21 +116,21 @@ interface ReadingDisplayDao {
     suspend fun releaseValues(minutes: List<Long>, sealHorizon: Long? = null): Int
 
     /** Only inside the presentation transaction, immediately before inserting the accepted replacement. */
-    @Query("DELETE FROM reading_display WHERE timestamp IN (:minutes) AND displayMgdl = ${ReadingDisplay.RELEASED}")
-    suspend fun clearReleasedForRefill(minutes: List<Long>)
+    @Query("DELETE FROM reading_display WHERE timestamp IN (:minutes) AND displayMgdl IN (${ReadingDisplay.RELEASED}, ${ReadingDisplay.COVERED})")
+    suspend fun clearEmptyForRefill(minutes: List<Long>)
 
     /** Which sensor owned the main line, minute by minute, since [startTime]. */
-    @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE timestamp >= :startTime")
+    @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE $ACTIVE AND timestamp >= :startTime")
     suspend fun mainLineOwners(startTime: Long): List<ReadingDisplayOwner>
 
-    @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE timestamp BETWEEN :startTime AND :endTime")
+    @Query("SELECT timestamp, sensorSerial FROM reading_display WHERE $ACTIVE AND timestamp BETWEEN :startTime AND :endTime")
     suspend fun mainLineOwnersBetween(startTime: Long, endTime: Long): List<ReadingDisplayOwner>
 
     /** The newest minute already recorded, so a seal pass resumes rather than rescans. */
-    @Query("SELECT MAX(timestamp) FROM reading_display")
+    @Query("SELECT MAX(timestamp) FROM reading_display WHERE $ACTIVE")
     suspend fun getNewestSealedMinute(): Long?
 
-    @Query("SELECT COUNT(*) FROM reading_display")
+    @Query("SELECT COUNT(*) FROM reading_display WHERE $ACTIVE")
     suspend fun getCount(): Int
 
 
@@ -131,7 +141,7 @@ interface ReadingDisplayDao {
     @Query(
         """
         SELECT * FROM reading_display display
-        WHERE display.timestamp > :afterTimestamp
+        WHERE $ACTIVE AND display.timestamp > :afterTimestamp
         ORDER BY display.timestamp ASC
         LIMIT :limit
         """

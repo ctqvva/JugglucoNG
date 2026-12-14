@@ -451,6 +451,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             }
         }
 
+        /** Watch commands arrive on the message receiver, outside the UI's coroutine. */
+        internal fun requestPrimaryChange(sensor: String) {
+            historyBatchScope.launch { primaryChanged(sensor) }
+        }
+
         /** Only explicit primary changes can reassign off-screen minutes. */
         internal suspend fun primaryChanged(sensor: String) {
             EditableDisplayHistory(HistoryDatabase.getInstance(Applic.app)).changePrimary(sensor)
@@ -1098,9 +1103,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     // displayed values" is on: the new source belongs in the
                     // preview. Only still-settling records may be released then.
                     if (invalidateAutoDisplayRecords || invalidateRawDisplayRecords) {
+                        val radius = runCatching { tk.glucodata.DataSmoothing.graphSmoothingMinutes(Applic.app) }
+                            .getOrDefault(0) * ReadingDisplay.MINUTE_MS / 2
                         val records = displayDao.getBetween(
-                            ReadingDisplay.minuteOf(collapsedReadings.first().timestamp),
-                            ReadingDisplay.minuteOf(collapsedReadings.last().timestamp),
+                            ReadingDisplay.minuteOf(collapsedReadings.first().timestamp - radius),
+                            ReadingDisplay.minuteOf(collapsedReadings.last().timestamp + radius),
                         )
                         val minutes = RecordedDisplayVoiding.changedMinutes(
                             records, sensorSerial, existingProvenance.values.toList(), readingsWithStableSources,
@@ -1111,12 +1118,19 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                             }.getOrDefault(true)) {
                             System.currentTimeMillis() - ReadingDisplay.sealGraceMs()
                         } else null
+                        // A rewritten neighbour can change the smoothed value
+                        // even if its own minute was never presented. Recompute
+                        // after commit, but release only proven direct rewrites.
+                        refreshDisplay = sealHorizon != null && (minutes.any { it > sealHorizon } ||
+                            (radius > 0 && records.any { it.timestamp > sealHorizon &&
+                                SensorIdentity.matches(it.sensorSerial, sensorSerial) } &&
+                                readingsWithStableSources.any { row ->
+                                    val old = existingProvenance[row.timestamp]
+                                    (invalidateAutoDisplayRecords && old?.value != row.value) ||
+                                        (invalidateRawDisplayRecords && old?.rawValue != row.rawValue)
+                                }))
                         if (minutes.isNotEmpty()) {
                             var released = 0
-                            // Wait for the driver's actual replacement before
-                            // recalculating. Keep the existing keys even if a
-                            // calibration removal already cleared the value.
-                            refreshDisplay = sealHorizon != null && minutes.any { it > sealHorizon }
                             minutes.chunked(500).forEach {
                                 released += if (sealHorizon == null) displayDao.deleteAtMinutes(it, null)
                                 else displayDao.releaseValues(it, sealHorizon)
@@ -2739,20 +2753,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     }
                     val writeTime = System.currentTimeMillis()
                     val graceMs = ReadingDisplay.sealGraceMs()
-                    val sealHorizon = writeTime - graceMs
-                    val accepted = reconcilePresentedCoverage(rows, entries, writeTime, graceMs)
-                    var count = 0
-                    accepted.chunked(NATIVE_BACKFILL_INSERT_CHUNK).forEach { chunk ->
-                        count += displayDao.sealAll(chunk).count { it >= 0L }
-                    }
-                    var revised = 0
-                    accepted.filter { it.timestamp > sealHorizon }.forEach { row ->
-                        revised += displayDao.reviseIfUnsealed(
-                            row.timestamp, row.sensorSerial, row.displayMgdl, row.viewMode,
-                            row.calibrationFingerprint, row.recordedAt, sealHorizon,
-                        )
-                    }
-                    Triple(count, revised, accepted.size)
+                    val padding = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
+                    val existing = displayDao.presentationSlots(
+                        rows.minOf { it.timestamp } - padding, rows.maxOf { it.timestamp } + padding,
+                    )
+                    displayDao.applyPresentation(rows, existing, writeTime, graceMs, viewport = entries)
                 } ?: return@withContext null
                 // No data refresh here. Recording a presentation changes nothing
                 // that is displayed — the value written is the value already on
@@ -2779,67 +2784,6 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 null
             }
         }
-    }
-
-    /**
-     * Inside the write transaction, reconcile only the settled viewport.
-     * Dense → sparse: retire intervening, still-editable presentations from
-     * the previous main. Sparse → dense: a stale model must not insert a
-     * different owner between already sealed samples. Never fill a gap with
-     * a glucose value, touch a sealed row or extrapolate past either endpoint.
-     */
-    private suspend fun reconcilePresentedCoverage(
-        rows: List<ReadingDisplay>,
-        entries: List<PresentedMinute>,
-        nowMs: Long,
-        graceMs: Long,
-    ): List<ReadingDisplay> {
-        val sealHorizon = nowMs - graceMs
-        val padding = MainSensorOwnership.MAX_SAMPLE_SPAN_MS
-        val existing = displayDao.getBetween(
-            rows.minOf { it.timestamp } - padding, rows.maxOf { it.timestamp } + padding,
-        )
-        if (existing.isEmpty()) return rows
-        val locked = MainSensorOwnership(
-            existing.filter { it.hasOwner }.associate { it.timestamp to it.sensorSerial },
-            nowMs, graceMs,
-        )
-        val accepted = rows.filter { locked.isMainAt(it.sensorSerial, it.timestamp) != false }
-        // The lock above applies even when the value has been released. Only
-        // a presentation from that owner can refill a locked minute. Clear
-        // the empty slot and insert its replacement in the same transaction.
-        if (existing.any { it.isOwnershipOnly }) {
-            val offered = accepted.mapTo(HashSet()) { it.timestamp }
-            existing.filter { it.isOwnershipOnly && it.timestamp in offered }
-                .map { it.timestamp }.chunked(500).forEach { displayDao.clearReleasedForRefill(it) }
-        }
-        if (accepted.none { it.timestamp > sealHorizon }) return accepted
-
-        // Only the last lock can bound a revisable interval. Anything
-        // earlier would skip an explicit handover. A lock in query padding
-        // alone is no evidence that the user saw the start of this stroke.
-        val lastLock = existing.lastOrNull { it.hasOwner && it.timestamp <= sealHorizon }
-        val presented = HashMap<Long, String>()
-        for (row in accepted) {
-            if (lastLock == null || row.timestamp >= lastLock.timestamp) {
-                presented[row.timestamp] = row.sensorSerial
-            }
-        }
-        if (lastLock != null && entries.any {
-                it.previousMainMinuteMs == lastLock.timestamp &&
-                    SensorIdentity.matches(presented[it.minuteMs], lastLock.sensorSerial)
-            }) {
-            presented[lastLock.timestamp] = lastLock.sensorSerial
-        }
-        if (presented.size >= 2) {
-            val visible = MainSensorOwnership(presented, maxOf(nowMs, presented.keys.max()), 0L)
-            val displaced = existing.mapNotNull { old ->
-                old.timestamp.takeIf { it > sealHorizon && it !in presented &&
-                    visible.isMainAt(old.sensorSerial, it) == false }
-            }
-            displaced.chunked(500).forEach { displayDao.deleteAtMinutes(it, sealHorizon) }
-        }
-        return accepted
     }
 
     /**
