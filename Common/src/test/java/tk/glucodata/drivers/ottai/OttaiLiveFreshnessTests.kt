@@ -265,7 +265,9 @@ class OttaiLiveFreshnessTests {
             assertTrue("dataNo=$dataNo dated after arrival", sampleMs <= receivedAtMs)
             if (!accepted) return sampleMs
             if (!OttaiBleManager.isFreshLiveSample(receivedAtMs, sampleMs)) stale++
-            if (!state.accept(live = true, receivedAtMs = receivedAtMs, sampleMs = sampleMs).publishCurrent) unpublished++
+            val published = state.accept(live = true, receivedAtMs = receivedAtMs, sampleMs = sampleMs, dataNo = dataNo).publishCurrent
+            state.completePublication(sampleMs, delivered = published)
+            if (!published) unpublished++
             correction.onAcceptedLive(startMs, dataNo, receivedAtMs).takeIf { it > 0L }?.let { startMs = it }
             return sampleMs
         }

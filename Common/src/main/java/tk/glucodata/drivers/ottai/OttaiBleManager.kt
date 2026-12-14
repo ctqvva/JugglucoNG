@@ -65,6 +65,7 @@ internal data class OttaiProvisionalHistoryPoint(
 )
 
 internal data class OttaiProvisionalHistoryRepair(
+    val dataNos: IntArray,
     val provisionalTimestamps: LongArray,
     val correctedTimestamps: LongArray,
     val valuesMgdl: FloatArray,
@@ -99,6 +100,7 @@ internal fun buildOttaiProvisionalHistoryRepair(
     }
     if (corrected.any { it <= 0L }) return null
     return OttaiProvisionalHistoryRepair(
+        dataNos = IntArray(points.size) { points[it].dataNo },
         provisionalTimestamps = LongArray(points.size) { points[it].timestampMs },
         correctedTimestamps = corrected,
         valuesMgdl = FloatArray(points.size) { points[it].mgdl },
@@ -4295,6 +4297,16 @@ class OttaiBleManager(
                         else PROVISIONAL_REPAIR_RETRY_MS
                     }
                     if (stored) {
+                        Applic.app?.let { context ->
+                            runCatching {
+                                OttaiRegistry.retimeTemperatureHistory(
+                                    context,
+                                    id,
+                                    repair.dataNos,
+                                    repair.correctedTimestamps,
+                                )
+                            }.onFailure { Log.stack(TAG, "retime Ottai temperature", it) }
+                        }
                         requestNativeReconcileAfterRoomWrite(id)
                     } else {
                         Log.e(TAG, "provisional history retime failed for $id")
@@ -4413,23 +4425,19 @@ class OttaiBleManager(
             return
         }
         markLocalReadingAccepted(reading.sampleMs)
-        val delivered = SuperGattCallback.processExternalCurrentReading(
+        SuperGattCallback.processExternalCurrentReading(
             id,
             LiveReadingLanes.resolved(display.primaryValue),
             display.rate,
             display.timeMillis,
             SENSOR_GEN,
         )
-        currentReadingState.completePublication(reading.sampleMs, delivered) { publishedMs ->
+        currentReadingState.completePublication(reading.sampleMs, delivered = true) { publishedMs ->
             Applic.app?.let { context ->
                 OttaiRegistry.saveLastPublishedGlucoseAtMs(context, id, publishedMs)
             }
         }
-        if (delivered) {
-            Log.i(TAG, "current publish sec=${display.timeMillis / 1000L} display=%.2f stockMgdl=%.1f".format(display.primaryValue, reading.mgdl))
-        } else {
-            Log.w(TAG, "current publish rejected sec=${reading.sampleMs / 1000L}; claim released")
-        }
+        Log.i(TAG, "current publish sec=${display.timeMillis / 1000L} display=%.2f stockMgdl=%.1f".format(display.primaryValue, reading.mgdl))
     }
 
     private fun resolveSampleTimeMs(

@@ -15,7 +15,7 @@ class OttaiCorrectionPersistenceWiringTests {
             .substringBefore("private fun mirrorHistoryIntoNative(")
         val repository = source("Common/src/mobile/java/tk/glucodata/data/HistoryRepository.kt")
         val replacement = repository.substringAfter("suspend fun replaceProvisionalHistory(")
-            .substringBefore("Drops recorded main values")
+            .substringBefore("private suspend fun voidRecordsOfDisplacedSensorHistory")
 
         assertTrue(manager.contains("replaceProvisionalHistoryAsync("))
         assertTrue(manager.contains("correctsProvisionalHistory = currentDecision.replacesProvisionalTail || provisionalAnchorShifted"))
@@ -48,6 +48,7 @@ class OttaiCorrectionPersistenceWiringTests {
             repair.correctedTimestamps,
         )
         assertArrayEquals(floatArrayOf(100f, 101f, 103f), repair.valuesMgdl, 0f)
+        assertArrayEquals(intArrayOf(40, 41, 42), repair.dataNos)
     }
 
     @Test

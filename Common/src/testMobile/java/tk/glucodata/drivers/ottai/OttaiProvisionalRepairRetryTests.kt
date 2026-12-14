@@ -36,6 +36,7 @@ class OttaiProvisionalRepairRetryTests {
         val serial = "AABBCCDDEEFF"
         SuperGattCallback::class.java.getDeclaredField("SerialNumber").apply { isAccessible = true }.set(manager, serial)
         set(manager, "handler", handler)
+        set(manager, "nativeMirrorLock", Any())
         set(manager, "provisionalHistoryLock", Any())
         set(manager, "provisionalHistoryByDataNo", linkedMapOf(
             40 to OttaiProvisionalHistoryPoint(40, 180_000L, 100f),
