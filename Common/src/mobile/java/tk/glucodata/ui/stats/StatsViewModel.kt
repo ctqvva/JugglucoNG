@@ -1140,11 +1140,6 @@ class StatsViewModel : ViewModel() {
     }
 
     private fun readTemperaturePoints(serial: String, history: List<GlucosePoint>): List<TemperaturePoint> {
-        tk.glucodata.Applic.app?.let { context ->
-            tk.glucodata.drivers.icanhealth.ICanTemperatureStore.load(context, serial)
-                .map { TemperaturePoint(timestamp = it.timestampMs, temperatureCelsius = it.temperatureC) }
-                .takeIf { it.isNotEmpty() }?.let { return it }
-        }
         readAnytimeTemperaturePoints(serial, history).takeIf { it.isNotEmpty() }?.let {
             return it
         }
@@ -1154,9 +1149,29 @@ class StatsViewModel : ViewModel() {
         readAiDexTemperaturePoints(serial, history).takeIf { it.isNotEmpty() }?.let {
             return it
         }
-        return try {
+        val iCanPoints = Applic.app?.let { context ->
+            tk.glucodata.drivers.icanhealth.ICanTemperatureStore.load(context, serial)
+                .map { TemperaturePoint(timestamp = it.timestampMs, temperatureCelsius = it.temperatureC) }
+        }.orEmpty()
+        if (iCanPoints.isNotEmpty()) {
+            // Native stream samples already carry their own timestamps. Merge by minute
+            // rather than stretching older temperature values across the selected chart.
+            val nativePoints = runCatching {
+                Natives.getStreamTemperatures(serial)?.mapNotNull { packed ->
+                    val tenths = (packed and 0xFFFFL).toInt()
+                    val timestamp = (packed shr 16) * 1000L
+                    if (tenths <= 0 || timestamp <= 0L) null
+                    else TemperaturePoint(timestamp = timestamp, temperatureCelsius = tenths / 10f)
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+            if (nativePoints.isNotEmpty()) {
+                return (nativePoints + iCanPoints).associateBy { it.timestamp / 60_000L }
+                    .values.sortedBy { it.timestamp }
+            }
+        }
+        val legacyPoints = try {
             val tempRaw = Natives.getTemperatureDataByName(serial)
-            if (tempRaw == null || tempRaw.isEmpty()) return emptyList()
+            if (tempRaw == null || tempRaw.isEmpty()) return iCanPoints
 
             val firstTs = history.firstOrNull()?.timestamp
             val lastTs = history.lastOrNull()?.timestamp
@@ -1180,6 +1195,9 @@ class StatsViewModel : ViewModel() {
             Log.e(tag, "readTemperaturePoints failed", e)
             emptyList()
         }
+        if (iCanPoints.isEmpty()) return legacyPoints
+        return (legacyPoints + iCanPoints).associateBy { it.timestamp / 60_000L }
+            .values.sortedBy { it.timestamp }
     }
 
     private fun readAnytimeTemperaturePoints(serial: String, history: List<GlucosePoint>): List<TemperaturePoint> {
