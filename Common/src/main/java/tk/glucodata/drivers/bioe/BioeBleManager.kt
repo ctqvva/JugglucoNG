@@ -110,13 +110,12 @@ class BioeBleManager(
         if (stop) return@Runnable
         val gatt = mBluetoothGatt ?: return@Runnable
         synchronized(stateLock) {
-            val frame = inFlightFrame
-            if (!txInFlight || frame == null) return@Runnable
-            txInFlight = false
-            inFlightFrame = null
-            Log.w(TAG, "No write callback; retrying or resetting the link")
-            retryWriteLocked(gatt, frame)
+            if (!txInFlight || inFlightFrame == null) return@Runnable
         }
+        // A late callback for this write must not release a newer one: retire the
+        // whole connection instead of retrying on top of an unconfirmed write.
+        Log.w(TAG, "No write callback; resetting the link")
+        failConnection(gatt)
     }
 
     private fun armSetupTimeout() {
