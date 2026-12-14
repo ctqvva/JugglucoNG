@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableLongStateOf
@@ -241,11 +242,14 @@ fun ReadingRow(
             val calibrationSensorId = sensorId?.takeIf { it.isNotBlank() }
             // Recorded value if this reading has one, otherwise the projection —
             // see SealedGlucoseValue for why every surface asks the same way.
-            val calibratedValueRR = SealedGlucoseValue.calibratedFor(
-                point = point,
-                isRawMode = isRawModeRR,
-                sensorId = calibrationSensorId
-            )
+            val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+            val calibratedValueRR = remember(point, isRawModeRR, calibrationSensorId, calibrationRevision) {
+                SealedGlucoseValue.calibratedFor(
+                    point = point,
+                    isRawMode = isRawModeRR,
+                    sensorId = calibrationSensorId
+                )
+            }
             val dvs = getDisplayValues(point, viewMode, unit, calibratedValueRR)
             val primaryBaseColor = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
             // Multi-sensor: every sensor's value carries a subtle identity tint
@@ -380,12 +384,11 @@ fun ReadingRow(
                 val isRawModePeer = peerMode == 1 || peerMode == 3
                 val peerSensorId = peer.sensorSerial?.takeIf { it.isNotBlank() }
                 val peerCalibrationValue = remember(
-                    peer.value,
-                    peer.rawValue,
-                    peer.timestamp,
+                    peer,
                     peerSensorId,
                     peerMode,
-                    calibrations
+                    calibrations,
+                    calibrationRevision
                 ) {
                     SealedGlucoseValue.calibratedFor(
                         point = peer,
