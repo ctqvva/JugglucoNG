@@ -267,7 +267,11 @@ fun FutanSetupWizard(
                     )
 
                     if (derived != null && !credentialsEdited) {
-                        TextButton(onClick = { credentialsEdited = true }) {
+                        TextButton(
+                            onClick = { credentialsEdited = true },
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = ButtonDefaults.TextButtonContentPadding,
+                        ) {
                             Text(stringResource(R.string.advanced))
                         }
                     }
