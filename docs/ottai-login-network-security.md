@@ -58,9 +58,13 @@ login response contains `data.jwtToken.accessToken` and `data.glucoseSecretKey`;
 issuing profile for subsequent requests. Previously issued watch sessions keep
 their original profile.
 
-The Syai web registration flow still upgrades its web token using the account
-username. A rejected password ends the attempt. An explicitly rejected web
-authorization token permits one retry without that authorization.
+Syai web registration completes `verifyMail` and `signUp` on the encrypted web
+route and then signs into the new account using the same `Syai Tag` mobile email
+login flow (`GET /user/apiToken` + `POST /user/mail/login`). An on-device
+registration trace on 2026-12-14 showed `verifyMail` and `signUp` succeeding
+while upgrading the registration web JWT via `/user/getUser` returned
+`http=401 biz=AuthFailed_TokenInvalid`; signing into the freshly registered
+account via the mobile email login flow succeeded immediately.
 
 ## Verification
 
