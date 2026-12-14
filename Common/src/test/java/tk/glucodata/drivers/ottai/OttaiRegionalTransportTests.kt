@@ -39,8 +39,8 @@ class OttaiRegionalTransportTests {
     @Test fun syaiPhoneLoginReceivesAMobileSessionWithANullTopLevelAccessToken() {
         val base = OttaiConstants.API_BASE_SYAI
         val server = Server(base)
-        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag", "versionCode" to "263931",
-            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123")
+        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag",
+            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123") + OttaiCloudClient.syaiVersionHeaders
         server.business = JSONObject("""{"code":"SUCCESS","data":{"accessToken":null,"userId":"42",
             "jwtToken":{"accessToken":"mobile-token"},"glucoseSecretKey":"sensor-root"}}""")
         val response = OttaiCloudClient.requestWithResult("POST", base + OttaiConstants.EP_MAIL_LOGIN,
@@ -136,7 +136,10 @@ class OttaiRegionalTransportTests {
             check(call.headers[if (phone) "cipherUserId" else "webDeviceId"] == identity &&
                 call.headers["cipherSecretId"] == secretId)
             val version = when {
-                syaiPhone -> "263931"
+                syaiPhone -> {
+                    check(call.headers["versionName"] == "1.39.0")
+                    "264831"
+                }
                 base == OttaiConstants.API_BASE -> "264122"
                 else -> "10000000"
             }

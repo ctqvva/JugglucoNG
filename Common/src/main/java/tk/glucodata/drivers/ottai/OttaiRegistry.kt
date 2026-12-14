@@ -211,8 +211,29 @@ object OttaiRegistry {
     }
 
     @Synchronized
-    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind) {
-        if (pendingSyaiBind(ctx, id) == pending) savePendingSyaiBind(ctx, id, null)
+    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind, preheatMs: Long = 0L) {
+        if (pendingSyaiBind(ctx, id) != pending) return
+        if (preheatMs > 0L && pending.matches(cloudSession(ctx))) {
+            val key = OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + OttaiConstants.canonicalSensorId(id)
+            val p = prefs(ctx)
+            if (preheatMs > p.getLong(key, 0L)) p.edit().putLong(key, preheatMs).apply()
+        }
+        savePendingSyaiBind(ctx, id, null)
+    }
+
+    // Setup metadata only. Live delivery uses the independent WARMUP_SUPPRESS_MS policy.
+    internal fun syaiSetupPreheatMs(ctx: Context, canonical: String, reportedMs: Long): Long {
+        val p = prefs(ctx)
+        if (p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + canonical, 0L) > 0L) return reportedMs
+        return maxOf(0L, p.getLong(OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + canonical, 0L), reportedMs)
+    }
+
+    @Synchronized
+    internal fun rememberSyaiValidationPreheat(ctx: Context, canonical: String, reportedMs: Long) {
+        val p = prefs(ctx)
+        if (reportedMs <= 0L || p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + canonical, 0L) > 0L) return
+        val key = OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + canonical
+        if (reportedMs > p.getLong(key, 0L)) p.edit().putLong(key, reportedMs).apply()
     }
 
     @Synchronized

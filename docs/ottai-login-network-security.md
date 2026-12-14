@@ -58,6 +58,14 @@ login response contains `data.jwtToken.accessToken` and `data.glucoseSecretKey`;
 issuing profile for subsequent requests. Previously issued watch sessions keep
 their original profile.
 
+Syai Global requests use Syai Tag 1.39.0 (264831). Binding logs omit sensor
+addresses. Setup keeps the longest `preheatPeriodTime` (ms) reported for the
+same sensor. The final bind must also match the account. The ten-minute
+reading delay and BLE activation sequence stay the same.
+
+Reference: SyaiKit `a802ddc66277c8eb76c5cccd5ca4fdecbb53289c`. Tests used
+simulated responses only.
+
 Syai web registration completes `verifyMail` and `signUp` on the encrypted web
 route and then signs into the new account using the same `Syai Tag` mobile email
 login flow (`GET /user/apiToken` + `POST /user/mail/login`). An on-device
