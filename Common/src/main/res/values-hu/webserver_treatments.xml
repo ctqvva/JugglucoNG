@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Kezelések megosztása</string>
+    <string name="webserver_share_treatments_desc">A kliensek olvashatják a naplóbejegyzéseket és a mennyiségeket, például az inzulint, a szénhidrátokat és a jegyzeteket</string>
+</resources>
