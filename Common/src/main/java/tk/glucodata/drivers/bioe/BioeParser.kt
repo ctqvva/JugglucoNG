@@ -118,6 +118,25 @@ object BioeParser {
     fun isHeartbeat(frame: ByteArray): Boolean =
         frame.isNotEmpty() && u(frame[0]) == BioeConstants.CMD_HEARTBEAT
 
+    /**
+     * Total length of the reply starting at [frame]'s preamble. Returns -1 while the
+     * header is still incomplete and 0 for a command this parser does not know.
+     */
+    fun frameLength(frame: ByteArray): Int {
+        if (frame.size < 3) return -1
+        if (u(frame[0]) != BioeConstants.PREAMBLE_0 || u(frame[1]) != BioeConstants.PREAMBLE_1) return 0
+        return when (u(frame[2])) {
+            BioeConstants.CMD_GET_DATA -> 12
+            BioeConstants.CMD_INQ_LOCAL_DATA -> 9
+            BioeConstants.CMD_GET_LOCAL_DATA -> if (frame.size < 7) -1 else 7 + be16(frame, 5) * 2
+            BioeConstants.CMD_INQ_FLASH_DATA -> 8
+            BioeConstants.CMD_GET_FLASH_DATA -> if (frame.size < 8) -1 else 8 + le16(frame, 6) * 2
+            BioeConstants.CMD_GET_VER -> 10
+            BioeConstants.CMD_GET_SYSPARA -> 8
+            else -> 0
+        }
+    }
+
     private fun u(byte: Byte): Int = byte.toInt() and 0xFF
 
     private fun be16(frame: ByteArray, offset: Int): Int = (u(frame[offset]) shl 8) or u(frame[offset + 1])

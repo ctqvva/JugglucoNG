@@ -9,6 +9,7 @@ import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import tk.glucodata.Applic
 import tk.glucodata.HistorySyncAccess
@@ -38,6 +39,8 @@ class BioeBleManager(
         private const val WRITE_RETRY_DELAY_MS = 150L
         private const val MAX_WRITE_RETRIES = 2
         private const val MAX_REJECTED_ADDRESSES = 16
+        private const val SETUP_TIMEOUT_MS = 30_000L
+        private const val WRITE_TIMEOUT_MS = 5_000L
     }
 
     enum class Phase { IDLE, CONNECTING, DISCOVERING, SUBSCRIBING, STREAMING, ERROR }
@@ -76,6 +79,8 @@ class BioeBleManager(
 
     private val stateLock = Any()
     private val readingLock = Any()
+    private val rxLock = Any()
+    private val rxBuffer = ByteArrayOutputStream()
 
     private val reconnectRunnable = Runnable {
         nextConnectAtMs = 0L
@@ -91,6 +96,45 @@ class BioeBleManager(
             mainHandler.postDelayed(reconnectRunnable, CONNECT_RETRY_DELAY_MS + 500L)
             UiRefreshBus.requestStatusRefresh()
         }
+    }
+
+    private val setupTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        if (phase == Phase.DISCOVERING || phase == Phase.SUBSCRIBING) {
+            Log.w(TAG, "Setup stalled in $phase")
+            mBluetoothGatt?.let { failConnection(it) }
+        }
+    }
+
+    private val writeTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        val gatt = mBluetoothGatt ?: return@Runnable
+        synchronized(stateLock) {
+            val frame = inFlightFrame
+            if (!txInFlight || frame == null) return@Runnable
+            txInFlight = false
+            inFlightFrame = null
+            Log.w(TAG, "No write callback; retrying or resetting the link")
+            retryWriteLocked(gatt, frame)
+        }
+    }
+
+    private fun armSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+        mainHandler.postDelayed(setupTimeoutRunnable, SETUP_TIMEOUT_MS)
+    }
+
+    private fun clearSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+    }
+
+    private fun armWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+        mainHandler.postDelayed(writeTimeoutRunnable, WRITE_TIMEOUT_MS)
+    }
+
+    private fun clearWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
     }
 
     init {
@@ -240,6 +284,9 @@ class BioeBleManager(
         phase = Phase.ERROR
         connectScheduled = false
         deviceVerified = false
+        clearSetupTimeout()
+        clearWriteTimeout()
+        synchronized(rxLock) { rxBuffer.reset() }
         mainHandler.removeCallbacks(scanTimeoutRunnable)
         synchronized(stateLock) {
             txQueue.clear()
@@ -304,6 +351,8 @@ class BioeBleManager(
                 }
                 connectTime = System.currentTimeMillis()
                 phase = Phase.DISCOVERING
+                armSetupTimeout()
+                runCatching { gatt.requestMtu(BioeConstants.REQUESTED_MTU) }
                 mainHandler.postDelayed({
                     if (!stop && phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
                         if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
@@ -314,6 +363,9 @@ class BioeBleManager(
                 UiRefreshBus.requestStatusRefresh()
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
+                clearSetupTimeout()
+                clearWriteTimeout()
+                synchronized(rxLock) { rxBuffer.reset() }
                 synchronized(stateLock) {
                     txQueue.clear()
                     txInFlight = false
@@ -372,6 +424,7 @@ class BioeBleManager(
             write.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
         phase = Phase.SUBSCRIBING
+        armSetupTimeout()
         if (!enableNotification(gatt, notify)) {
             failConnection(gatt)
         }
@@ -392,6 +445,7 @@ class BioeBleManager(
             failConnection(gatt)
             return
         }
+        clearSetupTimeout()
         phase = Phase.STREAMING
         UiRefreshBus.requestStatusRefresh()
         enqueue(BioeParser.getVersion())
@@ -405,6 +459,7 @@ class BioeBleManager(
         status: Int,
     ) {
         if (stop || mBluetoothGatt !== gatt) return
+        clearWriteTimeout()
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "BIOE write failed status=$status")
             synchronized(stateLock) {
@@ -431,8 +486,51 @@ class BioeBleManager(
     ) {
         if (stop || !deviceVerified || mBluetoothGatt !== gatt) return
         val data = characteristic.value ?: return
-        handleFrame(data)
+        onNotification(data)
     }
+
+    private fun onNotification(data: ByteArray) {
+        val frames = synchronized(rxLock) {
+            rxBuffer.write(data)
+            val out = ArrayList<ByteArray>()
+            while (true) {
+                val buffer = rxBuffer.toByteArray()
+                if (buffer.isEmpty()) break
+                if (u8(buffer[0]) == BioeConstants.CMD_HEARTBEAT) {
+                    dropBytesLocked(buffer, 1)
+                    continue
+                }
+                if (u8(buffer[0]) != BioeConstants.PREAMBLE_0) {
+                    dropBytesLocked(buffer, 1)
+                    continue
+                }
+                if (buffer.size < 2) break
+                if (u8(buffer[1]) != BioeConstants.PREAMBLE_1) {
+                    dropBytesLocked(buffer, 1)
+                    continue
+                }
+                val expected = BioeParser.frameLength(buffer)
+                if (expected < 0) break
+                if (expected == 0) {
+                    dropBytesLocked(buffer, 1)
+                    continue
+                }
+                if (buffer.size < expected) break
+                out.add(buffer.copyOfRange(0, expected))
+                dropBytesLocked(buffer, expected)
+            }
+            if (rxBuffer.size() > 8192) rxBuffer.reset()
+            out
+        }
+        for (frame in frames) handleFrame(frame)
+    }
+
+    private fun dropBytesLocked(buffer: ByteArray, count: Int) {
+        rxBuffer.reset()
+        if (buffer.size > count) rxBuffer.write(buffer, count, buffer.size - count)
+    }
+
+    private fun u8(value: Byte): Int = value.toInt() and 0xFF
 
     private fun enqueue(frame: ByteArray) {
         synchronized(stateLock) {
@@ -455,6 +553,8 @@ class BioeBleManager(
         if (!runCatching { gatt.writeCharacteristic(characteristic) }.getOrDefault(false)) {
             Log.w(TAG, "writeCharacteristic returned false")
             retryWriteLocked(gatt, frame)
+        } else {
+            armWriteTimeout()
         }
     }
 
@@ -507,11 +607,7 @@ class BioeBleManager(
             return
         }
         flashBackfillEndIndex = maxOf(flashBackfillEndIndex, inquiry.latestIndex, count - 1)
-        val start = if (latestFlashIndex <= 0) {
-            0
-        } else {
-            minOf(latestFlashIndex, count - 1)
-        }
+        val start = latestFlashIndex.coerceAtLeast(0)
         if (start >= count) return
         var offset = start
         while (offset < count) {
@@ -534,7 +630,15 @@ class BioeBleManager(
             val index = batch.index + position
             BioeParser.flashTimeMs(index, endIndex, anchorMs, useAtMs) to adc
         }
-        storeBatch(samples)
+        when (storeBatch(samples)) {
+            BatchStore.FAILED -> {
+                Log.w(TAG, "Flash page ${batch.index}+${batch.count} was not accepted for storage")
+                mBluetoothGatt?.let { failConnection(it) }
+                return
+            }
+            BatchStore.INACTIVE -> return
+            BatchStore.STORED, BatchStore.EMPTY -> Unit
+        }
         val nextIndex = batch.index + batch.count
         if (nextIndex > latestFlashIndex) {
             latestFlashIndex = nextIndex
@@ -592,18 +696,28 @@ class BioeBleManager(
         UiRefreshBus.requestDataRefresh()
     }
 
-    private fun storeBatch(samples: List<Pair<Long, Int>>) {
-        val sensorId = SerialNumber ?: return
+    private enum class BatchStore { STORED, EMPTY, INACTIVE, FAILED }
+
+    private fun storeBatch(samples: List<Pair<Long, Int>>): BatchStore {
+        val sensorId = SerialNumber ?: return BatchStore.FAILED
         val decoded = samples.mapNotNull { (timestamp, adc) ->
             val mmol = BioeParser.glucoseMmol(adc, calibration)
             if (mmol <= 0.0) null else timestamp to (mmol * BioeConstants.MGDL_PER_MMOL).toFloat()
         }
-        if (decoded.isEmpty()) return
+        if (decoded.isEmpty()) return BatchStore.EMPTY
         synchronized(readingLock) {
-            if (stop || !deviceVerified) return
+            if (stop || !deviceVerified) return BatchStore.INACTIVE
             val timestamps = LongArray(decoded.size) { decoded[it].first }
             val values = FloatArray(decoded.size) { decoded[it].second }
-            HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, FloatArray(decoded.size))
+            if (!HistorySyncAccess.storeSensorHistoryBatchAsync(
+                    sensorId,
+                    timestamps,
+                    values,
+                    FloatArray(decoded.size),
+                )
+            ) {
+                return BatchStore.FAILED
+            }
             VirtualGlucoseSensorBridge.mirrorToNative(
                 sensorId,
                 decoded.map { VirtualGlucoseSensorBridge.Reading(it.first, it.second) },
@@ -612,6 +726,7 @@ class BioeBleManager(
             )
         }
         UiRefreshBus.requestDataRefresh()
+        return BatchStore.STORED
     }
 
     override fun requestHistoryBackfill(): Boolean {
@@ -679,6 +794,9 @@ class BioeBleManager(
 
     override fun onBluetoothAdapterUnavailable() {
         phase = Phase.IDLE
+        clearSetupTimeout()
+        clearWriteTimeout()
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             txInFlight = false

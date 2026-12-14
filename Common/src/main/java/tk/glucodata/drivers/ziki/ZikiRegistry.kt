@@ -33,6 +33,9 @@ object ZikiRegistry {
             return null
         }
         val previous = ZikiPersistence.sensorCode(context)
+        // Stop the old driver before the shared keys are rewritten: its handler
+        // thread can still write the history cursor or calibration after us.
+        retireOtherDrivers(code)
         if (previous != null && previous != code) {
             Log.i(TAG, "Replacing Ziki patch $previous with $code")
             ZikiPersistence.setLastAddress(context, "")
@@ -50,7 +53,6 @@ object ZikiRegistry {
             ZikiPersistence.setCalibration(context, calibrationK, calibrationB)
         }
 
-        retireOtherDrivers(code)
         val blue = SensorBluetooth.blueone ?: return code
         val existing = findDriver(code)
         val callback = existing ?: ZikiBleManager(code, 0L).also {

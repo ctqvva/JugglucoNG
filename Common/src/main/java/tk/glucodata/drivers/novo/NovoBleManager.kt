@@ -33,6 +33,9 @@ class NovoBleManager(
         private const val SCAN_WAIT_TIMEOUT_MS = 30_000L
         private const val MAX_SILENT_CONNECT_ATTEMPTS = 2
         private const val CONNECT_BACKOFF_MS = 60_000L
+        private const val SETUP_TIMEOUT_MS = 30_000L
+        private const val WRITE_TIMEOUT_MS = 5_000L
+        private const val MAX_REJECTED_ADDRESSES = 16
     }
 
     enum class Phase { IDLE, CONNECTING, DISCOVERING, SUBSCRIBING, STREAMING, ERROR }
@@ -95,6 +98,57 @@ class NovoBleManager(
     private var pendingRetryFrame: ByteArray? = null
     private var inFlightFrame: ByteArray? = null
     private var writeRetries = 0
+    private val rejectedAddresses = HashSet<String>()
+
+    private val setupTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        if (phase == Phase.DISCOVERING || phase == Phase.SUBSCRIBING) {
+            Log.w(TAG, "Setup stalled in $phase")
+            resetFailedSession()
+        }
+    }
+
+    private val writeTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        val gatt = mBluetoothGatt ?: return@Runnable
+        val frame = synchronized(stateLock) {
+            if (!txInFlight) return@Runnable
+            inFlightFrame
+        } ?: return@Runnable
+        Log.w(TAG, "No write callback; retrying or resetting the link")
+        onWriteFailed(gatt, frame)
+    }
+
+    private fun armSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+        mainHandler.postDelayed(setupTimeoutRunnable, SETUP_TIMEOUT_MS)
+    }
+
+    private fun clearSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+    }
+
+    private fun armWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+        mainHandler.postDelayed(writeTimeoutRunnable, WRITE_TIMEOUT_MS)
+    }
+
+    private fun clearWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+    }
+
+    private fun isAddressRejected(address: String?): Boolean {
+        if (address.isNullOrBlank()) return false
+        return synchronized(stateLock) { rejectedAddresses.contains(address.trim().uppercase()) }
+    }
+
+    private fun rejectAddress(address: String?) {
+        if (address.isNullOrBlank()) return
+        synchronized(stateLock) {
+            if (rejectedAddresses.size >= MAX_REJECTED_ADDRESSES) rejectedAddresses.clear()
+            rejectedAddresses.add(address.trim().uppercase())
+        }
+    }
 
     init {
         Applic.app?.let(::applyRegistrySettings)
@@ -133,12 +187,14 @@ class NovoBleManager(
     override fun getService(): UUID? = CGM_SERVICE
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean {
+        if (isAddressRejected(address)) return false
         val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
         if (known != null && address != null && address.equals(known, ignoreCase = true)) return true
         return matchesNovoName(deviceName)
     }
 
     override fun matchScanResult(result: ScanResult): Boolean {
+        if (isAddressRejected(result.device?.address)) return false
         val name = result.device?.name ?: result.scanRecord?.deviceName
         return matchesNovoName(name)
     }
@@ -216,6 +272,7 @@ class NovoBleManager(
                 connectScheduled = false
                 mainHandler.removeCallbacks(scanTimeoutRunnable)
                 phase = Phase.DISCOVERING
+                armSetupTimeout()
                 mainHandler.postDelayed({
                     if (!stop && phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
                         if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
@@ -227,6 +284,8 @@ class NovoBleManager(
                 UiRefreshBus.requestStatusRefresh()
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
+                clearSetupTimeout()
+                clearWriteTimeout()
                 synchronized(stateLock) {
                     txQueue.clear()
                     pendingRetryFrame = null
@@ -267,8 +326,18 @@ class NovoBleManager(
             }
         if (write == null || notify == null) {
             Log.w(TAG, "Required NOVO characteristics not found (write=$write notify=$notify)")
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            val address = mActiveBluetoothDevice?.address ?: mActiveDeviceAddress
+            rejectAddress(address)
+            mActiveBluetoothDevice = null
+            mActiveDeviceAddress = null
+            if (!address.isNullOrBlank()) {
+                Applic.app?.let { context ->
+                    if (NovoRegistry.getLastBtAddress(context).equals(address, ignoreCase = true)) {
+                        NovoRegistry.setLastBtAddress(context, "")
+                    }
+                }
+            }
+            resetFailedSession()
             return
         }
         writeCharacteristic = write
@@ -279,6 +348,7 @@ class NovoBleManager(
             write.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
         phase = Phase.SUBSCRIBING
+        armSetupTimeout()
         if (!enableNotification(gatt, notify)) {
             phase = Phase.ERROR
             runCatching { closeGattTransport() }
@@ -298,6 +368,7 @@ class NovoBleManager(
             return
         }
         if (notifyCharacteristic == null || descriptor.characteristic?.uuid != notifyCharacteristic?.uuid) return
+        clearSetupTimeout()
         phase = Phase.STREAMING
         UiRefreshBus.requestStatusRefresh()
         enqueue(NovoParser.inquireFlashData(0), useDefaultPassword = false)
@@ -309,6 +380,7 @@ class NovoBleManager(
         status: Int,
     ) {
         if (stop || mBluetoothGatt !== gatt) return
+        clearWriteTimeout()
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "NOVO write failed status=$status")
             val frame = synchronized(stateLock) { inFlightFrame }
@@ -393,6 +465,8 @@ class NovoBleManager(
         if (!runCatching { gatt.writeCharacteristic(characteristic) }.getOrDefault(false)) {
             Log.w(TAG, "writeCharacteristic returned false")
             onWriteFailed(gatt, frame)
+        } else {
+            armWriteTimeout()
         }
     }
 
@@ -420,6 +494,8 @@ class NovoBleManager(
     }
 
     private fun resetFailedSession() {
+        clearSetupTimeout()
+        clearWriteTimeout()
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
@@ -507,6 +583,7 @@ class NovoBleManager(
             inFlightFrame = null
             txInFlight = false
             writeRetries = 0
+            rejectedAddresses.clear()
         }
         runCatching { closeGattTransport() }
         mainHandler.postDelayed({ if (!stop) connectDevice(0L) }, 250L)
@@ -534,6 +611,8 @@ class NovoBleManager(
         silentConnectAttempts = 0
         mainHandler.removeCallbacks(reconnectRunnable)
         mainHandler.removeCallbacks(scanTimeoutRunnable)
+        clearSetupTimeout()
+        clearWriteTimeout()
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null

@@ -38,6 +38,8 @@ class ScgmBleManager(
         private const val SCAN_WAIT_TIMEOUT_MS = 30_000L
         private const val MAX_SILENT_CONNECT_ATTEMPTS = 2
         private const val CONNECT_BACKOFF_MS = 60_000L
+        private const val SETUP_TIMEOUT_MS = 30_000L
+        private const val WRITE_TIMEOUT_MS = 5_000L
     }
 
     enum class Phase { IDLE, CONNECTING, DISCOVERING, SUBSCRIBING, STREAMING, ERROR }
@@ -96,6 +98,43 @@ class ScgmBleManager(
     private var pendingRetryFrame: ByteArray? = null
     private var inFlightFrame: ByteArray? = null
     private var writeRetries = 0
+
+    private val setupTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        if (phase == Phase.DISCOVERING || phase == Phase.SUBSCRIBING) {
+            Log.w(TAG, "Setup stalled in $phase")
+            resetFailedSession()
+        }
+    }
+
+    private val writeTimeoutRunnable = Runnable {
+        if (stop) return@Runnable
+        val gatt = mBluetoothGatt ?: return@Runnable
+        val frame = synchronized(stateLock) {
+            if (!txInFlight) return@Runnable
+            inFlightFrame
+        } ?: return@Runnable
+        Log.w(TAG, "No write callback; retrying or resetting the link")
+        onWriteFailed(gatt, frame)
+    }
+
+    private fun armSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+        mainHandler.postDelayed(setupTimeoutRunnable, SETUP_TIMEOUT_MS)
+    }
+
+    private fun clearSetupTimeout() {
+        mainHandler.removeCallbacks(setupTimeoutRunnable)
+    }
+
+    private fun armWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+        mainHandler.postDelayed(writeTimeoutRunnable, WRITE_TIMEOUT_MS)
+    }
+
+    private fun clearWriteTimeout() {
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+    }
 
     init {
         Applic.app?.let(::applyRegistrySettings)
@@ -274,6 +313,7 @@ class ScgmBleManager(
                 mainHandler.removeCallbacks(scanTimeoutRunnable)
                 deviceVerified = false
                 phase = Phase.DISCOVERING
+                armSetupTimeout()
                 runCatching { gatt.requestMtu(ScgmConstants.REQUESTED_MTU) }
                 mainHandler.postDelayed({
                     if (!stop && phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
@@ -286,6 +326,8 @@ class ScgmBleManager(
                 UiRefreshBus.requestStatusRefresh()
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
+                clearSetupTimeout()
+                clearWriteTimeout()
                 synchronized(stateLock) {
                     txQueue.clear()
                     pendingRetryFrame = null
@@ -337,8 +379,18 @@ class ScgmBleManager(
         }
         if (write == null || notify == null) {
             Log.w(TAG, "Required SCGM characteristics not found (write=$write notify=$notify)")
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            val address = mActiveBluetoothDevice?.address ?: mActiveDeviceAddress
+            rejectAddress(address)
+            mActiveBluetoothDevice = null
+            mActiveDeviceAddress = null
+            if (!address.isNullOrBlank()) {
+                Applic.app?.let { context ->
+                    if (ScgmRegistry.getLastBtAddress(context).equals(address, ignoreCase = true)) {
+                        ScgmRegistry.setLastBtAddress(context, "")
+                    }
+                }
+            }
+            resetFailedSession()
             return
         }
         writeCharacteristic = write
@@ -349,6 +401,7 @@ class ScgmBleManager(
             write.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
         phase = Phase.SUBSCRIBING
+        armSetupTimeout()
         if (!enableNotification(gatt, notify)) {
             phase = Phase.ERROR
             runCatching { closeGattTransport() }
@@ -368,6 +421,7 @@ class ScgmBleManager(
             return
         }
         if (notifyCharacteristic == null || descriptor.characteristic?.uuid != notifyCharacteristic?.uuid) return
+        clearSetupTimeout()
         phase = Phase.STREAMING
         UiRefreshBus.requestStatusRefresh()
         enqueue(ScgmParser.activation())
@@ -381,6 +435,7 @@ class ScgmBleManager(
         status: Int,
     ) {
         if (stop || mBluetoothGatt !== gatt) return
+        clearWriteTimeout()
         if (status != BluetoothGatt.GATT_SUCCESS) {
             Log.w(TAG, "SCGM write failed status=$status")
             val frame = synchronized(stateLock) { inFlightFrame }
@@ -437,6 +492,8 @@ class ScgmBleManager(
         if (!runCatching { gatt.writeCharacteristic(characteristic) }.getOrDefault(false)) {
             Log.w(TAG, "writeCharacteristic returned false")
             onWriteFailed(gatt, frame)
+        } else {
+            armWriteTimeout()
         }
     }
 
@@ -464,6 +521,8 @@ class ScgmBleManager(
     }
 
     private fun resetFailedSession() {
+        clearSetupTimeout()
+        clearWriteTimeout()
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
@@ -519,10 +578,6 @@ class ScgmBleManager(
         firmwareInfo = listOf(info.firmware, "runtime=${info.runTimeMinutes}", "packages=${info.packageCount}")
             .filter { it.isNotBlank() }.joinToString(" ")
         if (context != null) ScgmRegistry.setFirmware(context, firmwareInfo)
-        if (lastPid == 0 && bootAtSeconds > 0L) {
-            lastPid = ScgmParser.lastPidFromBoot(now, bootAtSeconds)
-            if (context != null) ScgmRegistry.setLastPid(context, lastPid)
-        }
     }
 
     private fun handleRealtime(data: ByteArray) {
@@ -534,8 +589,16 @@ class ScgmBleManager(
             enqueue(ScgmParser.queryHistory())
             return
         }
+        if (lastPid > 0 && sample.index == lastPid) {
+            Log.d(TAG, "Ignoring repeated SCGM index ${sample.index}")
+            return
+        }
         if (lastPid > 0 && sample.index > lastPid + 1) {
             nextBrokePosition = lastPid + 1
+            if (context != null) ScgmRegistry.setNextBrokePosition(context, nextBrokePosition)
+            enqueue(ScgmParser.queryHistory())
+        } else if (lastPid == 0) {
+            nextBrokePosition = 1
             if (context != null) ScgmRegistry.setNextBrokePosition(context, nextBrokePosition)
             enqueue(ScgmParser.queryHistory())
         }
@@ -553,11 +616,13 @@ class ScgmBleManager(
     private fun handleHistoryInquiry(data: ByteArray) {
         val inquiry = ScgmParser.parseHistoryInquiry(data) ?: return
         if (isReadingHistory) return
-        val start = when {
+        val requested = when {
             nextBrokePosition > 0 -> nextBrokePosition
             lastPid > 0 -> lastPid + 1
             else -> 1
         }
+        val oldestRetained = (inquiry.latestIndex - inquiry.dataCount + 1).coerceAtLeast(1)
+        val start = maxOf(requested, oldestRetained)
         if (start > inquiry.latestIndex) return
         val gapCount = inquiry.latestIndex - start + 1
         val shouldRead = ScgmParser.shouldRead(inquiry.dataCount, nextBrokePosition, inquiry.latestIndex)
@@ -588,7 +653,15 @@ class ScgmBleManager(
             ScgmParser.historyTimeMs(index, referencePid, referenceTime) to adc
         }
         pendingHistorySamples = (pendingHistorySamples - samples.size).coerceAtLeast(0)
-        storeBatch(samples)
+        when (storeBatch(samples)) {
+            BatchStore.FAILED -> {
+                Log.w(TAG, "History page ${page.startIndex}+${page.count} was not accepted for storage")
+                resetFailedSession()
+                return
+            }
+            BatchStore.INACTIVE -> return
+            BatchStore.STORED, BatchStore.EMPTY -> Unit
+        }
         val lastIndex = page.startIndex + page.count
         if (lastIndex >= nextBrokePosition) {
             nextBrokePosition = lastIndex + 1
@@ -625,19 +698,29 @@ class ScgmBleManager(
         UiRefreshBus.requestDataRefresh()
     }
 
-    private fun storeBatch(samples: List<Pair<Long, Int>>) {
-        if (!deviceVerified) return
-        val sensorId = SerialNumber ?: return
+    private enum class BatchStore { STORED, EMPTY, INACTIVE, FAILED }
+
+    private fun storeBatch(samples: List<Pair<Long, Int>>): BatchStore {
+        if (!deviceVerified) return BatchStore.INACTIVE
+        val sensorId = SerialNumber ?: return BatchStore.FAILED
         val decoded = samples.mapNotNull { (timestamp, adc) ->
             val mmol = ScgmParser.glucoseMmol(adc, calibration)
             if (mmol <= 0.0) null else timestamp to (mmol * ScgmConstants.MGDL_PER_MMOL).toFloat()
         }
-        if (decoded.isEmpty()) return
+        if (decoded.isEmpty()) return BatchStore.EMPTY
         synchronized(readingLock) {
-            if (stop) return
+            if (stop) return BatchStore.INACTIVE
             val timestamps = LongArray(decoded.size) { decoded[it].first }
             val values = FloatArray(decoded.size) { decoded[it].second }
-            HistorySyncAccess.storeSensorHistoryBatchAsync(sensorId, timestamps, values, FloatArray(decoded.size))
+            if (!HistorySyncAccess.storeSensorHistoryBatchAsync(
+                    sensorId,
+                    timestamps,
+                    values,
+                    FloatArray(decoded.size),
+                )
+            ) {
+                return BatchStore.FAILED
+            }
             VirtualGlucoseSensorBridge.mirrorToNative(
                 sensorId,
                 decoded.map { VirtualGlucoseSensorBridge.Reading(it.first, it.second) },
@@ -646,6 +729,7 @@ class ScgmBleManager(
             )
         }
         UiRefreshBus.requestDataRefresh()
+        return BatchStore.STORED
     }
 
     override fun requestHistoryBackfill(): Boolean {
@@ -722,6 +806,8 @@ class ScgmBleManager(
         silentConnectAttempts = 0
         mainHandler.removeCallbacks(reconnectRunnable)
         mainHandler.removeCallbacks(scanTimeoutRunnable)
+        clearSetupTimeout()
+        clearWriteTimeout()
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
