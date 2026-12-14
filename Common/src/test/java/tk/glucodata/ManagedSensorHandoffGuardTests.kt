@@ -72,4 +72,15 @@ class ManagedSensorHandoffGuardTests {
         assertTrue(shouldApplyMedtrumHandoff("177195435", "493008040", reads("OTHER")))
         assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads()))
     }
+
+    @Test
+    fun futanHandoffRequiresIncomingSerialAndDoesNotRewindSameLocalSensor() {
+        assertFalse(shouldApplyFutanHandoff(null, "26100AD6517F07", reads()))
+        assertFalse(shouldApplyFutanHandoff("", "26100AD6517F07", reads()))
+        assertFalse(shouldApplyFutanHandoff("26100AD6517F07", "26100AD6517F07", reads("26100AD6517F07")))
+        assertTrue(shouldApplyFutanHandoff("26100AD6517F07", "26100AD6517F07", reads("OLD12345678901")))
+        assertTrue(shouldApplyFutanHandoff("26100AD6517F07", "26100AD6517F07", reads()))
+        assertFalse(shouldApplyFutanHandoff("26100AD6517F07", "OTHER1234567890", reads()))
+        assertFalse(shouldApplyFutanHandoff("26100AD6517F0", "26100AD6517F0", reads()))
+    }
 }

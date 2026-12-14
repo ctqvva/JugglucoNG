@@ -160,7 +160,7 @@ public class SensorBluetooth {
 
     public boolean connectToActiveDevice(SuperGattCallback cb, long delayMillis) {
         if (doLog) {
-            Log.i(LOG_ID, "connectToActiveDevice(" + cb.SerialNumber + "," + delayMillis + ")");
+            Log.i(LOG_ID, "connectToActiveDevice(" + cb.logSerial() + "," + delayMillis + ")");
         }
         ;
         if (mirroredOverClone(cb, "connectToActiveDevice")) {
@@ -218,7 +218,7 @@ public class SensorBluetooth {
                     }
                     {
                         if (doLog) {
-                            Log.d(LOG_ID, "not: " + cb.SerialNumber);
+                            Log.d(LOG_ID, "not: " + cb.logSerial());
                         }
                         ;
                     }
@@ -452,14 +452,14 @@ public class SensorBluetooth {
                         final var service = cb.getService();
                         if (service == null) {
                             if (doLog) {
-                                Log.i(LOG_ID, "SCAN: " + cb.SerialNumber + " has no service filter");
+                                Log.i(LOG_ID, "SCAN: " + cb.logSerial() + " has no service filter");
                             }
                             mScanFilters = null;
                             break; // If one is null, we scan without filters
                         } else {
                             if (mScanFilters != null) {
                                 if (doLog) {
-                                    Log.i(LOG_ID, "SCAN: add filter " + service.toString() + " for " + cb.SerialNumber);
+                                    Log.i(LOG_ID, "SCAN: add filter " + service.toString() + " for " + cb.logSerial());
                                 }
                                 ScanFilter.Builder builder2 = new ScanFilter.Builder();
                                 builder2.setServiceUuid(new ParcelUuid(service));
@@ -688,7 +688,7 @@ public class SensorBluetooth {
         for (SuperGattCallback one : callbacks) {
             if (one.usesBluetoothDiscovery() && one.mActiveBluetoothDevice == null) {
                 if (doLog) {
-                    Log.i(LOG_ID, one.SerialNumber + " not found");
+                    Log.i(LOG_ID, one.logSerial() + " not found");
                 }
                 return false;
             }
@@ -838,6 +838,18 @@ public class SensorBluetooth {
     // Readers take snapshots without waiting for connection processing or teardown.
     // Compound roster updates still use this object's monitor to serialize writers.
     public static final CopyOnWriteArrayList<SuperGattCallback> gattcallbacks = new CopyOnWriteArrayList<>();
+
+    /** Address safe for shared logs: a credential-bearing callback redacts its own device. */
+    static String logAddress(String address) {
+        if (address == null) return null;
+        for (SuperGattCallback cb : gattcallbacks) {
+            if (address.equalsIgnoreCase(cb.mActiveDeviceAddress)) return cb.logAddress(address);
+        }
+        if (tk.glucodata.drivers.futan.FutanLogRedaction.isFutanAddress(address)) {
+            return tk.glucodata.drivers.futan.FutanLogRedaction.redactAddress(address);
+        }
+        return address;
+    }
 
     public static ArrayList<SuperGattCallback> mygatts() {
         return new ArrayList<>(gattcallbacks);
@@ -1045,7 +1057,7 @@ public class SensorBluetooth {
     private synchronized void retireCallbackLocked(SuperGattCallback callback) {
         if (!gattcallbacks.remove(callback)) return;
         if (doLog) {
-            Log.i(LOG_ID, "retireCallback " + callback.SerialNumber);
+            Log.i(LOG_ID, "retireCallback " + callback.logSerial());
         }
         callback.free();
         Natives.setmaxsensors(gattcallbacks.size());
@@ -1851,7 +1863,7 @@ public class SensorBluetooth {
         if (CloneSensorRegistry.isReceptionEnabled()
                 && CloneSensorRegistry.isMirrorDelivering(cb.SerialNumber)) {
             if (doLog) {
-                Log.i(LOG_ID, where + " skipped: mirrored over Clone " + cb.SerialNumber);
+                Log.i(LOG_ID, where + " skipped: mirrored over Clone " + cb.logSerial());
             }
             return true;
         }
@@ -1880,12 +1892,12 @@ public class SensorBluetooth {
 
     boolean checkandconnect(SuperGattCallback cb, long delay) {
         if (doLog) {
-            Log.i(LOG_ID, "checkandconnect(" + cb.SerialNumber + "," + delay + ")");
+            Log.i(LOG_ID, "checkandconnect(" + cb.logSerial() + "," + delay + ")");
         }
         ;
         if (SensorOwnershipRuntime.blocksLocalConnection(cb.SerialNumber)) {
             if (doLog) {
-                Log.i(LOG_ID, "checkandconnect skipped: ownership released " + cb.SerialNumber);
+                Log.i(LOG_ID, "checkandconnect skipped: ownership released " + cb.logSerial());
             }
             return false;
         }
@@ -1915,13 +1927,13 @@ public class SensorBluetooth {
                 if (adapter != null) {
                     cb.mActiveBluetoothDevice = adapter.getRemoteDevice(cb.mActiveDeviceAddress);
                 } else if (doLog) {
-                    Log.w(LOG_ID, cb.SerialNumber + " adapter unavailable for " + cb.mActiveDeviceAddress);
+                    Log.w(LOG_ID, cb.logSerial() + " adapter unavailable for " + cb.logAddress(cb.mActiveDeviceAddress));
                 }
                 connectToActiveDevice(cb, delay);
                 return false;
             }
             if (doLog) {
-                Log.i(LOG_ID, cb.SerialNumber + " checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") failed");
+                Log.i(LOG_ID, cb.logSerial() + " checkBluetoothAddress(" + cb.logAddress(cb.mActiveDeviceAddress) + ") failed");
             }
             ;
             cb.setDeviceAddress(null);
@@ -2217,7 +2229,7 @@ public class SensorBluetooth {
                                     try {
                                         managed.onBluetoothAdapterUnavailable();
                                     } catch (Throwable th) {
-                                        Log.stack(LOG_ID, cb.SerialNumber + " adapter-off cleanup", th);
+                                        Log.stack(LOG_ID, cb.logSerial() + " adapter-off cleanup", th);
                                     }
                                 } else {
                                     cb.close();
@@ -2259,7 +2271,7 @@ public class SensorBluetooth {
                         final BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                         final String address = device != null ? device.getAddress() : null;
                         if (doLog) {
-                            Log.i(LOG_ID, "onReceive ACTION_PAIRING_REQUEST " + address);
+                            Log.i(LOG_ID, "onReceive ACTION_PAIRING_REQUEST " + logAddress(address));
                         }
                         if (address == null) {
                             return;
@@ -2353,7 +2365,7 @@ public class SensorBluetooth {
                                 switch (bondState) {
                                     case BOND_BONDING: {
                                         if (doLog) {
-                                            Log.i(LOG_ID, "Broadcast: BOND_BONDING " + address);
+                                            Log.i(LOG_ID, "Broadcast: BOND_BONDING " + cb.logAddress(address));
                                         }
                                         ;
                                     }
@@ -2361,7 +2373,7 @@ public class SensorBluetooth {
                                         break;
                                     case BOND_BONDED: {
                                         if (doLog) {
-                                            Log.i(LOG_ID, "Broadcast: BOND_BONDED " + address);
+                                            Log.i(LOG_ID, "Broadcast: BOND_BONDED " + cb.logAddress(address));
                                         }
                                         ;
                                     }
@@ -2369,7 +2381,7 @@ public class SensorBluetooth {
                                         break;
                                     case BOND_NONE: {
                                         if (doLog) {
-                                            Log.i(LOG_ID, "Broadcast: BOND_NONE " + address);
+                                            Log.i(LOG_ID, "Broadcast: BOND_NONE " + cb.logAddress(address));
                                         }
                                         ;
                                     }
@@ -2377,7 +2389,7 @@ public class SensorBluetooth {
                                         break;
                                     case BluetoothDevice.ERROR: {
                                         if (doLog) {
-                                            Log.i(LOG_ID, "Broadcast: ERROR " + address);
+                                            Log.i(LOG_ID, "Broadcast: ERROR " + cb.logAddress(address));
                                         }
                                         ;
                                     }
@@ -2385,7 +2397,7 @@ public class SensorBluetooth {
                                         break;
                                     default: {
                                         if (doLog) {
-                                            Log.i(LOG_ID, "Broadcast: " + bondState + " " + address);
+                                            Log.i(LOG_ID, "Broadcast: " + bondState + " " + cb.logAddress(address));
                                         }
                                         ;
                                     }
@@ -2399,7 +2411,7 @@ public class SensorBluetooth {
                 }
                 {
                     if (doLog) {
-                        Log.i(LOG_ID, "Bond Broadcast: no sensor matches address " + address);
+                        Log.i(LOG_ID, "Bond Broadcast: no sensor matches address " + logAddress(address));
                     }
                     ;
                 }
@@ -2461,10 +2473,10 @@ public class SensorBluetooth {
                     for (SuperGattCallback cb : gattcallbacks) {
                         if (cb.mActiveDeviceAddress != null) {
                             if (BluetoothAdapter.checkBluetoothAddress(cb.mActiveDeviceAddress)) {
-                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") succeeded");
+                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.logAddress(cb.mActiveDeviceAddress) + ") succeeded");
                                 cb.mActiveBluetoothDevice = mBluetoothAdapter.getRemoteDevice(cb.mActiveDeviceAddress);
                             } else {
-                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") failed");
+                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.logAddress(cb.mActiveDeviceAddress) + ") failed");
                                 cb.setDeviceAddress(null);
                             }
                         }

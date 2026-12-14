@@ -420,4 +420,11 @@ object HistorySyncAccess {
         if (sensorSerial.isNullOrBlank() || timestampExclusive <= 0L) return 0
         return HistoryRepositoryAccess.deleteReadingsForSensorAfterBlocking(sensorSerial, timestampExclusive)
     }
+
+    /** Null when the deletion failed; 0 when there is nothing to delete. */
+    @JvmStatic
+    fun deleteReadingsForSensorAfterOrNull(sensorSerial: String?, timestampExclusive: Long): Int? {
+        if (sensorSerial.isNullOrBlank() || timestampExclusive <= 0L) return 0
+        return HistoryRepositoryAccess.deleteReadingsForSensorAfterBlockingOrNull(sensorSerial, timestampExclusive)
+    }
 }

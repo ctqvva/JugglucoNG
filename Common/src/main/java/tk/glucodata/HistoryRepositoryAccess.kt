@@ -193,9 +193,16 @@ object HistoryRepositoryAccess {
 
     @JvmStatic
     fun deleteReadingsForSensorAfterBlocking(sensorSerial: String, timestampExclusive: Long): Int =
-        runCatching { bridge?.deleteReadingsForSensorAfterBlocking(sensorSerial, timestampExclusive) }
+        deleteReadingsForSensorAfterBlockingOrNull(sensorSerial, timestampExclusive) ?: 0
+
+    /** Null when the deletion failed; 0 when there is nothing to delete or no repository. */
+    @JvmStatic
+    fun deleteReadingsForSensorAfterBlockingOrNull(sensorSerial: String, timestampExclusive: Long): Int? {
+        val current = bridge ?: return 0
+        return runCatching { current.deleteReadingsForSensorAfterBlocking(sensorSerial, timestampExclusive) }
             .onFailure { Log.stack(TAG, "deleteReadingsForSensorAfterBlocking failed", it) }
-            .getOrNull() ?: 0
+            .getOrNull()
+    }
 
     @JvmStatic
     fun getMainSensorOwnership(startTimeMs: Long): tk.glucodata.chart.MainSensorOwnership =
