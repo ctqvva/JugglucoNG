@@ -2,7 +2,7 @@
 
 <img alt="Glucy" src="lockup.svg" width="360">
 
-The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge. The standard cursor has a pale rim, a fog-grey face, a fine shaded inset, and a dark centre. In the themed version, the band inside the inset is a cutout around a light centre.
+The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge. The standard cursor has a pale rim, a white face, a fine shaded inset, and a dark centre. In the themed version, the inset and the band inside it form a dark cutout around a light centre.
 
 The wordmark is custom lettering drawn in [`lettering.py`](lettering.py), so no font file is involved. Its details are deliberate, and some look like inconsistencies:
 
@@ -46,7 +46,7 @@ The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two p
 | `trace` | `#5B86F5` | launcher trace |
 | `trace-muted` | `#6A89D7` | lockup wordmark and badge trace: `trace` with saturation × 0.65 at the same luminance |
 | `sensor` | `#FAFBFD` | pale outer rim |
-| `core` | `#B6BCC6` | standard fog-grey face |
+| `core` | `#FFFFFF` | standard white face |
 | `rim` | `#808894` | standard shaded inset |
 | `paper` | `#F0F3F8` | wordmark on dark |
 | `card` | `#141E3F` | social preview background, a lifted navy so the badge still reads as a disc |

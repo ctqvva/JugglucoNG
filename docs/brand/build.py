@@ -88,10 +88,10 @@ MONO_TRACE = TRACE.difference(cursor_disc(R_SENSOR + CUT_MONO))
 # fills either variant's deliberate cutout, including when both themes are light.
 MONO_EDGE = MONO_TRACE.union(SENSOR.difference(FACE))
 MONO_FACE_OUTSIDE = FACE.difference(INSET_OUTER)
+# The standard mask leaves the inset dark with the field around the dot.
 MONO_MAIN = (
     (d(MONO_EDGE), 1.0),
     (d(MONO_FACE_OUTSIDE.union(DOT)), 0.85),
-    (RIM_D, 0.68),
 )
 MONO_DUB = (
     (d(MONO_EDGE), 1.0),
@@ -100,7 +100,7 @@ MONO_DUB = (
 
 
 # ------------------------------------------------------------------ colours ---
-MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#FAFBFD', core='#B6BCC6',
+MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#FAFBFD', core='#FFFFFF',
             rim='#808894', dot='#0D1430')
 DUB = dict(MAIN, core='#FFC08F', rim='#B98563')  # the same inset, shaded from peach
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
