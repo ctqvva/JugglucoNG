@@ -1140,6 +1140,11 @@ class StatsViewModel : ViewModel() {
     }
 
     private fun readTemperaturePoints(serial: String, history: List<GlucosePoint>): List<TemperaturePoint> {
+        tk.glucodata.Applic.app?.let { context ->
+            tk.glucodata.drivers.icanhealth.ICanTemperatureStore.load(context, serial)
+                .map { TemperaturePoint(timestamp = it.timestampMs, temperatureCelsius = it.temperatureC) }
+                .takeIf { it.isNotEmpty() }?.let { return it }
+        }
         readAnytimeTemperaturePoints(serial, history).takeIf { it.isNotEmpty() }?.let {
             return it
         }
