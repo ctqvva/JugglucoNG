@@ -2,7 +2,7 @@
 
 <img alt="Glucy" src="lockup.svg" width="360">
 
-The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge.
+The launcher icon keeps the idea of the original JugglucoNG icon: a glucose trace with the sensor sitting on it. On the launcher it sits in a navy rounded square. Next to the name it sits in a round badge. The standard sensor has a cool outer rim in colour, like the chart cursor. In monochrome it is a solid face with a clear filament hole; Dub keeps the inverted bull’s-eye.
 
 The wordmark is custom lettering drawn in [`lettering.py`](lettering.py), so no font file is involved. Its details are deliberate, and some look like inconsistencies:
 
@@ -61,7 +61,7 @@ Keep the colours as they are. Don't add gradients, glows, shadows or outlines, a
 
 - **Proportions.** The badge diameter is the unit. The wordmark's cap height is 0.43 of it, and the gap between badge and wordmark is 0.28. Don't rescale the parts separately or move the wordmark under the badge.
 - **Clear space.** Leave at least the wordmark's cap height (0.43 badge diameters) free on every side. The SVG's own 3-unit margin doesn't count towards it.
-- **Minimum size.** The lockup should be at least 120 px wide on screen, which makes the badge about 40 px. Below that the sensor ring and the `y` foot fill in, so use the icon on its own.
+- **Minimum size.** The lockup should be at least 120 px wide on screen, which makes the badge about 40 px. Below that the sensor details and the `y` foot fill in, so use the icon on its own.
 - **Icon minimum.** The icon holds up to 24 px. At 16 px the sensor dot disappears, which is acceptable for favicons but nothing larger.
 - **Weight.** Use the wordmark file that matches the background. The dark version is a step lighter (14 against 15) because light strokes on dark bleed outwards. Don't apply faux bold or outlines in either direction.
 - **Name in text.** In running text the name is "Glucy". Don't set it in the wordmark's style with a font, and don't write it in capitals.

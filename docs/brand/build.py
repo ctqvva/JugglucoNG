@@ -27,7 +27,7 @@ KNOTS = [(0, 46), (33, 67), (61, 41), (80, 56), (108, 45)]  # trace: enters high
 NOW_X = 47.5      # the sensor sits on the trace here
 W = 7.0           # trace width
 R_SENSOR = 8.2    # sensor radius
-R_DOT = 1.9       # filament dot
+R_DOT = 2.25      # keep the filament hole legible at notification size
 CUT = 1.0         # gap between trace and sensor, so the trace reads as passing behind it
 CUT_MONO = 1.1    # slightly wider in the single-colour themed icon
 
@@ -57,7 +57,8 @@ NOW = min(LINE.coords, key=lambda p: abs(p[0] - NOW_X))
 TRACE = LINE.buffer(W / 2, quad_segs=16)
 SENSOR = Point(*NOW).buffer(R_SENSOR, quad_segs=48)
 DOT = Point(*NOW).buffer(R_DOT, quad_segs=24)
-RIM = Point(*NOW).buffer(R_SENSOR - 2.0, quad_segs=48).exterior.buffer(0.45)
+# Use an edge rim like the chart cursor, not a second outline inside the face.
+RIM = SENSOR.difference(Point(*NOW).buffer(6.85, quad_segs=48))
 BELOW = Polygon(list(LINE.coords) + [(108, 108), (0, 108)]).buffer(0)  # two-tone variant only
 
 
@@ -74,7 +75,7 @@ def d(geom):
 TRACE_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT, quad_segs=48)))
 SENSOR_D, RIM_D, DOT_D, BELOW_D = d(SENSOR), d(RIM), d(DOT), d(BELOW)
 MONO_D = d(TRACE.difference(Point(*NOW).buffer(R_SENSOR + CUT_MONO, quad_segs=48))
-           .union(SENSOR.difference(RIM).difference(DOT)))
+           .union(SENSOR.difference(DOT)))  # solid face in mono; Dub is the inverted bull’s-eye
 
 # ---------------------------------------------------- second installation ---
 # Dub keeps a single trace, but its sensor uses peach inside a white rim.
