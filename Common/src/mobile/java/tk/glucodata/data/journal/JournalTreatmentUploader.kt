@@ -760,6 +760,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 }
                 fun treatmentJson(remoteId: String) = JournalTreatmentTransfer.buildTreatmentJson(
                     entry = entry,
+                    remoteId = remoteId,
                     preset = preset,
                     food = food,
                     useV3 = useV3,
@@ -804,7 +805,9 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                     result = sendV3Treatment(baseUrl, entry.nsRemoteId, typed, secretHashed, treatmentJson(typed)!!)
                 }
                 val now = clockMillis()
-                if (!isUploadOk(result.code, useV3)) {
+                if (!isUploadOk(result.code) &&
+                    !(useV3 && result.code == HttpURLConnection.HTTP_CONFLICT)
+                ) {
                     if (changedNothing(result.code)) ledger.refused(attempt)
                     Log.e(LOG_ID, "upload failed entry id=${entry.id} code=${failureText(result.code, result.message)}")
                     sendBackoff.recordFailure(entry.id, now)
@@ -846,6 +849,11 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
             if (!isFollowerPass) {
                 if (diagnostics.nextRetryAt > statusNow) {
                     scheduleDeferredDeleteWake(diagnostics.nextRetryAt, statusNow)
+                } else if (diagnostics.hasUnresolved) {
+                    scheduleDeferredDeleteWake(
+                        statusNow + DELETE_RETRY_IMMEDIATE_DELAY_MILLIS,
+                        statusNow,
+                    )
                 } else {
                     cancelDeferredDeleteWake()
                 }
@@ -993,7 +1001,8 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         } else {
             NightPost.upload(treatmentWriteUrl(baseUrl, remoteId, write), payload, secretHashed, false)
         }
-        val message = if (isUploadOk(code, useV3 = true)) "" else serverMessage(NightPost.getLastPrimaryResponseBody())
+        val message = if (isUploadOk(code) || code == HttpURLConnection.HTTP_CONFLICT) ""
+        else serverMessage(NightPost.getLastPrimaryResponseBody())
         return UploadResult(code = code, remoteId = remoteId, message = message)
     }
 

@@ -111,6 +111,21 @@ class JournalDeleteRetryTests {
     }
 
     @Test
+    fun backwardClockJumpMakesDeletionDueInsteadOfExtendingItsWait() {
+        val tomb = JournalPendingDeleteEntity(
+            entryId = 60L,
+            nsRemoteId = "jng-j-clock-60",
+            deletedAt = nowMillis,
+            nextRetryAt = nowMillis + 24 * 60 * 60_000L,
+            failureKind = DeleteFailureKind.TRANSIENT.storageValue,
+        )
+        assertEquals(0L, NightscoutDeleteRetry.effectiveRetryAt(tomb, nowMillis))
+
+        val withinCap = tomb.copy(nextRetryAt = nowMillis + 60_000L)
+        assertEquals(nowMillis + 60_000L, NightscoutDeleteRetry.effectiveRetryAt(withinCap, nowMillis))
+    }
+
+    @Test
     fun moreThanTwentyTransientFailuresPreserveTombstoneAndRecoverAfterOutage() = runBlocking {
         val remoteId = "jng-j-2a-18bcfe56800"
         dao.enqueuePendingNightscoutDelete(
@@ -459,6 +474,7 @@ class JournalDeleteRetryTests {
         // Restore time A with updated amount before A's backoff ends.
         nowMillis += 5_000L
         dao.upsertEntry(dao.getEntryById(entryId)!!.copy(timestamp = timeA, amount = 45f, updatedAt = nowMillis))
+        scheduledDelays.clear()
         val patched = mutableListOf<String>()
         DeleteRetryNightPostShadow.uploadHandler = { url, body, _ ->
             if (url.endsWith("/api/v3/treatments/$idA")) {
@@ -474,6 +490,8 @@ class JournalDeleteRetryTests {
         assertEquals(idA, dao.getEntryById(entryId)?.nsRemoteId)
         // A's tombstone was cancelled by ledger.accept(), while B is queued (skipped due to endpoint hold).
         assertEquals(listOf(idB), dao.getPendingNightscoutDeletes().map { it.nsRemoteId })
+        // B is due now, so the pass must book its wake instead of cancelling the timer.
+        assertEquals(listOf(1_000L), scheduledDelays)
 
         // After backoff expires, only B is deleted; restored A is never deleted.
         nowMillis += 2 * 60 * 60_000L

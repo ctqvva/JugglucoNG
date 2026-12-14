@@ -190,7 +190,7 @@ internal object NightscoutDeleteRetry {
         val retryAt = tomb.nextRetryAt
         if (retryAt <= nowMillis) return 0L
         val maxDelay = maxBackoffMillis(DeleteFailureKind.fromStorage(tomb.failureKind))
-        return if (retryAt - nowMillis > maxDelay) nowMillis + maxDelay else retryAt
+        return if (retryAt - nowMillis > maxDelay) 0L else retryAt
     }
 
     /**
