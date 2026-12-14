@@ -55,7 +55,8 @@ internal object PresentedMinuteRecorder {
         repository: HistoryRepository,
         visible: List<HistoryRepository.PresentedMinute>,
         calibrationRevision: Long,
-    ): Int = recordVisible(visible) { repository.recordPresentedMinutes(it, calibrationRevision) }
+        selectionRevision: Long,
+    ): Int = recordVisible(visible) { repository.recordPresentedMinutes(it, calibrationRevision, selectionRevision) }
 
     internal suspend fun recordVisible(
         visible: List<HistoryRepository.PresentedMinute>,

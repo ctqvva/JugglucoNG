@@ -197,7 +197,10 @@ class SmoothedRecordedHistoryTests {
         }
     }
 
-    @Test fun aRewriteStillReleasesRecentRecordsInsideTheGraceWindow() = runBlocking {
+    @Test fun aDriverRewriteRefreshesAlreadyPresentedMinutesInsideGraceWithoutAChart() = runBlocking {
+        // Already migrated on a running phone. This fixture has no native current sensor.
+        Applic.app.getSharedPreferences("calibration_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("calibration_sensor_enablement_migrated", true).commit()
         val start = ReadingDisplay.minuteOf(System.currentTimeMillis()) - 20 * 60_000L
         val recent = readings.mapIndexed { index, row -> row.copy(timestamp = start + index * 60_000L) }
         val recentRecords = records.mapIndexed { index, row -> row.copy(timestamp = recent[index].timestamp) }
@@ -206,9 +209,11 @@ class SmoothedRecordedHistoryTests {
         val changed = recent.map { it.copy(value = it.value + 40f) }
         assertTrue(repository.storeReadingsReplacingSensorBuckets(serial, changed, 60_000L,
             invalidateAutoDisplayRecords = true))
-        assertTrue(database.readingDisplayDao().getAllSince(start).isEmpty())
+        val refreshed = database.readingDisplayDao().getAllSince(start)
+        assertEquals(changed.map { it.value }, refreshed.map { it.displayMgdl })
+        assertTrue(refreshed.all { it.sensorSerial == serial })
         assertTrue(repository.getHistoryForDisplaySensor(serial, start).all { it.sealedDisplayValue == null })
-        assertEquals(changed.size, repository.recordPresentedMinutes(changed.map {
+        assertEquals(0, repository.recordPresentedMinutes(changed.map {
             HistoryRepository.PresentedMinute(it.timestamp, it.value, serial, 0)
         }))
         assertEquals(changed.map { it.value }, database.readingDisplayDao().getAllSince(start).map { it.displayMgdl })

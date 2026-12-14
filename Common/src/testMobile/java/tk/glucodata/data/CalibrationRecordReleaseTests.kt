@@ -5,6 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import tk.glucodata.DataSmoothing
+import tk.glucodata.MultiSensorSelection
+import tk.glucodata.drivers.ManagedSensorViewModeStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -175,6 +180,110 @@ class CalibrationRecordReleaseTests {
             resume.countDown()
             CalibrationManager.beforeSettlingForTests = null
         }
+    }
+
+    @Test
+    fun twentyThreeOffscreenMinutesFollowTheNewCalibrationBeforeTheyLock() = runBlocking {
+        val start = now - 178 * MINUTE
+        val samples = (0..22).map { start + it * MINUTE }
+        val locked = now - 3 * HOUR
+        val unseen = start + 23 * MINUTE
+        val raw = unseen + MINUTE
+        val peer = raw + MINUTE
+        fun reading(t: Long, serial: String) = HistoryReading(
+            timestamp = t + 5_000L, sensorSerial = serial, value = 100f, rawValue = 90f, rate = null,
+        )
+        database.historyDao().insertAll((samples + listOf(locked, unseen, raw, peer)).flatMap {
+            listOf(reading(it, OTTAI), reading(it, AIDEX))
+        })
+        addPastCalibration()
+        val initial = CalibrationManager.seriesCalibrator(false, OTTAI)!!.calibrate(100f, start + 5_000L)
+        repository.recordPresentedMinutes((samples + locked).map {
+            HistoryRepository.PresentedMinute(it, initial, OTTAI, 0)
+        } + listOf(HistoryRepository.PresentedMinute(raw, 91f, OTTAI, 1),
+            HistoryRepository.PresentedMinute(peer, 120f, AIDEX, 0)))
+        val before = display.getAllSince(0L).associateBy { it.timestamp }
+        // No more chart calls. The new point is entered while those minutes
+        // are editable, then the app is backgrounded past their lock times.
+        CalibrationManager.addCalibration(start - MINUTE, 100f, 90f, 108f, sensorId = OTTAI)
+        val current = CalibrationManager.seriesCalibrator(false, OTTAI)!!
+        val expected = samples.map { current.calibrate(100f, it + 5_000L) }
+        assertTrue(expected.all { it != initial })
+        val after = display.getAllSince(0L).associateBy { it.timestamp }
+        assertEquals(before.keys, after.keys)
+        assertNull(after[unseen])
+        for (t in listOf(locked, raw, peer)) assertEquals(before[t], after[t])
+        assertEquals(expected, samples.map { after.getValue(it).displayMgdl })
+        assertTrue(samples.all { after.getValue(it).sensorSerial == OTTAI })
+        assertTrue(samples.all { after.getValue(it).isSealedAt(now + HOUR, 3 * HOUR) })
+    }
+
+    @Test
+    fun offscreenRawCalibrationAndLaneToggleUseSmoothedSensorValuesInMmol() = runBlocking {
+        Applic.unit = 1
+        val start = now - HOUR
+        val sample = start + MINUTE
+        DataSmoothing.setMinutes(Applic.app, 3)
+        database.historyDao().insertAll(listOf(90f, 144f, 90f).mapIndexed { i, raw ->
+            HistoryReading(timestamp = start + i * MINUTE, sensorSerial = OTTAI, value = 180f, rawValue = raw, rate = null)
+        })
+        repository.recordPresentedMinutes(listOf(HistoryRepository.PresentedMinute(sample, 108f, OTTAI, 3)))
+        CalibrationManager.addCalibration(start, 10f, 6f, 7f, sensorId = OTTAI, isRawMode = true)
+        val calibrated = display.getAllSince(start).single()
+        assertTrue(calibrated.displayMgdl > 110f)
+        assertEquals(3, calibrated.viewMode)
+        CalibrationManager.setEnabledForMode(true, false, OTTAI)
+        withTimeout(5_000) {
+            display.getFlow(start).first { kotlin.math.abs(it.single().displayMgdl - 108f) < 0.01f }
+        }
+        CalibrationManager.setEnabledForMode(true, true, OTTAI)
+        withTimeout(5_000) {
+            display.getFlow(start).first { it.single().displayMgdl == calibrated.displayMgdl }
+        }
+        removeCalibration()
+        assertEquals(108f, display.getAllSince(start).single().displayMgdl, 0.01f)
+    }
+
+    @Test
+    fun explicitPriorityChangeRevisesOnlyPresentedCoverageAndSkipsMissingHistory() = runBlocking {
+        val start = now - HOUR
+        val locked = now - 4 * HOUR
+        val slow = listOf(0, 3, 6, 15, 18)
+        val samples = slow.map { start + it * MINUTE } + locked
+        database.historyDao().insertAll(samples.map {
+            HistoryReading(timestamp = it + 20_000, sensorSerial = OTTAI, value = 180f, rawValue = 126f, rate = null)
+        })
+        val existing = (0..15).map { start + it * MINUTE } + locked
+        repository.recordPresentedMinutes(existing.map { HistoryRepository.PresentedMinute(it, 100f, AIDEX, 0) })
+        ManagedSensorViewModeStore.write(Applic.app, OTTAI, 1)
+        MultiSensorSelection.setSelectedOrder(listOf(AIDEX, OTTAI))
+        HistoryRepository.primaryChanged(OTTAI)
+        assertTrue(display.getAllSince(0).all { it.sensorSerial == AIDEX })
+        val previousSelection = MultiSensorSelection.revision.value
+        MultiSensorSelection.moveToFront(OTTAI)
+        HistoryRepository.primaryChanged(OTTAI)
+        assertNull(repository.recordPresentedMinutes(
+            listOf(HistoryRepository.PresentedMinute(start, 100f, AIDEX, 0)),
+            CalibrationManager.revision.value, previousSelection,
+        ))
+        val after = display.getAllSince(0).associateBy { it.timestamp }
+        assertEquals(AIDEX, after.getValue(locked).sensorSerial)
+        assertNull(after[start + 18 * MINUTE])
+        for (i in 0..15) {
+            val row = after[start + i * MINUTE]
+            when {
+                i in slow -> {
+                    assertEquals(OTTAI, row?.sensorSerial)
+                    assertEquals(126f, row!!.displayMgdl, 0f)
+                    assertEquals(1, row.viewMode)
+                }
+                i < 6 -> assertNull(row)
+                else -> assertEquals(AIDEX, row?.sensorSerial)
+            }
+        }
+        val ownership = repository.mainSensorOwnership(startTime = start, nowMs = now + 4 * HOUR)
+        assertEquals(OTTAI, ownership.mainSensorAt(start + 2 * MINUTE))
+        assertEquals(AIDEX, ownership.mainSensorAt(start + 9 * MINUTE))
     }
 
     @Test

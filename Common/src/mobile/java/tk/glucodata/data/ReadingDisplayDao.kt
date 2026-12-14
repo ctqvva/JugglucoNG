@@ -102,8 +102,8 @@ interface ReadingDisplayDao {
 
     /** Keep ownership when undoing a retrospective calibration. Idempotent across overlapping points. */
     @Query("UPDATE reading_display SET displayMgdl = ${ReadingDisplay.RELEASED} " +
-        "WHERE timestamp IN (:minutes) AND displayMgdl > 0")
-    suspend fun releaseValues(minutes: List<Long>): Int
+        "WHERE timestamp IN (:minutes) AND displayMgdl > 0 AND (:sealHorizon IS NULL OR timestamp > :sealHorizon)")
+    suspend fun releaseValues(minutes: List<Long>, sealHorizon: Long? = null): Int
 
     /** Only inside the presentation transaction, immediately before inserting the accepted replacement. */
     @Query("DELETE FROM reading_display WHERE timestamp IN (:minutes) AND displayMgdl = ${ReadingDisplay.RELEASED}")

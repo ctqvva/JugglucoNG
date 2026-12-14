@@ -1944,6 +1944,9 @@ fun InteractiveGlucoseChart(
     ) {
         if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
         if (!resolutionCurrent) return@LaunchedEffect
+        // A primary change can finish reconciling Room while this old
+        // viewport is still settling, before its replacement reaches Compose.
+        val selectionRevision = tk.glucodata.MultiSensorSelection.revision.value
         kotlinx.coroutines.delay(PresentedMinuteRecorder.SETTLE_MS)
 
         val viewportStart = centerTime - visibleDuration / 2L
@@ -1967,7 +1970,7 @@ fun InteractiveGlucoseChart(
             }
         }
         PresentedMinuteRecorder.recordVisible(
-            presentedRecorderRepository, visible, renderedInputs.calibrationRevision
+            presentedRecorderRepository, visible, renderedInputs.calibrationRevision, selectionRevision
         )
     }
 

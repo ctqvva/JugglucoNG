@@ -1507,8 +1507,10 @@ class DashboardViewModel(
     fun promoteSensorToPrimary(sensorId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val previous = SensorIdentity.resolveMainSensor()
                 MultiSensorSelection.moveToFront(sensorId)
                 SensorBluetooth.setCurrentSensorSelection(sensorId)
+                if (!SensorIdentity.matches(previous, sensorId)) tk.glucodata.data.HistoryRepository.primaryChanged(sensorId)
                 tk.glucodata.data.HistorySync.mergeFullSyncForSensor(sensorId)
                 UiRefreshBus.requestDataRefresh()
             }.onFailure {
