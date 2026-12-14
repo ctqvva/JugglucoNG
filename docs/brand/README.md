@@ -47,7 +47,7 @@ The second installation, "Glucy Dub" (`releasedub`), lets one phone follow two p
 | `trace-muted` | `#6A89D7` | lockup wordmark and badge trace: `trace` with saturation × 0.65 at the same luminance |
 | `sensor` | `#FAFBFD` | pale outer rim |
 | `core` | `#FFFFFF` | standard white face |
-| `rim` | `#808894` | standard shaded inset |
+| `rim` | `#C9D2E3` | standard shaded inset |
 | `paper` | `#F0F3F8` | wordmark on dark |
 | `card` | `#141E3F` | social preview background, a lifted navy so the badge still reads as a disc |
 | `dub-ring` | `#B98563` | shaded peach inset |

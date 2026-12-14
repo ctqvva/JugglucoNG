@@ -101,7 +101,7 @@ MONO_DUB = (
 
 # ------------------------------------------------------------------ colours ---
 MAIN = dict(bg='#0D1430', line='#5B86F5', sensor='#FAFBFD', core='#FFFFFF',
-            rim='#808894', dot='#0D1430')
+            rim='#C9D2E3', dot='#0D1430')
 DUB = dict(MAIN, core='#FFC08F', rim='#B98563')
 TWO_TONE = dict(MAIN, bg='#0B1020', below='#121B36', dot='#0B1020')  # branding alternative
 
