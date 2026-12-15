@@ -547,7 +547,7 @@ fun ExpressiveSettingsScreen(
         item(key = "display_label") { SectionLabel(stringResource(R.string.settings_section_display)) }
 
         item(key = "display_group") {
-            val displayColor = MaterialTheme.colorScheme.secondary
+            val displayColor = MaterialTheme.colorScheme.primary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.settings_dashboard_charts_title),
@@ -638,7 +638,7 @@ fun ExpressiveSettingsScreen(
         item(key = "sharing_label") { SectionLabel(stringResource(R.string.settings_section_sharing)) }
 
         item(key = "sharing_group") {
-            val sharingColor = MaterialTheme.colorScheme.tertiary
+            val sharingColor = MaterialTheme.colorScheme.primary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.settings_phone_apps_title),
@@ -802,7 +802,7 @@ fun ExpressiveSettingsScreen(
         item(key = "backup_label") { SectionLabel(stringResource(R.string.settings_section_backup)) }
 
         item(key = "backup_group") {
-            val backupColor = MaterialTheme.colorScheme.secondary
+            val backupColor = MaterialTheme.colorScheme.primary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.scheduled_backup_title),
@@ -835,7 +835,7 @@ fun ExpressiveSettingsScreen(
         item(key = "advanced_label") { SectionLabel(stringResource(R.string.advanced_title)) }
 
         item(key = "advanced_group") {
-            val advancedColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val advancedColor = MaterialTheme.colorScheme.primary
             val restrictedMode by tk.glucodata.RestrictedMode.state.collectAsStateWithLifecycle()
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
@@ -1222,7 +1222,7 @@ fun PredictiveSimulationSettingsScreen(
                             navController.navigate("settings/predictive-simulation/model-profile")
                         },
                         icon = Symbols.ScheduleFilled,
-                        iconTint = MaterialTheme.colorScheme.secondary
+                        iconTint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -1267,7 +1267,7 @@ internal fun PredictionAnalysisSettingsGroup(
                 checked = analysisEnabled,
                 onCheckedChange = onAnalysisEnabledChange,
                 icon = Symbols.HistoryFilled,
-                iconTint = MaterialTheme.colorScheme.secondary,
+                iconTint = MaterialTheme.colorScheme.primary,
                 position = CardPosition.TOP,
                 searchAnchor = SettingsSearchAnchors.PREDICTION_RECORD,
             )
@@ -1276,7 +1276,7 @@ internal fun PredictionAnalysisSettingsGroup(
                 subtitle = accuracySummary,
                 onClick = onOpenAccuracy,
                 icon = Symbols.InsightsFilled,
-                iconTint = MaterialTheme.colorScheme.secondary,
+                iconTint = MaterialTheme.colorScheme.primary,
                 position = CardPosition.MIDDLE,
             )
             SettingsSwitchItem(
@@ -1295,7 +1295,7 @@ internal fun PredictionAnalysisSettingsGroup(
                 checked = adaptiveEnabled,
                 onCheckedChange = onAdaptiveEnabledChange,
                 icon = Symbols.AutoAwesomeFilled,
-                iconTint = MaterialTheme.colorScheme.tertiary,
+                iconTint = MaterialTheme.colorScheme.primary,
                 position = CardPosition.BOTTOM,
                 enabled = predictionEnabled,
                 searchAnchor = SettingsSearchAnchors.PREDICTION_ADAPTIVE,

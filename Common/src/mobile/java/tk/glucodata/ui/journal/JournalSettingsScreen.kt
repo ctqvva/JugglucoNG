@@ -241,7 +241,7 @@ fun JournalSettingsScreen(
                     checked = journalEnabled,
                     onCheckedChange = { viewModel.setJournalEnabled(it) },
                     icon = Symbols.VaccinesFilled,
-                    iconTint = MaterialTheme.colorScheme.tertiary
+                    iconTint = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -258,7 +258,7 @@ fun JournalSettingsScreen(
                         ),
                         onClick = { navController.navigate("settings/journal/foods") },
                         icon = Symbols.RestaurantFilled,
-                        iconTint = MaterialTheme.colorScheme.secondary,
+                        iconTint = MaterialTheme.colorScheme.primary,
                         position = CardPosition.TOP
                     )
                     SettingsItem(
@@ -266,7 +266,7 @@ fun JournalSettingsScreen(
                         subtitle = stringResource(R.string.journal_insulin_library_count, activePresets.size, allPresets.size),
                         onClick = { navController.navigate("settings/journal/insulin") },
                         icon = Symbols.VaccinesFilled,
-                        iconTint = MaterialTheme.colorScheme.tertiary,
+                        iconTint = MaterialTheme.colorScheme.primary,
                         position = CardPosition.BOTTOM
                     )
                 }
@@ -321,7 +321,7 @@ fun JournalSettingsScreen(
                                 checked = journalQuickAddAlwaysNow,
                                 onCheckedChange = { viewModel.setJournalQuickAddAlwaysNow(it) },
                                 icon = Symbols.HistoryFilled,
-                                iconTint = MaterialTheme.colorScheme.secondary,
+                                iconTint = MaterialTheme.colorScheme.primary,
                                 position = CardPosition.MIDDLE,
                                 enabled = journalEnabled
                             )
@@ -343,7 +343,7 @@ fun JournalSettingsScreen(
                             subtitle = stringResource(insulinChartStyle.labelRes()),
                             onClick = { showInsulinChartStyleDialog = true },
                             icon = Symbols.AreaChartFilled,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
+                            iconTint = MaterialTheme.colorScheme.primary,
                             position = CardPosition.BOTTOM,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_INSULIN_CHART
                         )
@@ -377,7 +377,7 @@ fun JournalSettingsScreen(
                                 null
                             },
                             icon = Symbols.ScheduleFilled,
-                            iconTint = MaterialTheme.colorScheme.secondary,
+                            iconTint = MaterialTheme.colorScheme.primary,
                             position = CardPosition.BOTTOM
                         )
                     }
@@ -394,7 +394,7 @@ fun JournalSettingsScreen(
                             checked = journalHealthConnectActivityEnabled,
                             onCheckedChange = { viewModel.setJournalHealthConnectActivityEnabled(it) },
                             icon = Symbols.DirectionsRunFilled,
-                            iconTint = MaterialTheme.colorScheme.secondary,
+                            iconTint = MaterialTheme.colorScheme.primary,
                             position = CardPosition.TOP,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY
@@ -438,7 +438,7 @@ fun JournalSettingsScreen(
                             checked = aapsJournalImportEnabled,
                             onCheckedChange = { viewModel.setAapsJournalImportEnabled(it) },
                             icon = Symbols.RestoreFilled,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
+                            iconTint = MaterialTheme.colorScheme.primary,
                             position = CardPosition.BOTTOM,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_AAPS_IMPORT
