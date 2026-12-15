@@ -3907,7 +3907,16 @@ class ICanHealthBleManager(
             )
         val covered = if (timestamps == null || deleted == null) HashSet() else
             (timestamps.asSequence() + deleted.asSequence()).map { it / SEQUENCE_UNIT_MS }.toHashSet()
+        // Use the same coverage definition for requests as for import skipping.
+        // On sparse sensors a stored/deleted sample on the other minute phase
+        // can cover this sequence even though its exact minute is empty.
+        val coveredSequences: Set<Int> = if (query.interval >= 3 && timestamps != null && deleted != null) {
+            (storedSequences + ICanHealthHistoryPolicy.storedSequencesOnCadence(
+                deleted, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence,
+            )).toHashSet()
+        } else emptySet()
         val missingEdge = query.edge?.takeIf { edge ->
+            if (edge.sequence in coveredSequences) return@takeIf false
             val minute = edge.timestampMs / SEQUENCE_UNIT_MS * SEQUENCE_UNIT_MS
             val stored = storedHistoryTimestamps(minute, minute + SEQUENCE_UNIT_MS - 1, query.sensorId)
             stored?.isEmpty() == true && (Applic.isWearable ||
@@ -3939,11 +3948,12 @@ class ICanHealthBleManager(
                     firstLiveHistoryMinutes = null
                 }
                 coveredHistoryMinutes = covered
-                coveredHistorySequences = if (query.interval >= 3 && timestamps != null && deleted != null) {
-                    (storedSequences + ICanHealthHistoryPolicy.storedSequencesOnCadence(
-                        deleted, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence,
-                    )).toHashSet()
-                } else emptySet()
+                coveredHistorySequences = coveredSequences
+                // Clear any retry state for the formerly missing persisted edge.
+                query.edge?.sequence?.takeIf { it in coveredSequences }?.let {
+                    historySlotRetries.remove(it)
+                    unanchoredDeferredSlots.remove(it)
+                }
                 storedHistoryTailSequence = storedSequences.lastOrNull() ?: -1
                 if (unanchoredDeferredSlots.isNotEmpty()) {
                     for (sequence in storedSequences) {
@@ -3951,14 +3961,16 @@ class ICanHealthBleManager(
                     }
                 }
                 missingHistory.entries.removeAll { (sequence, timestamp) ->
-                    if (timestamp / SEQUENCE_UNIT_MS !in covered) false
+                    if (timestamp / SEQUENCE_UNIT_MS !in covered && sequence !in coveredSequences) false
                     else {
                         historySlotRetries.remove(sequence)
                         unanchoredDeferredSlots.remove(sequence)
                         true
                     }
                 }
-                restored.forEach { (sequence, timestamp) -> missingHistory.putIfAbsent(sequence, timestamp) }
+                restored.forEach { (sequence, timestamp) ->
+                    if (sequence !in coveredSequences) missingHistory.putIfAbsent(sequence, timestamp)
+                }
                 if (restored.isNotEmpty()) Log.i(TAG, "Found ${restored.size} missing iCan records in stored history")
             }
             missingHistoryEdge = missingEdge
