@@ -4753,6 +4753,7 @@ class ICanHealthBleManager(
                 currentSequenceNumber >= persistedCoveredSequence
             ) ICanHealthHistoryPolicy.preferCoveredTimeline(
                 sessionCandidate, sequenceNumber, persistedCoveredSequence, persistedCoveredTimestampMs,
+                readingIntervalMinutes(),
             ) else sessionCandidate
             val lowerBound = if (requireRecentCandidate) {
                 fallbackNowMs - MAX_SESSION_TIMESTAMP_PAST_DRIFT_MS

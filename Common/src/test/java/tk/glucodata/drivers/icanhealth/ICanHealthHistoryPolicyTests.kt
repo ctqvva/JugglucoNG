@@ -158,22 +158,22 @@ class ICanHealthHistoryPolicyTests {
         val firstSequence = 300
         val firstLive = session(firstSequence) - 33_000L
         val next = ICanHealthHistoryPolicy.preferCoveredTimeline(
-            session(303), 303, firstSequence, firstLive,
+            session(303), 303, firstSequence, firstLive, 3,
         )
         assertEquals(firstLive + 180_000L, next)
         // The persisted pair is sufficient after process death. Both an old
         // backfill sequence and the next live sequence use that same phase.
         assertEquals(firstLive, ICanHealthHistoryPolicy.preferCoveredTimeline(
-            session(300), 300, 303, next,
+            session(300), 300, 303, next, 3,
         ))
         assertEquals(next + 180_000L, ICanHealthHistoryPolicy.preferCoveredTimeline(
-            session(306), 306, 303, next,
+            session(306), 306, 303, next, 3,
         ))
         assertEquals(session(306), ICanHealthHistoryPolicy.preferCoveredTimeline(
-            session(306), 306, 303, next - 3_600_000L,
+            session(306), 306, 303, next - 3_600_000L, 3,
         ))
         assertEquals(session(306), ICanHealthHistoryPolicy.preferCoveredTimeline(
-            session(306), 306, -1, 0,
+            session(306), 306, -1, 0, 3,
         ))
     }
 
@@ -194,6 +194,31 @@ class ICanHealthHistoryPolicyTests {
         // physical measurement could otherwise be mistaken for this slot.
         assertEquals(emptyList<Int>(), ICanHealthHistoryPolicy.storedSequencesOnCadence(
             longArrayOf(time(330) - 30_000L), 330, anchor, 1, 330,
+        ))
+    }
+
+    @Test
+    fun oneMinuteSensorRetainsSessionPhase() {
+        val sessionCandidate = 1_800_000_030_000L
+        val covered = sessionCandidate - 60_000L - 33_000L
+        assertEquals(sessionCandidate, ICanHealthHistoryPolicy.preferCoveredTimeline(
+            sessionCandidate, 301, 300, covered, 1,
+        ))
+        assertEquals(sessionCandidate - 33_000L, ICanHealthHistoryPolicy.preferCoveredTimeline(
+            sessionCandidate, 301, 300, covered, 3,
+        ))
+    }
+
+    @Test
+    fun alternatePhaseDeletionNewerThanAnchorIsNotRecovered() {
+        val anchor = 1_800_000_000_000L
+        fun time(sequence: Int) = anchor + (sequence - 300) * 60_000L
+        val stored = longArrayOf(time(300), time(309))
+        val deleted = longArrayOf(time(303) - 33_000L)
+        val sequences = ICanHealthHistoryPolicy.storedSequencesOnCadence(stored, 300, anchor, 3, 309)
+        assertEquals(listOf(300, 309), sequences)
+        assertEquals(mapOf(306 to time(306)), ICanHealthHistoryPolicy.missingStoredReadings(
+            sequences, stored, deleted, 300, anchor, 3,
         ))
     }
 }

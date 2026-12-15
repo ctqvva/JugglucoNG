@@ -131,8 +131,11 @@ internal object ICanHealthHistoryPolicy {
         sequence: Int,
         coveredSequence: Int,
         coveredTimestampMs: Long,
+        intervalMinutes: Int,
     ): Long {
-        if (sequence < 0 || coveredSequence < 0 || coveredTimestampMs <= 0L) return sessionCandidateMs
+        if (intervalMinutes < 3 || sequence < 0 || coveredSequence < 0 || coveredTimestampMs <= 0L) {
+            return sessionCandidateMs
+        }
         val projected = coveredTimestampMs + (sequence.toLong() - coveredSequence) * 60_000L
         return if (projected > 0L && kotlin.math.abs(projected - sessionCandidateMs) < 60_000L) {
             projected
@@ -175,7 +178,7 @@ internal object ICanHealthHistoryPolicy {
             .map { it / minuteMs }.toHashSet()
         // A deletion on the old phase must not be re-imported on the new one.
         val deletedSequences = if (intervalMinutes >= 3) storedSequencesOnCadence(
-            deletedTimestamps, anchorSequence, anchorTimeMs, intervalMinutes, anchorSequence,
+            deletedTimestamps, anchorSequence, anchorTimeMs, intervalMinutes, storedSequences.maxOrNull() ?: anchorSequence,
         ).toHashSet() else emptySet()
         val missing = mutableMapOf<Int, Long>()
         for ((left, right) in storedSequences.zipWithNext()) {
