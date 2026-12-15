@@ -268,7 +268,14 @@ internal fun SensorIdentityControl(
     // The dashboard selector may be on a light expiry container even in dark mode.
     val inheritedForeground = LocalContentColor.current
     val preferredNameColor = if (selectable && !selected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-    val nameForeground = if (backdropColor.isSpecified) preferredNameColor.readableOn(nameFill, inheritedForeground) else preferredNameColor
+    val nameForeground = when {
+        life != null -> preferredNameColor.readableOn(
+            nameFill, life.contentColor,
+            otherBackground = if (selectable) nameFill else life.fillColor.compositeOver(nameFill),
+        )
+        backdropColor.isSpecified -> preferredNameColor.readableOn(nameFill, inheritedForeground)
+        else -> preferredNameColor
+    }
     fun selectionTint(checked: Boolean): Color {
         val tint = if (checked) accent else accent.copy(alpha = 0.55f)
         return if (backdropColor.isSpecified) tint.semanticReadableOn(nameFill, minRatio = 3f) else tint

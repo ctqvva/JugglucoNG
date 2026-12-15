@@ -71,4 +71,18 @@ class CustomContainerContrastTests {
         assertTrue(contrastRatio(foreground, adjusted.compositeOver(background)) >= 4.5f)
         assertTrue(adjusted.alpha <= tint.alpha)
     }
+
+    @Test fun restrictedNameUsesLifetimeForegroundOnLightExpirySurface() {
+        val background = Color(0xFFE7EECB)
+        val lifetimeForeground = Color(0xFF535139)
+        val fill = Color(0xFF212121).copy(alpha = 0.25f)
+            .keepOverlayReadable(background, lifetimeForeground)
+        val filledBackground = fill.compositeOver(background)
+        val name = Color(0xFFE7E5DA).readableOn(
+            background, lifetimeForeground, otherBackground = filledBackground,
+        )
+        assertEquals(lifetimeForeground, name)
+        assertTrue(contrastRatio(name, background) >= 4.5f)
+        assertTrue(contrastRatio(name, filledBackground) >= 4.5f)
+    }
 }
