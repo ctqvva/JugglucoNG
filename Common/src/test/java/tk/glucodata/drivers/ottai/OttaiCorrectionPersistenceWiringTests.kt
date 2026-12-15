@@ -29,6 +29,22 @@ class OttaiCorrectionPersistenceWiringTests {
     }
 
     @Test
+    fun provisionalRetimeTakesItsPlaceInTheBatchWriterOrder() {
+        val repository = source("Common/src/mobile/java/tk/glucodata/data/HistoryRepository.kt")
+        val replacement = repository.substringAfter("suspend fun replaceProvisionalHistory(")
+            .substringBefore("private suspend fun voidRecordsOfDisplacedSensorHistory")
+
+        val ticket = replacement.indexOf("batchWriter.ticket()")
+        val exclusive = replacement.indexOf("batchWriter.exclusive")
+        val transaction = replacement.indexOf("database.withTransaction")
+        val supersede = replacement.indexOf("batchWriter.supersede(")
+        val discard = replacement.indexOf("batchWriter.discard(")
+        assertTrue("ticket before exclusive", ticket >= 0 && ticket < exclusive)
+        assertTrue("exclusive before the transaction", exclusive < transaction)
+        assertTrue("supersede and discard after the transaction", transaction < supersede && supersede < discard)
+    }
+
+    @Test
     fun repairRetimesTheWholeProvisionalBatchAndAddsTheNewerLiveRecord() {
         val minute = 60_000L
         val oldTail = 1_800_120_000_000L

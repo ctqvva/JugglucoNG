@@ -1239,75 +1239,84 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         }
         if (replacementsByTimestamp.isEmpty()) return false
 
+        val provisionalSet = provisionalTimestamps.asSequence().filter { it > 0L }.toHashSet()
+        val ticket = batchWriter.ticket()
         return withContext(Dispatchers.IO) {
             try {
-                database.withTransaction {
-                    val oldRows = HashMap<Long, HistoryReading>()
-                    provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
-                        .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
-                        .forEach { timestamps ->
-                            dao.getSensorReadingsAtTimestamps(roomSerial, timestamps).forEach { row ->
-                                oldRows[row.timestamp] = row
+                batchWriter.exclusive {
+                    database.withTransaction {
+                        val oldRows = HashMap<Long, HistoryReading>()
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                dao.getSensorReadingsAtTimestamps(roomSerial, timestamps).forEach { row ->
+                                    oldRows[row.timestamp] = row
+                                }
                             }
+                        // A user deletion follows its sample through the retime: the provisional
+                        // minute's tombstone must neither resurrect the deleted reading at its
+                        // corrected minute nor suppress a neighbour that moves onto that minute.
+                        val deletedProvisional = HashSet<Long>()
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                deletedProvisional.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
+                            }
+                        val deletedCorrected = HashSet<Long>()
+                        replacementsByTimestamp.keys.toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                deletedCorrected.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
+                            }
+                        val deletedAt = System.currentTimeMillis()
+                        val movedTombstones = ArrayList<Long>()
+                        val deletedCorrectedTimestamps = ArrayList<Long>()
+                        val corrected = replacementsByTimestamp.values.mapNotNull { (oldTimestamp, incoming) ->
+                            if (oldTimestamp in deletedProvisional) {
+                                movedTombstones.add(oldTimestamp)
+                                deletedCorrectedTimestamps.add(incoming.timestamp)
+                                return@mapNotNull null
+                            }
+                            // A tombstone on a provisional minute belongs to the sample that is
+                            // being moved away from it, not to a neighbour that lands there.
+                            if (incoming.timestamp in deletedCorrected &&
+                                incoming.timestamp !in deletedProvisional
+                            ) {
+                                return@mapNotNull null
+                            }
+                            val old = oldRows[oldTimestamp]
+                            incoming.copy(
+                                source = HistorySourceProvenance.stableSource(old?.source, incoming.source),
+                                firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
+                                    old?.firstStoredAt,
+                                    incoming.firstStoredAt,
+                                ),
+                            )
+                        }
+                        if (movedTombstones.isNotEmpty()) {
+                            movedTombstones.forEach { timestamp ->
+                                dao.deleteTombstonesAtTimestamp(listOf(roomSerial), timestamp)
+                            }
+                        }
+                        if (deletedCorrectedTimestamps.isNotEmpty()) {
+                            dao.insertDeletedReadings(
+                                deletedCorrectedTimestamps.map {
+                                    DeletedHistoryReading(it, roomSerial, deletedAt)
+                                },
+                            )
+                        }
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                dao.deleteSensorReadingsAtTimestamps(roomSerial, timestamps)
+                            }
+                        if (corrected.isNotEmpty()) dao.insertAll(corrected)
                     }
-                    // A user deletion follows its sample through the retime: the provisional
-                    // minute's tombstone must neither resurrect the deleted reading at its
-                    // corrected minute nor suppress a neighbour that moves onto that minute.
-                    val deletedProvisional = HashSet<Long>()
-                    provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
-                        .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
-                        .forEach { timestamps ->
-                            deletedProvisional.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
-                        }
-                    val deletedCorrected = HashSet<Long>()
-                    replacementsByTimestamp.keys.toList()
-                        .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
-                        .forEach { timestamps ->
-                            deletedCorrected.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
-                        }
-                    val deletedAt = System.currentTimeMillis()
-                    val movedTombstones = ArrayList<Long>()
-                    val deletedCorrectedTimestamps = ArrayList<Long>()
-                    val corrected = replacementsByTimestamp.values.mapNotNull { (oldTimestamp, incoming) ->
-                        if (oldTimestamp in deletedProvisional) {
-                            movedTombstones.add(oldTimestamp)
-                            deletedCorrectedTimestamps.add(incoming.timestamp)
-                            return@mapNotNull null
-                        }
-                        // A tombstone on a provisional minute belongs to the sample that is
-                        // being moved away from it, not to a neighbour that lands there.
-                        if (incoming.timestamp in deletedCorrected &&
-                            incoming.timestamp !in deletedProvisional
-                        ) {
-                            return@mapNotNull null
-                        }
-                        val old = oldRows[oldTimestamp]
-                        incoming.copy(
-                            source = HistorySourceProvenance.stableSource(old?.source, incoming.source),
-                            firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
-                                old?.firstStoredAt,
-                                incoming.firstStoredAt,
-                            ),
-                        )
-                    }
-                    if (movedTombstones.isNotEmpty()) {
-                        movedTombstones.forEach { timestamp ->
-                            dao.deleteTombstonesAtTimestamp(listOf(roomSerial), timestamp)
-                        }
-                    }
-                    if (deletedCorrectedTimestamps.isNotEmpty()) {
-                        dao.insertDeletedReadings(
-                            deletedCorrectedTimestamps.map {
-                                DeletedHistoryReading(it, roomSerial, deletedAt)
-                            },
-                        )
-                    }
-                    provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
-                        .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
-                        .forEach { timestamps ->
-                            dao.deleteSensorReadingsAtTimestamps(roomSerial, timestamps)
-                        }
-                    if (corrected.isNotEmpty()) dao.insertAll(corrected)
+                    // A direct write like replaceSensorBuckets: a reading queued before it
+                    // must neither recreate a provisional minute the retime deleted nor
+                    // overwrite a corrected one it stored.
+                    batchWriter.supersede(roomSerial, replacementsByTimestamp.keys.toList(), ticket)
+                    batchWriter.discard(replacedSerials(roomSerial), ticket) { it.timestamp in provisionalSet }
                 }
                 UiRefreshBus.requestDataRefresh()
                 BatteryTrace.bump(
@@ -1315,6 +1324,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     detail = "serial=$roomSerial size=${replacementsByTimestamp.size}",
                 )
                 true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed replacing provisional history for $roomSerial", e)
                 false
