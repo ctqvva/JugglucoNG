@@ -23,28 +23,47 @@ class InstaraActionRouter(private val sink: InstaraPublishSink) {
     private var lastStoredSequenceId: Int? = null
     private var lastLiveSequenceId: Int? = null
 
+    /** First sequence of a batch that failed to store; later batches wait for its replay. */
+    private var gapSequenceId: Int? = null
+
     fun route(actions: List<InstaraSession.Action>) {
-        val history = mutableListOf<InstaraReading>()
-        actions.forEach { action ->
-            if (action !is InstaraSession.Action.PublishReading) return@forEach
-            val reading = InstaraReading(action.raw, action.sequenceId, action.timestampMs)
-            if (action.isHistory) {
-                // History arrives in ranges, so the check is coverage, not a single id: a
-                // retransmitted frame repeats every sequence it already stored.
-                val stored = lastStoredSequenceId
-                if (stored != null && action.sequenceId <= stored) return@forEach
-                history += reading
-            } else {
-                // Storage dedup must never suppress the live alert path: a retransmitted point
-                // that history already stored still deserves one live delivery.
-                if (lastLiveSequenceId == action.sequenceId) return@forEach
-                lastLiveSequenceId = action.sequenceId
-                sink.live(reading)
+        val readings = actions.filterIsInstance<InstaraSession.Action.PublishReading>()
+        // History first: the native mirror window is opened by the first write and never moves
+        // backwards, so a live reading written first would leave older history outside it.
+        storeHistory(readings.filter { it.isHistory })
+        readings.filterNot { it.isHistory }.forEach(::deliverLive)
+    }
+
+    private fun storeHistory(actions: List<InstaraSession.Action.PublishReading>) {
+        if (actions.isEmpty()) return
+        // Nothing past a failed batch may be stored: its cursor has to stay at the gap until
+        // the sensor replays it, or the missing readings are skipped for good.
+        gapSequenceId?.let { gap ->
+            if (actions.minOf { it.sequenceId } > gap) return
+        }
+        val history = actions
+            .filter { action -> lastStoredSequenceId?.let { action.sequenceId > it } ?: true }
+            .map { InstaraReading(it.raw, it.sequenceId, it.timestampMs) }
+        if (history.isEmpty()) return
+        val accepted = sink.history(history)
+        val lowest = history.minOf { it.sequenceId }
+        val highest = history.maxOf { it.sequenceId }
+        if (accepted) {
+            val gap = gapSequenceId
+            if (gap == null || (lowest <= gap && highest >= gap)) {
+                gapSequenceId = null
+                lastStoredSequenceId = highest
             }
+        } else if (gapSequenceId == null || lowest < gapSequenceId!!) {
+            gapSequenceId = lowest
         }
-        // Advance only after storage confirms the batch; a failed write must stay replayable.
-        if (history.isNotEmpty() && sink.history(history)) {
-            lastStoredSequenceId = history.maxOf { it.sequenceId }
-        }
+    }
+
+    private fun deliverLive(action: InstaraSession.Action.PublishReading) {
+        // Storage dedup must never suppress the live alert path: a retransmitted point
+        // that history already stored still deserves one live delivery.
+        if (lastLiveSequenceId == action.sequenceId) return
+        lastLiveSequenceId = action.sequenceId
+        sink.live(InstaraReading(action.raw, action.sequenceId, action.timestampMs))
     }
 }

@@ -8,9 +8,14 @@ class InstaraActionRouterTests {
     private class Sink : InstaraPublishSink {
         val live = mutableListOf<InstaraReading>()
         val history = mutableListOf<List<InstaraReading>>()
+        val order = mutableListOf<String>()
         var acceptHistory = true
-        override fun live(reading: InstaraReading) { live += reading }
+        override fun live(reading: InstaraReading) {
+            order += "live"
+            live += reading
+        }
         override fun history(readings: List<InstaraReading>): Boolean {
+            order += "history"
             history += readings
             return acceptHistory
         }
@@ -86,5 +91,38 @@ class InstaraActionRouterTests {
         sink.acceptHistory = true
         router.route(listOf(action))
         assertEquals(2, sink.history.size)
+    }
+
+    @Test
+    fun failedBatchKeepsLaterHistoryFromSkippingTheGap() {
+        val sink = Sink()
+        val router = InstaraActionRouter(sink)
+        fun history(seq: Int) = InstaraSession.Action.PublishReading(5.5f, seq, seq * 1_000L, isHistory = true)
+
+        sink.acceptHistory = false
+        router.route(listOf(history(10)))
+        sink.acceptHistory = true
+
+        router.route(listOf(history(11)))
+        assertEquals("later batch must wait for the gap", 1, sink.history.size)
+
+        router.route(listOf(history(10), history(11)))
+        assertEquals(2, sink.history.size)
+        assertEquals(listOf(10, 11), sink.history[1].map { it.sequenceId })
+
+        router.route(listOf(history(12)))
+        assertEquals(3, sink.history.size)
+    }
+
+    @Test
+    fun historyIsStoredBeforeTheLiveReadingThatReleasedIt() {
+        val sink = Sink()
+        InstaraActionRouter(sink).route(
+            listOf(
+                InstaraSession.Action.PublishReading(7.0f, 110, 9_999L),
+                InstaraSession.Action.PublishReading(5.5f, 100, 1_000L, isHistory = true),
+            ),
+        )
+        assertEquals(listOf("history", "live"), sink.order)
     }
 }
