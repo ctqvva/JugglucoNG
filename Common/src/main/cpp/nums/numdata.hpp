@@ -462,6 +462,9 @@ static T *end(Cl *cl) {
     return cl->nums.data()+16+cl->getlastpos();
     }
 public:
+int capacity() const {
+    return nums.size() - (startdata() - nums.data());
+    }
 const Num *startdata() const {
     return nums.data()+16;
     }

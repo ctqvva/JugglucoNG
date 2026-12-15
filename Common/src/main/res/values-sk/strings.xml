@@ -1029,7 +1029,6 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="ottai_sensor" translatable="false">Ottai / Syai</string>
     <string name="ottai_sensor_desc" translatable="false">M8, X1</string>
     <string name="medtrum_sensor" translatable="false">Medtrum TouchCare</string>
-    <string name="medtrum_sensor_models" translatable="false">S9 MD3660</string>
     <string name="medtrum_sensor_desc">Zadajte sériové číslo vytlačené na vysielači (hexadecimálne)</string>
     <string name="medtrum_setup_saved_title">Senzor uložený</string>
     <string name="medtrum_setup_searching">Zatiaľ nepripojené. Vysielač sa pripojí sám, keď bude v dosahu.</string>

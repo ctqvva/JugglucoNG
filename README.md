@@ -73,6 +73,7 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 - Anytime / Yuwell
 - MQ / Glutec
 - Ottai / SyAi
+- Medtrum TouchCare Nano (MD3658 sensor / MD1158 transmitter)
 
 Follower sources: Nightscout and the HTTP API.
 

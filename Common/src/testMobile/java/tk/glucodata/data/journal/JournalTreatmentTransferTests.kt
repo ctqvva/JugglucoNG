@@ -345,13 +345,50 @@ class JournalTreatmentTransferTests {
         assertEquals(JournalEntrySource.PEN, entry.originSource)
     }
 
-    private fun parseAaps(document: JSONObject) = JournalTreatmentTransfer.parseTreatment(
+    private fun parseAaps(
+        document: JSONObject,
+        presets: List<JournalInsulinPreset> = emptyList()
+    ) = JournalTreatmentTransfer.parseTreatment(
         treatment = document,
         source = JournalEntrySource.AAPS,
         sourcePrefix = "aaps",
-        insulinPresets = emptyList(),
+        insulinPresets = presets,
         stringResource = { "Entry" },
     )
+
+    @Test
+    fun aapsMatchesNamedInsulinBeforeGenericPresets() {
+        val rapid = insulinPreset(1, "Rapid", JournalBuiltInCurveProfile.RAPID_GENERIC, true)
+        val basal = insulinPreset(2, "Long", JournalBuiltInCurveProfile.LONG_BASAL_GENERIC, false)
+        val fiasp = insulinPreset(3, "Fiasp", JournalBuiltInCurveProfile.FIASP, true)
+        val tresiba = insulinPreset(4, "Tresiba", JournalBuiltInCurveProfile.DEGLUDEC, false, archived = true)
+            .copy(scientificName = "Insulin degludec")
+        val presets = listOf(rapid, basal, fiasp, tresiba)
+        val document = JSONObject()
+            .put("_id", "injection")
+            .put("date", 1_786_794_604_000L)
+            .put("insulin", 1.5)
+            .put("isBasalInsulin", false)
+            .put("insulinType", " fiasp ")
+        fun selected(options: List<JournalInsulinPreset> = presets) =
+            parseAaps(document, options)!!.inputs.single().insulinPresetId
+
+        assertEquals(fiasp.id, selected())
+        assertEquals(rapid.id, selected(presets + fiasp.copy(id = 5)))
+        document.put("isBasalInsulin", true)
+        assertEquals(basal.id, selected())
+        document.put("insulinType", "INSULIN DEGLUDEC")
+        assertEquals(tresiba.id, selected())
+        document.put("isBasalInsulin", false)
+        assertEquals(rapid.id, selected())
+        document.remove("isBasalInsulin")
+        assertEquals(tresiba.id, selected())
+        document.put("isBasalInsulin", true)
+        document.put("insulinType", "Unknown")
+        assertEquals(basal.id, selected())
+        document.remove("insulinType")
+        assertEquals(basal.id, selected())
+    }
 
     /**
      * AAPS signs every treatment; a temp basal becomes a chart segment, never a note
