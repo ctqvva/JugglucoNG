@@ -19,7 +19,8 @@ object MultiSensorSelection {
         Applic.app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun normalize(sensorId: String?): String? =
-        SensorIdentity.resolveAppSensorId(sensorId)
+        tk.glucodata.drivers.icanhealth.ICanHealthRegistry.resolveProvisionalDisplaySelection(Applic.app, sensorId)
+            ?: SensorIdentity.resolveAppSensorId(sensorId)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: sensorId?.trim()?.takeIf { it.isNotEmpty() }
@@ -33,11 +34,13 @@ object MultiSensorSelection {
             .let(SensorIdentity::distinctLogicalSensorIds)
 
     private fun writeStored(sensorIds: List<String>) {
-        val distinct = SensorIdentity.distinctLogicalSensorIds(sensorIds)
-        prefs()
-            .edit()
-            .putString(KEY_SELECTED_ORDER, distinct.joinToString(SEPARATOR))
-            .apply()
+        synchronized(this) {
+            val distinct = SensorIdentity.distinctLogicalSensorIds(sensorIds.mapNotNull(::normalize))
+            prefs()
+                .edit()
+                .putString(KEY_SELECTED_ORDER, distinct.joinToString(SEPARATOR))
+                .apply()
+        }
         notifySelectionSaved()
     }
 
@@ -94,11 +97,56 @@ object MultiSensorSelection {
     }
 
     fun setDashboardOrder(sensorIds: List<String>, selected: List<String>? = null) {
-        val editor = prefs().edit().putString(KEY_DASHBOARD_ORDER, sensorIds.joinToString(SEPARATOR))
-        if (selected != null) editor.putString(KEY_SELECTED_ORDER, selected.joinToString(SEPARATOR))
-        editor.apply()
+        synchronized(this) {
+            val order = SensorIdentity.distinctLogicalSensorIds(sensorIds.mapNotNull(::normalize))
+            val editor = prefs().edit().putString(KEY_DASHBOARD_ORDER, order.joinToString(SEPARATOR))
+            if (selected != null) editor.putString(KEY_SELECTED_ORDER,
+                SensorIdentity.distinctLogicalSensorIds(selected.mapNotNull(::normalize)).joinToString(SEPARATOR))
+            editor.apply()
+        }
         _dashboardOrderRevision.value += 1L
         if (selected != null) notifySelectionSaved()
+    }
+
+    /**
+     * Repair the two display orders after iCan has persisted its verified identity.
+     * Do not change calibration/storage identities or infer a new primary from live data.
+     */
+    internal fun repairICanDisplaySelection(oldId: String, newId: String) {
+        var selectionChanged = false
+        var dashboardChanged = false
+        synchronized(this) {
+            val preferences = prefs()
+            val editor = preferences.edit()
+            for (key in listOf(KEY_SELECTED_ORDER, KEY_DASHBOARD_ORDER)) {
+                val stored = preferences.getString(key, "").orEmpty()
+                val repaired = repairPromotedDisplayOrder(stored, oldId, newId) {
+                    tk.glucodata.drivers.icanhealth.ICanHealthRegistry.resolveProvisionalDisplaySelection(Applic.app, it)
+                }
+                if (repaired == stored) continue
+                editor.putString(key, repaired)
+                if (key == KEY_SELECTED_ORDER) selectionChanged = true else dashboardChanged = true
+            }
+            if (selectionChanged || dashboardChanged) editor.apply()
+        }
+        if (dashboardChanged) _dashboardOrderRevision.value += 1L
+        if (selectionChanged) notifySelectionSaved()
+    }
+
+    internal fun repairPromotedDisplayOrder(
+        order: String,
+        oldId: String,
+        newId: String,
+        resolve: (String) -> String?,
+    ): String {
+        val entries = order.split(SEPARATOR)
+        val mapped = entries.map { id ->
+            if (oldId != newId &&
+                tk.glucodata.drivers.icanhealth.ICanHealthConstants.isProvisionalSensorId(oldId) &&
+                id.equals(oldId, ignoreCase = true)) newId else resolve(id) ?: id
+        }
+        if (mapped == entries) return order
+        return mapped.distinctBy { it.uppercase(java.util.Locale.ROOT) }.joinToString(SEPARATOR)
     }
 
     fun moveToFront(sensorId: String, availableSensorIds: Iterable<String?> = emptyList()): List<String> {
