@@ -307,12 +307,12 @@ internal fun DashboardSensorPanel(
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
         targetValue = containerColor,
-        animationSpec = ExpressiveMotion.slowEffects(),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "SensorPanelContainer"
     )
     val requestedContentColor by animateColorAsState(
         targetValue = contentColor,
-        animationSpec = ExpressiveMotion.slowEffects(),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "SensorPanelContent"
     )
     val animatedContentColor = requestedContentColor.readableOn(animatedContainerColor, MaterialTheme.colorScheme.onSurface)
@@ -322,7 +322,7 @@ internal fun DashboardSensorPanel(
             progress > 0.80f -> MaterialTheme.colorScheme.tertiary
             else -> StatusPalette.sensorLifeFill
         }.copy(alpha = SensorLifeFillAlpha),
-        animationSpec = ExpressiveMotion.slowEffects(),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "SensorLifeFillColor"
     )
     val lifeTint = rawLifeTint.keepOverlayReadable(animatedContainerColor, animatedContentColor)
@@ -473,7 +473,7 @@ private fun CornerSize.scaledBy(scale: Float): CornerSize =
  */
 @Composable
 private fun Modifier.sensorLifeFill(progress: Float, color: Color): Modifier {
-    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.slowEffects(), label = "SensorLifeFill")
+    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.defaultEffects(), label = "SensorLifeFill")
     return drawBehind {
         val width = size.width * fill.coerceIn(0f, 1f)
         if (width <= 0f) return@drawBehind
