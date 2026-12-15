@@ -179,6 +179,7 @@ import java.util.Locale
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
@@ -475,7 +476,9 @@ fun DashboardScreen(
     var journalActionSuggestedAmountFraction by remember { mutableStateOf<Float?>(null) }
     var lastJournalType by rememberSaveable { mutableStateOf(JournalEntryType.INSULIN) }
     var journalNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var dashboardChartViewport by remember { mutableStateOf<ChartViewportSnapshot?>(null) }
+    // Read only inside the FAB click callback, never in composition; holding it outside
+    // Snapshot state keeps chart pans from scheduling DashboardScreen recompositions.
+    val dashboardChartViewport = remember { arrayOfNulls<ChartViewportSnapshot>(1) }
     // Not saveable: leaving the screen by any route closes the menu, as it did the popup.
     var dashboardFabExpanded by remember { mutableStateOf(false) }
 
@@ -1786,6 +1789,7 @@ fun DashboardScreen(
                                 multiSensorActive = multiSensorActive,
                                 sensorId = series?.sensorId ?: sensorName,
                                 calibrations = calibrations,
+                                calibrationRevisionOverride = calibrationRevision,
                                 journalEntries = recentReadingJournalEntries[item.timestamp].orEmpty(),
                                 journalPresetsById = journalPresetsById,
                                 journalChipExpanded = false,
@@ -1944,7 +1948,7 @@ fun DashboardScreen(
                                                 journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
                                             }
                                         },
-                                        onViewportSnapshotChanged = { dashboardChartViewport = it }
+                                        onViewportSnapshotChanged = { dashboardChartViewport[0] = it }
                                     )
                                 }
                             }
@@ -2095,160 +2099,122 @@ fun DashboardScreen(
                 }
 
                 item {
-                    // Every scroll-driven value is read here rather than in the screen
-                    // body, so a scroll invalidates this item and nothing else.
-                    val collapseFraction = collapseFractionState.value
-                    val chartBoostProgress = chartBoostState.floatValue
-                    val chartHeightBoostDp = with(density) {
-                        (chartBoostProgress * maxChartBoostPx).toDp()
-                    }
-                    // The card's inset and its colour used to be animated by two springs
-                    // of different stiffness. Mid-transition the chart was already inset
-                    // while still painted the screen background — the stray patch of
-                    // shade during expand and collapse. One spring drives both now, so
-                    // the shape and the colour can no longer disagree.
-                    val animatedCollapse by animateFloatAsState(
-                        targetValue = collapseFraction,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "DashboardChartCollapse"
-                    )
-                    val expandedProgress = (1f - animatedCollapse).coerceIn(0f, 1f)
-
-                    // Portrait chart sizing is anchored to explicit visible-row budgets:
-                    // top state shows ~3-4 rows, middle shows ~1-2, fullscreen hides the list.
-                    val chartItemHeightTarget = (boundedCollapsedChartItemHeight + chartHeightBoostDp)
-                        .coerceIn(boundedCollapsedChartItemHeight, boundedFullscreenChartItemHeight)
-                    val animatedChartHorizontalPadding = collapsedChartHorizontalPadding * animatedCollapse
-                    val animatedChartItemHeight by animateDpAsState(
-                                targetValue = chartItemHeightTarget,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessLow
-                        ),
-                        label = "DashboardChartItemHeight"
-                                )
-                    Box(
-                        modifier = Modifier
-                            // Under every other item: expanded, the chart's grid carries on
-                            // behind the hero above and the readings below, and those cards
-                            // have to land on top of it, not under it.
-                            .zIndex(-1f)
-                            .padding(horizontal = animatedChartHorizontalPadding.coerceAtLeast(0.dp))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(animatedChartItemHeight)
-                        ) {
-                            // Sensor role changes keep the existing viewport and plot state.
-                            key(Unit) {
-                                FontScaleCap {
-                                    DashboardChartSection(
-                                        headerAccessory = voiceReadingsStatus?.let { voice ->
-                                            { compact -> VoiceReadingsChartPill(voice, compact) }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(bottom = 0.dp),
-                                        glucoseHistory = glucoseHistory,
-                                        selectionRevision = loadedHistory.selectionRevision,
-                                        primarySensorId = sensorName,
-                                        dataBounds = chartDataBounds,
-                                        onVisibleRangeChanged = viewModel::onChartViewportChanged,
-                                        multiSensorDisplay = multiSensorDisplay,
-                                        mainSensorOwnership = mainSensorOwnership,
-                                        peerPredictionSeries = peerPredictionSeries,
-                                        journalMarkers = journalChartMarkers,
-                                        healthConnectActivity = showHealthConnectActivity,
-                                        heartRateView = heartRateChartView,
-                                        healthConnectExerciseEntries = healthConnectExerciseEntries,
-                                        activeInsulinSummary = activeInsulinSummary,
-                                        activeCarbsGrams = activeCarbsGrams,
-                                        stateDoseHint = stateDoseHint,
-                                        activeInsulinFromRemote = activeInsulinFromRemote,
-                                        showEiob = journalEiobDisplayEnabled,
-                                        appChartRangeColors = appChartRangeColorsEnabled,
-                                        predictionSeries = predictionSeries,
-                                        graphSmoothingMinutes = visualSmoothingMinutes,
-                                        graphCollapseMinutes = visualCollapseMinutes,
-                                        previewWindowMode = previewWindowMode,
-                                        graphLow = graphLow,
-                                        graphHigh = graphHigh,
-                                        targetLow = targetLow,
-                                        targetHigh = targetHigh,
-                                        unit = unit,
-                                        veryLowThreshold = veryLowThreshold,
-                                        veryHighThreshold = veryHighThreshold,
-                                        calibrations = calibrations,
-                                        viewMode = viewMode,
-                                        onTimeRangeSelected = { timeRange = it },
-                                        selectedTimeRange = timeRange,
-                                        isExpanded = isChartExpanded,
-                                        expandedProgress = expandedProgress,
-                                        expandedUnderlayBottom = 0.dp,
-                                        onToggleExpanded = null,
-                                        chartBoostProgress = chartBoostProgress,
-                                        // A whole viewport each way reaches the list's edges
-                                        // from anywhere the chart can sit; the list clips it.
-                                        backdropBleed = viewportHeight,
-                                        backdropContentInset = contentHorizontalPadding,
-                                        onPointClick = { point ->
-                                            clearJournalAction()
-                                            triggerCalibrationIfEnabled(
-                                                CalibrationSheetState.New(
-                                                    point.value,
-                                                    point.rawValue,
-                                                    point.timestamp,
-                                                    point.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName
-                                                )
+                    // Isolate scroll- and boost-driven animations inside DashboardPortraitChartSlot
+                    // so neither DashboardChartSection nor PinnedStatsStrip below it recomposes
+                    // on every scrolled pixel or spring frame.
+                    DashboardPortraitChartSlot(
+                        collapseFractionState = collapseFractionState,
+                        chartBoostState = chartBoostState,
+                        maxChartBoostPx = maxChartBoostPx,
+                        boundedCollapsedChartItemHeight = boundedCollapsedChartItemHeight,
+                        boundedFullscreenChartItemHeight = boundedFullscreenChartItemHeight,
+                        collapsedChartHorizontalPadding = collapsedChartHorizontalPadding,
+                    ) { expandedProgressState ->
+                        // Sensor role changes keep the existing viewport and plot state.
+                        key(Unit) {
+                            FontScaleCap {
+                                DashboardChartSection(
+                                    headerAccessory = voiceReadingsStatus?.let { voice ->
+                                        { compact -> VoiceReadingsChartPill(voice, compact) }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(bottom = 0.dp),
+                                    glucoseHistory = glucoseHistory,
+                                    selectionRevision = loadedHistory.selectionRevision,
+                                    primarySensorId = sensorName,
+                                    dataBounds = chartDataBounds,
+                                    onVisibleRangeChanged = viewModel::onChartViewportChanged,
+                                    multiSensorDisplay = multiSensorDisplay,
+                                    mainSensorOwnership = mainSensorOwnership,
+                                    peerPredictionSeries = peerPredictionSeries,
+                                    journalMarkers = journalChartMarkers,
+                                    healthConnectActivity = showHealthConnectActivity,
+                                    heartRateView = heartRateChartView,
+                                    healthConnectExerciseEntries = healthConnectExerciseEntries,
+                                    activeInsulinSummary = activeInsulinSummary,
+                                    activeCarbsGrams = activeCarbsGrams,
+                                    stateDoseHint = stateDoseHint,
+                                    activeInsulinFromRemote = activeInsulinFromRemote,
+                                    showEiob = journalEiobDisplayEnabled,
+                                    appChartRangeColors = appChartRangeColorsEnabled,
+                                    predictionSeries = predictionSeries,
+                                    graphSmoothingMinutes = visualSmoothingMinutes,
+                                    graphCollapseMinutes = visualCollapseMinutes,
+                                    previewWindowMode = previewWindowMode,
+                                    graphLow = graphLow,
+                                    graphHigh = graphHigh,
+                                    targetLow = targetLow,
+                                    targetHigh = targetHigh,
+                                    unit = unit,
+                                    veryLowThreshold = veryLowThreshold,
+                                    veryHighThreshold = veryHighThreshold,
+                                    calibrations = calibrations,
+                                    viewMode = viewMode,
+                                    onTimeRangeSelected = { timeRange = it },
+                                    selectedTimeRange = timeRange,
+                                    isExpanded = isChartExpanded,
+                                    expandedProgressState = expandedProgressState,
+                                    expandedUnderlayBottom = 0.dp,
+                                    onToggleExpanded = null,
+                                    chartBoostProgressState = chartBoostState,
+                                    // A whole viewport each way reaches the list's edges
+                                    // from anywhere the chart can sit; the list clips it.
+                                    backdropBleed = viewportHeight,
+                                    backdropContentInset = contentHorizontalPadding,
+                                    onPointClick = { point ->
+                                        clearJournalAction()
+                                        triggerCalibrationIfEnabled(
+                                            CalibrationSheetState.New(
+                                                point.value,
+                                                point.rawValue,
+                                                point.timestamp,
+                                                point.sensorSerial?.takeIf { it.isNotBlank() } ?: sensorName
                                             )
-                                        },
-                                        onCalibrationClick = { cal ->
+                                        )
+                                    },
+                                    onCalibrationClick = { cal ->
+                                        clearJournalAction()
+                                        triggerCalibrationIfEnabled(CalibrationSheetState.Edit(cal))
+                                    },
+                                    onTimelineTap = { suggestion ->
+                                        if (journalEnabled) {
+                                            showJournalAction(suggestion)
+                                        }
+                                    },
+                                    journalActionTimestamp = if (journalEnabled) journalActionTimestamp else null,
+                                    journalActionDisplayValue = if (journalEnabled) journalActionSuggestedDisplayValue else null,
+                                    journalActionAnchor = journalActionAnchor,
+                                    onDismissJournalAction = { clearJournalAction() },
+                                    onJournalMarkerClick = { entryId ->
+                                        journalEntriesById[entryId]?.let { entry ->
                                             clearJournalAction()
-                                            triggerCalibrationIfEnabled(CalibrationSheetState.Edit(cal))
-                                        },
-                                        onTimelineTap = { suggestion ->
-                                            if (journalEnabled) {
-                                                showJournalAction(suggestion)
-                                            }
-                                        },
-                                        journalActionTimestamp = if (journalEnabled) journalActionTimestamp else null,
-                                        journalActionDisplayValue = if (journalEnabled) journalActionSuggestedDisplayValue else null,
-                                        journalActionAnchor = journalActionAnchor,
-                                        onDismissJournalAction = { clearJournalAction() },
-                                        onJournalMarkerClick = { entryId ->
-                                            journalEntriesById[entryId]?.let { entry ->
-                                                clearJournalAction()
-                                                lastJournalType = entry.type
-                                                journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
-                                            }
-                                        },
-                                        onViewportSnapshotChanged = { dashboardChartViewport = it }
-                                    )
-                                }
+                                            lastJournalType = entry.type
+                                            journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
+                                        }
+                                    },
+                                    onViewportSnapshotChanged = { dashboardChartViewport[0] = it }
+                                )
                             }
-                            JournalFloatingActionMenu(
-                                selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
-                                anchor = journalActionAnchor,
-                                onDismissRequest = { clearJournalAction() },
-                                onTypeSelected = { type, actionTimestamp ->
-                                    lastJournalType = type
-                                    val suggestedGlucoseMgDl = journalActionSuggestedGlucoseMgDl
-                                    val suggestedAmountFraction = journalActionSuggestedAmountFraction
-                                    clearJournalAction()
-                                    journalEditorRequest = JournalEditorRequest(
-                                        type = type,
-                                        timestamp = actionTimestamp,
-                                        suggestedGlucoseMgDl = suggestedGlucoseMgDl,
-                                        suggestedChartAnchorGlucoseMgDl = suggestedGlucoseMgDl,
-                                        suggestedAmountFraction = suggestedAmountFraction
-                                    )
-                                }
-                            )
                         }
+                        JournalFloatingActionMenu(
+                            selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
+                            anchor = journalActionAnchor,
+                            onDismissRequest = { clearJournalAction() },
+                            onTypeSelected = { type, actionTimestamp ->
+                                lastJournalType = type
+                                val suggestedGlucoseMgDl = journalActionSuggestedGlucoseMgDl
+                                val suggestedAmountFraction = journalActionSuggestedAmountFraction
+                                clearJournalAction()
+                                journalEditorRequest = JournalEditorRequest(
+                                    type = type,
+                                    timestamp = actionTimestamp,
+                                    suggestedGlucoseMgDl = suggestedGlucoseMgDl,
+                                    suggestedChartAnchorGlucoseMgDl = suggestedGlucoseMgDl,
+                                    suggestedAmountFraction = suggestedAmountFraction
+                                )
+                            }
+                        )
                     }
 
                     // Shares the chart's item so the gap above it can be set here. It is the
@@ -2266,7 +2232,7 @@ fun DashboardScreen(
                             )
                         }
                     }
-}
+                }
 
 
                 item {
@@ -2307,6 +2273,7 @@ fun DashboardScreen(
                                 multiSensorActive = multiSensorActive,
                                 sensorId = series?.sensorId ?: sensorName,
                                 calibrations = calibrations,
+                                calibrationRevisionOverride = calibrationRevision,
                                 journalEntries = recentReadingJournalEntries[item.timestamp].orEmpty(),
                                 journalPresetsById = journalPresetsById,
                                 journalChipExpanded = false,
@@ -2423,7 +2390,7 @@ fun DashboardScreen(
                         dashboardFabExpanded = false
                         clearJournalAction()
                         lastJournalType = type
-                        val selection = dashboardChartViewport?.selectedPoint
+                        val selection = dashboardChartViewport[0]?.selectedPoint
                         val suggestedGlucoseMgDl = selection?.value
                             ?.takeIf { type == JournalEntryType.FINGERSTICK && !journalQuickAddAlwaysNow }
                             ?.let {
@@ -2463,4 +2430,103 @@ fun DashboardScreen(
         }
     }
 
+}
+
+/**
+ * Portrait chart slot: drives collapse and height-boost springs from Snapshot state and
+ * applies the animated horizontal inset and height strictly in the Layout phase, so scroll
+ * ticks never recompose [DashboardChartSection] or the sibling [PinnedStatsStrip].
+ */
+@Composable
+private fun DashboardPortraitChartSlot(
+    collapseFractionState: State<Float>,
+    chartBoostState: MutableFloatState,
+    maxChartBoostPx: Float,
+    boundedCollapsedChartItemHeight: androidx.compose.ui.unit.Dp,
+    boundedFullscreenChartItemHeight: androidx.compose.ui.unit.Dp,
+    collapsedChartHorizontalPadding: androidx.compose.ui.unit.Dp,
+    content: @Composable BoxScope.(expandedProgressState: State<Float>) -> Unit,
+) {
+    val density = LocalDensity.current
+    val animatedCollapse = remember {
+        Animatable(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { collapseFractionState.value })
+    }
+    val expandedProgressState = remember(animatedCollapse) {
+        derivedStateOf { (1f - animatedCollapse.value).coerceIn(0f, 1f) }
+    }
+    LaunchedEffect(collapseFractionState) {
+        snapshotFlow { collapseFractionState.value }.collectLatest { target ->
+            animatedCollapse.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+    val animatedHeightPx = remember {
+        val initialBoost = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            chartBoostState.floatValue
+        }
+        val initialHeightPx = with(density) {
+            val boostDp = (initialBoost * maxChartBoostPx).toDp()
+            (boundedCollapsedChartItemHeight + boostDp)
+                .coerceIn(boundedCollapsedChartItemHeight, boundedFullscreenChartItemHeight)
+                .toPx()
+        }
+        Animatable(initialHeightPx)
+    }
+    LaunchedEffect(
+        chartBoostState,
+        maxChartBoostPx,
+        boundedCollapsedChartItemHeight,
+        boundedFullscreenChartItemHeight,
+        density
+    ) {
+        val minPx = with(density) { boundedCollapsedChartItemHeight.toPx() }
+        val maxPx = with(density) { boundedFullscreenChartItemHeight.toPx() }
+        snapshotFlow {
+            (minPx + chartBoostState.floatValue * maxChartBoostPx).coerceIn(minPx, maxPx)
+        }.collectLatest { targetPx ->
+            animatedHeightPx.animateTo(
+                targetValue = targetPx,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            )
+        }
+    }
+    Box(
+        modifier = Modifier
+            // Under every other item: expanded, the chart's grid carries on
+            // behind the hero above and the readings below, and those cards
+            // have to land on top of it, not under it.
+            .zIndex(-1f)
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val insetPx = (collapsedChartHorizontalPadding.toPx() * animatedCollapse.value)
+                    .coerceAtLeast(0f)
+                    .roundToInt()
+                val heightPx = animatedHeightPx.value.roundToInt().coerceAtLeast(0)
+                val maxW = if (constraints.hasBoundedWidth) {
+                    (constraints.maxWidth - insetPx * 2).coerceAtLeast(0)
+                } else {
+                    constraints.maxWidth
+                }
+                val childConstraints = constraints.copy(
+                    minWidth = maxW.coerceAtMost(constraints.maxWidth),
+                    maxWidth = maxW,
+                    minHeight = heightPx,
+                    maxHeight = heightPx,
+                )
+                val placeable = measurable.measure(childConstraints)
+                val totalWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width + insetPx * 2
+                layout(totalWidth, heightPx) {
+                    placeable.placeRelative(insetPx, 0)
+                }
+            },
+        content = { content(expandedProgressState) }
+    )
 }

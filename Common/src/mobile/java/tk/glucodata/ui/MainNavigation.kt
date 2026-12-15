@@ -865,8 +865,9 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
         }
     }
 
-    LifecycleStartEffect(currentRoute, dashboardViewModel) {
-        dashboardViewModel.setCollectionMode(collectionModeForRoute(currentRoute))
+    val targetCollectionMode = collectionModeForRoute(currentRoute)
+    LifecycleStartEffect(targetCollectionMode, dashboardViewModel) {
+        dashboardViewModel.setCollectionMode(targetCollectionMode)
         onStopOrDispose {
             dashboardViewModel.setCollectionMode(DashboardViewModel.CollectionMode.INACTIVE)
         }

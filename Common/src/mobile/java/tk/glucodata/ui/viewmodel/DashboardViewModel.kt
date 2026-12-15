@@ -625,6 +625,7 @@ class DashboardViewModel(
                 tk.glucodata.alerts.QuietWindow.state.value.untilMs
             )
 
+    private val refreshDispatcher = Dispatchers.IO.limitedParallelism(1)
     private var collectionMode = CollectionMode.INACTIVE
     private var currentReadingJob: Job? = null
     private var historyJob: Job? = null
@@ -640,6 +641,18 @@ class DashboardViewModel(
 
     init {
         _journalEnabled.value = readJournalEnabledPreference()
+        // Populate unit and axis thresholds synchronously (fast in-memory JNI reads) so Frame 0
+        // never briefly renders mg/dL defaults on a mmol/L installation while async IO loads.
+        runCatching {
+            val isMmol = Natives.getunit() == 1
+            _unit.value = if (isMmol) "mmol/L" else "mg/dL"
+            _graphLow.value = Natives.graphlow()
+            _graphHigh.value = Natives.graphhigh()
+            _targetLow.value = Natives.targetlow()
+            _targetHigh.value = Natives.targethigh()
+            _veryLowThreshold.value = Natives.alarmverylow()
+            _veryHighThreshold.value = Natives.alarmveryhigh()
+        }
         observeJournalState()
         // Keep initial UI boot light. Room backfill/targeted sensor sync now cover cold start,
         // so do not force a full native history rebuild during app startup.
@@ -709,7 +722,7 @@ class DashboardViewModel(
             ensureUiRefreshCollection()
             ensureCurrentReadingCollection()
             startHistoryCollectionForMode(collectionMode)
-            viewModelScope.launch {
+            viewModelScope.launch(Dispatchers.IO) {
                 requestUiRecoverySync()
             }
         }
@@ -726,7 +739,7 @@ class DashboardViewModel(
                 ensureUiRefreshCollection()
                 ensureCurrentReadingCollection()
                 startHistoryCollectionForMode(mode)
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     requestUiRecoverySync()
                 }
             }
@@ -809,11 +822,13 @@ class DashboardViewModel(
         if (currentReadingJob?.isActive == true) return
         currentReadingJob = viewModelScope.launch {
             glucoseRepository.getCurrentReading().collect { point ->
-                val preferredSensorId = preferredDashboardSensorId()
-                val resolved = CurrentDisplaySource.resolveCurrent(
-                    maxAgeMillis = Notify.glucosetimeout,
-                    preferredSensorId = preferredSensorId
-                )
+                val resolved = withContext(Dispatchers.IO) {
+                    val preferredSensorId = preferredDashboardSensorId()
+                    CurrentDisplaySource.resolveCurrent(
+                        maxAgeMillis = Notify.glucosetimeout,
+                        preferredSensorId = preferredSensorId
+                    )
+                }
                 if (resolved != null) {
                     _currentGlucose.value = resolved.primaryStr
                     _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
@@ -833,7 +848,7 @@ class DashboardViewModel(
     }
 
     fun refreshData() {
-        viewModelScope.launch {
+        viewModelScope.launch(refreshDispatcher) {
             refreshDashboardSettings()
             refreshSensorSnapshot()
             refreshCurrentDisplaySnapshot()
@@ -860,7 +875,7 @@ class DashboardViewModel(
     }
 
     private fun refreshStatusOnly() {
-        viewModelScope.launch {
+        viewModelScope.launch(refreshDispatcher) {
             refreshSensorSnapshot()
             refreshCurrentDisplaySnapshot()
         }
@@ -942,10 +957,12 @@ class DashboardViewModel(
         _predictionDoseTargetMgDl.value = prefs
             .getFloat(PREDICTION_DOSE_TARGET_KEY, DoseTarget.DEFAULT_MGDL)
             .coerceIn(DoseTarget.MIN_MGDL, DoseTarget.MAX_MGDL)
-        if (journalEnabled) {
-            ensureJournalEntriesObserved()
-        } else if (journalEntriesJob != null) {
-            stopJournalEntriesObservation()
+        viewModelScope.launch {
+            if (journalEnabled) {
+                ensureJournalEntriesObserved()
+            } else if (journalEntriesJob != null) {
+                stopJournalEntriesObservation()
+            }
         }
 
         _graphLow.value = Natives.graphlow()
@@ -1003,7 +1020,10 @@ class DashboardViewModel(
         _selectedSensorIds.value = selectedDisplaySensors
         _activeSensorList.value = selectedDisplaySensors
         _sensorViewModes.value = resolveSelectedSensorViewModes(selectedDisplaySensors)
-        schedulePeerCurrentRefresh(selectedDisplaySensors.drop(1))
+        val peerSensors = selectedDisplaySensors.drop(1)
+        viewModelScope.launch {
+            schedulePeerCurrentRefresh(peerSensors)
+        }
 
         if (!sName.isNullOrEmpty() && sName.isNotBlank()) {
             glucoseRepository.refreshSensorSerial(sName)

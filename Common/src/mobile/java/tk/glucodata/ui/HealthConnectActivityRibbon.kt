@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -215,6 +217,30 @@ internal fun rememberActivityChartHistory(
 }
 
 @Composable
+internal fun rememberHealthConnectSteps(
+    enabled: Boolean,
+    centerState: State<Long>,
+    durationState: State<Long>,
+): List<StepRibbonBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val days by remember(centerState, durationState) {
+        derivedStateOf { activityStepDays(centerState.value, durationState.value) }
+    }
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestSteps(days)
+        }
+    }
+    val cached by history.steps.changes.collectAsStateWithLifecycle()
+    val readable by history.stepsReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.steps.buckets(days, cached) else emptyList()
+    }
+}
+
+@Composable
 internal fun rememberHealthConnectSteps(enabled: Boolean, center: Long, duration: Long): List<StepRibbonBucket> {
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
@@ -231,6 +257,30 @@ internal fun rememberHealthConnectSteps(enabled: Boolean, center: Long, duration
     val readable by history.stepsReadable.collectAsStateWithLifecycle()
     return remember(history, readable, days, cached) {
         if (readable) history.steps.buckets(days, cached) else emptyList()
+    }
+}
+
+@Composable
+internal fun rememberHealthConnectHeartRate(
+    enabled: Boolean,
+    centerState: State<Long>,
+    durationState: State<Long>,
+): List<HeartRateBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val days by remember(centerState, durationState) {
+        derivedStateOf { heartRateDays(centerState.value, durationState.value) }
+    }
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestHeartRate(days)
+        }
+    }
+    val cached by history.heartRate.changes.collectAsStateWithLifecycle()
+    val readable by history.heartRateReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.heartRate.buckets(days, cached) else emptyList()
     }
 }
 

@@ -2127,16 +2127,23 @@ fun RecentReadingsCard(
                     key(item.sensorSerial, item.timestamp) {
                         // Latch the entrance at insertion. A later recomposition must not
                         // replace the row subtree or interrupt its movement or shading.
-                        val visibility = remember {
-                            MutableTransitionState(!(index == 0 && animateHead)).apply { targetState = true }
-                        }
-                        AnimatedVisibility(
-                            visibleState = visibility,
-                            enter = expandVertically(
-                                animationSpec = ExpressiveMotion.fastSpatial(),
-                                expandFrom = Alignment.Top
-                            ) + fadeIn(animationSpec = ExpressiveMotion.defaultEffects())
-                        ) {
+                        // Rows that start already visible skip AnimatedVisibility's Transition
+                        // machinery altogether, keeping scroll-in composition fast with identical visuals.
+                        val shouldAnimate = remember { index == 0 && animateHead }
+                        if (shouldAnimate) {
+                            val visibility = remember {
+                                MutableTransitionState(false).apply { targetState = true }
+                            }
+                            AnimatedVisibility(
+                                visibleState = visibility,
+                                enter = expandVertically(
+                                    animationSpec = ExpressiveMotion.fastSpatial(),
+                                    expandFrom = Alignment.Top
+                                ) + fadeIn(animationSpec = ExpressiveMotion.defaultEffects())
+                            ) {
+                                content(index, item)
+                            }
+                        } else {
                             content(index, item)
                         }
                     }
@@ -2188,8 +2195,7 @@ private fun SwipeableDeleteRow(
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
-    var deleteArmHapticSent by remember(isDisabled) { mutableStateOf(false) }
-    var rowWidthPx by remember(isDisabled) { mutableStateOf(0) }
+    val rowWidthPxRef = remember(isDisabled) { IntArray(1) }
     // confirmValueChange is asked again while the swiped row settles, so one swipe used to
     // delete (and announce it) several times. A row is deleted once.
     var deleteSent by remember { mutableStateOf(false) }
@@ -2218,26 +2224,31 @@ private fun SwipeableDeleteRow(
         )
     }
 
-    val currentOffset = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
-    val deleteArmed =
-        rowWidthPx > 0 &&
-            dismissState.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart &&
-            -currentOffset >= rowWidthPx * CalibrationDeleteSwipeThresholdFraction
-
-    LaunchedEffect(deleteArmed) {
-        if (deleteArmed) {
-            if (!deleteArmHapticSent) {
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                deleteArmHapticSent = true
+    // Observe swipe offset inside snapshotFlow instead of composition so measuring rowWidthPx
+    // and dragging the row never recompose SwipeableDeleteRow.
+    LaunchedEffect(dismissState, isDisabled) {
+        var deleteArmHapticSent = false
+        androidx.compose.runtime.snapshotFlow {
+            val width = rowWidthPxRef[0]
+            val offset = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
+            width > 0 &&
+                dismissState.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart &&
+                -offset >= width * CalibrationDeleteSwipeThresholdFraction
+        }.collect { deleteArmed ->
+            if (deleteArmed) {
+                if (!deleteArmHapticSent) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    deleteArmHapticSent = true
+                }
+            } else {
+                deleteArmHapticSent = false
             }
-        } else {
-            deleteArmHapticSent = false
         }
     }
     
     androidx.compose.material3.SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier.onSizeChanged { rowWidthPx = it.width },
+        modifier = modifier.onSizeChanged { rowWidthPxRef[0] = it.width },
         enableDismissFromStartToEnd = true,
         enableDismissFromEndToStart = true,
         backgroundContent = {
@@ -2301,11 +2312,16 @@ fun CalibrationsCard(
     // Collect calibrations and enable state
     val allCalibrations by tk.glucodata.data.calibration.CalibrationManager.getCalibrationsFlow()?.collectAsStateWithLifecycle(initialValue = tk.glucodata.data.calibration.CalibrationManager.getCachedCalibrations())
         ?: androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(tk.glucodata.data.calibration.CalibrationManager.getCachedCalibrations()) }
-    val currentSensor = SensorIdentity.resolveAppSensorId(sensorId) ?: sensorId
-    val calibrations = allCalibrations.filter {
-        currentSensor.isNotBlank() &&
-            it.isRawMode == isRawMode &&
-            tk.glucodata.data.calibration.CalibrationManager.calibrationMatchesSensor(it.sensorId, currentSensor)
+    val currentSensor = remember(sensorId) { SensorIdentity.resolveAppSensorId(sensorId) ?: sensorId }
+    val calibrations = remember(allCalibrations, currentSensor, isRawMode) {
+        if (currentSensor.isBlank()) {
+            emptyList()
+        } else {
+            allCalibrations.filter {
+                it.isRawMode == isRawMode &&
+                    tk.glucodata.data.calibration.CalibrationManager.calibrationMatchesSensor(it.sensorId, currentSensor)
+            }
+        }
     }
     
     val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
@@ -2478,9 +2494,16 @@ fun CalibrationsCard(
                                     }
                                 }
                         ) {
+                                val formattedTimestamp = remember(cal.timestamp, dateFormatter) {
+                                    dateFormatter.format(java.util.Date(cal.timestamp))
+                                }
+                                val formattedValues = remember(sensorValue, cal.userValue, format) {
+                                    val locale = java.util.Locale.getDefault()
+                                    "${String.format(locale, format, sensorValue)} → ${String.format(locale, format, cal.userValue)}"
+                                }
                                 DashboardCalibrationRowContent(
-                                    timestamp = dateFormatter.format(java.util.Date(cal.timestamp)),
-                                    values = "${String.format(java.util.Locale.getDefault(), format, sensorValue)} → ${String.format(java.util.Locale.getDefault(), format, cal.userValue)}",
+                                    timestamp = formattedTimestamp,
+                                    values = formattedValues,
                                     isDisabled = isRowDisabled
                                 )
                             }
