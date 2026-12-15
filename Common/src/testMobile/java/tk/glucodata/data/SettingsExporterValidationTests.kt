@@ -254,14 +254,6 @@ class SettingsExporterValidationTests {
                     )
                 }
             },
-            "non-positive food detail referenceGrams" to {
-                validV4Payload().apply {
-                    getJSONObject("journalData").put(
-                        "foodDetails",
-                        JSONArray().put(JSONObject().put("foodId", 20).put("referenceGrams", 0))
-                    )
-                }
-            },
             "string food detail fiberGrams" to {
                 validV4Payload().apply {
                     getJSONObject("journalData").put(
@@ -344,6 +336,21 @@ class SettingsExporterValidationTests {
             assertTrue("Expected importPayload to fail for: $label", result.isFailure)
             assertExistingStatePreserved()
         }
+    }
+
+    @Test
+    fun nonPositiveFoodDetailReferenceGramsIsNormalizedToNull() = runBlocking {
+        val payload = validV4Payload(entryId = 20L).apply {
+            getJSONObject("journalData").put(
+                "foodDetails",
+                JSONArray().put(JSONObject().put("foodId", 20).put("referenceGrams", 0))
+            )
+        }
+
+        val result = SettingsExporter.importPayload(context, payload)
+
+        assertTrue(result.isSuccess)
+        assertEquals(null, foods.foodDetailsDao().get(20L)?.referenceGrams)
     }
 
     @Test

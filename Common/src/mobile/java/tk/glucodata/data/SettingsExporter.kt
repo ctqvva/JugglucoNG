@@ -25,7 +25,6 @@ import tk.glucodata.data.food.FoodDetailsEntity
 import tk.glucodata.data.food.FoodLibrary
 import tk.glucodata.data.food.FoodLibraryDatabase
 import tk.glucodata.data.food.recordFoodRestoreCommit
-import tk.glucodata.data.food.FoodPortions
 import tk.glucodata.data.journal.JournalFoodEntity
 import tk.glucodata.data.journal.JournalInsulinPresetEntity
 import java.io.File
@@ -362,61 +361,8 @@ object SettingsExporter {
         )
     }
 
-    private fun parseFoodDetails(array: JSONArray?): List<FoodDetailsEntity> {
-        if (array == null) return emptyList()
-        return buildList(array.length()) {
-            for (index in 0 until array.length()) {
-                val item = array.opt(index) as? JSONObject
-                    ?: throw IllegalArgumentException("Invalid food detail record at index $index")
-                val foodId = item.strictLong("foodId")
-                require(foodId != null && foodId > 0L) { "Invalid food detail ID at index $index" }
-                val referenceGrams = if (item.isNull("referenceGrams")) {
-                    null
-                } else {
-                    val value = item.strictFloat("referenceGrams")
-                    require(value != null && value > 0f) {
-                        "Invalid food detail referenceGrams at index $index"
-                    }
-                    value
-                }
-                val rawPortions = item.strictNullableString("portions")?.trim().orEmpty()
-                val encodedPortions = if (rawPortions.isEmpty()) {
-                    ""
-                } else {
-                    val expectedCount = if (rawPortions.startsWith("[")) {
-                        JSONArray(rawPortions).length()
-                    } else {
-                        rawPortions.split(',').size
-                    }
-                    val decoded = FoodPortions.decode(rawPortions)
-                    require(decoded.size == expectedCount) {
-                        "Invalid food detail portions at index $index"
-                    }
-                    FoodPortions.encode(decoded)
-                }
-                val kept = item.strictBooleanOrDefault("kept", true)
-                add(
-                    FoodDetailsEntity(
-                        foodId = foodId,
-                        referenceGrams = referenceGrams,
-                        portions = encodedPortions,
-                        fiberGrams = item.strictNullableFloat("fiberGrams"),
-                        kcal = item.strictNullableFloat("kcal"),
-                        brand = item.strictNullableString("brand")?.takeIf { it.isNotEmpty() },
-                        barcode = item.strictNullableString("barcode")?.takeIf { it.isNotEmpty() },
-                        sourceKey = item.strictNullableString("sourceKey")?.takeIf { it.isNotEmpty() },
-                        isLiquid = item.strictBooleanOrDefault("isLiquid", false),
-                        kept = kept,
-                        useCount = item.strictIntOrDefault("useCount", 0),
-                        lastUsedAt = item.strictLongOrDefault("lastUsedAt", 0L),
-                        lastQuantity = item.strictNullableFloat("lastQuantity"),
-                        lastPortionIndex = item.strictNullableInt("lastPortionIndex"),
-                        hasOwnAbsorption = item.strictBooleanOrDefault("hasOwnAbsorption", kept)
-                    )
-                )
-            }
-        }
-    }
+    private fun parseFoodDetails(array: JSONArray?): List<FoodDetailsEntity> =
+        FoodDetailsBackup.fromJson(array, strict = true)
 
     private suspend fun restoreSettings(
         context: Context,
@@ -624,7 +570,9 @@ object SettingsExporter {
         context: Context,
         parsedPreferences: Map<String, Map<String, ValidatedPreferenceValue>>
     ): Pair<Pair<Int, Int>, SharedPreferencesRollback> {
-        val importedNames = parsedPreferences.keys.filterNot(::isSecretPreferenceFile)
+        val importedNames = parsedPreferences.keys
+            .filterNot(::isSecretPreferenceFile)
+            .filterNot { it in DEVICE_LOCAL_PREFERENCES }
         val existingNames = discoverSharedPreferenceNames(context)
         val rollback = snapshotSharedPreferences(context, existingNames + importedNames)
         try {
