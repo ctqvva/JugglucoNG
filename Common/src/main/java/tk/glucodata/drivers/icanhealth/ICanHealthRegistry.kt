@@ -354,8 +354,10 @@ object ICanHealthRegistry {
                 editor.remove(oldKey)
             }
         }
-        if (editor.commit() && !ICanHealthConstants.isProvisionalSensorId(normalizedNewId)) {
-            tk.glucodata.MultiSensorSelection.repairICanDisplaySelection(context, normalizedOldId, normalizedNewId)
+        if (editor.commit() && ICanHealthConstants.isProvisionalSensorId(normalizedOldId) &&
+            !ICanHealthConstants.isProvisionalSensorId(normalizedNewId)
+        ) {
+            tk.glucodata.MultiSensorSelection.repairPromotedDisplaySelection(context, normalizedOldId, normalizedNewId)
         }
     }
 }
