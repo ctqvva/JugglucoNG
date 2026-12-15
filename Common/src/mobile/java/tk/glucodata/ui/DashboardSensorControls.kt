@@ -434,7 +434,7 @@ internal fun DashboardSensorControlsContent(
                             ))
                                 .revealSensorControl(revealBottom)
                                 // Only the foreground row needs a backing during a tap swap.
-                                .then(if (feedback == null) Modifier else Modifier.clip(RoundedCornerShape(24.dp)).background(containerColor))
+                                .then(if (feedback == null) Modifier else Modifier.clip(RoundedCornerShape(20.dp)).background(containerColor))
                         )
                     }
                 }
