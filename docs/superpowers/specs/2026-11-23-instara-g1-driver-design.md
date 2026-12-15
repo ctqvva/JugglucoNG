@@ -211,7 +211,8 @@ hardware validation, which is explicitly out of scope until a sensor is availabl
 - `InstaraBleManager.onConnectionStateChange` calls `noteFirstGattCallback(...)`, required by the
   repository's `ConnectModeLeverTests` (the wear suite caught its absence).
 - The setup wizard takes an activation-time string (`yyyy-MM-dd HH:mm`), defaulting to now, and
-  persists it as `sensorStartMs`; invalid input falls back to the current time.
+  persists it as `sensorStartMs`; invalid or empty input is treated as an unknown start (0), so
+  history is buffered until a realtime anchor instead of being dated as now.
 - Every managed driver's GATT callbacks cannot be exercised by JVM unit tests; the GATT transport is
   covered by compilation, the protocol/session tests and the repository's own cross-driver tests.
 - After the final review, `InstaraActionRouter` / `InstaraPublishSink` were added as a pure seam so a

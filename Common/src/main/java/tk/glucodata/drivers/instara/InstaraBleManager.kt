@@ -33,6 +33,7 @@ class InstaraBleManager(
         private const val KEEPALIVE_INTERVAL_MS = 25_000L
         private const val KEEPALIVE_IDLE_MS = 20_000L
         private const val MAX_FAILED_ATTEMPTS = 5
+        private const val CONNECT_ATTEMPT_TIMEOUT_MS = 30_000L
     }
 
     override var viewMode: Int = 0
@@ -109,6 +110,9 @@ class InstaraBleManager(
         return super.connectDevice(delayMillis)
     }
 
+    /** A connect that never delivers a callback would otherwise leave the link dead forever. */
+    override fun connectionAttemptTimeoutMillis(): Long = CONNECT_ATTEMPT_TIMEOUT_MS
+
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         noteFirstGattCallback("onConnectionStateChange", gatt)
         if (!acceptConnectionAttemptCallback(gatt, newState)) {
@@ -148,19 +152,23 @@ class InstaraBleManager(
 
             BluetoothProfile.STATE_DISCONNECTED -> {
                 val wasUp = linkUp
+                val wasAuthorized = session?.isAuthorized == true
                 linkUp = false
                 connectionStatus = "Disconnected"
-                session = null
-                writeChar = null
                 lastNotifyAt = 0L
                 handler.removeCallbacksAndMessages(null)
                 synchronized(txLock) {
+                    session = null
+                    writeChar = null
                     txQueue.clear()
                     txInFlight = false
                 }
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
-                if (!wasUp) {
+                // A link that came up but never authorized (discovery, subscribe or write
+                // failure) is as unsuccessful as one that never connected; otherwise it
+                // reconnects every three seconds forever.
+                if (!wasUp || !wasAuthorized) {
                     failedAttempts++
                     if (failedAttempts >= MAX_FAILED_ATTEMPTS) deviceRejected = true
                 }
@@ -225,6 +233,8 @@ class InstaraBleManager(
             return
         }
         handler.post {
+            // A reconnect can replace the session between the callback and this post.
+            if (stop || mBluetoothGatt !== gatt) return@post
             synchronized(txLock) {
                 txInFlight = false
                 pumpLocked()
@@ -298,19 +308,21 @@ class InstaraBleManager(
     }
 
     private fun writeNow(send: InstaraSession.Action.Send) {
-        val gatt = mBluetoothGatt
-        val char = writeChar
-        if (gatt == null || char == null || stop) return
-        synchronized(txLock) { txInFlight = true }
-        char.value = send.bytes
-        if (!gatt.writeCharacteristic(char)) {
-            synchronized(txLock) {
+        // Holding txLock keeps a reset from clearing the transport between this check and the
+        // write, so a stale ACK cannot go out over a replacement session's GATT.
+        synchronized(txLock) {
+            val gatt = mBluetoothGatt
+            val char = writeChar
+            if (gatt == null || char == null || stop) return
+            txInFlight = true
+            char.value = send.bytes
+            if (!gatt.writeCharacteristic(char)) {
                 txQueue.clear()
                 txInFlight = false
+                Log.e(TAG, "writeCharacteristic failed for cmd ${send.bytes[2].toInt() and 0xFF}")
+                // A refused command can leave a half-open handshake; restart it from a clean link.
+                runCatching { gatt.disconnect() }
             }
-            Log.e(TAG, "writeCharacteristic failed for cmd ${send.bytes[2].toInt() and 0xFF}")
-            // A refused command can leave a half-open handshake; restart it from a clean link.
-            runCatching { gatt.disconnect() }
         }
     }
 
@@ -336,9 +348,10 @@ class InstaraBleManager(
         UiRefreshBus.requestDataRefresh()
     }
 
-    override fun history(readings: List<InstaraReading>) {
+    override fun history(readings: List<InstaraReading>): Boolean {
+        var committed = false
         synchronized(readingLock) {
-            if (stop) return
+            if (stop) return false
             val timestamps = LongArray(readings.size) { readings[it].timestampMs }
             val valuesMgdl = FloatArray(readings.size) { InstaraSession.mmolToMgdl(readings[it].raw) }
             // The watch has no HistoryRepositoryBridge, so Room returns false there; its native
@@ -353,12 +366,16 @@ class InstaraBleManager(
                 Log.d(TAG, "Watch history: no Room bridge, relying on the native mirror")
             }
             val mirrored = mirror(readings)
-            if (stored || mirrored > 0) {
+            // On the phone Room is the only history record: a mirror-only success must not move
+            // the cursor past rows Room rejected, or the next session skips them.
+            committed = stored || (Applic.isWearable && mirrored > 0)
+            if (committed) {
                 val maxSequence = readings.maxOf { it.sequenceId }
                 Applic.app?.let { InstaraPersistence.setLastSequenceId(it, SerialNumber, maxSequence) }
             }
         }
         UiRefreshBus.requestDataRefresh()
+        return committed
     }
 
     private fun mirror(readings: List<InstaraReading>): Int =
@@ -402,14 +419,14 @@ class InstaraBleManager(
     }
 
     private fun resetTransport() {
-        session = null
-        writeChar = null
-        lastNotifyAt = 0L
         handler.removeCallbacksAndMessages(null)
         synchronized(txLock) {
+            session = null
+            writeChar = null
             txQueue.clear()
             txInFlight = false
         }
+        lastNotifyAt = 0L
     }
 
     override fun terminateManagedSensor(wipeData: Boolean) {

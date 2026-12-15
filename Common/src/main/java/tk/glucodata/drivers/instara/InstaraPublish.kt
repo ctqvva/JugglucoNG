@@ -8,7 +8,9 @@ data class InstaraReading(
 
 interface InstaraPublishSink {
     fun live(reading: InstaraReading)
-    fun history(readings: List<InstaraReading>)
+
+    /** True when the batch was committed durably, so the cursor may advance past it. */
+    fun history(readings: List<InstaraReading>): Boolean
 }
 
 /**
@@ -27,8 +29,10 @@ class InstaraActionRouter(private val sink: InstaraPublishSink) {
             if (action !is InstaraSession.Action.PublishReading) return@forEach
             val reading = InstaraReading(action.raw, action.sequenceId, action.timestampMs)
             if (action.isHistory) {
-                if (lastStoredSequenceId == action.sequenceId) return@forEach
-                lastStoredSequenceId = action.sequenceId
+                // History arrives in ranges, so the check is coverage, not a single id: a
+                // retransmitted frame repeats every sequence it already stored.
+                val stored = lastStoredSequenceId
+                if (stored != null && action.sequenceId <= stored) return@forEach
                 history += reading
             } else {
                 // Storage dedup must never suppress the live alert path: a retransmitted point
@@ -38,6 +42,9 @@ class InstaraActionRouter(private val sink: InstaraPublishSink) {
                 sink.live(reading)
             }
         }
-        if (history.isNotEmpty()) sink.history(history)
+        // Advance only after storage confirms the batch; a failed write must stay replayable.
+        if (history.isNotEmpty() && sink.history(history)) {
+            lastStoredSequenceId = history.maxOf { it.sequenceId }
+        }
     }
 }

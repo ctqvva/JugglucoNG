@@ -93,7 +93,7 @@ class InstaraSessionTests {
     }
 
     @Test
-    fun unknownActivationBuffersHistoryUntilItsOriginIsKnown() {
+    fun unknownActivationBuffersHistoryUntilARealtimeAnchorArrives() {
         val s = InstaraSession("ABC12345", 0L, 300_000L).also {
             it.onPacket(InstaraProtocol.Packet.SnAuth(true))
         }
@@ -102,23 +102,54 @@ class InstaraSessionTests {
         assertTrue(first.filterIsInstance<InstaraSession.Action.PublishReading>().isEmpty())
 
         val second = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 102, 5, listOf(100f)))
-        val readings = second.filterIsInstance<InstaraSession.Action.PublishReading>()
-        assertEquals(listOf(100, 101, 102), readings.map { it.sequenceId })
-        assertTrue(readings.all { it.timestampMs <= System.currentTimeMillis() })
-        assertEquals(listOf(300_000L, 300_000L), readings.zipWithNext { a, b -> b.timestampMs - a.timestampMs })
+        assertTrue(
+            "history completion alone must not date the newest sample as now",
+            second.filterIsInstance<InstaraSession.Action.PublishReading>().isEmpty(),
+        )
+
+        val anchored = s.onPacket(InstaraProtocol.Packet.Realtime(110, 70f))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+            .filter { it.isHistory }
+        assertEquals(listOf(100, 101, 102), anchored.map { it.sequenceId })
+        assertTrue(anchored.all { it.timestampMs <= System.currentTimeMillis() })
+        assertEquals(listOf(300_000L, 300_000L), anchored.zipWithNext { a, b -> b.timestampMs - a.timestampMs })
     }
 
     @Test
-    fun activationDefaultedToNowIsBufferedInsteadOfCollapsingPoints() {
+    fun activationDefaultedToNowIsBufferedUntilARealtimeAnchor() {
         val s = InstaraSession("ABC12345", System.currentTimeMillis(), 300_000L).also {
             it.onPacket(InstaraProtocol.Packet.SnAuth(true))
         }
         s.onPacket(InstaraProtocol.Packet.HistoryHeader(1))
-        val readings = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 500, 5, listOf(80f, 90f)))
+        val deferred = s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 500, 5, listOf(80f, 90f)))
             .filterIsInstance<InstaraSession.Action.PublishReading>()
+        assertTrue(deferred.isEmpty())
+
+        val readings = s.onPacket(InstaraProtocol.Packet.Realtime(502, 70f))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+            .filter { it.isHistory }
         assertEquals(2, readings.size)
         assertEquals(300_000L, readings[1].timestampMs - readings[0].timestampMs)
         assertTrue(readings[1].timestampMs <= System.currentTimeMillis())
+    }
+
+    @Test
+    fun historyOriginFromRealtimeIsReusedForTheRestOfTheDownload() {
+        val s = InstaraSession("ABC12345", 0L, 300_000L).also {
+            it.onPacket(InstaraProtocol.Packet.SnAuth(true))
+        }
+        s.onPacket(InstaraProtocol.Packet.HistoryHeader(2))
+        s.onPacket(InstaraProtocol.Packet.HistoryPayload(4, 100, 5, listOf(80f)))
+        val anchored = s.onPacket(InstaraProtocol.Packet.Realtime(110, 70f))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+            .filter { it.isHistory }
+        assertEquals(1, anchored.size)
+        val origin = anchored[0].timestampMs - 100 * 300_000L
+
+        val rest = s.onPacket(InstaraProtocol.Packet.HistoryPayload(6, 101, 5, listOf(90f, 100f)))
+            .filterIsInstance<InstaraSession.Action.PublishReading>()
+        assertEquals(listOf(101, 102), rest.map { it.sequenceId })
+        assertEquals(origin + 102 * 300_000L, rest[1].timestampMs)
     }
 
     @Test

@@ -64,8 +64,8 @@ class InstaraTransportTests {
         val body = source.substringAfter("override fun history(").substringBefore("private fun mirror(")
         assertTrue(body.contains("Applic.isWearable"))
         assertTrue(
-            "cursor must advance when the watch mirror succeeded even without Room",
-            body.contains("stored || mirrored > 0"),
+            "the watch may advance the cursor from the native mirror; the phone may not",
+            body.contains("stored || (Applic.isWearable && mirrored > 0)"),
         )
     }
 

@@ -8,8 +8,12 @@ class InstaraActionRouterTests {
     private class Sink : InstaraPublishSink {
         val live = mutableListOf<InstaraReading>()
         val history = mutableListOf<List<InstaraReading>>()
+        var acceptHistory = true
         override fun live(reading: InstaraReading) { live += reading }
-        override fun history(readings: List<InstaraReading>) { history += readings }
+        override fun history(readings: List<InstaraReading>): Boolean {
+            history += readings
+            return acceptHistory
+        }
     }
 
     @Test
@@ -58,5 +62,29 @@ class InstaraActionRouterTests {
         router.route(listOf(action))
         router.route(listOf(action))
         assertEquals(1, sink.history[0].size)
+    }
+
+    @Test
+    fun retransmittedHistoryRangeIsStoredOnlyOnce() {
+        val sink = Sink()
+        val router = InstaraActionRouter(sink)
+        val frame = listOf(10, 11, 12).map { seq ->
+            InstaraSession.Action.PublishReading(5.5f, seq, seq * 1_000L, isHistory = true)
+        }
+        router.route(frame)
+        router.route(frame)
+        assertEquals(1, sink.history.size)
+    }
+
+    @Test
+    fun failedHistoryWriteStaysReplayable() {
+        val sink = Sink()
+        sink.acceptHistory = false
+        val router = InstaraActionRouter(sink)
+        val action = InstaraSession.Action.PublishReading(5.5f, 10, 1_000L, isHistory = true)
+        router.route(listOf(action))
+        sink.acceptHistory = true
+        router.route(listOf(action))
+        assertEquals(2, sink.history.size)
     }
 }

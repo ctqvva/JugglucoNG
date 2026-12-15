@@ -87,16 +87,20 @@ fun InstaraSetupWizard(
     var pendingSn by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var attempt by remember { mutableStateOf(0) }
+    var entryError by remember { mutableStateOf(false) }
 
     val sn = snInput.trim()
     val valid = InstaraPersistence.isValidSn(sn)
 
     fun startAttach(code: String) {
         val nowMs = System.currentTimeMillis()
+        // An unparseable or blank field means the activation time is unknown (0), not "now":
+        // the session then derives history timestamps from the first realtime anchor.
         val activatedAt = runCatching {
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).apply { isLenient = false }
                 .parse(activationInput)?.time
-        }.getOrNull()?.coerceAtMost(nowMs) ?: nowMs
+        }.getOrNull()?.coerceAtMost(nowMs) ?: 0L
+        entryError = false
         step = Step.CONNECTING
         val current = ++attempt
         job?.cancel()
@@ -105,6 +109,7 @@ fun InstaraSetupWizard(
                 val sensorId = InstaraRegistry.addSensor(context, code, activatedAt)
                 val result = if (sensorId == null) LinkResult.REJECTED else awaitLink(sensorId)
                 if (current != attempt) return@launch
+                entryError = result == LinkResult.REJECTED
                 step = when (result) {
                     LinkResult.AUTHORIZED -> Step.SUCCESS
                     LinkResult.REJECTED -> Step.ENTRY
@@ -147,6 +152,7 @@ fun InstaraSetupWizard(
             job?.cancel()
             job = null
             attempt++
+            entryError = false
             step = Step.ENTRY
         }
     }
@@ -176,6 +182,7 @@ fun InstaraSetupWizard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
             SensorWizardHero(
                 SensorType.INSTARA,
                 compact = rememberSensorHeroCompact(sharesScreen = true),
@@ -206,12 +213,24 @@ fun InstaraSetupWizard(
                 modifier = Modifier.fillMaxWidth(),
             )
             when (step) {
-                Step.ENTRY -> OutlinedButton(
-                    onClick = { if (valid) requestPermissionsAndAttach(sn) },
-                    enabled = valid,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(android.R.string.ok)) }
+                Step.ENTRY -> {
+                    if (entryError) {
+                        Text(
+                            stringResource(R.string.status_connection_failed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            entryError = false
+                            if (valid) requestPermissionsAndAttach(sn)
+                        },
+                        enabled = valid,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(android.R.string.ok)) }
+                }
 
                 Step.CONNECTING -> Text(stringResource(R.string.instara_connecting))
                 Step.SAVED -> {
@@ -224,7 +243,7 @@ fun InstaraSetupWizard(
                         Text(stringResource(android.R.string.ok))
                     }
                 }
-                Step.SUCCESS -> Text(stringResource(R.string.instara_connecting))
+                Step.SUCCESS -> Text(stringResource(R.string.connected))
             }
         }
     }

@@ -40,13 +40,16 @@ object InstaraPersistence {
     }
 
     /** Cursor is per sensor id: replacing a sensor can never inherit another sensor's history. */
-    private fun sequenceKey(sensorId: String): String = KEY_LAST_SEQUENCE_ID_PREFIX + sensorId
+    private fun sequenceKey(sensorId: String): String =
+        KEY_LAST_SEQUENCE_ID_PREFIX + canonicalSensorId(sensorId).lowercase()
 
     fun getLastSequenceId(context: Context, sensorId: String): Int =
         prefs(context).getInt(sequenceKey(sensorId), 0)
 
     fun setLastSequenceId(context: Context, sensorId: String, sequenceId: Int) {
-        prefs(context).edit().putInt(sequenceKey(sensorId), sequenceId).apply()
+        // commit(), not apply(): the batch is already stored, and losing this write on process
+        // death would replay committed records from an older position.
+        prefs(context).edit().putInt(sequenceKey(sensorId), sequenceId).commit()
     }
 
     fun clear(context: Context) {

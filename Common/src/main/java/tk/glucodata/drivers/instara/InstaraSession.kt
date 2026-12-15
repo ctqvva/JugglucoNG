@@ -31,6 +31,7 @@ class InstaraSession(
     private var receivedFrames = 0
     private var pendingHistory: MutableList<Action.PublishReading>? = null
     private var bufferHistory: Boolean? = null
+    private var historyOriginMs: Long? = null
 
     fun onConnected(): List<Action> {
         isAuthorized = false
@@ -40,6 +41,7 @@ class InstaraSession(
         receivedFrames = 0
         pendingHistory = null
         bufferHistory = null
+        historyOriginMs = null
         return emptyList()
     }
 
@@ -85,6 +87,7 @@ class InstaraSession(
             historyComplete = false
             pendingHistory = null
             bufferHistory = null
+            historyOriginMs = null
             emptyList()
         }
 
@@ -133,6 +136,13 @@ class InstaraSession(
             Action.PublishBattery(packet.percent),
         )
 
+        is InstaraProtocol.Packet.Simple ->
+            if (InstaraProtocol.needsAck(packet.cmd)) {
+                listOf(Action.Send(InstaraProtocol.ack(packet.cmd)))
+            } else {
+                emptyList()
+            }
+
         else -> emptyList()
     }
 
@@ -142,12 +152,19 @@ class InstaraSession(
         actions: MutableList<Action>,
     ) {
         val pending = pendingHistory ?: return
+        if (pending.isEmpty()) {
+            pendingHistory = null
+            return
+        }
+        // One origin per download: a later frame must not be re-dated from its own highest
+        // sequence (that would move it forward to "now").
+        val origin = historyOriginMs ?: run {
+            // Without a realtime anchor the newest sample would have to be assumed to be "now",
+            // which presents stale history as current. Keep it pending until an anchor arrives.
+            val newest = anchorSequenceId?.coerceAtLeast(pending.maxOf { it.sequenceId }) ?: return
+            (nowMs - newest.toLong() * samplingIntervalMs).also { historyOriginMs = it }
+        }
         pendingHistory = null
-        if (pending.isEmpty()) return
-        val newest = anchorSequenceId
-            ?.coerceAtLeast(pending.maxOf { it.sequenceId })
-            ?: pending.maxOf { it.sequenceId }
-        val origin = nowMs - newest.toLong() * samplingIntervalMs
         pending.forEach { reading ->
             actions += reading.copy(
                 timestampMs = (origin + reading.sequenceId.toLong() * samplingIntervalMs)
