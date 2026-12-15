@@ -355,7 +355,7 @@ object ICanHealthRegistry {
             }
         }
         if (editor.commit() && !ICanHealthConstants.isProvisionalSensorId(normalizedNewId)) {
-            tk.glucodata.MultiSensorSelection.repairICanDisplaySelection(normalizedOldId, normalizedNewId)
+            tk.glucodata.MultiSensorSelection.repairICanDisplaySelection(context, normalizedOldId, normalizedNewId)
         }
     }
 }
