@@ -357,6 +357,9 @@ class OttaiBleManager(
         // cap has to stay clear of what a normal session produces: up to
         // MAX_HISTORY_GAP_RANGES diff windows plus whatever the chunk watchdog records.
         private const val MAX_HISTORY_HOLES = 32
+        // Deferred native mirrors wait only for the first reliable anchor, but a full-sensor
+        // backfill can arrive before it. Past this the oldest records are dropped, as before.
+        private const val MAX_DEFERRED_HISTORY_RECORDS = 45_000
         // Diffing the sensor's records against the local store yields the windows that are
         // genuinely missing. Two windows separated by fewer than this many stored records are
         // merged: one slightly redundant request costs less air time than a second round trip.
@@ -1069,6 +1072,9 @@ class OttaiBleManager(
             Natives.addGlucoseStreamBatchWithTemp(timestampsSec, glucose, temperaturesC, sensorId)
         },
     )
+    // dataNos whose native history mirror was deferred while the stream anchor was provisional.
+    // Re-requested from the hole ledger once a reliable anchor exists. Guarded by nativeMirrorLock.
+    private val deferredHistoryMirrorDataNos = LinkedHashSet<Int>()
     // Recent abnormal-disconnect timestamps (status!=0), pruned to UNSTABLE_LINK_WINDOW_MS;
     // feeds the fast-params hold and is only touched under its own lock (binder threads).
     private val abnormalDropAtMs = ArrayDeque<Long>()
@@ -4187,9 +4193,18 @@ class OttaiBleManager(
             // Native poll time is a realtime high-water mark and cannot safely contain rows dated
             // from that provisional anchor: they would reject the corrected live callback as stale.
             if (nativePresenceStartTimeMs() <= 0L) {
+                // Wear keeps no Room history, so nothing can replay this batch later: remember
+                // it and ask the sensor for it again once the anchor can date it reliably.
+                if (!HistoryRepositoryAccess.isRegistered()) {
+                    readings.forEach { deferredHistoryMirrorDataNos.add(it.dataNo) }
+                    while (deferredHistoryMirrorDataNos.size > MAX_DEFERRED_HISTORY_RECORDS) {
+                        deferredHistoryMirrorDataNos.remove(deferredHistoryMirrorDataNos.first())
+                    }
+                }
                 Log.i(TAG, "defer native history mirror until the stream anchor is reliable")
                 return
             }
+            flushDeferredHistoryMirror()
             runCatching {
                 ensureNativePresenceShell("history-mirror")
                 val stored = nativeGlucoseMirror.mirrorHistory(
@@ -4233,7 +4248,32 @@ class OttaiBleManager(
                     }
                 }
             }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }
+            if (streamStartReliable) flushDeferredHistoryMirror()
         }
+    }
+
+    /**
+     * Puts history whose native mirror was deferred back on the hole ledger, so the sensor
+     * delivers it again now that a reliable anchor can date it. Wear has no Room retime to
+     * repair it afterwards; on the phone the provisional history is already stored and repaired.
+     */
+    private fun flushDeferredHistoryMirror() {
+        if (deferredHistoryMirrorDataNos.isEmpty()) return
+        if (!streamStartReliable || streamStartTimeMs <= 0L) return
+        val dataNos = deferredHistoryMirrorDataNos.toList()
+        deferredHistoryMirrorDataNos.clear()
+        handler.post { reRequestDeferredHistory(dataNos) }
+    }
+
+    private fun reRequestDeferredHistory(dataNos: List<Int>) {
+        if (stop) return
+        val ranges = contiguousRanges(dataNos)
+        synchronized(historyHolesLock) {
+            for (range in ranges) deferHoleLedger(historyHoles, range.start, range.endExclusive)
+            persistHistoryHoles()
+        }
+        Log.i(TAG, "re-requesting ${ranges.size} deferred history range(s) after a reliable anchor")
+        scheduleHoleRetry()
     }
 
     // Once per sensor per process. See reconcileNativeFromRoom.
