@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 
 object MultiSensorSelection {
     private const val PREFS_NAME = tk.glucodata.settings.SettingsRegistry.FILE
@@ -20,7 +21,7 @@ object MultiSensorSelection {
         Applic.app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun normalize(sensorId: String?): String? =
-        tk.glucodata.drivers.icanhealth.ICanHealthRegistry.resolveProvisionalDisplaySelection(Applic.app, sensorId)
+        ManagedSensorIdentityRegistry.resolvePromotedDisplaySelection(Applic.app, sensorId)
             ?: SensorIdentity.resolveAppSensorId(sensorId)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
@@ -36,10 +37,10 @@ object MultiSensorSelection {
 
     // Resolve general sensor aliases before acquiring the preference write lock:
     // those lookups can consult live callbacks. The second pass inside the lock
-    // only reads the iCan registry, to catch promotion between lookup and write.
+    // only reads persisted identity adapters, to catch promotion between lookup and write.
     private fun repairForWrite(ids: List<String>): String =
         repairPromotedDisplayOrder(ids.joinToString(SEPARATOR), "", "") {
-            tk.glucodata.drivers.icanhealth.ICanHealthRegistry.resolveProvisionalDisplaySelection(Applic.app, it)
+            ManagedSensorIdentityRegistry.resolvePromotedDisplaySelection(Applic.app, it)
         }
 
     private fun writeStored(sensorIds: List<String>) {
@@ -116,10 +117,12 @@ object MultiSensorSelection {
     }
 
     /**
-     * Repair the two display orders after iCan has persisted its verified identity.
+     * Repair the two display orders after a driver has persisted its verified identity.
+     * The caller must establish that oldId was its provisional ID and newId
+     * belongs to that same sensor; this method does not interpret vendor IDs.
      * Do not change calibration/storage identities or infer a new primary from live data.
      */
-    internal fun repairICanDisplaySelection(context: Context, oldId: String, newId: String) {
+    internal fun repairPromotedDisplaySelection(context: Context, oldId: String, newId: String) {
         var selectionChanged = false
         var dashboardChanged = false
         synchronized(this) {
@@ -128,7 +131,7 @@ object MultiSensorSelection {
             for (key in listOf(KEY_SELECTED_ORDER, KEY_DASHBOARD_ORDER)) {
                 val stored = preferences.getString(key, "").orEmpty()
                 val repaired = repairPromotedDisplayOrder(stored, oldId, newId) {
-                    tk.glucodata.drivers.icanhealth.ICanHealthRegistry.resolveProvisionalDisplaySelection(context, it)
+                    ManagedSensorIdentityRegistry.resolvePromotedDisplaySelection(context, it)
                 }
                 if (repaired == stored) continue
                 editor.putString(key, repaired)
@@ -148,8 +151,7 @@ object MultiSensorSelection {
     ): String {
         val entries = order.split(SEPARATOR)
         val mapped = entries.map { id ->
-            if (oldId != newId &&
-                tk.glucodata.drivers.icanhealth.ICanHealthConstants.isProvisionalSensorId(oldId) &&
+            if (oldId.isNotBlank() && newId.isNotBlank() && oldId != newId &&
                 id.equals(oldId, ignoreCase = true)) newId else resolve(id) ?: id
         }
         if (mapped == entries) return order
