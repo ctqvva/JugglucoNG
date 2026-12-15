@@ -265,6 +265,52 @@ class CalibrationRecordReleaseTests {
         assertEquals(2, attempts)
     }
 
+    @Test fun aSupersededPrimaryProjectionIsRecomputedForTheReturnedSelection() = runBlocking {
+        val sample = now - HOUR
+        val locked = now - 4 * HOUR
+        val old = record(sample, 90f, now, AIDEX)
+        val immutable = record(locked, 95f, now, AIDEX)
+        display.sealAll(listOf(old, immutable))
+        database.historyDao().insertAll(listOf(sample, locked).map {
+            HistoryReading(timestamp = it + 5_000L, sensorSerial = OTTAI,
+                value = 180f, rawValue = 126f, rate = null)
+        })
+        ManagedSensorViewModeStore.write(Applic.app, OTTAI, 0)
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        var attempts = 0
+        EditableDisplayHistory(database) {
+            if (attempts++ == 0) {
+                MultiSensorSelection.moveToFront(AIDEX)
+                ManagedSensorViewModeStore.write(Applic.app, OTTAI, 1)
+                MultiSensorSelection.moveToFront(OTTAI)
+            }
+        }.changePrimary(OTTAI)
+        assertEquals(2, attempts)
+        val after = display.getAllSince(0).associateBy { it.timestamp }
+        assertEquals(immutable, after[locked])
+        val revised = requireNotNull(after[sample])
+        assertEquals(OTTAI, revised.sensorSerial)
+        assertEquals(1, revised.viewMode)
+        assertEquals(126f, revised.displayMgdl, 0.01f)
+    }
+
+    @Test fun supersededPrimaryCannotReviseTheCurrentSensorsPresentation() = runBlocking {
+        val sample = now - HOUR
+        val old = record(sample, 90f, now, AIDEX)
+        display.sealAll(listOf(old))
+        database.historyDao().insertAll(listOf(HistoryReading(
+            timestamp = sample + 5_000L, sensorSerial = OTTAI, value = 180f, rawValue = 126f, rate = null,
+        )))
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        var attempts = 0
+        EditableDisplayHistory(database) {
+            attempts++
+            MultiSensorSelection.moveToFront(AIDEX)
+        }.changePrimary(OTTAI)
+        assertEquals(1, attempts)
+        assertEquals(listOf(old), display.getAllSince(0))
+    }
+
     @Test fun explicitSelectionUsesTheLastLockWithoutChangingIt() = runBlocking {
         val left = now - 3 * HOUR
         val locked = record(left, 137f, now)
