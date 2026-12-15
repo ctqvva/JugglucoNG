@@ -173,7 +173,10 @@ internal fun OttaiFirmwareDialogContent(
         }
     }
     LaunchedEffect(state?.linkClosed) {
-        if (state?.linkClosed == true) action = null
+        if (state?.linkClosed == true) {
+            if (action != FirmwareAction.DISCARD) working = false
+            action = null
+        }
     }
     LaunchedEffect(closeWhenIdle, working) { if (closeWhenIdle && !working) onLeave() }
 

@@ -166,6 +166,22 @@ class OttaiFirmwareRecoveryUiTests {
         compose.runOnIdle { assertEquals(0, installed) }
     }
 
+    @Test fun linkDropAfterConfirmingInstallReleasesTheWorkingState() {
+        var linkClosed by mutableStateOf(false)
+        var installed = 0
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
+                OttaiFirmwareDialogContent(OttaiFirmwareState(stage = OttaiFirmwareStage.READY,
+                    firmware = "E1.2.3(V1.7.SH2542.1),STDRD", target = "E1.2.7(V1.7.SH2640.3)", linkClosed = linkClosed),
+                    onInstall = { installed++ }, onPrepare = {}, onDiscard = {}, onLeave = {}, onRetry = {})
+            }
+        }
+        compose.onNodeWithText(text(R.string.ottai_ota_install)).performClick()
+        compose.onAllNodesWithText(text(R.string.ottai_ota_install)).onLast().performClick()
+        compose.runOnIdle { assertEquals(1, installed); linkClosed = true }
+        compose.onNodeWithText(text(R.string.ottai_retry)).assertIsDisplayed()
+    }
+
     @Test fun closedLinkKeepsTheOfferButOnlyOffersTryAgain() {
         var retried = 0
         compose.setContent {
