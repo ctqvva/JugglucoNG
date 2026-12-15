@@ -7,6 +7,9 @@ import tk.glucodata.alerts.AlertDeliveryMode
 import tk.glucodata.alerts.AlertNotificationDismissAction
 import tk.glucodata.alerts.AlertRepository
 import tk.glucodata.alerts.AlertType
+import tk.glucodata.alerts.SmartNotification
+import tk.glucodata.alerts.SmartNotificationBolus
+import tk.glucodata.alerts.SmartNotificationSettings
 import tk.glucodata.alerts.sanitizeAlertDurationSeconds
 import tk.glucodata.alerts.sanitizeExpiryWarningMinutes
 import tk.glucodata.alerts.sanitizeSoundDelaySeconds
@@ -36,6 +39,8 @@ object WearAlertConfigSync {
     private const val GLOBAL_SAME_DIR_SUPP = "sameDirSupp"
     private const val GLOBAL_ACK_HIGH_COV = "ackHighCov"
     private const val GLOBAL_DISMISS_ACTION = "dismissAction"
+    private const val GLOBAL_SMART_NOTIFICATION = "smartNotification"
+    private const val GLOBAL_SMART_BOLUS = "smartNotificationBolus"
 
     private const val F_ENABLED = "enabled"
     private const val F_THRESHOLD = "threshold"
@@ -75,6 +80,8 @@ object WearAlertConfigSync {
         val sameDirectionSuppressionMinutes: Int = AlertDefaults.SAME_DIRECTION_SUPPRESSION_MINUTES,
         val acknowledgedHighCoverageEnabled: Boolean = AlertDefaults.ACKNOWLEDGED_HIGH_COVERAGE_ENABLED,
         val notificationDismissAction: AlertNotificationDismissAction = AlertNotificationDismissAction.DISMISS,
+        val smartNotification: SmartNotificationSettings? = null,
+        val smartBolus: SmartNotificationBolus? = null,
     )
 
     @JvmStatic
@@ -95,6 +102,8 @@ object WearAlertConfigSync {
             notificationDismissAction = runCatching {
                 AlertRepository.loadNotificationDismissAction()
             }.getOrDefault(AlertNotificationDismissAction.DISMISS),
+            smartNotification = AlertRepository.loadSmartNotification(),
+            smartBolus = SmartNotification.snapshot(),
         )
     }
 
@@ -105,6 +114,14 @@ object WearAlertConfigSync {
         append(PREFIX_GLOBAL).append(GLOBAL_SAME_DIR_SUPP).append('=').append(snapshot.sameDirectionSuppressionMinutes).append('\n')
         append(PREFIX_GLOBAL).append(GLOBAL_ACK_HIGH_COV).append('=').append(snapshot.acknowledgedHighCoverageEnabled).append('\n')
         append(PREFIX_GLOBAL).append(GLOBAL_DISMISS_ACTION).append('=').append(snapshot.notificationDismissAction.name).append('\n')
+        snapshot.smartNotification?.let {
+            append(PREFIX_GLOBAL).append(GLOBAL_SMART_NOTIFICATION).append('=')
+                .append(it.enabled).append(',').append(it.quietMinutes).append(',').append(it.lookbackMinutes).append('\n')
+        }
+        snapshot.smartBolus?.let {
+            append(PREFIX_GLOBAL).append(GLOBAL_SMART_BOLUS).append('=')
+                .append(it.observedAt).append(',').append(it.bolusAt).append('\n')
+        }
 
         snapshot.configs.forEach { config ->
             val prefix = "$PREFIX_ALERT${config.type.id}:"
@@ -260,6 +277,8 @@ object WearAlertConfigSync {
             sameDirectionSuppressionMinutes = sameDirSupp,
             acknowledgedHighCoverageEnabled = ackHighCov,
             notificationDismissAction = dismissAction,
+            smartNotification = decodeSmartNotification(globals[GLOBAL_SMART_NOTIFICATION]),
+            smartBolus = decodeSmartBolus(globals[GLOBAL_SMART_BOLUS]),
         )
     }
 
@@ -305,6 +324,8 @@ object WearAlertConfigSync {
                 acknowledgedHighCoverageEnabled = snapshot.acknowledgedHighCoverageEnabled,
                 notificationDismissAction = snapshot.notificationDismissAction,
             )
+            snapshot.smartNotification?.let(AlertRepository::applySmartNotification)
+            snapshot.smartBolus?.let(SmartNotification::applyPhoneBolus)
         }.onFailure { Log.stack(LOG_ID, "apply globals", it) }
 
         var applied = 0
@@ -361,6 +382,21 @@ object WearAlertConfigSync {
         val raw = fields[key].orEmpty()
         if (raw == NONE || raw.isEmpty()) return null
         return raw.toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback
+    }
+
+    private fun decodeSmartNotification(raw: String?): SmartNotificationSettings? {
+        val fields = raw?.split(',')?.takeIf { it.size == 3 } ?: return null
+        val enabled = fields[0].toBooleanStrictOrNull() ?: return null
+        val quiet = fields[1].toIntOrNull()?.takeIf { it in SmartNotificationSettings.durationRange } ?: return null
+        val lookback = fields[2].toIntOrNull()?.takeIf { it in SmartNotificationSettings.lookbackRange } ?: return null
+        return SmartNotificationSettings(enabled, quiet, lookback)
+    }
+
+    private fun decodeSmartBolus(raw: String?): SmartNotificationBolus? {
+        val fields = raw?.split(',')?.takeIf { it.size == 2 } ?: return null
+        val observed = fields[0].toLongOrNull()?.takeIf { it in 1..System.currentTimeMillis() + 60_000L } ?: return null
+        val bolus = fields[1].toLongOrNull()?.takeIf { it in 0..observed } ?: return null
+        return SmartNotificationBolus(observed, bolus)
     }
 
     private fun parseNullableInt(fields: Map<String, String>, key: String, fallback: Int?): Int? {

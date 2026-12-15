@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Retarde l’alerte de glucose élevé si elle survient peu après un bolus d’insuline rapide enregistré dans le journal. Si le glucose est toujours élevé à la fin du délai, l’alerte peut sonner. Les alertes de glucose bas et très élevé restent actives.</string>
+    <string name="smart_notification_quiet_minutes">Délai de l’alerte de glucose élevé</string>
+    <string name="smart_notification_lookback_minutes">Période de recherche d’un bolus récent</string>
+</resources>

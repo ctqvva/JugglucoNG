@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Адкладае сігнал аб высокай глюкозе, калі ён спрацоўвае неўзабаве пасля запісанага ў дзённіку болюса інсуліну хуткага дзеяння. Калі глюкоза застанецца высокай, пасля затрымкі сігнал можа прагучаць. Сігналы аб нізкай і вельмі высокай глюкозе застаюцца актыўнымі.</string>
+    <string name="smart_notification_quiet_minutes">Затрымка сігналу аб высокай глюкозе</string>
+    <string name="smart_notification_lookback_minutes">Перыяд пошуку нядаўняга болюса</string>
+</resources>

@@ -2117,10 +2117,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             if (cancel) {
                 shownglucosealert = null;
             }
-            Notify.stopalarmnotsend(false);
-            if (!isWearable) {
-                Applic.app.numdata.stopalarm();
-            }
+            Notify.acknowledgeCurrentAlert();
         }).setTitle("  ").setMessage(message).create();
         ;
         dialog.setCanceledOnTouchOutside(false);

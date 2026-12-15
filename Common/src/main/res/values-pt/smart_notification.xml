@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Adia o alarme de glicose alta se este ocorrer pouco depois de um bólus de insulina rápida registado no diário. Se a glicose continuar alta após o atraso, o alarme pode tocar. Os alarmes de glicose baixa e muito alta mantêm-se ativos.</string>
+    <string name="smart_notification_quiet_minutes">Atraso do alarme de glicose alta</string>
+    <string name="smart_notification_lookback_minutes">Intervalo para um bólus recente</string>
+</resources>

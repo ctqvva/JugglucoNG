@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Opóźnia alarm wysokiego poziomu glukozy, jeśli wystąpi krótko po zapisaniu w dzienniku bolusa insuliny szybkodziałającej. Jeśli poziom glukozy nadal jest wysoki, alarm może się włączyć po upływie tego czasu. Alarmy niskiego i bardzo wysokiego poziomu glukozy pozostają aktywne.</string>
+    <string name="smart_notification_quiet_minutes">Opóźnienie alarmu wysokiego poziomu glukozy</string>
+    <string name="smart_notification_lookback_minutes">Okres uwzględniania ostatniego bolusa</string>
+</resources>

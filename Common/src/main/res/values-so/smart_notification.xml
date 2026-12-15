@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Waxay dib u dhigtaa digniinta gulukooska sare haddii ay bilaabato wax yar ka dib qiyaas insulin degdeg u shaqaysa oo lagu qoray diiwaanka. Haddii gulukoosku weli sarreeyo marka sugitaanku dhammaado, digniintu way dhawaaqi kartaa. Digniinaha gulukooska hoose iyo kan aad u sarreeya way sii shaqaynayaan.</string>
+    <string name="smart_notification_quiet_minutes">Dib u dhaca digniinta gulukooska sare</string>
+    <string name="smart_notification_lookback_minutes">Muddada lagu raadiyo qiyaas dhowaan la qaatay</string>
+</resources>
