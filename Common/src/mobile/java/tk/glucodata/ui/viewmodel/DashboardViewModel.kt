@@ -722,7 +722,7 @@ class DashboardViewModel(
             ensureUiRefreshCollection()
             ensureCurrentReadingCollection()
             startHistoryCollectionForMode(collectionMode)
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(refreshDispatcher) {
                 requestUiRecoverySync()
             }
         }
@@ -739,7 +739,7 @@ class DashboardViewModel(
                 ensureUiRefreshCollection()
                 ensureCurrentReadingCollection()
                 startHistoryCollectionForMode(mode)
-                viewModelScope.launch(Dispatchers.IO) {
+                viewModelScope.launch(refreshDispatcher) {
                     requestUiRecoverySync()
                 }
             }
@@ -822,26 +822,29 @@ class DashboardViewModel(
         if (currentReadingJob?.isActive == true) return
         currentReadingJob = viewModelScope.launch {
             glucoseRepository.getCurrentReading().collect { point ->
-                val resolved = withContext(Dispatchers.IO) {
+                // Serialize current-reading resolution and publication on refreshDispatcher so
+                // refreshData()/refreshStatusOnly() and live emissions cannot overwrite each
+                // other out of order.
+                withContext(refreshDispatcher) {
                     val preferredSensorId = preferredDashboardSensorId()
-                    CurrentDisplaySource.resolveCurrent(
+                    val resolved = CurrentDisplaySource.resolveCurrent(
                         maxAgeMillis = Notify.glucosetimeout,
                         preferredSensorId = preferredSensorId
                     )
-                }
-                if (resolved != null) {
-                    _currentGlucose.value = resolved.primaryStr
-                    _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
-                    return@collect
-                }
-                if (point != null) {
-                    val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) point.rawValue else point.value
-                    _currentGlucose.value = if (valueToDisplay < 30) String.format("%.1f", valueToDisplay) else valueToDisplay.toInt().toString()
-                    _currentRate.value = point.rate ?: 0f
-                    // Don't append to _glucoseHistory here — the Room Flow in
-                    // startHistoryCollectionForMode() handles it. Appending here caused
-                    // a triple-write race (append + 24h Flow + full Flow) that
-                    // triggered redundant full-screen recompositions.
+                    if (resolved != null) {
+                        _currentGlucose.value = resolved.primaryStr
+                        _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
+                        return@withContext
+                    }
+                    if (point != null) {
+                        val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) point.rawValue else point.value
+                        _currentGlucose.value = if (valueToDisplay < 30) String.format("%.1f", valueToDisplay) else valueToDisplay.toInt().toString()
+                        _currentRate.value = point.rate ?: 0f
+                        // Don't append to _glucoseHistory here — the Room Flow in
+                        // startHistoryCollectionForMode() handles it. Appending here caused
+                        // a triple-write race (append + 24h Flow + full Flow) that
+                        // triggered redundant full-screen recompositions.
+                    }
                 }
             }
         }

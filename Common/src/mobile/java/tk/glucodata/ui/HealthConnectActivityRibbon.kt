@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.ui.symbols.Symbols
 
 private const val MINUTE_MS = 60_000L
+private const val ACTIVITY_DAY_MS = 86_400_000L
 internal val activityRibbonChipTop = 36.dp
 internal val activityRibbonCenter = 96.dp
 internal val activityRibbonBottom = activityRibbonCenter + 8.dp
@@ -217,6 +219,23 @@ internal fun rememberActivityChartHistory(
 }
 
 @Composable
+private fun rememberActivityUtcDayNumber(owner: androidx.lifecycle.LifecycleOwner): State<Long> {
+    val dayState = remember { mutableLongStateOf(Math.floorDiv(System.currentTimeMillis(), ACTIVITY_DAY_MS)) }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val day = Math.floorDiv(now, ACTIVITY_DAY_MS)
+                dayState.longValue = day
+                val nextBoundaryMs = ((day + 1L) * ACTIVITY_DAY_MS - now).coerceAtLeast(1_000L)
+                delay(nextBoundaryMs)
+            }
+        }
+    }
+    return dayState
+}
+
+@Composable
 internal fun rememberHealthConnectSteps(
     enabled: Boolean,
     centerState: State<Long>,
@@ -225,8 +244,13 @@ internal fun rememberHealthConnectSteps(
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
     val owner = LocalLifecycleOwner.current
-    val days by remember(centerState, durationState) {
-        derivedStateOf { activityStepDays(centerState.value, durationState.value) }
+    val currentDayState = rememberActivityUtcDayNumber(owner)
+    val days by remember(centerState, durationState, currentDayState) {
+        derivedStateOf {
+            // Observe day rollover so charts left open across UTC midnight refresh today's pages.
+            currentDayState.value
+            activityStepDays(centerState.value, durationState.value)
+        }
     }
     LaunchedEffect(history, owner, days) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -269,8 +293,12 @@ internal fun rememberHealthConnectHeartRate(
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
     val owner = LocalLifecycleOwner.current
-    val days by remember(centerState, durationState) {
-        derivedStateOf { heartRateDays(centerState.value, durationState.value) }
+    val currentDayState = rememberActivityUtcDayNumber(owner)
+    val days by remember(centerState, durationState, currentDayState) {
+        derivedStateOf {
+            currentDayState.value
+            heartRateDays(centerState.value, durationState.value)
+        }
     }
     LaunchedEffect(history, owner, days) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

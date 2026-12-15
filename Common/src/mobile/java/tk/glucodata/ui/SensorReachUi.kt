@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ private fun bluetoothOn(context: Context): Boolean = runCatching {
 }.getOrNull() ?: true
 
 private val lastKnownSensorReach = ConcurrentHashMap<Pair<String, Boolean>, SensorReachState>()
+private val sensorReachDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 private fun resolveSensorReachState(
     context: Context,
@@ -147,7 +149,11 @@ internal fun rememberSensorReach(
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val resolved = withContext(Dispatchers.Default) {
+                // Serialize off-main reach observations on one lane and abort if cancelled before
+                // mutating shared SensorReachPolicy state so overlapping destinations or stale
+                // refreshes cannot overwrite a newer link-up observation.
+                val resolved = withContext(sensorReachDispatcher) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     resolveSensorReachState(context, serial, lastReadingMs, connectionOnly)
                 }
                 lastKnownSensorReach[cacheKey] = resolved

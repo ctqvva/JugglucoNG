@@ -262,7 +262,11 @@ fun ReadingRow(
                     point.timestamp, isRawModeRR, calibrationSensorId
                 )
             }
-            val formattedTime = remember(point.timestamp) {
+            val formattedTime = remember(
+                point.timestamp,
+                java.util.Locale.getDefault(),
+                java.util.TimeZone.getDefault().id
+            ) {
                 tk.glucodata.MinuteTimeFormat.format(point.timestamp)
             }
             val dvs = getDisplayValues(point, viewMode, unit, calibratedValueRR)
