@@ -508,7 +508,7 @@ class OttaiStreamRecoveryTests {
         val states = OttaiBleManager::class.java.declaredClasses.single { it.simpleName == "HistoryFrameStates" }
             .declaredConstructors.first { it.parameterCount == 3 }.apply { isAccessible = true }
             .newInstance(window, dataNos.toList(), dataNos.toList())
-        invoke("finishHistoryFrame", emitted, states, System.currentTimeMillis())
+        invoke("finishHistoryFrame", emitted, states, System.currentTimeMillis(), false)
     }
 
     @Test
@@ -573,10 +573,14 @@ class OttaiStreamRecoveryTests {
 
     private fun enumValue(type: String, value: String): Any =
         OttaiBleManager::class.java.declaredClasses.single { it.simpleName == type }.enumConstants!!.single { it.toString() == value }
-    // Trailing parameters the caller leaves out (optional callbacks) are passed as null.
+    // Trailing parameters the caller leaves out (optional callbacks) are passed as their
+    // zero value: null for references, false for the primitive flags.
     private fun invoke(name: String, vararg args: Any): Any? {
         val method = OttaiBleManager::class.java.declaredMethods.single { it.name == name }.apply { isAccessible = true }
-        return method.invoke(manager, *args, *arrayOfNulls<Any>(method.parameterCount - args.size))
+        val padding = (args.size until method.parameterCount).map { index ->
+            if (method.parameterTypes[index] == java.lang.Boolean.TYPE) false else null
+        }
+        return method.invoke(manager, *args, *padding.toTypedArray())
     }
     private fun set(name: String, value: Any) = OttaiBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
     private fun get(name: String): Any? = OttaiBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }.get(manager)

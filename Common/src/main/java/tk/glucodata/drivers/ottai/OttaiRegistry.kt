@@ -53,6 +53,8 @@ object OttaiRegistry {
     private const val LEGACY_ACTIVATED_MAXACTIVE_PREFIX = "ottai_activated_maxactive_"
     // ~1 min cadence: 9000 samples is about 6 days of temperature, matching Anytime.
     private const val TEMPERATURE_HISTORY_LIMIT = 9000
+    // Appends run on BLE callbacks, the retime on the driver handler: both rewrite the same key.
+    private val temperatureHistoryLock = Any()
 
     data class SensorRecord(
         val sensorId: String, // canonical cloud id used by server + BLE auth
@@ -826,56 +828,82 @@ object OttaiRegistry {
     @JvmStatic
     fun appendTemperatureHistory(c: Context, id: String, records: Collection<TemperatureRecord>) {
         if (records.isEmpty()) return
-        val merged = (loadTemperatureHistory(c, id).asSequence() + records.asSequence())
-            .filter { it.timestampMs > 0L && isPlausibleTemperature(it.temperatureC) }
-            .distinctBy { it.timestampMs }
-            .sortedBy { it.timestampMs }
-            .toList()
-            .takeLast(TEMPERATURE_HISTORY_LIMIT)
-        saveTemperatureHistory(c, id, merged)
+        synchronized(temperatureHistoryLock) {
+            // Newest first: a sample that lands on a minute already held (the provisional
+            // neighbour of a corrected live sample) is the authoritative value for it.
+            val merged = (records.asSequence() + loadTemperatureHistory(c, id).asSequence())
+                .filter { it.timestampMs > 0L && isPlausibleTemperature(it.temperatureC) }
+                .distinctBy { it.timestampMs }
+                .sortedBy { it.timestampMs }
+                .toList()
+                .takeLast(TEMPERATURE_HISTORY_LIMIT)
+            saveTemperatureHistory(c, id, merged)
+        }
     }
 
     /**
      * Move temperature records onto the corrected timeline of the glucose samples they belong
-     * to. [dataNos] and [correctedTimestampsMs] are the same per-sample mapping the provisional
-     * history retime uses, so the stats temperature chart keeps matching the corrected glucose
-     * range instead of filtering the old provisional timestamps out.
+     * to. [dataNos], [provisionalTimestampsMs] and [correctedTimestampsMs] are the same
+     * per-sample mapping the provisional history retime uses, so the stats temperature chart
+     * keeps matching the corrected glucose range instead of filtering the old provisional
+     * timestamps out. Matching the old timestamp too keeps a wrapped `dataNo` from moving an
+     * older sample of the same number.
      */
     @JvmStatic
     fun retimeTemperatureHistory(
         c: Context,
         id: String,
         dataNos: IntArray,
+        provisionalTimestampsMs: LongArray,
         correctedTimestampsMs: LongArray,
     ) {
-        val records = loadTemperatureHistory(c, id)
-        if (records.isEmpty()) return
-        val retimed = retimeTemperatureRecords(records, dataNos, correctedTimestampsMs)
-        if (retimed == records) return
-        saveTemperatureHistory(c, id, retimed)
+        synchronized(temperatureHistoryLock) {
+            val records = loadTemperatureHistory(c, id)
+            if (records.isEmpty()) return
+            val retimed = retimeTemperatureRecords(records, dataNos, provisionalTimestampsMs, correctedTimestampsMs)
+            if (retimed == records) return
+            saveTemperatureHistory(c, id, retimed)
+        }
     }
 
     internal fun retimeTemperatureRecords(
         records: List<TemperatureRecord>,
         dataNos: IntArray,
+        provisionalTimestampsMs: LongArray,
         correctedTimestampsMs: LongArray,
     ): List<TemperatureRecord> {
-        if (records.isEmpty() || dataNos.isEmpty() || dataNos.size != correctedTimestampsMs.size) {
+        if (records.isEmpty() || dataNos.isEmpty() ||
+            dataNos.size != provisionalTimestampsMs.size ||
+            dataNos.size != correctedTimestampsMs.size
+        ) {
             return records
         }
-        val correctedByDataNo = HashMap<Int, Long>(dataNos.size)
+        val mapping = HashMap<Int, Pair<Long, Long>>(dataNos.size)
         dataNos.forEachIndexed { index, dataNo ->
+            val oldTimestampMs = provisionalTimestampsMs[index]
             val timestampMs = correctedTimestampsMs[index]
-            if (dataNo >= 0 && timestampMs > 0L) correctedByDataNo[dataNo] = timestampMs
+            if (dataNo >= 0 && oldTimestampMs > 0L && timestampMs > 0L) {
+                mapping[dataNo] = oldTimestampMs to timestampMs
+            }
         }
-        if (correctedByDataNo.isEmpty()) return records
-        val correctedTimestamps = correctedByDataNo.values.toHashSet()
-        return records
-            .filter { it.dataNo !in correctedByDataNo && it.timestampMs !in correctedTimestamps }
-            .plus(
-                records.filter { it.dataNo in correctedByDataNo }
-                    .map { it.copy(timestampMs = correctedByDataNo.getValue(it.dataNo)) }
-            )
+        if (mapping.isEmpty()) return records
+        val correctedTimestamps = mapping.values.mapTo(HashSet()) { it.second }
+        val moved = records.filter { record ->
+            val target = mapping[record.dataNo]
+            target != null && record.timestampMs == target.first
+        }
+        val kept = records.filter { record ->
+            val target = mapping[record.dataNo]
+            when {
+                target != null && record.timestampMs == target.first -> false
+                // An unrelated record sitting on a corrected minute yields to it; the
+                // correcting sample itself carries the dataNo that maps to that minute.
+                record.timestampMs in correctedTimestamps &&
+                    (target == null || target.second != record.timestampMs) -> false
+                else -> true
+            }
+        }
+        return (kept + moved.map { it.copy(timestampMs = mapping.getValue(it.dataNo).second) })
             .filter { it.timestampMs > 0L && isPlausibleTemperature(it.temperatureC) }
             .distinctBy { it.timestampMs }
             .sortedBy { it.timestampMs }

@@ -21,7 +21,11 @@ class OttaiCorrectionPersistenceWiringTests {
         assertTrue(manager.contains("correctsProvisionalHistory = currentDecision.replacesProvisionalTail || provisionalAnchorShifted"))
         assertFalse(storage.contains("deleteReadingsForSensorAfter"))
         assertTrue(replacement.contains("deleteSensorReadingsAtTimestamps("))
-        assertFalse(replacement.contains("insertDeletedReadings("))
+        // No deletion is invented for the discarded minutes, but a user's own tombstone moves
+        // with its sample instead of being dropped or left to suppress a neighbour.
+        assertTrue(replacement.contains("oldTimestamp in deletedProvisional"))
+        assertTrue(replacement.contains("deleteTombstonesAtTimestamp("))
+        assertTrue(replacement.indexOf("deleteTombstonesAtTimestamp(") < replacement.indexOf("insertDeletedReadings("))
     }
 
     @Test

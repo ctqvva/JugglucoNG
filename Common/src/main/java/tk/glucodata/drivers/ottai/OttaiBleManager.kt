@@ -3506,14 +3506,19 @@ class OttaiBleManager(
      * handler, in arrival order: handing records to the store writes a file, which the BLE
      * callback must not wait for.
      */
-    private fun finishHistoryFrame(readings: List<EmittedReading>, frame: HistoryFrameStates, receivedAtMs: Long) {
+    private fun finishHistoryFrame(
+        readings: List<EmittedReading>,
+        frame: HistoryFrameStates,
+        receivedAtMs: Long,
+        provisionalDating: Boolean,
+    ) {
         if (stop) return
         if (readings.isEmpty()) {
             continueHistoryAfterPayload(frame)
             return
         }
         var settled = frame
-        if (!storeDecodedReadings(readings, live = false)) {
+        if (!storeDecodedReadings(readings, live = false, provisionalDating = provisionalDating)) {
             // Not safely taken by the store: the window must not close over these as delivered.
             val refused = readings.mapTo(HashSet()) { it.dataNo }
             settled = HistoryFrameStates(frame.window, frame.arrived, frame.settled.filterNot { it in refused })
@@ -3636,7 +3641,11 @@ class OttaiBleManager(
             HistoryFrameStates(requestedWindow, plausible.map { r -> r.record.dataNo }, it)
         }
         if (historyStates != null) {
-            handler.post { finishHistoryFrame(emittedReadings, historyStates, receivedAtMs) }
+            // The frame is dated now, but stored later on the handler. If a live callback
+            // makes the anchor reliable in between, this record of the dating it actually got
+            // keeps it from being written as if it had been reliable all along.
+            val provisionalDating = streamStartTimeMs > 0L && !streamStartReliable
+            handler.post { finishHistoryFrame(emittedReadings, historyStates, receivedAtMs, provisionalDating) }
             return
         }
         if (emittedReadings.isNotEmpty()) {
@@ -4073,13 +4082,27 @@ class OttaiBleManager(
     }
 
     /** False when the store refused the readings outright; see [onHistoryNotStored] for a later failure. */
-    private fun storeDecodedReadings(readings: List<EmittedReading>, live: Boolean): Boolean {
+    private fun storeDecodedReadings(
+        readings: List<EmittedReading>,
+        live: Boolean,
+        provisionalDating: Boolean = false,
+    ): Boolean {
         val id = SerialNumber ?: return true
+        // A frame decoded against the provisional anchor keeps that dating even if a live
+        // callback has since made the anchor reliable: write it where the reliable anchor
+        // says it belongs instead of letting it look reliable after the fact.
+        val effective = if (provisionalDating && !live && streamStartReliable && streamStartTimeMs > 0L) {
+            readings.map { reading ->
+                reading.copy(sampleMs = streamStartTimeMs + reading.dataNo.toLong() * RECORD_INTERVAL_MS)
+            }
+        } else {
+            readings
+        }
         // Temperature is keyed by sample time and deduped on write, so keep it for every
         // accepted reading — a live sample whose glucose is a re-send of one already in
         // Room still carries a temperature the stats card wants.
-        storeTemperatures(id, readings)
-        val toPersist = readings.filter { it.persist }
+        storeTemperatures(id, effective)
+        val toPersist = effective.filter { it.persist }
         if (toPersist.isEmpty()) return true
         var accepted = true
         val correction = toPersist.lastOrNull { live && it.correctsProvisionalHistory }
@@ -4115,6 +4138,12 @@ class OttaiBleManager(
                     values,
                     rawValues,
                     HistoryOperationCompletion { stored ->
+                        if (!stored) {
+                            // The frame is already settled off the hole ledger; put it back so
+                            // a bounded retry can still recover these records.
+                            val failed = toPersist.map { it.dataNo }
+                            handler.post { onHistoryNotStored(failed) }
+                        }
                         onProvisionalHistoryWriteFinished(id, stored)
                     },
                 )
@@ -4303,6 +4332,7 @@ class OttaiBleManager(
                                     context,
                                     id,
                                     repair.dataNos,
+                                    repair.provisionalTimestamps,
                                     repair.correctedTimestamps,
                                 )
                             }.onFailure { Log.stack(TAG, "retime Ottai temperature", it) }
