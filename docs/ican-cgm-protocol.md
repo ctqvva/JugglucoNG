@@ -403,9 +403,11 @@ V01.02.01.00_B0001) settles the write sequence:
   intervening `F6` read. That establishes when the new state was first *seen*, not that the device
   needs 64 s to commit — an immediate `0xFFFF` read-back after the last ack is therefore not proof
   of failure, and the write result should be kept separate from eventual code-state confirmation.
-* The 48-byte wire payload is not the 25×4-byte table; the bundled keys do not decrypt it (CBC with
-  the four bundled keys, zero/auth IVs, per-chunk attempts: no padding, no float structure). The
-  server input and the native transform remain open (§11).
+* The 48-byte wire payload is not the 25×4-byte table. Earlier attempts to decrypt it under CBC
+  with the bundled session keys (zero/auth IVs, per-chunk, no padding, no float structure) are
+  historical: the F2 writer is AES-128-ECB with the provisioning key over the aux XOR data
+  plaintext, not CBC with a session key (`ICanHealthCorrectCode`, §8). The server-supplied table
+  behind this capture is still unknown, so it cannot yet be re-encrypted byte-for-byte.
 
 ## 7. Session clock
 
