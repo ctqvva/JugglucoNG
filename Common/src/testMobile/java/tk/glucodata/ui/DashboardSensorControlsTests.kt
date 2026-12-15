@@ -2,12 +2,15 @@ package tk.glucodata.ui
 
 import android.app.Application
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.center
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
@@ -140,5 +144,62 @@ class DashboardSensorControlsTests {
             assertEquals(top, landedY, 1f)
             assertEquals(bottom, displacedY, 1f)
         }
+    }
+
+    @Test fun reorderArrowsFollowLivePanelForegroundWithoutReopening() {
+        var choices by mutableStateOf(
+            listOf(
+                DashboardSensorChoice("first", "First sensor", true, 0xFFC599DB.toInt()),
+                DashboardSensorChoice("second", "Second sensor", true, 0xFFBD8550.toInt())
+            )
+        )
+        val darkPanel = Color(0xFF43516B)
+        val lightPanel = Color(0xFF59F4B1)
+        val lightInk = Color(0xFFDCE9FF)
+        val darkInk = Color(0xFF00543B)
+        var panel by mutableStateOf(darkPanel)
+        var ink by mutableStateOf(lightInk)
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                CompositionLocalProvider(LocalContentColor provides ink) {
+                    DashboardSensorControlsContent(
+                        visible = choices,
+                        onReorder = { _, _ ->
+                            choices = choices.reversed()
+                            panel = lightPanel
+                            ink = darkInk
+                        },
+                        onToggle = {},
+                        onColorChange = { _, _ -> },
+                        containerColor = panel,
+                    )
+                }
+            }
+        }
+        fun assertArrowColor(label: String, expected: Color) {
+            val pixels = compose.onNode(hasContentDescription(label) and hasClickAction())
+                .captureToImage().toPixelMap()
+            var matches = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                if (kotlin.math.abs(pixel.red - expected.red) < 0.04f &&
+                    kotlin.math.abs(pixel.green - expected.green) < 0.04f &&
+                    kotlin.math.abs(pixel.blue - expected.blue) < 0.04f) matches++
+            }
+            assertTrue("$label did not draw the current panel foreground", matches > 0)
+        }
+        assertArrowColor("Move up", lightInk)
+        assertArrowColor("Move down", lightInk)
+        compose.onNode(hasContentDescription("Move up") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertArrowColor("Move up", darkInk)
+        assertArrowColor("Move down", darkInk)
+        compose.runOnIdle {
+            panel = darkPanel
+            ink = lightInk
+        }
+        compose.waitForIdle()
+        assertArrowColor("Move up", lightInk)
+        assertArrowColor("Move down", lightInk)
     }
 }
