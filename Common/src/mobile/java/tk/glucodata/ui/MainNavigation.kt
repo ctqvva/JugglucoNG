@@ -872,6 +872,21 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
             dashboardViewModel.setCollectionMode(DashboardViewModel.CollectionMode.INACTIVE)
         }
     }
+    // Keep collection jobs alive across same-mode routes (e.g. settings/alerts -> dashboard),
+    // but refresh dashboard settings off-main so edits saved outside DashboardViewModel
+    // (such as very-low/very-high alert thresholds) propagate immediately.
+    var lastSettingsRoute by remember { mutableStateOf(currentRoute) }
+    var lastSettingsCollectionMode by remember { mutableStateOf(targetCollectionMode) }
+    LaunchedEffect(currentRoute, targetCollectionMode, dashboardViewModel) {
+        val routeChanged = currentRoute != lastSettingsRoute
+        val sameActiveMode = targetCollectionMode != DashboardViewModel.CollectionMode.INACTIVE &&
+            targetCollectionMode == lastSettingsCollectionMode
+        lastSettingsRoute = currentRoute
+        lastSettingsCollectionMode = targetCollectionMode
+        if (routeChanged && sameActiveMode) {
+            dashboardViewModel.refreshSettings()
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         dashboardViewModel.onResume()

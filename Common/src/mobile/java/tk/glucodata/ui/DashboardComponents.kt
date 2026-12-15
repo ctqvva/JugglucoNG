@@ -2330,7 +2330,13 @@ fun CalibrationsCard(
     }
     
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val dateFormatter = androidx.compose.runtime.remember { java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()) }
+    val currentLocale = java.util.Locale.getDefault()
+    val currentTimeZoneId = java.util.TimeZone.getDefault().id
+    val dateFormatter = androidx.compose.runtime.remember(currentLocale, currentTimeZoneId) {
+        java.text.SimpleDateFormat("MMM d, HH:mm", currentLocale).apply {
+            timeZone = java.util.TimeZone.getTimeZone(currentTimeZoneId)
+        }
+    }
     val format = if (isMmol) "%.1f" else "%.0f"
     
     // Pending delete for undo
@@ -2497,9 +2503,8 @@ fun CalibrationsCard(
                                 val formattedTimestamp = remember(cal.timestamp, dateFormatter) {
                                     dateFormatter.format(java.util.Date(cal.timestamp))
                                 }
-                                val formattedValues = remember(sensorValue, cal.userValue, format) {
-                                    val locale = java.util.Locale.getDefault()
-                                    "${String.format(locale, format, sensorValue)} → ${String.format(locale, format, cal.userValue)}"
+                                val formattedValues = remember(sensorValue, cal.userValue, format, currentLocale) {
+                                    "${String.format(currentLocale, format, sensorValue)} → ${String.format(currentLocale, format, cal.userValue)}"
                                 }
                                 DashboardCalibrationRowContent(
                                     timestamp = formattedTimestamp,
