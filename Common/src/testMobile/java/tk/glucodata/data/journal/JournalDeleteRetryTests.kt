@@ -146,6 +146,17 @@ class JournalDeleteRetryTests {
             nowMillis + NightscoutDeleteRetry.TRANSIENT_BACKOFF_MAX_MILLIS,
             NightscoutDeleteRetry.summarize(listOf(cooling), "", nowMillis).nextRetryAt
         )
+        // A blocked endpoint postpones the due row too, so no wake is booked every second.
+        val endpointHeld = cooling.copy(
+            nsRemoteId = "jng-j-held-63",
+            attempts = 2,
+            nextRetryAt = nowMillis + 120_000L,
+            lastErrorCode = 503,
+        )
+        assertEquals(
+            nowMillis + 120_000L,
+            NightscoutDeleteRetry.summarize(listOf(due, endpointHeld), "", nowMillis).nextRetryAt
+        )
     }
 
     @Test

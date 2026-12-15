@@ -252,10 +252,9 @@ internal object NightscoutDeleteRetry {
             val kind = DeleteFailureKind.fromStorage(tomb.failureKind)
             if (kind == DeleteFailureKind.AUTH) authBlocked = true
             if (kind == DeleteFailureKind.CONFIG) configBlocked = true
-            val effective = maxOf(
-                effectiveRetryAt(tomb, nowMillis),
-                if (isEndpointWideFailure(kind, tomb.lastErrorCode) || kind == DeleteFailureKind.NONE) endpointUntil else 0L
-            )
+            // An active endpoint hold blocks every deletion in the pass, so it also postpones
+            // every row here; otherwise a due row would book a wake every second during it.
+            val effective = maxOf(effectiveRetryAt(tomb, nowMillis), endpointUntil)
             if (effective > nowMillis) {
                 if (earliestRetryAt == 0L || effective < earliestRetryAt) earliestRetryAt = effective
             } else {
