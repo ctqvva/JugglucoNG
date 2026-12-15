@@ -4,6 +4,8 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -82,6 +86,7 @@ import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ExpressiveMotion
+import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.viewmodel.SensorViewModel
 
 internal data class DashboardSensorControlsAnchor(
@@ -294,15 +299,14 @@ internal data class DashboardSensorChoice(
     val customColor: Boolean = false
 )
 
-private class SensorMove(val serial: String, val step: Int)
+private class SensorMove(val serial: String, val previousOrder: List<String>)
 
 private class SensorRowActions(
     val canToggle: Boolean,
     val showTwoMoveSlots: Boolean,
     val onMoveUp: (() -> Unit)?,
     val onMoveDown: (() -> Unit)?,
-    val lastMove: SensorMove?,
-    val animateArrow: Boolean
+    val moveContentColor: Color
 )
 
 @Composable
@@ -319,18 +323,28 @@ internal fun DashboardSensorControlsContent(
     val reorder by rememberUpdatedState(onReorder)
     val toggle by rememberUpdatedState(onToggle)
     val backdrop by rememberUpdatedState(containerColor)
+    // Pass the live panel foreground through movable row content, not a cached icon default.
+    val moveContentColor = sensorMoveForeground(LocalContentColor.current, containerColor, MaterialTheme.colorScheme.onSurface)
     var colorSensorId by remember { mutableStateOf<String?>(null) }
     var lastMove by remember { mutableStateOf<SensorMove?>(null) }
     var orderBeforeDrop by remember { mutableStateOf<List<String>?>(null) }
     val serialOrder = visible.map { it.serial }
     val applyingDrop = orderBeforeDrop?.let { it != serialOrder } == true
+    // Clear the transient backing after the authoritative order arrives and settles.
+    val pendingMove = lastMove
+    LaunchedEffect(pendingMove, serialOrder) {
+        if (pendingMove != null) {
+            delay(if (pendingMove.previousOrder != serialOrder) 320L else 2_000L)
+            if (lastMove === pendingMove) lastMove = null
+        }
+    }
     SideEffect {
         if (applyingDrop) orderBeforeDrop = null
     }
     val placementMotion = remember {
         BoundsTransform { _, _ ->
             // ReorderableColumn already moves and settles rows during a drag.
-            if (lastMove != null) ExpressiveMotion.defaultSpatial() else snap()
+            if (lastMove != null) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 800f) else snap()
         }
     }
     val view = LocalView.current
@@ -340,7 +354,7 @@ internal fun DashboardSensorControlsContent(
         val source = currentOrder.getOrNull(from) ?: return
         val target = currentOrder.getOrNull(to) ?: return
         if (source.serial == target.serial) return
-        lastMove = if (fromArrow) SensorMove(source.serial, to - from) else null
+        lastMove = if (fromArrow) SensorMove(source.serial, currentOrder.map { it.serial }) else null
         orderBeforeDrop = if (fromArrow) null else currentOrder.map { it.serial }
         reorder(source.serial, target.serial)
     }
@@ -401,8 +415,7 @@ internal fun DashboardSensorControlsContent(
                                 showTwoMoveSlots = visible.size > 2,
                                 onMoveUp = onMoveUp,
                                 onMoveDown = onMoveDown,
-                                lastMove = feedback,
-                                animateArrow = lastMove != null
+                                moveContentColor = moveContentColor
                             ),
                             sensor,
                             if (canDrag) Modifier.draggableHandle(
@@ -421,7 +434,7 @@ internal fun DashboardSensorControlsContent(
                             ))
                                 .revealSensorControl(revealBottom)
                                 // Only the foreground row needs a backing during a tap swap.
-                                .then(if (feedback == null) Modifier else Modifier.background(containerColor))
+                                .then(if (feedback == null) Modifier else Modifier.clip(RoundedCornerShape(20.dp)).background(containerColor))
                         )
                     }
                 }
@@ -475,12 +488,12 @@ private fun DashboardSensorControlRow(
             val up = actions.onMoveUp
             val down = actions.onMoveDown
             if (actions.showTwoMoveSlots) {
-                SensorMoveSlot(-1, actions.lastMove?.takeIf { it.step == -1 }, up)
-                SensorMoveSlot(1, actions.lastMove?.takeIf { it.step == 1 }, down)
+                SensorMoveSlot(-1, actions.moveContentColor, up)
+                SensorMoveSlot(1, actions.moveContentColor, down)
             } else {
                 val onClick = up ?: down
                 if (onClick != null) {
-                    SensorMoveButton(if (up != null) -1 else 1, actions.lastMove, onClick, actions.animateArrow)
+                    SensorMoveButton(if (up != null) -1 else 1, actions.moveContentColor, onClick)
                 }
             }
         }
@@ -500,53 +513,38 @@ private fun DashboardSensorControlRow(
     }
 }
 
+/** Reorder arrows belong to the sensor panel, not the global neutral surface. */
+internal fun sensorMoveForeground(preferred: Color, backdrop: Color, fallback: Color): Color =
+    preferred.readableOn(backdrop, fallback, minRatio = 3f)
+
 @Composable
-private fun SensorMoveSlot(step: Int, lastMove: SensorMove?, onClick: (() -> Unit)?) {
+private fun SensorMoveSlot(step: Int, contentColor: Color, onClick: (() -> Unit)?) {
     if (onClick == null) Box(Modifier.size(48.dp))
-    else SensorMoveButton(step, lastMove, onClick)
+    else SensorMoveButton(step, contentColor, onClick)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SensorMoveButton(
     step: Int,
-    lastMove: SensorMove?,
+    contentColor: Color,
     onClick: () -> Unit,
-    animateDirection: Boolean = false
 ) {
-    var confirming by remember { mutableStateOf(false) }
-    LaunchedEffect(lastMove) {
-        confirming = lastMove != null
-        if (lastMove != null) {
-            delay(120L)
-            confirming = false
-        }
-    }
-    val turn = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 180f else -180f
-    val targetAngle = if (step < 0) 0f else turn
-    val angle by animateFloatAsState(
-        targetValue = targetAngle,
-        animationSpec = if (animateDirection) ExpressiveMotion.defaultSpatial() else snap(),
-        label = "SensorMoveArrowDirection"
-    )
-    val feedback by animateFloatAsState(
-        targetValue = if (confirming) 0.12f else 0f,
-        animationSpec = ExpressiveMotion.fastEffects(),
-        label = "SensorMoveStateLayer"
-    )
-    val shapes = IconButtonDefaults.shapes()
-    val contentColor = LocalContentColor.current
+    // The row already travels to its new slot; a second rotation spring obscures
+    // the current action during the swap.
+    val targetAngle = if (step < 0) 0f else 180f
     val label = stringResource(if (step < 0) R.string.food_move_up else R.string.food_move_down)
     IconButton(
         onClick = onClick,
         modifier = Modifier.semantics { contentDescription = label },
-        shapes = if (confirming) shapes.copy(shape = shapes.pressedShape) else shapes,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = contentColor.copy(alpha = feedback))
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.iconButtonColors(contentColor = contentColor),
     ) {
         Icon(
             Symbols.ArrowUpwardFilled,
             contentDescription = null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = if (animateDirection) angle else targetAngle }
+            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = targetAngle },
+            tint = contentColor,
         )
     }
 }

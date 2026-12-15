@@ -1,5 +1,7 @@
 package tk.glucodata.ui.stats
 
+import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.animation.AnimatedContent
@@ -1119,6 +1121,7 @@ internal fun PinnedMetricChip(
         animationSpec = ExpressiveMotion.defaultEffects(),
         label = "pinnedMetricTone"
     )
+    val tileBackground = tone.copy(alpha = 0.11f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
     // The click has to be applied after the clip, not by the caller before it: a
     // `clickable` outside the chip's own shape draws a rectangular ripple, which is why
     // pressing the chip lit up square corners around a rounded card.
@@ -1129,7 +1132,7 @@ internal fun PinnedMetricChip(
                 scaleY = pressScale
             }
             .clip(shape)
-            .background(tone.copy(alpha = 0.11f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh))
+            .background(tileBackground)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -1152,7 +1155,7 @@ internal fun PinnedMetricChip(
             Text(
                 text = spec.title,
                 style = MaterialTheme.typography.labelSmall.scalePinnedStyle(contentScale),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.semanticReadableOn(tileBackground, minRatio = DashboardMutedContrastFloor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { titleWhole = !it.hasVisualOverflow && !it.isLineEllipsized(0) }
@@ -1175,7 +1178,7 @@ internal fun PinnedMetricChip(
                         maxFontSize = valueStyle.fontSize,
                         stepSize = 0.25.sp
                     ),
-                    color = tone,
+                    color = tone.semanticReadableOn(tileBackground, minRatio = DashboardMutedContrastFloor),
                     maxLines = 1,
                     softWrap = false,
                     // Whole means nothing clipped. Auto-size exists so the value never

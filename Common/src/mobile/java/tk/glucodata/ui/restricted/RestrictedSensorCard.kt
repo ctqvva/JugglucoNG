@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +72,9 @@ import tk.glucodata.ui.AnimatedHourglassIcon
 import tk.glucodata.ui.CustomCalendarIcon
 import tk.glucodata.ui.StatusPalette
 import tk.glucodata.ui.lifetimeEndMs
+import tk.glucodata.ui.util.contrastRatio
+import tk.glucodata.ui.util.keepOverlayReadable
+import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.viewmodel.SensorInfo
 import tk.glucodata.ui.viewmodel.SensorViewModel
 
@@ -96,12 +98,6 @@ internal class SensorLife(
     /** An Anytime CT5 still running past its advisory expected end: not ended. */
     val overrun: Boolean,
 )
-
-/** WCAG contrast ratio between two opaque colours. */
-private fun contrastRatio(a: Color, b: Color): Float {
-    val (light, dark) = a.luminance().let { la -> b.luminance().let { lb -> if (la > lb) la to lb else lb to la } }
-    return (light + 0.05f) / (dark + 0.05f)
-}
 
 /** Null when the start is unset or bogus: nothing about the wear is known then. */
 @Composable
@@ -139,16 +135,18 @@ internal fun sensorLife(sensor: SensorInfo): SensorLife? {
         scheme.onTertiaryContainer
     } else {
         listOf(scheme.onPrimaryContainer, scheme.onSurface).maxBy { contrastRatio(it, container) }
-    }
+    }.readableOn(container, scheme.onSurface)
+    // The same lifetime wash sits under the restricted name and the full-card wear bar.
+    val fill = when {
+        lifecycle.progress > 0.95f -> scheme.error
+        lifecycle.progress > 0.80f -> scheme.tertiary
+        else -> StatusPalette.sensorLifeFill
+    }.copy(alpha = 0.25f).keepOverlayReadable(container, content)
     return SensorLife(
         progress = lifecycle.progress,
         containerColor = container,
         contentColor = content,
-        fillColor = when {
-            lifecycle.progress > 0.95f -> scheme.error
-            lifecycle.progress > 0.80f -> scheme.tertiary
-            else -> StatusPalette.sensorLifeFill
-        }.copy(alpha = 0.25f),
+        fillColor = fill,
         daysText = lifecycle.daysText,
         currentDay = lifecycle.currentDay,
         hoursLeft = lifecycle.remainingHours.takeIf { now < endMs && it in 0L..24L },

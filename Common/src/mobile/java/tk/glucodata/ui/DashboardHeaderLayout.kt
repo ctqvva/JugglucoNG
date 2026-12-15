@@ -1,5 +1,10 @@
 package tk.glucodata.ui
 
+import androidx.compose.ui.graphics.compositeOver
+import tk.glucodata.ui.util.readableOn
+import tk.glucodata.ui.util.keepOverlayReadable
+import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -302,14 +307,26 @@ internal fun DashboardSensorPanel(
     // A sensor turning "expiring" fades into its warning colours instead of jumping to them.
     val animatedContainerColor by animateColorAsState(
         targetValue = containerColor,
-        animationSpec = ExpressiveMotion.slowEffects(),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "SensorPanelContainer"
     )
-    val animatedContentColor by animateColorAsState(
+    val requestedContentColor by animateColorAsState(
         targetValue = contentColor,
-        animationSpec = ExpressiveMotion.slowEffects(),
+        animationSpec = ExpressiveMotion.defaultEffects(),
         label = "SensorPanelContent"
     )
+    val animatedContentColor = requestedContentColor.readableOn(animatedContainerColor, MaterialTheme.colorScheme.onSurface)
+    val rawLifeTint by animateColorAsState(
+        targetValue = when {
+            progress > 0.95f -> MaterialTheme.colorScheme.error
+            progress > 0.80f -> MaterialTheme.colorScheme.tertiary
+            else -> StatusPalette.sensorLifeFill
+        }.copy(alpha = SensorLifeFillAlpha),
+        animationSpec = ExpressiveMotion.defaultEffects(),
+        label = "SensorLifeFillColor"
+    )
+    val lifeTint = rawLifeTint.keepOverlayReadable(animatedContainerColor, animatedContentColor)
+    val filledBackground = lifeTint.compositeOver(animatedContainerColor)
     val expandLabel = controlsExpanded?.let {
         stringResource(if (it) R.string.show_less else R.string.show_more)
     }
@@ -357,7 +374,7 @@ internal fun DashboardSensorPanel(
         shape = panelShape,
         interactionSource = interactionSource
     ) {
-        Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress)) {
+        Box(modifier = Modifier.fillMaxSize().then(anchorModifier).sensorLifeFill(progress, lifeTint)) {
             val showReadouts = noiseLevel > 0f || readingMillis != null
             val showRemainingHours = hoursRemaining in 0L..24L
             Column(
@@ -380,6 +397,8 @@ internal fun DashboardSensorPanel(
                         noiseLevel = noiseLevel,
                         readingMillis = readingMillis,
                         contentColor = animatedContentColor,
+                        backgroundColor = animatedContainerColor,
+                        otherBackground = filledBackground,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -390,7 +409,9 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f)
+                        color = animatedContentColor.copy(alpha = 0.7f).semanticReadableOn(animatedContainerColor, minRatio = DashboardMutedContrastFloor, otherBackground = filledBackground),
+                        backgroundColor = animatedContainerColor,
+                        otherBackground = filledBackground
                     )
                 }
 
@@ -418,13 +439,13 @@ internal fun DashboardSensorPanel(
                                 // Turns faster as the last hours run out.
                                 val duration = (500 + (1500 * (hoursRemaining / 24f))).toInt().coerceAtLeast(500)
                                 AnimatedHourglassIcon(
-                                    color = animatedContentColor.copy(alpha = 0.8f),
+                                    color = animatedContentColor.copy(alpha = 0.8f).readableOn(animatedContainerColor, animatedContentColor, minRatio = 3f, otherBackground = filledBackground),
                                     modifier = Modifier.size(SensorPanelIconSize),
                                     cycleDuration = duration
                                 )
                             } else {
                                 CustomCalendarIcon(
-                                    color = animatedContentColor.copy(alpha = 0.6f),
+                                    color = animatedContentColor.copy(alpha = 0.6f).readableOn(animatedContainerColor, animatedContentColor, minRatio = 3f, otherBackground = filledBackground),
                                     modifier = Modifier
                                         .size(SensorPanelIconSize)
                                         .padding(SensorPanelDrawnIconInset),
@@ -451,17 +472,8 @@ private fun CornerSize.scaledBy(scale: Float): CornerSize =
  * leading edge is rounded like the cards around it rather than cut square through the text.
  */
 @Composable
-private fun Modifier.sensorLifeFill(progress: Float): Modifier {
-    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.slowEffects(), label = "SensorLifeFill")
-    val color by animateColorAsState(
-        targetValue = when {
-            progress > 0.95f -> MaterialTheme.colorScheme.error
-            progress > 0.80f -> MaterialTheme.colorScheme.tertiary
-            else -> StatusPalette.sensorLifeFill
-        }.copy(alpha = SensorLifeFillAlpha),
-        animationSpec = ExpressiveMotion.slowEffects(),
-        label = "SensorLifeFillColor"
-    )
+private fun Modifier.sensorLifeFill(progress: Float, color: Color): Modifier {
+    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), ExpressiveMotion.defaultEffects(), label = "SensorLifeFill")
     return drawBehind {
         val width = size.width * fill.coerceIn(0f, 1f)
         if (width <= 0f) return@drawBehind
@@ -511,6 +523,8 @@ private fun SensorNameLine(
     cloneTransport: CloneTransport?,
     activeSensors: List<String>,
     color: Color,
+    backgroundColor: Color,
+    otherBackground: Color,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -571,7 +585,7 @@ private fun SensorNameLine(
                         ExpressiveMotion.defaultEffects(),
                         label = "SensorDot"
                     )
-                    Box(Modifier.size(6.dp).background(accent, CircleShape))
+                    Box(Modifier.size(6.dp).background(accent.semanticReadableOn(backgroundColor, minRatio = 3f, otherBackground = otherBackground), CircleShape))
                     if (index < activeSensors.lastIndex) Spacer(Modifier.width(4.dp))
                 }
             }

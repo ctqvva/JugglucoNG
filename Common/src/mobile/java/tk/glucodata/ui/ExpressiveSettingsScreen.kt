@@ -462,7 +462,7 @@ fun ExpressiveSettingsScreen(
 
         // === GENERAL === (no label)
         item(key = "general_group") {
-            val generalColor = MaterialTheme.colorScheme.primary
+            val generalColor = MaterialTheme.colorScheme.secondary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.theme_title),
@@ -498,7 +498,7 @@ fun ExpressiveSettingsScreen(
 
         // === EVERYDAY === (no label)
         item(key = "everyday_group") {
-            val everydayColor = MaterialTheme.colorScheme.primary
+            val everydayColor = MaterialTheme.colorScheme.secondary
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.padding(top = 8.dp)
@@ -638,7 +638,7 @@ fun ExpressiveSettingsScreen(
         item(key = "sharing_label") { SectionLabel(stringResource(R.string.settings_section_sharing)) }
 
         item(key = "sharing_group") {
-            val sharingColor = MaterialTheme.colorScheme.tertiary
+            val sharingColor = MaterialTheme.colorScheme.secondary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.settings_phone_apps_title),
@@ -757,7 +757,7 @@ fun ExpressiveSettingsScreen(
         item(key = "devices_label") { SectionLabel(stringResource(R.string.settings_section_devices)) }
 
         item(key = "devices_group") {
-            val devicesColor = MaterialTheme.colorScheme.primary
+            val devicesColor = MaterialTheme.colorScheme.secondary
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsItem(
                     title = stringResource(R.string.watches),
@@ -1295,7 +1295,7 @@ internal fun PredictionAnalysisSettingsGroup(
                 checked = adaptiveEnabled,
                 onCheckedChange = onAdaptiveEnabledChange,
                 icon = Symbols.AutoAwesomeFilled,
-                iconTint = MaterialTheme.colorScheme.tertiary,
+                iconTint = MaterialTheme.colorScheme.secondary,
                 position = CardPosition.BOTTOM,
                 enabled = predictionEnabled,
                 searchAnchor = SettingsSearchAnchors.PREDICTION_ADAPTIVE,

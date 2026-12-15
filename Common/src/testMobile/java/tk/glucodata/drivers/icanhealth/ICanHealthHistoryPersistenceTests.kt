@@ -670,6 +670,40 @@ class ICanHealthHistoryPersistenceTests {
         }
     }
 
+    @Test fun temperatureProbeWaitsForFreshLiveIdleWindowAndNeverStartsDuringGlucoseRecovery() {
+        val timestamp = installEdge(runningSequence, 0)
+        set("modernHistoryAvailable", true)
+        set("lastHandledLiveSequence", runningSequence)
+        set("lastHandledLiveTimestampMs", timestamp)
+        set("lastLiveGlucoseElapsedMs", android.os.SystemClock.elapsedRealtime())
+        set("shouldRequestAuthenticatedHistoryBackfill", false)
+        call("maybeRequestTemperatureHistory")
+        assertTrue(radio().writes.isEmpty())
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        set("shouldRequestAuthenticatedHistoryBackfill", true)
+        call("maybeRequestTemperatureHistory")
+        assertTrue(radio().writes.isEmpty())
+        set("shouldRequestAuthenticatedHistoryBackfill", false)
+        call("maybeRequestTemperatureHistory")
+        assertEquals(1, radio().writes.size)
+        assertEquals(1, radio().writes.single()[2].toInt())
+        assertTrue(get("temperatureProbeActive") as Boolean)
+        complete()
+        assertFalse(get("temperatureProbeActive") as Boolean)
+        call("maybeRequestTemperatureHistory")
+        assertEquals(1, radio().writes.size)
+    }
+
+    @Test fun temperatureStoreDoesNotResolveShortAliasBySidecarContents() {
+        val now = System.currentTimeMillis()
+        val sample = ICanTemperatureStore.Sample(now, 34.5f)
+        ICanTemperatureStore.append(context, sensor, listOf(sample))
+        assertEquals(listOf(sample), ICanTemperatureStore.load(context, sensor))
+        val alias = ICanHealthConstants.nativeShortSensorAlias(sensor)!!
+        assertTrue(ICanTemperatureStore.load(context, alias).isEmpty())
+    }
+
     @Test fun aNewLiveGapAfterACompletedCatchUpIsRequestedImmediately() {
         roomFails = false
         val now = System.currentTimeMillis()

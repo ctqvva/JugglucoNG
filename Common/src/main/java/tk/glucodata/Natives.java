@@ -238,6 +238,8 @@ public class Natives {
         public static native int getfirstNum(long ptr);
 
         public static native int getlastNum(long ptr);
+        public static native boolean validNumRange(long ptr, int start, int end, int firstTime);
+        public static native boolean validNumReference(int label, int meal);
 
         public static native int getlastpolledNum(long ptr);
 

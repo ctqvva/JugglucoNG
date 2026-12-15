@@ -51,7 +51,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Queue;
 
 import androidx.annotation.NonNull;
@@ -313,168 +312,176 @@ static private void errorm(String mess) {
     Applic.Toaster(mess);
     }
 static final int sendchunk = 50;
-private int[] sendgoal = {0,0};
+final int[] sendgoal = {0,0};
 public long receivedmessage=0L;
 class IQlisten implements IQApplicationEventListener {
-@Override
-public void onMessageReceived(IQDevice device, IQApp app, List<Object> message, IQMessageStatus status) {
-    if (status != IQMessageStatus.SUCCESS) {
-   {if(doLog) {Log.i(LOG_ID,"onMessageReceived failt");};};
-   return;
-    }
-    if (message.size() == 0) {
-   {if(doLog) {Log.i(LOG_ID,"onMessageReceived size==0");};};
-   return;
-    }
-
-    for (Object o : message) {
-   if (!(o instanceof List<?>)) {
-       Log.e(LOG_ID,"onMessageReceived  no instance of List<?>: " + o.getClass().getName());
-       continue;
-   }
-   receivedmessage=System.currentTimeMillis();
-
-    List<?> li = (List<?>) o;
-   int kind=(Integer) li.get(0);
-  log("onMessageReceived " + kind);
-    switch (li.size()) {
-       case 1:
-       case 2:
-           switch(kind) {
-              case GOTSTOPALARM:
-              case COLORBLACK:break;
-              case RECEIVEDPRECISION:
-                Natives.setshouldsendlabels(false);
-                break;
-              case DIDSETENDNUM:break;
-              case GOTGLUCOSE:gotgotglucose=true;break;
-              case RECEIVEDCUTS: Natives.setsendcuts(false);break;
-/*              case RECEIVEDUNITS: 
-                 {if(doLog) {Log.i(LOG_ID,"RECEIVEDUNITS");};};
-                 setSending(false);
-                 sync();
-                 return; */
-    //           case RECEIVEDLABELS:Natives.havesendlabels();
-              case START: 
-                 setSending(false);
-                 if(li.size()==1||((Boolean)li.get(1))==false) {
-                     if(startglucose())
-                         return;
-                       }
-                 else {
-                    givebase0nums();
-                    return;
+    @Override
+    public void onMessageReceived(IQDevice device, IQApp app, List<Object> message, IQMessageStatus status) {
+        if (status != IQMessageStatus.SUCCESS) return;
+        try {
+            if (message != null) {
+                for (Object entry : message) {
+                    try {
+                        if (!(entry instanceof List<?> command) || !validCommand(command)) {
+                            Log.e(LOG_ID, "Ignoring malformed or unsupported Garmin command");
+                            continue;
+                        }
+                        receivedmessage = System.currentTimeMillis();
+                        if (dispatch(command)) return; // A reply already owns the send queue.
+                    } catch (RuntimeException error) {
+                        Log.e(LOG_ID, "Garmin command failed: " + error.getClass().getSimpleName());
                     }
-                 break;
-              case STOP: stopglucose();break;
-              case STRING: infostr = (String) li.get(1); break;
-              case SENDERROR:senderror((Integer) li.get(1));break;
-              case STOPALARM: Notify.stopalarmnotsend(false);break;
-//              case ASKLOWEST: givebase0nums();break;
-              };
-
-              break;
-
-   case 3: {
-       int base =(Integer) li.get(1);
-      int num=(Integer)li.get(2);
-      switch(kind) {
-    //          case HAVENUMS:    sendmessage(Arrays.asList(NUMS, base,getlastnum(base))); break;
-          case SETENDNUM:{
-             numio.setlastnum(base,num);
-             };break;
-          case DELETE: {
-             log("DELETE "+base+" "+num);
-             numio.delete(base,num);
-             Applic.app.redraw();
-             realsendmessage(Arrays.asList(DELETED,base, num)); 
-             return;
-             }
-          case NOMORENUMS: {
-             int last=(Integer)li.get(2);
-             log("NOMORENUMS "+base+ " "+last);
-             numio.updated(base,last);
-             Applic.app.redraw();
-
-             }
-             ;break;
-          };
-      };break;
-   case 4: {
-//   Communications.transmit([GOTNUMS,base,begin,end],
-       int base=(Integer)li.get(1);
-       int begin = (Integer) li.get(2), end = (Integer) li.get(3);
-       switch (kind) {
-          case DELETED: 
-              log("DELETED "+base+" "+begin+"-"+end); 
-              break;
-          case GOTNUMS: {
-              if(!backchanged[base])
-                 Natives.setchangedNumLater(numio.numptrs[base],end);
-              final var sgoal=sendgoal[base];
-              log("GOTNUMS "+base+ " "+begin+"-"+end+" sendgoal="+sgoal);
-              if(sgoal > end) {
-                 putnums(base,end, sgoal);
-                 return;
-                 }
-              else {
-                 sendgoal[base]=0;
-                 if(base==0) {
-                    if(Natives.shouldsendlabels())  {
-                       setSending(false);
-                       sendlabels();
-                       return;
-                       }
-                    }
-                 }
-          }
-          ;
-          break;
-       }
-       }; break;
-
-   case 5: 
-       int type = kind;
-       int base= (Integer) li.get(1);
-       int size = (Integer) li.get(2);
-       int  end= (Integer) li.get(3);
-   switch (type) {
-       case HAVENUMS:    
-          log("HAVENUMS "+ base+" "+size+" "+end);
-          if((end- size)>numio.getlastnum(base)) {
-             realgetnums(base) ;
-             return;
-             }
-
-       case NUMS: {
-          log("NUMS "+ base+" "+size+" "+end);
-          List<Object> gegs = (List<Object>) li.get(4);
-          log("mess: "+gegs);
-           if (size != gegs.size()) {
-             errorm("input said " + size + " got " + gegs.size());
-             continue;
-             }
-         int datiter = end - gegs.size(),start=datiter;
-          ListIterator<List<Number>> iter = ((List<List<Number>>) li.get(4)).listIterator();
-          while (iter.hasNext())
-             numio.writeAr(base,datiter++, iter.next());
-          
-          numio.updatedstartend(base,start,datiter);
-          realsendmessage(Arrays.asList(MORENUMS,base, datiter));
-          return;
-          }
-      } ; break;
-   default:
-       errorm("Don't know messages of size="+  li.size());
-       break;
+                }
+            }
+        } catch (RuntimeException error) {
+            Log.e(LOG_ID, "Garmin message failed: " + error.getClass().getSimpleName());
+        }
+        try {
+            nextmessage();
+        } catch (RuntimeException error) {
+            setSending(false);
+            Log.e(LOG_ID, "Garmin queue failed: " + error.getClass().getSimpleName());
+        }
     }
-    ;
-    }
-   nextmessage();
 }
 
-
+boolean validRange(int base, int start, int end, int firstTime) {
+    return Natives.validNumRange(numio.numptrs[base], start, end, firstTime);
 }
+
+int currentTail(int base) {
+    return numio.getlastnum(base);
+}
+
+boolean validReference(int label, int meal) {
+    return Natives.validNumReference(label, meal);
+}
+
+boolean validCommand(List<?> command) {
+    int length = command.size();
+    if (length == 0 || !(command.get(0) instanceof Integer kind)) return false;
+    switch (kind) {
+        case START:
+            return length == 1 || (length == 2 && command.get(1) instanceof Boolean);
+        case STRING:
+            return length == 2 && command.get(1) instanceof String;
+        case SENDERROR:
+            return length == 2 && command.get(1) instanceof Integer;
+        case STOP, STOPALARM, GOTSTOPALARM, COLORBLACK, RECEIVEDPRECISION,
+             DIDSETENDNUM, GOTGLUCOSE, RECEIVEDCUTS:
+            // Older peers can include a second, unused field.
+            return length <= 2;
+        case DELETE, SETENDNUM, NOMORENUMS:
+            if (length != 3) return false;
+            break;
+        case DELETED, GOTNUMS:
+            if (length != 4) return false;
+            break;
+        case HAVENUMS, NUMS:
+            if (length != 5) return false;
+            break;
+        default:
+            return false;
+    }
+    if (!(command.get(1) instanceof Integer base) || base < 0 || base >= numio.numptrs.length
+            || !(command.get(2) instanceof Integer number) || number < 0) return false;
+    if (length == 3) {
+        if (kind == DELETE) {
+            return number < Integer.MAX_VALUE && validRange(base, number, number + 1, 0)
+                    && number < currentTail(base);
+        }
+        return validRange(base, 0, number, 0);
+    }
+    // Field 2 is a begin position for acknowledgements and a count for batches.
+    if (!(command.get(3) instanceof Integer end) || end < number) return false;
+    // Acknowledgements describe the range sent before any intervening local deletion.
+    if (length == 4) return validRange(base, number, end, 0);
+    if (!(command.get(4) instanceof List<?> rows) || rows.size() != number) return false;
+
+    // Preflight every row before writeAr can write or delete even the first one.
+    int firstTime = 0, previous = 0;
+    for (Object row : rows) {
+        if (row == null) continue; // Deletion marker, mirrored by numio.readAr.
+        if (!(row instanceof List<?> fields) || (fields.size() != 3 && fields.size() != 4)
+                || !(fields.get(0) instanceof Integer time) || time <= 0 || time < previous
+                || !(fields.get(1) instanceof Float value) || !Float.isFinite(value)
+                || !(fields.get(2) instanceof Integer label) || label < 0
+                || (fields.size() == 4 && !(fields.get(3) instanceof Integer))) return false;
+        if (firstTime == 0) firstTime = time;
+        previous = time;
+    }
+    if (!validRange(base, end - number, end, firstTime)) return false;
+    for (Object row : rows) {
+        if (row instanceof List<?> fields && !validReference((Integer) fields.get(2),
+                fields.size() == 4 ? (Integer) fields.get(3) : 0)) return false;
+    }
+    return true;
+}
+
+@SuppressWarnings("unchecked") // validCommand checked the nested wire types before dispatch.
+private boolean dispatch(List<?> command) {
+    int kind = (Integer) command.get(0);
+    switch (kind) {
+        case RECEIVEDPRECISION -> Natives.setshouldsendlabels(false);
+        case GOTGLUCOSE -> gotgotglucose = true;
+        case RECEIVEDCUTS -> Natives.setsendcuts(false);
+        case START -> {
+            setSending(false);
+            if (command.size() == 1 || !(Boolean) command.get(1)) return startglucose();
+            givebase0nums();
+            return true;
+        }
+        case STOP -> stopglucose();
+        case STRING -> infostr = (String) command.get(1);
+        case SENDERROR -> senderror((Integer) command.get(1));
+        case STOPALARM -> Notify.stopalarmnotsend(false);
+        case SETENDNUM -> numio.setlastnum((Integer) command.get(1), (Integer) command.get(2));
+        case DELETE -> {
+            int base = (Integer) command.get(1), pos = (Integer) command.get(2);
+            numio.delete(base, pos);
+            Applic.app.redraw();
+            realsendmessage(Arrays.asList(DELETED, base, pos));
+            return true;
+        }
+        case NOMORENUMS -> {
+            numio.updated((Integer) command.get(1), (Integer) command.get(2));
+            Applic.app.redraw();
+        }
+        case GOTNUMS -> {
+            int base = (Integer) command.get(1), end = (Integer) command.get(3);
+            int last = currentTail(base);
+            if (!backchanged[base] && end <= last) Natives.setchangedNumLater(numio.numptrs[base], end);
+            sendgoal[base] = Math.min(sendgoal[base], last);
+            if (sendgoal[base] > end) {
+                putnums(base, end, sendgoal[base]);
+                return true;
+            }
+            sendgoal[base] = 0;
+            if (base == 0 && Natives.shouldsendlabels()) {
+                setSending(false);
+                sendlabels();
+                return true;
+            }
+        }
+        case HAVENUMS, NUMS -> {
+            int base = (Integer) command.get(1), end = (Integer) command.get(3);
+            int start = end - (Integer) command.get(2);
+            if (kind == HAVENUMS && start > numio.getlastnum(base)) {
+                realgetnums(base);
+                return true;
+            }
+            int pos = start;
+            for (List<Number> row : (List<List<Number>>) command.get(4)) {
+                numio.writeAr(base, pos++, row);
+            }
+            numio.updatedstartend(base, start, end);
+            realsendmessage(Arrays.asList(MORENUMS, base, end));
+            return true;
+        }
+    }
+    return false;
+}
+
 static final private void log(String str) {
    {if(doLog) {Log.i(LOG_ID,str);};};
    }
@@ -587,7 +594,8 @@ private void senddeleteone(int base) {
    dodelete[base][0]=dodelete[base][1];
    }
 private boolean deletelater(int base) {
-   int last=numio.getlastnum(base);
+   if (!todelete(base)) return false;
+   int last=currentTail(base);
    if(last>dodelete[base][0])
       dodelete[base][0]=last;
    if(dodelete[base][0]<dodelete[base][1]) {
