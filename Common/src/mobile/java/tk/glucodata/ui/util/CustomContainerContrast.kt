@@ -1,5 +1,6 @@
 package tk.glucodata.ui.util
 
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -20,12 +21,52 @@ internal fun Color.readableOn(
     background: Color,
     alternative: Color,
     minRatio: Float = 4.5f,
+    otherBackground: Color = background,
 ): Color {
-    if (contrastRatio(this, background) >= minRatio) return this
-    if (contrastRatio(alternative, background) >= minRatio) return alternative
-    return if (contrastRatio(Color.Black, background) >= contrastRatio(Color.White, background)) {
+    fun ratio(color: Color) = minOf(contrastRatio(color, background), contrastRatio(color, otherBackground))
+    if (ratio(this) >= minRatio) return this
+    if (ratio(alternative) >= minRatio) return alternative
+    return if (ratio(Color.Black) >= ratio(Color.White)) {
         Color.Black
     } else {
         Color.White
     }
+}
+
+/** Correct only the rendered tone; retain the semantic palette and identity hue.
+ * An already readable color (including alpha) is returned unchanged. */
+internal fun Color.semanticReadableOn(
+    background: Color,
+    minRatio: Float = 4.5f,
+    otherBackground: Color = background,
+): Color {
+    fun ratio(color: Color) = minOf(contrastRatio(color, background), contrastRatio(color, otherBackground))
+    if (ratio(this) >= minRatio) return this
+    val opaque = copy(alpha = 1f)
+    if (ratio(opaque) >= minRatio) return opaque
+    val endpoint = if (ratio(Color.Black) >= ratio(Color.White)) Color.Black else Color.White
+    var low = 0f
+    var high = 1f
+    repeat(12) {
+        val mid = (low + high) / 2f
+        if (ratio(lerp(opaque, endpoint, mid)) >= minRatio) high = mid else low = mid
+    }
+    return lerp(opaque, endpoint, high)
+}
+
+/** A lifetime meter may run under a label. Reduce only its wash when necessary;
+ * keep its hue, extent and animation. The foreground must already pass on the base. */
+internal fun Color.keepOverlayReadable(background: Color, foreground: Color): Color {
+    if (contrastRatio(foreground, compositeOver(background)) >= 4.5f) return this
+    var low = 0f
+    var high = alpha
+    repeat(12) {
+        val mid = (low + high) / 2f
+        if (contrastRatio(foreground, copy(alpha = mid).compositeOver(background)) >= 4.5f) {
+            low = mid
+        } else {
+            high = mid
+        }
+    }
+    return copy(alpha = low)
 }

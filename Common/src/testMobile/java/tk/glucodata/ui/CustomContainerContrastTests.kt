@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.ui.util.contrastRatio
 import tk.glucodata.ui.util.readableOn
+import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.keepOverlayReadable
 
 class CustomContainerContrastTests {
     @Test fun naturalPaletteKeepsReadableForeground() {
@@ -38,5 +40,35 @@ class CustomContainerContrastTests {
             val foreground = Color(0xFFC5E5F1).readableOn(background, Color(0xFF003543))
             assertTrue(contrastRatio(foreground, background) >= 4.5f)
         }
+    }
+
+    @Test fun semanticToneRetainsReadableIdentity() {
+        val green = Color(0xFF81C784)
+        assertEquals(green, green.semanticReadableOn(Color(0xFF222222)))
+    }
+
+    @Test fun paleExpirySurfaceKeepsSensorTextReadable() {
+        val background = Color(0xFFE7EECB)
+        val green = Color(0xFF4CAF50)
+        val adjusted = green.semanticReadableOn(background)
+        assertTrue(contrastRatio(adjusted, background) >= 4.5f)
+        assertTrue(adjusted.green > adjusted.red && adjusted.green > adjusted.blue)
+    }
+
+    @Test fun arbitraryUserSensorColorCanBeReadOnBrightHero() {
+        val background = Color(0xFF00D5FE)
+        val identity = Color(0xFF00FFFF)
+        val adjusted = identity.semanticReadableOn(background, minRatio = 3f)
+        assertTrue(contrastRatio(adjusted, background) >= 3f)
+    }
+
+    @Test fun lifeWashPreservesReadableTextOnBothSides() {
+        val background = Color(0xFFE7EECB)
+        val foreground = Color(0xFF535139)
+        val tint = Color(0xFF212121).copy(alpha = 0.25f)
+        assertTrue(contrastRatio(foreground, background) >= 4.5f)
+        val adjusted = tint.keepOverlayReadable(background, foreground)
+        assertTrue(contrastRatio(foreground, adjusted.compositeOver(background)) >= 4.5f)
+        assertTrue(adjusted.alpha <= tint.alpha)
     }
 }
