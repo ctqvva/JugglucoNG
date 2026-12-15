@@ -579,6 +579,41 @@ class JournalTreatmentUploaderTests {
     }
 
     @Test
+    fun anInsulinEditKeepsItsRevisionName() {
+        val dated = JournalTreatmentUploader.datedIdentifier(7L, 1_700_000_000_000L)
+        val basal = JournalTreatmentUploader.uploadIdentity(
+            entryType = JournalEntryType.INSULIN.storageValue,
+            nsRemoteId = dated,
+            datedIdentifier = dated,
+            eventType = "Note",
+            basalNote = true,
+        )
+        assertEquals(NightscoutInsulinIdentity.forUpload(dated, dated, basalNote = true), basal)
+        val bolus = JournalTreatmentUploader.uploadIdentity(
+            entryType = JournalEntryType.INSULIN.storageValue,
+            nsRemoteId = basal,
+            datedIdentifier = dated,
+            eventType = "Correction Bolus",
+            basalNote = false,
+        )
+        assertEquals(NightscoutInsulinIdentity.forUpload(dated, basal, basalNote = false), bolus)
+        assertTrue(
+            NightscoutInsulinIdentity.parse(bolus)!!.revision >
+                NightscoutInsulinIdentity.parse(basal)!!.revision
+        )
+        assertEquals(
+            dated,
+            JournalTreatmentUploader.uploadIdentity(
+                entryType = JournalEntryType.CARBS.storageValue,
+                nsRemoteId = "typed",
+                datedIdentifier = dated,
+                eventType = "Meal Bolus",
+                basalNote = false,
+            )
+        )
+    }
+
+    @Test
     fun onlyARefusalIsKnownToHaveChangedNothing() {
         for (code in listOf(400, 401, 403, 404, NightPost.ERROR_CONFIG)) assertTrue(JournalTreatmentUploader.changedNothing(code))
         for (code in listOf(-1, 408, 500, 502, 504)) assertFalse(JournalTreatmentUploader.changedNothing(code))

@@ -126,6 +126,29 @@ class JournalDeleteRetryTests {
     }
 
     @Test
+    fun aDeletionDueNowIsNotHiddenByAnotherDocumentsFutureRetry() {
+        val due = JournalPendingDeleteEntity(
+            entryId = 61L,
+            nsRemoteId = "jng-j-due-61",
+            deletedAt = nowMillis,
+        )
+        val cooling = JournalPendingDeleteEntity(
+            entryId = 62L,
+            nsRemoteId = "jng-j-cooling-62",
+            deletedAt = nowMillis,
+            attempts = 3,
+            nextRetryAt = nowMillis + NightscoutDeleteRetry.TRANSIENT_BACKOFF_MAX_MILLIS,
+            failureKind = DeleteFailureKind.TRANSIENT.storageValue,
+            lastErrorCode = 409,
+        )
+        assertEquals(0L, NightscoutDeleteRetry.summarize(listOf(due, cooling), "", nowMillis).nextRetryAt)
+        assertEquals(
+            nowMillis + NightscoutDeleteRetry.TRANSIENT_BACKOFF_MAX_MILLIS,
+            NightscoutDeleteRetry.summarize(listOf(cooling), "", nowMillis).nextRetryAt
+        )
+    }
+
+    @Test
     fun moreThanTwentyTransientFailuresPreserveTombstoneAndRecoverAfterOutage() = runBlocking {
         val remoteId = "jng-j-2a-18bcfe56800"
         dao.enqueuePendingNightscoutDelete(

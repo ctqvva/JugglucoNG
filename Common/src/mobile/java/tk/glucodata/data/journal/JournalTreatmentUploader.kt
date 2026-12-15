@@ -163,6 +163,24 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
     internal fun v3Identifier(nsRemoteId: String?, datedIdentifier: String, eventType: String): String =
         typedIdentifier(datedIdentifier, eventType).takeIf { it == nsRemoteId } ?: datedIdentifier
 
+    /**
+     * The name a v3 write carries. Insulin keeps the follower's revision identity: it only moves
+     * forward, so an edit never looks older than the copy a follower already stored. Everything
+     * else is named by its date, or by the typed name where the server holds one.
+     */
+    internal fun uploadIdentity(
+        entryType: String,
+        nsRemoteId: String?,
+        datedIdentifier: String,
+        eventType: String,
+        basalNote: Boolean,
+    ): String =
+        if (entryType == JournalEntryType.INSULIN.storageValue) {
+            NightscoutInsulinIdentity.forUpload(datedIdentifier, nsRemoteId, basalNote)
+        } else {
+            v3Identifier(nsRemoteId, datedIdentifier, eventType)
+        }
+
     /** v3 refused a write because the document there has another eventType. */
     internal fun isEventTypeRefusal(code: Int, message: String): Boolean =
         code == HttpURLConnection.HTTP_BAD_REQUEST && message.contains("eventType")
@@ -728,7 +746,6 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val sinceMillis = clockMillis() - LOOKBACK_MILLIS
         if (sendEnabled && !configChangedMidPass) {
             val pending = dao.getEntriesNeedingNightscoutUpload(sinceMillis)
-            val pendingDeleteIds = dao.getPendingNightscoutDeletes().mapTo(HashSet()) { it.nsRemoteId }
             for (listed in pending) {
                 if (!configurationStillMatches()) {
                     configChangedMidPass = true
@@ -758,36 +775,39 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 val food = entry.foodId?.let { id ->
                     foodCache.getOrPut(id) { dao.getFoodById(id) }
                 }
-                fun treatmentJson(remoteId: String) = JournalTreatmentTransfer.buildTreatmentJson(
-                    entry = entry,
-                    remoteId = remoteId,
-                    preset = preset,
-                    food = food,
-                    useV3 = useV3,
-                    includeRemoteId = useV3
-                )
+                fun treatmentJson(remoteId: String) = JournalTreatmentTransfer
+                    .buildNightscoutTreatmentJson(
+                        entry = entry,
+                        preset = preset,
+                        food = food,
+                        useMmol = useMmol
+                    )
+                    ?.apply {
+                        // v3 names the document in the body as well; v1 gets its identifier below.
+                        if (useV3) put("_id", remoteId).put("identifier", remoteId)
+                    }
                 val json = treatmentJson(dated) ?: continue
                 val eventType = json.optString("eventType")
                 // On v1 only the record of what is on the way uses this name.
-                val identity = if (useV3) v3Identifier(entry.nsRemoteId, dated, eventType) else dated
+                val identity = if (useV3) {
+                    uploadIdentity(
+                        entryType = entry.entryType,
+                        nsRemoteId = entry.nsRemoteId,
+                        datedIdentifier = dated,
+                        eventType = eventType,
+                        basalNote = json.optBoolean("isBasalInsulin")
+                    )
+                } else dated
                 var attempt = ledger.begin(entry, identity, clockMillis(), targetServer = currentServer)
                 if (attempt == null) {
                     changedMeanwhile = true
                     continue
                 }
                 var result = if (useV3) {
-                    val hadPendingDelete = identity in pendingDeleteIds
-                    val write = treatmentWrite(entry.nsRemoteId, identity)
-                    val initial = sendV3Treatment(baseUrl, entry.nsRemoteId, identity, secretHashed, treatmentJson(identity)!!)
-                    if (write == TreatmentWrite.CREATE &&
-                        hadPendingDelete &&
-                        initial.code == HttpURLConnection.HTTP_CONFLICT
-                    ) {
-                        // The restored timestamp still exists on Nightscout because its earlier
-                        // delete was backed off; update it in place so restored edits are kept.
-                        sendV3Treatment(baseUrl, identity, identity, secretHashed, treatmentJson(identity)!!)
+                    if (treatmentWrite(entry.nsRemoteId, identity) == TreatmentWrite.CREATE) {
+                        sendV3CreateOrUpdate(baseUrl, identity, secretHashed, treatmentJson(identity)!!)
                     } else {
-                        initial
+                        sendV3Treatment(baseUrl, entry.nsRemoteId, identity, secretHashed, treatmentJson(identity)!!)
                     }
                 } else {
                     json.remove("_id")
@@ -802,7 +822,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                         changedMeanwhile = true
                         continue
                     }
-                    result = sendV3Treatment(baseUrl, entry.nsRemoteId, typed, secretHashed, treatmentJson(typed)!!)
+                    result = sendV3CreateOrUpdate(baseUrl, typed, secretHashed, treatmentJson(typed)!!)
                 }
                 val now = clockMillis()
                 if (!isUploadOk(result.code) &&
@@ -818,7 +838,6 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                 sendBackoff.reset()
                 acceptedDocument = true
                 val ack = ledger.accept(attempt, result.remoteId, now, targetServer = currentServer)
-                pendingDeleteIds.remove(result.remoteId ?: identity)
                 if (!ack.revisionCurrent) {
                     changedMeanwhile = true
                     Log.i(
@@ -954,6 +973,15 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
     }
 
     /**
+     * The v1 documents carrying [identifier], however far back they are. An undated local name
+     * is shared by every time its entry has had, and the newest page of treatments may not reach
+     * an old document, so its absence there is not evidence that it is gone.
+     */
+    internal fun treatmentFetchUrlForIdentifier(baseUrl: String, identifier: String): String =
+        "$baseUrl/api/v1/treatments.json?count=$TREATMENT_FETCH_COUNT" +
+            "&find%5Bidentifier%5D=${URLEncoder.encode(identifier, "UTF-8")}"
+
+    /**
      * v1 answers with the document array itself, v3 wraps it in {status, result}. Everything
      * downstream parses an array, so the envelope is peeled here rather than in the importer.
      * A body that is already an array is passed through, so a v3 host that answers the v1 shape
@@ -1004,6 +1032,22 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val message = if (isUploadOk(code) || code == HttpURLConnection.HTTP_CONFLICT) ""
         else serverMessage(NightPost.getLastPrimaryResponseBody())
         return UploadResult(code = code, remoteId = remoteId, message = message)
+    }
+
+    /**
+     * Creates the document, or updates it in place when its name is already taken: by a copy a
+     * failed delete left behind, or by an earlier create of this treatment whose answer was
+     * lost. A bare conflict is no proof that the revision was written.
+     */
+    private fun sendV3CreateOrUpdate(
+        baseUrl: String,
+        remoteId: String,
+        secretHashed: String?,
+        json: JSONObject
+    ): UploadResult {
+        val created = sendV3Treatment(baseUrl, null, remoteId, secretHashed, json)
+        if (created.code != HttpURLConnection.HTTP_CONFLICT) return created
+        return sendV3Treatment(baseUrl, remoteId, remoteId, secretHashed, json)
     }
 
     internal fun writeV3Treatment(
@@ -1115,7 +1159,15 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         val timestamp = timestampOfDatedIdentifier(remoteId)
         val documentIds = try {
             val body = if (timestamp == null) {
-                fetchTreatmentsJson(baseUrl, rawSecret, useV3 = false, treat404AsEmpty = false)
+                // Ask for the name itself: the newest page can miss an old document, and an
+                // empty answer to that page would drop the deletion while the document lives.
+                fetchTreatmentsJson(
+                    baseUrl,
+                    rawSecret,
+                    useV3 = false,
+                    treat404AsEmpty = false,
+                    identifier = remoteId,
+                )
             } else {
                 fetchTreatmentsJson(baseUrl, rawSecret, useV3 = false, atMillis = timestamp, treat404AsEmpty = false)
             }
@@ -1336,13 +1388,14 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
         retryRejectedToken: Boolean = true,
         atMillis: Long? = null,
         treat404AsEmpty: Boolean = true,
+        identifier: String? = null,
     ): String {
         val normalized = NightscoutFollowerRegistry.normalizeUrl(baseUrl)
         if (normalized.isBlank()) return "[]"
-        val endpoint = if (atMillis == null) {
-            treatmentFetchUrl(normalized, useV3)
-        } else {
-            treatmentFetchUrlAt(normalized, atMillis)
+        val endpoint = when {
+            identifier != null -> treatmentFetchUrlForIdentifier(normalized, identifier)
+            atMillis == null -> treatmentFetchUrl(normalized, useV3)
+            else -> treatmentFetchUrlAt(normalized, atMillis)
         }
         // v3 reads want the same bearer token the v3 upload path already obtains and
         // caches; the configured secret is an access token there, and hashing it into an
@@ -1373,6 +1426,7 @@ object JournalTreatmentUploader : JournalTreatmentUploadBridge {
                     retryRejectedToken = false,
                     atMillis = atMillis,
                     treat404AsEmpty = treat404AsEmpty,
+                    identifier = identifier,
                 )
             }
             val body = (if (code in 200..299) connection.inputStream else connection.errorStream)

@@ -240,6 +240,7 @@ internal object NightscoutDeleteRetry {
         var authBlocked = false
         var configBlocked = false
         var earliestRetryAt = 0L
+        var anyDue = false
         var oldestDeletedAt = Long.MAX_VALUE
         var representative: JournalPendingDeleteEntity? = null
         val endpointUntil = endpointHoldUntil(tombstones, nowMillis)
@@ -255,8 +256,10 @@ internal object NightscoutDeleteRetry {
                 effectiveRetryAt(tomb, nowMillis),
                 if (isEndpointWideFailure(kind, tomb.lastErrorCode) || kind == DeleteFailureKind.NONE) endpointUntil else 0L
             )
-            if (effective > nowMillis && (earliestRetryAt == 0L || effective < earliestRetryAt)) {
-                earliestRetryAt = effective
+            if (effective > nowMillis) {
+                if (earliestRetryAt == 0L || effective < earliestRetryAt) earliestRetryAt = effective
+            } else {
+                anyDue = true
             }
             if (tomb.lastErrorCode != 0 &&
                 (representative == null || tomb.nextRetryAt > representative.nextRetryAt)
@@ -268,7 +271,8 @@ internal object NightscoutDeleteRetry {
             pendingCount = tombstones.size,
             authBlocked = authBlocked,
             configBlocked = configBlocked,
-            nextRetryAt = earliestRetryAt,
+            // A deletion that is runnable now must not wait behind another document's backoff.
+            nextRetryAt = if (anyDue) 0L else earliestRetryAt,
             lastErrorCode = representative?.lastErrorCode ?: 0,
             lastErrorMessage = representative?.lastErrorMessage.orEmpty(),
             oldestDeletedAt = if (oldestDeletedAt == Long.MAX_VALUE) 0L else oldestDeletedAt,

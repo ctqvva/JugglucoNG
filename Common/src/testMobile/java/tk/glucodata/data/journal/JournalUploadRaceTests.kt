@@ -525,6 +525,56 @@ class JournalUploadRaceTests {
     }
 
     @Test
+    fun anEditAfterALostCreateAnswerIsWrittenOntoTheExistingDocument() {
+        add()
+        server.refuseDuplicateCreate = true
+        server.loseAnswer = true
+        assertFalse(upload(v3 = true))
+        assertEquals("stored all the same", 1, server.documents.size)
+
+        edit { copy(amount = 2f) }
+        resetBackoff()
+        assertTrue(upload(v3 = true))
+        assertEquals("the correction must not be marked delivered unwritten", 2.0, server.only().getDouble("insulin"), 0.0)
+        assertFalse(isDue())
+        settled()
+    }
+
+    @Test
+    fun aLongActingDoseIsUploadedAsABasalNote() = onEveryServer { v3 ->
+        val presetId = runBlocking {
+            dao.upsertInsulinPreset(
+                JournalInsulinPresetEntity(
+                    displayName = "Tresiba",
+                    onsetMinutes = 30,
+                    durationMinutes = 720,
+                    accentColor = 0,
+                    curveJson = "",
+                    isBuiltIn = false,
+                    isArchived = false,
+                    countsTowardIob = false,
+                    sortOrder = 0,
+                )
+            )
+        }
+        add(entry().copy(insulinPresetId = presetId))
+        assertTrue(upload(v3))
+        val document = server.only()
+        assertEquals("Note", document.getString("eventType"))
+        assertFalse(document.has("insulin"))
+        assertEquals(4.0, document.getDouble("amount"), 0.0)
+        settled()
+    }
+
+    @Test
+    fun aLongActingProfileWithoutAPresetIsUploadedAsABasalNote() {
+        add(entry().copy(insulinCurveProfileId = JournalBuiltInCurveProfile.DEGLUDEC.storageValue))
+        assertTrue(upload(v3 = true))
+        assertEquals("Note", server.only().getString("eventType"))
+        assertFalse(server.only().has("insulin"))
+    }
+
+    @Test
     fun aRefusedFirstUploadLeavesNothingToDelete() = onEveryServer { v3 ->
         add()
         server.refuseWrites = true
@@ -551,6 +601,32 @@ class JournalUploadRaceTests {
         upload(v3 = false)
         assertTrue(server.documents.isEmpty())
         settled()
+    }
+
+    @Test
+    fun aDeletionWhoseDocumentIsOlderThanTheNewestPageIsStillFound() = runBlocking {
+        val oldIdentifier = "jng-j-77"
+        server.documents += JSONObject()
+            .put("_id", "old-document")
+            .put("identifier", oldIdentifier)
+            .put("created_at", "2020-01-01T00:00:00.000Z")
+            .put("eventType", "Correction Bolus")
+        repeat(240) { index ->
+            server.documents += JSONObject()
+                .put("_id", "new-$index")
+                .put("identifier", "jng-j-other-$index")
+                .put("created_at", "2026-01-01T00:00:00.000Z")
+                .put("eventType", "Correction Bolus")
+        }
+        dao.enqueuePendingNightscoutDelete(
+            JournalPendingDeleteEntity(entryId = 77L, nsRemoteId = oldIdentifier, deletedAt = base)
+        )
+        assertTrue(upload(v3 = false))
+        assertTrue(
+            "the old document is gone: ${server.documents.map { it.optString("_id") }.filter { it == "old-document" }}",
+            server.documents.none { it.optString("_id") == "old-document" }
+        )
+        assertTrue(pendingDeletes().isEmpty())
     }
 
     @Test
@@ -618,6 +694,7 @@ class FakeNightscout {
     var refuseWrites = false
     var refuseDeletes = false
     var refuseReads = false
+    var refuseDuplicateCreate = false
     var writes = 0
     var lastBody = ""
     private var legacy = false
@@ -648,6 +725,7 @@ class FakeNightscout {
         refuseWrites = false
         refuseDeletes = false
         refuseReads = false
+        refuseDuplicateCreate = false
         writes = 0
     }
 
@@ -682,6 +760,7 @@ class FakeNightscout {
         if (patch) {
             document.keys().forEach { stored!!.put(it, document.get(it)) }
         } else {
+            if (stored != null && refuseDuplicateCreate) return refuse(409, "Treatment already exists")
             if (stored != null) documents.remove(stored)
             documents += document
         }
@@ -743,12 +822,17 @@ class FakeNightscout {
     private fun v1Read(path: String): Pair<Int, String> {
         if (refuseReads) return 503 to ""
         val query = URLDecoder.decode(path.substringAfter('?', ""), "UTF-8").split('&')
-        fun bound(op: String) = query.firstOrNull { it.startsWith("find[created_at][\$$op]=") }?.substringAfter('=')
+        fun param(name: String) = query.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')
+        fun bound(op: String) = param("find[created_at][\$$op]")
         val from = bound("gte")
         val to = bound("lte")
+        val identifier = param("find[identifier]")
+        val count = param("count")?.toIntOrNull() ?: Int.MAX_VALUE
         val found = documents
             .filter { (from == null || it.getString("created_at") >= from) && (to == null || it.getString("created_at") <= to) }
+            .filter { identifier == null || it.optString("identifier") == identifier }
             .sortedByDescending { it.getString("created_at") }
+            .take(count)
         return 200 to JSONArray(found.map { JSONObject(it.toString()) }).toString()
     }
 }
