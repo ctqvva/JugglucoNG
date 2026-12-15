@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Késlelteti a magas vércukorszint riasztását, ha az röviddel egy naplózott, gyors hatású inzulinból beadott bólus után indulna. Ha a vércukorszint a várakozás végén is magas, a riasztás megszólalhat. Az alacsony és a nagyon magas vércukorszint riasztásai aktívak maradnak.</string>
-    <string name="smart_notification_quiet_minutes">Magas vércukorszint riasztási késleltetése</string>
+    <string name="smart_notification_description">Késlelteti a magas vagy nagyon magas vércukorszint riasztását, ha az röviddel egy naplózott, gyors hatású inzulinból beadott bólus után indulna. Ha a vércukorszint a várakozás végén is meghaladja a riasztási küszöböt, a riasztás megszólalhat. Az alacsony vércukorszint riasztásai aktívak maradnak.</string>
+    <string name="smart_notification_quiet_minutes">Riasztás késleltetése</string>
     <string name="smart_notification_lookback_minutes">Legutóbbi bólus keresési időszaka</string>
 </resources>

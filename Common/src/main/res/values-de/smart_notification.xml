@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Verzögert den Alarm bei hohem Glukosewert nach einem kürzlich im Tagebuch erfassten Bolus mit schnell wirkendem Insulin. Ist der Wert danach noch hoch, kann der Alarm ertönen. Alarme für niedrige und sehr hohe Werte bleiben aktiv.</string>
-    <string name="smart_notification_quiet_minutes">Verzögerung bei hohem Glukosewert</string>
+    <string name="smart_notification_description">Verzögert Alarme bei hohen oder sehr hohen Glukosewerten, wenn sie kurz nach einem im Tagebuch erfassten Bolus mit schnell wirkendem Insulin auslösen. Liegt der Glukosewert nach der Wartezeit noch über der jeweiligen Schwelle, kann der Alarm ertönen. Alarme bei niedrigen Glukosewerten bleiben aktiv.</string>
+    <string name="smart_notification_quiet_minutes">Alarmverzögerung</string>
     <string name="smart_notification_lookback_minutes">Zeitraum für einen kürzlichen Bolus</string>
 </resources>

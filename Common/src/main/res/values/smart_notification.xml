@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">If the High glucose alarm starts shortly after a rapid-acting bolus recorded in the journal, delay the alert. If glucose is still high when the delay ends, the alarm can sound. Low and Very High alarms are unaffected.</string>
-    <string name="smart_notification_quiet_minutes">High alert delay</string>
+    <string name="smart_notification_description">If a High or Very High glucose alarm starts shortly after a rapid-acting bolus recorded in the journal, delay the alert. If glucose still exceeds that alarm’s threshold when the delay ends, the alarm can sound. Low glucose alarms are unaffected.</string>
+    <string name="smart_notification_quiet_minutes">Alert delay</string>
     <string name="smart_notification_lookback_minutes">Recent bolus window</string>
 </resources>

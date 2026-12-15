@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Retrasa la alarma de glucosa alta si se activa poco después de un bolo de insulina rápida registrado en el diario. Si la glucosa sigue alta al terminar la espera, la alarma puede sonar. Las alarmas de glucosa baja y muy alta siguen activas.</string>
-    <string name="smart_notification_quiet_minutes">Retraso de la alarma de glucosa alta</string>
+    <string name="smart_notification_description">Retrasa las alarmas de glucosa alta o muy alta si se activan poco después de un bolo de insulina rápida registrado en el diario. Si al terminar la espera la glucosa sigue por encima del umbral de la alarma, esta puede sonar. Las alarmas de glucosa baja siguen activas.</string>
+    <string name="smart_notification_quiet_minutes">Retraso de la alarma</string>
     <string name="smart_notification_lookback_minutes">Intervalo para un bolo reciente</string>
 </resources>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Откладывает сигнал о высокой глюкозе, если он срабатывает вскоре после записанного в дневнике болюса быстродействующего инсулина. Если глюкоза останется высокой, по истечении задержки сигнал может прозвучать. Сигналы о низкой и очень высокой глюкозе остаются активными.</string>
-    <string name="smart_notification_quiet_minutes">Задержка сигнала о высокой глюкозе</string>
+    <string name="smart_notification_description">Откладывает сигналы о высокой или очень высокой глюкозе, если они срабатывают вскоре после записанного в дневнике болюса быстродействующего инсулина. Если по истечении задержки глюкоза всё ещё выше порога, сигнал может прозвучать. Сигналы о низкой глюкозе остаются активными.</string>
+    <string name="smart_notification_quiet_minutes">Задержка сигнала</string>
     <string name="smart_notification_lookback_minutes">Интервал поиска недавнего болюса</string>
 </resources>

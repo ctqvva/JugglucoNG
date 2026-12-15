@@ -21,6 +21,43 @@ data class SmartNotificationSettings(
 
 data class SmartNotificationBolus(val observedAt: Long = 0, val bolusAt: Long = 0)
 
+/** Each threshold gets its own crossing time, even while the other alert has priority. */
+internal class SmartNotificationDelay {
+    private val crossedAtByType = mutableMapOf<AlertType, Long>()
+    private val deferredTypes = mutableSetOf<AlertType>()
+
+    fun observe(activeTypes: Set<AlertType>, freshReadingAt: Long?) {
+        crossedAtByType.keys.retainAll(activeTypes)
+        deferredTypes.retainAll(activeTypes)
+        if (freshReadingAt == null) return
+        for (type in activeTypes) {
+            if (appliesTo(type)) crossedAtByType.putIfAbsent(type, freshReadingAt)
+        }
+    }
+
+    fun shouldDefer(
+        type: AlertType,
+        settings: SmartNotificationSettings,
+        bolusAt: Long,
+        nowMs: Long,
+        readingIsFresh: Boolean,
+    ): Boolean {
+        val crossedAt = crossedAtByType[type] ?: return false
+        val deadline = settings.delayDeadline(crossedAt, bolusAt)
+        val delayActive = deadline != null && bolusAt <= nowMs && nowMs < deadline
+        if (delayActive || (type in deferredTypes && !readingIsFresh)) {
+            deferredTypes.add(type)
+            return true
+        }
+        deferredTypes.remove(type)
+        return false
+    }
+
+    companion object {
+        fun appliesTo(type: AlertType): Boolean = type == AlertType.HIGH || type == AlertType.VERY_HIGH
+    }
+}
+
 /** In-memory evidence of a recorded rapid bolus. Missing evidence leaves alerts eligible. */
 internal object SmartNotification {
     @Volatile

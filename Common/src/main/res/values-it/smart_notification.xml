@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Se scatta l’allarme di glicemia alta poco dopo un bolo di insulina rapida registrato nel diario, ritarda la notifica. Se la glicemia è ancora alta alla fine dell’attesa, l’allarme può suonare. Gli allarmi di glicemia bassa e molto alta restano attivi.</string>
-    <string name="smart_notification_quiet_minutes">Ritardo dell’allarme di glicemia alta</string>
+    <string name="smart_notification_description">Se scatta un allarme di glicemia alta o molto alta poco dopo un bolo di insulina rapida registrato nel diario, ritarda la notifica. Se alla fine dell’attesa la glicemia è ancora sopra la soglia dell’allarme, questo può suonare. Gli allarmi di glicemia bassa restano attivi.</string>
+    <string name="smart_notification_quiet_minutes">Ritardo dell’allarme</string>
     <string name="smart_notification_lookback_minutes">Intervallo in cui cercare un bolo recente</string>
 </resources>

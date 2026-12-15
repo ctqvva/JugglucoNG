@@ -30,6 +30,53 @@ class SmartNotificationTests {
     }
 
     @Test
+    fun highAndVeryHighUseTheirOwnFirstCrossings() {
+        val delay = SmartNotificationDelay()
+        val settings = SmartNotificationSettings()
+        val bolusAt = crossedAt - minute
+        val veryHighAt = crossedAt + 3 * minute
+        val both = setOf(AlertType.HIGH, AlertType.VERY_HIGH)
+
+        delay.observe(setOf(AlertType.HIGH), crossedAt)
+        assertTrue(delay.shouldDefer(AlertType.HIGH, settings, bolusAt, crossedAt, true))
+        delay.observe(both, veryHighAt)
+        assertTrue(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, veryHighAt, true))
+
+        val highDeadline = crossedAt + 15 * minute
+        delay.observe(both, highDeadline)
+        assertFalse(delay.shouldDefer(AlertType.HIGH, settings, bolusAt, highDeadline, true))
+        assertTrue(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, highDeadline, true))
+
+        val veryHighDeadline = veryHighAt + 15 * minute
+        assertTrue(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, veryHighDeadline, false))
+        assertFalse(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, veryHighDeadline, true))
+    }
+
+    @Test
+    fun veryHighWorksOnItsOwnAndRechecksTheBolusAfterRecovery() {
+        val delay = SmartNotificationDelay()
+        val settings = SmartNotificationSettings()
+        val onlyVeryHigh = setOf(AlertType.VERY_HIGH)
+        val bolusAt = crossedAt - 5 * minute
+
+        delay.observe(onlyVeryHigh, crossedAt)
+        assertTrue(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, crossedAt, true))
+        delay.observe(emptySet(), crossedAt + minute)
+        delay.observe(onlyVeryHigh, crossedAt + 2 * minute)
+        assertFalse(delay.shouldDefer(AlertType.VERY_HIGH, settings, bolusAt, crossedAt + 2 * minute, true))
+    }
+
+    @Test
+    fun lowAndPredictiveAlertsAreOutsideTheBolusDelay() {
+        val types = setOf(AlertType.LOW, AlertType.VERY_LOW, AlertType.PRE_HIGH, AlertType.PRE_LOW)
+        val delay = SmartNotificationDelay()
+        delay.observe(types, crossedAt)
+        for (type in types) {
+            assertFalse(delay.shouldDefer(type, SmartNotificationSettings(), crossedAt, crossedAt, true))
+        }
+    }
+
+    @Test
     fun openingAndClosingThresholdsUseTheDisplayedUnits() {
         val mmolHigh = StandardGlucoseAlertCondition(9.9f, 9.9f, 10f)
         val mgdlHigh = StandardGlucoseAlertCondition(179f, 179f, 180f)

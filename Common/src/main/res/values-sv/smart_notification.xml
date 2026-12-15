@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="smart_notification">Smart Notification</string>
-    <string name="smart_notification_description">Fördröjer larmet för högt glukos om det utlöses strax efter en bolus med snabbverkande insulin som registrerats i dagboken. Om glukosvärdet fortfarande är högt efter väntetiden kan larmet ljuda. Larm för låga och mycket höga värden förblir aktiva.</string>
-    <string name="smart_notification_quiet_minutes">Fördröjning för larm om högt glukos</string>
+    <string name="smart_notification_description">Fördröjer larm för högt eller mycket högt glukos om de utlöses strax efter en bolus med snabbverkande insulin som registrerats i dagboken. Om glukosvärdet fortfarande överstiger larmgränsen efter väntetiden kan larmet ljuda. Larm för låga värden förblir aktiva.</string>
+    <string name="smart_notification_quiet_minutes">Larmfördröjning</string>
     <string name="smart_notification_lookback_minutes">Tidsintervall för en nylig bolus</string>
 </resources>

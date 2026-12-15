@@ -42,8 +42,7 @@ object AlertRuntimeManager {
     private var preHighIobSuppressed = false
     private var preHighCoverageSkipLogged: String? = null
     private val standardEpisodes = AlertEpisodeState<AlertType>()
-    private var highCrossedAtMs = 0L
-    private var smartHighDeferred = false
+    private val smartNotificationDelay = SmartNotificationDelay()
     private val sensorExpiryState = SensorExpiryAlertState(AlertRepository.sensorExpiryWarnedStore)
     private var signalRestoredStateHolder: SignalRestoredAlertState? = null
     private val signalRestoredState: SignalRestoredAlertState
@@ -231,8 +230,7 @@ object AlertRuntimeManager {
             preHighCoverageSkipLogged = null
             signalRestoredStateHolder = null
             standardEpisodes.clearAll()
-            highCrossedAtMs = 0L
-            smartHighDeferred = false
+            smartNotificationDelay.observe(emptySet(), null)
             sensorExpiryState.reset()
             fallingDeltaState.reset()
             risingDeltaState.reset()
@@ -356,12 +354,7 @@ object AlertRuntimeManager {
             }
         }
 
-        if (AlertType.HIGH !in activeTypes) {
-            highCrossedAtMs = 0L
-            smartHighDeferred = false
-        } else if (highCrossedAtMs == 0L && readingIsFresh) {
-            highCrossedAtMs = readingAt
-        }
+        smartNotificationDelay.observe(activeTypes, readingAt.takeIf { readingIsFresh })
 
         val type = standardGlucoseAlertTypes.firstOrNull { it in activeTypes }
             ?: return AlertRuntimeEvaluation()
@@ -369,17 +362,14 @@ object AlertRuntimeManager {
         if (StandardGlucoseAlertEvaluator.hasRecovered(type, condition)) {
             return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
         }
-        if (type == AlertType.HIGH && transition.shouldTryFire(type)) {
-            val settings = AlertRepository.loadSmartNotification()
-            val bolusAt = SmartNotification.snapshot().bolusAt
-            val deadline = settings.delayDeadline(highCrossedAtMs, bolusAt)
-            val delayActive = deadline != null && bolusAt <= nowMs && nowMs < deadline
-            if (delayActive || (smartHighDeferred && !readingIsFresh)) {
-                smartHighDeferred = true
-                standardEpisodes.markPendingDelivery(type)
-                return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
-            }
-            smartHighDeferred = false
+        if (SmartNotificationDelay.appliesTo(type) && transition.shouldTryFire(type) &&
+            smartNotificationDelay.shouldDefer(
+                type, AlertRepository.loadSmartNotification(), SmartNotification.snapshot().bolusAt,
+                nowMs, readingIsFresh,
+            )
+        ) {
+            standardEpisodes.markPendingDelivery(type)
+            return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
         }
         Notify.refreshRetryReading(type.id, condition.glucoseValue, rate,
             buildStandardAlertMessage(type, condition, configs[type]),
