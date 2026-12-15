@@ -18,7 +18,7 @@ class CustomContainerContrastTests {
     @Test fun brightDarkContainerUsesReadableThemeRole() {
         val background = Color(0xFF00A3C2)
         val foreground = Color(0xFFBBF6FF)
-        val alternative = Color(0xFF003543)
+        val alternative = Color(0xFF002D39)
         assertEquals(alternative, foreground.readableOn(background, alternative))
         assertTrue(contrastRatio(alternative, background) >= 4.5f)
     }
