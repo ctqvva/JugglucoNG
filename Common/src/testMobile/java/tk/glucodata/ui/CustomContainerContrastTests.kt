@@ -8,6 +8,7 @@ import org.junit.Test
 import tk.glucodata.ui.util.contrastRatio
 import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import tk.glucodata.ui.util.keepOverlayReadable
 
 class CustomContainerContrastTests {
@@ -84,5 +85,22 @@ class CustomContainerContrastTests {
         assertEquals(lifetimeForeground, name)
         assertTrue(contrastRatio(name, background) >= 4.5f)
         assertTrue(contrastRatio(name, filledBackground) >= 4.5f)
+    }
+
+    @Test fun mutedDashboardGrayIsNotDarkenedToNormalTextTarget() {
+        val background = Color(0xFFF1EEE4)
+        val gray = Color(0xFF85877A)
+        assertTrue(contrastRatio(gray, background) >= DashboardMutedContrastFloor)
+        assertTrue(contrastRatio(gray, background) < 4.5f)
+        assertEquals(gray, gray.semanticReadableOn(background, minRatio = DashboardMutedContrastFloor))
+    }
+
+    @Test fun mutedDashboardTintOnlyRaisesAlphaAsMuchAsNeeded() {
+        val background = Color(0xFFF1EEE4)
+        val gray = Color(0xFF333333).copy(alpha = 0.2f)
+        val adjusted = gray.semanticReadableOn(background, minRatio = DashboardMutedContrastFloor)
+        assertTrue(adjusted.alpha > gray.alpha && adjusted.alpha < 1f)
+        assertEquals(gray.red, adjusted.red, 0.001f)
+        assertTrue(contrastRatio(adjusted, background) >= DashboardMutedContrastFloor)
     }
 }

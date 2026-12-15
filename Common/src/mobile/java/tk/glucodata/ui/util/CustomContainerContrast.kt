@@ -5,6 +5,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 
+// Dashboard's deliberately muted secondary readouts and metric tones use this
+// visual floor, not the normal-text WCAG AA target. Keep the existing aesthetic
+// unless a color becomes difficult to distinguish from its own surface.
+internal const val DashboardMutedContrastFloor = 3f
+
 /** WCAG contrast against an opaque, already-composited container. */
 internal fun contrastRatio(foreground: Color, background: Color): Float {
     val a = foreground.compositeOver(background).luminance()
@@ -43,7 +48,16 @@ internal fun Color.semanticReadableOn(
     fun ratio(color: Color) = minOf(contrastRatio(color, background), contrastRatio(color, otherBackground))
     if (ratio(this) >= minRatio) return this
     val opaque = copy(alpha = 1f)
-    if (ratio(opaque) >= minRatio) return opaque
+    if (ratio(opaque) >= minRatio) {
+        // Preserve the original hue and the most transparency that still passes.
+        var low = alpha
+        var high = 1f
+        repeat(12) {
+            val mid = (low + high) / 2f
+            if (ratio(copy(alpha = mid)) >= minRatio) high = mid else low = mid
+        }
+        return copy(alpha = high)
+    }
     val endpoint = if (ratio(Color.Black) >= ratio(Color.White)) Color.Black else Color.White
     var low = 0f
     var high = 1f

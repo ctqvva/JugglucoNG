@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.compositeOver
 import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.util.keepOverlayReadable
 import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -408,7 +409,7 @@ internal fun DashboardSensorPanel(
                         isCloneSource = isCloneSource,
                         cloneTransport = cloneTransport,
                         activeSensors = activeSensors,
-                        color = animatedContentColor.copy(alpha = 0.7f).readableOn(animatedContainerColor, animatedContentColor, otherBackground = filledBackground),
+                        color = animatedContentColor.copy(alpha = 0.7f).semanticReadableOn(animatedContainerColor, minRatio = DashboardMutedContrastFloor, otherBackground = filledBackground),
                         backgroundColor = animatedContainerColor,
                         otherBackground = filledBackground
                     )

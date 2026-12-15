@@ -1,7 +1,7 @@
 package tk.glucodata.ui.stats
 
-import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import tk.glucodata.ui.components.IconButtonTooltip
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.animation.AnimatedContent
@@ -1155,7 +1155,7 @@ internal fun PinnedMetricChip(
             Text(
                 text = spec.title,
                 style = MaterialTheme.typography.labelSmall.scalePinnedStyle(contentScale),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.readableOn(tileBackground, MaterialTheme.colorScheme.onSurface),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.semanticReadableOn(tileBackground, minRatio = DashboardMutedContrastFloor),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { titleWhole = !it.hasVisualOverflow && !it.isLineEllipsized(0) }
@@ -1178,7 +1178,7 @@ internal fun PinnedMetricChip(
                         maxFontSize = valueStyle.fontSize,
                         stepSize = 0.25.sp
                     ),
-                    color = tone.semanticReadableOn(tileBackground),
+                    color = tone.semanticReadableOn(tileBackground, minRatio = DashboardMutedContrastFloor),
                     maxLines = 1,
                     softWrap = false,
                     // Whole means nothing clipped. Auto-size exists so the value never

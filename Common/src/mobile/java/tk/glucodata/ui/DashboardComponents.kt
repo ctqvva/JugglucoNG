@@ -2,6 +2,7 @@ package tk.glucodata.ui
 
 import tk.glucodata.ui.util.readableOn
 import tk.glucodata.ui.util.semanticReadableOn
+import tk.glucodata.ui.util.DashboardMutedContrastFloor
 import android.view.HapticFeedbackConstants
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1634,7 +1635,7 @@ internal fun DashboardHeroSensorPair(
                         Text(value, style = peerStyle.scaleForHero(scale), color = peerColor, maxLines = 1, softWrap = false)
                     }
                     peerSupport?.let {
-                        Text(it, style = peerSupportStyle.scaleForHero(scale), color = peerColor.copy(alpha = 0.72f).semanticReadableOn(peerBackground), maxLines = 1, softWrap = false)
+                        Text(it, style = peerSupportStyle.scaleForHero(scale), color = peerColor.copy(alpha = 0.72f).semanticReadableOn(peerBackground, minRatio = DashboardMutedContrastFloor), maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.width(4.dp * scale))
                     tk.glucodata.ui.components.TrendIndicator(peerTrend, Modifier.size(24.dp * scale), peerColor)
@@ -1678,7 +1679,7 @@ private fun DashboardHeroPeerStrip(
             )
             val peerBackground = identityColor.copy(alpha = 0.14f).compositeOver(backgroundColor)
             val textColor = lerpColor(contentColor, identityColor, tk.glucodata.SensorVisuals.PEER_TEXT_BLEND)
-                .semanticReadableOn(peerBackground)
+                .semanticReadableOn(peerBackground, minRatio = DashboardMutedContrastFloor)
             val velocity = if (peer.rate.isFinite()) peer.rate else 0f
             val peerTrend = remember(peer.sensorId, velocity) {
                 tk.glucodata.logic.TrendEngine.TrendResult(
@@ -1709,7 +1710,7 @@ private fun DashboardHeroPeerStrip(
                     Text(
                         text = " · $secondary",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = textColor.copy(alpha = 0.72f).semanticReadableOn(peerBackground),
+                        color = textColor.copy(alpha = 0.72f).semanticReadableOn(peerBackground, minRatio = DashboardMutedContrastFloor),
                         softWrap = false,
                         maxLines = 1
                     )
@@ -2574,7 +2575,7 @@ fun SignalQualityIndicator(
     }
     
     val color = backgroundColor?.let { tone.semanticReadableOn(it, minRatio = 3f, otherBackground = otherBackground ?: it) } ?: tone
-    val textColor = backgroundColor?.let { tone.copy(alpha = 0.9f).semanticReadableOn(it, otherBackground = otherBackground ?: it) }
+    val textColor = backgroundColor?.let { tone.copy(alpha = 0.9f).semanticReadableOn(it, minRatio = DashboardMutedContrastFloor, otherBackground = otherBackground ?: it) }
         ?: tone.copy(alpha = 0.9f)
 
     // Pulse for medium noise and up, shake for heavy. Both are created only once their
@@ -2776,7 +2777,7 @@ internal fun SignalQualityAndReadingAgeRow(
                     readingMillis = readingMillis,
                     // Match the lifetime calendar's tint.
                     iconTint = backgroundColor?.let { contentColor.copy(alpha = 0.6f).readableOn(it, contentColor, minRatio = 3f, otherBackground = otherBackground ?: it) } ?: contentColor.copy(alpha = 0.6f),
-                    textColor = backgroundColor?.let { contentColor.copy(alpha = 0.75f).readableOn(it, contentColor, otherBackground = otherBackground ?: it) } ?: contentColor.copy(alpha = 0.75f),
+                    textColor = backgroundColor?.let { contentColor.copy(alpha = 0.75f).semanticReadableOn(it, minRatio = DashboardMutedContrastFloor, otherBackground = otherBackground ?: it) } ?: contentColor.copy(alpha = 0.75f),
                     iconSize = SIGNAL_AGE_CLOCK_SIZE,
                     iconGap = SIGNAL_AGE_CLOCK_GAP
                 )
