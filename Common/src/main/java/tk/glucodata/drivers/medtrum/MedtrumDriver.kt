@@ -43,7 +43,7 @@ interface MedtrumDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenance
         val nowMs = System.currentTimeMillis()
         return ManagedSensorUiSnapshot(
             serial = sn,
-            displayName = "Medtrum TouchCare S9 MD3660",
+            displayName = "Medtrum TouchCare Nano MD3658",
             deviceAddress = address.ifBlank { "Unknown" },
             startTimeMs = startMs,
             officialEndMs = endMs,
