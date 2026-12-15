@@ -1311,7 +1311,10 @@ fun InteractiveGlucoseChart(
     val safeData = remember(fullData) {
         if (fullData is java.util.RandomAccess) fullData else ArrayList(fullData)
     }
-    val inputPrimarySerial = fullData.lastOrNull()?.sensorSerial
+    // The merged timeline can end in a peer during an outage, or in a
+    // retired sensor while browsing history. Its tail is not the selected
+    // primary: using it here makes the legitimate peer fail the coherence check.
+    val inputPrimarySerial = chartPrimaryIdentity(primarySensorId, multiSensorDisplay, fullData)
     val sensorColorRevision by tk.glucodata.SensorVisuals.colorRevision.collectAsStateWithLifecycle()
     val inputPrimaryIdentityColor = remember(inputPrimarySerial, sensorColorRevision) {
         val logical = SensorIdentity.resolveAppSensorId(inputPrimarySerial) ?: inputPrimarySerial
