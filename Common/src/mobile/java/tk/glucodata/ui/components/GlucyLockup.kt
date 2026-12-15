@@ -32,10 +32,8 @@ private const val WORDMARK_MARGIN = 2f
 /**
  * The Glucy lockup: the trace-and-sensor mark in a round badge, followed by the wordmark.
  *
- * It follows the theme the way the launcher's themed icon does: the badge is
- * `primaryContainer` with the launcher's monochrome layer in `onPrimaryContainer`. With
- * dynamic colour the in-app mark therefore matches the home screen. The fixed navy version
- * is for places the app doesn't theme (the store, the README).
+ * The welcome screen uses the full-colour launcher artwork; elsewhere the badge
+ * follows the app theme. The wordmark follows the theme in either case.
  *
  * The proportions are the ones in docs/brand/README.md. The wordmark's cap height is 0.43
  * of the badge diameter, the gap is 0.28, and the cap line is centred on the badge. The
@@ -49,6 +47,7 @@ fun GlucyLockup(
     badgeSize: Dp,
     modifier: Modifier = Modifier,
     wordmarkColor: Color = MaterialTheme.colorScheme.onSurface,
+    fullColorBadge: Boolean = false,
 ) {
     val name = stringResource(R.string.app_name)
     val onDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -66,7 +65,7 @@ fun GlucyLockup(
         modifier = modifier.semantics(mergeDescendants = true) { contentDescription = name },
         verticalAlignment = Alignment.Top,
     ) {
-        GlucyBadge(size = badgeSize)
+        GlucyBadge(size = badgeSize, fullColor = fullColorBadge)
         Spacer(Modifier.width(badgeSize * 0.28f))
         Image(
             painter = wordmark,
@@ -80,9 +79,8 @@ fun GlucyLockup(
 }
 
 /**
- * The mark alone in its round badge, themed like the launcher's themed icon. The launcher
- * layer is 108 units with the visible part in the central 72, so it is drawn at 1.5 × the
- * badge and the circle crops it as the launcher mask does.
+ * The launcher foreground and monochrome layers are 108 units with the visible part
+ * in the central 72. At 1.5 × the badge size, the circle crops either layer in the same way.
  */
 @Composable
 fun GlucyBadge(
@@ -90,18 +88,28 @@ fun GlucyBadge(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    fullColor: Boolean = false,
 ) {
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(containerColor),
+            .background(if (fullColor) Color.Transparent else containerColor),
         contentAlignment = Alignment.Center,
     ) {
+        if (fullColor) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_background),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
         Image(
-            painter = painterResource(R.drawable.ic_launcher_monochrome),
+            painter = painterResource(
+                if (fullColor) R.drawable.ic_launcher_foreground else R.drawable.ic_launcher_monochrome
+            ),
             contentDescription = null,
-            colorFilter = ColorFilter.tint(contentColor),
+            colorFilter = if (fullColor) null else ColorFilter.tint(contentColor),
             modifier = Modifier.requiredSize(size * 1.5f),
         )
     }

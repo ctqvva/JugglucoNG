@@ -240,6 +240,7 @@ fun DashboardEmptyState(
         // Welcome header: the lockup, on the card text inset like the tab titles.
         GlucyLockup(
             badgeSize = if (compact) 64.dp else 80.dp,
+            fullColorBadge = true,
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .semantics { heading() }
