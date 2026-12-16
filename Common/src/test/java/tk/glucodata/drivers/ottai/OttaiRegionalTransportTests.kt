@@ -52,6 +52,27 @@ class OttaiRegionalTransportTests {
             OttaiCloudClient.mobileLoginResult(response.body!!.getJSONObject("data")))
     }
 
+    @Test fun syaiUploadUsesAppExchangeAndEncryptedCollectionEndpoint() {
+        val base = OttaiConstants.API_BASE_SYAI
+        val server = Server(base)
+        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag",
+            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123") + OttaiCloudClient.syaiVersionHeaders
+        val url = base + OttaiRegionalTransport.SYAI_UPLOAD_PATH
+        fun post() = OttaiCloudClient.requestWithResult("POST", url, """{"deviceId":72,"dataList":[]}""",
+            common, publishFailure = false, openConnection = server::connection)
+        server.business = JSONObject("""{"code":"SUCCESS","data":null}""")
+        assertNull(post().failure)
+        assertEquals("$base/cgm/security/app/server/security/exchangeKey", server.calls.first().url)
+        assertEquals("$base/cgm/security/data/collect/collect/glucose/v2", server.calls.last().url)
+        assertEquals(72, server.clearBodies.single().getInt("deviceId"))
+        assertFalse(server.calls.last().body!!.contains("dataList"))
+        server.business = JSONObject("""{"code":"REJECTED"}""")
+        assertNotNull(post().failure)
+        server.plaintextResponse = true
+        server.business = JSONObject("""{"code":"SUCCESS"}""")
+        assertNotNull(post().failure)
+    }
+
     private val headers = mapOf("deviceId" to "ottai-watch:a:synthetic-install", "appName" to "ottai-watch",
         "packageName" to "com.ottai.tag.watch", "versionCode" to "244301", "versionName" to "1.1.0",
         "timestamp" to System.currentTimeMillis().toString(), "Authorization" to "synthetic-token",

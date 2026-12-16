@@ -1470,6 +1470,7 @@ class OttaiBleManager(
 
     fun restoreFromPersistence(context: Context) {
         val id = SerialNumber ?: return
+        SyaiUploader.resume(context, id)
         materials = OttaiRegistry.loadMaterials(context, id)
         repairSecondsUnitNativeStart(id)
         provisionalActiveTimeMs = if (materials.activeTimeMs > 0L) {
@@ -3693,6 +3694,9 @@ class OttaiBleManager(
             mmol, mgdl, r.record.rawCurrent, r.record.temperatureC, (receivedAtMs - sampleMs) / 1000L))
         val shouldPersist = !live ||
             (freshLiveSample && sampleMs > currentDecision.previousDisplayedHighWaterMs)
+        if (shouldPersist) {
+            Applic.app?.let { SyaiUploader.enqueue(it, SerialNumber, r.record, mmol, sampleMs, receivedAtMs) }
+        }
         return EmittedReading(
             sampleMs = sampleMs,
             mgdl = mgdl,

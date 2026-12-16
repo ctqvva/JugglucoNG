@@ -1060,6 +1060,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="ottai_login_password">Furaha</string>
     <string name="ottai_account_hint">Email ama username</string>
     <string name="ottai_password_hint">Furaha</string>
+    <string name="syai_upload_glucose">U dir cabbirrada gulukoosta ee %1$s Syai Cloud</string>
     <string name="ottai_region_syai">Syay</string>
     <string name="ottai_register_cta">Akoon samee</string>
     <string name="ottai_register_title">Akoon samee</string>

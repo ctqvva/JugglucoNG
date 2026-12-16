@@ -42,6 +42,7 @@ object OttaiRegistry {
         SYAI_PHONE,
     }
     private const val TAG = OttaiConstants.TAG
+    private const val UPLOAD_PREFIX = "syai_upload_"
     private const val PREFS_NAME = "tk.glucodata_preferences"
     private const val PREF_DRAFT_SENSORS_KEY = "ottai_draft_sensors"
     private const val PREF_V3_BOOTSTRAP_PENDING_PREFIX = "ottai_v3_bootstrap_pending_"
@@ -168,6 +169,23 @@ object OttaiRegistry {
             (values[OttaiConstants.PREF_USER_ID] as? String).orEmpty(),
             (values[OttaiConstants.PREF_ACCESS_TOKEN] as? String).orEmpty(),
         )
+    }
+
+    internal fun uploadEnabled(ctx: Context, id: String, key: String) =
+        prefs(ctx).getString(UPLOAD_PREFIX + id, null) == key
+
+    internal fun setUploadEnabled(ctx: Context, target: SyaiUploadTarget, enabled: Boolean) {
+        if (!target.matches(cloudSession(ctx))) return
+        prefs(ctx).edit().putString(UPLOAD_PREFIX + target.sensorId, target.key.takeIf { enabled }).apply()
+        if (enabled) SyaiUploader.resume(ctx, target.sensorId)
+    }
+
+    internal fun uploadTarget(ctx: Context, sensorId: String): SyaiUploadTarget? {
+        val id = OttaiConstants.canonicalSensorId(sensorId)
+        val key = prefs(ctx).getString(UPLOAD_PREFIX + id, null) ?: return null
+        // Do not copy all application preferences per sample during a history burst.
+        val session = CloudSession(loadApiBase(ctx), loadSessionProfile(ctx), loadUserId(ctx), loadAccessToken(ctx))
+        return SyaiUploadTarget(id, session.userId).takeIf { it.key == key && it.matches(session) }
     }
 
     internal fun saveCloudSession(
@@ -503,6 +521,7 @@ object OttaiRegistry {
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
                 PENDING_SYAI_BIND,
+                UPLOAD_PREFIX,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,
             ).forEach { remove(it + canonical) }
             remove(lastValidatedVersionKey(canonical))

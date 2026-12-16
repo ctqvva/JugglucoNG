@@ -1190,6 +1190,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_login_password">Password</string>
     <string name="ottai_account_hint">Email or username</string>
     <string name="ottai_password_hint">Password</string>
+    <string name="syai_upload_glucose">Send glucose from %1$s to Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Create account</string>
     <string name="ottai_register_title">Create account</string>

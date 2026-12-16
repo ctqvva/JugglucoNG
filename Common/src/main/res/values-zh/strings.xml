@@ -2189,6 +2189,7 @@
     <string name="ottai_password_hint">密码</string>
     <string name="ottai_password_rule">8–20 个字符，含字母、数字和特殊字符。</string>
     <string name="ottai_profile_hint">显示名称</string>
+    <string name="syai_upload_glucose">将 %1$s 的血糖数据发送到 Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">注册</string>
     <string name="ottai_register_cta">创建账户</string>

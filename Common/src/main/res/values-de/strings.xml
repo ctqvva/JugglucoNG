@@ -2371,6 +2371,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="ottai_password_hint">Passwort</string>
     <string name="ottai_password_rule">8–20 Zeichen, mit Buchstabe, Zahl und Sonderzeichen.</string>
     <string name="ottai_profile_hint">Anzeigename</string>
+    <string name="syai_upload_glucose">Glukosewerte von %1$s an Syai Cloud senden</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrieren</string>
     <string name="ottai_register_cta">Konto erstellen</string>

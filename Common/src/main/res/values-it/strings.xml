@@ -2164,6 +2164,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_password_hint">Password</string>
     <string name="ottai_password_rule">8–20 caratteri, con una lettera, un numero e un carattere speciale.</string>
     <string name="ottai_profile_hint">Nome visualizzato</string>
+    <string name="syai_upload_glucose">Invia la glicemia di %1$s a Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrati</string>
     <string name="ottai_register_cta">Crea account</string>

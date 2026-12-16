@@ -92,6 +92,10 @@ import tk.glucodata.drivers.ottai.OttaiFirmwareStage
 import tk.glucodata.drivers.ottai.OttaiFirmwareState
 import tk.glucodata.drivers.ottai.OttaiNfc
 import tk.glucodata.drivers.ottai.OttaiRegistry
+import tk.glucodata.drivers.ottai.SyaiUploader
+import tk.glucodata.drivers.ottai.SyaiUploadStatus
+import tk.glucodata.drivers.ottai.SyaiUploadTarget
+import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
@@ -1423,6 +1427,40 @@ fun OttaiSetupWizard(
                                     top = 8.dp,
                                 ),
                             )
+                            if (signedIn && accountRegion == OttaiRegion.SYAI) {
+                                val targets = remember(accountLogin, devices, savedRefresh) {
+                                    val session = OttaiRegistry.cloudSession(context)
+                                    val sensors = OttaiRegistry.persistedRecords(context).map { it.sensorId } +
+                                        devices.orEmpty().filter { it.isActive }.map { it.mac }
+                                    sensors.map(OttaiConstants::canonicalSensorId).distinct()
+                                        .filter(OttaiConstants::looksLikeMac)
+                                        .map { SyaiUploadTarget(it, session.userId) }.filter { it.matches(session) }
+                                }
+                                targets.forEach { target ->
+                                    var enabled by remember(target.key) { mutableStateOf(target.enabled(context)) }
+                                    val subtitle = if (!enabled) null else {
+                                        val status by SyaiUploader.status(context, target).collectAsStateWithLifecycle()
+                                        LaunchedEffect(target.key) { SyaiUploader.resume(context, target.sensorId) }
+                                        stringResource(when (status) {
+                                            SyaiUploadStatus.WAITING -> R.string.nightscout_status_waiting
+                                            SyaiUploadStatus.SENT -> R.string.lumiflex_sync_up_to_date
+                                            SyaiUploadStatus.ERROR -> R.string.lumiflex_sync_error
+                                            SyaiUploadStatus.UNBOUND -> R.string.ottai_status_needs_cloud_bind
+                                        })
+                                    }
+                                    SettingsSwitchItem(
+                                        title = stringResource(R.string.syai_upload_glucose, target.sensorId),
+                                        subtitle = subtitle,
+                                        checked = enabled,
+                                        enabled = !busy,
+                                        onCheckedChange = {
+                                            OttaiRegistry.setUploadEnabled(context, target, it)
+                                            enabled = target.enabled(context)
+                                        },
+                                        modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
+                                    )
+                                }
+                            }
                             unusedBindings.forEach { binding ->
                                 OttaiUnusedBindingCard(
                                     sensorId = OttaiConstants.canonicalSensorId(binding.mac),

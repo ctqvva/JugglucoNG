@@ -1796,12 +1796,45 @@ object OttaiCloudClient {
     private fun request(method: String, url: String, body: String?, headers: Map<String, String>, timeoutMs: Int = TIMEOUT_MS): JSONObject? =
         requestWithResult(method, url, body, headers, timeoutMs).body
 
+    /** Use a single session snapshot for both requests. Never post to a cached pre-bind id. */
+    internal fun uploadSyai(ctx: Context, target: SyaiUploadTarget, batch: List<JSONObject>): SyaiUploadStatus {
+        val session = OttaiRegistry.cloudSession(ctx)
+        fun send(path: String, body: JSONObject?): JSONObject? {
+            if (!target.enabled(ctx) || !target.matches(session)) return null
+            val common = headers(ctx, now(), session.apiBase, session.accessToken, session.profile)
+            common["customerId"] = session.userId
+            val result = requestWithResult(if (body == null) "GET" else "POST", session.apiBase + path,
+                body?.toString(), common, publishFailure = false)
+            return result.body.takeIf { result.failure == null }
+        }
+        return uploadBoundSyai(target.sensorId, batch,
+            { OttaiRegistry.loadMaterials(ctx, target.sensorId).deviceVersion }, ::send)
+    }
+
+    internal fun uploadBoundSyai(
+        sensorId: String,
+        batch: List<JSONObject>,
+        localVersion: () -> String,
+        send: (String, JSONObject?) -> JSONObject?,
+    ): SyaiUploadStatus {
+        val binding = send(OttaiConstants.EP_GET_BIND_DEVICE, null) ?: return SyaiUploadStatus.ERROR
+        val device = parseDeviceResp(binding, requireKeyA = false)
+        if (device == null || device.deviceId <= 0 ||
+            !OttaiConstants.matchesCanonicalOrKnownNativeAlias(device.mac, sensorId)
+        ) return SyaiUploadStatus.UNBOUND
+        val version = device.deviceVersion.ifBlank(localVersion)
+        val body = SyaiUploadQueue.body(device.deviceId, version, batch)
+        return if (send(OttaiRegionalTransport.SYAI_UPLOAD_PATH, body) != null) SyaiUploadStatus.SENT
+            else SyaiUploadStatus.ERROR
+    }
+
     internal fun requestWithResult(
         method: String,
         url: String,
         body: String?,
         headers: Map<String, String>,
         timeoutMs: Int = TIMEOUT_MS,
+        publishFailure: Boolean = true,
         openConnection: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection },
     ): CloudRequestResult {
         var legacyConnection: HttpURLConnection? = null
@@ -1827,7 +1860,7 @@ object OttaiCloudClient {
                 CloudFailure("http=$code biz=$bizCode ${bizMsg.take(120)}".trim(), bizCode, code)
             } else null
             // Keep the legacy diagnostic for older callers, but return this request's own value.
-            lastFailure = failure
+            if (publishFailure) lastFailure = failure
             if (failure != null) {
                 Log.w(TAG, "$path -> http=$code")
             } else {
@@ -1839,12 +1872,12 @@ object OttaiCloudClient {
             CloudRequestResult(if (route != null && failure != null) null else json, failure)
         } catch (error: OttaiOtaCloudException) {
             val failure = CloudFailure(error.diagnostic, error.businessCode, error.httpStatus)
-            lastFailure = failure
+            if (publishFailure) lastFailure = failure
             Log.w(TAG, "secure request failed: ${error.diagnostic}")
             CloudRequestResult(null, failure)
         } catch (t: Throwable) {
             val failure = CloudFailure("network: ${t.message}")
-            lastFailure = failure
+            if (publishFailure) lastFailure = failure
             Log.w(TAG, "request failed ${url.substringBefore('?')}: ${t.message}")
             CloudRequestResult(null, failure)
         } finally {

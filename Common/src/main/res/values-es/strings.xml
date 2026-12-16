@@ -1161,6 +1161,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="ottai_login_password">Contraseña</string>
      <string name="ottai_account_hint">Correo electrónico o nombre de usuario</string>
      <string name="ottai_password_hint">Contraseña</string>
+    <string name="syai_upload_glucose">Enviar la glucosa de %1$s a Syai Cloud</string>
      <string name="ottai_region_syai">Syai</string>
      <string name="ottai_register_cta">Crear cuenta</string>
      <string name="ottai_register_title">Crear cuenta</string>

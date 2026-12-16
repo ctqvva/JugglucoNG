@@ -2245,6 +2245,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_password_hint">Пароль</string>
     <string name="ottai_password_rule">8–20 символів: літера, цифра та спецсимвол.</string>
     <string name="ottai_profile_hint">Відображуване ім’я</string>
+    <string name="syai_upload_glucose">Надсилати показники глюкози з %1$s до Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Зареєструватися</string>
     <string name="ottai_register_cta">Створити обліковий запис</string>

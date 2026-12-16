@@ -2175,6 +2175,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ottai_password_hint">Palavra-passe</string>
     <string name="ottai_password_rule">8 a 20 caracteres, com uma letra, um número e um caractere especial.</string>
     <string name="ottai_profile_hint">Nome a apresentar</string>
+    <string name="syai_upload_glucose">Enviar leituras de glicose de %1$s para a Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registar</string>
     <string name="ottai_register_cta">Criar conta</string>

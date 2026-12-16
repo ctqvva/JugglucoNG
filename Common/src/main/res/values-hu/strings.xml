@@ -1035,6 +1035,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="ottai_login_password">Jelszó</string>
     <string name="ottai_account_hint">E-mail-cím vagy felhasználónév</string>
     <string name="ottai_password_hint">Jelszó</string>
+    <string name="syai_upload_glucose">A(z) %1$s glükózértékeinek küldése a Syai Cloudba</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Fiók létrehozása</string>
     <string name="ottai_register_title">Fiók létrehozása</string>

@@ -74,6 +74,29 @@ while upgrading the registration web JWT via `/user/getUser` returned
 `http=401 biz=AuthFailed_TokenInvalid`; signing into the freshly registered
 account via the mobile email login flow succeeded immediately.
 
+## Syai glucose upload
+
+Reference implementation: xdripswift `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35`,
+`xDrip/BluetoothTransmitter/CGM/Ottai/Core/OttaiCloudUploader.swift` and
+`OttaiSyaiClient.swift`. The phone setup switch opts in one sensor and Syai
+mobile account. Only readings accepted for local persistence enter the queue.
+The payload includes the original 12 bytes, formula glucose in mmol/L, sample
+and reception times in milliseconds, and an additional type 2 checkpoint
+without origin at each nonzero multiple of five.
+
+The phone exchanges keys on the app server and posts the encrypted batch to
+`/cgm/security/data/collect/collect/glucose/v2`. Android activation owns
+binding. Each batch requires a matching current binding with a positive ID.
+A missing or different binding leaves the queue pending. A legacy watch login
+needs a fresh Syai mobile sign-in. Disabling pauses pending uploads.
+
+The private outbox holds up to 4000 pending samples per account and sensor,
+in batches of 200 with retries from one to fifteen minutes. Storage runs
+asynchronously so a process kill before the write can lose a queued upload.
+A lost acknowledgement can cause a repeat POST. Tests use synthetic records
+and a simulated encrypted gateway. Live server acceptance and follower
+visibility remain unverified.
+
 ## Verification
 
 Independent synthetic server tests exercise the production HTTP dispatcher and

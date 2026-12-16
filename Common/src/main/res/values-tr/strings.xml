@@ -2201,6 +2201,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="ottai_password_hint">Parola</string>
     <string name="ottai_password_rule">8–20 karakter; bir harf, bir rakam ve bir özel karakter.</string>
     <string name="ottai_profile_hint">Görünen ad</string>
+    <string name="syai_upload_glucose">%1$s sensörünün glikoz verilerini Syai Cloud’a gönder</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Kaydol</string>
     <string name="ottai_register_cta">Hesap oluştur</string>
