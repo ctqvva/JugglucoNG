@@ -2970,7 +2970,7 @@ fun SensorCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Symbols.HistoryFilled,
+                            imageVector = Symbols.ListFilled,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),

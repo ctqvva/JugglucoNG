@@ -2,7 +2,6 @@
 
 package tk.glucodata.ui
 
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -175,14 +174,6 @@ internal fun PreviousSensorCard(
     onColor: (Int?) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val context = LocalContext.current
-    val dates = remember(sensor, context) {
-        DateUtils.formatDateRange(
-            context, sensor.firstMs, sensor.lastMs,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
-        )
-    }
     val identity by produceState<HistorySensorIdentity?>(null, sensor.id) {
         value = withContext(Dispatchers.IO) { historySensorIdentity(sensor.id) }
     }
@@ -222,8 +213,12 @@ internal fun PreviousSensorCard(
                         identity?.badge ?: tk.glucodata.SensorBadge("", ""),
                         identity?.vendor ?: tk.glucodata.SensorVendor.UNKNOWN, color,
                     )
-                    if (compact) Text(dates, Modifier.weight(1f), style = type.bodyMedium, color = colors.onSurfaceVariant)
-                    else nameControl(Modifier.weight(1f))
+                    if (compact) {
+                        Text(
+                            identity?.let { stringResource(it.vendor.labelRes) }.orEmpty(),
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
+                        )
+                    } else nameControl(Modifier.weight(1f))
                     val delete = stringResource(R.string.remove_sensor_history)
                     IconButtonTooltip(delete) {
                         FilledTonalIconButton(
@@ -237,7 +232,7 @@ internal fun PreviousSensorCard(
                     }
                 }
                 if (compact) nameControl(Modifier.fillMaxWidth())
-                else Text(dates, Modifier.padding(horizontal = 4.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
+                tk.glucodata.ui.restricted.PreviousSensorDates(sensor.firstMs, sensor.lastMs)
                 PreviousSensorActions(sensor.readings, enabled, onExport, onHistory)
             }
         }

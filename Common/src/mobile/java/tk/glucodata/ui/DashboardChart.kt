@@ -824,13 +824,13 @@ data class ChartTimelineTapSuggestion(
     val forceMenu: Boolean = false
 )
 
-/** A peer's row in the scrub tooltip: its smoothed point, and what its line drew there when that is not the point's own value. */
-private class TooltipPeerRow(
-    val viewMode: Int,
-    val color: Color,
-    val point: GlucosePoint,
-    val calibratedValue: Float?,
-)
+private class TooltipPeerRow(val color: Color, val values: DisplayValues)
+
+/** The merged line may use another mode or smoothing window for the very same reading. */
+internal fun DisplayValues.coversTooltipValues(other: DisplayValues): Boolean {
+    fun contains(value: String?) = value == null || value == primaryStr || value == secondaryStr || value == tertiaryStr
+    return contains(other.primaryStr) && contains(other.secondaryStr) && contains(other.tertiaryStr)
+}
 
 private fun List<GlucosePoint>.sliceByTimestampRange(startMillis: Long, endMillis: Long): List<GlucosePoint> {
     if (isEmpty()) return emptyList()
@@ -1391,7 +1391,7 @@ fun InteractiveGlucoseChart(
     val chartModel = resolution.chartModel
     val showSensorLabels = SensorLineLabels.enabled
     val renderedInputs = resolution.inputs ?: resolutionInputs
-    val markers = remember(chartModel, showSensorLabels, renderedInputs, previousSensor, sensorColorRevision, primarySensorId) {
+    val markers = remember(chartModel, showSensorLabels, renderedInputs, previousSensor, primarySensorId) {
         if (!showSensorLabels) emptyList() else {
             val live = if (previousSensor) emptyList() else {
                 listOfNotNull(primarySensorId) + renderedInputs.multiSensorDisplay.series.map { it.sensorId }
@@ -1401,22 +1401,22 @@ fun InteractiveGlucoseChart(
     }
     val markerIds = remember(markers) { markers.mapNotNull { it.point.sensorId }.distinct() }
     val names by produceState<Map<String, String>>(emptyMap(), markerIds) {
-        value = withContext(Dispatchers.IO) { markerIds.associateWith { historySensorIdentity(it).label } }
+        value = withContext(Dispatchers.IO) { markerIds.associateWith { historySensorIdentity(it).name } }
     }
     val labels = remember(markers, names) {
         markers.map { marker -> names[marker.point.sensorId]?.let { marker.copy(text = it) } ?: marker }
     }
-    val labelSurface = MaterialTheme.colorScheme.surfaceContainerHighest
-    val labelInk = MaterialTheme.colorScheme.onSurface
-    val labelSize = with(LocalDensity.current) { 12.sp.toPx() }
-    val sensorLabelPaint = remember(graphFontBold, labelSize, labelInk) {
+    val labelInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val sensorLabelPaint = remember(graphFont, axisLabelTextPx, labelInk) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = graphFontBold
-            textSize = labelSize
+            typeface = graphFont
+            textSize = axisLabelTextPx
             color = labelInk.toArgb()
             textAlign = android.graphics.Paint.Align.CENTER
         }
     }
+    // A previous trace can overlap today's readings without making this a live comparison.
+    val hasLivePeers = renderedInputs.multiSensorDisplay.hasLivePeers
     val primarySerial = renderedInputs.primarySerial
     val primaryIdentityColor = Color(renderedInputs.primaryColorArgb)
     val primaryPickedColor = remember(primarySerial, sensorColorRevision) {
@@ -1428,7 +1428,7 @@ fun InteractiveGlucoseChart(
     // (or the multi-sensor identity tint) showed on the chart but not in the strip.
     val primaryTracePalette = remember(
         chartBandPalette,
-        peerChartSeries.isNotEmpty(),
+        hasLivePeers,
         primaryIdentityColor,
         primaryPickedColor,
         peerNeutralBase,
@@ -1444,7 +1444,7 @@ fun InteractiveGlucoseChart(
             identityColor = primaryIdentityColor,
             // Multi-sensor: the primary trace carries a subtle identity tint so
             // it pairs with its (tinted) values, like the peer traces do.
-            identityTintFraction = if (peerChartSeries.isNotEmpty()) 0.22f else 0f,
+            identityTintFraction = if (hasLivePeers) 0.22f else 0f,
             neutralBase = peerNeutralBase,
             lowTintBase = lowOutOfRangeTintBase,
             highTintBase = highOutOfRangeTintBase
@@ -2008,7 +2008,8 @@ fun InteractiveGlucoseChart(
         previousSensor,
     ) {
         // Browsing a previous sensor cannot claim or replace a main display minute.
-        if (previousSensor || !isResumed || renderData.isEmpty()) return@LaunchedEffect
+        if (previousSensor) return@LaunchedEffect
+        if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
         if (!resolutionCurrent) return@LaunchedEffect
         kotlinx.coroutines.delay(PresentedMinuteRecorder.SETTLE_MS)
 
@@ -3076,7 +3077,7 @@ fun InteractiveGlucoseChart(
                 // gets a touch less alpha. The tertiary lane is the fainter
                 // of the two either way.
                 val laneIdentity = primaryPickedColor
-                    ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
+                    ?: primaryIdentityColor.takeIf { hasLivePeers }
                 fun laneColor(tertiary: Boolean): Color {
                     val grey = if (tertiary) tertiaryColor else secondaryColor
                     if (laneIdentity == null) return grey
@@ -3603,8 +3604,8 @@ fun InteractiveGlucoseChart(
                 }
 
                 if (selection == null) {
-                    drawSensorLabels(labels, dataWidth, chartHeight, ::timeToDataX, ::valToY,
-                        sensorLabelPaint, labelSurface, labelInk)
+                    drawSensorLabels(labels, chartModel, dataWidth, chartHeight, ::timeToDataX, ::valToY,
+                        sensorLabelPaint, labelInk)
                 }
 
                 fun addSmoothedPredictionOffsets(path: Path, samples: List<Offset>, moveToFirst: Boolean) {
@@ -5366,7 +5367,6 @@ fun InteractiveGlucoseChart(
                 // Peer rows read what the peer's line drew — calibrated, smoothed,
                 // recorded — not the sensor's own point from before any of that.
                 val tooltipPeerRows = chartModel.peers.mapNotNull { series ->
-                    if (SensorIdentity.matches(point.sensorSerial, series.sensorId)) return@mapNotNull null
                     val cursor = series.cursorAt(point.timestamp) ?: return@mapNotNull null
                     val source = peerChartSeries.firstOrNull { it.sensorId == series.sensorId }
                         ?.points
@@ -5379,7 +5379,11 @@ fun InteractiveGlucoseChart(
                             peerHasCalibration[series.sensorId] == true ||
                                 it != (if (peerIsRaw) source.rawValue else source.value)
                         }
-                    TooltipPeerRow(series.viewMode, Color(series.colorArgb), source, calibrated)
+                    val values = getDisplayValues(source, series.viewMode, unit, calibrated)
+                    if (SensorIdentity.matches(point.sensorSerial, series.sensorId) && dvs.coversTooltipValues(values)) {
+                        return@mapNotNull null
+                    }
+                    TooltipPeerRow(Color(series.colorArgb), values)
                 }
 
                 // --- 1. INFO CARD (Top) ---
@@ -5467,7 +5471,7 @@ fun InteractiveGlucoseChart(
                         // Colored Text Logic (Keep matching graph lines for values)
                         // Multi-sensor: tint the primary value subtly with its
                         // sensor identity color so it pairs with peer rows below.
-                        val primaryTooltipColor = if (tooltipPeerRows.isNotEmpty()) {
+                        val primaryTooltipColor = if (hasLivePeers && tooltipPeerRows.isNotEmpty()) {
                             androidx.compose.ui.graphics.lerp(
                                 statusContentColor,
                                 primaryIdentityColor,
@@ -5553,11 +5557,10 @@ fun InteractiveGlucoseChart(
                                 peer.color,
                                 tk.glucodata.SensorVisuals.PEER_TEXT_BLEND
                             )
-                            val peerDvs = getDisplayValues(peer.point, peer.viewMode, unit, peer.calibratedValue)
                             Text(
                                 modifier = Modifier.padding(top = 4.dp),
                                 text = buildGlucoseString(
-                                    peerDvs,
+                                    peer.values,
                                     peerTextColor,
                                     statusContentColor.copy(alpha = 0.68f),
                                     statusContentColor.copy(alpha = 0.48f),

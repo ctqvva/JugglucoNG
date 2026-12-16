@@ -122,6 +122,7 @@ data class MultiSensorDisplayData(
     val previousSeries: List<PeerSensorSeries> = emptyList(),
 ) {
     val isEmpty: Boolean get() = series.isEmpty()
+    val hasLivePeers: Boolean get() = series.any { it.points.isNotEmpty() }
 
     fun seriesFor(sensorId: String?): PeerSensorSeries? {
         if (sensorId.isNullOrBlank()) return null

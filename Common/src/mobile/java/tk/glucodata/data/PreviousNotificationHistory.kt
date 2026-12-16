@@ -47,12 +47,14 @@ internal class PreviousNotificationHistory(
             CalibrationManager.freezeDisplayedValues.value
         }
         val current = window?.takeIf {
-            it.excluded == excluded && it.graceHours == graceHours && collector?.isActive == true
+            it.excluded == excluded && it.graceHours == graceHours
         }
-        if (current == null || current.start != start) {
+        if (current == null || current.start != start || collector?.isActive != true) {
             invalidate()
             val next = Window(start, excluded, graceHours)
-            if (current != null && current.start + ReadingDisplay.MINUTE_MS == start) {
+            // The collector may time out between five-minute readings. Its overlapping
+            // rows are still usable while the replacement subscription starts.
+            if (current != null && start >= current.start) {
                 next.rows = current.rows.dropWhile { it.timestamp < start }
             }
             window = next

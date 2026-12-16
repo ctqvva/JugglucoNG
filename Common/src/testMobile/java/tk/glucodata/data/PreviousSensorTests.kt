@@ -30,6 +30,8 @@ import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.data.calibration.MirrorCalibrationTransferNatives
 import tk.glucodata.ui.ChartResolutionInputs
 import tk.glucodata.ui.resolveDashboardChart
+import tk.glucodata.ui.coversTooltipValues
+import tk.glucodata.ui.getDisplayValues
 import tk.glucodata.ui.MultiSensorDisplayData
 import tk.glucodata.ui.PreviousChart
 import tk.glucodata.ui.util.inDisplayUnit
@@ -182,6 +184,56 @@ class PreviousSensorTests {
         val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
         assertEquals(listOf(time, time + 60_000), rows.map { it.timestamp })
         assertEquals(3, repository.getHistoryForSensor(retired, time).size)
+    }
+
+    @Test fun headerAvailabilityTracksStoredLocalSensors() = runBlocking {
+        assertTrue(repository.hasPreviousSensors().first())
+        db.historyDao().deleteForSensor(active)
+        db.historyDao().deleteForSensor(retired)
+        // The unknown and imported rows left behind have no Previous sensors card.
+        assertFalse(repository.hasPreviousSensors().first())
+    }
+
+    @Test fun previousOverlayDoesNotTriggerLiveTintOrHideDistinctTooltipValues() = runBlocking {
+        val points = repository.previousChartPoints(time, time, listOf(active)).first()
+        val previous = previousSeries(points, listOf(active))
+        val display = MultiSensorDisplayData.EMPTY.copy(previousSeries = previous)
+        assertFalse(display.hasLivePeers)
+        assertTrue(display.copy(series = previous).hasLivePeers)
+        for (mmol in listOf(false, true)) {
+            val point = points.inDisplayUnit(mmol).single()
+            val unit = if (mmol) "mmol/L" else "mg/dL"
+            val auto = getDisplayValues(point, 0, unit)
+            val raw = getDisplayValues(point, 1, unit)
+            val both = getDisplayValues(point, 2, unit)
+            assertFalse(auto.coversTooltipValues(raw))
+            assertFalse(auto.coversTooltipValues(both))
+            assertTrue(both.coversTooltipValues(raw))
+            assertTrue(auto.coversTooltipValues(auto))
+        }
+    }
+
+    @Test fun notificationRestartsCompletedCollectorWithoutBlankingOverlappingMinutes() = runBlocking {
+        val fiveMinutes = 5 * ReadingDisplay.MINUTE_MS
+        db.historyDao().insert(row(retired, time + fiveMinutes))
+        val points = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
+        val starts = mutableListOf<Long>()
+        val cache = PreviousNotificationHistory(this, { start, _ ->
+            starts.add(start)
+            kotlinx.coroutines.flow.flowOf(points.filter { it.timestamp >= start })
+        }, {})
+        try {
+            assertTrue(cache.read(time, setOf(active)).isEmpty())
+            kotlinx.coroutines.yield()
+            assertEquals(points, cache.read(time, setOf(active)))
+            kotlinx.coroutines.yield()
+            assertEquals(listOf(points.last()), cache.read(time + fiveMinutes, setOf(active)))
+            kotlinx.coroutines.yield()
+            assertEquals(listOf(time, time, time + fiveMinutes), starts)
+            assertTrue(cache.read(time + fiveMinutes, setOf(active, retired)).isEmpty())
+        } finally {
+            cache.invalidate()
+        }
     }
 
     @Test fun notificationDoesNotBlockOrReuseHistoryAfterSelectionChanges() = runBlocking {

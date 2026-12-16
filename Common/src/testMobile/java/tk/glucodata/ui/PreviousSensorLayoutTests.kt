@@ -32,6 +32,7 @@ import tk.glucodata.data.PreviousSensor
 import tk.glucodata.data.SensorHistorySummary
 import tk.glucodata.ui.theme.AppTypography
 import java.io.File
+import java.util.Calendar
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w320dp-h640dp-mdpi")
@@ -40,7 +41,12 @@ class PreviousSensorLayoutTests {
     @get:Rule val compose = createComposeRule()
 
     private val id = "SIBI:P223456TEST"
-    private val sensor = PreviousSensor(id, listOf(SensorHistorySummary(id, 1735689600000, 1736294400000, 13086)))
+    private val year = Calendar.getInstance().get(Calendar.YEAR)
+    private val last = Calendar.getInstance().apply {
+        clear()
+        set(year, Calendar.JANUARY, 3, 15, 17)
+    }.timeInMillis
+    private val sensor = PreviousSensor(id, listOf(SensorHistorySummary(id, last - 15L * 86_400_000, last, 13086)))
     private val a = ChartPointModel(28, 76f, id)
     private val b = ChartPointModel(90, 85f, id)
     private val c = ChartPointModel(145, 66f, id)
@@ -72,6 +78,25 @@ class PreviousSensorLayoutTests {
         assertTrue(sensorLabels(HistoryChartModel(listOf(one)), listOf("X-123456TEST")).isEmpty())
     }
 
+    @Test fun headerOnlyOffersHistoryWhenAvailable() {
+        var opened = false
+        val available = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(16.dp)) {
+                        SensorsHeader(if (available.value) ({ opened = true }) else null)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Previous sensors").assertDoesNotExist()
+        compose.runOnIdle { available.value = true }
+        compose.onNodeWithContentDescription("Previous sensors").assertIsDisplayed().performClick()
+        assertTrue(opened)
+        capture("header")
+    }
+
     @Test fun normalLight() = draw(false, 1f)
     @Test fun largeDarkRtl() = draw(true, 1.3f)
 
@@ -84,7 +109,7 @@ class PreviousSensorLayoutTests {
         var remove = false
         var opened = false
         val labels = sensorLabels(model, listOf("X-123456TEST")).map {
-            it.copy(text = historySensorIdentity(checkNotNull(it.point.sensorId)).label)
+            it.copy(text = historySensorIdentity(checkNotNull(it.point.sensorId)).name)
         }
         compose.setContent {
             CompositionLocalProvider(
@@ -105,13 +130,12 @@ class PreviousSensorLayoutTests {
                                     }
                                 }
                                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    textSize = 12.sp.toPx()
-                                    isFakeBoldText = true
+                                    textSize = 11.sp.toPx()
                                     textAlign = Paint.Align.CENTER
-                                    color = colors.onSurface.toArgb()
+                                    color = colors.onSurfaceVariant.toArgb()
                                 }
-                                drawSensorLabels(labels, size.width, size.height, { it.toFloat() }, { it },
-                                    paint, colors.surfaceContainerHighest, colors.onSurface)
+                                drawSensorLabels(labels, model, size.width, size.height, { it.toFloat() }, { it },
+                                    paint, colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -122,6 +146,10 @@ class PreviousSensorLayoutTests {
             compose.onAllNodesWithContentDescription("Sibionics").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("P223456TEST").assertIsDisplayed()
+        compose.onNodeWithText("Started").assertIsDisplayed()
+        compose.onNodeWithText("Duration · 15\u00a0days").assertIsDisplayed()
+        compose.onNodeWithText((year - 1).toString(), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(year.toString(), substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Show on charts").assertIsDisplayed().performClick()
         assertEquals(dark && !phone, visible)
         compose.onNodeWithText("Export").assertIsDisplayed().performClick()
@@ -132,7 +160,10 @@ class PreviousSensorLayoutTests {
         assertFalse(remove)
         compose.onNodeWithContentDescription("Delete glucose history").assertIsDisplayed().performClick()
         assertTrue(remove)
-        val variant = if (phone) "phone" else dark.toString()
+        capture(if (phone) "phone" else dark.toString())
+    }
+
+    private fun capture(variant: String) {
         val output = File("build/outputs/layout-regressions/previous-sensor-$variant.png")
         output.parentFile?.mkdirs()
         output.outputStream().use {
