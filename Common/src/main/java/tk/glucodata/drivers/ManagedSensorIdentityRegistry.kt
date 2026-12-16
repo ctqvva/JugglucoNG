@@ -66,6 +66,11 @@ object ManagedSensorIdentityRegistry {
         }?.uiFamily
     }
 
+    /** Persisted-only display identity recovery; safe under the selection write lock. */
+    fun resolvePromotedDisplaySelection(context: Context?, sensorId: String?): String? =
+        all.mapNotNull { it.resolvePromotedDisplaySelection(context, sensorId) }
+            .distinct().singleOrNull()
+
     fun persistedSensorIds(context: Context): List<String> =
         all.asSequence()
             .flatMap { it.persistedSensorIds(context).asSequence() }

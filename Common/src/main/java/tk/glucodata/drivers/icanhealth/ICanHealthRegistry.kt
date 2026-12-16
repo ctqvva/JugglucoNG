@@ -96,6 +96,35 @@ object ICanHealthRegistry {
         return findRecord(context, sensorId)?.sensorId
     }
 
+    /**
+     * Display preferences can outlive the onboarding placeholder. Recover only
+     * an exact provisional ID derived from a uniquely registered box serial.
+     * This is not a storage alias and must not affect history or calibration.
+     */
+    internal fun resolveProvisionalDisplaySelection(context: Context?, sensorId: String?): String? {
+        if (context == null || sensorId == null || !ICanHealthConstants.isProvisionalSensorId(sensorId)) return null
+        val preferences = prefs(context)
+        val records = readRecords(context)
+        if (records.any { it.sensorId.equals(sensorId, ignoreCase = true) }) return null
+        return resolveProvisionalDisplaySelection(sensorId, records.map {
+            it.sensorId to preferences.getString("${ICanHealthConstants.PREF_DEVICE_SN_PREFIX}${it.sensorId}", null)
+        })
+    }
+
+    internal fun resolveProvisionalDisplaySelection(
+        sensorId: String,
+        registered: List<Pair<String, String?>>,
+    ): String? {
+        if (!ICanHealthConstants.isProvisionalSensorId(sensorId)) return null
+        if (registered.any { it.first.equals(sensorId, ignoreCase = true) }) return null
+        val matches = registered.filter { (_, boxSerial) ->
+            val sn = ICanHealthConstants.normalizeOnboardingDeviceSn(boxSerial)
+            sn.isNotEmpty() &&
+                ICanHealthConstants.deriveInitialSensorId(null, null, sn).equals(sensorId, ignoreCase = true)
+        }
+        return matches.singleOrNull()?.first?.takeUnless(ICanHealthConstants::isProvisionalSensorId)
+    }
+
     @JvmStatic
     fun persistedRecords(context: Context?): List<SensorRecord> {
         if (context == null) return emptyList()
@@ -325,6 +354,10 @@ object ICanHealthRegistry {
                 editor.remove(oldKey)
             }
         }
-        editor.commit()
+        if (editor.commit() && ICanHealthConstants.isProvisionalSensorId(normalizedOldId) &&
+            !ICanHealthConstants.isProvisionalSensorId(normalizedNewId)
+        ) {
+            tk.glucodata.MultiSensorSelection.repairPromotedDisplaySelection(context, normalizedOldId, normalizedNewId)
+        }
     }
 }
