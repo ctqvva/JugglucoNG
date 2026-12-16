@@ -1467,8 +1467,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         kotlinx.coroutines.flow.combine(
             points,
             if (endTime == Long.MAX_VALUE) displayDao.getFlow(ReadingDisplay.minuteOf(startTime))
-            else displayDao.getBetweenFlow(ReadingDisplay.minuteOf(startTime), endTime)
-        ) { mapped, display ->
+            else displayDao.getBetweenFlow(ReadingDisplay.minuteOf(startTime), endTime),
+            // Preferences can change without either Room table emitting. Read the
+            // effective policy below, including lazy initialization and defaults.
+            CalibrationManager.freezeDisplayedValues,
+            CalibrationManager.displaySealGraceHours,
+        ) { mapped, display, _, _ ->
             if (display.isEmpty() ||
                 !runCatching { CalibrationManager.shouldFreezeDisplayedValues() }.getOrDefault(false)
             ) {

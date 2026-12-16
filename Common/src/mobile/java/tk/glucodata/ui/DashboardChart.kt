@@ -325,8 +325,8 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
     )
     val renderData = smooth(inputs.safeData)
     val display = inputs.multiSensorDisplay
-    val chartSeries = PreviousChart(display.previousSeries).supplement(inputs.safeData, display)
-    val peerChartSeries = chartSeries.series.mapNotNull { series ->
+    // Resolve even fully overlapping sensors before comparing their displayed signals.
+    val peerChartSeries = (display.series + display.previousSeries).mapNotNull { series ->
         if (series.points.isEmpty()) return@mapNotNull null
         PeerSensorChartSeries(
             sensorId = series.sensorId,
@@ -347,7 +347,11 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         isMmol = inputs.isMmol,
     ).withoutRepeatedSegments(display.previousSeries)
     chartModel.series.forEach { it.prepareLookups() }
-    return ChartResolution(renderData, peerChartSeries, chartModel, inputs)
+    val visiblePeers = if (display.previousSeries.isEmpty()) peerChartSeries else {
+        val visibleIds = chartModel.peers.mapTo(HashSet()) { it.sensorId }
+        peerChartSeries.filter { it.sensorId in visibleIds }
+    }
+    return ChartResolution(renderData, visiblePeers, chartModel, inputs)
 }
 
 private fun chartRangeThresholds(

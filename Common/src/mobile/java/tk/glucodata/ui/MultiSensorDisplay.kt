@@ -2,6 +2,7 @@ package tk.glucodata.ui
 
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
+import tk.glucodata.chart.ChartLaneKind
 import tk.glucodata.chart.ChartPointModel
 import tk.glucodata.chart.ChartRun
 import tk.glucodata.chart.HistoryChartModel
@@ -26,38 +27,31 @@ internal data class PreviousChart(
         series = series.filterNot { peer -> active.any { SensorIdentity.matches(it, peer.sensorId) } },
         hidden = hidden.filterNot { id -> active.any { SensorIdentity.matches(it, id) } },
     )
-
-    fun supplement(merged: List<GlucosePoint>, live: MultiSensorDisplayData): MultiSensorDisplayData {
-        if (series.isEmpty()) return live
-        val covered = merged.groupBy { it.sensorSerial }
-        // Preserve the sequence through smoothing and segmentation. Dropping covered
-        // samples here can join the two sides of an overlap with a fictitious line.
-        val extra = series.filter { peer ->
-            val existing = covered.filterKeys { SensorIdentity.matches(it, peer.sensorId) }
-                .values.flatten().mapTo(HashSet()) { it.timestamp }
-            peer.points.any { it.timestamp !in existing }
-        }
-        return if (extra.isEmpty()) live else live.copy(series = live.series + extra)
-    }
 }
 
-/** Remove only edges the merged series actually draws, retaining both joins at an overlap. */
+/** Compare resolved strokes. Matching timestamps alone say nothing about the signal
+ * or the result of calibration and smoothing on a different span of readings. */
 internal fun HistoryChartModel.withoutRepeatedSegments(previous: List<PeerSensorSeries>): HistoryChartModel {
     val main = primary ?: return this
     if (previous.isEmpty() || main.isEmpty) return this
     val ids = previous.mapTo(HashSet()) { it.sensorId }
-    return copy(series = series.map { peer ->
-        if (peer.isPrimary || peer.sensorId !in ids) peer else peer.copy(
-            runs = peer.runs.withoutEdgesOf(main.runs, peer.sensorId),
-            secondaryLanes = peer.secondaryLanes.map { lane ->
-                val other = main.secondaryLanes.firstOrNull { it.kind == lane.kind }
-                if (other == null) lane else lane.copy(runs = lane.runs.withoutEdgesOf(other.runs, peer.sensorId))
-            },
-        )
+    fun raw(mode: Int) = mode == 1 || mode == 3
+    return copy(series = series.mapNotNull { peer ->
+        if (peer.isPrimary || peer.sensorId !in ids) return@mapNotNull peer
+        val sameSignal = raw(main.viewMode) == raw(peer.viewMode)
+        val runs = peer.runs.withoutEdgesOf(main.runs, peer.sensorId, sameSignal)
+        val lanes = peer.secondaryLanes.mapNotNull lane@{ lane ->
+            // A preview projects the series' own primary signal onto recorded minutes.
+            if (lane.kind == ChartLaneKind.CALIBRATION_PREVIEW && !sameSignal) return@lane lane
+            val other = main.secondaryLanes.firstOrNull { it.kind == lane.kind } ?: return@lane lane
+            val remaining = lane.runs.withoutEdgesOf(other.runs, peer.sensorId, sameSignal = true)
+            if (remaining.isEmpty()) null else lane.copy(runs = remaining)
+        }
+        if (runs.isEmpty() && lanes.isEmpty()) null else peer.copy(runs = runs, secondaryLanes = lanes)
     })
 }
 
-private fun List<ChartRun>.withoutEdgesOf(main: List<ChartRun>, id: String): List<ChartRun> {
+private fun List<ChartRun>.withoutEdgesOf(main: List<ChartRun>, id: String, sameSignal: Boolean): List<ChartRun> {
     val covered = HashMap<Long, ChartPointModel>()
     val next = HashMap<Long, Long>()
     for (run in main) {
@@ -70,17 +64,23 @@ private fun List<ChartRun>.withoutEdgesOf(main: List<ChartRun>, id: String): Lis
         }
     }
     if (covered.isEmpty()) return this
+    fun duplicate(point: ChartPointModel): Boolean {
+        val other = covered[point.timestamp] ?: return false
+        return (sameSignal || point.fromRecord) && point.fromRecord == other.fromRecord &&
+            point.value == other.value && point.uncertainty == other.uncertainty
+    }
     return buildList {
         for (run in this@withoutEdgesOf) {
             val points = run.points
-            if (points.size == 1 && points.single().timestamp !in covered) add(run)
+            if (points.size == 1 && !duplicate(points.single())) add(run)
             var start = 0
             for (end in 1..points.size) {
-                if (end < points.size && next[points[end - 1].timestamp] != points[end].timestamp) continue
-                if (end - start > 1) {
-                    // Both strokes must meet at the displayed value even when smoothed separately.
-                    add(run.copy(points = points.subList(start, end).map { covered[it.timestamp] ?: it }))
+                if (end < points.size) {
+                    val left = points[end - 1]
+                    val right = points[end]
+                    if (next[left.timestamp] != right.timestamp || !duplicate(left) || !duplicate(right)) continue
                 }
+                if (end - start > 1) add(run.copy(points = points.subList(start, end)))
                 start = end
             }
         }

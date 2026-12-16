@@ -1,6 +1,7 @@
 package tk.glucodata.data
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flow
@@ -9,6 +10,7 @@ import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistoryRepositoryBridge
 import tk.glucodata.NotificationChartDrawer
 import tk.glucodata.NotificationChartModelSource
+import tk.glucodata.chart.ChartLaneKind
 import tk.glucodata.chart.MainSensorOwnership
 import tk.glucodata.ui.util.toSharedGlucosePoint
 import kotlinx.coroutines.runBlocking
@@ -83,11 +85,10 @@ class PreviousSensorTests {
         assertNotNull(rows.first().uncertainty)
         assertTrue(repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active, retired)).first().isEmpty())
         val chart = PreviousChart(previousSeries(rows, listOf(active)))
-        val live = MultiSensorDisplayData.EMPTY
-        assertTrue(chart.supplement(rows, live).isEmpty)
-        assertTrue(chart.excluding(listOf(retired)).supplement(emptyList(), live).isEmpty)
-        val overlay = chart.supplement(emptyList(), live)
-        assertEquals(rows, overlay.series.single().points)
+        assertTrue(chart.excluding(listOf(retired)).series.isEmpty())
+        val overlay = MultiSensorDisplayData.EMPTY.copy(previousSeries = chart.series)
+        assertEquals(rows, overlay.previousSeries.single().points)
+        assertTrue(overlay.series.isEmpty())
         assertTrue(overlay.peersAt(time).isEmpty())
         assertNull(overlay.primarySeries)
         val hidden = chart.copy(hidden = listOf(retired))
@@ -139,6 +140,34 @@ class PreviousSensorTests {
         assertEquals(listOf(2, 2), model.peers.single().runs.map { it.points.size })
     }
 
+    @Test fun overlapOnlyRemovesPreviewsWithTheSameSignalAndValues() = runBlocking {
+        val seed = repository.previousChartPoints(time, time, listOf(active)).first().single()
+        val points = (0..3).map {
+            seed.copy(timestamp = time + it * 60_000L, value = 110f, rawValue = 120f, sealedDisplayValue = 90f)
+        }
+
+        fun previews(mode: Int, count: Int, changeAuto: Boolean = false): List<Float> {
+            val archive = previousSeries(points, listOf(active)).single().copy(viewMode = mode)
+            val display = MultiSensorDisplayData.EMPTY.copy(previousSeries = listOf(archive))
+            val primary = points.take(count).mapIndexed { i, point ->
+                if (changeAuto && i == 1) point.copy(value = 130f) else point
+            }
+            val model = resolveDashboardChart(ChartResolutionInputs(
+                primary, display, 0, 0, MainSensorOwnership.NONE, CalibrationManager.revision.value,
+                0, false, false, active, 0, isMmol = false,
+            )).chartModel
+            if (mode == 0 && count == points.size && !changeAuto) assertTrue(model.peers.isEmpty())
+            return model.peers.flatMap { it.secondaryLanes }.filter { it.kind == ChartLaneKind.CALIBRATION_PREVIEW }
+                .flatMap { it.runs }.flatMap { it.points }.map { it.value }
+        }
+
+        assertEquals(List(4) { 120f }, previews(mode = 1, count = 3))
+        assertEquals(List(4) { 120f }, previews(mode = 1, count = 4))
+        assertEquals(List(4) { 110f }, previews(mode = 0, count = 3, changeAuto = true))
+        assertEquals(listOf(110f, 110f), previews(mode = 0, count = 3))
+        assertTrue(previews(mode = 0, count = 4).isEmpty())
+    }
+
     @Test fun mixedSourceSerialOnlySuppliesSensorRowsToSupplementalCharts() = runBlocking {
         db.historyDao().insert(row(retired, time + 120_000).copy(source = GlucoseReadingSource.CLONE))
         val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
@@ -164,6 +193,63 @@ class PreviousSensorTests {
             assertTrue(cache.read(time, setOf(active, retired)).isEmpty())
         } finally {
             cache.invalidate()
+        }
+    }
+
+    @Test fun openDashboardReevaluatesRecordedValuesWithoutAnotherReading() = runBlocking {
+        val originalFreeze = CalibrationManager.shouldFreezeDisplayedValues()
+        val updates = repository.previousChartPoints(time, time + 60_000, listOf(active)).produceIn(this)
+        try {
+            withTimeout(5000) {
+                assertEquals(90f, updates.receive().last().sealedDisplayValue)
+                CalibrationManager.setFreezeDisplayedValues(false)
+                assertNull(updates.receive().last().sealedDisplayValue)
+                CalibrationManager.setFreezeDisplayedValues(true)
+                assertEquals(90f, updates.receive().last().sealedDisplayValue)
+            }
+        } finally {
+            updates.cancel()
+            CalibrationManager.setFreezeDisplayedValues(originalFreeze)
+        }
+    }
+
+    @Test fun notificationRechecksDisplayPolicyWithoutARoomWrite() = runBlocking {
+        val start = ReadingDisplay.minuteOf(System.currentTimeMillis()) - 2 * 3_600_000L
+        db.historyDao().insert(row(retired, start))
+        db.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, retired, 90f, 0, 0, start)))
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val cache = PreviousNotificationHistory(this, { from, excluded ->
+            repository.previousChartPoints(from, Long.MAX_VALUE, excluded)
+        }, { changes.trySend(Unit) })
+        val originalHours = CalibrationManager.displaySealGraceHours.value
+        val originalFreeze = CalibrationManager.shouldFreezeDisplayedValues()
+        suspend fun checkDisplay(expected: Float?) {
+            // Even the first synchronous redraw must not reuse rows under the old policy.
+            var rows = cache.read(start, setOf(active))
+            withTimeout(5000) {
+                while (rows.isEmpty()) {
+                    changes.receive()
+                    rows = cache.read(start, setOf(active))
+                }
+            }
+            assertEquals(expected, rows.single().sealedDisplayValue)
+        }
+        try {
+            CalibrationManager.setDisplaySealGraceHours(1)
+            CalibrationManager.setFreezeDisplayedValues(true)
+            checkDisplay(90f)
+            CalibrationManager.setFreezeDisplayedValues(false)
+            checkDisplay(null)
+            CalibrationManager.setFreezeDisplayedValues(true)
+            checkDisplay(90f)
+            CalibrationManager.setDisplaySealGraceHours(3)
+            checkDisplay(null)
+            CalibrationManager.setDisplaySealGraceHours(1)
+            checkDisplay(90f)
+        } finally {
+            cache.invalidate()
+            CalibrationManager.setDisplaySealGraceHours(originalHours)
+            CalibrationManager.setFreezeDisplayedValues(originalFreeze)
         }
     }
 

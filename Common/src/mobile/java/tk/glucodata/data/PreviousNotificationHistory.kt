@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.Notify
+import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.ui.GlucosePoint
 
 /**
@@ -23,7 +24,7 @@ internal class PreviousNotificationHistory(
     },
     private val refresh: () -> Unit = { Notify.scheduleDataChangedRefresh() },
 ) {
-    private class Window(val start: Long, val excluded: Set<String>) {
+    private class Window(val start: Long, val excluded: Set<String>, val graceHours: Int?) {
         var rows: List<GlucosePoint> = emptyList()
     }
 
@@ -40,15 +41,18 @@ internal class PreviousNotificationHistory(
     @Synchronized
     fun read(startMs: Long, excluded: Set<String>): List<GlucosePoint> {
         val start = ReadingDisplay.minuteOf(startMs)
-        val current = window
-        if (current == null || current.start != start || current.excluded != excluded || collector?.isActive != true) {
-            val reusable = collector?.isActive == true
+        // The redraw can beat the Room collector. Never serve a snapshot resolved
+        // under another policy, even for the overlapping tail of a moving window.
+        val graceHours = CalibrationManager.displaySealGraceHours.value.takeIf {
+            CalibrationManager.freezeDisplayedValues.value
+        }
+        val current = window?.takeIf {
+            it.excluded == excluded && it.graceHours == graceHours && collector?.isActive == true
+        }
+        if (current == null || current.start != start) {
             invalidate()
-            val next = Window(start, excluded)
-            // A moving viewport can reuse its overlapping tail, never another selection.
-            if (reusable && current != null && current.excluded == excluded &&
-                current.start + ReadingDisplay.MINUTE_MS == start
-            ) {
+            val next = Window(start, excluded, graceHours)
+            if (current != null && current.start + ReadingDisplay.MINUTE_MS == start) {
                 next.rows = current.rows.dropWhile { it.timestamp < start }
             }
             window = next
