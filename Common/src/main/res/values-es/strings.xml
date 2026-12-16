@@ -1182,6 +1182,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="syai_history_end">Fin</string>
     <string name="syai_history_duration">Tiempo de uso</string>
     <string name="syai_history_model">Modelo</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Número de lote</string>
     <string name="syai_current">Sensor actual</string>
     <string name="syai_previous">Sensores anteriores</string>

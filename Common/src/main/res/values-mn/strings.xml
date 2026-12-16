@@ -2217,6 +2217,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="syai_history_end">Төгсгөл</string>
     <string name="syai_history_duration">Ашигласан хугацаа</string>
     <string name="syai_history_model">Загвар</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Цувралын дугаар</string>
     <string name="syai_current">Одоогийн мэдрэгч</string>
     <string name="syai_previous">Өмнөх мэдрэгчүүд</string>

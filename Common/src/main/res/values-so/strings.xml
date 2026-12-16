@@ -1082,6 +1082,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="syai_history_end">Dhammaad</string>
     <string name="syai_history_duration">Muddada isticmaalka</string>
     <string name="syai_history_model">Nooca</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Lambarka dufcadda</string>
     <string name="syai_current">Dareemaha hadda</string>
     <string name="syai_previous">Dareemayaashii hore</string>

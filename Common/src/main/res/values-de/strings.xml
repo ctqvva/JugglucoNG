@@ -2393,6 +2393,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="syai_history_end">Ende</string>
     <string name="syai_history_duration">Tragedauer</string>
     <string name="syai_history_model">Modell</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Chargennummer</string>
     <string name="syai_current">Aktueller Sensor</string>
     <string name="syai_previous">Frühere Sensoren</string>

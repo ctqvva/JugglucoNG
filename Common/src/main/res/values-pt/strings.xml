@@ -2197,6 +2197,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_history_end">Fim</string>
     <string name="syai_history_duration">Tempo de utilização</string>
     <string name="syai_history_model">Modelo</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Número de lote</string>
     <string name="syai_current">Sensor atual</string>
     <string name="syai_previous">Sensores anteriores</string>

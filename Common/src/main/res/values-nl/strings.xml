@@ -2238,6 +2238,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="syai_history_end">Einde</string>
     <string name="syai_history_duration">Gebruiksduur</string>
     <string name="syai_history_model">Model</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Partijnummer</string>
     <string name="syai_current">Huidige sensor</string>
     <string name="syai_previous">Vorige sensoren</string>

@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.R
+import tk.glucodata.RestrictedMode
+import tk.glucodata.ui.restricted.rememberFullModeGuard
 import tk.glucodata.drivers.ottai.OttaiCloudClient
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
@@ -32,13 +34,14 @@ private enum class CloudPage(val title: Int) {
 @Composable
 internal fun SyaiCloudMenu(bound: OttaiCloudClient.DeviceSummary?, enabled: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val fullModeGuard = rememberFullModeGuard()
     val owner = remember { OttaiCloudClient.syaiAccount(context) }
     var page by remember { mutableStateOf<CloudPage?>(null) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(R.string.syai_cloud), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(8.dp))
         if (owner == null) Text(stringResource(R.string.syai_sign_in))
         else CloudPage.entries.forEach { item ->
-            SettingsItem(title = stringResource(item.title), onClick = if (enabled) ({ page = item }) else null)
+            SettingsItem(title = stringResource(item.title), onClick = if (enabled) ({ fullModeGuard { page = item } }) else null)
         }
     }
     if (owner == null) return
@@ -62,9 +65,13 @@ internal class CloudOperation(private val scope: CoroutineScope) {
         error = 0
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { request() }
+                // A confirmation can outlive the unlock, as can preparing a PDF for sharing.
+                val result = withContext(Dispatchers.IO) {
+                    check(!RestrictedMode.isLocked())
+                    request()
+                }
                 busy = false
-                done(result)
+                if (!RestrictedMode.isLocked()) done(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

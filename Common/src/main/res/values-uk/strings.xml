@@ -2267,6 +2267,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_history_end">Завершення</string>
     <string name="syai_history_duration">Тривалість використання</string>
     <string name="syai_history_model">Модель</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Номер партії</string>
     <string name="syai_current">Поточний сенсор</string>
     <string name="syai_previous">Попередні сенсори</string>

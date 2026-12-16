@@ -2230,6 +2230,8 @@
     <string name="syai_history_end">Koniec</string>
     <string name="syai_history_duration">Czas użytkowania</string>
     <string name="syai_history_model">Model</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Numer partii</string>
     <string name="syai_current">Bieżący sensor</string>
     <string name="syai_previous">Poprzednie sensory</string>

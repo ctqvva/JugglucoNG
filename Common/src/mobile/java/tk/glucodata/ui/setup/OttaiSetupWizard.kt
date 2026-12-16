@@ -1427,7 +1427,7 @@ fun OttaiSetupWizard(
                                     top = 8.dp,
                                 ),
                             )
-                            if (signedIn && accountRegion == OttaiRegion.SYAI) {
+                            if (signedIn && accountRegion == OttaiRegion.SYAI && !restrictedLocked) {
                                 SyaiCloudMenu(
                                     bound = devices?.firstOrNull { it.boundToAccount == true },
                                     enabled = !busy && firmwareSession == null,
@@ -1458,9 +1458,11 @@ fun OttaiSetupWizard(
                                         subtitle = subtitle,
                                         checked = enabled,
                                         enabled = !busy,
-                                        onCheckedChange = {
-                                            OttaiRegistry.setUploadEnabled(context, target, it)
-                                            enabled = target.enabled(context)
+                                        onCheckedChange = { checked ->
+                                            fullModeGuard {
+                                                OttaiRegistry.setUploadEnabled(context, target, checked)
+                                                enabled = target.enabled(context)
+                                            }
                                         },
                                         modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
                                     )

@@ -1057,6 +1057,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="syai_history_end">Befejezés</string>
     <string name="syai_history_duration">Használati idő</string>
     <string name="syai_history_model">Modell</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Tételszám</string>
     <string name="syai_current">Jelenlegi szenzor</string>
     <string name="syai_previous">Korábbi szenzorok</string>

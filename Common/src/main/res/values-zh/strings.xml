@@ -2211,6 +2211,8 @@
     <string name="syai_history_end">结束时间</string>
     <string name="syai_history_duration">使用时长</string>
     <string name="syai_history_model">型号</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">批号</string>
     <string name="syai_current">当前传感器</string>
     <string name="syai_previous">历史传感器</string>

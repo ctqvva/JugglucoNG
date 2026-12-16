@@ -88,8 +88,8 @@ private fun SensorDetails(sensor: SyaiHistory.Sensor, current: Boolean = false) 
     val lines = listOf(
         stringResource(R.string.syai_history_model) to sensor.model,
         stringResource(R.string.syai_batch) to sensor.batches,
-        "UDI" to sensor.udi,
-        "MAC" to if (current) "" else sensor.mac,
+        stringResource(R.string.syai_udi) to sensor.udi,
+        stringResource(R.string.syai_mac) to if (current) "" else sensor.mac,
     ).filter { it.second.isNotEmpty() }.joinToString("\n") { (label, value) -> "$label · $value" }
     if (lines.isNotEmpty()) SelectionContainer { Text(lines) }
 }

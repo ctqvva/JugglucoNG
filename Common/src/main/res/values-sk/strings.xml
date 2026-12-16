@@ -1110,6 +1110,8 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="syai_history_end">Koniec</string>
     <string name="syai_history_duration">Dĺžka používania</string>
     <string name="syai_history_model">Model</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Číslo šarže</string>
     <string name="syai_current">Aktuálny senzor</string>
     <string name="syai_previous">Predchádzajúce senzory</string>

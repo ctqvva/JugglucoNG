@@ -2223,6 +2223,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="syai_history_end">Bitiş</string>
     <string name="syai_history_duration">Kullanım süresi</string>
     <string name="syai_history_model">Model</string>
+    <string name="syai_udi">UDI</string>
+    <string name="syai_mac">MAC</string>
     <string name="syai_batch">Parti numarası</string>
     <string name="syai_current">Mevcut sensör</string>
     <string name="syai_previous">Önceki sensörler</string>

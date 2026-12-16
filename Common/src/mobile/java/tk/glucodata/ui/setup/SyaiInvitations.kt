@@ -61,9 +61,9 @@ internal fun SyaiInvitations(owner: String, close: () -> Unit) {
     }
 
     fun back() {
-        if (op.busy && sending) return
         val form = editor
-        if (form == null || op.busy) close()
+        if (op.busy && (sending || form != null)) return
+        if (form == null) close()
         else if (form.dirty) pending = Pending(R.string.lumiflex_discard_changes_title, form.recipient, null)
         else editor = null
     }
