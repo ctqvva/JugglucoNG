@@ -42,13 +42,16 @@ internal object CloneGlucoseRecoveryRecords {
             uncertainty.artifactProbability?.toDouble() ?: JSONObject.NULL,
         )
 
-    fun encode(display: ReadingDisplay): JSONObject = JSONObject()
-        .put("timestamp", display.timestamp)
-        .put("sensorSerial", display.sensorSerial)
-        .put("displayMgdl", if (display.isOwnershipOnly) JSONObject.NULL else display.displayMgdl.toDouble())
-        .put("viewMode", display.viewMode)
-        .put("calibrationFingerprint", display.calibrationFingerprint)
-        .put("recordedAt", display.recordedAt)
+    fun encode(display: ReadingDisplay): JSONObject {
+        require(display.isUsable) { "Clone recovery v1 requires a numeric display value" }
+        return JSONObject()
+            .put("timestamp", display.timestamp)
+            .put("sensorSerial", display.sensorSerial)
+            .put("displayMgdl", display.displayMgdl.toDouble())
+            .put("viewMode", display.viewMode)
+            .put("calibrationFingerprint", display.calibrationFingerprint)
+            .put("recordedAt", display.recordedAt)
+    }
 
     fun decodeReading(payload: JSONObject): HistoryReading {
         payload.requireExactKeys(

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package tk.glucodata.ui.stats
 
@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.items
@@ -207,7 +208,15 @@ fun StatsScreen(
     BackHandler(enabled = editingLayout) { StatsArrangeMode.close() }
     DisposableEffect(Unit) { onDispose { StatsArrangeMode.close() } }
     val listState = rememberLazyListState()
-    val visibleCards = layout.visibleCards.filter { card -> cardHasContent(card, uiState) }
+    val statsCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
+    val visibleCards = remember(
+        layout.visibleCards,
+        uiState.temperaturePoints,
+        uiState.summary.days,
+        uiState.summary.insights
+    ) {
+        layout.visibleCards.filter { card -> cardHasContent(card, uiState) }
+    }
     val cardDrag = rememberStatsCardDragState(
         listState = listState,
         order = layout.cardOrder,
@@ -334,6 +343,7 @@ fun StatsScreen(
 
         LazyColumn(
             state = listState,
+            cacheWindow = statsCacheWindow,
             modifier = Modifier.fillMaxSize(),
             contentPadding = TabScreenDefaults.contentPadding()
         ) {
@@ -394,7 +404,8 @@ fun StatsScreen(
                 // drags it inline; the Arrange button opens the list editor instead.
                 itemsIndexed(
                     items = visibleCards,
-                    key = { _, card -> card.name }
+                    key = { _, card -> card.name },
+                    contentType = { _, card -> card }
                 ) { index, card ->
                     val isDragging = cardDrag.dragging == card
                     val lift by animateFloatAsState(
@@ -750,10 +761,14 @@ private fun MetricsSection(
         onReordered = StatsLayoutStore::setMetricOrder
     )
     val rows = remember(metrics, wideMetrics) { packMetricRows(metrics, wideMetrics) }
-    val headMetrics = rows.take(StatsMetric.DEFAULT_VISIBLE_ROWS)
-        .flatMap { listOfNotNull(it.first, it.second) }
-    val tailMetrics = rows.drop(StatsMetric.DEFAULT_VISIBLE_ROWS)
-        .flatMap { listOfNotNull(it.first, it.second) }
+    val headMetrics = remember(rows) {
+        rows.take(StatsMetric.DEFAULT_VISIBLE_ROWS)
+            .flatMap { listOfNotNull(it.first, it.second) }
+    }
+    val tailMetrics = remember(rows) {
+        rows.drop(StatsMetric.DEFAULT_VISIBLE_ROWS)
+            .flatMap { listOfNotNull(it.first, it.second) }
+    }
 
     val toggleExpanded: (StatsMetric) -> Unit = { metric ->
         // A long press that turned into a drag must not also open the tile.
@@ -1140,8 +1155,8 @@ private fun PatternsCard(
     unit: GlucoseUnit,
     activeRange: StatsDateRange?
 ) {
-    val availableBins = agpByHour.count { it.sampleCount > 0 }
-    val availableTabs = remember(agpByHour, dailyStats, dayParts, weekdays) {
+    val availableBins = remember(agpByHour) { agpByHour.count { it.sampleCount > 0 } }
+    val availableTabs = remember(agpByHour, availableBins, hourlyStats, dailyStats, dayParts, weekdays) {
         buildList {
             if (availableBins > 0) add(PatternTab.AGP)
             if (dailyStats.size > 1) add(PatternTab.DAILY)
@@ -1171,7 +1186,9 @@ private fun PatternsCard(
     val selectedDaily = dailyStats.getOrNull(selectedDailyIndex.coerceIn(0, dailyStats.lastIndex.coerceAtLeast(0)))
     val dayFormatter = remember(displayLocale) { localizedStatsDateFormatter("MMMd", displayLocale) }
     val selectedHourly = hourlyStats.getOrNull(selectedAgpHour.coerceIn(0, 23))
-    val bestWeekday = weekdays.filter { it.readingCount > 0 }.maxByOrNull { it.tir.inRangePercent }
+    val bestWeekday = remember(weekdays) {
+        weekdays.filter { it.readingCount > 0 }.maxByOrNull { it.tir.inRangePercent }
+    }
     val headerPrimary = when (selectedTab) {
         PatternTab.AGP -> {
             val hour = selectedAgpHour.coerceIn(0, 23)
