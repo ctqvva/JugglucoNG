@@ -3103,6 +3103,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Glukosenhet</string>
     <string name="settings_alerts_desc">Låga, höga, snabba förändringar och signalförlust</string>
     <string name="settings_alerts_off_desc">Alla varningar är avstängda</string>
+    <string name="settings_alerts_cat_lows">Låga</string>
+    <string name="settings_alerts_cat_highs">Höga</string>
+    <string name="settings_alerts_cat_trends">Trender</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Kalibrering</string>
     <string name="settings_calibration_desc">Korrigering med fingerstick · %1$s-läge</string>
     <string name="settings_smoothing_off_desc">Värden visas som de mättes</string>

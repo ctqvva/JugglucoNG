@@ -3217,6 +3217,10 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="settings_unit_title">Glukoseeinheit</string>
     <string name="settings_alerts_desc">Tief, hoch, schnelle Änderungen und Signalverlust</string>
     <string name="settings_alerts_off_desc">Alle Warnungen sind aus</string>
+    <string name="settings_alerts_cat_lows">Tief</string>
+    <string name="settings_alerts_cat_highs">Hoch</string>
+    <string name="settings_alerts_cat_trends">Trends</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Kalibrierung</string>
     <string name="settings_calibration_desc">Korrekturen per Blutzuckermessung · Modus %1$s</string>
     <string name="settings_smoothing_off_desc">Werte werden wie gemessen angezeigt</string>

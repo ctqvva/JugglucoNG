@@ -652,6 +652,10 @@ class DashboardViewModel(
     private val _alertsMasterEnabled = MutableStateFlow(false)
     val alertsMasterEnabled = _alertsMasterEnabled.asStateFlow()
 
+    private val _activeAlertCategories =
+        MutableStateFlow<List<tk.glucodata.ui.alerts.AlertSummaryCategory>>(emptyList())
+    val activeAlertCategories = _activeAlertCategories.asStateFlow()
+
     /** End of the running alarm quiet window, 0 when none: the dashboard's chip. */
     val quietWindowUntilMs: kotlinx.coroutines.flow.StateFlow<Long> =
         tk.glucodata.alerts.QuietWindow.state
@@ -986,6 +990,7 @@ class DashboardViewModel(
         val highAlarmThreshold: Float,
         val lowAlarmSoundMode: Int,
         val highAlarmSoundMode: Int,
+        val activeAlertCategories: List<tk.glucodata.ui.alerts.AlertSummaryCategory>,
         val alertsMasterEnabled: Boolean,
         val alertsSummary: String,
     )
@@ -1043,8 +1048,11 @@ class DashboardViewModel(
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
         migrateTargetRangeDefaultsIfNeeded(prefs, isMmol)
         val profile = PredictionModelProfileStore.load(prefs)
-        val anyActive = AlertRepository.loadAllConfigs().any { it.enabled } ||
-            CustomAlertRepository.getAll().any { it.enabled }
+        val activeCategories = tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+            configs = AlertRepository.loadAllConfigs(),
+            customAlerts = CustomAlertRepository.getAll(),
+        )
+        val anyActive = activeCategories.isNotEmpty()
         return DashboardSettingsSnapshot(
             unit = if (isMmol) "mmol/L" else "mg/dL",
             notificationChartEnabled = prefs.getBoolean("notification_chart_enabled", true),
@@ -1123,6 +1131,7 @@ class DashboardViewModel(
             highAlarmThreshold = Natives.alarmhigh(),
             lowAlarmSoundMode = if (Natives.alarmhassound(0)) 1 else 0,
             highAlarmSoundMode = if (Natives.alarmhassound(1)) 1 else 0,
+            activeAlertCategories = activeCategories,
             alertsMasterEnabled = anyActive,
             alertsSummary = if (anyActive) {
                 context.getString(tk.glucodata.R.string.global_active)
@@ -1196,6 +1205,7 @@ class DashboardViewModel(
         _highAlarmThreshold.value = snapshot.highAlarmThreshold
         _lowAlarmSoundMode.value = snapshot.lowAlarmSoundMode
         _highAlarmSoundMode.value = snapshot.highAlarmSoundMode
+        _activeAlertCategories.value = snapshot.activeAlertCategories
         _alertsMasterEnabled.value = snapshot.alertsMasterEnabled
         _alertsSummary.value = snapshot.alertsSummary
     }
@@ -2436,6 +2446,14 @@ class DashboardViewModel(
                 CustomAlertRepository.saveAll(updatedCustomAlerts)
             }
 
+            _activeAlertCategories.value = if (enabled) {
+                tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+                    configs = configs.map { it.copy(enabled = true) },
+                    customAlerts = updatedCustomAlerts,
+                )
+            } else {
+                emptyList()
+            }
             _alertsMasterEnabled.value = enabled
             val context = tk.glucodata.Applic.app
             _alertsSummary.value = if (enabled) {

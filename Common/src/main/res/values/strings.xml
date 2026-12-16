@@ -3451,6 +3451,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Glucose unit</string>
     <string name="settings_alerts_desc">Lows, highs, fast changes and signal loss</string>
     <string name="settings_alerts_off_desc">All alerts are off</string>
+    <string name="settings_alerts_cat_lows">Lows</string>
+    <string name="settings_alerts_cat_highs">Highs</string>
+    <string name="settings_alerts_cat_trends">Trends</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Calibration</string>
     <string name="settings_calibration_desc">Fingerstick corrections · %1$s mode</string>
     <string name="settings_smoothing_off_desc">Readings shown as measured</string>

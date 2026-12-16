@@ -3110,6 +3110,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Unité de glucose</string>
     <string name="settings_alerts_desc">Hypos, hypers, variations rapides et perte de signal</string>
     <string name="settings_alerts_off_desc">Toutes les alertes sont désactivées</string>
+    <string name="settings_alerts_cat_lows">Hypos</string>
+    <string name="settings_alerts_cat_highs">Hypers</string>
+    <string name="settings_alerts_cat_trends">Tendances</string>
+    <string name="settings_alerts_cat_sensor">Capteur</string>
     <string name="settings_calibration_title">Étalonnage</string>
     <string name="settings_calibration_desc">Corrections par glycémie capillaire · mode %1$s</string>
     <string name="settings_smoothing_off_desc">Valeurs affichées telles que mesurées</string>

@@ -3205,6 +3205,10 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="settings_unit_title">Глюкозын нэгж</string>
     <string name="settings_alerts_desc">Бага, өндөр, хурдан өөрчлөлт ба дохио алдагдах</string>
     <string name="settings_alerts_off_desc">Бүх сэрэмжлүүлэг унтраалттай</string>
+    <string name="settings_alerts_cat_lows">Бага</string>
+    <string name="settings_alerts_cat_highs">Өндөр</string>
+    <string name="settings_alerts_cat_trends">Чиг хандлага</string>
+    <string name="settings_alerts_cat_sensor">Мэдрэгч</string>
     <string name="settings_calibration_title">Каллибраци</string>
     <string name="settings_calibration_desc">Хурууны цусны засвар · %1$s горим</string>
     <string name="settings_smoothing_off_desc">Утгыг хэмжсэнээр нь харуулна</string>

@@ -3304,6 +3304,10 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="settings_unit_title">Jednotka glukózy</string>
     <string name="settings_alerts_desc">Nízke a vysoké hodnoty, rýchle zmeny a strata signálu</string>
     <string name="settings_alerts_off_desc">Všetky upozornenia sú vypnuté</string>
+    <string name="settings_alerts_cat_lows">Nízke</string>
+    <string name="settings_alerts_cat_highs">Vysoké</string>
+    <string name="settings_alerts_cat_trends">Trendy</string>
+    <string name="settings_alerts_cat_sensor">Senzor</string>
     <string name="settings_calibration_title">Kalibrácia</string>
     <string name="settings_calibration_desc">Korekcie podľa merania z prsta · režim %1$s</string>
     <string name="settings_smoothing_off_desc">Hodnoty sa zobrazujú tak, ako boli namerané</string>

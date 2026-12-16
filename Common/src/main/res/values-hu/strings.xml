@@ -3173,6 +3173,10 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="settings_unit_title">Glükóz mértékegység</string>
     <string name="settings_alerts_desc">Alacsony, magas, gyors változás és jelvesztés</string>
     <string name="settings_alerts_off_desc">Minden riasztás ki van kapcsolva</string>
+    <string name="settings_alerts_cat_lows">Alacsony</string>
+    <string name="settings_alerts_cat_highs">Magas</string>
+    <string name="settings_alerts_cat_trends">Trendek</string>
+    <string name="settings_alerts_cat_sensor">Szenzor</string>
     <string name="settings_calibration_title">Kalibrálás</string>
     <string name="settings_calibration_desc">Ujjbegyes korrekciók · %1$s mód</string>
     <string name="settings_smoothing_off_desc">Az értékek mért formában jelennek meg</string>
