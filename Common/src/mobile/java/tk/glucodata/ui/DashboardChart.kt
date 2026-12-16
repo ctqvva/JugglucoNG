@@ -6900,7 +6900,11 @@ internal fun rememberChartSpringState(
                 continue
             }
             var lastFrameNanos = Long.MIN_VALUE
-            var remainderNanos = 0L
+            var segmentStartValue = state.floatValue
+            var segmentStartVelocity = velocity
+            var segmentTarget = wakeTarget
+            var segmentElapsedNanos = 0L
+            var segmentDurationNanos = spec.getDurationNanos(segmentStartValue, segmentTarget, segmentStartVelocity)
             while (true) {
                 val frameNanos = androidx.compose.runtime.withFrameNanos { it }
                 val target = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
@@ -6918,29 +6922,33 @@ internal fun rememberChartSpringState(
                 }
                 if (lastFrameNanos == Long.MIN_VALUE) {
                     lastFrameNanos = frameNanos
+                    if (target != segmentTarget) {
+                        segmentTarget = target
+                        segmentDurationNanos = spec.getDurationNanos(segmentStartValue, segmentTarget, segmentStartVelocity)
+                    }
                     continue
                 }
                 val rawDtNanos = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
                 lastFrameNanos = frameNanos
-                val scaledDtNanos = (rawDtNanos / scale).toLong() + remainderNanos
-                val wholeMillis = scaledDtNanos / 1_000_000L
-                remainderNanos = scaledDtNanos % 1_000_000L
-                if (wholeMillis <= 0L) continue
-                val stepNanos = wholeMillis * 1_000_000L
-                val current = state.floatValue
-                if (!current.isFinite()) {
-                    state.floatValue = target
+                if (target != segmentTarget) {
+                    segmentStartValue = state.floatValue
+                    segmentStartVelocity = velocity
+                    segmentTarget = target
+                    segmentElapsedNanos = 0L
+                    segmentDurationNanos = spec.getDurationNanos(segmentStartValue, segmentTarget, segmentStartVelocity)
+                }
+                val scaledDt = rawDtNanos.toDouble() / scale.toDouble()
+                val remainingNanos = (segmentDurationNanos - segmentElapsedNanos).coerceAtLeast(0L)
+                if (!scaledDt.isFinite() || scaledDt >= remainingNanos.toDouble()) {
+                    state.floatValue = segmentTarget
                     velocity = 0f
                     break
                 }
-                val nextValue = spec.getValueFromNanos(stepNanos, current, target, velocity)
-                val nextVelocity = spec.getVelocityFromNanos(stepNanos, current, target, velocity)
-                val threshold = maxOf(visibilityThreshold, Math.ulp(target) * 2f)
-                if (!nextValue.isFinite() ||
-                    !nextVelocity.isFinite() ||
-                    (abs(target - nextValue) <= threshold && abs(nextVelocity) <= threshold * 62.5f)
-                ) {
-                    state.floatValue = target
+                segmentElapsedNanos += scaledDt.toLong().coerceAtLeast(0L)
+                val nextValue = spec.getValueFromNanos(segmentElapsedNanos, segmentStartValue, segmentTarget, segmentStartVelocity)
+                val nextVelocity = spec.getVelocityFromNanos(segmentElapsedNanos, segmentStartValue, segmentTarget, segmentStartVelocity)
+                if (!nextValue.isFinite() || !nextVelocity.isFinite()) {
+                    state.floatValue = segmentTarget
                     velocity = 0f
                     break
                 }

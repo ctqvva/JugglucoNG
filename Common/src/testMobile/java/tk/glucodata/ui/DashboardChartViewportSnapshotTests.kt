@@ -197,6 +197,38 @@ class DashboardChartViewportSnapshotTests {
         // Changing target states must never recompose the rememberChartSpringState scope itself.
         assertEquals(recompositionsAfterInit, helperScopeRecompositions)
     }
+
+    @Test
+    fun chartZoomSpringTerminatesCleanlyAt240HzWithoutSpinningFrames() {
+        val startDur = 3L * 60L * 60L * 1000L
+        val halfDur = startDur / 2L
+        val durationState = mutableLongStateOf(startDur)
+        lateinit var zoomState: State<Float>
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            zoomState = rememberChartSpringState(
+                targetProvider = { durationState.longValue.toFloat() },
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+        }
+        compose.mainClock.advanceTimeByFrame()
+
+        durationState.longValue = halfDur
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        // Step at 4ms (~250Hz / 240Hz) for 800ms: previously Float rounding stalled 1.5ms above
+        // target and spun frames indefinitely.
+        for (i in 1..200) {
+            compose.mainClock.advanceTimeBy(4L)
+        }
+        assertEquals(halfDur.toFloat(), zoomState.value, 0f)
+
+        // Confirm the animation loop has exited and is no longer requesting frames.
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(halfDur.toFloat(), zoomState.value, 0f)
+    }
 }
 
 @androidx.compose.runtime.Composable
