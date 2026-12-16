@@ -34,7 +34,6 @@ import tk.glucodata.ui.coversTooltipValues
 import tk.glucodata.ui.getDisplayValues
 import tk.glucodata.ui.historySensorIdentity
 import tk.glucodata.ui.sensorLabels
-import tk.glucodata.ui.visibleMainIndicators
 import tk.glucodata.drivers.sibionics.SibionicsRegistry
 import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.ui.MultiSensorDisplayData
@@ -124,9 +123,6 @@ class PreviousSensorTests {
         )).chartModel
         assertEquals(150f, model.primary!!.valueAt(time))
         assertEquals(90f, model.peers.single().valueAt(time + 60_000))
-        val indicators = model.visibleMainIndicators(time, time + 60_000)
-        assertEquals(listOf(active, retired), indicators.map { it.sensorId })
-        assertEquals(listOf(150f, 90f), indicators.map { it.value })
         assertTrue(model.presentedMainValues(time, time + 60_000).isEmpty())
     }
 

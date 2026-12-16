@@ -35,26 +35,30 @@ class ChartRunWindowTests {
     }
 
     @Test
-    fun indicatorsUseTheVisibleCalibratedAndRecordedPointsEvenWithSourceAndPreviewLanes() {
-        val points = listOf(
-            GlucosePoint(0.5f, "", 10),
-            GlucosePoint(1.6f, "", 20),
-            GlucosePoint(6f, "", 30, sealedDisplayValue = 4f),
-            GlucosePoint(10f, "", 40),
-        )
-        val input = HistoryChartModelBuilder.SeriesInput(
-            "A", true, 0, 0, points.map { it.toSharedGlucosePoint() },
-        )
-        val model = HistoryChartModelBuilder.build(
-            listOf(input), MainSensorOwnership.NONE,
-            calibration = { base, _, _, _ -> base + 1.5f },
-            hasCalibration = true, hideInitialWhenCalibrated = false,
-        )
-        val indicators = model.visibleMainIndicators(20, 30)
-        assertEquals(listOf(30L, 20L), indicators.map { it.timestamp })
-        assertEquals(listOf(4f, 3.1f), indicators.map { it.value })
-        assertEquals(1, model.visibleMainIndicators(20, 20).size)
-        assertEquals(emptyList<ChartPointModel>(), model.visibleMainIndicators(21, 29))
+    fun guidesRespectVisibleSourceLanesAndNeverPointAtAnUndrawnSource() {
+        val point = GlucosePoint(1.6f, "", 20, rawValue = 2f)
+        val recorded = point.copy(timestamp = 30, sealedDisplayValue = 4f)
+        for (mode in 0..3) {
+            val input = HistoryChartModelBuilder.SeriesInput(
+                "A", true, mode, 0, listOf(point, recorded).map { it.toSharedGlucosePoint() },
+            )
+            fun series(calibrated: Boolean, hide: Boolean) = HistoryChartModelBuilder.build(
+                listOf(input), MainSensorOwnership.NONE,
+                calibration = { base, _, _, _ -> base + 1.5f },
+                hasCalibration = calibrated, hideInitialWhenCalibrated = hide,
+            ).primary!!
+
+            val source = if (mode == 1 || mode == 3) point.rawValue else point.value
+            val shown = series(calibrated = true, hide = false)
+            assertEquals(source, shown.indicatorValue(point), 0f)
+            assertEquals(source, shown.indicatorValue(recorded), 0f)
+
+            // The current sensor may have no calibration while older points still do.
+            for (line in listOf(series(true, true), series(false, true), series(false, false))) {
+                assertEquals(source + 1.5f, line.indicatorValue(point), 0.001f)
+                assertEquals(4f, line.indicatorValue(recorded), 0f)
+            }
+        }
     }
 
     @Test
