@@ -265,6 +265,82 @@ class CalibrationRecordReleaseTests {
         assertEquals(2, attempts)
     }
 
+    @Test fun aSupersededPrimaryProjectionIsRecomputedForTheReturnedSelection() = runBlocking {
+        val sample = now - HOUR
+        val locked = now - 4 * HOUR
+        val old = record(sample, 90f, now, AIDEX)
+        val immutable = record(locked, 95f, now, AIDEX)
+        display.sealAll(listOf(old, immutable))
+        database.historyDao().insertAll(listOf(sample, locked).map {
+            HistoryReading(timestamp = it + 5_000L, sensorSerial = OTTAI,
+                value = 180f, rawValue = 126f, rate = null)
+        })
+        ManagedSensorViewModeStore.write(Applic.app, OTTAI, 0)
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        var attempts = 0
+        EditableDisplayHistory(database) {
+            if (attempts++ == 0) {
+                MultiSensorSelection.moveToFront(AIDEX)
+                ManagedSensorViewModeStore.write(Applic.app, OTTAI, 1)
+                MultiSensorSelection.moveToFront(OTTAI)
+            }
+        }.changePrimary(OTTAI)
+        assertEquals(2, attempts)
+        val after = display.getAllSince(0).associateBy { it.timestamp }
+        assertEquals(immutable, after[locked])
+        val revised = requireNotNull(after[sample])
+        assertEquals(OTTAI, revised.sensorSerial)
+        assertEquals(1, revised.viewMode)
+        assertEquals(126f, revised.displayMgdl, 0.01f)
+    }
+
+    @Test fun supersededPrimaryCannotReviseTheCurrentSensorsPresentation() = runBlocking {
+        val sample = now - HOUR
+        val old = record(sample, 90f, now, AIDEX)
+        display.sealAll(listOf(old))
+        database.historyDao().insertAll(listOf(HistoryReading(
+            timestamp = sample + 5_000L, sensorSerial = OTTAI, value = 180f, rawValue = 126f, rate = null,
+        )))
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        var attempts = 0
+        EditableDisplayHistory(database) {
+            attempts++
+            MultiSensorSelection.moveToFront(AIDEX)
+        }.changePrimary(OTTAI)
+        assertEquals(1, attempts)
+        assertEquals(listOf(old), display.getAllSince(0))
+    }
+
+    @Test fun stoppedPrimaryRoundTripKeepsThePeerTailAndRestoresDenseCoverage() = runBlocking {
+        val start = now - HOUR
+        val locked = now - 4 * HOUR
+        val dense = (0..6).map { start + it * MINUTE }
+        val sparse = (0..12 step 3).map { start + it * MINUTE }
+        fun reading(time: Long, sensor: String, value: Float) = HistoryReading(
+            timestamp = time + 5_000L, sensorSerial = sensor, value = value, rawValue = value, rate = null,
+        )
+        DataSmoothing.setMinutes(Applic.app, 0)
+        ManagedSensorViewModeStore.write(Applic.app, OTTAI, 0)
+        ManagedSensorViewModeStore.write(Applic.app, AIDEX, 0)
+        database.historyDao().insertAll(dense.map { reading(it, AIDEX, 100f) } +
+            sparse.map { reading(it, OTTAI, 140f) })
+        val original = listOf(record(locked, 95f, now, AIDEX)) +
+            dense.map { record(it, 100f, now, AIDEX) } +
+            sparse.filter { it > dense.last() }.map { record(it, 140f, now, OTTAI) }
+        display.sealAll(original)
+        MultiSensorSelection.setSelectedOrder(listOf(OTTAI, AIDEX))
+        HistoryRepository.primaryChanged(OTTAI)
+        assertEquals(listOf(locked) + sparse, display.getAllSince(0).map { it.timestamp })
+        MultiSensorSelection.moveToFront(AIDEX)
+        HistoryRepository.primaryChanged(AIDEX)
+        val restored = display.getAllSince(0)
+        // Revisions may change write metadata, but never the sealed sample
+        // or the recovered value and provenance of the editable samples.
+        assertEquals(original.first(), restored.first())
+        assertEquals(original.map { Triple(it.timestamp, it.sensorSerial, it.displayMgdl) },
+            restored.map { Triple(it.timestamp, it.sensorSerial, it.displayMgdl) })
+    }
+
     @Test fun explicitSelectionUsesTheLastLockWithoutChangingIt() = runBlocking {
         val left = now - 3 * HOUR
         val locked = record(left, 137f, now)
