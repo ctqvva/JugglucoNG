@@ -24,6 +24,7 @@ import tk.glucodata.drivers.ottai.OttaiCloudClient
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.scrollsUnderTopBar
 
 private enum class CloudPage(val title: Int) {
     INVITATIONS(R.string.syai_invitations),
@@ -106,7 +107,7 @@ internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                 if (operation.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (operation.error != 0) Text(stringResource(operation.error),
                     color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
             }
         }
