@@ -259,6 +259,7 @@ private fun buildDashboardChartModel(
     ownership: tk.glucodata.chart.MainSensorOwnership,
     hasCalibration: Boolean,
     hideInitialWhenCalibrated: Boolean,
+    isMmol: Boolean,
 ): tk.glucodata.chart.HistoryChartModel {
     fun toShared(point: GlucosePoint) = point.toSharedGlucosePoint()
     val primary = primarySerial?.trim()?.takeIf { it.isNotEmpty() }
@@ -288,8 +289,7 @@ private fun buildDashboardChartModel(
         )
     }
     // One resolved calibration per (lane, sensor) for the whole build, not one
-    // lookup per point: the builder asks twice for every point of the whole
-    // timeline, and answering each from scratch is what made a rebuild cost
+    // lookup per point: answering each from scratch made a rebuild cost
     // seconds once the store outgrew the per-value cache. Same numbers as
     // getCalibratedValue — see SeriesCalibrator.
     val calibrators = tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
@@ -305,6 +305,7 @@ private fun buildDashboardChartModel(
     return tk.glucodata.chart.HistoryChartModelBuilder.build(
         inputs, ownership, calibration,
         hasCalibration = hasCalibration,
+        isMmol = isMmol,
         hideInitialWhenCalibrated = hideInitialWhenCalibrated,
     )
 }
@@ -318,14 +319,18 @@ internal data class PeerSensorChartSeries(
 
 /** The whole data-to-model pipeline, in one place so it can run on any thread. */
 internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResolution {
-    val renderData = buildSmoothedChartData(inputs.safeData, inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes)
+    fun smooth(points: List<GlucosePoint>) = buildSmoothedChartData(
+        tk.glucodata.data.HistoryRepository.withoutReleasedSeals(points),
+        inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes,
+    )
+    val renderData = smooth(inputs.safeData)
     val peerChartSeries = inputs.multiSensorDisplay.series.mapNotNull { series ->
         if (series.points.size < 2) return@mapNotNull null
         PeerSensorChartSeries(
             sensorId = series.sensorId,
             viewMode = series.viewMode,
             color = Color(series.colorArgb),
-            points = buildSmoothedChartData(series.points, inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes)
+            points = smooth(series.points)
         )
     }
     val chartModel = buildDashboardChartModel(
@@ -337,6 +342,7 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         ownership = inputs.mainSensorOwnership,
         hasCalibration = inputs.hasCalibration,
         hideInitialWhenCalibrated = inputs.hideInitialWhenCalibrated,
+        isMmol = inputs.isMmol,
     )
     chartModel.series.forEach { it.prepareLookups() }
     return ChartResolution(renderData, peerChartSeries, chartModel, inputs)
@@ -835,6 +841,7 @@ private fun List<GlucosePoint>.sliceByTimestampRange(startMillis: Long, endMilli
 fun DashboardChartSection(
     modifier: Modifier,
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
@@ -907,6 +914,7 @@ fun DashboardChartSection(
                 // viewport moves to the live edge when the first data arrives.
                 InteractiveGlucoseChart(
                     fullData = glucoseHistory,
+                    selectionRevision = selectionRevision,
                     primarySensorId = primarySensorId,
                     dataBounds = dataBounds,
                     onVisibleRangeChanged = onVisibleRangeChanged,
@@ -1088,6 +1096,7 @@ internal fun DrawScope.drawDashboardCursorMarkers(
 @Composable
 fun InteractiveGlucoseChart(
     fullData: List<GlucosePoint>,
+    selectionRevision: Long,
     multiSensorDisplay: MultiSensorDisplayData = MultiSensorDisplayData.EMPTY,
     primarySensorId: String? = null,
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
@@ -1324,6 +1333,8 @@ fun InteractiveGlucoseChart(
     // Automatic (hash-assigned) colours deliberately do not, or every trace would lose the
     // low/high banding by default.
     val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+    val presentationRevision by tk.glucodata.data.calibration.CalibrationManager.presentationRevision.collectAsStateWithLifecycle()
+    val settlingDisplay = presentationRevision != calibrationRevision
     val isRawModeChart = viewMode == 1 || viewMode == 3
     // A fact, not a decision: whether a calibration applies to the primary lane.
     val inputHasCalibration = remember(calibrationRevision, isRawModeChart, inputPrimarySerial) {
@@ -1342,10 +1353,11 @@ fun InteractiveGlucoseChart(
     // Resolved off the main thread once the chart is up: smoothing and the
     // builder are each a pass over the whole timeline, and the timeline is the
     // whole store. See rememberChartResolution.
+    val isMmol = if (unit.isNotEmpty()) tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) else tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
     val resolutionInputs = remember(
         safeData, multiSensorDisplay, graphSmoothingMinutes, graphCollapseMinutes,
-        mainSensorOwnership, calibrationRevision, viewMode, inputHasCalibration,
-        hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor,
+        mainSensorOwnership, calibrationRevision, selectionRevision, settlingDisplay, viewMode, inputHasCalibration,
+        hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol,
     ) {
         ChartResolutionInputs(
             safeData = safeData,
@@ -1354,11 +1366,14 @@ fun InteractiveGlucoseChart(
             graphCollapseMinutes = graphCollapseMinutes,
             mainSensorOwnership = mainSensorOwnership,
             calibrationRevision = calibrationRevision,
+            selectionRevision = selectionRevision,
+            settlingDisplay = settlingDisplay,
             viewMode = viewMode,
             hasCalibration = inputHasCalibration,
             hideInitialWhenCalibrated = hideInitialWhenCalibrated,
             primarySerial = inputPrimarySerial,
             primaryColorArgb = inputPrimaryIdentityColor.toArgb(),
+            isMmol = isMmol,
         )
     }
     val resolution = rememberChartResolution(resolutionInputs, ::resolveDashboardChart)
@@ -1843,7 +1858,6 @@ fun InteractiveGlucoseChart(
     }
 
     // --- Y-AXIS STATE (Manual Scaling) ---
-    val isMmol = if (unit.isNotEmpty()) tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) else tk.glucodata.ui.util.GlucoseFormatter.isMmolApp()
     val rangeThresholds = remember(isMmol, targetLow, targetHigh, veryLowThreshold, veryHighThreshold) {
         chartRangeThresholds(
             isMmol = isMmol,
@@ -1938,18 +1952,21 @@ fun InteractiveGlucoseChart(
     // off-screen does not count. The settle delay is what separates a stretch the
     // user stopped to read from one a fling swept past.
     val presentedRecorderRepository = remember(context) { tk.glucodata.data.HistoryRepository(context) }
-    val isMmolForRecord = remember(unit) { GlucoseFormatter.isMmol(unit) }
+    val resolutionCurrent = renderedInputs.sameAs(resolutionInputs) && resolutionInputs.isCoherent()
     LaunchedEffect(
         isResumed,
         centerTime,
         visibleDuration,
         renderViewMode,
         chartModel,
+        resolutionCurrent,
         // Separately from the model: a change that redraws nothing leaves an
         // equal model, and a write under the old revision is refused.
         renderedInputs.calibrationRevision,
+        renderedInputs.selectionRevision,
     ) {
         if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
+        if (!resolutionCurrent) return@LaunchedEffect
         kotlinx.coroutines.delay(PresentedMinuteRecorder.SETTLE_MS)
 
         val viewportStart = centerTime - visibleDuration / 2L
@@ -1965,14 +1982,15 @@ fun InteractiveGlucoseChart(
             chartModel.presentedMainValues(viewportStart, viewportEnd).map { p ->
                 tk.glucodata.data.HistoryRepository.PresentedMinute(
                     minuteMs = p.minuteMs,
-                    displayMgdl = if (isMmolForRecord) GlucoseFormatter.mmolToMg(p.value) else p.value,
+                    displayMgdl = if (renderedInputs.isMmol) GlucoseFormatter.mmolToMg(p.value) else p.value,
                     sensorSerial = p.sensorId,
                     viewMode = p.viewMode,
+                    previousMainMinuteMs = p.previousMainMinuteMs,
                 )
             }
         }
         PresentedMinuteRecorder.recordVisible(
-            presentedRecorderRepository, visible, renderedInputs.calibrationRevision
+            presentedRecorderRepository, visible, renderedInputs
         )
     }
 
@@ -3363,7 +3381,8 @@ fun InteractiveGlucoseChart(
                         // same subtle treatment, a touch fainter and thinner so
                         // the two lanes of one sensor still read as one sensor.
                         for (lane in series.secondaryLanes) {
-                            if (lane.kind == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) continue
+                            val preview = lane.kind == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW
+                            val laneWidth = if (preview) 1.dp.toPx() else peerStroke * 0.84f
                             for (run in lane.runs) {
                                 reusablePeerPath.rewind()
                                 var first = true
@@ -3376,13 +3395,20 @@ fun InteractiveGlucoseChart(
                                     val px = timeToDataX(point.timestamp)
                                     val py = valToY(point.value)
                                     if (!px.isFinite() || !py.isFinite()) { first = true; continue }
-                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, peerStroke * 0.84f * dotScale)
+                                    reusablePeerPath.addGlucoseSample(px, py, first, dots, laneWidth * dotScale)
                                     first = false
                                     hasPath = true
                                 }
                                 if (!hasPath) continue
-                                val style = glucoseSampleStyle(dots, peerStroke * 0.84f)
-                                if (brush != null) {
+                                val style = glucoseSampleStyle(dots, laneWidth)
+                                if (preview) {
+                                    val tint = color.copy(alpha = 0.45f)
+                                    drawPath(path = reusablePeerPath, color = tint, style = style)
+                                    if (!dots && points.size == 1) {
+                                        val point = points.single()
+                                        drawCircle(tint, laneWidth / 2f, Offset(timeToDataX(point.timestamp), valToY(point.value)))
+                                    }
+                                } else if (brush != null) {
                                     drawPath(path = reusablePeerPath, brush = brush, alpha = PEER_LANE_ALPHA, style = style)
                                 } else {
                                     drawPath(

@@ -338,8 +338,10 @@ class SensorViewModel : ViewModel() {
     fun setMain(serial: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                val previous = SensorIdentity.resolveMainSensor()
                 MultiSensorSelection.moveToFront(serial, _sensors.value.map { it.serial })
                 SensorBluetooth.setCurrentSensorSelection(serial)
+                if (!SensorIdentity.matches(previous, serial)) tk.glucodata.data.HistoryRepository.primaryChanged(serial)
                 // Ensure this sensor's data is synced into Room (non-destructive)
                 tk.glucodata.data.HistorySync.mergeFullSyncForSensor(serial)
                 refreshSensorsWithDeviceSync()
@@ -418,6 +420,7 @@ class SensorViewModel : ViewModel() {
                         ?: return@withLock
                     if (!SensorIdentity.matches(currentPrimary, primary)) {
                         SensorBluetooth.setCurrentSensorSelection(primary)
+                        tk.glucodata.data.HistoryRepository.primaryChanged(primary)
                         tk.glucodata.data.HistorySync.mergeFullSyncForSensor(primary)
                     }
                     tk.glucodata.Notify.refreshAfterDisplaySourcesChanged()

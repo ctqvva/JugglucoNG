@@ -105,6 +105,7 @@ private data class JournalDateSection(
 @Composable
 fun JournalScreen(
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     unit: String,
     viewMode: Int,
     graphLow: Float,
@@ -240,6 +241,7 @@ fun JournalScreen(
                             modifier = Modifier.matchParentSize(),
                             appChartRangeColors = chartRangeColors,
                             glucoseHistory = sortedHistory,
+                            selectionRevision = selectionRevision,
                             dataBounds = timelineExtents?.let { ChartDataBounds(it.earliestMs, it.latestMs) },
                             onVisibleRangeChanged = onVisibleRangeChanged,
                             journalMarkers = markers,

@@ -189,11 +189,15 @@ object WearSensorSelectionSync {
 
     private fun applyPrimary(serial: String) {
         runCatching {
+            val previous = SensorIdentity.resolveMainSensor()
             MultiSensorSelection.moveToFront(serial, candidates(serial))
             SensorBluetooth.setCurrentSensorSelection(serial)
             // The phone reads its history from Room; the sensor list's own
             // tap merges the new primary's native history in, so this does too.
-            if (!Applic.isWearable) HistorySyncAccess.mergeFullSyncForSensor(serial)
+            if (!Applic.isWearable) {
+                if (!SensorIdentity.matches(previous, serial)) HistorySyncBridgeAccess.primaryChanged(serial)
+                HistorySyncAccess.mergeFullSyncForSensor(serial)
+            }
             UiRefreshBus.requestDataRefresh()
         }.onFailure { Log.stack(LOG_ID, "applyPrimary", it) }
     }
@@ -210,7 +214,10 @@ object WearSensorSelectionSync {
             selected.firstOrNull()?.let { primary ->
                 if (!SensorIdentity.matches(currentPrimary, primary)) {
                     SensorBluetooth.setCurrentSensorSelection(primary)
-                    if (!Applic.isWearable) HistorySyncAccess.mergeFullSyncForSensor(primary)
+                    if (!Applic.isWearable) {
+                        HistorySyncBridgeAccess.primaryChanged(primary)
+                        HistorySyncAccess.mergeFullSyncForSensor(primary)
+                    }
                 }
             }
             Notify.refreshAfterDisplaySourcesChanged()

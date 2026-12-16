@@ -45,7 +45,7 @@ internal object CloneGlucoseRecoveryRecords {
     fun encode(display: ReadingDisplay): JSONObject = JSONObject()
         .put("timestamp", display.timestamp)
         .put("sensorSerial", display.sensorSerial)
-        .put("displayMgdl", display.displayMgdl.toDouble())
+        .put("displayMgdl", if (display.isOwnershipOnly) JSONObject.NULL else display.displayMgdl.toDouble())
         .put("viewMode", display.viewMode)
         .put("calibrationFingerprint", display.calibrationFingerprint)
         .put("recordedAt", display.recordedAt)
@@ -129,12 +129,12 @@ internal object CloneGlucoseRecoveryRecords {
         val row = ReadingDisplay(
             timestamp = payload.requirePositiveLong("timestamp"),
             sensorSerial = payload.requireBoundedString("sensorSerial", MAX_SENSOR_SERIAL_LENGTH),
-            displayMgdl = payload.requireFiniteFloat("displayMgdl"),
+            displayMgdl = payload.requireNullableFiniteFloat("displayMgdl") ?: ReadingDisplay.RELEASED,
             viewMode = payload.requireInt("viewMode"),
             calibrationFingerprint = payload.requireLong("calibrationFingerprint"),
             recordedAt = payload.requirePositiveLong("recordedAt"),
         )
-        require(row.isUsable) { "Invalid Clone recovery glucose display value" }
+        require(row.isUsable || payload.isNull("displayMgdl")) { "Invalid Clone recovery glucose display value" }
         require(row.viewMode in 0..3) { "Invalid Clone recovery glucose display mode" }
         return row
     }

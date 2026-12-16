@@ -87,6 +87,7 @@ object NotificationChartModelSource {
             calibration,
             hasCalibration = hasCalibration,
             hideInitialWhenCalibrated = CalibrationAccess.shouldHideInitialWhenCalibrated(),
+            isMmol = Applic.unit == 1,
         )
     }
 }

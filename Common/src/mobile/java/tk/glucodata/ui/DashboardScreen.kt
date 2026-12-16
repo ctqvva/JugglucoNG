@@ -288,7 +288,8 @@ fun DashboardScreen(
     val currentRate by viewModel.currentRate.collectAsStateWithLifecycle()
     val sensorName by viewModel.sensorName.collectAsStateWithLifecycle()
     val daysRemaining by viewModel.daysRemaining.collectAsStateWithLifecycle()
-    val glucoseHistory by viewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val loadedHistory by viewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val glucoseHistory = loadedHistory.points
     if (tk.glucodata.BuildConfig.DEBUG) {
         LaunchedEffect(glucoseHistory) {
             android.util.Log.d("DashboardHistory", "compose count=${glucoseHistory.size} latest=${glucoseHistory.lastOrNull()?.timestamp}")
@@ -1876,6 +1877,7 @@ fun DashboardScreen(
                                         },
                                         modifier = Modifier.fillMaxSize(),
                                         glucoseHistory = glucoseHistory,
+                                        selectionRevision = loadedHistory.selectionRevision,
                                         primarySensorId = sensorName,
                                         dataBounds = chartDataBounds,
                                         onVisibleRangeChanged = viewModel::onChartViewportChanged,
@@ -2152,6 +2154,7 @@ fun DashboardScreen(
                                             .fillMaxSize()
                                             .padding(bottom = 0.dp),
                                         glucoseHistory = glucoseHistory,
+                                        selectionRevision = loadedHistory.selectionRevision,
                                         primarySensorId = sensorName,
                                         dataBounds = chartDataBounds,
                                         onVisibleRangeChanged = viewModel::onChartViewportChanged,

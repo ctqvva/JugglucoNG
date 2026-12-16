@@ -113,4 +113,29 @@ class MainSensorOwnershipTests {
         assertEquals("B", resumed.mainSensorAt(minute))
     }
 
+
+    @Test fun coverageEndsAtAnExplicitSwitchOutageOrUnsealedEndpoint() {
+        val start = SEALED - 60 * MINUTE
+        fun at(i: Int) = start + i * MINUTE
+        val o = ownership(mapOf(
+            at(0) to "A", at(5) to "A", at(6) to "B", at(8) to "A",
+            at(28) to "A", SEALED to "A", SEALED + 3 * MINUTE to "A",
+        ))
+        assertNull(o.mainSensorAt(at(-1)))
+        assertEquals("A", o.mainSensorAt(at(2)))
+        assertEquals("B", o.mainSensorAt(at(6)))
+        assertNull(o.mainSensorAt(at(7)))
+        assertNull(o.mainSensorAt(at(12)))
+        assertNull(o.mainSensorAt(SEALED + MINUTE))
+    }
+
+    @Test fun unresolvedRecordIsABreakOnBothSidesEvenWhenOuterOwnersMatch() {
+        val start = SEALED - 10 * MINUTE
+        val coverage = MainSensorOwnership(
+            mapOf(start to "A", start + 2 * MINUTE to null, start + 5 * MINUTE to "A"), NOW,
+        )
+        for (i in 1..4) assertNull(coverage.mainSensorAt(start + i * MINUTE))
+        assertEquals("A", coverage.mainSensorAt(start))
+        assertEquals("A", coverage.mainSensorAt(start + 5 * MINUTE))
+    }
 }

@@ -129,6 +129,7 @@ class DashboardViewModel(
         val uncertaintyCount: Int,
         val lastUncertaintyBits: Long,
         val recordedDisplayHash: Int,
+        val selectionRevision: Long = -1L,
     )
 
     private data class DashboardHistoryCacheKey(
@@ -288,7 +289,10 @@ class DashboardViewModel(
      * Not the same list as [currentSensorTail], and the difference is the whole
      * point — see that property.
      */
-    private val _glucoseHistory = MutableStateFlow<List<tk.glucodata.ui.GlucosePoint>>(emptyList())
+    data class LoadedHistory(val points: List<GlucosePoint>, val selectionRevision: Long)
+
+    private val historySelectionRevision = MutableStateFlow(-1L)
+    private val _glucoseHistory = MutableStateFlow(LoadedHistory(emptyList(), -1L))
     val glucoseHistory = _glucoseHistory.asStateFlow()
 
     /**
@@ -976,6 +980,9 @@ class DashboardViewModel(
     }
 
     private fun refreshSensorSnapshot() {
+        // Capture before resolving the primary. A concurrent selection then
+        // invalidates this entire load, even if the new query finishes later.
+        val selectionRevision = MultiSensorSelection.revision.value
         // Never fall back to the name cached here: that is how a removed sensor stayed on the
         // dashboard. The resolver already keeps every sensor that is still in use.
         var sName = SensorIdentity.resolveMainSensor()
@@ -1000,6 +1007,7 @@ class DashboardViewModel(
 
         if (!sName.isNullOrEmpty() && sName.isNotBlank()) {
             glucoseRepository.refreshSensorSerial(sName)
+            historySelectionRevision.value = selectionRevision
             _sensorName.value = sName
             val hasNativeBacking = SensorIdentity.hasNativeSensorBacking(sName)
             val managedSnapshot = ManagedSensorRuntime.resolveUiSnapshot(sName, sName)
@@ -1083,6 +1091,7 @@ class DashboardViewModel(
             }
         } else {
             glucoseRepository.refreshSensorSerial()
+            historySelectionRevision.value = selectionRevision
             _sensorName.value = ""
             _sensorStatus.value = ""
             _viewMode.value = 0
@@ -1144,7 +1153,7 @@ class DashboardViewModel(
         historyJob?.cancel()
         timelineExtentsJob?.cancel()
         activeHistoryMode = mode
-        _isLoading.value = _glucoseHistory.value.isEmpty()
+        _isLoading.value = _glucoseHistory.value.points.isEmpty()
 
         timelineExtentsJob = viewModelScope.launch {
             glucoseRepository.getTimelineExtentsFlow().collect { extents ->
@@ -1172,7 +1181,7 @@ class DashboardViewModel(
         // HistoryRepository.observeMergedWindow for why the answer is still the
         // whole timeline's.
         historyJob = viewModelScope.launch {
-            val hasRetainedHistory = _glucoseHistory.value.isNotEmpty()
+            val hasRetainedHistory = _glucoseHistory.value.points.isNotEmpty()
             var hasSeenHistoryEmission = false
             // A warm cache is already painted: skip the quick-sample stage,
             // or the chart would jump back to the first-paint window and
@@ -1205,11 +1214,15 @@ class DashboardViewModel(
             }
             combine(
                 _unit,
-                combine(tailFlow, windowFlow) { tail, window -> mergeSortedTimelines(tail, window) }
-                    // Signed once, off the main thread: the signature is the
-                    // change gate and the display cache's key.
-                    .map { rawHistory -> rawHistory to historyEdgeSignature(rawHistory) }
-                    .distinctUntilChangedBy { it.second }
+                // Restart both cold queries together after refreshSensorSerial.
+                // Neither a retained tail nor a retained older window may be
+                // relabelled with the new selection while its query is pending.
+                historySelectionRevision.flatMapLatest { revision ->
+                    combine(tailFlow, windowFlow) { tail, window ->
+                        val raw = mergeSortedTimelines(tail, window)
+                        raw to historyEdgeSignature(raw).copy(selectionRevision = revision)
+                    }
+                }.distinctUntilChangedBy { it.second }
                     .flowOn(Dispatchers.Default)
             ) { unitStr, signedHistory ->
                 unitStr to signedHistory
@@ -1229,9 +1242,11 @@ class DashboardViewModel(
                     detail = "mode=$mode size=${rawHistory.size}"
                 )
                 if (tk.glucodata.BuildConfig.DEBUG) {
-                    android.util.Log.d("DashboardHistory", "publish mode=$mode count=${rawHistory.size} latest=${rawHistory.lastOrNull()?.timestamp} previous=${_glucoseHistory.value.lastOrNull()?.timestamp}")
+                    android.util.Log.d("DashboardHistory", "publish mode=$mode count=${rawHistory.size} latest=${rawHistory.lastOrNull()?.timestamp} previous=${_glucoseHistory.value.points.lastOrNull()?.timestamp}")
                 }
-                _glucoseHistory.value = resolveHistoryDisplayList(rawHistory, unitStr, signature)
+                _glucoseHistory.value = LoadedHistory(
+                    resolveHistoryDisplayList(rawHistory, unitStr, signature), signature.selectionRevision,
+                )
                 _isLoading.value = false
                 rawHistory.lastOrNull()?.let { tk.glucodata.ReadingPipelineTrace.historyEmitted(it.timestamp, rawHistory.size) }
             }
@@ -1527,8 +1542,10 @@ class DashboardViewModel(
     fun promoteSensorToPrimary(sensorId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val previous = SensorIdentity.resolveMainSensor()
                 MultiSensorSelection.moveToFront(sensorId)
                 SensorBluetooth.setCurrentSensorSelection(sensorId)
+                if (!SensorIdentity.matches(previous, sensorId)) tk.glucodata.data.HistoryRepository.primaryChanged(sensorId)
                 tk.glucodata.data.HistorySync.mergeFullSyncForSensor(sensorId)
                 UiRefreshBus.requestDataRefresh()
             }.onFailure {

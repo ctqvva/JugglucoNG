@@ -18,5 +18,8 @@ interface HistorySyncBridge {
 
     fun mergeFullSyncForSensor(serial: String)
 
+    /** Explicit selection only. Routine sync must never reassign display history. */
+    fun primaryChanged(serial: String)
+
     fun markSensorReset(serial: String)
 }

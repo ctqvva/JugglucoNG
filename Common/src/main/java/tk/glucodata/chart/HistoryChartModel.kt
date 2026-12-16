@@ -48,13 +48,13 @@ enum class ChartLaneKind {
     RAW,
     AUTO,
     /**
-     * What the calibration in force would make of the primary, where that
+     * What the current lane and calibration would make of a series where that
      * differs from the main line. The main line does not move under a
      * calibration edit — it draws the recorded value — which makes a
      * calibration entered against a past fingerstick invisible, and seeing
      * what it does to the curve is the whole reason for entering one there.
      * So the projection is its own faint lane beside the record, present only
-     * where the two disagree; where they agree there is nothing to preview.
+     * on recorded stretches where the curves diverge, including their crossings.
      */
     CALIBRATION_PREVIEW,
 }
@@ -266,7 +266,15 @@ data class HistoryChartModel(
                 val p = pts[i]
                 if (p.look != ChartLook.MAIN || p.fromRecord) continue
                 val minute = MainSensorOwnership.minuteOf(p.timestamp)
-                values.putIfAbsent(minute, PresentedChartValue(minute, p.value, p.sensorId ?: s.sensorId, s.viewMode))
+                // A sealed point may start this visible stroke. Carry only its
+                // minute, never its glucose. Exclude off-screen and borrowed
+                // boundaries, even when they are in the same list of points.
+                val previous = if (i > from && pts[i - 1].look == ChartLook.MAIN) {
+                    MainSensorOwnership.minuteOf(pts[i - 1].timestamp)
+                } else null
+                values.putIfAbsent(minute, PresentedChartValue(
+                    minute, p.value, p.sensorId ?: s.sensorId, s.viewMode, previous,
+                ))
             }
         }
         return values.values.toList()
@@ -282,4 +290,5 @@ data class PresentedChartValue(
     val value: Float,
     val sensorId: String,
     val viewMode: Int,
+    val previousMainMinuteMs: Long? = null,
 )

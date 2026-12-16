@@ -426,6 +426,7 @@ private fun HistoryFilterOption.historyFilterIcon(): ImageVector = when (this) {
 @Composable
 fun HistoryBrowseScreen(
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     unit: String,
     viewMode: Int,
     sensorId: String,
@@ -756,6 +757,7 @@ fun HistoryBrowseScreen(
                                     .height(420.dp),
                                 appChartRangeColors = chartRangeColors,
                                 glucoseHistory = activeHistory,
+                                selectionRevision = selectionRevision,
                                 // The chart may pan over the whole active range, of
                                 // which it holds a window; "latest" is the range's
                                 // last reading, as it was when the list was the range.
