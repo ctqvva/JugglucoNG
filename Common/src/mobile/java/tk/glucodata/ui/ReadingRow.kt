@@ -69,6 +69,11 @@ import tk.glucodata.ui.journal.JournalInlineChip
 import tk.glucodata.ui.viewmodel.SensorColors
 import tk.glucodata.ui.symbols.Symbols
 
+private val RowShapeSingle = RoundedCornerShape(16.dp)
+private val RowShapeActiveLead = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+private val RowShapeGroupStart = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+private val RowShapeGroupEnd = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+
 @Composable
 fun ReadingRow(
     point: GlucosePoint,
@@ -94,6 +99,7 @@ fun ReadingRow(
     multiSensorActive: Boolean = false,
     sensorId: String? = null,
     calibrations: List<tk.glucodata.data.calibration.CalibrationEntity> = emptyList(),
+    calibrationRevisionOverride: Long? = null,
     journalEntries: List<JournalEntry> = emptyList(),
     journalPresetsById: Map<Long, JournalInsulinPreset> = emptyMap(),
     journalFoodsById: Map<Long, JournalFood> = emptyMap(),
@@ -158,11 +164,11 @@ fun ReadingRow(
     // Active (Hero): "4dp bottom radius" to imply continuity. Top matches parent (16dp).
     // History: Rectangle (relies on parent clipping for its 4dp bottom).
     val shape = when {
-        isActive && isGroupStart && isGroupEnd -> RoundedCornerShape(16.dp)
-        isActive -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
-        isGroupStart && isGroupEnd -> RoundedCornerShape(16.dp)
-        isGroupStart -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-        isGroupEnd -> RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+        isActive && isGroupStart && isGroupEnd -> RowShapeSingle
+        isActive -> RowShapeActiveLead
+        isGroupStart && isGroupEnd -> RowShapeSingle
+        isGroupStart -> RowShapeGroupStart
+        isGroupEnd -> RowShapeGroupEnd
         else -> RectangleShape
     }
 
@@ -242,13 +248,26 @@ fun ReadingRow(
             val calibrationSensorId = sensorId?.takeIf { it.isNotBlank() }
             // Recorded value if this reading has one, otherwise the projection —
             // see SealedGlucoseValue for why every surface asks the same way.
-            val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+            val calibrationRevision = calibrationRevisionOverride
+                ?: tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle().value
             val calibratedValueRR = remember(point, isRawModeRR, calibrationSensorId, calibrationRevision) {
                 SealedGlucoseValue.calibratedFor(
                     point = point,
                     isRawMode = isRawModeRR,
                     sensorId = calibrationSensorId
                 )
+            }
+            val hasCalibrationAtReading = remember(point.timestamp, isRawModeRR, calibrationSensorId, calibrationRevision) {
+                tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(
+                    point.timestamp, isRawModeRR, calibrationSensorId
+                )
+            }
+            val formattedTime = remember(
+                point.timestamp,
+                java.util.Locale.getDefault(),
+                java.util.TimeZone.getDefault().id
+            ) {
+                tk.glucodata.MinuteTimeFormat.format(point.timestamp)
             }
             val dvs = getDisplayValues(point, viewMode, unit, calibratedValueRR)
             val primaryBaseColor = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
@@ -284,7 +303,7 @@ fun ReadingRow(
             fun ReadingTime() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = tk.glucodata.MinuteTimeFormat.format(point.timestamp),
+                        text = formattedTime,
                         style = timeStyle,
                         color = timeColor
                     )
@@ -325,10 +344,7 @@ fun ReadingRow(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
-                    if (tk.glucodata.data.calibration.CalibrationManager.hasCalibrationAt(
-                            point.timestamp, isRawModeRR, calibrationSensorId
-                        )
-                    ) {
+                    if (hasCalibrationAtReading) {
                         Icon(
                             imageVector = Symbols.WaterDropFilled,
                             contentDescription = null,
@@ -387,7 +403,6 @@ fun ReadingRow(
                     peer,
                     peerSensorId,
                     peerMode,
-                    calibrations,
                     calibrationRevision
                 ) {
                     SealedGlucoseValue.calibratedFor(
@@ -397,15 +412,13 @@ fun ReadingRow(
                     )
                 }
                 val peerTrendResult = remember(peer.timestamp, peer.sensorSerial, peerSensorSeries, peerMode, unit) {
-                    val nativeList = MultiSensorDisplay.recentWindow(
+                    val window = MultiSensorDisplay.recentWindow(
                         pointsAscending = peerSensorSeries?.points.orEmpty(),
                         untilTimestamp = peer.timestamp,
                         count = 24
-                    )
-                        .map { tk.glucodata.GlucosePoint(it.timestamp, it.value, it.rawValue) }
-                        .ifEmpty { listOf(tk.glucodata.GlucosePoint(peer.timestamp, peer.value, peer.rawValue)) }
+                    ).ifEmpty { listOf(peer) }
                     tk.glucodata.logic.TrendEngine.calculateTrend(
-                        nativeList,
+                        window,
                         useRaw = isRawModePeer,
                         isMmol = tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)
                     )

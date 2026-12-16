@@ -625,6 +625,15 @@ class DashboardViewModel(
                 tk.glucodata.alerts.QuietWindow.state.value.untilMs
             )
 
+    private val refreshDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val currentDisplayDispatcher = Dispatchers.IO.limitedParallelism(1)
+    // Completed once the first off-main sensor snapshot publishes _viewMode, _sensorName,
+    // _sensorViewModes, and glucoseRepository's sensor serial so cold-start history never
+    // clears _isLoading while _viewMode still holds the default Auto (0) value.
+    private val initialSensorSnapshotReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val settingsMutationLock = Any()
+    private val settingsMutationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val activeSettingsMutations = java.util.concurrent.atomic.AtomicInteger(0)
     private var collectionMode = CollectionMode.INACTIVE
     private var currentReadingJob: Job? = null
     private var historyJob: Job? = null
@@ -640,6 +649,18 @@ class DashboardViewModel(
 
     init {
         _journalEnabled.value = readJournalEnabledPreference()
+        // Populate unit and axis thresholds synchronously (fast in-memory JNI reads) so Frame 0
+        // never briefly renders mg/dL defaults on a mmol/L installation while async IO loads.
+        runCatching {
+            val isMmol = Natives.getunit() == 1
+            _unit.value = if (isMmol) "mmol/L" else "mg/dL"
+            _graphLow.value = Natives.graphlow()
+            _graphHigh.value = Natives.graphhigh()
+            _targetLow.value = Natives.targetlow()
+            _targetHigh.value = Natives.targethigh()
+            _veryLowThreshold.value = Natives.alarmverylow()
+            _veryHighThreshold.value = Natives.alarmveryhigh()
+        }
         observeJournalState()
         // Keep initial UI boot light. Room backfill/targeted sensor sync now cover cold start,
         // so do not force a full native history rebuild during app startup.
@@ -709,7 +730,7 @@ class DashboardViewModel(
             ensureUiRefreshCollection()
             ensureCurrentReadingCollection()
             startHistoryCollectionForMode(collectionMode)
-            viewModelScope.launch {
+            viewModelScope.launch(refreshDispatcher) {
                 requestUiRecoverySync()
             }
         }
@@ -726,7 +747,7 @@ class DashboardViewModel(
                 ensureUiRefreshCollection()
                 ensureCurrentReadingCollection()
                 startHistoryCollectionForMode(mode)
-                viewModelScope.launch {
+                viewModelScope.launch(refreshDispatcher) {
                     requestUiRecoverySync()
                 }
             }
@@ -808,35 +829,31 @@ class DashboardViewModel(
     private fun ensureCurrentReadingCollection() {
         if (currentReadingJob?.isActive == true) return
         currentReadingJob = viewModelScope.launch {
-            glucoseRepository.getCurrentReading().collect { point ->
-                val preferredSensorId = preferredDashboardSensorId()
-                val resolved = CurrentDisplaySource.resolveCurrent(
-                    maxAgeMillis = Notify.glucosetimeout,
-                    preferredSensorId = preferredSensorId
-                )
-                if (resolved != null) {
-                    _currentGlucose.value = resolved.primaryStr
-                    _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
-                    return@collect
+            initialSensorSnapshotReady.await()
+            glucoseRepository.getCurrentReading()
+                .conflate()
+                .collect { point ->
+                    // Serialize live current-display resolution on its own dedicated lane so
+                    // live readings never overwrite refresh snapshots out of order and never
+                    // queue behind slow sensor/BLE queries, settings retries, or recovery sync.
+                    withContext(currentDisplayDispatcher) {
+                        resolveAndPublishCurrentDisplay(fallbackPoint = point)
+                    }
                 }
-                if (point != null) {
-                    val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) point.rawValue else point.value
-                    _currentGlucose.value = if (valueToDisplay < 30) String.format("%.1f", valueToDisplay) else valueToDisplay.toInt().toString()
-                    _currentRate.value = point.rate ?: 0f
-                    // Don't append to _glucoseHistory here — the Room Flow in
-                    // startHistoryCollectionForMode() handles it. Appending here caused
-                    // a triple-write race (append + 24h Flow + full Flow) that
-                    // triggered redundant full-screen recompositions.
-                }
-            }
         }
     }
 
     fun refreshData() {
-        viewModelScope.launch {
-            refreshDashboardSettings()
+        viewModelScope.launch(refreshDispatcher) {
             refreshSensorSnapshot()
-            refreshCurrentDisplaySnapshot()
+            refreshDashboardSettings()
+            scheduleCurrentDisplayRefresh()
+        }
+    }
+
+    fun refreshSettings() {
+        viewModelScope.launch(refreshDispatcher) {
+            refreshDashboardSettings()
         }
     }
 
@@ -860,126 +877,301 @@ class DashboardViewModel(
     }
 
     private fun refreshStatusOnly() {
-        viewModelScope.launch {
+        viewModelScope.launch(refreshDispatcher) {
             refreshSensorSnapshot()
-            refreshCurrentDisplaySnapshot()
+            scheduleCurrentDisplayRefresh()
         }
     }
 
-    private fun refreshDashboardSettings() {
+    private fun scheduleCurrentDisplayRefresh() {
+        viewModelScope.launch(currentDisplayDispatcher) {
+            resolveAndPublishCurrentDisplay(fallbackPoint = null)
+        }
+    }
+
+    private data class DashboardSettingsSnapshot(
+        val unit: String,
+        val notificationChartEnabled: Boolean,
+        val chartSmoothingMinutes: Int,
+        val dataSmoothingTargets: DataSmoothing.Targets,
+        val dataSmoothingCausal: Boolean,
+        val previewWindowMode: Int,
+        val journalEnabled: Boolean,
+        val journalNavigationTabEnabled: Boolean,
+        val journalDashboardHiddenTypes: Set<JournalEntryType>,
+        val journalDoseCalculatorEnabled: Boolean,
+        val stateDoseHintEnabled: Boolean,
+        val stateDoseHintCorrectInRange: Boolean,
+        val stateDoseHintProfileNoticeAck: Boolean,
+        val stateDoseHintHorizonMinutes: Int,
+        val journalFoodMacrosEnabled: Boolean,
+        val journalFoodLibraryEnabled: Boolean,
+        val journalFoodOnlineEnabled: Boolean,
+        val journalEiobDisplayEnabled: Boolean,
+        val journalQuickAddAlwaysNow: Boolean,
+        val journalDashboardQuickAddButton: Boolean,
+        val journalBodyWeightKg: Float?,
+        val glucoseValueRangeColorsEnabled: Boolean,
+        val glucoseArrowForecastColorsEnabled: Boolean,
+        val glucoseChartRangeColorsEnabled: Boolean,
+        val glucoseAppChartRangeColorsEnabled: Boolean,
+        val dashboardShowDelta: Boolean,
+        val dashboardRowsShowDelta: Boolean,
+        val dashboardShowReadingAge: Boolean,
+        val deltaIntervalMinutes: Int,
+        val journalHealthConnectActivityEnabled: Boolean,
+        val heartRateChartView: tk.glucodata.ui.HeartRateChartView,
+        val aapsJournalImportEnabled: Boolean,
+        val predictiveSimulationEnabled: Boolean,
+        val predictiveSimulationNotificationChartEnabled: Boolean,
+        val predictionTrendMomentumEnabled: Boolean,
+        val predictionAnalysisEnabled: Boolean,
+        val predictionAdaptiveEnabled: Boolean,
+        val predictionModelProfile: PredictionModelProfile,
+        val predictionModelProfileSaved: Boolean,
+        val predictionHorizonMinutes: Int,
+        val predictionDoseTargetMgDl: Float,
+        val graphLow: Float,
+        val graphHigh: Float,
+        val targetLow: Float,
+        val targetHigh: Float,
+        val veryLowThreshold: Float,
+        val veryHighThreshold: Float,
+        val xDripBroadcastEnabled: Boolean,
+        val patchedLibreBroadcastEnabled: Boolean,
+        val glucodataBroadcastEnabled: Boolean,
+        val xdripFollowerEnabled: Boolean,
+        val broadcastComputedTrend: Boolean,
+        val xdripReportAsLibre2: Boolean,
+        val hasLowAlarm: Boolean,
+        val lowAlarmThreshold: Float,
+        val hasHighAlarm: Boolean,
+        val highAlarmThreshold: Float,
+        val lowAlarmSoundMode: Int,
+        val highAlarmSoundMode: Int,
+        val alertsMasterEnabled: Boolean,
+        val alertsSummary: String,
+    )
+
+    private inline fun <T> mutateDashboardSetting(block: () -> T): T {
+        activeSettingsMutations.incrementAndGet()
+        settingsMutationGeneration.incrementAndGet()
+        return synchronized(settingsMutationLock) {
+            try {
+                block()
+            } finally {
+                settingsMutationGeneration.incrementAndGet()
+                activeSettingsMutations.decrementAndGet()
+            }
+        }
+    }
+
+    private suspend fun refreshDashboardSettings() {
+        repeat(4) { attempt ->
+            if (attempt > 0) kotlinx.coroutines.yield()
+            if (activeSettingsMutations.get() > 0) {
+                synchronized(settingsMutationLock) {}
+            }
+            val startGen = settingsMutationGeneration.get()
+            if (activeSettingsMutations.get() > 0) {
+                synchronized(settingsMutationLock) {}
+                return@repeat
+            }
+            val snapshot = loadDashboardSettingsSnapshot()
+            val committed = synchronized(settingsMutationLock) {
+                if (activeSettingsMutations.get() == 0 && settingsMutationGeneration.get() == startGen) {
+                    applyDashboardSettingsSnapshot(snapshot)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (committed) {
+                viewModelScope.launch {
+                    if (_journalEnabled.value) {
+                        ensureJournalEntriesObserved()
+                    } else if (journalEntriesJob != null) {
+                        stopJournalEntriesObservation()
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    private fun loadDashboardSettingsSnapshot(): DashboardSettingsSnapshot {
         val unitVal = Natives.getunit()
         val isMmol = unitVal == 1
-        _unit.value = if (isMmol) "mmol/L" else "mg/dL"
-
         val context = tk.glucodata.Applic.app
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
         migrateTargetRangeDefaultsIfNeeded(prefs, isMmol)
-        _notificationChartEnabled.value = prefs.getBoolean("notification_chart_enabled", true)
-        _chartSmoothingMinutes.value = DataSmoothing.getMinutes(context)
-        _dataSmoothingTargets.value = DataSmoothing.targets(context)
-        _dataSmoothingCausal.value = DataSmoothing.useCausalFilter(context)
-        _previewWindowMode.value = prefs.getInt("dashboard_chart_preview_window_mode", 0)
-        val journalEnabled = prefs.getBoolean("dashboard_journal_enabled", true)
-        _journalEnabled.value = journalEnabled
-        _journalNavigationTabEnabled.value = prefs.getBoolean(JOURNAL_NAVIGATION_TAB_KEY, false)
-        _journalDashboardHiddenTypes.value = JournalDashboardVisibility.decode(
-            prefs.getStringSet(JournalDashboardVisibility.HIDDEN_TYPES_KEY, null)
+        val profile = PredictionModelProfileStore.load(prefs)
+        val anyActive = AlertRepository.loadAllConfigs().any { it.enabled } ||
+            CustomAlertRepository.getAll().any { it.enabled }
+        return DashboardSettingsSnapshot(
+            unit = if (isMmol) "mmol/L" else "mg/dL",
+            notificationChartEnabled = prefs.getBoolean("notification_chart_enabled", true),
+            chartSmoothingMinutes = DataSmoothing.getMinutes(context),
+            dataSmoothingTargets = DataSmoothing.targets(context),
+            dataSmoothingCausal = DataSmoothing.useCausalFilter(context),
+            previewWindowMode = prefs.getInt("dashboard_chart_preview_window_mode", 0),
+            journalEnabled = prefs.getBoolean("dashboard_journal_enabled", true),
+            journalNavigationTabEnabled = prefs.getBoolean(JOURNAL_NAVIGATION_TAB_KEY, false),
+            journalDashboardHiddenTypes = JournalDashboardVisibility.decode(
+                prefs.getStringSet(JournalDashboardVisibility.HIDDEN_TYPES_KEY, null)
+            ),
+            journalDoseCalculatorEnabled = prefs.getBoolean(JOURNAL_DOSE_CALCULATOR_KEY, false),
+            stateDoseHintEnabled = prefs.getBoolean(STATE_DOSE_HINT_KEY, true),
+            stateDoseHintCorrectInRange = prefs.getBoolean(STATE_DOSE_HINT_IN_RANGE_KEY, true),
+            stateDoseHintProfileNoticeAck = prefs.getBoolean(STATE_DOSE_HINT_PROFILE_NOTICE_KEY, false),
+            stateDoseHintHorizonMinutes = prefs
+                .getInt(STATE_DOSE_HINT_HORIZON_KEY, StateDoseHintCalculator.HORIZON_MINUTES_DEFAULT)
+                .coerceIn(
+                    StateDoseHintCalculator.HORIZON_MINUTES_MIN,
+                    StateDoseHintCalculator.HORIZON_MINUTES_MAX
+                ),
+            journalFoodMacrosEnabled = prefs.getBoolean(JOURNAL_FOOD_MACROS_KEY, false),
+            journalFoodLibraryEnabled = prefs.getBoolean(JOURNAL_FOOD_LIBRARY_KEY, true),
+            journalFoodOnlineEnabled = prefs.getBoolean(JOURNAL_FOOD_ONLINE_KEY, true),
+            journalEiobDisplayEnabled = prefs.getBoolean(JOURNAL_EIOB_DISPLAY_KEY, true),
+            journalQuickAddAlwaysNow = prefs.getBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, false),
+            journalDashboardQuickAddButton = prefs.getBoolean(JOURNAL_DASHBOARD_QUICKADD_KEY, false),
+            journalBodyWeightKg = JournalHumanProfile.bodyWeightKg(context),
+            glucoseValueRangeColorsEnabled = prefs.getBoolean(GLUCOSE_RANGE_COLORS_KEY, false),
+            glucoseArrowForecastColorsEnabled = prefs.getBoolean(ARROW_FORECAST_COLORS_KEY, false),
+            glucoseChartRangeColorsEnabled = prefs.getBoolean(CHART_RANGE_COLORS_KEY, false),
+            glucoseAppChartRangeColorsEnabled = prefs.getBoolean(APP_CHART_RANGE_COLORS_KEY, false),
+            dashboardShowDelta = prefs.getBoolean(DASHBOARD_SHOW_DELTA_KEY, false),
+            dashboardRowsShowDelta = prefs.getBoolean(DASHBOARD_ROWS_SHOW_DELTA_KEY, false),
+            dashboardShowReadingAge = prefs.getBoolean(DASHBOARD_SHOW_READING_AGE_KEY, false),
+            deltaIntervalMinutes = tk.glucodata.GlucoseDelta.sanitizeIntervalMinutes(
+                prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
+            ),
+            journalHealthConnectActivityEnabled = tk.glucodata.HealthConnectActivitySync.isEnabled(context),
+            heartRateChartView = tk.glucodata.ui.HeartRateChartView.fromStorage(
+                prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
+            ),
+            aapsJournalImportEnabled = AapsJournalImport.isEnabled(context),
+            predictiveSimulationEnabled =
+                tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs),
+            predictiveSimulationNotificationChartEnabled = prefs.getBoolean(PREDICTION_NOTIFICATION_CHART_KEY, true),
+            predictionTrendMomentumEnabled =
+                tk.glucodata.settings.SettingsRegistry.PREDICTION_TREND_MOMENTUM.readBool(prefs),
+            predictionAnalysisEnabled =
+                tk.glucodata.settings.SettingsRegistry.PREDICTION_ANALYSIS.readBool(prefs),
+            predictionAdaptiveEnabled =
+                tk.glucodata.settings.SettingsRegistry.PREDICTION_ADAPTIVE.readBool(prefs),
+            predictionModelProfile = profile,
+            predictionModelProfileSaved = PredictionModelProfileStore.isSaved(prefs),
+            predictionHorizonMinutes =
+                tk.glucodata.settings.SettingsRegistry.PREDICTION_HORIZON.readIntClamped(prefs),
+            predictionDoseTargetMgDl = prefs
+                .getFloat(PREDICTION_DOSE_TARGET_KEY, DoseTarget.DEFAULT_MGDL)
+                .coerceIn(DoseTarget.MIN_MGDL, DoseTarget.MAX_MGDL),
+            graphLow = Natives.graphlow(),
+            graphHigh = Natives.graphhigh(),
+            targetLow = Natives.targetlow(),
+            targetHigh = Natives.targethigh(),
+            veryLowThreshold = Natives.alarmverylow(),
+            veryHighThreshold = Natives.alarmveryhigh(),
+            xDripBroadcastEnabled = Natives.getxbroadcast(),
+            patchedLibreBroadcastEnabled = Natives.getlibrelinkused(),
+            glucodataBroadcastEnabled = Natives.getJugglucobroadcast(),
+            xdripFollowerEnabled = tk.glucodata.XdripFollowerSend.isEnabled(context),
+            broadcastComputedTrend = prefs.getBoolean(tk.glucodata.BroadcastTrendRate.PREF_KEY, false),
+            xdripReportAsLibre2 = prefs.getBoolean(tk.glucodata.XdripReportAsLibre2.PREF_KEY, false),
+            hasLowAlarm = Natives.hasalarmlow(),
+            lowAlarmThreshold = Natives.alarmlow(),
+            hasHighAlarm = Natives.hasalarmhigh(),
+            highAlarmThreshold = Natives.alarmhigh(),
+            lowAlarmSoundMode = if (Natives.alarmhassound(0)) 1 else 0,
+            highAlarmSoundMode = if (Natives.alarmhassound(1)) 1 else 0,
+            alertsMasterEnabled = anyActive,
+            alertsSummary = if (anyActive) {
+                context.getString(tk.glucodata.R.string.global_active)
+            } else {
+                context.getString(tk.glucodata.R.string.global_all_alerts_disabled)
+            },
         )
-        _journalDoseCalculatorEnabled.value = prefs.getBoolean(JOURNAL_DOSE_CALCULATOR_KEY, false)
-        _stateDoseHintEnabled.value = prefs.getBoolean(STATE_DOSE_HINT_KEY, true)
-        _stateDoseHintCorrectInRange.value = prefs.getBoolean(STATE_DOSE_HINT_IN_RANGE_KEY, true)
-        _stateDoseHintProfileNoticeAck.value = prefs.getBoolean(STATE_DOSE_HINT_PROFILE_NOTICE_KEY, false)
-        _stateDoseHintHorizonMinutes.value = prefs
-            .getInt(STATE_DOSE_HINT_HORIZON_KEY, StateDoseHintCalculator.HORIZON_MINUTES_DEFAULT)
-            .coerceIn(
-                StateDoseHintCalculator.HORIZON_MINUTES_MIN,
-                StateDoseHintCalculator.HORIZON_MINUTES_MAX
-            )
-        _journalFoodMacrosEnabled.value = prefs.getBoolean(JOURNAL_FOOD_MACROS_KEY, false)
-        _journalFoodLibraryEnabled.value = prefs.getBoolean(JOURNAL_FOOD_LIBRARY_KEY, true)
-        _journalFoodOnlineEnabled.value = prefs.getBoolean(JOURNAL_FOOD_ONLINE_KEY, true)
-        _journalEiobDisplayEnabled.value = prefs.getBoolean(JOURNAL_EIOB_DISPLAY_KEY, true)
-        _journalQuickAddAlwaysNow.value = prefs.getBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, false)
-        _journalDashboardQuickAddButton.value = prefs.getBoolean(JOURNAL_DASHBOARD_QUICKADD_KEY, false)
-        _journalBodyWeightKg.value = JournalHumanProfile.bodyWeightKg(context)
-        _glucoseValueRangeColorsEnabled.value = prefs.getBoolean(GLUCOSE_RANGE_COLORS_KEY, false)
-        _glucoseArrowForecastColorsEnabled.value = prefs.getBoolean(ARROW_FORECAST_COLORS_KEY, false)
-        _glucoseChartRangeColorsEnabled.value = prefs.getBoolean(CHART_RANGE_COLORS_KEY, false)
-        _glucoseAppChartRangeColorsEnabled.value = prefs.getBoolean(APP_CHART_RANGE_COLORS_KEY, false)
-        _dashboardShowDelta.value = prefs.getBoolean(DASHBOARD_SHOW_DELTA_KEY, false)
-        _dashboardRowsShowDelta.value = prefs.getBoolean(DASHBOARD_ROWS_SHOW_DELTA_KEY, false)
-        _dashboardShowReadingAge.value = prefs.getBoolean(DASHBOARD_SHOW_READING_AGE_KEY, false)
-        _deltaIntervalMinutes.value = tk.glucodata.GlucoseDelta.sanitizeIntervalMinutes(
-            prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
-        )
-        _journalHealthConnectActivityEnabled.value = tk.glucodata.HealthConnectActivitySync.isEnabled(context)
-        _heartRateChartView.value = tk.glucodata.ui.HeartRateChartView.fromStorage(
-            prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
-        )
-        _aapsJournalImportEnabled.value = AapsJournalImport.isEnabled(context)
-        _predictiveSimulationEnabled.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_ENABLED.readBool(prefs)
-        _predictiveSimulationNotificationChartEnabled.value = prefs.getBoolean(PREDICTION_NOTIFICATION_CHART_KEY, true)
-        _predictionTrendMomentumEnabled.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_TREND_MOMENTUM.readBool(prefs)
-        _predictionAnalysisEnabled.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_ANALYSIS.readBool(prefs)
-        _predictionAdaptiveEnabled.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_ADAPTIVE.readBool(prefs)
-        _predictionCarbRatioGramsPerUnit.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_CARB_RATIO.readFloatClamped(prefs)
-        _predictionInsulinSensitivityMgDlPerUnit.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_INSULIN_SENSITIVITY.readFloatClamped(prefs)
-        _predictionModelProfile.value = PredictionModelProfileStore.load(prefs)
-        _predictionModelProfileSaved.value = PredictionModelProfileStore.isSaved(prefs)
-        _predictionCarbRatioGramsPerUnit.value = _predictionModelProfile.value.blocks.first().carbRatioGramsPerUnit
-        _predictionInsulinSensitivityMgDlPerUnit.value =
-            _predictionModelProfile.value.blocks.first().insulinSensitivityMgDlPerUnit
-        _predictionCarbAbsorptionGramsPerHour.value =
-            _predictionModelProfile.value.blocks.first().carbAbsorptionGramsPerHour
-        _predictionHorizonMinutes.value =
-            tk.glucodata.settings.SettingsRegistry.PREDICTION_HORIZON.readIntClamped(prefs)
-        _predictionDoseTargetMgDl.value = prefs
-            .getFloat(PREDICTION_DOSE_TARGET_KEY, DoseTarget.DEFAULT_MGDL)
-            .coerceIn(DoseTarget.MIN_MGDL, DoseTarget.MAX_MGDL)
-        if (journalEnabled) {
-            ensureJournalEntriesObserved()
-        } else if (journalEntriesJob != null) {
-            stopJournalEntriesObservation()
-        }
+    }
 
-        _graphLow.value = Natives.graphlow()
-        _graphHigh.value = Natives.graphhigh()
-        _targetLow.value = Natives.targetlow()
-        _targetHigh.value = Natives.targethigh()
-        _veryLowThreshold.value = Natives.alarmverylow()
-        _veryHighThreshold.value = Natives.alarmveryhigh()
-        _xDripBroadcastEnabled.value = Natives.getxbroadcast()
-        _patchedLibreBroadcastEnabled.value = Natives.getlibrelinkused()
-        _glucodataBroadcastEnabled.value = Natives.getJugglucobroadcast()
-        _xdripFollowerEnabled.value = tk.glucodata.XdripFollowerSend.isEnabled(context)
-        _broadcastComputedTrend.value = prefs.getBoolean(tk.glucodata.BroadcastTrendRate.PREF_KEY, false)
-        _xdripReportAsLibre2.value = prefs.getBoolean(tk.glucodata.XdripReportAsLibre2.PREF_KEY, false)
-
-        _hasLowAlarm.value = Natives.hasalarmlow()
-        _lowAlarmThreshold.value = Natives.alarmlow()
-        _hasHighAlarm.value = Natives.hasalarmhigh()
-        _highAlarmThreshold.value = Natives.alarmhigh()
-
-        _lowAlarmSoundMode.value = if (Natives.alarmhassound(0)) 1 else 0
-        _highAlarmSoundMode.value = if (Natives.alarmhassound(1)) 1 else 0
-
-        val anyActive = AlertRepository.loadAllConfigs().any { it.enabled }
-            || CustomAlertRepository.getAll().any { it.enabled }
-        _alertsMasterEnabled.value = anyActive
-        _alertsSummary.value = if (anyActive) {
-            context.getString(tk.glucodata.R.string.global_active)
-        } else {
-            context.getString(tk.glucodata.R.string.global_all_alerts_disabled)
-        }
+    private fun applyDashboardSettingsSnapshot(snapshot: DashboardSettingsSnapshot) {
+        _unit.value = snapshot.unit
+        _notificationChartEnabled.value = snapshot.notificationChartEnabled
+        _chartSmoothingMinutes.value = snapshot.chartSmoothingMinutes
+        _dataSmoothingTargets.value = snapshot.dataSmoothingTargets
+        _dataSmoothingCausal.value = snapshot.dataSmoothingCausal
+        _previewWindowMode.value = snapshot.previewWindowMode
+        _journalEnabled.value = snapshot.journalEnabled
+        _journalNavigationTabEnabled.value = snapshot.journalNavigationTabEnabled
+        _journalDashboardHiddenTypes.value = snapshot.journalDashboardHiddenTypes
+        _journalDoseCalculatorEnabled.value = snapshot.journalDoseCalculatorEnabled
+        _stateDoseHintEnabled.value = snapshot.stateDoseHintEnabled
+        _stateDoseHintCorrectInRange.value = snapshot.stateDoseHintCorrectInRange
+        _stateDoseHintProfileNoticeAck.value = snapshot.stateDoseHintProfileNoticeAck
+        _stateDoseHintHorizonMinutes.value = snapshot.stateDoseHintHorizonMinutes
+        _journalFoodMacrosEnabled.value = snapshot.journalFoodMacrosEnabled
+        _journalFoodLibraryEnabled.value = snapshot.journalFoodLibraryEnabled
+        _journalFoodOnlineEnabled.value = snapshot.journalFoodOnlineEnabled
+        _journalEiobDisplayEnabled.value = snapshot.journalEiobDisplayEnabled
+        _journalQuickAddAlwaysNow.value = snapshot.journalQuickAddAlwaysNow
+        _journalDashboardQuickAddButton.value = snapshot.journalDashboardQuickAddButton
+        _journalBodyWeightKg.value = snapshot.journalBodyWeightKg
+        _glucoseValueRangeColorsEnabled.value = snapshot.glucoseValueRangeColorsEnabled
+        _glucoseArrowForecastColorsEnabled.value = snapshot.glucoseArrowForecastColorsEnabled
+        _glucoseChartRangeColorsEnabled.value = snapshot.glucoseChartRangeColorsEnabled
+        _glucoseAppChartRangeColorsEnabled.value = snapshot.glucoseAppChartRangeColorsEnabled
+        _dashboardShowDelta.value = snapshot.dashboardShowDelta
+        _dashboardRowsShowDelta.value = snapshot.dashboardRowsShowDelta
+        _dashboardShowReadingAge.value = snapshot.dashboardShowReadingAge
+        _deltaIntervalMinutes.value = snapshot.deltaIntervalMinutes
+        _journalHealthConnectActivityEnabled.value = snapshot.journalHealthConnectActivityEnabled
+        _heartRateChartView.value = snapshot.heartRateChartView
+        _aapsJournalImportEnabled.value = snapshot.aapsJournalImportEnabled
+        _predictiveSimulationEnabled.value = snapshot.predictiveSimulationEnabled
+        _predictiveSimulationNotificationChartEnabled.value = snapshot.predictiveSimulationNotificationChartEnabled
+        _predictionTrendMomentumEnabled.value = snapshot.predictionTrendMomentumEnabled
+        _predictionAnalysisEnabled.value = snapshot.predictionAnalysisEnabled
+        _predictionAdaptiveEnabled.value = snapshot.predictionAdaptiveEnabled
+        _predictionModelProfile.value = snapshot.predictionModelProfile
+        _predictionModelProfileSaved.value = snapshot.predictionModelProfileSaved
+        val firstBlock = snapshot.predictionModelProfile.blocks.first()
+        _predictionCarbRatioGramsPerUnit.value = firstBlock.carbRatioGramsPerUnit
+        _predictionInsulinSensitivityMgDlPerUnit.value = firstBlock.insulinSensitivityMgDlPerUnit
+        _predictionCarbAbsorptionGramsPerHour.value = firstBlock.carbAbsorptionGramsPerHour
+        _predictionHorizonMinutes.value = snapshot.predictionHorizonMinutes
+        _predictionDoseTargetMgDl.value = snapshot.predictionDoseTargetMgDl
+        _graphLow.value = snapshot.graphLow
+        _graphHigh.value = snapshot.graphHigh
+        _targetLow.value = snapshot.targetLow
+        _targetHigh.value = snapshot.targetHigh
+        _veryLowThreshold.value = snapshot.veryLowThreshold
+        _veryHighThreshold.value = snapshot.veryHighThreshold
+        _xDripBroadcastEnabled.value = snapshot.xDripBroadcastEnabled
+        _patchedLibreBroadcastEnabled.value = snapshot.patchedLibreBroadcastEnabled
+        _glucodataBroadcastEnabled.value = snapshot.glucodataBroadcastEnabled
+        _xdripFollowerEnabled.value = snapshot.xdripFollowerEnabled
+        _broadcastComputedTrend.value = snapshot.broadcastComputedTrend
+        _xdripReportAsLibre2.value = snapshot.xdripReportAsLibre2
+        _hasLowAlarm.value = snapshot.hasLowAlarm
+        _lowAlarmThreshold.value = snapshot.lowAlarmThreshold
+        _hasHighAlarm.value = snapshot.hasHighAlarm
+        _highAlarmThreshold.value = snapshot.highAlarmThreshold
+        _lowAlarmSoundMode.value = snapshot.lowAlarmSoundMode
+        _highAlarmSoundMode.value = snapshot.highAlarmSoundMode
+        _alertsMasterEnabled.value = snapshot.alertsMasterEnabled
+        _alertsSummary.value = snapshot.alertsSummary
     }
 
     private fun refreshSensorSnapshot() {
+        try {
+            refreshSensorSnapshotInternal()
+        } finally {
+            initialSensorSnapshotReady.complete(Unit)
+        }
+    }
+
+    private fun refreshSensorSnapshotInternal() {
         // Capture before resolving the primary. A concurrent selection then
         // invalidates this entire load, even if the new query finishes later.
         val selectionRevision = MultiSensorSelection.revision.value
@@ -1003,7 +1195,10 @@ class DashboardViewModel(
         _selectedSensorIds.value = selectedDisplaySensors
         _activeSensorList.value = selectedDisplaySensors
         _sensorViewModes.value = resolveSelectedSensorViewModes(selectedDisplaySensors)
-        schedulePeerCurrentRefresh(selectedDisplaySensors.drop(1))
+        val peerSensors = selectedDisplaySensors.drop(1)
+        viewModelScope.launch {
+            schedulePeerCurrentRefresh(peerSensors)
+        }
 
         if (!sName.isNullOrEmpty() && sName.isNotBlank()) {
             glucoseRepository.refreshSensorSerial(sName)
@@ -1129,13 +1324,32 @@ class DashboardViewModel(
         }
     }
 
-    private fun refreshCurrentDisplaySnapshot() {
-        CurrentDisplaySource.resolveCurrent(
+    private fun resolveAndPublishCurrentDisplay(fallbackPoint: tk.glucodata.ui.GlucosePoint?) {
+        val resolved = CurrentDisplaySource.resolveCurrent(
             maxAgeMillis = Notify.glucosetimeout,
             preferredSensorId = preferredDashboardSensorId()
-        )?.let { resolved ->
+        )
+        if (resolved != null) {
             _currentGlucose.value = resolved.primaryStr
             _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
+            return
+        }
+        if (fallbackPoint != null) {
+            val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) {
+                fallbackPoint.rawValue
+            } else {
+                fallbackPoint.value
+            }
+            _currentGlucose.value = if (valueToDisplay < 30) {
+                String.format("%.1f", valueToDisplay)
+            } else {
+                valueToDisplay.toInt().toString()
+            }
+            _currentRate.value = fallbackPoint.rate ?: 0f
+            // Don't append to _glucoseHistory here — the Room Flow in
+            // startHistoryCollectionForMode() handles it. Appending here caused
+            // a triple-write race (append + 24h Flow + full Flow) that
+            // triggered redundant full-screen recompositions.
         }
     }
 
@@ -1181,6 +1395,7 @@ class DashboardViewModel(
         // HistoryRepository.observeMergedWindow for why the answer is still the
         // whole timeline's.
         historyJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             val hasRetainedHistory = _glucoseHistory.value.points.isNotEmpty()
             var hasSeenHistoryEmission = false
             // A warm cache is already painted: skip the quick-sample stage,
@@ -1364,6 +1579,7 @@ class DashboardViewModel(
         }
 
         currentSensorTailJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             var lastRecoveryRequestSerial: String? = null
             val tailStartMs =
                 (System.currentTimeMillis() - CURRENT_SENSOR_TAIL_WINDOW_MS).coerceAtLeast(0L)
@@ -1408,6 +1624,7 @@ class DashboardViewModel(
         if (multiSensorHistoryJob?.isActive == true) return
 
         multiSensorHistoryJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             // Builder: rebuild the display data when either the raw peer history
             // or per-sensor view modes change. Keying on _sensorViewModes is what
             // makes a native auto/raw switch propagate to the chart and reading
@@ -1636,44 +1853,52 @@ class DashboardViewModel(
     }
 
     fun setLowAlarm(enabled: Boolean, threshold: Float) {
-        // Natives.alarmhigh() returns value in User Unit
-        val highThreshold = Natives.alarmhigh()
-        val highEnabled = Natives.hasalarmhigh()
-        val loss = Natives.hasalarmloss()
-        
-        // Natives.setalarms expects User Units
-        Natives.setalarms(threshold, highThreshold, enabled, highEnabled, false, loss)
+        mutateDashboardSetting {
+            // Natives.alarmhigh() returns value in User Unit
+            val highThreshold = Natives.alarmhigh()
+            val highEnabled = Natives.hasalarmhigh()
+            val loss = Natives.hasalarmloss()
+
+            // Natives.setalarms expects User Units
+            Natives.setalarms(threshold, highThreshold, enabled, highEnabled, false, loss)
+        }
         refreshData()
     }
 
     fun setHighAlarm(enabled: Boolean, threshold: Float) {
-        // Natives.alarmlow() returns value in User Unit
-        val lowThreshold = Natives.alarmlow()
-        val lowEnabled = Natives.hasalarmlow()
-        val loss = Natives.hasalarmloss()
-        
-        Natives.setalarms(lowThreshold, threshold, lowEnabled, enabled, false, loss)
+        mutateDashboardSetting {
+            // Natives.alarmlow() returns value in User Unit
+            val lowThreshold = Natives.alarmlow()
+            val lowEnabled = Natives.hasalarmlow()
+            val loss = Natives.hasalarmloss()
+
+            Natives.setalarms(lowThreshold, threshold, lowEnabled, enabled, false, loss)
+        }
         refreshData()
     }
 
     fun setAlarmSound(type: Int, mode: Int) {
-        // mode: 0 = Vibrate Only, 1 = Sound (System)
-        // type: 0 = Low, 1 = High
-        val flash = Natives.alarmhasflash(type)
-        val sound = mode == 1
-        val vibration = true // Always vibrate for now, or could depend on mode
-        
-        // Passing "" as uri to use default/clear custom
-        Natives.writering(type, "", sound, flash, vibration)
+        mutateDashboardSetting {
+            // mode: 0 = Vibrate Only, 1 = Sound (System)
+            // type: 0 = Low, 1 = High
+            val flash = Natives.alarmhasflash(type)
+            val sound = mode == 1
+            val vibration = true // Always vibrate for now, or could depend on mode
+
+            // Passing "" as uri to use default/clear custom
+            Natives.writering(type, "", sound, flash, vibration)
+        }
         refreshData()
     }
 
     fun setUnit(mode: Int) {
         val app = tk.glucodata.Applic.app
-        app.setunit(mode)
-        
-        // Force immediate state update to trigger UI flow instantly
-        _unit.value = if (mode == 1) "mmol/L" else "mg/dL"
+        mutateDashboardSetting {
+            app.setunit(mode)
+
+            // Force immediate state update to trigger UI flow instantly
+            _unit.value = if (mode == 1) "mmol/L" else "mg/dL"
+        }
         refreshData()
     }
     
@@ -1686,7 +1911,9 @@ class DashboardViewModel(
     }
 
     fun setTargetRange(low: Float, high: Float) {
-        Natives.setTargetRange(low, high)
+        mutateDashboardSetting {
+            Natives.setTargetRange(low, high)
+        }
         refreshData()
         refreshNotificationPredictionSurfaces(tk.glucodata.Applic.app)
     }
@@ -1694,12 +1921,14 @@ class DashboardViewModel(
     // Shared storage with the very-low/very-high alert thresholds; alert
     // enabled flags and forecast alarms are preserved untouched.
     fun setVeryLowHighThresholds(veryLow: Float, veryHigh: Float) {
-        Natives.setAdvancedAlarms(
-            veryLow, veryHigh,
-            Natives.hasalarmverylow(), Natives.hasalarmveryhigh(),
-            Natives.hasalarmprelow(), Natives.hasalarmprehigh(),
-            Natives.alarmprelow(), Natives.alarmprehigh()
-        )
+        mutateDashboardSetting {
+            Natives.setAdvancedAlarms(
+                veryLow, veryHigh,
+                Natives.hasalarmverylow(), Natives.hasalarmveryhigh(),
+                Natives.hasalarmprelow(), Natives.hasalarmprehigh(),
+                Natives.alarmprelow(), Natives.alarmprehigh()
+            )
+        }
         refreshData()
         refreshNotificationPredictionSurfaces(tk.glucodata.Applic.app)
     }
@@ -1713,126 +1942,151 @@ class DashboardViewModel(
     }
 
     fun setGraphRange(low: Float, high: Float) {
-        Natives.setGraphRange(low, high)
+        mutateDashboardSetting {
+            Natives.setGraphRange(low, high)
+        }
         refreshData()
     }
 
     fun toggleXDripBroadcast(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        if (enabled) {
-             val intent = android.content.Intent("com.eveningoutpost.dexdrip.BgEstimate")
-             val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
-             val names = receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
-             Natives.setxdripRecepters(names)
-             tk.glucodata.SendLikexDrip.setreceivers()
+        val names = if (enabled) {
+            val intent = android.content.Intent("com.eveningoutpost.dexdrip.BgEstimate")
+            val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
+            receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
         } else {
-             Natives.setxdripRecepters(emptyArray())
-             tk.glucodata.SendLikexDrip.setreceivers()
+            emptyArray()
         }
-        _xDripBroadcastEnabled.value = Natives.getxbroadcast()
+        mutateDashboardSetting {
+            Natives.setxdripRecepters(names)
+            tk.glucodata.SendLikexDrip.setreceivers()
+            _xDripBroadcastEnabled.value = Natives.getxbroadcast()
+        }
     }
 
     fun togglePatchedLibreBroadcast(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        if (enabled) {
-             val intent = android.content.Intent("com.librelink.app.ThirdPartyIntegration.GLUCOSE_READING")
-             val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
-             val names = receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
-             Natives.setlibrelinkRecepters(names)
-             tk.glucodata.XInfuus.setlibrenames()
+        val names = if (enabled) {
+            val intent = android.content.Intent("com.librelink.app.ThirdPartyIntegration.GLUCOSE_READING")
+            val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
+            receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
         } else {
-             Natives.setlibrelinkRecepters(emptyArray())
-             tk.glucodata.XInfuus.setlibrenames()
+            emptyArray()
         }
-        _patchedLibreBroadcastEnabled.value = Natives.getlibrelinkused()
+        mutateDashboardSetting {
+            Natives.setlibrelinkRecepters(names)
+            tk.glucodata.XInfuus.setlibrenames()
+            _patchedLibreBroadcastEnabled.value = Natives.getlibrelinkused()
+        }
     }
 
     fun setBroadcastComputedTrend(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(tk.glucodata.BroadcastTrendRate.PREF_KEY, enabled).apply()
-        _broadcastComputedTrend.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(tk.glucodata.BroadcastTrendRate.PREF_KEY, enabled).apply()
+            _broadcastComputedTrend.value = enabled
+        }
     }
 
     fun setXdripReportAsLibre2(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(tk.glucodata.XdripReportAsLibre2.PREF_KEY, enabled).apply()
-        _xdripReportAsLibre2.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(tk.glucodata.XdripReportAsLibre2.PREF_KEY, enabled).apply()
+            _xdripReportAsLibre2.value = enabled
+        }
     }
 
     fun toggleGlucodataBroadcast(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        if (enabled) {
-             val intent = android.content.Intent("glucodata.Minute")
-             val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
-             val names = receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
-             Natives.setglucodataRecepters(names)
-             tk.glucodata.JugglucoSend.setreceivers()
+        val names = if (enabled) {
+            val intent = android.content.Intent("glucodata.Minute")
+            val receivers = context.packageManager.queryBroadcastReceivers(intent, 0)
+            receivers.mapNotNull { it.activityInfo?.packageName }.toTypedArray()
         } else {
-             Natives.setglucodataRecepters(emptyArray())
-             tk.glucodata.JugglucoSend.setreceivers()
+            emptyArray()
         }
-        _glucodataBroadcastEnabled.value = Natives.getJugglucobroadcast()
+        mutateDashboardSetting {
+            Natives.setglucodataRecepters(names)
+            tk.glucodata.JugglucoSend.setreceivers()
+            _glucodataBroadcastEnabled.value = Natives.getJugglucobroadcast()
+        }
     }
 
     fun setXdripFollowerEnabled(enabled: Boolean) {
-        tk.glucodata.XdripFollowerSend.setEnabled(tk.glucodata.Applic.app, enabled)
-        _xdripFollowerEnabled.value = enabled
+        mutateDashboardSetting {
+            tk.glucodata.XdripFollowerSend.setEnabled(tk.glucodata.Applic.app, enabled)
+            _xdripFollowerEnabled.value = enabled
+        }
     }
 
     fun toggleNotificationChart(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("notification_chart_enabled", enabled).apply()
-        _notificationChartEnabled.value = enabled
-        
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("notification_chart_enabled", enabled).apply()
+            _notificationChartEnabled.value = enabled
+        }
+
         // Force update notification to reflect change immediately
         tk.glucodata.Notify.showoldglucose()
     }
 
     fun setChartSmoothingMinutes(minutes: Int) {
-        val context = tk.glucodata.Applic.app
-        val sanitized = DataSmoothing.sanitizeMinutes(minutes)
-        DataSmoothing.setMinutes(context, sanitized)
-        _chartSmoothingMinutes.value = sanitized
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val sanitized = DataSmoothing.sanitizeMinutes(minutes)
+            DataSmoothing.setMinutes(context, sanitized)
+            _chartSmoothingMinutes.value = sanitized
+        }
         refreshCurrentDisplayAfterSmoothingChange()
     }
 
     fun setDataSmoothingEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        DataSmoothing.setEnabled(context, enabled)
-        _chartSmoothingMinutes.value = DataSmoothing.getMinutes(context)
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            DataSmoothing.setEnabled(context, enabled)
+            _chartSmoothingMinutes.value = DataSmoothing.getMinutes(context)
+        }
         refreshCurrentDisplayAfterSmoothingChange()
     }
 
     fun setDataSmoothingTargets(targets: DataSmoothing.Targets) {
-        val context = tk.glucodata.Applic.app
-        DataSmoothing.setTargets(context, targets)
-        _dataSmoothingTargets.value = targets
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            DataSmoothing.setTargets(context, targets)
+            _dataSmoothingTargets.value = targets
+        }
         refreshCurrentDisplayAfterSmoothingChange()
     }
 
     fun setDataSmoothingCausal(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        DataSmoothing.setUseCausalFilter(context, enabled)
-        _dataSmoothingCausal.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            DataSmoothing.setUseCausalFilter(context, enabled)
+            _dataSmoothingCausal.value = enabled
+        }
         refreshCurrentDisplayAfterSmoothingChange()
     }
 
     fun setPreviewWindowMode(mode: Int) {
-        val sanitized = mode.coerceIn(0, 2)
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putInt("dashboard_chart_preview_window_mode", sanitized).apply()
-        _previewWindowMode.value = sanitized
+        mutateDashboardSetting {
+            val sanitized = mode.coerceIn(0, 2)
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putInt("dashboard_chart_preview_window_mode", sanitized).apply()
+            _previewWindowMode.value = sanitized
+        }
     }
 
     fun setJournalEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("dashboard_journal_enabled", enabled).apply()
-        _journalEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("dashboard_journal_enabled", enabled).apply()
+            _journalEnabled.value = enabled
+        }
         if (enabled) {
             ensureJournalEntriesObserved()
             tk.glucodata.NightscoutUploadWake.afterJournalEnabled()
@@ -1845,10 +2099,12 @@ class DashboardViewModel(
     }
 
     fun setJournalNavigationTabEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_NAVIGATION_TAB_KEY, enabled).apply()
-        _journalNavigationTabEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_NAVIGATION_TAB_KEY, enabled).apply()
+            _journalNavigationTabEnabled.value = enabled
+        }
     }
 
     /** Leave the first-run screen for the regular app. Without a sensor, the journal is the app. */
@@ -1863,106 +2119,134 @@ class DashboardViewModel(
     }
 
     fun setJournalTypeShownOnDashboard(type: JournalEntryType, visible: Boolean) {
-        val hidden = JournalDashboardVisibility.toggled(_journalDashboardHiddenTypes.value, type, visible)
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putStringSet(JournalDashboardVisibility.HIDDEN_TYPES_KEY, JournalDashboardVisibility.encode(hidden)).apply()
-        _journalDashboardHiddenTypes.value = hidden
+        mutateDashboardSetting {
+            val hidden = JournalDashboardVisibility.toggled(_journalDashboardHiddenTypes.value, type, visible)
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putStringSet(JournalDashboardVisibility.HIDDEN_TYPES_KEY, JournalDashboardVisibility.encode(hidden)).apply()
+            _journalDashboardHiddenTypes.value = hidden
+        }
     }
 
     fun setJournalDoseCalculatorEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_DOSE_CALCULATOR_KEY, enabled).apply()
-        _journalDoseCalculatorEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_DOSE_CALCULATOR_KEY, enabled).apply()
+            _journalDoseCalculatorEnabled.value = enabled
+        }
     }
 
     fun setStateDoseHintEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(STATE_DOSE_HINT_KEY, enabled).apply()
-        _stateDoseHintEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(STATE_DOSE_HINT_KEY, enabled).apply()
+            _stateDoseHintEnabled.value = enabled
+        }
     }
 
     fun setStateDoseHintCorrectInRange(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(STATE_DOSE_HINT_IN_RANGE_KEY, enabled).apply()
-        _stateDoseHintCorrectInRange.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(STATE_DOSE_HINT_IN_RANGE_KEY, enabled).apply()
+            _stateDoseHintCorrectInRange.value = enabled
+        }
     }
 
     fun acknowledgeStateDoseHintProfileNotice() {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(STATE_DOSE_HINT_PROFILE_NOTICE_KEY, true).apply()
-        _stateDoseHintProfileNoticeAck.value = true
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(STATE_DOSE_HINT_PROFILE_NOTICE_KEY, true).apply()
+            _stateDoseHintProfileNoticeAck.value = true
+        }
     }
 
     fun setStateDoseHintHorizonMinutes(value: Int) {
-        val normalized = value.coerceIn(
-            StateDoseHintCalculator.HORIZON_MINUTES_MIN,
-            StateDoseHintCalculator.HORIZON_MINUTES_MAX
-        )
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putInt(STATE_DOSE_HINT_HORIZON_KEY, normalized).apply()
-        _stateDoseHintHorizonMinutes.value = normalized
+        mutateDashboardSetting {
+            val normalized = value.coerceIn(
+                StateDoseHintCalculator.HORIZON_MINUTES_MIN,
+                StateDoseHintCalculator.HORIZON_MINUTES_MAX
+            )
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putInt(STATE_DOSE_HINT_HORIZON_KEY, normalized).apply()
+            _stateDoseHintHorizonMinutes.value = normalized
+        }
     }
 
     fun setJournalFoodMacrosEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_FOOD_MACROS_KEY, enabled).apply()
-        _journalFoodMacrosEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_FOOD_MACROS_KEY, enabled).apply()
+            _journalFoodMacrosEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setJournalFoodLibraryEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_FOOD_LIBRARY_KEY, enabled).apply()
-        _journalFoodLibraryEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_FOOD_LIBRARY_KEY, enabled).apply()
+            _journalFoodLibraryEnabled.value = enabled
+        }
     }
 
     fun setJournalFoodOnlineEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_FOOD_ONLINE_KEY, enabled).apply()
-        _journalFoodOnlineEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_FOOD_ONLINE_KEY, enabled).apply()
+            _journalFoodOnlineEnabled.value = enabled
+        }
     }
 
     fun setJournalEiobDisplayEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_EIOB_DISPLAY_KEY, enabled).apply()
-        _journalEiobDisplayEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_EIOB_DISPLAY_KEY, enabled).apply()
+            _journalEiobDisplayEnabled.value = enabled
+        }
     }
 
     fun setJournalQuickAddAlwaysNow(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, enabled).apply()
-        _journalQuickAddAlwaysNow.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, enabled).apply()
+            _journalQuickAddAlwaysNow.value = enabled
+        }
     }
 
     fun setJournalDashboardQuickAddButton(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(JOURNAL_DASHBOARD_QUICKADD_KEY, enabled).apply()
-        _journalDashboardQuickAddButton.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_DASHBOARD_QUICKADD_KEY, enabled).apply()
+            _journalDashboardQuickAddButton.value = enabled
+        }
     }
 
     fun setJournalBodyWeightKg(value: Float?) {
-        val context = tk.glucodata.Applic.app
-        JournalHumanProfile.setBodyWeightKg(context, value)
-        _journalBodyWeightKg.value = JournalHumanProfile.bodyWeightKg(context)
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            JournalHumanProfile.setBodyWeightKg(context, value)
+            _journalBodyWeightKg.value = JournalHumanProfile.bodyWeightKg(context)
+        }
     }
 
     fun setGlucoseValueRangeColorsEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(GLUCOSE_RANGE_COLORS_KEY, enabled).apply()
-        _glucoseValueRangeColorsEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(GLUCOSE_RANGE_COLORS_KEY, enabled).apply()
+            _glucoseValueRangeColorsEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
         // Travels with the palette: the watch colours its readings by the same rule.
         tk.glucodata.GlucoseColorSync.push()
@@ -1970,24 +2254,30 @@ class DashboardViewModel(
 
     fun setDashboardShowDelta(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(DASHBOARD_SHOW_DELTA_KEY, enabled).apply()
-        _dashboardShowDelta.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(DASHBOARD_SHOW_DELTA_KEY, enabled).apply()
+            _dashboardShowDelta.value = enabled
+        }
         tk.glucodata.GlucoseUpdateBroadcaster.sendNow(context)
     }
 
     fun setDashboardRowsShowDelta(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(DASHBOARD_ROWS_SHOW_DELTA_KEY, enabled).apply()
-        _dashboardRowsShowDelta.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(DASHBOARD_ROWS_SHOW_DELTA_KEY, enabled).apply()
+            _dashboardRowsShowDelta.value = enabled
+        }
     }
 
     fun setDashboardShowReadingAge(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(DASHBOARD_SHOW_READING_AGE_KEY, enabled).apply()
-        _dashboardShowReadingAge.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(DASHBOARD_SHOW_READING_AGE_KEY, enabled).apply()
+            _dashboardShowReadingAge.value = enabled
+        }
     }
 
     /**
@@ -1996,47 +2286,59 @@ class DashboardViewModel(
      */
     fun setDeltaIntervalMinutes(minutes: Int) {
         val context = tk.glucodata.Applic.app
-        val sanitized = tk.glucodata.GlucoseDelta.sanitizeIntervalMinutes(minutes)
-        tk.glucodata.settings.DisplayDeltaSettings(context).setIntervalMinutes(sanitized)
-        _deltaIntervalMinutes.value = sanitized
+        mutateDashboardSetting {
+            val sanitized = tk.glucodata.GlucoseDelta.sanitizeIntervalMinutes(minutes)
+            tk.glucodata.settings.DisplayDeltaSettings(context).setIntervalMinutes(sanitized)
+            _deltaIntervalMinutes.value = sanitized
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setGlucoseArrowForecastColorsEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(ARROW_FORECAST_COLORS_KEY, enabled).apply()
-        _glucoseArrowForecastColorsEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(ARROW_FORECAST_COLORS_KEY, enabled).apply()
+            _glucoseArrowForecastColorsEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setGlucoseChartRangeColorsEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(CHART_RANGE_COLORS_KEY, enabled).apply()
-        _glucoseChartRangeColorsEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(CHART_RANGE_COLORS_KEY, enabled).apply()
+            _glucoseChartRangeColorsEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setGlucoseAppChartRangeColorsEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(APP_CHART_RANGE_COLORS_KEY, enabled).apply()
-        _glucoseAppChartRangeColorsEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(APP_CHART_RANGE_COLORS_KEY, enabled).apply()
+            _glucoseAppChartRangeColorsEnabled.value = enabled
+        }
     }
 
     fun setJournalHealthConnectActivityEnabled(enabled: Boolean) {
-        tk.glucodata.HealthConnectActivitySync.setEnabled(
-            tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
-        )
-        _journalHealthConnectActivityEnabled.value = enabled
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setEnabled(
+                tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
+            )
+            _journalHealthConnectActivityEnabled.value = enabled
+        }
     }
 
     fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
         val context = tk.glucodata.Applic.app
-        context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-            .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
-        _heartRateChartView.value = view
+        mutateDashboardSetting {
+            context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+                .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+            _heartRateChartView.value = view
+        }
         if (view == tk.glucodata.ui.HeartRateChartView.OFF) return
         // Only heart rate is asked for, and only when the user picks a view that needs it.
         viewModelScope.launch {
@@ -2065,71 +2367,85 @@ class DashboardViewModel(
     }
 
     fun setAapsJournalImportEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        AapsJournalImport.setEnabled(context, enabled)
-        _aapsJournalImportEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            AapsJournalImport.setEnabled(context, enabled)
+            _aapsJournalImportEnabled.value = enabled
+        }
     }
 
     fun setPredictiveSimulationEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("dashboard_predictive_simulation_enabled", enabled).apply()
-        _predictiveSimulationEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("dashboard_predictive_simulation_enabled", enabled).apply()
+            _predictiveSimulationEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setAlertsMasterEnabled(enabled: Boolean) {
-        val configs = AlertRepository.loadAllConfigs()
-        configs.forEach { config ->
-            if (config.enabled != enabled) {
-                AlertRepository.saveConfig(config.copy(enabled = enabled))
+        mutateDashboardSetting {
+            val configs = AlertRepository.loadAllConfigs()
+            configs.forEach { config ->
+                if (config.enabled != enabled) {
+                    AlertRepository.saveConfig(config.copy(enabled = enabled))
+                }
             }
-        }
 
-        val customAlerts = CustomAlertRepository.getAll()
-        val updatedCustomAlerts = customAlerts.map { it.copy(enabled = enabled) }
-        if (updatedCustomAlerts != customAlerts) {
-            CustomAlertRepository.saveAll(updatedCustomAlerts)
-        }
+            val customAlerts = CustomAlertRepository.getAll()
+            val updatedCustomAlerts = customAlerts.map { it.copy(enabled = enabled) }
+            if (updatedCustomAlerts != customAlerts) {
+                CustomAlertRepository.saveAll(updatedCustomAlerts)
+            }
 
-        _alertsMasterEnabled.value = enabled
-        val context = tk.glucodata.Applic.app
-        _alertsSummary.value = if (enabled) {
-            context.getString(tk.glucodata.R.string.global_active)
-        } else {
-            context.getString(tk.glucodata.R.string.global_all_alerts_disabled)
+            _alertsMasterEnabled.value = enabled
+            val context = tk.glucodata.Applic.app
+            _alertsSummary.value = if (enabled) {
+                context.getString(tk.glucodata.R.string.global_active)
+            } else {
+                context.getString(tk.glucodata.R.string.global_all_alerts_disabled)
+            }
         }
         refreshData()
     }
 
     fun setPredictiveSimulationNotificationChartEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(PREDICTION_NOTIFICATION_CHART_KEY, enabled).apply()
-        _predictiveSimulationNotificationChartEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(PREDICTION_NOTIFICATION_CHART_KEY, enabled).apply()
+            _predictiveSimulationNotificationChartEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setPredictionTrendMomentumEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("dashboard_prediction_trend_momentum_enabled", enabled).apply()
-        _predictionTrendMomentumEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("dashboard_prediction_trend_momentum_enabled", enabled).apply()
+            _predictionTrendMomentumEnabled.value = enabled
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setPredictionAnalysisEnabled(enabled: Boolean) {
-        val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences(tk.glucodata.settings.SettingsRegistry.FILE, android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(tk.glucodata.settings.KEY_PREDICTION_ANALYSIS, enabled).apply()
-        _predictionAnalysisEnabled.value = enabled
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences(tk.glucodata.settings.SettingsRegistry.FILE, android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(tk.glucodata.settings.KEY_PREDICTION_ANALYSIS, enabled).apply()
+            _predictionAnalysisEnabled.value = enabled
+        }
     }
 
     fun setPredictionAdaptiveEnabled(enabled: Boolean) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences(tk.glucodata.settings.SettingsRegistry.FILE, android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(tk.glucodata.settings.KEY_PREDICTION_ADAPTIVE, enabled).apply()
-        _predictionAdaptiveEnabled.value = enabled
+        mutateDashboardSetting {
+            val prefs = context.getSharedPreferences(tk.glucodata.settings.SettingsRegistry.FILE, android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(tk.glucodata.settings.KEY_PREDICTION_ADAPTIVE, enabled).apply()
+            _predictionAdaptiveEnabled.value = enabled
+        }
         if (enabled) tk.glucodata.data.prediction.analysis.AdaptivePredictionStore.requestRefresh(context)
         refreshNotificationPredictionSurfaces(context)
     }
@@ -2149,17 +2465,15 @@ class DashboardViewModel(
     }
 
     fun addPredictionModelBlock(startMinuteOfDay: Int) {
-        persistPredictionModelProfile(_predictionModelProfile.value.addBlock(startMinuteOfDay))
+        mutatePredictionModelProfile { it.addBlock(startMinuteOfDay) }
     }
 
     fun removePredictionModelBlock(startMinuteOfDay: Int) {
-        persistPredictionModelProfile(_predictionModelProfile.value.removeBlock(startMinuteOfDay))
+        mutatePredictionModelProfile { it.removeBlock(startMinuteOfDay) }
     }
 
     fun movePredictionModelBlock(oldStartMinuteOfDay: Int, newStartMinuteOfDay: Int) {
-        persistPredictionModelProfile(
-            _predictionModelProfile.value.moveBlock(oldStartMinuteOfDay, newStartMinuteOfDay)
-        )
+        mutatePredictionModelProfile { it.moveBlock(oldStartMinuteOfDay, newStartMinuteOfDay) }
     }
 
     fun updatePredictionModelBlock(
@@ -2171,45 +2485,59 @@ class DashboardViewModel(
         val normalizedCarbRatio = carbRatioGramsPerUnit?.roundToStep(PredictionModelProfile.CARB_RATIO_STEP)
         val normalizedSensitivity = insulinSensitivityMgDlPerUnit?.roundToStep(1f)
         val normalizedAbsorption = carbAbsorptionGramsPerHour?.roundToStep(1f)
-        persistPredictionModelProfile(
-            _predictionModelProfile.value.updateBlock(
+        mutatePredictionModelProfile { profile ->
+            profile.updateBlock(
                 startMinuteOfDay = startMinuteOfDay,
                 carbRatioGramsPerUnit = normalizedCarbRatio,
                 insulinSensitivityMgDlPerUnit = normalizedSensitivity,
                 carbAbsorptionGramsPerHour = normalizedAbsorption
             )
-        )
+        }
     }
 
-    private fun persistPredictionModelProfile(profile: PredictionModelProfile) {
-        if (profile == _predictionModelProfile.value) return
+    private fun mutatePredictionModelProfile(transform: (PredictionModelProfile) -> PredictionModelProfile) {
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        PredictionModelProfileStore.save(prefs, profile)
-        _predictionModelProfile.value = profile
-        _predictionModelProfileSaved.value = true
-        val first = profile.blocks.first()
-        _predictionCarbRatioGramsPerUnit.value = first.carbRatioGramsPerUnit
-        _predictionInsulinSensitivityMgDlPerUnit.value = first.insulinSensitivityMgDlPerUnit
-        _predictionCarbAbsorptionGramsPerHour.value = first.carbAbsorptionGramsPerHour
-        refreshNotificationPredictionSurfaces(context)
+        val changed = mutateDashboardSetting {
+            val current = _predictionModelProfile.value
+            val updated = transform(current)
+            if (updated == current) {
+                false
+            } else {
+                val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+                PredictionModelProfileStore.save(prefs, updated)
+                _predictionModelProfile.value = updated
+                _predictionModelProfileSaved.value = true
+                val first = updated.blocks.first()
+                _predictionCarbRatioGramsPerUnit.value = first.carbRatioGramsPerUnit
+                _predictionInsulinSensitivityMgDlPerUnit.value = first.insulinSensitivityMgDlPerUnit
+                _predictionCarbAbsorptionGramsPerHour.value = first.carbAbsorptionGramsPerHour
+                true
+            }
+        }
+        if (changed) {
+            refreshNotificationPredictionSurfaces(context)
+        }
     }
 
     fun setPredictionDoseTargetMgDl(value: Float) {
-        val normalized = value.roundToStep(1f).coerceIn(DoseTarget.MIN_MGDL, DoseTarget.MAX_MGDL)
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putFloat(PREDICTION_DOSE_TARGET_KEY, normalized).apply()
-        _predictionDoseTargetMgDl.value = normalized
+        mutateDashboardSetting {
+            val normalized = value.roundToStep(1f).coerceIn(DoseTarget.MIN_MGDL, DoseTarget.MAX_MGDL)
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putFloat(PREDICTION_DOSE_TARGET_KEY, normalized).apply()
+            _predictionDoseTargetMgDl.value = normalized
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
     fun setPredictionHorizonMinutes(value: Int) {
-        val normalized = value.coerceIn(30, 360)
         val context = tk.glucodata.Applic.app
-        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putInt(PREDICTION_HORIZON_MINUTES_KEY, normalized).apply()
-        _predictionHorizonMinutes.value = normalized
+        mutateDashboardSetting {
+            val normalized = value.coerceIn(30, 360)
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putInt(PREDICTION_HORIZON_MINUTES_KEY, normalized).apply()
+            _predictionHorizonMinutes.value = normalized
+        }
         refreshNotificationPredictionSurfaces(context)
     }
 
@@ -2378,7 +2706,7 @@ class DashboardViewModel(
     }
 
     private fun refreshCurrentDisplayAfterSmoothingChange() {
-        refreshCurrentDisplaySnapshot()
+        scheduleCurrentDisplayRefresh()
         // Every smoothing setter funnels through here, so this is the one place
         // the watch needs telling; it smooths with the same settings.
         tk.glucodata.WearPrefsSync.push()

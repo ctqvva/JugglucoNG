@@ -662,7 +662,8 @@ fun DangerItem(
     icon: ImageVector,
     onClick: () -> Unit,
     position: CardPosition = CardPosition.SINGLE,
-    severity: DangerSeverity = DangerSeverity.HIGH
+    severity: DangerSeverity = DangerSeverity.HIGH,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     // Retain a visible risk hierarchy without the full-strength container fills.
@@ -683,7 +684,7 @@ fun DangerItem(
     
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = cardShape(position),
         color = containerColor
     ) {

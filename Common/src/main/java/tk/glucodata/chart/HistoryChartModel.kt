@@ -104,13 +104,12 @@ data class ChartSeriesModel(
         for (run in runs) {
             val points = run.points
             if (points.isEmpty()) continue
-            val found = points.binarySearchBy(timestamp) { it.timestamp }
-            if (found >= 0) {
-                val value = points[found].value
+            val insertion = firstIndexAtOrAfter(points, timestamp)
+            if (insertion < points.size && points[insertion].timestamp == timestamp) {
+                val value = points[insertion].value
                 if (value.isFinite()) return value
                 continue
             }
-            val insertion = -found - 1
             val before = points.getOrNull(insertion - 1)?.takeIf { timestamp - it.timestamp <= maxGapMillis && it.value.isFinite() }
             val after = points.getOrNull(insertion)?.takeIf { it.timestamp - timestamp <= maxGapMillis && it.value.isFinite() }
             if (before != null && after != null) {
@@ -166,12 +165,48 @@ data class ChartSeriesModel(
 
     private fun nearestInMinute(runs: List<ChartRun>, timestamp: Long): ChartPointModel? {
         var best: ChartPointModel? = null
+        val minuteStart = MainSensorOwnership.minuteOf(timestamp)
+        val minuteEnd = minuteStart + MainSensorOwnership.MINUTE_MS
         for (run in runs) {
-            val candidate = nearestInMinuteOf(run.points, timestamp) { it.timestamp } ?: continue
+            val pts = run.points
+            if (pts.isEmpty()) continue
+            if (pts[pts.size - 1].timestamp < minuteStart || pts[0].timestamp >= minuteEnd) continue
+            val insertion = firstIndexAtOrAfter(pts, timestamp)
+            if (insertion < pts.size && pts[insertion].timestamp == timestamp) {
+                return pts[insertion]
+            }
+            val before = if (insertion > 0 && pts[insertion - 1].timestamp >= minuteStart) pts[insertion - 1] else null
+            val after = if (insertion < pts.size && pts[insertion].timestamp < minuteEnd) pts[insertion] else null
+            val candidate = when {
+                before == null -> after
+                after == null -> before
+                closer(after.timestamp, before.timestamp, timestamp) -> after
+                else -> before
+            } ?: continue
             if (best == null || closer(candidate.timestamp, best.timestamp, timestamp)) best = candidate
         }
         return best
     }
+}
+
+private fun firstIndexAtOrAfter(points: List<ChartPointModel>, timestamp: Long): Int {
+    var low = 0
+    var high = points.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (points[mid].timestamp < timestamp) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+private fun firstIndexAfter(points: List<ChartPointModel>, timestamp: Long): Int {
+    var low = 0
+    var high = points.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (points[mid].timestamp <= timestamp) low = mid + 1 else high = mid
+    }
+    return low
 }
 
 /**
@@ -217,30 +252,44 @@ data class ChartCursor(
 data class HistoryChartModel(
     val series: List<ChartSeriesModel>,
 ) {
-    val primary: ChartSeriesModel? get() = series.firstOrNull { it.isPrimary }
-    val peers: List<ChartSeriesModel> get() = series.filter { !it.isPrimary }
+    val primary: ChartSeriesModel? = series.firstOrNull { it.isPrimary }
+    val peers: List<ChartSeriesModel> = series.filter { !it.isPrimary }
 
     /** Includes every painted lane, so a preview or calibrated peer cannot be clipped. */
     fun visibleValueRange(startTime: Long, endTime: Long, includeUncertainty: Boolean = false): Pair<Float?, Float?> {
         var low = Float.POSITIVE_INFINITY
         var high = Float.NEGATIVE_INFINITY
-        for (s in series) {
-            val runs = s.runs + s.secondaryLanes.flatMap { it.runs }
-            for (run in runs) {
-                val pts = run.points
-                val from = pts.binarySearchBy(startTime) { it.timestamp }.let { if (it >= 0) it else -it - 1 }
-                val to = pts.binarySearchBy(endTime) { it.timestamp }.let { if (it >= 0) it + 1 else -it - 1 }
-                for (i in from until to) {
-                    val value = pts[i].value
-                    if (value.isFinite() && value > 0.1f) {
-                        low = minOf(low, value)
-                        high = maxOf(high, value)
-                        if (includeUncertainty) pts[i].uncertainty?.takeIf { it.isUsable }?.let {
-                            low = minOf(low, it.lower)
-                            high = maxOf(high, it.upper)
+        fun scanRun(run: ChartRun) {
+            val pts = run.points
+            val size = pts.size
+            if (size == 0) return
+            if (pts[size - 1].timestamp < startTime || pts[0].timestamp > endTime) return
+            val from = firstIndexAtOrAfter(pts, startTime)
+            val to = firstIndexAfter(pts, endTime)
+            for (i in from until to) {
+                val p = pts[i]
+                val value = p.value
+                if (value.isFinite() && value > 0.1f) {
+                    if (value < low) low = value
+                    if (value > high) high = value
+                    if (includeUncertainty) {
+                        val u = p.uncertainty
+                        if (u != null && u.isUsable) {
+                            if (u.lower < low) low = u.lower
+                            if (u.upper > high) high = u.upper
                         }
                     }
                 }
+            }
+        }
+        for (i in series.indices) {
+            val s = series[i]
+            val runs = s.runs
+            for (r in runs.indices) scanRun(runs[r])
+            val lanes = s.secondaryLanes
+            for (l in lanes.indices) {
+                val laneRuns = lanes[l].runs
+                for (r in laneRuns.indices) scanRun(laneRuns[r])
             }
         }
         return low.takeIf { it.isFinite() } to high.takeIf { it.isFinite() }
@@ -260,8 +309,9 @@ data class HistoryChartModel(
         for (s in series) for (run in s.runs) {
             if (run.look != ChartLook.MAIN) continue
             val pts = run.points
-            val from = pts.binarySearchBy(startTime) { it.timestamp }.let { if (it >= 0) it else -it - 1 }
-            val to = pts.binarySearchBy(endTime) { it.timestamp }.let { if (it >= 0) it + 1 else -it - 1 }
+            if (pts.isEmpty() || pts[pts.size - 1].timestamp < startTime || pts[0].timestamp > endTime) continue
+            val from = firstIndexAtOrAfter(pts, startTime)
+            val to = firstIndexAfter(pts, endTime)
             for (i in from until to) {
                 val p = pts[i]
                 if (p.look != ChartLook.MAIN || p.fromRecord) continue

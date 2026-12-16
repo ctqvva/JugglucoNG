@@ -113,14 +113,21 @@ internal fun FloatingGlucoseOverlay(
     val refreshRevision by UiRefreshBus.revision.collectAsState(initial = 0L)
     
     // Derived Data
-    val requestedSensorId = SensorIdentity.resolveMainSensor()
     val selectionRevision by MultiSensorSelection.revision.collectAsState()
+    val requestedSensorId by produceState<String?>(
+        initialValue = null,
+        refreshRevision,
+        selectionRevision,
+    ) {
+        value = withContext(Dispatchers.IO) { SensorIdentity.resolveMainSensor() }
+    }
     val readings by rememberOverlayReadings(
         requestedSensorId, listOf(refreshRevision, selectionRevision, history, showDelta, deltaIntervalMinutes),
     ) { sensorId ->
         withContext(Dispatchers.IO) {
-            val snapshot = CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensorId)
-            val resolvedSensorId = snapshot?.sensorId ?: sensorId
+            val effectiveSensorId = sensorId ?: SensorIdentity.resolveMainSensor()
+            val snapshot = CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, effectiveSensorId)
+            val resolvedSensorId = snapshot?.sensorId ?: effectiveSensorId
             val selectedPeers = SecondarySensorDisplay.selectedPeers(resolvedSensorId)
             val freshPeers = SecondarySensorDisplay.resolvePeers(selectedPeers)
             val peers = selectedPeers.map { id ->
@@ -250,8 +257,10 @@ internal fun FloatingGlucoseOverlay(
         }
     }
 
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    val launchIntent = remember(context) {
+        context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
     }
 
     val content = if (displayPoint != null) {
