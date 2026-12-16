@@ -1443,9 +1443,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         serials: List<String>,
         startTime: Long,
         endTime: Long = Long.MAX_VALUE,
+        sensorOnly: Boolean = false,
         map: (List<HistoryReading>, Map<Long, ReadingUncertainty>) -> List<GlucosePoint>
     ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> =
-        uncertaintyDao.getReadingsWithUncertaintyFlow(serials, startTime, endTime)
+        uncertaintyDao.getReadingsWithUncertaintyFlow(serials, startTime, endTime, sensorOnly)
             .map { joined -> map(joined.map { it.toReading() }, joined.indexedUncertainty()) }
             .flowOn(Dispatchers.IO)
 
@@ -1525,18 +1526,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         dao.localSensorIds(start, end).distinctUntilChanged().flatMapLatest { ids ->
             val serials = ids.filter { PreviousSensors.eligible(it, excluded) }
             if (serials.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
-            else withSealedDisplay(serials, start, withUncertainty(serials, start, end) { rows, uncertainty ->
+            else withSealedDisplay(serials, start, withUncertainty(serials, start, end, sensorOnly = true) { rows, uncertainty ->
                 mapReadings(rows, uncertainty)
             }, end)
         }.flowOn(Dispatchers.IO)
-
-    /** One-shot notification lookup, without installing chart observers for each refresh. */
-    internal suspend fun previousNotificationPoints(start: Long, excluded: Collection<String>): List<GlucosePoint> {
-        val serials = dao.localSensorIdsSince(start).filter { PreviousSensors.eligible(it, excluded) }
-        if (serials.isEmpty()) return emptyList()
-        val rows = uncertaintyDao.getReadingsWithUncertainty(serials, start)
-        return mapReadings(rows.map { it.toReading() }, rows.indexedUncertainty(), displayRecordsFor(start))
-    }
 
     internal suspend fun exportPreviousSensor(sensor: PreviousSensor, writer: java.io.Writer) {
         val (readings, records) = database.withTransaction {
@@ -1553,8 +1546,6 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         current: () -> List<String> = PreviousSensors::currentIds,
     ) = withContext(Dispatchers.IO) {
         batchWriter.exclusive {
-            // A write accepted since the user opened the dialog must not be discarded.
-            check(batchWriter.waiting(batchWriter.ticket()).none { SensorIdentity.matches(it.sensorSerial, sensor.id) })
             database.withTransaction {
                 val active = current()
                 check(PreviousSensors.eligible(sensor.id, active))
@@ -1563,7 +1554,14 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     check(dao.getCountForSensor(row.sensorSerial) == row.readings &&
                         dao.getLatestReadingForSensor(row.sensorSerial)?.timestamp == row.lastMs)
                 }
+                dao.tombstoneSensorReadings(sensor.serials, System.currentTimeMillis())
                 deleteHistoryRows(sensor.serials, sensor.serials + sensor.id)
+                // Submissions do not take exclusive. Check at the commit boundary, after
+                // the last SQL write. Roll back on a new pending batch. Later submissions
+                // still encounter the tombstones before they can replay a deleted row.
+                check(batchWriter.waiting(batchWriter.ticket()).none {
+                    SensorIdentity.matches(it.sensorSerial, sensor.id)
+                })
             }
         }
     }

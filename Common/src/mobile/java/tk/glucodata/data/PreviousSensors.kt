@@ -30,6 +30,7 @@ internal data class PreviousSensor(
 }
 
 internal object PreviousSensors {
+    val notificationHistory = PreviousNotificationHistory()
     private const val HIDDEN = "hidden_previous_sensors"
     private val preferences by lazy { Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE) }
     private val hiddenIds by lazy { MutableStateFlow(preferences.getStringSet(HIDDEN, null).orEmpty().toSet()) }
@@ -40,6 +41,7 @@ internal object PreviousSensors {
             else hiddenIds.value + sensor.id
         preferences.edit().putStringSet(HIDDEN, updated).apply()
         hiddenIds.value = updated
+        notificationHistory.invalidate()
         Notify.scheduleDataChangedRefresh()
     }
 
@@ -52,7 +54,7 @@ internal object PreviousSensors {
 
     fun eligible(id: String, excluded: Collection<String>): Boolean =
         SensorIdentity.isUsableSensorId(id) && !HistoryRepository.isImportedHistorySerial(id) &&
-            excluded.none { SensorIdentity.matches(it, id) }
+            excluded.none { it.isNotBlank() && SensorIdentity.matches(it, id) }
 
     fun list(rows: List<SensorHistorySummary>, active: Collection<String>): List<PreviousSensor> {
         val stored = rows.filter { eligible(it.sensorSerial, active) }
@@ -68,7 +70,7 @@ internal fun writeSensorHistory(
     readings: List<HistoryReading>,
     records: List<ReadingDisplay>,
 ) {
-    val byMinute = records.filter { it.isUsable }.associateBy { it.timestamp }
+    val byMinute = records.filter { it.isUsable }.associateBy { ReadingDisplay.minuteOf(it.timestamp) }
     writer.write("timestamp_ms,sensor,auto_mgdl,raw_mgdl,recorded_display_mgdl,recorded_view_mode,source\n")
     fun quoted(value: String): String {
         val safe = if (value.trimStart().firstOrNull() in listOf('=', '+', '-', '@')) "'$value" else value

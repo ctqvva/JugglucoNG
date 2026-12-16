@@ -45,7 +45,11 @@ object NotificationChartModelSource {
         includePrevious: Boolean = false,
     ): HistoryChartModel? {
         val primary = primarySensorId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (primaryPoints.isEmpty() && peers.isEmpty()) return null
+        // Chart only. Retired sensors must never supply current values, trends or forecasts.
+        val previous = if (includePrevious) HistoryRepositoryAccess.previousChartSeries(
+            startTimeMs, Applic.unit == 1, listOf(primary) + peers.map { it.sensorId },
+        ) else emptyList()
+        if (primaryPoints.isEmpty() && peers.isEmpty() && previous.isEmpty()) return null
 
         val ownership = runCatching { HistoryRepositoryAccess.getMainSensorOwnership(startTimeMs) }
             .getOrDefault(tk.glucodata.chart.MainSensorOwnership.NONE)
@@ -62,10 +66,6 @@ object NotificationChartModelSource {
                 points = smoothPoints(primaryPoints, smoothingMinutes, collapse),
             )
         )
-        // Chart only. Retired sensors must never supply current values, trends or forecasts.
-        val previous = if (includePrevious) HistoryRepositoryAccess.previousChartSeries(
-            startTimeMs, Applic.unit == 1, listOf(primary) + peers.map { it.sensorId },
-        ) else emptyList()
         (peers + previous).forEach { peer ->
             inputs.add(
                 HistoryChartModelBuilder.SeriesInput(

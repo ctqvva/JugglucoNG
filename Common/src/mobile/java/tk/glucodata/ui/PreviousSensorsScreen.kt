@@ -30,6 +30,7 @@ import tk.glucodata.R
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.data.HistoryRepository
+import tk.glucodata.data.HistorySync
 import tk.glucodata.data.PreviousSensor
 import tk.glucodata.data.PreviousSensors
 import tk.glucodata.ui.components.AdaptiveButtonRow
@@ -123,9 +124,11 @@ internal fun PreviousSensorsScreen(onBack: () -> Unit) {
                     onClick = {
                         removing = null
                         perform(R.string.error) {
-                            repository.removePreviousSensor(sensor)
-                            PreviousSensors.setVisible(sensor, true)
-                            UiRefreshBus.requestDataRefresh()
+                            withContext(kotlinx.coroutines.NonCancellable) {
+                                HistorySync.catchUpThen { repository.removePreviousSensor(sensor) }
+                                PreviousSensors.setVisible(sensor, true)
+                                UiRefreshBus.requestDataRefresh()
+                            }
                         }
                     },
                     shapes = ButtonDefaults.shapes(),

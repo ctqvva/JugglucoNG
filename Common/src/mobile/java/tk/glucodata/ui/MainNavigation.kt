@@ -1258,12 +1258,12 @@ private fun NavGraphBuilder.appDestinations(
         )
     }
     gatedComposable("stats") { FontScaleCap { tk.glucodata.ui.stats.StatsScreen() } }
-    gatedComposable("previous-sensors") {
+    gatedComposable("sensors/previous") {
         PreviousSensorsScreen(onBack = { navController.popBackStack() })
     }
     gatedComposable("sensors") {
         SensorScreen(
-            onPreviousSensors = { navController.navigate("previous-sensors") },
+            onPreviousSensors = { navController.navigate("sensors/previous") },
             onNavigateToMqAccount = { navController.navigate("settings/mq-account") },
             onNavigateToReadiness = { navController.navigate("settings/cgm-readiness") }
         )

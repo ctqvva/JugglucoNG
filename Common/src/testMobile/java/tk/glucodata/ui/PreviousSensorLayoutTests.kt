@@ -56,6 +56,13 @@ class PreviousSensorLayoutTests {
         assertEquals(2, labels.map { it.text }.distinct().size)
     }
 
+    @Test fun aGapStartsAnotherPairEvenWhenTheSensorIsUnchanged() {
+        val afterGap = listOf(a.copy(timestamp = 900_000), b.copy(timestamp = 960_000))
+        val runs = listOf(ChartRun(ChartLook.MAIN, listOf(a, b)), ChartRun(ChartLook.MAIN, afterGap))
+        val chart = HistoryChartModel(listOf(model.series.single().copy(runs = runs)))
+        assertEquals(listOf(a, b) + afterGap, sensorLabels(chart).map { it.point })
+    }
+
     @Test fun normalLight() = draw(false, 1f)
     @Test fun largeDarkRtl() = draw(true, 1.3f)
 
@@ -102,7 +109,7 @@ class PreviousSensorLayoutTests {
         compose.onNodeWithText("Delete glucose history").assertIsDisplayed().performClick()
         assertTrue(remove)
         val output = File("build/outputs/layout-regressions/previous-sensor-$dark.png")
-        output.parentFile.mkdirs()
+        output.parentFile?.mkdirs()
         output.outputStream().use {
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }

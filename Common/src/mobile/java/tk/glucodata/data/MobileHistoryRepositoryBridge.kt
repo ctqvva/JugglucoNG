@@ -126,10 +126,9 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
 
     override fun previousChartSeries(startTimeMs: Long, isMmol: Boolean, excluded: List<String>):
         List<NotificationChartDrawer.PeerSeries> {
-        val skip = excluded + PreviousSensors.currentIds() + PreviousSensors.hidden.value
-        val rows = kotlinx.coroutines.runBlocking {
-            HistoryRepository().previousNotificationPoints(startTimeMs, skip)
-        }
+        // A registered but deselected sensor must not reappear as an archive.
+        val skip = excluded.toSet() + PreviousSensors.currentIds() + PreviousSensors.hidden.value
+        val rows = HistoryRepository.withoutReleasedSeals(PreviousSensors.notificationHistory.read(startTimeMs, skip))
         return previousSeries(rows.inDisplayUnit(isMmol), excluded).map { series ->
             NotificationChartDrawer.PeerSeries(
                 series.sensorId, series.viewMode, series.colorArgb,

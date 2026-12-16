@@ -244,9 +244,6 @@ interface HistoryDao {
     """)
     fun localSensorIds(start: Long, end: Long): Flow<List<String>>
 
-    @Query("SELECT DISTINCT sensorSerial FROM history_readings WHERE timestamp >= :start AND source = 'sensor'")
-    suspend fun localSensorIdsSince(start: Long): List<String>
-
     // ── Cleanup queries ──
 
     @Query("DELETE FROM history_readings WHERE sensorSerial = :serial")
@@ -268,6 +265,17 @@ interface HistoryDao {
         SELECT timestamp, sensorSerial, :deletedAt FROM history_readings
     """)
     suspend fun tombstoneAllReadings(deletedAt: Long)
+
+    // Native sync reconstructs timestamps from seconds. Block both representations
+    // of the removed row, without claiming the rest of the minute or any other sensor.
+    @Query("""
+        INSERT OR IGNORE INTO history_deleted_readings (timestamp, sensorSerial, deletedAt)
+        SELECT timestamp, sensorSerial, :deletedAt FROM history_readings WHERE sensorSerial IN (:serials)
+        UNION ALL
+        SELECT (timestamp / 1000) * 1000, sensorSerial, :deletedAt FROM history_readings
+        WHERE sensorSerial IN (:serials) AND source = 'sensor' AND timestamp % 1000 != 0
+    """)
+    suspend fun tombstoneSensorReadings(serials: List<String>, deletedAt: Long)
 
     @Query("SELECT MAX(timestamp) FROM history_deleted_readings WHERE sensorSerial IN (:serials)")
     suspend fun getLatestDeletedTimestampForSensors(serials: List<String>): Long?

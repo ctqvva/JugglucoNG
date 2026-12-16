@@ -13,7 +13,8 @@ internal data class PreviousChart(
         if (hidden.isEmpty()) return points
         val skip = HashMap<String?, Boolean>()
         return points.filterNot { point ->
-            skip.getOrPut(point.sensorSerial) { hidden.any { SensorIdentity.matches(it, point.sensorSerial) } }
+            val id = point.sensorSerial?.takeIf { it.isNotBlank() } ?: return@filterNot false
+            skip.getOrPut(id) { hidden.any { SensorIdentity.matches(id, it) } }
         }
     }
 

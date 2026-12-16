@@ -1,6 +1,16 @@
 package tk.glucodata.data
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.HistoryRepositoryBridge
+import tk.glucodata.NotificationChartDrawer
+import tk.glucodata.NotificationChartModelSource
+import tk.glucodata.chart.MainSensorOwnership
+import tk.glucodata.ui.util.toSharedGlucosePoint
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -45,6 +55,7 @@ class PreviousSensorTests {
         db = HistoryDatabase.getInstance(app)
         repository = HistoryRepository(db)
         db.historyDao().deleteAllReadings()
+        db.historyDao().deleteAllDeletedReadings()
         db.readingDisplayDao().deleteAll()
         db.readingUncertaintyDao().deleteAll()
         db.historyDao().insertAll(listOf(
@@ -70,8 +81,6 @@ class PreviousSensorTests {
         assertEquals(90f, rows.last().sealedDisplayValue)
         assertEquals(5f, rows.inDisplayUnit(true).last().sealedDisplayValue!!, 0.01f)
         assertNotNull(rows.first().uncertainty)
-        assertEquals(rows, repository.previousNotificationPoints(time, listOf(active)))
-        assertTrue(repository.previousNotificationPoints(time, listOf(active, retired)).isEmpty())
         assertTrue(repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active, retired)).first().isEmpty())
         val chart = PreviousChart(previousSeries(rows, listOf(active)))
         val live = MultiSensorDisplayData.EMPTY
@@ -81,7 +90,10 @@ class PreviousSensorTests {
         assertEquals(rows, overlay.series.single().points)
         assertTrue(overlay.peersAt(time).isEmpty())
         assertNull(overlay.primarySeries)
-        assertTrue(chart.copy(hidden = listOf(retired)).visible(rows).isEmpty())
+        val hidden = chart.copy(hidden = listOf(retired))
+        val unknown = listOf(null, "", "  ").map { rows.first().copy(sensorSerial = it) }
+        assertEquals(unknown, hidden.visible(unknown + rows))
+        assertTrue(hidden.excluding(listOf(retired)).visible(rows).isNotEmpty())
     }
 
     @Test fun dashboardUsesArchivedOwnerWithoutBorrowingItsValueForTheLiveLine() = runBlocking {
@@ -98,6 +110,57 @@ class PreviousSensorTests {
         assertTrue(model.presentedMainValues(time, time + 60_000).isEmpty())
     }
 
+    @Test fun mixedSourceSerialOnlySuppliesSensorRowsToSupplementalCharts() = runBlocking {
+        db.historyDao().insert(row(retired, time + 120_000).copy(source = GlucoseReadingSource.CLONE))
+        val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
+        assertEquals(listOf(time, time + 60_000), rows.map { it.timestamp })
+        assertEquals(3, repository.getHistoryForSensor(retired, time).size)
+    }
+
+    @Test fun notificationDoesNotBlockOrReuseHistoryAfterSelectionChanges() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val changes = Channel<Unit>(Channel.UNLIMITED)
+        val cache = PreviousNotificationHistory(this, { start, excluded ->
+            flow {
+                gate.await()
+                repository.previousChartPoints(start, Long.MAX_VALUE, excluded).collect { emit(it) }
+            }
+        }, { changes.trySend(Unit) })
+        try {
+            assertTrue(cache.read(time, setOf(active)).isEmpty())
+            gate.complete(Unit)
+            withTimeout(5000) { changes.receive() }
+            assertEquals(2, cache.read(time, setOf(active)).size)
+            assertEquals(1, cache.read(time + 2000, setOf(active)).size)
+            assertTrue(cache.read(time, setOf(active, retired)).isEmpty())
+        } finally {
+            cache.invalidate()
+        }
+    }
+
+    @Test fun emptyLiveWindowStillShowsPreviousNotificationSeries() = runBlocking {
+        val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
+        val field = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
+        val original = field.get(HistoryRepositoryAccess)
+        try {
+            HistoryRepositoryAccess.register(object : HistoryRepositoryBridge by MobileHistoryRepositoryBridge {
+                override fun getMainSensorOwnershipForNotification(startTimeMs: Long) = MainSensorOwnership.NONE
+                override fun previousChartSeries(startTimeMs: Long, isMmol: Boolean, excluded: List<String>) =
+                    listOf(NotificationChartDrawer.PeerSeries(retired, 0, 0, rows.map { it.toSharedGlucosePoint() }, false))
+            })
+            fun model(include: Boolean) = NotificationChartModelSource.build(
+                Applic.app, emptyList(), active, 0, false, emptyList(), time,
+                allowCalibration = false, includePrevious = include,
+            )
+            assertNull(model(false))
+            val chart = checkNotNull(model(true))
+            assertTrue(chart.primary!!.isEmpty)
+            assertEquals(retired, chart.peers.single().sensorId)
+        } finally {
+            field.set(HistoryRepositoryAccess, original)
+        }
+    }
+
     @Test fun csvKeepsOwnershipAndOmitsReleasedValues() = runBlocking {
         val out = StringWriter()
         repository.exportPreviousSensor(previous(), out)
@@ -106,6 +169,10 @@ class PreviousSensorTests {
         assertFalse(out.toString().contains(active))
         assertTrue(csv[1].contains("110.0,108.0,,,"))
         assertTrue(csv[2].contains("110.0,108.0,90.0,1,"))
+        val offset = StringWriter()
+        writeSensorHistory(offset, listOf(row(retired, time + 17_654)),
+            listOf(ReadingDisplay(time + 123, retired, 99f, 1, 0, time)))
+        assertTrue(offset.toString().contains("99.0,1,"))
         val released = StringWriter()
         writeSensorHistory(released, listOf(row(retired)), listOf(ReadingDisplay(time, retired, -1f, 0, 0, time)))
         assertFalse(released.toString().contains("-1.0"))
@@ -119,8 +186,24 @@ class PreviousSensorTests {
         repository.removePreviousSensor(sensor) { listOf(active) }
         assertEquals(0, db.historyDao().getCountForSensor(retired))
         assertEquals(1, db.historyDao().getCountForSensor(active))
+        assertEquals(0, db.historyDao().isReadingDeleted(active, time))
+        assertEquals(1, db.historyDao().isReadingDeleted(retired, time))
+        assertEquals(HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE,
+            repository.replaceSensorBuckets(retired, listOf(row(retired)), 60_000))
+        assertEquals(0, db.historyDao().getCountForSensor(retired))
         assertEquals(active, db.readingDisplayDao().getAllSince(0).single().sensorSerial)
         assertEquals(active, db.readingUncertaintyDao().getBetween(0, Long.MAX_VALUE).single().sensorSerial)
+    }
+
+    @Test fun wholeSecondNativeReplayCannotRestoreAMillisecondReading() = runBlocking {
+        val nativeTime = time + 123_000
+        db.historyDao().insert(row(retired, nativeTime + 456))
+        repository.removePreviousSensor(previous()) { listOf(active) }
+        assertEquals(HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE,
+            repository.replaceSensorBuckets(retired, listOf(row(retired, nativeTime)), 60_000))
+        assertEquals(1, db.historyDao().isReadingDeleted(retired, nativeTime + 456))
+        assertEquals(0, db.historyDao().isReadingDeleted(retired, nativeTime + 1000))
+        assertEquals(0, db.historyDao().isReadingDeleted(active, nativeTime))
     }
 
     @Test fun arrivalAfterConfirmationWasOpenedCancelsRemoval() = runBlocking {

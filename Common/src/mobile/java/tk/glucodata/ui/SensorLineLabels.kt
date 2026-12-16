@@ -30,7 +30,7 @@ internal object SensorLineLabels {
 
 internal data class SensorLabel(val point: ChartPointModel, val text: String, val start: Boolean)
 
-/** A style change shares a boundary point. Only an identity change starts a new label pair. */
+/** A style change shares a boundary point. Gaps and identity changes each start a new pair. */
 internal fun sensorLabels(model: HistoryChartModel): List<SensorLabel> {
     val spans = mutableListOf<Pair<ChartPointModel, ChartPointModel>>()
     for (series in model.series) {
@@ -38,7 +38,7 @@ internal fun sensorLabels(model: HistoryChartModel): List<SensorLabel> {
         var last: ChartPointModel? = null
         for (run in series.runs) {
             val point = run.points.firstOrNull() ?: continue
-            if (first != null && !SensorIdentity.matches(first.sensorId, point.sensorId)) {
+            if (first != null && (last != point || !SensorIdentity.matches(first.sensorId, point.sensorId))) {
                 spans.add(first to checkNotNull(last))
                 first = null
             }
