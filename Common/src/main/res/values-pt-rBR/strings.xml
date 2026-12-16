@@ -3060,6 +3060,10 @@
     <string name="settings_unit_title">Unidade de glicose</string>
     <string name="settings_alerts_desc">Baixas, altas, variações rápidas e perda de sinal</string>
     <string name="settings_alerts_off_desc">Todos os alertas estão desligados</string>
+    <string name="settings_alerts_cat_lows">Baixas</string>
+    <string name="settings_alerts_cat_highs">Altas</string>
+    <string name="settings_alerts_cat_trends">Tendências</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Calibração</string>
     <string name="settings_calibration_desc">Correções por ponta de dedo · modo %1$s</string>
     <string name="settings_smoothing_off_desc">Leituras exibidas como medidas</string>

@@ -611,6 +611,10 @@ class DashboardViewModel(
     private val _alertsMasterEnabled = MutableStateFlow(false)
     val alertsMasterEnabled = _alertsMasterEnabled.asStateFlow()
 
+    private val _activeAlertCategories =
+        MutableStateFlow<List<tk.glucodata.ui.alerts.AlertSummaryCategory>>(emptyList())
+    val activeAlertCategories = _activeAlertCategories.asStateFlow()
+
     /** End of the running alarm quiet window, 0 when none: the dashboard's chip. */
     val quietWindowUntilMs: kotlinx.coroutines.flow.StateFlow<Long> =
         tk.glucodata.alerts.QuietWindow.state
@@ -965,8 +969,14 @@ class DashboardViewModel(
         _lowAlarmSoundMode.value = if (Natives.alarmhassound(0)) 1 else 0
         _highAlarmSoundMode.value = if (Natives.alarmhassound(1)) 1 else 0
 
-        val anyActive = AlertRepository.loadAllConfigs().any { it.enabled }
-            || CustomAlertRepository.getAll().any { it.enabled }
+        val alertConfigs = AlertRepository.loadAllConfigs()
+        val customAlerts = CustomAlertRepository.getAll()
+        val activeCategories = tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+            configs = alertConfigs,
+            customAlerts = customAlerts,
+        )
+        val anyActive = activeCategories.isNotEmpty()
+        _activeAlertCategories.value = activeCategories
         _alertsMasterEnabled.value = anyActive
         _alertsSummary.value = if (anyActive) {
             context.getString(tk.glucodata.R.string.global_active)
@@ -2075,6 +2085,14 @@ class DashboardViewModel(
             CustomAlertRepository.saveAll(updatedCustomAlerts)
         }
 
+        _activeAlertCategories.value = if (enabled) {
+            tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+                configs = configs.map { it.copy(enabled = true) },
+                customAlerts = updatedCustomAlerts,
+            )
+        } else {
+            emptyList()
+        }
         _alertsMasterEnabled.value = enabled
         val context = tk.glucodata.Applic.app
         _alertsSummary.value = if (enabled) {

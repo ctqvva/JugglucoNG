@@ -3150,6 +3150,10 @@
     <string name="settings_unit_title">Jednostka glukozy</string>
     <string name="settings_alerts_desc">Niskie, wysokie, szybkie zmiany i utrata sygnału</string>
     <string name="settings_alerts_off_desc">Wszystkie alarmy są wyłączone</string>
+    <string name="settings_alerts_cat_lows">Niskie</string>
+    <string name="settings_alerts_cat_highs">Wysokie</string>
+    <string name="settings_alerts_cat_trends">Trendy</string>
+    <string name="settings_alerts_cat_sensor">Czujnik</string>
     <string name="settings_calibration_title">Kalibracja</string>
     <string name="settings_calibration_desc">Korekty z pomiaru z palca · tryb %1$s</string>
     <string name="settings_smoothing_off_desc">Odczyty pokazywane tak, jak zmierzono</string>

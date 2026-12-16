@@ -3115,6 +3115,10 @@
     <string name="settings_unit_title">血糖单位</string>
     <string name="settings_alerts_desc">低血糖、高血糖、快速变化和信号丢失</string>
     <string name="settings_alerts_off_desc">所有提醒已关闭</string>
+    <string name="settings_alerts_cat_lows">低血糖</string>
+    <string name="settings_alerts_cat_highs">高血糖</string>
+    <string name="settings_alerts_cat_trends">趋势</string>
+    <string name="settings_alerts_cat_sensor">传感器</string>
     <string name="settings_calibration_title">校准</string>
     <string name="settings_calibration_desc">指尖血校正 · %1$s 模式</string>
     <string name="settings_smoothing_off_desc">显示原始测量值</string>

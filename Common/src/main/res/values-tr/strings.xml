@@ -3130,6 +3130,10 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="settings_unit_title">Glikoz birimi</string>
     <string name="settings_alerts_desc">Düşük, yüksek, hızlı değişim ve sinyal kaybı</string>
     <string name="settings_alerts_off_desc">Tüm uyarılar kapalı</string>
+    <string name="settings_alerts_cat_lows">Düşükler</string>
+    <string name="settings_alerts_cat_highs">Yüksekler</string>
+    <string name="settings_alerts_cat_trends">Eğilimler</string>
+    <string name="settings_alerts_cat_sensor">Sensör</string>
     <string name="settings_calibration_title">Kalibrasyon</string>
     <string name="settings_calibration_desc">Parmak ucu düzeltmeleri · %1$s modu</string>
     <string name="settings_smoothing_off_desc">Değerler ölçüldüğü gibi gösterilir</string>

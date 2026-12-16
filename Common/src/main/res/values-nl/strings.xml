@@ -3145,6 +3145,10 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="settings_unit_title">Glucose-eenheid</string>
     <string name="settings_alerts_desc">Laag, hoog, snelle veranderingen en signaalverlies</string>
     <string name="settings_alerts_off_desc">Alle meldingen staan uit</string>
+    <string name="settings_alerts_cat_lows">Laag</string>
+    <string name="settings_alerts_cat_highs">Hoog</string>
+    <string name="settings_alerts_cat_trends">Trends</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Kalibratie</string>
     <string name="settings_calibration_desc">Correcties met vingerprik · modus %1$s</string>
     <string name="settings_smoothing_off_desc">Waarden worden getoond zoals gemeten</string>

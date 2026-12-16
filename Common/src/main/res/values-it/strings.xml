@@ -3094,6 +3094,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Unità del glucosio</string>
     <string name="settings_alerts_desc">Ipo, iper, variazioni rapide e perdita del segnale</string>
     <string name="settings_alerts_off_desc">Tutti gli avvisi sono disattivati</string>
+    <string name="settings_alerts_cat_lows">Ipo</string>
+    <string name="settings_alerts_cat_highs">Iper</string>
+    <string name="settings_alerts_cat_trends">Tendenze</string>
+    <string name="settings_alerts_cat_sensor">Sensore</string>
     <string name="settings_calibration_title">Calibrazione</string>
     <string name="settings_calibration_desc">Correzioni con glicemia capillare · modalità %1$s</string>
     <string name="settings_smoothing_off_desc">Valori mostrati come misurati</string>

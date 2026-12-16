@@ -3289,6 +3289,10 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="settings_unit_title">Halbeegga gulukooska</string>
     <string name="settings_alerts_desc">Hoos, kor, isbeddel degdeg ah iyo signal lumay</string>
     <string name="settings_alerts_off_desc">Dhammaan digniinaha way dansan yihiin</string>
+    <string name="settings_alerts_cat_lows">Hoos</string>
+    <string name="settings_alerts_cat_highs">Kor</string>
+    <string name="settings_alerts_cat_trends">Isbeddellada</string>
+    <string name="settings_alerts_cat_sensor">Dareemaha</string>
     <string name="settings_calibration_title">Qalabaynta</string>
     <string name="settings_calibration_desc">Saxid dhiigga farta · habka %1$s</string>
     <string name="settings_smoothing_off_desc">Akhrisyada waxaa loo muujiyaa sida loo cabbiray</string>

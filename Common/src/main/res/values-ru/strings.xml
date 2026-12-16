@@ -3162,6 +3162,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Единица глюкозы</string>
     <string name="settings_alerts_desc">Низкий, высокий, быстрые изменения и потеря сигнала</string>
     <string name="settings_alerts_off_desc">Все оповещения выключены</string>
+    <string name="settings_alerts_cat_lows">Низкие</string>
+    <string name="settings_alerts_cat_highs">Высокие</string>
+    <string name="settings_alerts_cat_trends">Тренды</string>
+    <string name="settings_alerts_cat_sensor">Датчик</string>
     <string name="settings_calibration_title">Калибровка</string>
     <string name="settings_calibration_desc">Коррекция по глюкометру · режим %1$s</string>
     <string name="settings_smoothing_off_desc">Значения показываются как измерены</string>
