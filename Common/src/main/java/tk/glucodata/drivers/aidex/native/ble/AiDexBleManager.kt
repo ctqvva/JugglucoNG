@@ -51,6 +51,7 @@ import tk.glucodata.drivers.aidex.AiDexSourceSample
 import tk.glucodata.drivers.aidex.adaptive2.AiDexAdaptiveV2
 import tk.glucodata.drivers.aidex.AiDexTemperatureStore
 import tk.glucodata.drivers.aidex.AiDexProvisioningStore
+import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter.PREF_ADVERTISED_BRAND
 import tk.glucodata.drivers.aidex.AiDexSerialIdentity
 import tk.glucodata.drivers.aidex.CalibrationRecord as SharedCalibrationRecord
 import tk.glucodata.drivers.aidex.native.crypto.Crc16CcittFalse
@@ -244,7 +245,6 @@ class AiDexBleManager(
         private const val OPTIONAL_CALIBRATION_REFRESH_DELAY_MS = EXPECTED_LIVE_INTERVAL_MS + 5_000L
         private const val STARTUP_DEVICE_INFO_REQUEST_DELAY_MS = 2_000L
         private const val PREF_SENSOR_REPORTED_WEAR_DAYS = "sensorReportedWearDays"
-        private const val PREF_ADVERTISED_BRAND = "advertisedBrand"
         private const val START_TIME_REPAIR_REQUERY_DELAY_MS = 1_000L
         private const val START_TIME_REPAIR_MAX_ATTEMPTS = 1
         private const val START_TIME_REPAIR_RESPONSE_MAX_BYTES = 12

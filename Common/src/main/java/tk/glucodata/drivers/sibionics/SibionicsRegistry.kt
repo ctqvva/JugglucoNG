@@ -931,7 +931,7 @@ object SibionicsRegistry {
      */
     fun loadVariant(context: Context, sensorId: String): SibionicsConstants.Variant {
         val record = findRecord(context, sensorId)
-        val cached = variantById(prefs(context).getString(PREF_VARIANT_PREFIX + sensorId, null))
+        val cached = retainedVariant(context, sensorId)
         val locked = SibionicsVariantLock.lockedVariant(record?.variant, cached)
         if (record != null && cached != null && cached != locked) {
             Log.w(
@@ -945,6 +945,10 @@ object SibionicsRegistry {
         }
         return locked
     }
+
+    /** A disconnected sensor may retain its variant. Never default an unknown archive to EU. */
+    internal fun retainedVariant(context: Context, sensorId: String): SibionicsConstants.Variant? =
+        variantById(prefs(context).getString(PREF_VARIANT_PREFIX + sensorId, null))
 
     fun saveVariant(context: Context, sensorId: String, variant: SibionicsConstants.Variant) {
         prefs(context).edit().putString(PREF_VARIANT_PREFIX + sensorId, variant.id).apply()

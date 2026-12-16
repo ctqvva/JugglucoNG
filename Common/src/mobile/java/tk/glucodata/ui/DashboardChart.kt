@@ -3603,11 +3603,6 @@ fun InteractiveGlucoseChart(
                     drawIsolated(mainRun, primaryColor, mainStroke)
                 }
 
-                if (selection == null) {
-                    drawSensorLabels(labels, chartModel, dataWidth, chartHeight, ::timeToDataX, ::valToY,
-                        sensorLabelPaint, labelInk)
-                }
-
                 fun addSmoothedPredictionOffsets(path: Path, samples: List<Offset>, moveToFirst: Boolean) {
                     if (samples.isEmpty()) return
                     val first = samples.first()
@@ -4759,11 +4754,11 @@ fun InteractiveGlucoseChart(
             }
             // A chip that was not on the chart last frame starts at its resting spot rather than
             // flying in from wherever it was when it left.
-            val chipMotion = remember { HashMap<Long, JournalChipMotion>() }
+            val chipMotion = remember { HashMap<Long, ChartLabelMotion<JournalChipSpot>>() }
             val chipShownLastFrame = remember { HashSet<Long>() }
             val chipMotions = chipMarkers.mapIndexed { index, marker ->
                 if (marker.entryId !in chipShownLastFrame) chipMotion.remove(marker.entryId)
-                chipMotion.getOrPut(marker.entryId) { JournalChipMotion(chipSpots[index], chipTargets[index]) }
+                chipMotion.getOrPut(marker.entryId) { ChartLabelMotion(chipSpots[index], chipTargets[index]) }
                     .also { it.moveTo(chipSpots[index], chipTargets[index]) }
             }
             chipShownLastFrame.clear()
@@ -4776,6 +4771,22 @@ fun InteractiveGlucoseChart(
                 chipPilePosition[index] == 0 || chipPeeks[index] != null ||
                     openChipGroup?.contains(index) == true ||
                     !chipMotions[index].isSettled
+            }
+
+            if (labels.isNotEmpty()) {
+                SensorLabelsOverlay(
+                    labels, chartModel, overlayDataWidthPx, chartHeightPx,
+                    timeX = { (it - overlayViewportStart).toFloat() / overlayDuration * overlayDataWidthPx },
+                    valueY = ::thresholdY,
+                    paint = sensorLabelPaint,
+                    foreground = labelInk,
+                    obstacles = chartObstacles + chipMarkers.indices.mapNotNull { i ->
+                        if (!chipComposed[i]) return@mapNotNull null
+                        val left = chipAnchorXs[i] + chipTargets[i].x
+                        val top = chipTargets[i].y
+                        JournalChipBox(left, top, left + chipShownWidths[i], top + chipShownHeights[i])
+                    },
+                )
             }
 
             Canvas(
@@ -6345,11 +6356,10 @@ fun InteractiveGlucoseChart(
 private data class JournalChipSpot(val slot: JournalChipSlot, val front: Long, val depth: Int, val shiftX: Int, val shiftY: Int)
 
 /**
- * One journal chip's motion. The chip follows its resting spot exactly as the chart pans and
- * rescales under it; only when given a new [JournalChipSpot] does it spring there, from wherever
- * it was.
+ * A journal chip or sensor label follows the plot during pan and zoom. Only a change of
+ * slot animates its offset from the anchor.
  */
-private class JournalChipMotion(private var spot: JournalChipSpot, private var target: Offset) {
+internal class ChartLabelMotion<Spot>(private var spot: Spot, private var target: Offset) {
     // How far the chip still is from its spot, springing to nothing.
     private val lag = Animatable(Offset.Zero, Offset.VectorConverter)
     // The jump a new spot made, until [settle] hands it to [lag].
@@ -6359,7 +6369,7 @@ private class JournalChipMotion(private var spot: JournalChipSpot, private var t
 
     val isSettled: Boolean get() = jump == Offset.Zero && !lag.isRunning
 
-    fun moveTo(spot: JournalChipSpot, target: Offset) {
+    fun moveTo(spot: Spot, target: Offset) {
         if (spot != this.spot) {
             jump += this.target - target
             this.spot = spot

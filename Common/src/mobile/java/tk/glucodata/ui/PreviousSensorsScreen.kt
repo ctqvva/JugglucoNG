@@ -109,9 +109,9 @@ internal fun PreviousSensorsScreen(onBack: () -> Unit, onHistory: (String) -> Un
                     PreviousSensorCard(
                         sensor, hidden.none { SensorIdentity.matches(it, sensor.id) }, !busy,
                         onVisibility = { PreviousSensors.setVisible(sensor, it) },
-                        onExport = {
+                        onExport = { name ->
                             exporting = sensor.id
-                            save.launch("sensor-history.csv")
+                            save.launch(sensorCsvName(name))
                         },
                         onRemove = { removing = sensor },
                         onHistory = { onHistory(sensor.id) },
@@ -167,7 +167,7 @@ internal fun PreviousSensorCard(
     visible: Boolean,
     enabled: Boolean,
     onVisibility: (Boolean) -> Unit,
-    onExport: () -> Unit,
+    onExport: (String) -> Unit,
     onRemove: () -> Unit,
     onHistory: () -> Unit,
     color: Color,
@@ -197,9 +197,10 @@ internal fun PreviousSensorCard(
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
             val compact = maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.2f
+            val name = identity?.name ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(sensor.id)
             val nameControl: @Composable (Modifier) -> Unit = { modifier ->
                 SensorIdentityControl(
-                    name = identity?.name ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(sensor.id),
+                    name = name,
                     selected = visible, selectable = true, color = color,
                     selectionDescription = stringResource(R.string.previous_sensor_visible),
                     onToggle = { onVisibility(!visible) }, onPickColor = { pickingColor = true },
@@ -233,7 +234,7 @@ internal fun PreviousSensorCard(
                 }
                 if (compact) nameControl(Modifier.fillMaxWidth())
                 tk.glucodata.ui.restricted.PreviousSensorDates(sensor.firstMs, sensor.lastMs)
-                PreviousSensorActions(sensor.readings, enabled, onExport, onHistory)
+                PreviousSensorActions(sensor.readings, enabled, { onExport(name) }, onHistory)
             }
         }
     }

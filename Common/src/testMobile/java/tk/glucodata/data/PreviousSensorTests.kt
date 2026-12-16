@@ -32,6 +32,10 @@ import tk.glucodata.ui.ChartResolutionInputs
 import tk.glucodata.ui.resolveDashboardChart
 import tk.glucodata.ui.coversTooltipValues
 import tk.glucodata.ui.getDisplayValues
+import tk.glucodata.ui.historySensorIdentity
+import tk.glucodata.ui.sensorLabels
+import tk.glucodata.drivers.sibionics.SibionicsRegistry
+import tk.glucodata.drivers.sibionics.SibionicsConstants
 import tk.glucodata.ui.MultiSensorDisplayData
 import tk.glucodata.ui.PreviousChart
 import tk.glucodata.ui.util.inDisplayUnit
@@ -149,6 +153,8 @@ class PreviousSensorTests {
         val edges = model.series.flatMap { it.runs }.flatMap { run -> run.points.map { it.timestamp }.zipWithNext() }
         assertEquals(points.map { it.timestamp }.zipWithNext(), edges.sortedBy { it.first })
         assertEquals(listOf(2, 2), model.peers.single().runs.map { it.points.size })
+        assertEquals(listOf(points.first().timestamp, points.last().timestamp),
+            sensorLabels(model).map { it.point.timestamp })
     }
 
     @Test fun overlapOnlyRemovesPreviewsWithTheSameSignalAndValues() = runBlocking {
@@ -184,6 +190,17 @@ class PreviousSensorTests {
         val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
         assertEquals(listOf(time, time + 60_000), rows.map { it.timestamp })
         assertEquals(3, repository.getHistoryForSensor(retired, time).size)
+    }
+
+    @Test fun previousBadgesOnlyUseRetainedIdentityMetadata() {
+        val id = "SIBI:P223456TEST"
+        val app = Applic.app
+        assertEquals("", historySensorIdentity(id).badge.model)
+        SibionicsRegistry.saveVariant(app, id, SibionicsConstants.Variant.CHINESE)
+        assertEquals("SIBI CN", historySensorIdentity(id).badge.inlineText)
+        assertEquals("AIDEX", historySensorIdentity(retired).badge.inlineText)
+        app.getSharedPreferences("AiDexNativePrefs", 0).edit().putString("advertisedBrand_$retired", "LUMI").apply()
+        assertEquals("LUMI", historySensorIdentity(retired).badge.inlineText)
     }
 
     @Test fun headerAvailabilityTracksStoredLocalSensors() = runBlocking {

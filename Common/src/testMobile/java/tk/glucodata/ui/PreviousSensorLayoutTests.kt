@@ -78,6 +78,66 @@ class PreviousSensorLayoutTests {
         assertTrue(sensorLabels(HistoryChartModel(listOf(one)), listOf("X-123456TEST")).isEmpty())
     }
 
+    @Test fun overlapCutsDoNotManufactureSensorChanges() {
+        val end = c.copy(timestamp = 240)
+        val middle = ChartRun(ChartLook.MAIN, listOf(b, c))
+        val merged = model.series.single().copy(runs = listOf(middle))
+        val overlay = merged.copy(isPrimary = false, runs = listOf(
+            ChartRun(ChartLook.SECONDARY, listOf(a, b)),
+            ChartRun(ChartLook.SECONDARY, listOf(c, end)),
+        ))
+        val combined = HistoryChartModel(listOf(merged, overlay))
+        assertEquals(listOf(a, end), sensorLabels(combined).map { it.point })
+        assertEquals(listOf(a), sensorLabels(combined, listOf(id)).map { it.point })
+        val uncut = overlay.copy(runs = listOf(ChartRun(ChartLook.SECONDARY, listOf(a, b, c, end))))
+        assertEquals(listOf(a, end), sensorLabels(HistoryChartModel(listOf(merged, uncut))).map { it.point })
+    }
+
+    @Test fun aSteepStartKeepsItsLabelThroughZoomPanAndThePlotCeiling() {
+        val high = a.copy(timestamp = 100, value = 0f)
+        val low = b.copy(timestamp = 118, value = 145f)
+        val steep = HistoryChartModel(listOf(model.series.single().copy(
+            runs = listOf(ChartRun(ChartLook.SECONDARY, listOf(high, low))),
+        )))
+        val labels = sensorLabels(steep, listOf(id))
+        val slots = mutableMapOf<SensorLabelKey, JournalChipSlot>()
+        val barrier = JournalChipBox(0f, 0f, 300f, 30f)
+        fun place(x: Float, y: Float, zoom: Float): PlacedSensorLabel {
+            val item = placeSensorLabels(
+                labels, steep, 300f, 200f, { (it - 100) * zoom + x }, { it + y },
+                { 80f }, 14f, 4f, slots, listOf(barrier),
+            ).single()
+            slots[item.key] = item.placement.slot
+            return item
+        }
+        val slot = place(150f, 0f, 1f).placement.slot
+        for (frame in -20..20) {
+            val placed = place(150f + frame, frame.toFloat(), 1f + frame / 50f)
+            assertEquals(slot, placed.placement.slot)
+            assertTrue(placed.placement.box.top >= barrier.bottom)
+        }
+        assertTrue(place(-2f, 10f, 1f).anchor.x < 0f)
+        assertTrue(place(302f, 10f, 1f).anchor.x > 300f)
+    }
+
+    @Test fun handoffNamesFaceTheirOwnTraceAndFitOnANarrowPlot() {
+        val placed = placeSensorLabels(
+            sensorLabels(model, listOf("X-123456TEST")), model, 300f, 160f,
+            { it.toFloat() }, { it }, { it.length * 16f }, 16f, 4f, emptyMap(), emptyList(),
+        )
+        val end = placed.single { it.label.point == c }
+        val start = placed.single { it.label.point == d }
+        assertTrue(end.placement.box.right < end.anchor.x)
+        assertTrue(start.placement.box.left > start.anchor.x)
+        assertTrue(placed.all { it.placement.box.left >= 0f && it.placement.box.right <= 300f })
+        assertTrue(end.label.text.startsWith("P") && end.label.text.endsWith("TEST"))
+    }
+
+    @Test fun exportNamesKeepTheDisplaySerialAndRejectPathSeparators() {
+        assertEquals("X-123456TEST.csv", sensorCsvName("X-123456TEST"))
+        assertEquals("A_B_C.csv", sensorCsvName("A/B:C"))
+    }
+
     @Test fun headerOnlyOffersHistoryWhenAvailable() {
         var opened = false
         val available = androidx.compose.runtime.mutableStateOf(false)
@@ -105,7 +165,7 @@ class PreviousSensorLayoutTests {
 
     private fun draw(dark: Boolean, font: Float, phone: Boolean = false) {
         var visible = !dark || phone
-        var exported = false
+        var exported = ""
         var remove = false
         var opened = false
         val labels = sensorLabels(model, listOf("X-123456TEST")).map {
@@ -120,21 +180,24 @@ class PreviousSensorLayoutTests {
                 MaterialTheme(colorScheme = colors, typography = AppTypography) {
                     Surface(Modifier.fillMaxSize()) {
                         Column(Modifier.padding(16.dp)) {
-                            PreviousSensorCard(sensor, visible, true, { visible = it }, { exported = true },
+                            PreviousSensorCard(sensor, visible, true, { visible = it }, { exported = sensorCsvName(it) },
                                 { remove = true }, { opened = true }, colors.primary, {})
-                            Canvas(Modifier.fillMaxWidth().height(160.dp)) {
-                                for (run in model.series.single().runs) {
-                                    run.points.zipWithNext { x, y ->
-                                        drawLine(colors.primary, Offset(x.timestamp.toFloat(), x.value),
-                                            Offset(y.timestamp.toFloat(), y.value), 2f)
+                            BoxWithConstraints(Modifier.fillMaxWidth().height(160.dp)) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    for (run in model.series.single().runs) {
+                                        run.points.zipWithNext { x, y ->
+                                            drawLine(colors.primary, Offset(x.timestamp.toFloat(), x.value),
+                                                Offset(y.timestamp.toFloat(), y.value), 2f)
+                                        }
                                     }
                                 }
+                                val labelPx = with(LocalDensity.current) { 11.sp.toPx() }
                                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    textSize = 11.sp.toPx()
+                                    textSize = labelPx
                                     textAlign = Paint.Align.CENTER
                                     color = colors.onSurfaceVariant.toArgb()
                                 }
-                                drawSensorLabels(labels, model, size.width, size.height, { it.toFloat() }, { it },
+                                SensorLabelsOverlay(labels, model, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), { it.toFloat() }, { it },
                                     paint, colors.onSurfaceVariant)
                             }
                         }
@@ -153,7 +216,7 @@ class PreviousSensorLayoutTests {
         compose.onNodeWithContentDescription("Show on charts").assertIsDisplayed().performClick()
         assertEquals(dark && !phone, visible)
         compose.onNodeWithText("Export").assertIsDisplayed().performClick()
-        assertTrue(exported)
+        assertEquals("P223456TEST.csv", exported)
         assertFalse(remove)
         compose.onNodeWithContentDescription("History", substring = true).assertIsDisplayed().performClick()
         assertTrue(opened)
