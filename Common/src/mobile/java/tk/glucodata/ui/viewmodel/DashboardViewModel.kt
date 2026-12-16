@@ -626,6 +626,7 @@ class DashboardViewModel(
             )
 
     private val refreshDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val currentDisplayDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val settingsMutationLock = Any()
     private val settingsMutationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val activeSettingsMutations = java.util.concurrent.atomic.AtomicInteger(0)
@@ -824,32 +825,16 @@ class DashboardViewModel(
     private fun ensureCurrentReadingCollection() {
         if (currentReadingJob?.isActive == true) return
         currentReadingJob = viewModelScope.launch {
-            glucoseRepository.getCurrentReading().collect { point ->
-                // Serialize current-reading resolution and publication on refreshDispatcher so
-                // refreshData()/refreshStatusOnly() and live emissions cannot overwrite each
-                // other out of order.
-                withContext(refreshDispatcher) {
-                    val preferredSensorId = preferredDashboardSensorId()
-                    val resolved = CurrentDisplaySource.resolveCurrent(
-                        maxAgeMillis = Notify.glucosetimeout,
-                        preferredSensorId = preferredSensorId
-                    )
-                    if (resolved != null) {
-                        _currentGlucose.value = resolved.primaryStr
-                        _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
-                        return@withContext
-                    }
-                    if (point != null) {
-                        val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) point.rawValue else point.value
-                        _currentGlucose.value = if (valueToDisplay < 30) String.format("%.1f", valueToDisplay) else valueToDisplay.toInt().toString()
-                        _currentRate.value = point.rate ?: 0f
-                        // Don't append to _glucoseHistory here — the Room Flow in
-                        // startHistoryCollectionForMode() handles it. Appending here caused
-                        // a triple-write race (append + 24h Flow + full Flow) that
-                        // triggered redundant full-screen recompositions.
+            glucoseRepository.getCurrentReading()
+                .conflate()
+                .collect { point ->
+                    // Serialize live current-display resolution on its own dedicated lane so
+                    // live readings never overwrite refresh snapshots out of order and never
+                    // queue behind slow sensor/BLE queries, settings retries, or recovery sync.
+                    withContext(currentDisplayDispatcher) {
+                        resolveAndPublishCurrentDisplay(fallbackPoint = point)
                     }
                 }
-            }
         }
     }
 
@@ -857,7 +842,7 @@ class DashboardViewModel(
         viewModelScope.launch(refreshDispatcher) {
             refreshDashboardSettings()
             refreshSensorSnapshot()
-            refreshCurrentDisplaySnapshot()
+            scheduleCurrentDisplayRefresh()
         }
     }
 
@@ -889,7 +874,13 @@ class DashboardViewModel(
     private fun refreshStatusOnly() {
         viewModelScope.launch(refreshDispatcher) {
             refreshSensorSnapshot()
-            refreshCurrentDisplaySnapshot()
+            scheduleCurrentDisplayRefresh()
+        }
+    }
+
+    private fun scheduleCurrentDisplayRefresh() {
+        viewModelScope.launch(currentDisplayDispatcher) {
+            resolveAndPublishCurrentDisplay(fallbackPoint = null)
         }
     }
 
@@ -1320,13 +1311,32 @@ class DashboardViewModel(
         }
     }
 
-    private fun refreshCurrentDisplaySnapshot() {
-        CurrentDisplaySource.resolveCurrent(
+    private fun resolveAndPublishCurrentDisplay(fallbackPoint: tk.glucodata.ui.GlucosePoint?) {
+        val resolved = CurrentDisplaySource.resolveCurrent(
             maxAgeMillis = Notify.glucosetimeout,
             preferredSensorId = preferredDashboardSensorId()
-        )?.let { resolved ->
+        )
+        if (resolved != null) {
             _currentGlucose.value = resolved.primaryStr
             _currentRate.value = resolved.rate.takeIf { it.isFinite() } ?: 0f
+            return
+        }
+        if (fallbackPoint != null) {
+            val valueToDisplay = if (viewMode.value == 1 || viewMode.value == 3) {
+                fallbackPoint.rawValue
+            } else {
+                fallbackPoint.value
+            }
+            _currentGlucose.value = if (valueToDisplay < 30) {
+                String.format("%.1f", valueToDisplay)
+            } else {
+                valueToDisplay.toInt().toString()
+            }
+            _currentRate.value = fallbackPoint.rate ?: 0f
+            // Don't append to _glucoseHistory here — the Room Flow in
+            // startHistoryCollectionForMode() handles it. Appending here caused
+            // a triple-write race (append + 24h Flow + full Flow) that
+            // triggered redundant full-screen recompositions.
         }
     }
 
@@ -2680,9 +2690,7 @@ class DashboardViewModel(
     }
 
     private fun refreshCurrentDisplayAfterSmoothingChange() {
-        viewModelScope.launch(refreshDispatcher) {
-            refreshCurrentDisplaySnapshot()
-        }
+        scheduleCurrentDisplayRefresh()
         // Every smoothing setter funnels through here, so this is the one place
         // the watch needs telling; it smooths with the same settings.
         tk.glucodata.WearPrefsSync.push()

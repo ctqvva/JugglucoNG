@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.os.Vibrator
 import android.os.VibrationEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -2452,11 +2453,20 @@ fun InteractiveGlucoseChart(
     fun getSourcePointAt(timestamp: Long): GlucosePoint? {
         val data = currentSafeData
         if (data.isEmpty()) return null
-        val index = data.binarySearchBy(timestamp) { it.timestamp }
-        if (index >= 0) {
-            return data[index]
+        var low = 0
+        var high = data.size - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val midTime = data[mid].timestamp
+            if (midTime < timestamp) {
+                low = mid + 1
+            } else if (midTime > timestamp) {
+                high = mid - 1
+            } else {
+                return data[mid]
+            }
         }
-        val insertionPoint = -index - 1
+        val insertionPoint = low
         if (insertionPoint >= data.size) return data.lastOrNull()
         if (insertionPoint <= 0) return data.firstOrNull()
         val before = data[insertionPoint - 1]
@@ -2476,23 +2486,14 @@ fun InteractiveGlucoseChart(
         }
     }
 
-    LaunchedEffect(onViewportSnapshotChanged) {
-        val callback = onViewportSnapshotChanged ?: return@LaunchedEffect
-        snapshotFlow {
-            Triple(centerTimeState.longValue, visibleDurationState.longValue, selectedPoint)
-        }.collect { (ct, dur, sel) ->
-            val viewportStart = ct - dur / 2
-            val viewportEnd = ct + dur / 2
-            callback(
-                ChartViewportSnapshot(
-                    startMillis = viewportStart,
-                    endMillis = viewportEnd,
-                    visiblePoints = emptyList(),
-                    selectedPoint = sel?.let { getSourcePointAt(it.timestamp) ?: it }
-                )
-            )
-        }
-    }
+    ObserveChartViewportSnapshot(
+        onViewportSnapshotChanged = onViewportSnapshotChanged,
+        resolutionKey = resolution,
+        centerTimeState = centerTimeState,
+        visibleDurationState = visibleDurationState,
+        selectedPointProvider = { selectedPoint },
+        sourcePointAt = ::getSourcePointAt,
+    )
 
     fun performScrubHaptic(point: GlucosePoint?) {
         if (point == null) return
@@ -3102,14 +3103,21 @@ fun InteractiveGlucoseChart(
                     JournalChipBox(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 }
             }
-            val headerDayState = remember { derivedStateOf { localDayIndex(centerTimeState.longValue) } }
-            val isTodayState = remember { derivedStateOf { headerDayState.value == localDayIndex(System.currentTimeMillis()) } }
-            val showHeaderDateState = remember {
+            val currentClockMsState = rememberChartClockMillis(lifecycleOwner)
+            val headerDayState = remember(currentClockMsState) {
                 derivedStateOf {
-                    val ct = centerTimeState.longValue
-                    val nowMs = System.currentTimeMillis()
-                    val day = localDayIndex(ct)
-                    day != localDayIndex(nowMs) && abs(nowMs - ct) >= 4L * 60L * 60L * 1000L
+                    currentClockMsState.longValue
+                    localDayIndex(centerTimeState.longValue)
+                }
+            }
+            val isTodayState = remember(currentClockMsState) {
+                derivedStateOf {
+                    isChartHeaderToday(centerTimeState.longValue, currentClockMsState.longValue)
+                }
+            }
+            val showHeaderDateState = remember(currentClockMsState) {
+                derivedStateOf {
+                    shouldShowChartHeaderDate(centerTimeState.longValue, currentClockMsState.longValue)
                 }
             }
             val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
@@ -6871,8 +6879,68 @@ private fun <T> activeInsulinMotionSpec() = ExpressiveMotion.defaultSpatial<T>()
  * replaced. The DST-shortened day is off by an hour at its boundary, which is invisible
  * for a header label.
  */
-private fun localDayIndex(millis: Long): Long {
-    val zone = java.util.TimeZone.getDefault()
+@Composable
+internal fun ObserveChartViewportSnapshot(
+    onViewportSnapshotChanged: ((ChartViewportSnapshot) -> Unit)?,
+    resolutionKey: Any,
+    centerTimeState: androidx.compose.runtime.LongState,
+    visibleDurationState: androidx.compose.runtime.LongState,
+    selectedPointProvider: () -> GlucosePoint?,
+    sourcePointAt: (Long) -> GlucosePoint?,
+) {
+    LaunchedEffect(onViewportSnapshotChanged, resolutionKey) {
+        val callback = onViewportSnapshotChanged ?: return@LaunchedEffect
+        snapshotFlow {
+            val ct = centerTimeState.longValue
+            val dur = visibleDurationState.longValue
+            val sel = selectedPointProvider()
+            ChartViewportSnapshot(
+                startMillis = ct - dur / 2,
+                endMillis = ct + dur / 2,
+                visiblePoints = emptyList(),
+                selectedPoint = sel?.let { sourcePointAt(it.timestamp) ?: it }
+            )
+        }.collect { snapshot ->
+            callback(snapshot)
+        }
+    }
+}
+
+@Composable
+private fun rememberChartClockMillis(owner: androidx.lifecycle.LifecycleOwner): androidx.compose.runtime.LongState {
+    val clockState = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                clockState.longValue = now
+                val delayToNextMinuteMs = (60_000L - Math.floorMod(now, 60_000L)).coerceAtLeast(1_000L)
+                kotlinx.coroutines.delay(delayToNextMinuteMs)
+            }
+        }
+    }
+    return clockState
+}
+
+internal fun isChartHeaderToday(
+    centerTimeMs: Long,
+    nowMs: Long,
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+): Boolean = localDayIndex(centerTimeMs, zone) == localDayIndex(nowMs, zone)
+
+internal fun shouldShowChartHeaderDate(
+    centerTimeMs: Long,
+    nowMs: Long,
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+): Boolean {
+    return localDayIndex(centerTimeMs, zone) != localDayIndex(nowMs, zone) &&
+        abs(nowMs - centerTimeMs) >= 4L * 60L * 60L * 1000L
+}
+
+private fun localDayIndex(
+    millis: Long,
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+): Long {
     return Math.floorDiv(millis + zone.getOffset(millis), 86_400_000L)
 }
 
