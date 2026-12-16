@@ -1,5 +1,8 @@
 package tk.glucodata.ui
 
+import tk.glucodata.chart.ChartLook
+import tk.glucodata.chart.ChartPointModel
+import tk.glucodata.chart.HistoryChartModel
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.util.toSharedGlucosePoint
 import androidx.compose.material3.ButtonDefaults
@@ -478,6 +481,32 @@ internal fun List<tk.glucodata.chart.ChartPointModel>.firstIndexAfter(timestamp:
         if (this[mid].timestamp <= timestamp) low = mid + 1 else high = mid
     }
     return low
+}
+
+/** Dashed axis guides follow the displayed main stroke, including recorded values
+ * and changes of owner. The extra samples used to connect lines at the edges
+ * must never displace an extremum inside the viewport. */
+internal fun HistoryChartModel.visibleMainIndicators(start: Long, end: Long): List<ChartPointModel> {
+    var low: ChartPointModel? = null
+    var high: ChartPointModel? = null
+    for (sensor in series) for (run in sensor.runs) {
+        if (run.look != ChartLook.MAIN) continue
+        val points = run.points
+        val from = points.firstIndexAtOrAfter(start)
+        val to = points.firstIndexAfter(end)
+        for (i in from until to) {
+            val point = points[i]
+            // Adjacent strokes share a boundary point that retains its own look.
+            if (point.look != ChartLook.MAIN || !point.value.isFinite() || point.value <= 0.1f) continue
+            if (low == null || point.value < low.value) low = point
+            if (high == null || point.value > high.value) high = point
+        }
+    }
+    return when {
+        high == null || low == null -> emptyList()
+        low.value == high.value -> listOf(high)
+        else -> listOf(high, low)
+    }
 }
 
 internal fun previewCenterTimeForWindowEnd(windowEndTime: Long): Long {
@@ -3029,19 +3058,6 @@ fun InteractiveGlucoseChart(
                 val searchStart = viewportStart - padding
                 val searchEnd = viewportEnd + padding
 
-                // 3. BINARY SEARCH (Standard Library)
-                // binarySearchBy returns: index if found, or -(insertion point) - 1
-                // Calculate visible range indices with padding for connecting lines
-                // startIdx: Include point just BEFORE viewport start
-                val startIdx = renderData.binarySearchBy(searchStart) { it.timestamp }
-                    .let { if (it < 0) -it - 2 else it } // if not found, insertion point - 1
-                    .coerceIn(0, renderData.size)
-                
-                // endIdx: Include point just AFTER viewport end (for exclusive loop)
-                val endIdx = renderData.binarySearchBy(searchEnd) { it.timestamp }
-                    .let { if (it < 0) -it else it + 1 } // if not found, insertion point + 1
-                    .coerceIn(startIdx, renderData.size)
-
                 // 4. COORDINATE MAPPING (Inline for performance)
                 // Maps timestamp to X relative to CURRENT viewport
                 fun timeToX(t: Long): Float {
@@ -3177,35 +3193,8 @@ fun InteractiveGlucoseChart(
                 // Min/max of the visible series, found before the axis is drawn: the min/max
                 // labels sit in the axis label column, and an axis label at nearly the same
                 // height ("3,8" over "4") has to step aside rather than print underneath.
-                var minPoint: GlucosePoint? = null
-                var maxPoint: GlucosePoint? = null
-                var minVal = Float.MAX_VALUE
-                var maxVal = Float.MIN_VALUE
-                if (endIdx > startIdx) {
-                    // Single fast pass for min/max
-                    for (i in startIdx until endIdx) {
-                        val p = renderData[i]
-                        // Determine value based on mode commonality
-                        // If showing Raw (Mode 1) or Raw-Primary (Mode 3), prioritize Raw
-                        val useRaw = renderViewMode == 1 || renderViewMode == 3
-                        val v = if (hasCalibration && hideInitialWhenCalibrated) {
-                            chartModel.primary?.valueAt(p.timestamp) ?: Float.NaN
-                        } else {
-                            if (useRaw) p.rawValue else p.value
-                        }
-
-                        if (v.isNaN() || v < 0.1f) continue
-
-                        if (v < minVal) { minVal = v; minPoint = p }
-                        if (v > maxVal) { maxVal = v; maxPoint = p }
-                    }
-                }
-                val hasMaxIndicator = maxPoint != null
-                val hasMinIndicator = minPoint != null && minVal != maxVal
-                val indicatorLabelYs = buildList {
-                    if (hasMaxIndicator) add(valToY(maxVal))
-                    if (hasMinIndicator) add(valToY(minVal))
-                }
+                val indicators = chartModel.visibleMainIndicators(viewportStart, viewportEnd)
+                val indicatorLabelYs = indicators.map { valToY(it.value) }
 
                 // --- 0. BACKDROP ---
                 // Past the top and bottom edges the grid carries on, unlabelled, behind the
@@ -3773,42 +3762,36 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                // --- 4. MIN/MAX INDICATORS (Restored & Optimized) ---
-                if (endIdx > startIdx) {
-                    // Helper to draw
-                    fun drawIndicator(point: GlucosePoint, valToDraw: Float) {
-                        val y = valToY(valToDraw)
-                        val x = timeToDataX(point.timestamp)
+                // --- 4. MIN/MAX INDICATORS ---
+                for (point in indicators) {
+                    val y = valToY(point.value)
+                    val x = timeToDataX(point.timestamp)
 
-                        if (y.isFinite() && x.isFinite() && y in 0f..chartHeight && x in 0f..width) {
-                            val label = tk.glucodata.ui.util.GlucoseFormatter.format(valToDraw, isMmol)
+                    if (y.isFinite() && x.isFinite() && y in 0f..chartHeight && x in 0f..width) {
+                        val label = tk.glucodata.ui.util.GlucoseFormatter.format(point.value, isMmol)
 
-                            // Text - Vertically centered with guide line, 4dp left padding
-                            axisTextPaint.getTextBounds(label, 0, label.length, indicatorLabelBounds)
-                            val centeredY = y + (indicatorLabelBounds.height() / 2f)
-                            val indicatorPadding = 16f * density
-                            val textWidth = axisTextPaint.measureText(label)
+                        // Text - Vertically centered with guide line, 4dp left padding
+                        axisTextPaint.getTextBounds(label, 0, label.length, indicatorLabelBounds)
+                        val centeredY = y + (indicatorLabelBounds.height() / 2f)
+                        val indicatorPadding = 16f * density
+                        val textWidth = axisTextPaint.measureText(label)
 
-                            drawContext.canvas.nativeCanvas.drawText(
-                                label, indicatorPadding, centeredY,
-                                axisTextPaint.apply { color = indicatorTextColorArgb }
-                            )
-                            // Guide line - starts after text
-                            val lineStartX = indicatorPadding + textWidth + 8f * density
-                            drawLine(
-                                color = minMaxLineColor,
-                                start = Offset(lineStartX, y),
-                                end = Offset(x, y),
-                                strokeWidth = 1f,
-                                pathEffect = dashEffect
-                            )
-                            // Restore paint color (axisTextPaint is shared)
-                            axisTextPaint.color = axisTextColorArgb
-                        }
+                        drawContext.canvas.nativeCanvas.drawText(
+                            label, indicatorPadding, centeredY,
+                            axisTextPaint.apply { color = indicatorTextColorArgb }
+                        )
+                        // Guide line - starts after text
+                        val lineStartX = indicatorPadding + textWidth + 8f * density
+                        if (x > lineStartX) drawLine(
+                            color = minMaxLineColor,
+                            start = Offset(lineStartX, y),
+                            end = Offset(x, y),
+                            strokeWidth = 1f,
+                            pathEffect = dashEffect
+                        )
+                        // Restore paint color (axisTextPaint is shared)
+                        axisTextPaint.color = axisTextColorArgb
                     }
-
-                    maxPoint?.let { drawIndicator(it, maxVal) }
-                    if (hasMinIndicator) minPoint?.let { drawIndicator(it, minVal) }
                 }
 
                 // --- 5. TARGET RANGE ---

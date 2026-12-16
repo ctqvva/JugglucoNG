@@ -3,6 +3,9 @@ package tk.glucodata.ui
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import tk.glucodata.chart.ChartPointModel
+import tk.glucodata.chart.HistoryChartModelBuilder
+import tk.glucodata.chart.MainSensorOwnership
+import tk.glucodata.ui.util.toSharedGlucosePoint
 
 /**
  * The draw path walks only the stretch of a run under the viewport. These pin
@@ -29,6 +32,29 @@ class ChartRunWindowTests {
                 assertEquals("start=$start end=$end", expected(points, start, end), windowed(points, start, end))
             }
         }
+    }
+
+    @Test
+    fun indicatorsUseTheVisibleCalibratedAndRecordedPointsEvenWithSourceAndPreviewLanes() {
+        val points = listOf(
+            GlucosePoint(0.5f, "", 10),
+            GlucosePoint(1.6f, "", 20),
+            GlucosePoint(6f, "", 30, sealedDisplayValue = 4f),
+            GlucosePoint(10f, "", 40),
+        )
+        val input = HistoryChartModelBuilder.SeriesInput(
+            "A", true, 0, 0, points.map { it.toSharedGlucosePoint() },
+        )
+        val model = HistoryChartModelBuilder.build(
+            listOf(input), MainSensorOwnership.NONE,
+            calibration = { base, _, _, _ -> base + 1.5f },
+            hasCalibration = true, hideInitialWhenCalibrated = false,
+        )
+        val indicators = model.visibleMainIndicators(20, 30)
+        assertEquals(listOf(30L, 20L), indicators.map { it.timestamp })
+        assertEquals(listOf(4f, 3.1f), indicators.map { it.value })
+        assertEquals(1, model.visibleMainIndicators(20, 20).size)
+        assertEquals(emptyList<ChartPointModel>(), model.visibleMainIndicators(21, 29))
     }
 
     @Test

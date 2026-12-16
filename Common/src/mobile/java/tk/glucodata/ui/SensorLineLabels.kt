@@ -10,9 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
@@ -206,20 +204,29 @@ internal fun SensorLabelsOverlay(
             motion
         }
     }
-    val path = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
         clipRect(right = width, bottom = height) {
             placed.forEachIndexed { index, (label, anchor, placement) ->
                 val position = anchor + motions[index].position
                 val half = (placement.box.right - placement.box.left) / 2
                 val center = position + Offset(half, (paint.descent() - paint.ascent()) / 2)
-                // Keep the leader attached to the near edge as the name changes sides.
-                val end = Offset(anchor.x.coerceIn(position.x - gap, position.x + 2 * half + gap), center.y)
-                val midX = (anchor.x + end.x) / 2
-                path.rewind()
-                path.moveTo(anchor.x, anchor.y)
-                path.cubicTo(midX, anchor.y, midX, end.y, end.x, end.y)
-                drawPath(path, foreground.copy(alpha = 0.65f), style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
+                // Leave air at both ends so the leader cannot extend the glucose stroke.
+                val edge = Offset(
+                    anchor.x.coerceIn(position.x, position.x + 2 * half),
+                    anchor.y.coerceIn(position.y, position.y + paint.descent() - paint.ascent()),
+                )
+                val delta = edge - anchor
+                val distance = delta.getDistance()
+                if (distance > gap * 2) {
+                    val inset = delta * (gap / distance)
+                    drawLine(
+                        color = foreground.copy(alpha = 0.65f),
+                        start = anchor + inset,
+                        end = edge - inset,
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
                 drawContext.canvas.nativeCanvas.drawText(label.text, center.x, position.y - paint.ascent(), paint)
             }
         }
