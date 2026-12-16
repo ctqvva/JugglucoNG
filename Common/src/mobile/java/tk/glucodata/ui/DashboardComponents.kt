@@ -2087,6 +2087,89 @@ internal fun AnimatedHourglassIcon(
 
 
 @Composable
+internal fun rememberRecentReadingAnimateHead(
+    recentReadings: List<GlucosePoint>,
+    readingScope: List<String>,
+    viewMode: Int,
+    readingArrivalMs: (GlucosePoint) -> Long? = ::recentReadingArrivalMs
+): Boolean {
+    var resumedAtMs by remember { mutableStateOf<Long?>(null) }
+    LifecycleResumeEffect(Unit) {
+        resumedAtMs = System.currentTimeMillis()
+        onPauseOrDispose { resumedAtMs = null }
+    }
+
+    val entrance = remember(readingScope, viewMode) { RecentReadingEntrance() }
+    val head = recentReadings.firstOrNull()
+    val headTime = head?.timestamp
+    val animateHead = entrance.shouldAnimate(headTime, head?.let(readingArrivalMs), resumedAtMs)
+    SideEffect { entrance.recordHead(headTime) }
+    return animateHead
+}
+
+@Composable
+internal fun RecentReadingEntranceSlot(
+    shouldAnimateInitially: Boolean,
+    content: @Composable () -> Unit
+) {
+    // Latch the entrance at insertion. A later recomposition must not
+    // replace the row subtree or interrupt its movement or shading.
+    // Rows that start already visible skip AnimatedVisibility's Transition
+    // machinery altogether, keeping scroll-in composition fast with identical visuals.
+    val shouldAnimate = remember { shouldAnimateInitially }
+    if (shouldAnimate) {
+        val visibility = remember {
+            MutableTransitionState(false).apply { targetState = true }
+        }
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = expandVertically(
+                animationSpec = ExpressiveMotion.fastSpatial(),
+                expandFrom = Alignment.Top
+            ) + fadeIn(animationSpec = ExpressiveMotion.defaultEffects())
+        ) {
+            content()
+        }
+    } else {
+        content()
+    }
+}
+
+@Composable
+internal fun RecentReadingsFooter(
+    footerLabel: String,
+    onViewHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onViewHistory() }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Symbols.MoreHorizFilled,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = footerLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
 fun RecentReadingsCard(
     recentReadings: List<GlucosePoint>,
     unit: String,
@@ -2099,17 +2182,12 @@ fun RecentReadingsCard(
     readingArrivalMs: (GlucosePoint) -> Long? = ::recentReadingArrivalMs,
     content: @Composable (Int, GlucosePoint) -> Unit // Rendering the row with Index
 ) {
-    var resumedAtMs by remember { mutableStateOf<Long?>(null) }
-    LifecycleResumeEffect(Unit) {
-        resumedAtMs = System.currentTimeMillis()
-        onPauseOrDispose { resumedAtMs = null }
-    }
-
-    val entrance = remember(readingScope, viewMode) { RecentReadingEntrance() }
-    val head = recentReadings.firstOrNull()
-    val headTime = head?.timestamp
-    val animateHead = entrance.shouldAnimate(headTime, head?.let(readingArrivalMs), resumedAtMs)
-    SideEffect { entrance.recordHead(headTime) }
+    val animateHead = rememberRecentReadingAnimateHead(
+        recentReadings = recentReadings,
+        readingScope = readingScope,
+        viewMode = viewMode,
+        readingArrivalMs = readingArrivalMs
+    )
 
     if (recentReadings.isNotEmpty() || leadingRows != null) {
         Card(
@@ -2125,54 +2203,16 @@ fun RecentReadingsCard(
                 leadingRows?.invoke()
                 recentReadings.forEachIndexed { index, item ->
                     key(item.sensorSerial, item.timestamp) {
-                        // Latch the entrance at insertion. A later recomposition must not
-                        // replace the row subtree or interrupt its movement or shading.
-                        // Rows that start already visible skip AnimatedVisibility's Transition
-                        // machinery altogether, keeping scroll-in composition fast with identical visuals.
-                        val shouldAnimate = remember { index == 0 && animateHead }
-                        if (shouldAnimate) {
-                            val visibility = remember {
-                                MutableTransitionState(false).apply { targetState = true }
-                            }
-                            AnimatedVisibility(
-                                visibleState = visibility,
-                                enter = expandVertically(
-                                    animationSpec = ExpressiveMotion.fastSpatial(),
-                                    expandFrom = Alignment.Top
-                                ) + fadeIn(animationSpec = ExpressiveMotion.defaultEffects())
-                            ) {
-                                content(index, item)
-                            }
-                        } else {
+                        RecentReadingEntranceSlot(shouldAnimateInitially = index == 0 && animateHead) {
                             content(index, item)
                         }
                     }
                 }
                 if (onViewHistory != null) {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    RecentReadingsFooter(
+                        footerLabel = footerLabel,
+                        onViewHistory = onViewHistory
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onViewHistory() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Symbols.MoreHorizFilled,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = footerLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                 }
             }
         }

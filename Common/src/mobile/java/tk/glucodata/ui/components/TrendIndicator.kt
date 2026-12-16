@@ -43,6 +43,7 @@ fun TrendIndicator(
     )
     val reusableArrowPath = remember { Path() }
     val reusableSecondPath = remember { Path() }
+    val strokeCache = remember { TrendIndicatorStrokeCache() }
 
     // Dynamic Scale + "Active Reading" Pulse
     val speed = kotlin.math.abs(trendResult.velocity)
@@ -106,17 +107,9 @@ fun TrendIndicator(
         val totalVisualLen = if (showDouble) arrowLen + gap + headDepth else arrowLen
 
         rotate(rotationState.value, pivot = Offset(cx, cy)) {
-            val arrStyle = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            val arrStyle = strokeCache.arrowStroke(strokeWidth)
             val outlineStyle = if (outlineColor != null) {
-                Stroke(
-                    width = strokeWidth * 1.35f,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
+                strokeCache.outlineStroke(strokeWidth)
             } else {
                 null
             }
@@ -178,5 +171,28 @@ fun TrendIndicator(
                 drawPath(path = reusableSecondPath, color = color, style = arrStyle)
             }
         }
+    }
+}
+
+private class TrendIndicatorStrokeCache {
+    private var lastWidth = Float.NaN
+    private var cachedArrow: Stroke? = null
+    private var cachedOutline: Stroke? = null
+
+    fun arrowStroke(width: Float): Stroke {
+        if (width != lastWidth || cachedArrow == null) {
+            lastWidth = width
+            cachedArrow = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            cachedOutline = null
+        }
+        return cachedArrow!!
+    }
+
+    fun outlineStroke(width: Float): Stroke {
+        if (width != lastWidth || cachedOutline == null) {
+            arrowStroke(width)
+            cachedOutline = Stroke(width = width * 1.35f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        }
+        return cachedOutline!!
     }
 }
