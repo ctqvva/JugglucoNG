@@ -12,7 +12,10 @@ class SyaiUploaderTests {
     )
 
     @Test fun syaiKitFieldsAndCheckpointPreserveSensorUnitsAndDates() {
-        val body = SyaiUploadQueue.body(72, "E1.1.4(V1.7.S2530.1)", listOf(sample(0), sample(4), sample(5)))
+        val queue = SyaiUploadQueue()
+        listOf(0, 4, 5).forEach { queue.add(sample(it)) }
+        val batch = queue.prepare("sensor", true) { stock, _, _ -> stock }
+        val body = SyaiUploadQueue.body(72, "E1.1.4(V1.7.S2530.1)", batch)
         assertEquals(72, body.getInt("deviceId"))
         assertEquals("V1.7.S2530.1", body.getString("embeddedSoftVersion"))
         val rows = body.getJSONArray("dataList")
@@ -36,6 +39,39 @@ class SyaiUploaderTests {
         assertSame(JSONObject.NULL, checkpoint.get("origin"))
         assertEquals(5, checkpoint.getInt("frontIdx"))
         assertEquals("V1.5", SyaiUploadQueue.body(1, " V1.5 ", listOf(row)).getString("embeddedSoftVersion"))
+    }
+
+    @Test fun userCalibrationUsesSampleTimeAndSurvivesRetryAndUnitChanges() {
+        for (isMmol in listOf(true, false)) {
+            val queue = SyaiUploadQueue()
+            queue.add(sample(5))
+            val batch = queue.prepare("sensor", isMmol) { value, time, sensor ->
+                assertEquals("sensor", sensor)
+                assertEquals(1700000000123L, time)
+                assertEquals(if (isMmol) 5.25f else 94.5f, value, 0f)
+                value + if (isMmol) 1f else 18f
+            }
+            val rows = SyaiUploadQueue.body(72, "V1.5", batch).getJSONArray("dataList")
+            repeat(2) { i ->
+                val row = rows.getJSONObject(i)
+                assertEquals(14, row.length())
+                for (field in listOf("glucose", "cgmGlucose", "adjGlucose")) {
+                    assertEquals(6.3, row.getDouble(field), 0.0)
+                }
+            }
+            val restored = SyaiUploadQueue(JSONObject(queue.snapshot().toString()))
+            restored.add(sample(5))
+            val retry = restored.prepare("sensor", !isMmol) { _, _, _ -> error("already calibrated") }
+            assertEquals(6.3, retry.single().getDouble("glucose"), 0.0)
+        }
+    }
+
+    @Test fun failedCalibrationKeepsPendingSample() {
+        val queue = SyaiUploadQueue()
+        queue.add(sample(4))
+        assertTrue(runCatching { queue.prepare("sensor", true) { _, _, _ -> Float.NaN } }.isFailure)
+        val restored = SyaiUploadQueue(JSONObject(queue.snapshot().toString()))
+        assertEquals(6.0, restored.prepare("sensor", true) { _, _, _ -> 6f }.single().getDouble("glucose"), 0.0)
     }
 
     @Test fun replayAfterRestartOnlyRetriesUnconfirmedRecords() {

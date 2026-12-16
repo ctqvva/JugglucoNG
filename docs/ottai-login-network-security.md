@@ -80,7 +80,10 @@ Reference implementation: xdripswift `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35`,
 `xDrip/BluetoothTransmitter/CGM/Ottai/Core/OttaiCloudUploader.swift` and
 `OttaiSyaiClient.swift`. The phone setup switch opts in one sensor and Syai
 mobile account. Only readings accepted for local persistence enter the queue.
-The payload includes the original 12 bytes, formula glucose in mmol/L, sample
+The upload worker applies the app’s user calibration to the formula value
+for that sensor and sample time before the first send. It saves the result
+for retries. Older pending rows contain stock values rounded to 0.1 mmol/L.
+The payload includes the original 12 bytes, resolved glucose in mmol/L, sample
 and reception times in milliseconds, and an additional type 2 checkpoint
 without origin at each nonzero multiple of five.
 

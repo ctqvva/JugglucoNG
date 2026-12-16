@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import tk.glucodata.Applic
+import tk.glucodata.CalibrationAccess
 
 internal enum class SyaiUploadStatus { WAITING, SENT, ERROR, UNBOUND }
 
@@ -53,10 +55,30 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
         val n = row.getInt("frontIdx")
         require(n in 0..65535)
         if (sent[n]) return
-        pending[n] = row
+        if (pending[n]?.has(RESOLVED) != true) pending[n] = row
     }
 
     fun batch() = pending.values.take(200)
+
+    /** Freeze the projected value before the first POST. Legacy rows contain rounded stock mmol. */
+    fun prepare(sensorId: String, isMmol: Boolean, project: (Float, Long, String) -> Float): List<JSONObject> {
+        val scale = if (isMmol) 1f else 18f // Same stock mg/dL conversion as OttaiBleManager.
+        return batch().map { row ->
+            if (!row.has(RESOLVED)) {
+                val stock = row.getDouble("glucose").toFloat()
+                val value = project(stock * scale, row.getLong("time"), sensorId)
+                check(value.isFinite() && value > 0f)
+                row.put(RESOLVED, tenth((value / scale).toDouble()))
+            }
+            val mmol = row.getDouble(RESOLVED)
+            JSONObject(row.toString()).apply {
+                remove(RESOLVED)
+                put("glucose", mmol)
+                put("cgmGlucose", mmol)
+                put("adjGlucose", mmol)
+            }
+        }
+    }
 
     fun acknowledge(batch: List<JSONObject>) {
         for (row in batch) {
@@ -77,11 +99,13 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
     }
 
     companion object {
+        private const val RESOLVED = "resolvedMmol"
+
         private fun tenth(value: Double) = kotlin.math.sign(value) *
             kotlin.math.floor(kotlin.math.abs(value) * 10 + 0.5) / 10
 
         fun entry(r: OttaiRecord, mmol: Float, sampleMs: Long, receivedAtMs: Long): JSONObject {
-            val glucose = tenth(mmol.toDouble())
+            val glucose = mmol.toDouble()
             return JSONObject().put("runSec", r.runtimeSec).put("voltage", r.voltage)
                 .put("timeAppReceive", receivedAtMs).put("frontIdx", r.dataNo)
                 .put("glucose", glucose).put("cgmGlucose", glucose).put("adjGlucose", glucose)
@@ -208,8 +232,16 @@ internal object SyaiUploader {
                     if (!target.enabled(ctx)) return@launch
                     val queue = load()
                     save(queue)
-                    val batch = queue.batch()
-                    if (batch.isEmpty()) return@launch
+                    if (queue.batch().isEmpty()) return@launch
+                    val unit = Applic.unit
+                    val batch = queue.prepare(target.sensorId, unit == 1) { stock, timestamp, sensor ->
+                        check(Applic.unit == unit)
+                        val result = CalibrationAccess.resolveStockForUpload(stock, timestamp, sensor)
+                        check(Applic.unit == unit)
+                        result
+                    }
+                    dirty = true
+                    save(queue)
                     val result = withContext(Dispatchers.IO) { OttaiCloudClient.uploadSyai(ctx, target, batch) }
                     status.value = result
                     if (result == SyaiUploadStatus.SENT) {
