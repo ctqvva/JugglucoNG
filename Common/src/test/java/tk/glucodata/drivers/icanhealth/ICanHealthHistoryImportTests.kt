@@ -220,4 +220,18 @@ class ICanHealthHistoryImportTests {
         while (state != Thread.State.WAITING && System.nanoTime() < deadline) Thread.sleep(1L)
         assertEquals(Thread.State.WAITING, state)
     }
+
+    @Test
+    fun liveOverlapAlsoAlignsAnIncomingHistoryRecordBeforeTransferCompletes() {
+        val importer = ICanHealthHistoryImport()
+        importer.record(300, 123_030L, 100f, Float.NaN, Float.NaN)
+        importer.alignWithLiveReading(300, 122_997L)
+        importer.completeTransfer()
+        var written = 0L
+        importer.persist(write = { batch ->
+            written = batch.records.single().timestampMs
+            true
+        }, onPersisted = {})
+        assertEquals(122_997L, written)
+    }
 }
