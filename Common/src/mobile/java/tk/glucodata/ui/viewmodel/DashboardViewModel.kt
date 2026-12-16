@@ -627,6 +627,10 @@ class DashboardViewModel(
 
     private val refreshDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val currentDisplayDispatcher = Dispatchers.IO.limitedParallelism(1)
+    // Completed once the first off-main sensor snapshot publishes _viewMode, _sensorName,
+    // _sensorViewModes, and glucoseRepository's sensor serial so cold-start history never
+    // clears _isLoading while _viewMode still holds the default Auto (0) value.
+    private val initialSensorSnapshotReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val settingsMutationLock = Any()
     private val settingsMutationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val activeSettingsMutations = java.util.concurrent.atomic.AtomicInteger(0)
@@ -825,6 +829,7 @@ class DashboardViewModel(
     private fun ensureCurrentReadingCollection() {
         if (currentReadingJob?.isActive == true) return
         currentReadingJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             glucoseRepository.getCurrentReading()
                 .conflate()
                 .collect { point ->
@@ -840,8 +845,8 @@ class DashboardViewModel(
 
     fun refreshData() {
         viewModelScope.launch(refreshDispatcher) {
-            refreshDashboardSettings()
             refreshSensorSnapshot()
+            refreshDashboardSettings()
             scheduleCurrentDisplayRefresh()
         }
     }
@@ -1159,6 +1164,14 @@ class DashboardViewModel(
     }
 
     private fun refreshSensorSnapshot() {
+        try {
+            refreshSensorSnapshotInternal()
+        } finally {
+            initialSensorSnapshotReady.complete(Unit)
+        }
+    }
+
+    private fun refreshSensorSnapshotInternal() {
         // Capture before resolving the primary. A concurrent selection then
         // invalidates this entire load, even if the new query finishes later.
         val selectionRevision = MultiSensorSelection.revision.value
@@ -1382,6 +1395,7 @@ class DashboardViewModel(
         // HistoryRepository.observeMergedWindow for why the answer is still the
         // whole timeline's.
         historyJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             val hasRetainedHistory = _glucoseHistory.value.points.isNotEmpty()
             var hasSeenHistoryEmission = false
             // A warm cache is already painted: skip the quick-sample stage,
@@ -1565,6 +1579,7 @@ class DashboardViewModel(
         }
 
         currentSensorTailJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             var lastRecoveryRequestSerial: String? = null
             val tailStartMs =
                 (System.currentTimeMillis() - CURRENT_SENSOR_TAIL_WINDOW_MS).coerceAtLeast(0L)
@@ -1609,6 +1624,7 @@ class DashboardViewModel(
         if (multiSensorHistoryJob?.isActive == true) return
 
         multiSensorHistoryJob = viewModelScope.launch {
+            initialSensorSnapshotReady.await()
             // Builder: rebuild the display data when either the raw peer history
             // or per-sensor view modes change. Keying on _sensorViewModes is what
             // makes a native auto/raw switch propagate to the chart and reading
