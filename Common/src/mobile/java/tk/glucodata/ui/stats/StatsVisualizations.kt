@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,11 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,17 +42,21 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -58,7 +65,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import tk.glucodata.GlucoseRangeColors
+import tk.glucodata.R
 import tk.glucodata.ui.util.ExpressiveMotion
+import tk.glucodata.ui.util.displayUiLocale
+import tk.glucodata.ui.util.formatDisplayPercent
 import java.time.LocalDate
 import java.util.Locale
 
@@ -390,26 +400,34 @@ internal fun HourlyExposureRibbon(
     }
 }
 
+private val CalendarHeatCellShape = RoundedCornerShape(8.dp)
+
 private class CalendarHeatCell(
+    val week: Int,
+    val weekday: Int,
     val date: LocalDate,
     val day: DayBreakdown?,
     val inWindow: Boolean,
     val dayLabel: String,
+    val accessibilityLabel: String,
     val fillColor: Color
 )
 
 private class CalendarHeatGridModel(
     val weeks: Int,
-    val cells: Array<CalendarHeatCell>
+    val cells: Array<CalendarHeatCell>,
+    val interactiveCells: List<CalendarHeatCell>
 )
 
 /**
  * Day-by-day grid. Weeks run down, weekdays across, so the eye picks up "every
  * Saturday" or "the week we travelled" without any extra chart.
  *
- * Rendered onto a single [Canvas] instead of 14–98 Compose Box/Text/clickable nodes
- * so scrolling [DayByDayCard] into view does not stall the main thread measuring
- * dozens of Text layouts in one frame.
+ * All cell backgrounds, selection rings, and day-of-month numerals are drawn onto a
+ * single cached [drawBehind] canvas (avoiding 14–98 per-cell Text/StaticLayout measures
+ * during scroll), while each available day exposes a lightweight focusable, labelled
+ * clickable hit target in a single flat [Layout] so TalkBack and keyboard navigation
+ * can focus and activate individual days.
  */
 @Composable
 internal fun CalendarHeatGrid(
@@ -428,10 +446,12 @@ internal fun CalendarHeatGrid(
     val density = LocalDensity.current
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val displayLocale = displayUiLocale()
+    val tirLabel = stringResource(R.string.tir)
     val currentOnDayClick by rememberUpdatedState(onDayClick)
 
     val paletteRevision = tk.glucodata.ui.GlucosePaletteState.revision
-    val gridModel = remember(days, emptyCell, outsideCell, paletteRevision) {
+    val gridModel = remember(days, emptyCell, outsideCell, paletteRevision, displayLocale, tirLabel) {
         val byDate = days.associateBy { it.date }
         val firstDate = days.first().date
         val lastDate = days.last().date
@@ -440,6 +460,8 @@ internal fun CalendarHeatGrid(
         val gridEnd = lastDate.plusDays((7 - lastDate.dayOfWeek.value).toLong())
         val totalDays = (java.time.temporal.ChronoUnit.DAYS.between(gridStart, gridEnd) + 1).toInt()
         val weeks = (totalDays + 6) / 7
+        val accessibilityFormatter = localizedStatsDateFormatter("EEEEMMMd", displayLocale)
+        val interactiveCells = ArrayList<CalendarHeatCell>(days.size)
         val cells = Array(weeks * 7) { index ->
             val date = gridStart.plusDays(index.toLong())
             val day = byDate[date]
@@ -449,15 +471,27 @@ internal fun CalendarHeatGrid(
                 inWindow -> emptyCell
                 else -> outsideCell
             }
-            CalendarHeatCell(
+            val accessibilityLabel = if (day != null) {
+                "${date.format(accessibilityFormatter)}, ${formatDisplayPercent(day.tir.inRangePercent, 0, displayLocale)} $tirLabel"
+            } else {
+                ""
+            }
+            val cell = CalendarHeatCell(
+                week = index / 7,
+                weekday = index % 7,
                 date = date,
                 day = day,
                 inWindow = inWindow,
                 dayLabel = if (inWindow) date.dayOfMonth.toString() else "",
+                accessibilityLabel = accessibilityLabel,
                 fillColor = color
             )
+            if (day != null) {
+                interactiveCells.add(cell)
+            }
+            cell
         }
-        CalendarHeatGridModel(weeks = weeks, cells = cells)
+        CalendarHeatGridModel(weeks = weeks, cells = cells, interactiveCells = interactiveCells)
     }
 
     val resolvedTypeface = remember(
@@ -496,100 +530,105 @@ internal fun CalendarHeatGrid(
     val borderPx = with(density) { borderDp.toPx() }
     val selectedStroke = remember(borderPx) { Stroke(width = borderPx) }
 
-    Canvas(
+    Layout(
+        content = {
+            gridModel.interactiveCells.forEach { cell ->
+                val day = cell.day ?: return@forEach
+                val isSelected = cell.date == selectedDate
+                key(cell.date) {
+                    Spacer(
+                        modifier = Modifier
+                            .clip(CalendarHeatCellShape)
+                            .semantics {
+                                contentDescription = cell.accessibilityLabel
+                                selected = isSelected
+                            }
+                            .clickable(role = Role.Button) {
+                                currentOnDayClick(day)
+                            }
+                    )
+                }
+            }
+        },
         modifier = modifier
             .fillMaxWidth()
-            .layout { measurable, constraints ->
-                val widthPx = constraints.maxWidth
-                val cellSizePx = ((widthPx - 6f * gapPx) / 7f).coerceAtLeast(0f)
-                val heightPx = (gridModel.weeks * cellSizePx + (gridModel.weeks - 1).coerceAtLeast(0) * gapPx)
-                    .roundToInt()
-                    .coerceAtLeast(0)
-                val placeable = measurable.measure(
-                    constraints.copy(
-                        minWidth = widthPx,
-                        maxWidth = widthPx,
-                        minHeight = heightPx,
-                        maxHeight = heightPx
-                    )
+            .drawBehind {
+                val cellSizePx = ((size.width - 6f * gapPx) / 7f).coerceAtLeast(0f)
+                if (cellSizePx <= 0f) return@drawBehind
+                val stride = cellSizePx + gapPx
+                val cellSize = Size(cellSizePx, cellSizePx)
+                val cornerRadius = CornerRadius(cornerPx, cornerPx)
+                val halfBorder = borderPx / 2f
+                val borderSize = Size(
+                    (cellSizePx - borderPx).coerceAtLeast(0f),
+                    (cellSizePx - borderPx).coerceAtLeast(0f)
                 )
-                layout(widthPx, heightPx) {
-                    placeable.placeRelative(0, 0)
+                val borderCornerRadius = CornerRadius(
+                    (cornerPx - halfBorder).coerceAtLeast(0f),
+                    (cornerPx - halfBorder).coerceAtLeast(0f)
+                )
+                val nativeCanvas = drawContext.canvas.nativeCanvas
+
+                for (week in 0 until gridModel.weeks) {
+                    val top = week * stride
+                    val rowBase = week * 7
+                    for (weekday in 0..6) {
+                        val cell = gridModel.cells[rowBase + weekday]
+                        val visualCol = if (isRtl) 6 - weekday else weekday
+                        val left = visualCol * stride
+
+                        if (cell.fillColor.alpha > 0f) {
+                            drawRoundRect(
+                                color = cell.fillColor,
+                                topLeft = Offset(left, top),
+                                size = cellSize,
+                                cornerRadius = cornerRadius
+                            )
+                        }
+
+                        if (cell.date == selectedDate) {
+                            drawRoundRect(
+                                color = selectedRing,
+                                topLeft = Offset(left + halfBorder, top + halfBorder),
+                                size = borderSize,
+                                cornerRadius = borderCornerRadius,
+                                style = selectedStroke
+                            )
+                        }
+
+                        // The day of the month, so a square can be found by date rather
+                        // than by counting along a row. Drawn in the ink the square's own
+                        // fill was picked to carry, so it stays legible from the palest
+                        // out-of-range orange to the deepest in-range green.
+                        if (cell.inWindow) {
+                            textPaint.color = if (cell.day != null) filledInkArgb else emptyInkArgb
+                            nativeCanvas.drawText(
+                                cell.dayLabel,
+                                left + cellSizePx / 2f,
+                                top + cellSizePx / 2f + textBaselineOffset,
+                                textPaint
+                            )
+                        }
+                    }
                 }
             }
-            .pointerInput(gridModel, isRtl, gapPx) {
-                detectTapGestures { offset ->
-                    val cellSizePx = ((size.width - 6f * gapPx) / 7f)
-                    if (cellSizePx <= 0f) return@detectTapGestures
-                    val stride = cellSizePx + gapPx
-                    val visualCol = (offset.x / stride).toInt()
-                    val row = (offset.y / stride).toInt()
-                    if (visualCol !in 0..6 || row !in 0 until gridModel.weeks) return@detectTapGestures
-                    val localX = offset.x - visualCol * stride
-                    val localY = offset.y - row * stride
-                    if (localX > cellSizePx || localY > cellSizePx) return@detectTapGestures
-                    val weekday = if (isRtl) 6 - visualCol else visualCol
-                    val cell = gridModel.cells[row * 7 + weekday]
-                    cell.day?.let { currentOnDayClick(it) }
-                }
-            }
-    ) {
-        val cellSizePx = ((size.width - 6f * gapPx) / 7f).coerceAtLeast(0f)
-        if (cellSizePx <= 0f) return@Canvas
+    ) { measurables, constraints ->
+        val widthPx = constraints.maxWidth
+        val cellSizePx = ((widthPx - 6f * gapPx) / 7f).coerceAtLeast(0f)
+        val heightPx = (gridModel.weeks * cellSizePx + (gridModel.weeks - 1).coerceAtLeast(0) * gapPx)
+            .roundToInt()
+            .coerceAtLeast(0)
+        val cellDim = cellSizePx.roundToInt().coerceAtLeast(0)
+        val childConstraints = Constraints.fixed(cellDim, cellDim)
+        val placeables = measurables.map { it.measure(childConstraints) }
         val stride = cellSizePx + gapPx
-        val cellSize = Size(cellSizePx, cellSizePx)
-        val cornerRadius = CornerRadius(cornerPx, cornerPx)
-        val halfBorder = borderPx / 2f
-        val borderSize = Size(
-            (cellSizePx - borderPx).coerceAtLeast(0f),
-            (cellSizePx - borderPx).coerceAtLeast(0f)
-        )
-        val borderCornerRadius = CornerRadius(
-            (cornerPx - halfBorder).coerceAtLeast(0f),
-            (cornerPx - halfBorder).coerceAtLeast(0f)
-        )
-        val nativeCanvas = drawContext.canvas.nativeCanvas
-
-        for (week in 0 until gridModel.weeks) {
-            val top = week * stride
-            val rowBase = week * 7
-            for (weekday in 0..6) {
-                val cell = gridModel.cells[rowBase + weekday]
-                val visualCol = if (isRtl) 6 - weekday else weekday
-                val left = visualCol * stride
-
-                if (cell.fillColor.alpha > 0f) {
-                    drawRoundRect(
-                        color = cell.fillColor,
-                        topLeft = Offset(left, top),
-                        size = cellSize,
-                        cornerRadius = cornerRadius
-                    )
-                }
-
-                if (cell.date == selectedDate) {
-                    drawRoundRect(
-                        color = selectedRing,
-                        topLeft = Offset(left + halfBorder, top + halfBorder),
-                        size = borderSize,
-                        cornerRadius = borderCornerRadius,
-                        style = selectedStroke
-                    )
-                }
-
-                // The day of the month, so a square can be found by date rather
-                // than by counting along a row. Drawn in the ink the square's own
-                // fill was picked to carry, so it stays legible from the palest
-                // out-of-range orange to the deepest in-range green.
-                if (cell.inWindow) {
-                    textPaint.color = if (cell.day != null) filledInkArgb else emptyInkArgb
-                    nativeCanvas.drawText(
-                        cell.dayLabel,
-                        left + cellSizePx / 2f,
-                        top + cellSizePx / 2f + textBaselineOffset,
-                        textPaint
-                    )
-                }
+        layout(widthPx, heightPx) {
+            placeables.forEachIndexed { index, placeable ->
+                val cell = gridModel.interactiveCells[index]
+                placeable.placeRelative(
+                    x = (cell.weekday * stride).roundToInt(),
+                    y = (cell.week * stride).roundToInt()
+                )
             }
         }
     }
