@@ -32,6 +32,8 @@ import tk.glucodata.MultiSensorSelection
 import tk.glucodata.Notify
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.SensorIdentity
+import tk.glucodata.data.PreviousSensors
+import tk.glucodata.data.previousSeries
 import tk.glucodata.data.GlucoseRepository
 import tk.glucodata.data.HistorySync
 import tk.glucodata.data.journal.AapsJournalImport
@@ -377,6 +379,25 @@ class DashboardViewModel(
 
     private val _unit = MutableStateFlow("mg/dL")
     val unit = _unit.asStateFlow()
+
+    // Separate from the peer snapshots used by the hero, predictions and recent rows.
+    internal val previousChart = combine(
+        _availableSensorIds, _selectedSensorIds, PreviousSensors.hidden, _liveTailStart, _chartWindow,
+    ) { available, selected, hidden, tailStart, window ->
+        val active = available + selected + PreviousSensors.currentIds()
+        val excluded = active + hidden
+        val tail = historyRepository.previousChartPoints(tailStart, Long.MAX_VALUE, excluded)
+        val older = TimelineWindowPolicy.olderWindow(tailStart, window)
+        val points = if (older == null) tail else combine(
+            historyRepository.previousChartPoints(older.first, older.last, excluded), tail,
+        ) { past, recent -> past + recent }
+        combine(points.distinctUntilChanged(), _unit) { rows, unit ->
+            tk.glucodata.ui.PreviousChart(
+                previousSeries(rows.inDisplayUnit(unit), selected),
+                hidden.filter { PreviousSensors.eligible(it, active) }, unit,
+            )
+        }
+    }.flatMapLatest { it }.flowOn(Dispatchers.IO)
 
     private val _targetLow = MutableStateFlow(70f)
     val targetLow = _targetLow.asStateFlow()

@@ -9,6 +9,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.transform
@@ -1514,6 +1515,65 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return rows
     }
 
+    internal fun previousSensors() = dao.sensorSummaries().map { rows ->
+        PreviousSensors.list(rows, PreviousSensors.currentIds())
+    }.flowOn(Dispatchers.IO)
+
+    /** Only query the names present in this chart window. Never feed these rows to live selection. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun previousChartPoints(start: Long, end: Long, excluded: Collection<String>) =
+        dao.localSensorIds(start, end).distinctUntilChanged().flatMapLatest { ids ->
+            val serials = ids.filter { PreviousSensors.eligible(it, excluded) }
+            if (serials.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+            else withSealedDisplay(serials, start, withUncertainty(serials, start, end) { rows, uncertainty ->
+                mapReadings(rows, uncertainty)
+            }, end)
+        }.flowOn(Dispatchers.IO)
+
+    /** One-shot notification lookup, without installing chart observers for each refresh. */
+    internal suspend fun previousNotificationPoints(start: Long, excluded: Collection<String>): List<GlucosePoint> {
+        val serials = dao.localSensorIdsSince(start).filter { PreviousSensors.eligible(it, excluded) }
+        if (serials.isEmpty()) return emptyList()
+        val rows = uncertaintyDao.getReadingsWithUncertainty(serials, start)
+        return mapReadings(rows.map { it.toReading() }, rows.indexedUncertainty(), displayRecordsFor(start))
+    }
+
+    internal suspend fun exportPreviousSensor(sensor: PreviousSensor, writer: java.io.Writer) {
+        val (readings, records) = database.withTransaction {
+            dao.getReadingsBetweenForSensors(sensor.serials, sensor.firstMs, sensor.lastMs) to
+                displayDao.getBetween(ReadingDisplay.minuteOf(sensor.firstMs), sensor.lastMs)
+        }
+        check(readings.isNotEmpty())
+        writeSensorHistory(writer, readings, records)
+    }
+
+    /** Re-check the dialog snapshot under the same writer lock used for disconnect. */
+    internal suspend fun removePreviousSensor(
+        sensor: PreviousSensor,
+        current: () -> List<String> = PreviousSensors::currentIds,
+    ) = withContext(Dispatchers.IO) {
+        batchWriter.exclusive {
+            // A write accepted since the user opened the dialog must not be discarded.
+            check(batchWriter.waiting(batchWriter.ticket()).none { SensorIdentity.matches(it.sensorSerial, sensor.id) })
+            database.withTransaction {
+                val active = current()
+                check(PreviousSensors.eligible(sensor.id, active))
+                for (row in sensor.rows) {
+                    check(PreviousSensors.eligible(row.sensorSerial, active))
+                    check(dao.getCountForSensor(row.sensorSerial) == row.readings &&
+                        dao.getLatestReadingForSensor(row.sensorSerial)?.timestamp == row.lastMs)
+                }
+                deleteHistoryRows(sensor.serials, sensor.serials + sensor.id)
+            }
+        }
+    }
+
+    private suspend fun deleteHistoryRows(serials: List<String>, owners: List<String> = serials) {
+        serials.forEach { dao.deleteForSensor(it) }
+        uncertaintyDao.deleteForSensors(serials)
+        displayDao.deleteForSensors(owners)
+    }
+
     /**
      * Display/history UI query for a bounded set of live sensors. This keeps
      * peer dashboard charts off the all-sensor Room stream while preserving
@@ -2498,9 +2558,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             try {
                 batchWriter.exclusive {
                     database.withTransaction {
-                        targets.forEach { dao.deleteForSensor(it) }
-                        uncertaintyDao.deleteForSensors(targets)
-                        displayDao.deleteForSensors(targets)
+                        deleteHistoryRows(targets)
                     }
                     batchWriter.discard(targets, ticket)
                 }

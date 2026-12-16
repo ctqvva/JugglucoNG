@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package tk.glucodata.ui
 
@@ -217,6 +217,7 @@ private fun String.capitalize(): String {
 
 @Composable
 fun SensorScreen(
+    onPreviousSensors: () -> Unit = {},
     onNavigateToMqAccount: () -> Unit = {},
     onNavigateToReadiness: () -> Unit = {},
     viewModel: tk.glucodata.ui.viewmodel.SensorViewModel = viewModel(),
@@ -477,7 +478,7 @@ fun SensorScreen(
                     .padding(bottom = TabScreenDefaults.BottomPadding)
             ) {
                 Spacer(modifier = Modifier.height(TabScreenDefaults.Gutter))
-                TabScreenHeader(title = stringResource(R.string.sensors_title))
+                SensorsHeader(if (restrictedLocked) null else onPreviousSensors)
                 if (!restrictedLocked) {
                     SensorsCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
                 }
@@ -503,7 +504,7 @@ fun SensorScreen(
             ) {
                 // Scrollable header
                 item {
-                    TabScreenHeader(title = stringResource(R.string.sensors_title))
+                    SensorsHeader(if (restrictedLocked) null else onPreviousSensors)
                 }
                 if (!restrictedLocked) {
                     item {
@@ -545,6 +546,20 @@ fun SensorScreen(
                     contentDescription = null,
                     modifier = Modifier.size(24.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensorsHeader(onPreviousSensors: (() -> Unit)?) {
+    TabScreenHeader(title = stringResource(R.string.sensors_title)) {
+        if (onPreviousSensors != null) {
+            val label = stringResource(R.string.previous_sensors)
+            tk.glucodata.ui.components.IconButtonTooltip(label) {
+                IconButton(onClick = onPreviousSensors, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Symbols.HistoryFilled, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

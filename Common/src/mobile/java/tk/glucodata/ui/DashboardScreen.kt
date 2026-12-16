@@ -323,6 +323,17 @@ fun DashboardScreen(
                 }
         } ?: MultiSensorDisplayData.EMPTY
     }
+    val availableSensors by viewModel.availableSensorIds.collectAsStateWithLifecycle()
+    val archive by viewModel.previousChart.collectAsStateWithLifecycle(PreviousChart())
+    val previous = remember(archive, availableSensors, selectedSensorIds, sensorName, unit) {
+        if (archive.unit == unit) archive.excluding(availableSensors + selectedSensorIds + sensorName)
+        else PreviousChart()
+    }
+    val chartHistory = remember(glucoseHistory, previous.hidden) { previous.visible(glucoseHistory) }
+    val chartSensors = remember(multiSensorDisplay, previous) {
+        if (previous.series.isEmpty()) multiSensorDisplay
+        else multiSensorDisplay.copy(previousSeries = previous.series)
+    }
     val graphLow by viewModel.graphLow.collectAsStateWithLifecycle()
     val graphHigh by viewModel.graphHigh.collectAsStateWithLifecycle()
     val targetLow by viewModel.targetLow.collectAsStateWithLifecycle()
@@ -401,7 +412,6 @@ fun DashboardScreen(
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val activeSensorList by viewModel.activeSensorList.collectAsStateWithLifecycle()
-    val availableSensors by viewModel.availableSensorIds.collectAsStateWithLifecycle()
     val canManageSensorsHere = !restrictedMode.locked && availableSensors.size > 1
     var sensorControlsExpanded by remember { mutableStateOf(false) }
     val sensorControlsExpansion = rememberSensorCardExpansion(canManageSensorsHere && sensorControlsExpanded)
@@ -1876,12 +1886,12 @@ fun DashboardScreen(
                                             { compact -> VoiceReadingsChartPill(voice, compact) }
                                         },
                                         modifier = Modifier.fillMaxSize(),
-                                        glucoseHistory = glucoseHistory,
+                                        glucoseHistory = chartHistory,
                                         selectionRevision = loadedHistory.selectionRevision,
                                         primarySensorId = sensorName,
                                         dataBounds = chartDataBounds,
                                         onVisibleRangeChanged = viewModel::onChartViewportChanged,
-                                        multiSensorDisplay = multiSensorDisplay,
+                                        multiSensorDisplay = chartSensors,
                                         mainSensorOwnership = mainSensorOwnership,
                                         peerPredictionSeries = peerPredictionSeries,
                                         journalMarkers = journalChartMarkers,
@@ -2153,12 +2163,12 @@ fun DashboardScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(bottom = 0.dp),
-                                        glucoseHistory = glucoseHistory,
+                                        glucoseHistory = chartHistory,
                                         selectionRevision = loadedHistory.selectionRevision,
                                         primarySensorId = sensorName,
                                         dataBounds = chartDataBounds,
                                         onVisibleRangeChanged = viewModel::onChartViewportChanged,
-                                        multiSensorDisplay = multiSensorDisplay,
+                                        multiSensorDisplay = chartSensors,
                                         mainSensorOwnership = mainSensorOwnership,
                                         peerPredictionSeries = peerPredictionSeries,
                                         journalMarkers = journalChartMarkers,

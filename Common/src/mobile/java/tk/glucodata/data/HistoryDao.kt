@@ -230,6 +230,23 @@ interface HistoryDao {
         limit: Int,
     ): List<DeletedHistoryReading>
 
+    @Query("""
+        SELECT sensorSerial, MIN(timestamp) AS firstMs, MAX(timestamp) AS lastMs, COUNT(*) AS readings
+        FROM history_readings GROUP BY sensorSerial
+        HAVING SUM(CASE WHEN source = 'sensor' THEN 1 ELSE 0 END) > 0
+        ORDER BY sensorSerial
+    """)
+    fun sensorSummaries(): Flow<List<SensorHistorySummary>>
+
+    @Query("""
+        SELECT DISTINCT sensorSerial FROM history_readings
+        WHERE timestamp BETWEEN :start AND :end AND source = 'sensor' ORDER BY sensorSerial
+    """)
+    fun localSensorIds(start: Long, end: Long): Flow<List<String>>
+
+    @Query("SELECT DISTINCT sensorSerial FROM history_readings WHERE timestamp >= :start AND source = 'sensor'")
+    suspend fun localSensorIdsSince(start: Long): List<String>
+
     // ── Cleanup queries ──
 
     @Query("DELETE FROM history_readings WHERE sensorSerial = :serial")

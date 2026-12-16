@@ -3803,4 +3803,8 @@
     <string name="heart_rate_tooltip_value">%1$d 次/分 (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d 次/分</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">以往的传感器</string>
+    <string name="previous_sensor_visible">在图表上显示</string>
+    <string name="sensor_line_labels">曲线上的传感器标签</string>
+    <string name="previous_sensor_delete_confirm">要删除本机上 %1$s 的所有葡萄糖读数和已保存的显示值吗？该传感器将从列表中移除。此操作无法撤销。</string>
 </resources>

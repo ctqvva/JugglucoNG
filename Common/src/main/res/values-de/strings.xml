@@ -3754,4 +3754,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="heart_rate_tooltip_value">%1$d S/min (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d S/min</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Frühere Sensoren</string>
+    <string name="previous_sensor_visible">In Diagrammen anzeigen</string>
+    <string name="sensor_line_labels">Sensorbezeichnungen an Kurven</string>
+    <string name="previous_sensor_delete_confirm">Alle lokalen Glukosemesswerte und gespeicherten Anzeigewerte für %1$s löschen? Der Sensor wird aus dieser Liste entfernt. Dies kann nicht rückgängig gemacht werden.</string>
 </resources>

@@ -324,8 +324,10 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes,
     )
     val renderData = smooth(inputs.safeData)
-    val peerChartSeries = inputs.multiSensorDisplay.series.mapNotNull { series ->
-        if (series.points.size < 2) return@mapNotNull null
+    val display = inputs.multiSensorDisplay
+    val chartSeries = PreviousChart(display.previousSeries).supplement(inputs.safeData, display)
+    val peerChartSeries = chartSeries.series.mapNotNull { series ->
+        if (series.points.isEmpty()) return@mapNotNull null
         PeerSensorChartSeries(
             sensorId = series.sensorId,
             viewMode = series.viewMode,
@@ -1380,6 +1382,20 @@ fun InteractiveGlucoseChart(
     val renderData = resolution.renderData
     val peerChartSeries = resolution.peerChartSeries
     val chartModel = resolution.chartModel
+    val showSensorLabels = SensorLineLabels.enabled
+    val labels = remember(chartModel, showSensorLabels) {
+        if (showSensorLabels) sensorLabels(chartModel) else emptyList()
+    }
+    val labelSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val labelInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val sensorLabelPaint = remember(graphFont, axisLabelTextPx, labelInk) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = graphFont
+            textSize = axisLabelTextPx
+            color = labelInk.toArgb()
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
     val renderedInputs = resolution.inputs ?: resolutionInputs
     val primarySerial = renderedInputs.primarySerial
     val primaryIdentityColor = Color(renderedInputs.primaryColorArgb)
@@ -3557,6 +3573,11 @@ fun InteractiveGlucoseChart(
                         drawPath(reusablePath, primaryColor, style = glucoseSampleStyle(dots, mainStroke))
                     }
                     drawIsolated(mainRun, primaryColor, mainStroke)
+                }
+
+                if (selection == null) {
+                    drawSensorLabels(labels, dataWidth, chartHeight, ::timeToDataX, ::valToY,
+                        sensorLabelPaint, labelSurface, labelInk)
                 }
 
                 fun addSmoothedPredictionOffsets(path: Path, samples: List<Offset>, moveToFirst: Boolean) {

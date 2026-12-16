@@ -3,6 +3,39 @@ package tk.glucodata.ui
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
 
+/** Supplemental traces are only the parts missing from the merged timeline. */
+internal data class PreviousChart(
+    val series: List<PeerSensorSeries> = emptyList(),
+    val hidden: List<String> = emptyList(),
+    val unit: String = "",
+) {
+    fun visible(points: List<GlucosePoint>): List<GlucosePoint> {
+        if (hidden.isEmpty()) return points
+        val skip = HashMap<String?, Boolean>()
+        return points.filterNot { point ->
+            skip.getOrPut(point.sensorSerial) { hidden.any { SensorIdentity.matches(it, point.sensorSerial) } }
+        }
+    }
+
+    /** Recheck a retained Room emission against the current selection on return from setup. */
+    fun excluding(active: List<String>) = copy(
+        series = series.filterNot { peer -> active.any { SensorIdentity.matches(it, peer.sensorId) } },
+        hidden = hidden.filterNot { id -> active.any { SensorIdentity.matches(it, id) } },
+    )
+
+    fun supplement(merged: List<GlucosePoint>, live: MultiSensorDisplayData): MultiSensorDisplayData {
+        if (series.isEmpty()) return live
+        val covered = merged.groupBy { it.sensorSerial }
+        val extra = series.mapNotNull { peer ->
+            val existing = covered.filterKeys { SensorIdentity.matches(it, peer.sensorId) }
+                .values.flatten().mapTo(HashSet()) { it.timestamp }
+            val missing = peer.points.filterNot { it.timestamp in existing }
+            if (missing.isEmpty()) null else peer.copy(points = missing)
+        }
+        return if (extra.isEmpty()) live else live.copy(series = live.series + extra)
+    }
+}
+
 /**
  * One peer sensor's display-ready history.
  *
@@ -33,7 +66,9 @@ data class MultiSensorDisplayData(
     val bucketLookup: Map<Long, List<GlucosePoint>>,
     /** The selected main sensor's own rows, independent of chart ownership. */
     val primarySeries: PeerSensorSeries? = null,
-    val unit: String? = null
+    val unit: String? = null,
+    /** Chart-only inputs. Excluded from current peers, minute buckets and prediction. */
+    val previousSeries: List<PeerSensorSeries> = emptyList(),
 ) {
     val isEmpty: Boolean get() = series.isEmpty()
 

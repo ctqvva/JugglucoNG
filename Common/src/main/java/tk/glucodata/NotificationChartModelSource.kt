@@ -42,6 +42,7 @@ object NotificationChartModelSource {
         peers: List<NotificationChartDrawer.PeerSeries>,
         startTimeMs: Long,
         allowCalibration: Boolean = true,
+        includePrevious: Boolean = false,
     ): HistoryChartModel? {
         val primary = primarySensorId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (primaryPoints.isEmpty() && peers.isEmpty()) return null
@@ -61,7 +62,11 @@ object NotificationChartModelSource {
                 points = smoothPoints(primaryPoints, smoothingMinutes, collapse),
             )
         )
-        peers.forEach { peer ->
+        // Chart only. Retired sensors must never supply current values, trends or forecasts.
+        val previous = if (includePrevious) HistoryRepositoryAccess.previousChartSeries(
+            startTimeMs, Applic.unit == 1, listOf(primary) + peers.map { it.sensorId },
+        ) else emptyList()
+        (peers + previous).forEach { peer ->
             inputs.add(
                 HistoryChartModelBuilder.SeriesInput(
                     sensorId = peer.sensorId,

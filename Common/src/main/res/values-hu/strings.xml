@@ -3710,4 +3710,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d bpm</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Korábbi szenzorok</string>
+    <string name="previous_sensor_visible">Megjelenítés a grafikonokon</string>
+    <string name="sensor_line_labels">Szenzorcímkék a görbéken</string>
+    <string name="previous_sensor_delete_confirm">Törli a(z) %1$s összes helyi glükózmérését és mentett kijelzett értékét? A szenzor eltűnik a listáról. A törlés nem vonható vissza.</string>
 </resources>

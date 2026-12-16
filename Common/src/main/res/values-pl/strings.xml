@@ -3702,4 +3702,8 @@
     <string name="heart_rate_tooltip_value">%1$d ud/min (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d ud/min</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Poprzednie sensory</string>
+    <string name="previous_sensor_visible">Pokaż na wykresach</string>
+    <string name="sensor_line_labels">Etykiety sensorów na liniach wykresu</string>
+    <string name="previous_sensor_delete_confirm">Usunąć wszystkie lokalne odczyty glukozy i zapisane wartości wyświetlane dla %1$s? Sensor zniknie z tej listy. Tej czynności nie można cofnąć.</string>
 </resources>
