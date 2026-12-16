@@ -168,7 +168,8 @@ private fun HistoryRoute(
     // swap — loaded around the chart's viewport plus the live tail. The chart
     // reports where it is looking through onVisibleRangeChanged and the view
     // model loads accordingly; the store's ends come from timelineExtents.
-    val glucoseHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val loadedHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val glucoseHistory = loadedHistory.points
     val timelineExtents by dashboardViewModel.timelineExtents.collectAsStateWithLifecycle()
     val unit by dashboardViewModel.unit.collectAsStateWithLifecycle()
     val viewMode by dashboardViewModel.viewMode.collectAsStateWithLifecycle()
@@ -224,6 +225,7 @@ private fun HistoryRoute(
 
     HistoryBrowseScreen(
         glucoseHistory = glucoseHistory,
+        selectionRevision = loadedHistory.selectionRevision,
         unit = unit,
         viewMode = viewMode,
         sensorId = sensorName,
@@ -353,7 +355,8 @@ private fun JournalRoute(
     useStatusBarsPadding: Boolean = true,
     bottomContentPadding: Dp = 104.dp
 ) {
-    val glucoseHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val loadedHistory by dashboardViewModel.glucoseHistory.collectAsStateWithLifecycle()
+    val glucoseHistory = loadedHistory.points
     val timelineExtents by dashboardViewModel.timelineExtents.collectAsStateWithLifecycle()
     // The ledger's readings come from bounded reads around the entries, not from
     // the loaded list; nothing else needs them, so they start with this screen.
@@ -427,6 +430,7 @@ private fun JournalRoute(
 
     JournalScreen(
         glucoseHistory = glucoseHistory,
+        selectionRevision = loadedHistory.selectionRevision,
         unit = unit,
         viewMode = viewMode,
         graphLow = graphLow,
@@ -861,10 +865,26 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
         }
     }
 
-    LifecycleStartEffect(currentRoute, dashboardViewModel) {
-        dashboardViewModel.setCollectionMode(collectionModeForRoute(currentRoute))
+    val targetCollectionMode = collectionModeForRoute(currentRoute)
+    LifecycleStartEffect(targetCollectionMode, dashboardViewModel) {
+        dashboardViewModel.setCollectionMode(targetCollectionMode)
         onStopOrDispose {
             dashboardViewModel.setCollectionMode(DashboardViewModel.CollectionMode.INACTIVE)
+        }
+    }
+    // Keep collection jobs alive across same-mode routes (e.g. settings/alerts -> dashboard),
+    // but refresh dashboard settings off-main so edits saved outside DashboardViewModel
+    // (such as very-low/very-high alert thresholds) propagate immediately.
+    var lastSettingsRoute by remember { mutableStateOf(currentRoute) }
+    var lastSettingsCollectionMode by remember { mutableStateOf(targetCollectionMode) }
+    LaunchedEffect(currentRoute, targetCollectionMode, dashboardViewModel) {
+        val routeChanged = currentRoute != lastSettingsRoute
+        val sameActiveMode = targetCollectionMode != DashboardViewModel.CollectionMode.INACTIVE &&
+            targetCollectionMode == lastSettingsCollectionMode
+        lastSettingsRoute = currentRoute
+        lastSettingsCollectionMode = targetCollectionMode
+        if (routeChanged && sameActiveMode) {
+            dashboardViewModel.refreshSettings()
         }
     }
 

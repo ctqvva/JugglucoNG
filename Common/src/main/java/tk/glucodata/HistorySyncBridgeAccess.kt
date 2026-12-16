@@ -74,6 +74,11 @@ object HistorySyncBridgeAccess {
             }
     }
 
+    fun primaryChanged(serial: String) {
+        runCatching { bridge?.primaryChanged(serial) }
+            .onFailure { Log.stack(TAG, "primaryChanged failed", it) }
+    }
+
     @JvmStatic
     fun markSensorReset(serial: String?) {
         if (serial.isNullOrBlank()) return

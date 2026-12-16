@@ -1080,10 +1080,8 @@ public class NotificationChartDrawer {
         // Lanes beside the main run first, underneath it. For the primary that
         // is the other signal and the source behind a calibration, drawn as the
         // legacy lanes were; for a peer it is its other signal, drawn as a
-        // fainter pass of the same subtle treatment. The preview lane is the
-        // caller's, drawn separately so it sits under everything.
+        // fainter pass of the same subtle treatment.
         for (tk.glucodata.chart.ChartLane lane : series.getSecondaryLanes()) {
-            if (lane.getKind() == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) continue;
             for (tk.glucodata.chart.ChartRun run : lane.getRuns()) {
                 List<tk.glucodata.chart.ChartPointModel> pts = run.getPoints();
                 if (pts.size() < 2) continue;
@@ -1093,7 +1091,14 @@ public class NotificationChartDrawer {
                     timestamps.add(p.getTimestamp());
                     values.add(p.getValue());
                 }
-                if (series.isPrimary()) {
+                if (lane.getKind() == tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) {
+                    linePaint.setStrokeWidth(baseStrokeWidth);
+                    drawNotificationSourceSeries(
+                            canvas, linePaint, timestamps, values, startTime, chartDuration, chartLeft, chartBottom,
+                            chartWidth, chartHeight, minY, yRange, targetLow, targetHigh, veryLowThreshold,
+                            veryHighThreshold, isMmol, series.isPrimary() ? mainLineColor : series.getColorArgb(),
+                            false, 0, 0.45f, 0.45f, 0.5f);
+                } else if (series.isPrimary()) {
                     // The legacy lane colours, by the same table the legacy lanes
                     // used: which lane is the secondary grey and which the
                     // tertiary depends on the view mode and whether a calibration
@@ -2787,26 +2792,6 @@ public class NotificationChartDrawer {
 
         // Draw the primary line from the model — values and look already decided.
         if (modelDrivesPrimary) {
-            // The calibration preview underneath, where the model has one: the
-            // live calibration where it differs from the frozen line, faint and
-            // thin so it never reads as the value.
-            for (tk.glucodata.chart.ChartLane lane : model.getPrimary().getSecondaryLanes()) {
-                if (lane.getKind() != tk.glucodata.chart.ChartLaneKind.CALIBRATION_PREVIEW) continue;
-                float baseStroke = linePaint.getStrokeWidth();
-                for (tk.glucodata.chart.ChartRun run : lane.getRuns()) {
-                    List<tk.glucodata.chart.ChartPointModel> pts = run.getPoints();
-                    if (pts.size() < 2) continue;
-                    ArrayList<Long> ts = new ArrayList<>(pts.size());
-                    ArrayList<Float> vs = new ArrayList<>(pts.size());
-                    for (tk.glucodata.chart.ChartPointModel p : pts) { ts.add(p.getTimestamp()); vs.add(p.getValue()); }
-                    drawNotificationSourceSeries(
-                            canvas, linePaint, ts, vs, startTime, chartDuration, chartLeft, chartBottom,
-                            chartWidth, chartHeight, minY, yRange, targetLow, targetHigh, veryLowThreshold,
-                            veryHighThreshold, isMmol, lineColor, false, primaryIdentityColor,
-                            0.45f, 0.45f, 0.5f);
-                }
-                linePaint.setStrokeWidth(baseStroke);
-            }
             paintRuns(canvas, linePaint, model.getPrimary(), startTime, chartDuration, chartLeft, chartBottom,
                     chartWidth, chartHeight, minY, yRange, targetLow, targetHigh, veryLowThreshold,
                     veryHighThreshold, isMmol, isDark, lineColor, lineColorSecondary, lineColorTertiary, viewMode,

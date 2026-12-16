@@ -20,5 +20,7 @@ object MobileHistorySyncBridge : HistorySyncBridge {
 
     override fun mergeFullSyncForSensor(serial: String) = HistorySync.mergeFullSyncForSensor(serial)
 
+    override fun primaryChanged(serial: String) = HistoryRepository.requestPrimaryChange(serial)
+
     override fun markSensorReset(serial: String) = HistorySync.markSensorReset(serial)
 }

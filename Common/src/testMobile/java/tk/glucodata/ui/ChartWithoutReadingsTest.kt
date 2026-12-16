@@ -86,6 +86,7 @@ class ChartWithoutReadingsTest {
             DashboardChartSection(
                 modifier = Modifier.fillMaxWidth().height(480.dp),
                 glucoseHistory = emptyList(),
+                selectionRevision = 0L,
                 graphLow = 2f,
                 graphHigh = 12f,
                 targetLow = 3.9f,
@@ -280,6 +281,7 @@ class ChartWithoutReadingsTest {
         DashboardChartSection(
             modifier = Modifier.fillMaxWidth().height(480.dp),
             glucoseHistory = emptyList(),
+            selectionRevision = 0L,
             graphLow = 2f,
             graphHigh = 12f,
             targetLow = 3.9f,

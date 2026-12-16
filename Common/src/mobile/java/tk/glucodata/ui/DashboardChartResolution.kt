@@ -41,16 +41,22 @@ internal class ChartResolutionInputs(
     val hideInitialWhenCalibrated: Boolean,
     val primarySerial: String?,
     val primaryColorArgb: Int,
+    val isMmol: Boolean = true,
+    val settlingDisplay: Boolean = false,
+    val selectionRevision: Long = -1L,
 ) {
-    /** A snapshot for a previous selection cannot replace the current chart. */
-    fun isCoherent(): Boolean = primarySerial == null || (
-        multiSensorDisplay.primarySeries?.let {
-            tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
-        } != false &&
+/** A settling or stale selection snapshot cannot replace the current chart. */
+fun isCoherent(): Boolean =
+    !settlingDisplay && (
+        primarySerial == null || (
+            multiSensorDisplay.primarySeries?.let {
+                tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
+            } != false &&
             multiSensorDisplay.series.none {
                 tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
             }
         )
+    )
 
     fun sameAs(other: ChartResolutionInputs): Boolean =
         safeData === other.safeData &&
@@ -59,10 +65,13 @@ internal class ChartResolutionInputs(
             graphCollapseMinutes == other.graphCollapseMinutes &&
             mainSensorOwnership === other.mainSensorOwnership &&
             calibrationRevision == other.calibrationRevision &&
+            selectionRevision == other.selectionRevision &&
+            settlingDisplay == other.settlingDisplay &&
             viewMode == other.viewMode &&
             hasCalibration == other.hasCalibration &&
             hideInitialWhenCalibrated == other.hideInitialWhenCalibrated &&
             primarySerial == other.primarySerial &&
+            isMmol == other.isMmol &&
             primaryColorArgb == other.primaryColorArgb
 }
 
@@ -160,6 +169,11 @@ internal fun rememberChartResolution(
         val startedMs = android.os.SystemClock.elapsedRealtime()
         val resolution = recentChartResolutions.get(inputs)
             ?: withContext(Dispatchers.Default) { resolve(inputs) }
+        // A calibration may have changed during the background build, before
+        // Compose has observed it and cancelled this effect.
+        if (!tk.glucodata.data.calibration.CalibrationManager.canPresent(inputs.calibrationRevision)) {
+            return@LaunchedEffect
+        }
         recentChartResolutions.put(inputs, resolution)
         traceLiveEdge(inputs, android.os.SystemClock.elapsedRealtime() - startedMs, restarts[0] - 1)
         restarts[0] = 0
