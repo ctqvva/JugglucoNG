@@ -139,6 +139,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -589,17 +590,16 @@ private fun PreviewWindowNavigator(
                 .fillMaxWidth()
                 .height(PreviewWindowHeight)
         ) {
-            // Static 24h trace layer: rasterized into an ImageBitmap inside drawWithCache so
-            // panning within the 24h window blits one cached texture instead of re-tessellating
-            // a 1,440-point stroked gradient Path in RenderThread on every frame.
+            // Static 24h trace layer: cache the decimated Path/Brush in drawWithCache inside its
+            // own hardware graphicsLayer so panning within the 24h window replays without
+            // rebuilding, and shifting previewCenterTime during zoom never allocates an ImageBitmap.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .graphicsLayer()
                     .drawWithCache {
-                        val bmpWidth = size.width.roundToInt()
-                        val bmpHeight = size.height.roundToInt()
-                        if (renderData.isEmpty() || bmpWidth <= 0 || bmpHeight <= 0) {
+                        if (renderData.isEmpty() || size.width <= 0f || size.height <= 0f) {
                             return@drawWithCache onDrawBehind {}
                         }
                         val previewCenterTime = previewCenterTimeState.value
@@ -715,10 +715,7 @@ private fun PreviewWindowNavigator(
                         previewRun.flush()
                         val isolated = if (!dots) previewRun.isolatedPoints else emptyList()
 
-                        val cachedBitmap = androidx.compose.ui.graphics.ImageBitmap(bmpWidth, bmpHeight)
-                        val offscreenCanvas = androidx.compose.ui.graphics.Canvas(cachedBitmap)
-                        val offscreenScope = androidx.compose.ui.graphics.drawscope.CanvasDrawScope()
-                        offscreenScope.draw(this, layoutDirection, offscreenCanvas, size) {
+                        onDrawBehind {
                             drawRoundRect(
                                 color = targetBandColor,
                                 topLeft = bandTopLeft,
@@ -733,10 +730,6 @@ private fun PreviewWindowNavigator(
                             for (i in isolated.indices) {
                                 drawCircle(brush = rangeBrush, radius = previewStroke / 2f, center = isolated[i])
                             }
-                        }
-
-                        onDrawBehind {
-                            drawImage(cachedBitmap)
                         }
                     }
             )
@@ -1765,7 +1758,7 @@ fun InteractiveGlucoseChart(
         return previewCenterTimeForWindowEnd(liveEndTimeFor(latestTimestamp, durationMillis))
     }
 
-    var preZoomDuration by rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
+    val preZoomDurationState = rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
     val centerTimeState = rememberSaveable { mutableLongStateOf(now - visibleDurationState.longValue / 2) }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTimeState, visibleDurationState)
     val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
@@ -2170,36 +2163,28 @@ fun InteractiveGlucoseChart(
         }
     }
 
-    val displayYMinAnim = remember { Animatable(automaticYRangeState.value.min) }
-    val displayYMaxAnim = remember { Animatable(automaticYRangeState.value.max) }
-    LaunchedEffect(automaticYRangeState) {
-        val yRangeSpring = spring<Float>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        )
-        snapshotFlow { automaticYRangeState.value to isYAxisAdjustingState.value }.collectLatest { (target, adjusting) ->
-            if (adjusting) {
-                displayYMinAnim.snapTo(target.min)
-                displayYMaxAnim.snapTo(target.max)
-            } else {
-                val minJob = launch { displayYMinAnim.animateTo(target.min, yRangeSpring) }
-                val maxJob = launch { displayYMaxAnim.animateTo(target.max, yRangeSpring) }
-                minJob.join()
-                maxJob.join()
-            }
-        }
-    }
-    fun readRenderedYMin(): Float = if (isYAxisAdjustingState.value) baselineYMinState.floatValue else displayYMinAnim.value
-    fun readRenderedYMax(): Float = if (isYAxisAdjustingState.value) baselineYMaxState.floatValue else displayYMaxAnim.value
+    val displayYMinState = rememberChartSpringState(
+        targetProvider = { automaticYRangeState.value.min },
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessLow,
+        snapImmediatelyProvider = { isYAxisAdjustingState.value },
+    )
+    val displayYMaxState = rememberChartSpringState(
+        targetProvider = { automaticYRangeState.value.max },
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessLow,
+        snapImmediatelyProvider = { isYAxisAdjustingState.value },
+    )
+    fun readRenderedYMin(): Float = if (isYAxisAdjustingState.value) baselineYMinState.floatValue else displayYMinState.value
+    fun readRenderedYMax(): Float = if (isYAxisAdjustingState.value) baselineYMaxState.floatValue else displayYMaxState.value
 
-    // Smooth zoom animation (same spring physics, read only inside Draw/overlay scopes).
-    val animatedVisibleDurationAnim = remember { Animatable(visibleDurationState.longValue.toFloat()) }
-    LaunchedEffect(Unit) {
-        val zoomSpring = spring<Float>(stiffness = Spring.StiffnessMedium)
-        snapshotFlow { visibleDurationState.longValue.toFloat() }.collectLatest { target ->
-            animatedVisibleDurationAnim.animateTo(target, zoomSpring)
-        }
-    }
+    // Smooth zoom animation (same spring physics as animateFloatAsState, advancing continuously
+    // across 120Hz/240Hz pinch/drag updates without resetting velocity or startTimeNanos).
+    val animatedVisibleDurationState = rememberChartSpringState(
+        targetProvider = { visibleDurationState.longValue.toFloat() },
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
 
     // Record the main value for the minutes actually on screen.
     //
@@ -2371,7 +2356,7 @@ fun InteractiveGlucoseChart(
         val duration = ((endMillis - startMillis) * 3L)
             .coerceIn(minDuration, (visibleDurationState.longValue / 2L).coerceAtLeast(minDuration))
         val center = ((startMillis + endMillis) / 2L).coerceAtMost(maxAllowedCenterTime(duration))
-        preZoomDuration = 0L
+        preZoomDurationState.longValue = 0L
         visibleDurationState.longValue = duration
         centerTimeState.longValue = center
         previewCenterTimeState.longValue = previewCenterTimeContainingViewport(
@@ -2990,12 +2975,12 @@ fun InteractiveGlucoseChart(
                                     if (isOneFingerZoom) {
                                         cancelPendingTimelineTap()
                                         // DOUBLE TAP TOGGLE ZOOM
-                                        if (preZoomDuration > 0) {
-                                            visibleDurationState.longValue = preZoomDuration
-                                            preZoomDuration = 0L
+                                        if (preZoomDurationState.longValue > 0) {
+                                            visibleDurationState.longValue = preZoomDurationState.longValue
+                                            preZoomDurationState.longValue = 0L
                                         } else {
                                             val curDur = visibleDurationState.longValue
-                                            preZoomDuration = curDur
+                                            preZoomDurationState.longValue = curDur
                                             visibleDurationState.longValue = (curDur / 2f).toLong()
                                                 .coerceIn(minDuration, currentMaxDuration)
                                         }
@@ -3182,7 +3167,7 @@ fun InteractiveGlucoseChart(
                 val peerInk = brushCache.peerInk
                 val chartHeightPx = chartHeight
                 val centerTime = centerTimeState.longValue
-                val animatedVisibleDuration = animatedVisibleDurationAnim.value
+                val animatedVisibleDuration = animatedVisibleDurationState.value
                 val journalActionIndicatorProgress = journalActionIndicatorAnim.value
 
                 // Viewport Logic (STABLE)
@@ -4474,7 +4459,7 @@ fun InteractiveGlucoseChart(
                         ).coerceAtLeast(1f)
                     val centerTime = centerTimeState.longValue
                     val visibleDuration = visibleDurationState.longValue
-                    val animatedVisibleDuration = animatedVisibleDurationAnim.value
+                    val animatedVisibleDuration = animatedVisibleDurationState.value
                     val overlayRightPaddingPx = if (hasPredictionOverlay) {
                         0f
                     } else {
@@ -5187,7 +5172,7 @@ fun InteractiveGlucoseChart(
                     val renderedYMin = readRenderedYMin()
                     val renderedYMax = readRenderedYMax()
                     val centerTime = centerTimeState.longValue
-                    val animatedVisibleDuration = animatedVisibleDurationAnim.value
+                    val animatedVisibleDuration = animatedVisibleDurationState.value
                     val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
                     val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
                     val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
@@ -5554,7 +5539,7 @@ fun InteractiveGlucoseChart(
                 val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
                 val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
                 val centerTime = centerTimeState.longValue
-                val animatedVisibleDuration = animatedVisibleDurationAnim.value
+                val animatedVisibleDuration = animatedVisibleDurationState.value
                 val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
                 val overlayDurationMillis = overlayDuration.toLong()
                 val overlayViewportStart = centerTime - overlayDurationMillis / 2
@@ -5916,7 +5901,7 @@ fun InteractiveGlucoseChart(
             if (visibleCalibrations.isNotEmpty()) {
                 ChartPlotOverlayScope {
                     val centerTime = centerTimeState.longValue
-                    val animatedVisibleDuration = animatedVisibleDurationAnim.value
+                    val animatedVisibleDuration = animatedVisibleDurationState.value
                     val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
                     val overlayDurationMillis = overlayDuration.toLong()
                     val viewportStartTooltip = centerTime - overlayDurationMillis / 2
@@ -6243,7 +6228,12 @@ fun InteractiveGlucoseChart(
         ChartRecomposeScope {
         val density = LocalDensity.current
         val items = TimeRange.values()
-        val visibleDuration = visibleDurationState.longValue
+        val selectedRangeByDuration by remember {
+            derivedStateOf {
+                val dur = visibleDurationState.longValue
+                items.firstOrNull { abs(dur - it.hours * 60L * 60L * 1000L) < 1000L }
+            }
+        }
         val safeExpandedProgress = readSafeExpandedProgress()
         val targetTimeState = remember(latestDataTimestamp, predictionEndTimestamp, hasPredictionOverlay) {
             derivedStateOf {
@@ -6400,7 +6390,7 @@ fun InteractiveGlucoseChart(
                     }
 
                     val rangeDur = range.hours * 60 * 60 * 1000L
-                    val isSel = abs(visibleDuration - rangeDur) < 1000
+                    val isSel = selectedRangeByDuration == range
 
                     val colorSpec = spring<Color>(stiffness = Spring.StiffnessMediumLow)
 
@@ -6879,6 +6869,89 @@ private fun <T> activeInsulinMotionSpec() = ExpressiveMotion.defaultSpatial<T>()
  * replaced. The DST-shortened day is off by an hour at its boundary, which is invisible
  * for a header label.
  */
+@Composable
+internal fun rememberChartSpringState(
+    targetProvider: () -> Float,
+    dampingRatio: Float = Spring.DampingRatioNoBouncy,
+    stiffness: Float = Spring.StiffnessMedium,
+    visibilityThreshold: Float = Spring.DefaultDisplacementThreshold,
+    snapImmediatelyProvider: (() -> Boolean)? = null,
+): State<Float> {
+    val state = remember {
+        mutableFloatStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation(targetProvider))
+    }
+    val currentTargetProvider by rememberUpdatedState(targetProvider)
+    val currentSnapProvider by rememberUpdatedState(snapImmediatelyProvider)
+    LaunchedEffect(dampingRatio, stiffness, visibilityThreshold) {
+        val spec = androidx.compose.animation.core.FloatSpringSpec(
+            dampingRatio = dampingRatio,
+            stiffness = stiffness,
+            visibilityThreshold = visibilityThreshold,
+        )
+        var velocity = 0f
+        while (true) {
+            val wakeTarget = snapshotFlow { currentTargetProvider() }.first { target ->
+                target.isFinite() && target != state.floatValue
+            }
+            val durationScale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+            if (!durationScale.isFinite() || durationScale <= 0f || currentSnapProvider?.invoke() == true || !state.floatValue.isFinite()) {
+                state.floatValue = wakeTarget
+                velocity = 0f
+                continue
+            }
+            var lastFrameNanos = Long.MIN_VALUE
+            var remainderNanos = 0L
+            while (true) {
+                val frameNanos = androidx.compose.runtime.withFrameNanos { it }
+                val target = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                    currentTargetProvider()
+                }
+                if (!target.isFinite()) {
+                    velocity = 0f
+                    break
+                }
+                val scale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+                if (!scale.isFinite() || scale <= 0f || currentSnapProvider?.invoke() == true) {
+                    state.floatValue = target
+                    velocity = 0f
+                    break
+                }
+                if (lastFrameNanos == Long.MIN_VALUE) {
+                    lastFrameNanos = frameNanos
+                    continue
+                }
+                val rawDtNanos = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
+                lastFrameNanos = frameNanos
+                val scaledDtNanos = (rawDtNanos / scale).toLong() + remainderNanos
+                val wholeMillis = scaledDtNanos / 1_000_000L
+                remainderNanos = scaledDtNanos % 1_000_000L
+                if (wholeMillis <= 0L) continue
+                val stepNanos = wholeMillis * 1_000_000L
+                val current = state.floatValue
+                if (!current.isFinite()) {
+                    state.floatValue = target
+                    velocity = 0f
+                    break
+                }
+                val nextValue = spec.getValueFromNanos(stepNanos, current, target, velocity)
+                val nextVelocity = spec.getVelocityFromNanos(stepNanos, current, target, velocity)
+                val threshold = maxOf(visibilityThreshold, Math.ulp(target) * 2f)
+                if (!nextValue.isFinite() ||
+                    !nextVelocity.isFinite() ||
+                    (abs(target - nextValue) <= threshold && abs(nextVelocity) <= threshold * 62.5f)
+                ) {
+                    state.floatValue = target
+                    velocity = 0f
+                    break
+                }
+                state.floatValue = nextValue
+                velocity = nextVelocity
+            }
+        }
+    }
+    return state
+}
+
 @Composable
 internal fun ObserveChartViewportSnapshot(
     onViewportSnapshotChanged: ((ChartViewportSnapshot) -> Unit)?,

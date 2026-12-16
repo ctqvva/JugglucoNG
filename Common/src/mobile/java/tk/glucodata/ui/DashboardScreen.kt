@@ -179,7 +179,6 @@ import java.util.Locale
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
@@ -2448,56 +2447,23 @@ private fun DashboardPortraitChartSlot(
     content: @Composable BoxScope.(expandedProgressState: State<Float>) -> Unit,
 ) {
     val density = LocalDensity.current
-    val animatedCollapse = remember {
-        Animatable(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { collapseFractionState.value })
-    }
+    val animatedCollapse = rememberChartSpringState(
+        targetProvider = { collapseFractionState.value },
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
     val expandedProgressState = remember(animatedCollapse) {
         derivedStateOf { (1f - animatedCollapse.value).coerceIn(0f, 1f) }
     }
-    LaunchedEffect(collapseFractionState) {
-        snapshotFlow { collapseFractionState.value }.collectLatest { target ->
-            animatedCollapse.animateTo(
-                targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-    }
-    val animatedHeightPx = remember {
-        val initialBoost = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-            chartBoostState.floatValue
-        }
-        val initialHeightPx = with(density) {
-            val boostDp = (initialBoost * maxChartBoostPx).toDp()
-            (boundedCollapsedChartItemHeight + boostDp)
-                .coerceIn(boundedCollapsedChartItemHeight, boundedFullscreenChartItemHeight)
-                .toPx()
-        }
-        Animatable(initialHeightPx)
-    }
-    LaunchedEffect(
-        chartBoostState,
-        maxChartBoostPx,
-        boundedCollapsedChartItemHeight,
-        boundedFullscreenChartItemHeight,
-        density
-    ) {
-        val minPx = with(density) { boundedCollapsedChartItemHeight.toPx() }
-        val maxPx = with(density) { boundedFullscreenChartItemHeight.toPx() }
-        snapshotFlow {
-            (minPx + chartBoostState.floatValue * maxChartBoostPx).coerceIn(minPx, maxPx)
-        }.collectLatest { targetPx ->
-            animatedHeightPx.animateTo(
-                targetValue = targetPx,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
-        }
-    }
+    val minHeightPx = with(density) { boundedCollapsedChartItemHeight.toPx() }
+    val maxHeightPx = with(density) { boundedFullscreenChartItemHeight.toPx() }
+    val animatedHeightPx = rememberChartSpringState(
+        targetProvider = {
+            (minHeightPx + chartBoostState.floatValue * maxChartBoostPx).coerceIn(minHeightPx, maxHeightPx)
+        },
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessLow,
+    )
     Box(
         modifier = Modifier
             // Under every other item: expanded, the chart's grid carries on

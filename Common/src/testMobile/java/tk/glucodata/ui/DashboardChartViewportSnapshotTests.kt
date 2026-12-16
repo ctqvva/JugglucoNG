@@ -1,6 +1,10 @@
 package tk.glucodata.ui
 
 import android.app.Application
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -115,4 +119,87 @@ class DashboardChartViewportSnapshotTests {
         assertFalse(latestIsToday)
         assertTrue(latestShowDate)
     }
+
+    @Test
+    fun chartZoomSpringPreservesVelocityOnContinuousPinchAndMatchesDoubleTapJump() {
+        val startDur = 3L * 60L * 60L * 1000L
+        val durationState = mutableLongStateOf(startDur)
+        val doubleTapTargetState = mutableLongStateOf(startDur)
+        lateinit var continuousHelperState: State<Float>
+        lateinit var doubleTapHelperState: State<Float>
+        lateinit var doubleTapReferenceState: State<Float>
+        var helperScopeRecompositions = 0
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val spec = remember { spring<Float>(stiffness = Spring.StiffnessMedium) }
+            IsolatedTestScope {
+                helperScopeRecompositions++
+                continuousHelperState = rememberChartSpringState(
+                    targetProvider = { durationState.longValue.toFloat() },
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                )
+                doubleTapHelperState = rememberChartSpringState(
+                    targetProvider = { doubleTapTargetState.longValue.toFloat() },
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                )
+            }
+            IsolatedTestScope {
+                doubleTapReferenceState = animateFloatAsState(
+                    targetValue = doubleTapTargetState.longValue.toFloat(),
+                    animationSpec = spec,
+                    label = "RefDoubleTapZoom",
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        val recompositionsAfterInit = helperScopeRecompositions
+
+        // 1. Continuous per-frame pinch-to-zoom (shrinking 3h -> 1.5h over 15 frames / 240ms):
+        // must advance smoothly every frame instead of stalling on per-frame animation restarts.
+        val stepMs = 360_000L
+        for (i in 1..15) {
+            durationState.longValue = startDur - i * stepMs
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        val pinchProgress = startDur - continuousHelperState.value
+        val pinchTotalDelta = (startDur - durationState.longValue).toFloat()
+        assertTrue(
+            "Expected continuous pinch to track >50% of delta during active pinch, got $pinchProgress / $pinchTotalDelta",
+            pinchProgress > pinchTotalDelta * 0.5f
+        )
+        // Settles cleanly to final pinch target.
+        compose.mainClock.advanceTimeBy(800L)
+        assertEquals(durationState.longValue.toFloat(), continuousHelperState.value, 50f)
+
+        // 2. Single-step double-tap toggle (3h -> 1.5h): matches exact FloatSpringSpec trajectory
+        // (and starts 1 frame sooner than animateFloatAsState because it skips a recomposition round-trip).
+        val halfDur = startDur / 2L
+        doubleTapTargetState.longValue = halfDur
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(64L)
+        val expectedAt64ms = androidx.compose.animation.core.FloatSpringSpec(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ).getValueFromNanos(64_000_000L, startDur.toFloat(), halfDur.toFloat(), 0f)
+        assertEquals(expectedAt64ms, doubleTapHelperState.value, 50f)
+        // Reference animateFloatAsState reaches the exact same point one frame later.
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(expectedAt64ms, doubleTapReferenceState.value, 50f)
+        compose.mainClock.advanceTimeBy(800L)
+        assertEquals(halfDur.toFloat(), doubleTapHelperState.value, 50f)
+
+        // Changing target states must never recompose the rememberChartSpringState scope itself.
+        assertEquals(recompositionsAfterInit, helperScopeRecompositions)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun IsolatedTestScope(content: @androidx.compose.runtime.Composable () -> Unit) {
+    content()
 }
