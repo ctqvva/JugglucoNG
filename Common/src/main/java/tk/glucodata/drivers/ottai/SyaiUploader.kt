@@ -9,6 +9,7 @@ import java.util.BitSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -55,20 +56,27 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
         val n = row.getInt("frontIdx")
         require(n in 0..65535)
         if (sent[n]) return
+        // Older versions could freeze a positive value rounded down to zero.
+        if (row.has(RESOLVED) && row.getDouble(RESOLVED) <= 0.0) row.remove(RESOLVED)
         if (pending[n]?.has(RESOLVED) != true) pending[n] = row
     }
 
-    fun batch() = pending.values.take(200)
+    val hasPending get() = pending.isNotEmpty()
+
+    fun batch() = pending.values.take(BATCH_SIZE)
 
     /** Freeze the projected value before the first POST. Legacy rows contain rounded stock mmol. */
     fun prepare(sensorId: String, isMmol: Boolean, project: (Float, Long, String) -> Float): List<JSONObject> {
         val scale = if (isMmol) 1f else 18f // Same stock mg/dL conversion as OttaiBleManager.
-        return batch().map { row ->
+        // Limit the number sent, not the number examined. Even a full page of
+        // unusable results must leave the following readings reachable.
+        return pending.values.asSequence().mapNotNull { row ->
             if (!row.has(RESOLVED)) {
                 val stock = row.getDouble("glucose").toFloat()
                 val value = project(stock * scale, row.getLong("time"), sensorId)
-                check(value.isFinite() && value > 0f)
-                row.put(RESOLVED, tenth((value / scale).toDouble()))
+                val rounded = tenth((value / scale).toDouble())
+                if (!rounded.isFinite() || rounded <= 0.0) return@mapNotNull null
+                row.put(RESOLVED, rounded)
             }
             val mmol = row.getDouble(RESOLVED)
             JSONObject(row.toString()).apply {
@@ -77,7 +85,7 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
                 put("cgmGlucose", mmol)
                 put("adjGlucose", mmol)
             }
-        }
+        }.take(BATCH_SIZE).toList()
     }
 
     fun acknowledge(batch: List<JSONObject>) {
@@ -99,6 +107,7 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
     }
 
     companion object {
+        private const val BATCH_SIZE = 200
         private const val RESOLVED = "resolvedMmol"
 
         private fun tenth(value: Double) = kotlin.math.sign(value) *
@@ -164,6 +173,7 @@ internal object SyaiUploader {
         private val file = AtomicFile(File(ctx.noBackupFilesDir, "syai-${target.key}.json"))
         private var store: SyaiUploadQueue? = null
         private var scheduled = false
+        private var calibrationRetry: Job? = null
         private var retry = 60_000L
         private var dirty = false
 
@@ -224,6 +234,8 @@ internal object SyaiUploader {
 
         private fun schedule(wait: Long) {
             if (scheduled) return
+            calibrationRetry?.cancel()
+            calibrationRetry = null
             scheduled = true
             scope.launch {
                 delay(wait)
@@ -232,13 +244,23 @@ internal object SyaiUploader {
                     if (!target.enabled(ctx)) return@launch
                     val queue = load()
                     save(queue)
-                    if (queue.batch().isEmpty()) return@launch
+                    if (!queue.hasPending) return@launch
                     val unit = Applic.unit
                     val batch = queue.prepare(target.sensorId, unit == 1) { stock, timestamp, sensor ->
                         check(Applic.unit == unit)
                         val result = CalibrationAccess.resolveStockForUpload(stock, timestamp, sensor)
                         check(Applic.unit == unit)
                         result
+                    }
+                    if (batch.isEmpty()) {
+                        // Allow new samples to wake the worker before this recheck.
+                        status.value = SyaiUploadStatus.ERROR
+                        calibrationRetry = scope.launch {
+                            delay(900_000L)
+                            calibrationRetry = null
+                            schedule(0)
+                        }
+                        return@launch
                     }
                     dirty = true
                     save(queue)
@@ -249,7 +271,7 @@ internal object SyaiUploader {
                         dirty = true
                         save(queue)
                         retry = 60_000L
-                        if (queue.batch().isNotEmpty()) next = 500
+                        if (queue.hasPending) next = 500
                     } else next = retry
                 } catch (e: CancellationException) {
                     throw e

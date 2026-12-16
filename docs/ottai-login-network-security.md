@@ -95,8 +95,11 @@ needs a fresh Syai mobile sign-in. Disabling pauses pending uploads.
 
 The private outbox retains one pending sample per 16-bit record number for
 each account and sensor until acknowledged. It sends batches of up to 200
-with retries from one to fifteen minutes. Storage runs
-asynchronously so a process kill before the write can lose a queued upload.
+with retries from one to fifteen minutes. Non-finite calibration results and
+values that round to zero or below stay pending while valid samples upload.
+If none are ready, the worker checks again after fifteen minutes or when
+new samples arrive. Storage runs asynchronously so a process kill before
+the write can lose a queued upload.
 A lost acknowledgement can cause a repeat POST. Tests use synthetic records
 and a simulated encrypted gateway. Live server acceptance and follower
 visibility remain unverified.

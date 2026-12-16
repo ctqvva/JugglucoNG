@@ -69,9 +69,35 @@ class SyaiUploaderTests {
     @Test fun failedCalibrationKeepsPendingSample() {
         val queue = SyaiUploadQueue()
         queue.add(sample(4))
-        assertTrue(runCatching { queue.prepare("sensor", true) { _, _, _ -> Float.NaN } }.isFailure)
+        assertTrue(runCatching { queue.prepare("sensor", true) { _, _, _ -> error("provider offline") } }.isFailure)
+        assertTrue(queue.prepare("sensor", true) { _, _, _ -> Float.NaN }.isEmpty())
+        assertTrue(queue.prepare("sensor", false) { _, _, _ -> 0.5f }.isEmpty())
+        assertTrue(queue.hasPending)
         val restored = SyaiUploadQueue(JSONObject(queue.snapshot().toString()))
         assertEquals(6.0, restored.prepare("sensor", true) { _, _, _ -> 6f }.single().getDouble("glucose"), 0.0)
+    }
+
+    @Test fun invalidFirstPageDoesNotBlockLaterReadingsOrLosePendingCounters() {
+        val queue = SyaiUploadQueue()
+        for (n in 1..401) queue.add(sample(n).put("time", n.toLong()))
+        val batch = queue.prepare("sensor", true) { stock, time, _ -> if (time <= 200) 0f else stock }
+        assertEquals((201..400).toList(), batch.map { it.getInt("frontIdx") })
+        queue.acknowledge(batch)
+        val restored = SyaiUploadQueue(JSONObject(queue.snapshot().toString()))
+        val last = restored.prepare("sensor", true) { stock, time, _ -> if (time <= 200) 0f else stock }
+        assertEquals(401, last.single().getInt("frontIdx"))
+        restored.acknowledge(last)
+        val recovered = restored.prepare("sensor", true) { _, _, _ -> 4.5f }
+        assertEquals((1..200).toList(), recovered.map { it.getInt("frontIdx") })
+        restored.acknowledge(recovered)
+        assertFalse(restored.hasPending)
+    }
+
+    @Test fun previouslyFrozenZeroIsReevaluatedFromStock() {
+        val queue = SyaiUploadQueue()
+        queue.add(sample(5).put("resolvedMmol", 0.0))
+        val batch = queue.prepare("sensor", true) { stock, _, _ -> stock + 1f }
+        assertEquals(6.3, batch.single().getDouble("glucose"), 0.0)
     }
 
     @Test fun replayAfterRestartOnlyRetriesUnconfirmedRecords() {
