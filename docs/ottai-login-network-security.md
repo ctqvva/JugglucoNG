@@ -97,6 +97,27 @@ A lost acknowledgement can cause a repeat POST. Tests use synthetic records
 and a simulated encrypted gateway. Live server acceptance and follower
 visibility remain unverified.
 
+## Syai account tools on Android
+
+The phone setup screen uses the existing Syai mobile session. Each request
+checks the account before dispatch and again before returning the result.
+The protocol references are these xdripswift revisions.
+
+- `9965efb547d85a1f7e7ce1bd1b237439daf7888f` covers Syai Link and Doctor
+  invitations. Only pending and confirmed invitations have management actions.
+  Updating Link permissions requires all six original Boolean fields.
+- `6295901291b4bb6e75bd33016e921fc6e6e5520d` covers report pages and
+  signed PDF links. The phone tries the direct HTTPS link, then a token URL.
+  Files are limited to 16 MiB and redirects are disabled. Sharing uses a
+  temporary read grant through the existing export provider.
+- `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35` covers sensor history. The
+  account screen uses the confirmed current binding. The coefficient view
+  reads local values first and can request missing values via signed
+  `device/authInfo`. It never writes coefficients or changes calibration.
+
+The account tools have synthetic tests. Invitation delivery, report files
+and history responses still need verification against a live account.
+
 ## Verification
 
 Independent synthetic server tests exercise the production HTTP dispatcher and

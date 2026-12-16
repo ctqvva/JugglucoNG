@@ -1072,6 +1072,7 @@ object OttaiCloudClient {
         val unbindTime: Long,
         /** Current-binding lookup overrides historical timestamps when available. */
         val boundToAccount: Boolean? = null,
+        val serverDeviceId: Int = 0,
     ) {
         /** Still bound (vs. a previously-used sensor that was unbound). */
         val isActive: Boolean get() = boundToAccount ?: (unbindTime <= 0L)
@@ -1138,6 +1139,7 @@ object OttaiCloudClient {
                 ?: vo?.optLongLoose("bindTime")?.takeIf { it > 0L } ?: previous?.bindTime ?: 0L,
             unbindTime = 0L,
             boundToAccount = true,
+            serverDeviceId = vo?.optInt("id") ?: 0,
         )
         return AccountDevicesResult(
             listOf(current) + historyDevices
@@ -1807,6 +1809,9 @@ object OttaiCloudClient {
         }
     }
 
+    internal fun syaiAuthInfoSign(app: String, device: String, mac: String, timestamp: String) =
+        md5Hex(SEED + app + device + mac + timestamp + SEED)
+
     /** Pin the issuing account across requests and discard obsolete responses. */
     internal fun syaiRequest(ctx: Context, owner: String, method: String, path: String, fields: JSONObject): Any {
         val session = OttaiRegistry.cloudSession(ctx)
@@ -1815,6 +1820,13 @@ object OttaiCloudClient {
             owner.isBlank()) throw SyaiFailure("account")
         val common = headers(ctx, now(), session.apiBase, session.accessToken, session.profile)
         common["customerId"] = owner
+        if (path == "device/authInfo") {
+            val mac = fields.getString("mac")
+            require(method == "GET" && OttaiConstants.looksLikeMac(mac))
+            common["productModel"] = "X1"
+            fields.put("sign", syaiAuthInfoSign(common.getValue("appName"), common.getValue("deviceId"),
+                mac, common.getValue("timestamp")))
+        }
         val base = session.apiBase + OttaiConstants.PREFIX + "/" + path
         val query = if (method == "GET") fields.keys().asSequence().joinToString("&") {
             "${enc(it)}=${enc(fields.get(it).toString())}"

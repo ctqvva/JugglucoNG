@@ -1429,6 +1429,7 @@ fun OttaiSetupWizard(
                             )
                             if (signedIn && accountRegion == OttaiRegion.SYAI) {
                                 SyaiCloudMenu(
+                                    bound = devices?.firstOrNull { it.boundToAccount == true },
                                     enabled = !busy && firmwareSession == null,
                                     modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
                                 )

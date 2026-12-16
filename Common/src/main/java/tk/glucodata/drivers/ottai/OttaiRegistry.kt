@@ -612,6 +612,18 @@ object OttaiRegistry {
         return true
     }
 
+    internal class StoredCalibration(val deviceId: Int, val start: Long, val coefficients: String)
+
+    /** Read-only history view. Do not repair or replace activation data when viewing the account. */
+    internal fun storedCalibration(ctx: Context, id: String): StoredCalibration {
+        val p = prefs(ctx)
+        return StoredCalibration(
+            p.getInt(OttaiConstants.PREF_DEVICE_ID_PREFIX + id, 0),
+            normalizeOttaiActiveTimeMs(p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + id, 0L)),
+            p.getString(OttaiConstants.PREF_COEFF_PREFIX + id, null).orEmpty(),
+        )
+    }
+
     @JvmStatic
     fun loadMaterials(context: Context, sensorId: String): DeviceMaterials {
         val id = resolveCanonicalSensorId(context, sensorId)

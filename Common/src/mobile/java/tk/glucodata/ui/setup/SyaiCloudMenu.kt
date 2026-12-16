@@ -26,10 +26,11 @@ import tk.glucodata.ui.components.SettingsItem
 private enum class CloudPage(val title: Int) {
     INVITATIONS(R.string.syai_invitations),
     REPORTS(R.string.syai_reports),
+    HISTORY(R.string.syai_history),
 }
 
 @Composable
-internal fun SyaiCloudMenu(enabled: Boolean, modifier: Modifier = Modifier) {
+internal fun SyaiCloudMenu(bound: OttaiCloudClient.DeviceSummary?, enabled: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = remember { OttaiCloudClient.syaiAccount(context) }
     var page by remember { mutableStateOf<CloudPage?>(null) }
@@ -44,6 +45,7 @@ internal fun SyaiCloudMenu(enabled: Boolean, modifier: Modifier = Modifier) {
     when (page) {
         CloudPage.INVITATIONS -> SyaiInvitations(owner) { page = null }
         CloudPage.REPORTS -> SyaiReportList(owner) { page = null }
+        CloudPage.HISTORY -> SyaiSensorHistory(owner, bound) { page = null }
         null -> Unit
     }
 }
