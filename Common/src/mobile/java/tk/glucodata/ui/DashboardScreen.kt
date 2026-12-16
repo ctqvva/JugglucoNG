@@ -1180,6 +1180,17 @@ fun DashboardScreen(
                 (maxHeight - topContentInset - bottomContentInset).coerceAtLeast(0.dp)
             }
             val listState = rememberLazyListState()
+            val heroRevealGeneration = remember { mutableIntStateOf(0) }
+            LaunchedEffect(listState, isLandscape) {
+                if (isLandscape) return@LaunchedEffect
+                var heroScrolledOff = listState.firstVisibleItemIndex > 0
+                snapshotFlow { listState.firstVisibleItemIndex > 0 }.collect { isOff ->
+                    if (heroScrolledOff && !isOff) {
+                        heroRevealGeneration.intValue++
+                    }
+                    heroScrolledOff = isOff
+                }
+            }
             val collapseDistancePx = with(LocalDensity.current) { 220.dp.toPx() }
             // Held as a State rather than read through `by`: every consumer of this is
             // inside the chart item, and reading it out here recomposed the whole
@@ -2031,6 +2042,9 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(top = dashboardListTopPadding, bottom = 12.dp)
             ) {
                 item(key = "dashboard_hero", contentType = "dashboard_hero") {
+                    CompositionLocalProvider(
+                        tk.glucodata.ui.components.LocalHeroRevealGeneration provides heroRevealGeneration.intValue
+                    ) {
                     Box(
                         modifier = Modifier.padding(horizontal = contentHorizontalPadding)
                             .onSizeChanged { measuredHeaderHeightPx = it.height }
@@ -2089,6 +2103,7 @@ fun DashboardScreen(
                                 }
                             )
                         }
+                    }
                     }
                 }
 

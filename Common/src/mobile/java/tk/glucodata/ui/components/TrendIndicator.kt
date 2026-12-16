@@ -17,6 +17,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.unit.dp
 import tk.glucodata.logic.TrendEngine
 
+/**
+ * Incremented when a cached hero header scrolls back into view so entrance/attention
+ * motions inside [TrendIndicator] and [tk.glucodata.ui.CustomCalendarIcon] replay
+ * without forcing full header disposal and recomposition on scroll.
+ */
+val LocalHeroRevealGeneration = compositionLocalOf { 0 }
+
 @Composable
 fun TrendIndicator(
     trendResult: TrendEngine.TrendResult,
@@ -49,9 +56,10 @@ fun TrendIndicator(
     val speed = kotlin.math.abs(trendResult.velocity)
     val baseScale = 1.0f + (speed * 0.12f).coerceAtMost(0.5f)
 
-    // Pulse Animation: Triggered when trendResult changes (New Reading)
+    // Pulse Animation: Triggered when trendResult changes (New Reading) or hero scrolls back into view
+    val revealGeneration = LocalHeroRevealGeneration.current
     val pulseAnim = remember { Animatable(1f) }
-    LaunchedEffect(trendResult) {
+    LaunchedEffect(trendResult, revealGeneration) {
         // 1. Initial "Kick" (Immediate Visual Feedback)
         pulseAnim.snapTo(1.25f)
         pulseAnim.animateTo(

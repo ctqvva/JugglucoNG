@@ -1962,11 +1962,12 @@ internal fun CustomCalendarIcon(
         label = "CalendarPageFlip"
     )
 
-    // 2. Prominent "Day Change" Flip (Triggered by currentDay)
+    // 2. Prominent "Day Change" Flip (Triggered by currentDay or hero scroll-back reveal)
     // 0 -> -25 -> 0 (Big Nod)
+    val revealGeneration = tk.glucodata.ui.components.LocalHeroRevealGeneration.current
     val prominentFlip = remember { androidx.compose.animation.core.Animatable(0f) }
     
-    androidx.compose.runtime.LaunchedEffect(currentDay) {
+    androidx.compose.runtime.LaunchedEffect(currentDay, revealGeneration) {
         if (currentDay > 0) { // Don't animate on initial 0
              prominentFlip.animateTo(
                  targetValue = -25f,
