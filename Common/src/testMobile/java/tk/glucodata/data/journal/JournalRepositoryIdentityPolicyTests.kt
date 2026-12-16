@@ -139,6 +139,10 @@ class JournalRepositoryIdentityPolicyTests {
             "remote-treatment-id",
             nightscoutDeleteRemoteId(JournalEntrySource.MANUAL.storageValue, "remote-treatment-id"),
         )
+        assertEquals(
+            "remote-treatment-id",
+            nightscoutDeleteRemoteId(JournalEntrySource.READER.storageValue, "remote-treatment-id"),
+        )
     }
 
     @Test
@@ -152,6 +156,19 @@ class JournalRepositoryIdentityPolicyTests {
 
         assertEquals(JournalEntrySource.CLONE_TURN, identity.source)
         assertEquals("clone:sender:journal:42:insulin", identity.sourceRecordId)
+    }
+
+    @Test
+    fun editingAReaderRowKeepsItsReaderRecord() {
+        val identity = preserveMirroredJournalIdentity(
+            existingSource = JournalEntrySource.READER.storageValue,
+            existingSourceRecordId = "libre-reader:SERIAL:7:202603011405:rapid",
+            incomingSource = JournalEntrySource.MANUAL,
+            incomingSourceRecordId = null,
+        )
+
+        assertEquals(JournalEntrySource.READER, identity.source)
+        assertEquals("libre-reader:SERIAL:7:202603011405:rapid", identity.sourceRecordId)
     }
 
     @Test

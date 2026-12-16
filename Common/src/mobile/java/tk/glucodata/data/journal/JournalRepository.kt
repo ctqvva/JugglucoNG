@@ -367,17 +367,32 @@ class JournalRepository {
         sourceRecordId: String,
         timestampMillis: Long,
         expectedUnits: Float,
+    ): Boolean = adoptHandWrittenEntry(
+        entryId, JournalEntryType.INSULIN, JournalEntrySource.PEN, sourceRecordId, timestampMillis, expectedUnits,
+    )
+
+    /** [adoptPenDose] for any device importer, for insulin or carbs. */
+    suspend fun adoptHandWrittenEntry(
+        entryId: Long,
+        type: JournalEntryType,
+        source: JournalEntrySource,
+        sourceRecordId: String,
+        timestampMillis: Long,
+        expectedUnits: Float,
     ): Boolean {
+        // Anything else would also need the glucose side of a change told about it.
+        if (type != JournalEntryType.INSULIN && type != JournalEntryType.CARBS) return false
         val id = sourceRecordId.trim().takeIf { it.isNotBlank() } ?: return false
         val adopted = database.withTransaction {
             val existing = dao.getEntryById(entryId) ?: return@withTransaction false
-            // Only insulin is a pen's to claim; anything else would also need the glucose
-            // side of a change told about it.
-            if (existing.entryType != JournalEntryType.INSULIN.storageValue) return@withTransaction false
+            if (existing.entryType != type.storageValue) return@withTransaction false
             // Only a row still written by hand, and only while it still says what it said
             // when the pairing was worked out: the amount is what decided that pairing, and
             // between proposing and confirming there is a sheet open and time to edit.
-            if (existing.source != JournalEntrySource.MANUAL.storageValue) return@withTransaction false
+            // A dose logged on a Libre reader was written by hand too, so a pen may take it over.
+            val handWritten = existing.source == JournalEntrySource.MANUAL.storageValue ||
+                (existing.source == JournalEntrySource.READER.storageValue && source == JournalEntrySource.PEN)
+            if (!handWritten) return@withTransaction false
             val amount = existing.amount ?: return@withTransaction false
             if ((amount * 10f).roundToInt() != (expectedUnits * 10f).roundToInt()) {
                 return@withTransaction false
@@ -389,8 +404,8 @@ class JournalRepository {
             dao.upsertEntry(
                 existing.copy(
                     timestamp = timestampMillis,
-                    source = JournalEntrySource.PEN.storageValue,
-                    originSource = JournalEntrySource.PEN.storageValue,
+                    source = source.storageValue,
+                    originSource = source.storageValue,
                     sourceRecordId = id,
                     updatedAt = System.currentTimeMillis()
                 )
@@ -906,7 +921,9 @@ internal fun preserveMirroredJournalIdentity(
     incomingSourceRecordId: String?,
 ): JournalWriteIdentity {
     val storedSource = existingSource?.let(JournalEntrySource::fromStorage)
-    return if (storedSource != null && isExternalJournalMirrorSource(storedSource)) {
+    // An edited reader entry still stands for its reader record, so a later import skips it.
+    val editedReaderRow = storedSource == JournalEntrySource.READER && incomingSource == JournalEntrySource.MANUAL
+    return if (storedSource != null && (isExternalJournalMirrorSource(storedSource) || editedReaderRow)) {
         JournalWriteIdentity(storedSource, existingSourceRecordId)
     } else {
         JournalWriteIdentity(incomingSource, incomingSourceRecordId)
@@ -934,7 +951,8 @@ internal fun isCloneJournalExportSource(source: String): Boolean = when (Journal
     JournalEntrySource.MANUAL,
     JournalEntrySource.HEALTH_CONNECT,
     JournalEntrySource.METER,
-    JournalEntrySource.PEN -> true
+    JournalEntrySource.PEN,
+    JournalEntrySource.READER -> true
     else -> false
 }
 
