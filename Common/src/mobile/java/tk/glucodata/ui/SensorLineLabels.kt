@@ -225,11 +225,11 @@ internal fun SensorLabelsOverlay(
                         color = foreground.copy(alpha = 0.65f),
                         start = anchor,
                         end = edge - inset,
-                        strokeWidth = 1.dp.toPx(),
+                        strokeWidth = 0.5.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
-                drawCircle(foreground, radius = 1.dp.toPx(), center = anchor)
+                drawCircle(foreground, radius = 2.dp.toPx(), center = anchor)
                 drawContext.canvas.nativeCanvas.drawText(label.text, center.x, position.y - paint.ascent(), paint)
             }
         }
