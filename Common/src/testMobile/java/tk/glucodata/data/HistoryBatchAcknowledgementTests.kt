@@ -190,6 +190,24 @@ class HistoryBatchAcknowledgementTests {
     }
 
     @Test
+    fun submissionDuringPreviousSensorRemovalRollsBackBeforeCommit() = runBlocking {
+        val first = HistoryReading(timestamp = base, sensorSerial = serial, value = 110f, rawValue = 0f, rate = null)
+        database.historyDao().insert(first)
+        val sensor = PreviousSensor(serial, listOf(SensorHistorySummary(serial, base, base, 1)))
+        val result = runCatching {
+            HistoryRepository().removePreviousSensor(sensor) {
+                // Called inside the deletion transaction with the batch worker excluded.
+                HistoryRepository.batchWriter.submit(serial, listOf(first.copy(timestamp = base + 60_000)))
+                emptyList()
+            }
+        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        HistoryRepository.batchWriter.flushPending()
+        assertEquals(mapOf(0 to 110f, 1 to 110f), stored())
+        assertEquals(0, database.historyDao().isReadingDeleted(serial, base))
+    }
+
+    @Test
     fun deletingASensorsHistoryDropsItsQueuedBatch() = runBlocking {
         HistorySyncAccess.storeSensorHistoryBatchAsync(serial, times(0), values(1, 111f), FloatArray(1))
         HistoryRepository().deleteForSensor(serial)

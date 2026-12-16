@@ -1,5 +1,9 @@
 package tk.glucodata.data
 
+import tk.glucodata.NotificationChartDrawer
+import tk.glucodata.NotificationMultiSensorSource
+import tk.glucodata.ui.util.inDisplayUnit
+import tk.glucodata.ui.util.toSharedGlucosePoint
 import tk.glucodata.GlucosePoint
 import tk.glucodata.HistoryReplaceOutcome
 import tk.glucodata.HistoryRepositoryBridge
@@ -119,6 +123,20 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
 
     override fun getMainSensorOwnershipForNotification(startTimeMs: Long): MainSensorOwnership =
         HistoryRepository.getMainSensorOwnershipForNotification(startTimeMs)
+
+    override fun previousChartSeries(startTimeMs: Long, isMmol: Boolean, excluded: List<String>):
+        List<NotificationChartDrawer.PeerSeries> {
+        // A registered but deselected sensor must not reappear as an archive.
+        val skip = excluded.toSet() + PreviousSensors.currentIds() + PreviousSensors.hidden.value
+        val rows = HistoryRepository.withoutReleasedSeals(PreviousSensors.notificationHistory.read(startTimeMs, skip))
+        return previousSeries(rows.inDisplayUnit(isMmol), excluded).map { series ->
+            NotificationChartDrawer.PeerSeries(
+                series.sensorId, series.viewMode, series.colorArgb,
+                series.points.map { it.toSharedGlucosePoint() },
+                NotificationMultiSensorSource.peerHasCalibration(series.sensorId, series.viewMode),
+            )
+        }
+    }
 
     override fun getHistoryForNotificationForSensor(
         sensorSerial: String,

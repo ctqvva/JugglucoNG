@@ -3668,4 +3668,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="heart_rate_tooltip_value">%1$d atım/dk (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d atım/dk</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Önceki sensörler</string>
+    <string name="previous_sensor_visible">Grafiklerde göster</string>
+    <string name="sensor_line_labels">Grafik çizgilerinde sensör etiketleri</string>
+    <string name="previous_sensor_delete_confirm">%1$s için cihazdaki tüm glikoz ölçümleri ve kaydedilen ekran değerleri silinsin mi? Sensör bu listeden kaldırılacak. Bu işlem geri alınamaz.</string>
 </resources>

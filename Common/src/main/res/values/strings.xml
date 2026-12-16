@@ -3967,4 +3967,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d bpm</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Previous sensors</string>
+    <string name="previous_sensor_visible">Show on charts</string>
+    <string name="sensor_line_labels">Sensor labels on chart lines</string>
+    <string name="previous_sensor_delete_confirm">Delete all local glucose readings and recorded display values for %1$s? This removes the sensor from this list and cannot be undone.</string>
 </resources>

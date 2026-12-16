@@ -408,6 +408,13 @@ fun DisplayAndColorSettingsScreen(
                 onCheckedChange = { viewModel.setGlucoseChartRangeColorsEnabled(it) },
                 position = CardPosition.MIDDLE
             )
+            SettingsSwitchItem(
+                title = stringResource(R.string.sensor_line_labels),
+                searchAnchor = SettingsSearchAnchors.forRow(R.string.sensor_line_labels),
+                checked = SensorLineLabels.enabled,
+                onCheckedChange = SensorLineLabels::set,
+                position = CardPosition.MIDDLE,
+            )
             GlucoseChartDotSettings()
             SettingsSwitchItem(
                 title = stringResource(R.string.glucose_app_chart_range_colors_title),

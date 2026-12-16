@@ -4780,7 +4780,7 @@ public class Notify {
         final tk.glucodata.chart.HistoryChartModel chartModel =
                 (showChartCollapsed || showChart)
                         ? NotificationChartModelSource.build(safeContext, chartPoints, activeSensorSerial, viewMode,
-                                hasCalibration, peerChartSeries, startT)
+                                hasCalibration, peerChartSeries, startT, true, true)
                         : null;
 
         // Stop here when none of it changed. Only while nobody is looking: with the screen on

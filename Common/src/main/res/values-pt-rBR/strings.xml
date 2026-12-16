@@ -3696,4 +3696,8 @@
     <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d bpm</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Sensores anteriores</string>
+    <string name="previous_sensor_visible">Mostrar nos gráficos</string>
+    <string name="sensor_line_labels">Rótulos dos sensores nas curvas</string>
+    <string name="previous_sensor_delete_confirm">Excluir todas as leituras locais de glicose e os valores exibidos salvos de %1$s? O sensor será removido desta lista. Não é possível desfazer esta ação.</string>
 </resources>

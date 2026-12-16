@@ -285,6 +285,17 @@ internal object HistoryDisplayMerge {
         return false
     }
 
+    /** Same per-minute winner as the merged timeline, without dropping overlapping sensors. */
+    fun collapseSensorLines(readings: List<HistoryReading>): List<HistoryReading> {
+        val serials = readings.map { it.sensorSerial }.distinct()
+        val ids = SensorIdentity.distinctLogicalSensorIds(serials)
+        val owners = serials.associateWith { serial -> ids.firstOrNull { SensorIdentity.matches(serial, it) } ?: serial }
+        val resolver = PreferredMatchResolver(null)
+        return readings.groupBy { owners[it.sensorSerial] }.values
+            .flatMap { collapseSingleLogicalSensorBuckets(it, resolver) }
+            .sortedBy { it.timestamp }
+    }
+
     private fun collapseLogicalSensorBuckets(
         readings: List<HistoryReading>,
         resolver: PreferredMatchResolver,

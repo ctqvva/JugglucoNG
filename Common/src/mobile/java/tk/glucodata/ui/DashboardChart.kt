@@ -1,5 +1,7 @@
 package tk.glucodata.ui
 
+import tk.glucodata.chart.ChartLaneKind
+import tk.glucodata.chart.ChartSeriesModel
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.util.toSharedGlucosePoint
 import androidx.compose.material3.ButtonDefaults
@@ -335,8 +337,10 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         inputs.graphSmoothingMinutes, inputs.graphCollapseMinutes,
     )
     val renderData = smooth(inputs.safeData)
-    val peerChartSeries = inputs.multiSensorDisplay.series.mapNotNull { series ->
-        if (series.points.size < 2) return@mapNotNull null
+    val display = inputs.multiSensorDisplay
+    // Resolve even fully overlapping sensors before comparing their displayed signals.
+    val peerChartSeries = (display.series + display.previousSeries).mapNotNull { series ->
+        if (series.points.isEmpty()) return@mapNotNull null
         PeerSensorChartSeries(
             sensorId = series.sensorId,
             viewMode = series.viewMode,
@@ -354,9 +358,13 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         hasCalibration = inputs.hasCalibration,
         hideInitialWhenCalibrated = inputs.hideInitialWhenCalibrated,
         isMmol = inputs.isMmol,
-    )
+    ).withoutRepeatedSegments(display.previousSeries)
     chartModel.series.forEach { it.prepareLookups() }
-    return ChartResolution(renderData, peerChartSeries, chartModel, inputs)
+    val visiblePeers = if (display.previousSeries.isEmpty()) peerChartSeries else {
+        val visibleIds = chartModel.peers.mapTo(HashSet()) { it.sensorId }
+        peerChartSeries.filter { it.sensorId in visibleIds }
+    }
+    return ChartResolution(renderData, visiblePeers, chartModel, inputs)
 }
 
 private fun chartRangeThresholds(
@@ -483,6 +491,15 @@ internal fun List<tk.glucodata.chart.ChartPointModel>.firstIndexAfter(timestamp:
         if (this[mid].timestamp <= timestamp) low = mid + 1 else high = mid
     }
     return low
+}
+
+/** Preserve the guide's Raw/Auto source when it is drawn separately. Otherwise
+ * the primary line may carry a recorded value or another sensor's calibration. */
+internal fun ChartSeriesModel.indicatorValue(point: GlucosePoint): Float {
+    val raw = viewMode == 1 || viewMode == 3
+    val source = if (raw) ChartLaneKind.RAW else ChartLaneKind.AUTO
+    if (secondaryLanes.any { it.kind == source }) return if (raw) point.rawValue else point.value
+    return valueAt(point.timestamp) ?: Float.NaN
 }
 
 internal fun previewCenterTimeForWindowEnd(windowEndTime: Long): Long {
@@ -849,13 +866,13 @@ data class ChartTimelineTapSuggestion(
     val forceMenu: Boolean = false
 )
 
-/** A peer's row in the scrub tooltip: its smoothed point, and what its line drew there when that is not the point's own value. */
-private class TooltipPeerRow(
-    val viewMode: Int,
-    val color: Color,
-    val point: GlucosePoint,
-    val calibratedValue: Float?,
-)
+private class TooltipPeerRow(val color: Color, val values: DisplayValues)
+
+/** The merged line may use another mode or smoothing window for the very same reading. */
+internal fun DisplayValues.coversTooltipValues(other: DisplayValues): Boolean {
+    fun contains(value: String?) = value == null || value == primaryStr || value == secondaryStr || value == tertiaryStr
+    return contains(other.primaryStr) && contains(other.secondaryStr) && contains(other.tertiaryStr)
+}
 
 private fun List<GlucosePoint>.sliceByTimestampRange(startMillis: Long, endMillis: Long): List<GlucosePoint> {
     if (isEmpty()) return emptyList()
@@ -919,6 +936,7 @@ fun DashboardChartSection(
     chartBoostProgress: Float = 0f,
     chartBoostProgressState: State<Float>? = null,
     resetToLatestOnResume: Boolean = true,
+    previousSensor: Boolean = false,
     onViewportSnapshotChanged: ((ChartViewportSnapshot) -> Unit)? = null,
     dataBounds: ChartDataBounds? = null,
     onVisibleRangeChanged: ((startMs: Long, endMs: Long) -> Unit)? = null,
@@ -1036,6 +1054,7 @@ fun DashboardChartSection(
                         chartBoostProgress = chartBoostProgress,
                         chartBoostProgressState = effectiveBoostState,
                         resetToLatestOnResume = resetToLatestOnResume,
+                        previousSensor = previousSensor,
                         onViewportSnapshotChanged = onViewportSnapshotChanged,
                         backdropBleed = backdropBleed,
                         backdropContentInset = backdropContentInset,
@@ -1327,6 +1346,7 @@ fun InteractiveGlucoseChart(
     chartBoostProgress: Float = 0f,
     chartBoostProgressState: State<Float>? = null,
     resetToLatestOnResume: Boolean = true,
+    previousSensor: Boolean = false,
     onViewportSnapshotChanged: ((ChartViewportSnapshot) -> Unit)? = null,
     /**
      * Where the whole timeline begins and ends, when [fullData] is only the
@@ -1563,7 +1583,34 @@ fun InteractiveGlucoseChart(
     val renderData = resolution.renderData
     val peerChartSeries = resolution.peerChartSeries
     val chartModel = resolution.chartModel
+    val showSensorLabels = SensorLineLabels.enabled
     val renderedInputs = resolution.inputs ?: resolutionInputs
+    val markers = remember(chartModel, showSensorLabels, renderedInputs, previousSensor, primarySensorId) {
+        if (!showSensorLabels) emptyList() else {
+            val live = if (previousSensor) emptyList() else {
+                listOfNotNull(primarySensorId) + renderedInputs.multiSensorDisplay.series.map { it.sensorId }
+            }
+            sensorLabels(chartModel, live)
+        }
+    }
+    val markerIds = remember(markers) { markers.mapNotNull { it.point.sensorId }.distinct() }
+    val names by produceState<Map<String, String>>(emptyMap(), markerIds) {
+        value = withContext(Dispatchers.IO) { markerIds.associateWith { historySensorIdentity(it).name } }
+    }
+    val labels = remember(markers, names) {
+        markers.map { marker -> names[marker.point.sensorId]?.let { marker.copy(text = it) } ?: marker }
+    }
+    val labelInk = MaterialTheme.colorScheme.onSurfaceVariant
+    val sensorLabelPaint = remember(graphFont, axisLabelTextPx, labelInk) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = graphFont
+            textSize = axisLabelTextPx
+            color = labelInk.toArgb()
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    // A previous trace can overlap today's readings without making this a live comparison.
+    val hasLivePeers = renderedInputs.multiSensorDisplay.hasLivePeers
     val primarySerial = renderedInputs.primarySerial
     val primaryIdentityColor = Color(renderedInputs.primaryColorArgb)
     val primaryPickedColor = remember(primarySerial, sensorColorRevision) {
@@ -1575,7 +1622,7 @@ fun InteractiveGlucoseChart(
     // (or the multi-sensor identity tint) showed on the chart but not in the strip.
     val primaryTracePalette = remember(
         chartBandPalette,
-        peerChartSeries.isNotEmpty(),
+        hasLivePeers,
         primaryIdentityColor,
         primaryPickedColor,
         peerNeutralBase,
@@ -1591,7 +1638,7 @@ fun InteractiveGlucoseChart(
             identityColor = primaryIdentityColor,
             // Multi-sensor: the primary trace carries a subtle identity tint so
             // it pairs with its (tinted) values, like the peer traces do.
-            identityTintFraction = if (peerChartSeries.isNotEmpty()) 0.22f else 0f,
+            identityTintFraction = if (hasLivePeers) 0.22f else 0f,
             neutralBase = peerNeutralBase,
             lowTintBase = lowOutOfRangeTintBase,
             highTintBase = highOutOfRangeTintBase
@@ -1740,6 +1787,8 @@ fun InteractiveGlucoseChart(
         mutableLongStateOf((selectedTimeRange?.hours?.toLong() ?: 3L) * 60L * 60L * 1000L)
     }
     fun liveEndTimeFor(latestTimestamp: Long, durationMillis: Long): Long {
+        // Leave a small margin past the final sample of a completed sensor.
+        if (previousSensor) return latestTimestamp + durationMillis / 20
         if (!hasPredictionOverlay || latestTimestamp <= 0L || predictionEndTimestamp <= latestTimestamp) {
             return maxOf(latestTimestamp, System.currentTimeMillis())
         }
@@ -1759,7 +1808,13 @@ fun InteractiveGlucoseChart(
     }
 
     val preZoomDurationState = rememberSaveable { mutableLongStateOf(0L) } // For toggle zoom
-    val centerTimeState = rememberSaveable { mutableLongStateOf(now - visibleDurationState.longValue / 2) }
+    val centerTimeState = rememberSaveable {
+        val duration = visibleDurationState.longValue
+        mutableLongStateOf(
+            if (previousSensor) liveCenterTimeFor(latestDataTimestamp, duration)
+            else now - duration / 2L
+        )
+    }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTimeState, visibleDurationState)
     val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
     // Heart rate shows only where steps show, on its own scale (never the glucose range).
@@ -1854,6 +1909,7 @@ fun InteractiveGlucoseChart(
         maxOf(72L * 60L * 60L * 1000L, fullSpan + (2L * 60L * 60L * 1000L))
     }
     fun maxAllowedCenterTime(durationMillis: Long): Long {
+        if (previousSensor) return latestDataTimestamp
         val journalAwareEnd = maxOf(System.currentTimeMillis(), latestDataTimestamp, latestJournalTimelineTimestamp)
         return if (hasPredictionOverlay && predictionEndTimestamp > journalAwareEnd) {
             predictionEndTimestamp - durationMillis / 2L
@@ -1943,7 +1999,7 @@ fun InteractiveGlucoseChart(
             return@LaunchedEffect
         }
 
-        if (lastAutoScrolledTimestamp == 0L) {
+        if (lastAutoScrolledTimestamp == 0L || (previousSensor && lastAutoScrolledTimestamp != latestDataTimestamp)) {
             val dur = visibleDurationState.longValue
             val targetCenter = liveCenterTimeFor(latestDataTimestamp, dur)
             centerTimeState.longValue = targetCenter
@@ -2027,8 +2083,8 @@ fun InteractiveGlucoseChart(
     // is anchored to latestDataTimestamp + lead, not to wall-clock time).
     // Only advances when the user appears to be monitoring; history browsing and active
     // gestures are preserved. Intentionally lightweight (30s tick).
-    LaunchedEffect(isResumed) {
-        if (!isResumed) return@LaunchedEffect
+    LaunchedEffect(isResumed, previousSensor) {
+        if (!isResumed || previousSensor) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(30_000L)
             if (!autoFollow.canFollow(currentLatestDataTimestamp) || isUserInteracting || autoScrollJob != null) continue
@@ -2204,7 +2260,10 @@ fun InteractiveGlucoseChart(
         // equal model, and a write under the old revision is refused.
         renderedInputs.calibrationRevision,
         renderedInputs.selectionRevision,
+        previousSensor,
     ) {
+        // Browsing a previous sensor cannot claim or replace a main display minute.
+        if (previousSensor) return@LaunchedEffect
         if (!isResumed || renderData.isEmpty()) return@LaunchedEffect
         if (!resolutionCurrent) return@LaunchedEffect
         snapshotFlow { centerTimeState.longValue to visibleDurationState.longValue }.collectLatest { (ct, dur) ->
@@ -2497,8 +2556,8 @@ fun InteractiveGlucoseChart(
     // Stored in a plain holder (not mutableStateOf) because neither field is read during composition.
     val surfaceRef = remember { ChartSurfaceRef() }
     val brushCache = remember { ChartTraceBrushCache() }
-    val laneIdentity = remember(primaryPickedColor, primaryIdentityColor, resolution) {
-        primaryPickedColor ?: primaryIdentityColor.takeIf { chartModel.peers.isNotEmpty() }
+    val laneIdentity = remember(primaryPickedColor, primaryIdentityColor, hasLivePeers) {
+        primaryPickedColor ?: primaryIdentityColor.takeIf { hasLivePeers }
     }
     val rawLaneColor = remember(laneIdentity, secondaryColor, tertiaryColor, hasCalibration, renderViewMode) {
         val tertiary = hasCalibration && renderViewMode == 2
@@ -3299,21 +3358,11 @@ fun InteractiveGlucoseChart(
                 var maxPoint: GlucosePoint? = null
                 var minVal = Float.MAX_VALUE
                 var maxVal = Float.MIN_VALUE
-                if (endIdx > startIdx) {
-                    // Single fast pass for min/max
-                    val primarySeriesForMinMax = chartModel.primary
-                    val useRawForMinMax = renderViewMode == 1 || renderViewMode == 3
-                    val useCalibratedForMinMax = hasCalibration && hideInitialWhenCalibrated
+                val primary = chartModel.primary
+                if (primary != null && endIdx > startIdx) {
                     for (i in startIdx until endIdx) {
                         val p = renderData[i]
-                        // Determine value based on mode commonality
-                        // If showing Raw (Mode 1) or Raw-Primary (Mode 3), prioritize Raw
-                        val v = if (useCalibratedForMinMax) {
-                            primarySeriesForMinMax?.valueAt(p.timestamp) ?: Float.NaN
-                        } else {
-                            if (useRawForMinMax) p.rawValue else p.value
-                        }
-
+                        val v = primary.indicatorValue(p)
                         if (v.isNaN() || v < 0.1f) continue
 
                         if (v < minVal) { minVal = v; minPoint = p }
@@ -4435,8 +4484,8 @@ fun InteractiveGlucoseChart(
                 } finally { android.os.Trace.endSection() }
             }
 
-            // --- JOURNAL MARKERS OVERLAY ---
-            if (overlayJournalMarkers.isNotEmpty()) {
+            // --- JOURNAL MARKERS AND SENSOR LABELS OVERLAY ---
+            if (overlayJournalMarkers.isNotEmpty() || labels.isNotEmpty()) {
                 ChartPlotOverlayScope {
                     // The zoom the journal's marks are laid out for. It follows the chart's own 350 ms
                     // after a zoom settles, so a pinch doesn't relayout them on every frame.
@@ -4563,7 +4612,7 @@ fun InteractiveGlucoseChart(
                     .filter { it.type != JournalEntryType.TEMP_BASAL }
                     .sortedWith(compareBy({ it.timestamp }, { it.entryId }))
             }
-            val chipMotion = remember { HashMap<Long, JournalChipMotion>() }
+            val chipMotion = remember { HashMap<Long, ChartLabelMotion<JournalChipSpot>>() }
             val chipShownLastFrame = remember { HashSet<Long>() }
             // Temp basal is drawn only as its icicle: AAPS sets one every few minutes, and a
             // chip for each would bury the curve.
@@ -4578,13 +4627,16 @@ fun InteractiveGlucoseChart(
             if (anchoredChips.isEmpty()) {
                 chipShownLastFrame.clear()
                 chipMotion.clear()
-                return@ChartPlotOverlayScope
+                if (labels.isEmpty()) return@ChartPlotOverlayScope
             }
             val renderedYMin = readRenderedYMin()
             val renderedYMax = readRenderedYMax()
-            val overlayValueToY: (Float) -> Float = { value ->
+            fun overlayTraceValueToY(value: Float): Float {
                 val range = (renderedYMax - renderedYMin).takeIf { it > 0.001f } ?: 1f
-                (chartHeightPx - ((value - renderedYMin) / range) * chartHeightPx).coerceIn(0f, chartHeightPx)
+                return chartHeightPx - ((value - renderedYMin) / range) * chartHeightPx
+            }
+            val overlayValueToY: (Float) -> Float = { value ->
+                overlayTraceValueToY(value).coerceIn(0f, chartHeightPx)
             }
             val headerObstacles = listOfNotNull(
                 insulinHeaderBoundsState.value,
@@ -4941,7 +4993,7 @@ fun InteractiveGlucoseChart(
             // flying in from wherever it was when it left.
             val chipMotions = chipMarkers.mapIndexed { index, marker ->
                 if (marker.entryId !in chipShownLastFrame) chipMotion.remove(marker.entryId)
-                chipMotion.getOrPut(marker.entryId) { JournalChipMotion(chipSpots[index], chipTargets[index]) }
+                chipMotion.getOrPut(marker.entryId) { ChartLabelMotion(chipSpots[index], chipTargets[index]) }
                     .also { it.moveTo(chipSpots[index], chipTargets[index]) }
             }
             chipShownLastFrame.clear()
@@ -4954,6 +5006,22 @@ fun InteractiveGlucoseChart(
                 chipPilePosition[index] == 0 || chipPeeks[index] != null ||
                     openChipGroup?.contains(index) == true ||
                     !chipMotions[index].isSettled
+            }
+
+            if (labels.isNotEmpty()) {
+                SensorLabelsOverlay(
+                    labels, chartModel, overlayDataWidthPx, chartHeightPx,
+                    timeX = { (it - overlayViewportStart).toFloat() / overlayDuration * overlayDataWidthPx },
+                    valueY = ::overlayTraceValueToY,
+                    paint = sensorLabelPaint,
+                    foreground = labelInk,
+                    obstacles = chartObstacles + chipMarkers.indices.mapNotNull { i ->
+                        if (!chipComposed[i]) return@mapNotNull null
+                        val left = chipAnchorXs[i] + chipTargets[i].x
+                        val top = chipTargets[i].y
+                        JournalChipBox(left, top, left + chipShownWidths[i], top + chipShownHeights[i])
+                    },
+                )
             }
 
             Canvas(
@@ -5597,7 +5665,11 @@ fun InteractiveGlucoseChart(
                             peerHasCalibration[series.sensorId] == true ||
                                 it != (if (peerIsRaw) source.rawValue else source.value)
                         }
-                    TooltipPeerRow(series.viewMode, Color(series.colorArgb), source, calibrated)
+                    val values = getDisplayValues(source, series.viewMode, unit, calibrated)
+                    if (SensorIdentity.matches(point.sensorSerial, series.sensorId) && dvs.coversTooltipValues(values)) {
+                        return@mapNotNull null
+                    }
+                    TooltipPeerRow(Color(series.colorArgb), values)
                 }
 
                 // --- 1. INFO CARD (Top) ---
@@ -5685,7 +5757,7 @@ fun InteractiveGlucoseChart(
                         // Colored Text Logic (Keep matching graph lines for values)
                         // Multi-sensor: tint the primary value subtly with its
                         // sensor identity color so it pairs with peer rows below.
-                        val primaryTooltipColor = if (tooltipPeerRows.isNotEmpty()) {
+                        val primaryTooltipColor = if (hasLivePeers && tooltipPeerRows.isNotEmpty()) {
                             androidx.compose.ui.graphics.lerp(
                                 statusContentColor,
                                 primaryIdentityColor,
@@ -5771,11 +5843,10 @@ fun InteractiveGlucoseChart(
                                 peer.color,
                                 tk.glucodata.SensorVisuals.PEER_TEXT_BLEND
                             )
-                            val peerDvs = getDisplayValues(peer.point, peer.viewMode, unit, peer.calibratedValue)
                             Text(
                                 modifier = Modifier.padding(top = 4.dp),
                                 text = buildGlucoseString(
-                                    peerDvs,
+                                    peer.values,
                                     peerTextColor,
                                     statusContentColor.copy(alpha = 0.68f),
                                     statusContentColor.copy(alpha = 0.48f),
@@ -6503,7 +6574,7 @@ fun InteractiveGlucoseChart(
                         // Consistent gap before back-to-now
                         Spacer(Modifier.width(buttonGap))
 
-                        val backLabel = stringResource(R.string.chart_back_to_now)
+                        val backLabel = stringResource(if (previousSensor) R.string.debug_jump_to_latest else R.string.chart_back_to_now)
                         IconButtonTooltip(backLabel) {
                             FilledTonalIconButton(
                                 onClick = {
@@ -6599,11 +6670,10 @@ fun InteractiveGlucoseChart(
 private data class JournalChipSpot(val slot: JournalChipSlot, val front: Long, val depth: Int, val shiftX: Int, val shiftY: Int)
 
 /**
- * One journal chip's motion. The chip follows its resting spot exactly as the chart pans and
- * rescales under it; only when given a new [JournalChipSpot] does it spring there, from wherever
- * it was.
+ * A journal chip or sensor label follows the plot during pan and zoom. Only a change of
+ * slot animates its offset from the anchor.
  */
-private class JournalChipMotion(private var spot: JournalChipSpot, private var target: Offset) {
+internal class ChartLabelMotion<Spot>(private var spot: Spot, private var target: Offset) {
     // How far the chip still is from its spot, springing to nothing.
     private val lag = Animatable(Offset.Zero, Offset.VectorConverter)
     // The jump a new spot made, until [settle] hands it to [lag].
@@ -6613,7 +6683,7 @@ private class JournalChipMotion(private var spot: JournalChipSpot, private var t
 
     val isSettled: Boolean get() = jump == Offset.Zero && !lag.isRunning
 
-    fun moveTo(spot: JournalChipSpot, target: Offset) {
+    fun moveTo(spot: Spot, target: Offset) {
         if (spot != this.spot) {
             jump += this.target - target
             this.spot = spot

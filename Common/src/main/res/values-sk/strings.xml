@@ -3798,4 +3798,8 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="anytime_setup_qr_invalid">Toto nie je platný kalibračný QR kód Anytime. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
     <string name="anytime_setup_qr_wrong_label">Toto vyzerá ako etiketa výrobku/UDI, nie kalibračný QR kód. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
     <string name="anytime_setup_qr_accepted">Kalibračný QR kód bol prijatý · K=%1$s R=%2$s · %3$d d</string>
+    <string name="previous_sensors">Predchádzajúce senzory</string>
+    <string name="previous_sensor_visible">Zobraziť v grafoch</string>
+    <string name="sensor_line_labels">Označenia senzorov na krivkách</string>
+    <string name="previous_sensor_delete_confirm">Odstrániť všetky miestne merania glukózy a uložené zobrazené hodnoty pre %1$s? Senzor sa odstráni z tohto zoznamu. Táto akcia je nevratná.</string>
 </resources>

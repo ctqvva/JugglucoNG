@@ -3738,4 +3738,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_tooltip_value">%1$d уд/хв (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d уд/хв</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Попередні сенсори</string>
+    <string name="previous_sensor_visible">Показувати на графіках</string>
+    <string name="sensor_line_labels">Підписи сенсорів на лініях графіка</string>
+    <string name="previous_sensor_delete_confirm">Видалити з пристрою всі показники глюкози та збережені значення з екрана для %1$s? Сенсор зникне з цього списку. Скасувати видалення неможливо.</string>
 </resources>

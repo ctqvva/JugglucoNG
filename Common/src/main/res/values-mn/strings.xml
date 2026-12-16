@@ -3742,4 +3742,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="heart_rate_tooltip_value">%1$d цохилт/мин (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d цохилт/мин</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Өмнөх мэдрэгчүүд</string>
+    <string name="previous_sensor_visible">График дээр харуулах</string>
+    <string name="sensor_line_labels">Графикийн шугам дээрх мэдрэгчийн нэр</string>
+    <string name="previous_sensor_delete_confirm">%1$s мэдрэгчийн энэ төхөөрөмж дээрх бүх глюкозын хэмжилт болон хадгалсан дэлгэцийн утгыг устгах уу? Мэдрэгч энэ жагсаалтаас хасагдана. Энэ үйлдлийг буцаах боломжгүй.</string>
 </resources>
