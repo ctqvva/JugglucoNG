@@ -143,7 +143,9 @@ internal fun placeSensorLabels(
         val top = if (label.start) anchor.y - textHeight - 2 * gap else anchor.y + 2 * gap
         requests.add(JournalChipRequest(
             anchorX = x, baseTop = top.coerceIn(minTop, maxTop),
-            width = textWidth(name), previous = previous[label.key], kind = label.key,
+            width = textWidth(name), kind = label.key,
+            // Keep nearby slots stable, but retry a long detour once the obstruction moves.
+            previous = previous[label.key]?.takeIf { it.lift in -1..1 && it.nudge == 0 },
             initialSlot = if (label.start) null else JournalChipSlot(side = -1, lift = 0, nudge = 0),
         ))
     }
@@ -210,23 +212,24 @@ internal fun SensorLabelsOverlay(
                 val position = anchor + motions[index].position
                 val half = (placement.box.right - placement.box.left) / 2
                 val center = position + Offset(half, (paint.descent() - paint.ascent()) / 2)
-                // Leave air at both ends so the leader cannot extend the glucose stroke.
+                // Mark the exact endpoint and leave a small gap only at the text.
                 val edge = Offset(
                     anchor.x.coerceIn(position.x, position.x + 2 * half),
                     anchor.y.coerceIn(position.y, position.y + paint.descent() - paint.ascent()),
                 )
                 val delta = edge - anchor
                 val distance = delta.getDistance()
-                if (distance > gap * 2) {
+                if (distance > gap) {
                     val inset = delta * (gap / distance)
                     drawLine(
                         color = foreground.copy(alpha = 0.65f),
-                        start = anchor + inset,
+                        start = anchor,
                         end = edge - inset,
                         strokeWidth = 1.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
+                drawCircle(foreground, radius = 1.75.dp.toPx(), center = anchor)
                 drawContext.canvas.nativeCanvas.drawText(label.text, center.x, position.y - paint.ascent(), paint)
             }
         }
