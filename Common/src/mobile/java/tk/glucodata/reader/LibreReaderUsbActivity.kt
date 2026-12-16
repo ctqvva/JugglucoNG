@@ -395,11 +395,11 @@ private fun defaultPreset(context: Context, presets: List<JournalInsulinPreset>,
 private fun initialChoices(context: Context, p: ReaderPreview): ReaderChoices {
     val rapid = defaultPreset(context, p.presets, ReaderItemKind.RAPID)
     val long = defaultPreset(context, p.presets, ReaderItemKind.LONG)
-    val merges = ReaderImportPlan.matches(p.items, p.handWritten)
+    val merges = ReaderImportPlan.matches(p.items, p.handWritten, p.pendingAdoptions)
     return ReaderChoices(
         glucose = LibreReaderPrefs.glucose(context),
         // What a device already logged starts unticked, so the same dose is not counted twice.
-        items = p.items.filterNot { merges[it.recordId]?.adoptable == false }.mapTo(HashSet()) { it.recordId },
+        items = ReaderImportPlan.bulkSelectable(p.items, p.pendingAdoptions).filterTo(HashSet()) { merges[it]?.adoptable != false },
         rapidPresetId = rapid,
         longPresetId = long,
         merges = merges,
@@ -450,9 +450,11 @@ private fun ReviewContent(p: ReaderPreview, c: ReaderChoices, onChange: (ReaderC
         if (p.items.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.clone_history_journal), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                val all = c.items.size == p.items.size
+                val selectable = ReaderImportPlan.bulkSelectable(p.items, p.pendingAdoptions)
+                val all = c.items.containsAll(selectable) && c.items.isNotEmpty()
                 TextButton(
-                    onClick = { onChange(c.copy(items = if (all) emptySet() else p.items.mapTo(HashSet()) { it.recordId })) },
+                    onClick = { onChange(c.copy(items = if (all) emptySet() else c.items + selectable)) },
+                    enabled = all || selectable.isNotEmpty(),
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                 ) { Text(stringResource(if (all) R.string.insulin_pen_select_none else R.string.insulin_pen_select_all)) }
@@ -469,6 +471,7 @@ private fun ReviewContent(p: ReaderPreview, c: ReaderChoices, onChange: (ReaderC
                 c.merges[item.recordId],
                 item.recordId in c.items,
                 time = item.timeMs,
+                retryWarning = item.recordId in p.pendingAdoptions,
             ) { on -> onChange(c.copy(items = if (on) c.items + item.recordId else c.items - item.recordId)) }
         }
     }
@@ -492,7 +495,7 @@ private fun itemText(item: ReaderItem, preset: JournalInsulinPreset?): String {
 }
 
 @Composable
-private fun CheckRow(text: String, match: HandWrittenEntry?, checked: Boolean, time: Long? = null, onCheckedChange: (Boolean) -> Unit) {
+private fun CheckRow(text: String, match: HandWrittenEntry?, checked: Boolean, time: Long? = null, retryWarning: Boolean = false, onCheckedChange: (Boolean) -> Unit) {
     val dateTime = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val hour = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     Surface(
@@ -510,6 +513,13 @@ private fun CheckRow(text: String, match: HandWrittenEntry?, checked: Boolean, t
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(text, style = MaterialTheme.typography.bodyLarge)
+                if (retryWarning) {
+                    Text(
+                        stringResource(R.string.libre_reader_adoption_retry),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (time != null) {
                     Text(dateTime.format(Date(time)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

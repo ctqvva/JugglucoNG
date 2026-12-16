@@ -160,6 +160,29 @@ class LibreReaderImportTests {
     }
 
     @Test
+    fun failedAdoptionNeedsAnIndividualChoiceAndNeverSwitchesToAnotherEntry() {
+        val ms = ReaderImportPlan.epochMs(t0, warsaw)
+        val retry = ReaderItem("retry", ReaderItemKind.RAPID, ms, 2.0)
+        val ordinary = ReaderItem("ordinary", ReaderItemKind.RAPID, ms, 3.0)
+        val target = HandWrittenEntry(1L, true, ms, 2f, null)
+        val alternative = HandWrittenEntry(2L, true, ms, 2f, null)
+        val pending = mapOf(retry.recordId to target.id)
+
+        assertEquals(setOf(ordinary.recordId), ReaderImportPlan.bulkSelectable(listOf(retry, ordinary), pending))
+        assertEquals(
+            target.id,
+            ReaderImportPlan.matches(listOf(retry), listOf(alternative, target), pending)[retry.recordId]?.id,
+        )
+
+        val edited = target.copy(amount = 3f)
+        // The edited row is not silently linked back to the reader dose, and cannot be stolen
+        // by another automatic match while the original association is unresolved.
+        assertTrue(ReaderImportPlan.matches(listOf(retry, ordinary), listOf(alternative, edited), pending).isEmpty())
+        assertTrue(ReaderImportPlan.matches(listOf(retry), listOf(alternative), pending).isEmpty())
+        assertEquals(edited.id, ReaderImportPlan.matches(listOf(ordinary), listOf(edited))[ordinary.recordId]?.id)
+    }
+
+    @Test
     fun aPenDoseOfTheOtherKindOfInsulinIsNoMatch() {
         val ms = ReaderImportPlan.epochMs(t0, warsaw)
         val items = listOf(ReaderItem("long", ReaderItemKind.LONG, ms + 5 * 60_000L, 4.0))

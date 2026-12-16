@@ -2,13 +2,12 @@ package tk.glucodata.reader
 
 import android.content.Context
 import android.util.Log
-import tk.glucodata.GlucoseReadingSource
+import kotlinx.coroutines.CancellationException
 import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.RestrictedMode
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.data.HistoryDatabase
-import tk.glucodata.data.HistoryReading
 import tk.glucodata.data.HistoryRepository
 import tk.glucodata.data.journal.JournalEntryInput
 import tk.glucodata.data.journal.JournalEntrySource
@@ -25,6 +24,7 @@ internal data class ReaderPreview(
     val handWritten: List<HandWrittenEntry>,
     val presets: List<JournalInsulinPreset>,
     val mark: ReaderMark?,
+    val pendingAdoptions: Map<String, Long> = emptyMap(),
 )
 
 internal data class ReaderImportResult(val readings: Int, val added: Int, val merged: Int, val failed: Int)
@@ -87,7 +87,10 @@ internal class LibreReaderImport(private val context: Context) {
         }
         val presets = allPresets.filterNot { it.isArchived }
         val mark = if (locked && journal.isNotEmpty()) null else ReaderImportPlan.markOf(records)
-        return ReaderPreview(serial, glucose, items, handWritten, presets, mark)
+        val pendingAdoptions = items.mapNotNull { item ->
+            LibreReaderPrefs.pendingAdoption(context, item.recordId)?.let { item.recordId to it }
+        }.toMap()
+        return ReaderPreview(serial, glucose, items, handWritten, presets, mark, pendingAdoptions)
     }
 
     /** The mark moves only when everything chosen was written, so a failure is offered again next time. */
@@ -95,20 +98,14 @@ internal class LibreReaderImport(private val context: Context) {
         var readings = 0
         var failed = 0
         if (choices.glucose && preview.glucose.isNotEmpty()) {
-            val from = preview.glucose.first().first
-            val to = preview.glucose.last().first
-            // Another import may have filled some minutes while the review was open.
-            val taken = storedImported(from, to)
-            val missing = preview.glucose.filterNot { it.first in taken }
-            if (missing.isNotEmpty()) {
-                HistoryRepository(context).storeReadings(missing.map { (ms, mgdl) ->
-                    HistoryReading(timestamp = ms, sensorSerial = HistoryRepository.IMPORTED_SENSOR_SERIAL, value = mgdl.toFloat(),
-                        rawValue = mgdl.toFloat(), rate = null, source = GlucoseReadingSource.IMPORT)
-                })
-                // storeReadings logs a failed batch and returns, so count what actually landed.
-                val stored = storedImported(from, to)
-                readings = missing.count { it.first in stored }
-                failed += missing.size - readings
+            try {
+                readings = HistoryRepository(context).insertMissingImportedReadings(preview.glucose)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed transaction leaves the reader mark unchanged for the next download.
+                failed += preview.glucose.size
+                Log.e(LOG_ID, "writing glucose failed", e)
             }
         }
         val presets = preview.presets.associateBy { it.id }
@@ -125,18 +122,34 @@ internal class LibreReaderImport(private val context: Context) {
             }
             runCatching {
                 if (repository.hasEntryWithSourceRecordId(item.recordId)) return@runCatching
+                // A different review may have failed this adoption since this sheet opened.
+                if (LibreReaderPrefs.pendingAdoption(context, item.recordId) != preview.pendingAdoptions[item.recordId]) {
+                    failed++
+                    return@runCatching
+                }
                 val merge = choices.merges[item.recordId]
                 if (merge != null && merge.adoptable) {
-                    // An entry changed or taken over since the review is asked about again next time.
+                    // Persist the association before trying. A failed or interrupted adoption must
+                    // not turn into a preselected fresh dose at the next reader connection.
+                    if (!LibreReaderPrefs.setPendingAdoption(context, item.recordId, merge.id)) {
+                        failed++
+                        return@runCatching
+                    }
                     if (repository.adoptHandWrittenEntry(
                             merge.id, if (merge.insulin) JournalEntryType.INSULIN else JournalEntryType.CARBS,
                             JournalEntrySource.READER, item.recordId, item.timeMs, merge.amount,
                         )
-                    ) merged++ else failed++
+                    ) {
+                        merged++
+                        LibreReaderPrefs.clearPendingAdoptions(context, setOf(item.recordId))
+                    } else failed++
                     return@runCatching
                 }
                 repository.upsertEntry(input(item, presets, choices, from) ?: error("no insulin chosen"))
                 added++
+                if (item.recordId in preview.pendingAdoptions) {
+                    LibreReaderPrefs.clearPendingAdoptions(context, setOf(item.recordId))
+                }
             }.onFailure {
                 failed++
                 Log.e(LOG_ID, "writing ${item.kind.key} failed", it)
@@ -148,7 +161,10 @@ internal class LibreReaderImport(private val context: Context) {
         } else if (readings > 0) {
             UiRefreshBus.requestDataRefresh()
         }
-        if (failed == 0) preview.mark?.let { LibreReaderPrefs.setMark(context, preview.serial, it) }
+        if (failed == 0) preview.mark?.let {
+            LibreReaderPrefs.setMark(context, preview.serial, it)
+            LibreReaderPrefs.clearPendingAdoptions(context, preview.pendingAdoptions.keys - choices.items)
+        }
         choices.rapidPresetId?.let { LibreReaderPrefs.setPreset(context, ReaderItemKind.RAPID, it) }
         choices.longPresetId?.let { LibreReaderPrefs.setPreset(context, ReaderItemKind.LONG, it) }
         LibreReaderPrefs.setGlucose(context, choices.glucose)
@@ -209,6 +225,19 @@ internal object LibreReaderPrefs {
 
     fun setMark(context: Context, serial: String, mark: ReaderMark) =
         prefs(context).edit().putInt("rid_$serial", mark.rid).putString("minute_$serial", mark.localMinute).apply()
+
+    fun pendingAdoption(context: Context, recordId: String): Long? =
+        prefs(context).getLong("pending_adoption_$recordId", 0L).takeIf { it > 0L }
+
+    fun setPendingAdoption(context: Context, recordId: String, entryId: Long) =
+        prefs(context).edit().putLong("pending_adoption_$recordId", entryId).commit()
+
+    fun clearPendingAdoptions(context: Context, recordIds: Set<String>) {
+        if (recordIds.isEmpty()) return
+        val edit = prefs(context).edit()
+        for (recordId in recordIds) edit.remove("pending_adoption_$recordId")
+        edit.apply()
+    }
 
     fun preset(context: Context, kind: ReaderItemKind): Long? =
         prefs(context).getLong("preset_${kind.key}", 0L).takeIf { it > 0L }

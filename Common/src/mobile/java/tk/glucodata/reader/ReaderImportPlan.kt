@@ -136,10 +136,19 @@ internal object ReaderImportPlan {
      * amount within [MATCH_MS], nearest first, each side used once. Insulin must be rapid or long
      * like the reader dose when its preset says which. These are proposals for the person to confirm.
      */
-    fun matches(items: List<ReaderItem>, handWritten: List<HandWrittenEntry>): Map<String, HandWrittenEntry> {
+    fun matches(
+        items: List<ReaderItem>,
+        handWritten: List<HandWrittenEntry>,
+        pendingAdoptions: Map<String, Long> = emptyMap(),
+    ): Map<String, HandWrittenEntry> {
+        val reserved = pendingAdoptions.values.toHashSet()
         val pairs = items.flatMap { item ->
             val amount = item.amount ?: return@flatMap emptyList()
             handWritten.mapNotNull { entry ->
+                val pendingTarget = pendingAdoptions[item.recordId]
+                if (pendingTarget != null) {
+                    if (entry.id != pendingTarget || !entry.adoptable) return@mapNotNull null
+                } else if (entry.id in reserved) return@mapNotNull null
                 val apart = abs(entry.timeMs - item.timeMs)
                 val sameKind = when (item.kind) {
                     ReaderItemKind.RAPID -> entry.insulin && entry.rapidInsulin != false
@@ -161,6 +170,10 @@ internal object ReaderImportPlan {
         }
         return out
     }
+
+    /** Retried adoptions require an explicit tick, including when bulk-selecting other rows. */
+    fun bulkSelectable(items: List<ReaderItem>, pendingAdoptions: Map<String, Long>): Set<String> =
+        items.mapNotNullTo(HashSet()) { it.recordId.takeUnless(pendingAdoptions::containsKey) }
 
     private fun tenths(v: Double): Int = (v * 10.0).roundToInt()
 }

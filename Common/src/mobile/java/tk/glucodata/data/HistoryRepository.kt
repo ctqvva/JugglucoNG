@@ -875,6 +875,41 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     }
 
     /**
+     * USB reader imports share the CSV slot. Existing rows and explicit deletions
+     * satisfy the import without a write, even if they appeared after the preview.
+     * Return only genuinely inserted rows; let a transaction failure reach the caller.
+     */
+    internal suspend fun insertMissingImportedReadings(readings: List<Pair<Long, Int>>): Int =
+        withContext(Dispatchers.IO) {
+            if (readings.isEmpty()) return@withContext 0
+            val inserted = database.withTransaction {
+                val candidates = readings.distinctBy { it.first }.map { (ms, mgdl) ->
+                    HistoryReading(
+                        timestamp = ms, sensorSerial = IMPORTED_SENSOR_SERIAL, value = mgdl.toFloat(),
+                        rawValue = mgdl.toFloat(), rate = null, source = GlucoseReadingSource.IMPORT,
+                    )
+                }
+                val eligible = filterDeletedReadings(candidates)
+                if (eligible.isEmpty()) emptyList() else {
+                    val results = dao.insertAllIgnoring(eligible)
+                    eligible.filterIndexed { index, _ -> results[index] != -1L }
+                }
+            }
+            if (inserted.isNotEmpty()) {
+                BatteryTrace.bump("room.history.insert_batch", logEvery = 20L, detail = "size=${inserted.size}")
+                try {
+                    forwardBackfillToExchanges(inserted)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The local commit already succeeded; optional exchanges do not own the USB mark.
+                    Log.e(TAG, "Error forwarding imported history", e)
+                }
+            }
+            inserted.size
+        }
+
+    /**
      * Store multiple readings at once (used for backfill).
      * Readings must already have sensorSerial set.
      */

@@ -3972,6 +3972,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_rapid">Rapid-acting insulin</string>
     <string name="libre_reader_long">Long-acting insulin</string>
     <string name="libre_reader_done">Added %1$d glucose readings and %2$d journal entries.</string>
+    <string name="libre_reader_adoption_retry">Could not link the existing entry. Check your journal before selecting this item.</string>
     <string name="libre_reader_merged">%1$d of them took over entries you had written yourself.</string>
     <string name="libre_reader_some_failed">%1$d could not be saved and will be offered again next time.</string>
     <string name="anytime_setup_qr_invalid">This is not a valid Anytime calibration QR code. Clear it to continue without a QR code, or scan the sensor calibration QR code.</string>
