@@ -3742,4 +3742,10 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="heart_rate_tooltip_value">%1$d цохилт/мин (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d цохилт/мин</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="instara_sensor_desc">Мэдрэгч дээр хэвлэгдсэн 8 тэмдэгттэй кодыг оруулна уу</string>
+    <string name="instara_sn_hint">Мэдрэгчийн код</string>
+    <string name="instara_sn_invalid">Мэдрэгч дээр хэвлэгдсэн 8 тэмдэгттэй кодыг оруулна уу</string>
+    <string name="instara_activation_time">Мэдрэгчийг идэвхжүүлсэн цаг (сонголтоор)</string>
+    <string name="instara_connecting">Мэдрэгчийг хүлээж байна</string>
+    <string name="instara_saved">Мэдрэгч хадгалагдлаа — Juggluco холбогдохыг оролдох болно</string>
 </resources>
