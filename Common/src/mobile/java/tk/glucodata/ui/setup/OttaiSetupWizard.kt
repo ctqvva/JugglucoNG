@@ -1428,6 +1428,10 @@ fun OttaiSetupWizard(
                                 ),
                             )
                             if (signedIn && accountRegion == OttaiRegion.SYAI) {
+                                SyaiCloudMenu(
+                                    enabled = !busy && firmwareSession == null,
+                                    modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
+                                )
                                 val targets = remember(accountLogin, devices, savedRefresh) {
                                     val session = OttaiRegistry.cloudSession(context)
                                     val sensors = OttaiRegistry.persistedRecords(context).map { it.sensorId } +

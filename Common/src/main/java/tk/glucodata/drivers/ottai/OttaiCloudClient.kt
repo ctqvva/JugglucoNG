@@ -1796,6 +1796,40 @@ object OttaiCloudClient {
     private fun request(method: String, url: String, body: String?, headers: Map<String, String>, timeoutMs: Int = TIMEOUT_MS): JSONObject? =
         requestWithResult(method, url, body, headers, timeoutMs).body
 
+    internal class SyaiFailure(val code: String) : Exception()
+
+    internal fun syaiAccount(ctx: Context): String? {
+        val session = OttaiRegistry.cloudSession(ctx)
+        return session.userId.takeIf {
+            it.isNotBlank() && session.accessToken.isNotBlank() &&
+                session.apiBase == OttaiConstants.API_BASE_SYAI &&
+                session.profile == OttaiRegistry.SessionProfile.SYAI_PHONE
+        }
+    }
+
+    /** Pin the issuing account across requests and discard obsolete responses. */
+    internal fun syaiRequest(ctx: Context, owner: String, method: String, path: String, fields: JSONObject): Any {
+        val session = OttaiRegistry.cloudSession(ctx)
+        if (session.userId != owner || session.apiBase != OttaiConstants.API_BASE_SYAI ||
+            session.profile != OttaiRegistry.SessionProfile.SYAI_PHONE || session.accessToken.isBlank() ||
+            owner.isBlank()) throw SyaiFailure("account")
+        val common = headers(ctx, now(), session.apiBase, session.accessToken, session.profile)
+        common["customerId"] = owner
+        val base = session.apiBase + OttaiConstants.PREFIX + "/" + path
+        val query = if (method == "GET") fields.keys().asSequence().joinToString("&") {
+            "${enc(it)}=${enc(fields.get(it).toString())}"
+        } else ""
+        val url = if (query.isEmpty()) base else "$base?$query"
+        require(OttaiRegionalTransport.route(url, common)?.syaiPhone == true)
+        val reply = requestWithResult(method, url, if (method == "GET") null else fields.toString(),
+            common, publishFailure = false)
+        if (syaiAccount(ctx) != owner) throw SyaiFailure("account")
+        if (reply.failure != null || reply.body?.optString("code") != "OK") {
+            throw SyaiFailure(reply.failure?.code.orEmpty())
+        }
+        return reply.body.opt("data") ?: JSONObject.NULL
+    }
+
     /** Use a single session snapshot for both requests. Never post to a cached pre-bind id. */
     internal fun uploadSyai(ctx: Context, target: SyaiUploadTarget, batch: List<JSONObject>): SyaiUploadStatus {
         val session = OttaiRegistry.cloudSession(ctx)
