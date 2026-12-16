@@ -1522,14 +1522,22 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
 
     /** Only query the names present in this chart window. Never feed these rows to live selection. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal fun previousChartPoints(start: Long, end: Long, excluded: Collection<String>) =
-        dao.localSensorIds(start, end).distinctUntilChanged().flatMapLatest { ids ->
+    internal fun previousChartPoints(
+        start: Long, end: Long, excluded: Collection<String>,
+    ): kotlinx.coroutines.flow.Flow<List<GlucosePoint>> {
+        // Decide alias winners over whole minutes before clipping at the viewport edges.
+        val from = ReadingDisplay.minuteOf(start)
+        val until = ReadingDisplay.minuteOf(end).coerceAtMost(Long.MAX_VALUE - ReadingDisplay.MINUTE_MS + 1) +
+            (ReadingDisplay.MINUTE_MS - 1)
+        return dao.localSensorIds(from, until).distinctUntilChanged().flatMapLatest { ids ->
             val serials = ids.filter { PreviousSensors.eligible(it, excluded) }
-            if (serials.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
-            else withSealedDisplay(serials, start, withUncertainty(serials, start, end, sensorOnly = true) { rows, uncertainty ->
-                mapReadings(rows, uncertainty)
-            }, end)
+            if (serials.isEmpty()) return@flatMapLatest kotlinx.coroutines.flow.flowOf(emptyList())
+            val points = withUncertainty(serials, from, until, sensorOnly = true) { rows, uncertainty ->
+                mapReadings(HistoryDisplayMerge.collapseSensorLines(rows), uncertainty).trimTo(start, end)
+            }
+            withSealedDisplay(serials, start, points, end)
         }.flowOn(Dispatchers.IO)
+    }
 
     internal suspend fun exportPreviousSensor(sensor: PreviousSensor, writer: java.io.Writer) {
         val (readings, records) = database.withTransaction {

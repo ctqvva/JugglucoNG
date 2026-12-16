@@ -345,7 +345,7 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         hasCalibration = inputs.hasCalibration,
         hideInitialWhenCalibrated = inputs.hideInitialWhenCalibrated,
         isMmol = inputs.isMmol,
-    )
+    ).withoutRepeatedSegments(display.previousSeries)
     chartModel.series.forEach { it.prepareLookups() }
     return ChartResolution(renderData, peerChartSeries, chartModel, inputs)
 }
@@ -5339,6 +5339,7 @@ fun InteractiveGlucoseChart(
                 // Peer rows read what the peer's line drew — calibrated, smoothed,
                 // recorded — not the sensor's own point from before any of that.
                 val tooltipPeerRows = chartModel.peers.mapNotNull { series ->
+                    if (SensorIdentity.matches(point.sensorSerial, series.sensorId)) return@mapNotNull null
                     val cursor = series.cursorAt(point.timestamp) ?: return@mapNotNull null
                     val source = peerChartSeries.firstOrNull { it.sensorId == series.sensorId }
                         ?.points

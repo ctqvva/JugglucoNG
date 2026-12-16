@@ -2,6 +2,9 @@ package tk.glucodata.ui
 
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
+import tk.glucodata.chart.ChartPointModel
+import tk.glucodata.chart.ChartRun
+import tk.glucodata.chart.HistoryChartModel
 
 /** Supplemental traces are only the parts missing from the merged timeline. */
 internal data class PreviousChart(
@@ -27,13 +30,60 @@ internal data class PreviousChart(
     fun supplement(merged: List<GlucosePoint>, live: MultiSensorDisplayData): MultiSensorDisplayData {
         if (series.isEmpty()) return live
         val covered = merged.groupBy { it.sensorSerial }
-        val extra = series.mapNotNull { peer ->
+        // Preserve the sequence through smoothing and segmentation. Dropping covered
+        // samples here can join the two sides of an overlap with a fictitious line.
+        val extra = series.filter { peer ->
             val existing = covered.filterKeys { SensorIdentity.matches(it, peer.sensorId) }
                 .values.flatten().mapTo(HashSet()) { it.timestamp }
-            val missing = peer.points.filterNot { it.timestamp in existing }
-            if (missing.isEmpty()) null else peer.copy(points = missing)
+            peer.points.any { it.timestamp !in existing }
         }
         return if (extra.isEmpty()) live else live.copy(series = live.series + extra)
+    }
+}
+
+/** Remove only edges the merged series actually draws, retaining both joins at an overlap. */
+internal fun HistoryChartModel.withoutRepeatedSegments(previous: List<PeerSensorSeries>): HistoryChartModel {
+    val main = primary ?: return this
+    if (previous.isEmpty() || main.isEmpty) return this
+    val ids = previous.mapTo(HashSet()) { it.sensorId }
+    return copy(series = series.map { peer ->
+        if (peer.isPrimary || peer.sensorId !in ids) peer else peer.copy(
+            runs = peer.runs.withoutEdgesOf(main.runs, peer.sensorId),
+            secondaryLanes = peer.secondaryLanes.map { lane ->
+                val other = main.secondaryLanes.firstOrNull { it.kind == lane.kind }
+                if (other == null) lane else lane.copy(runs = lane.runs.withoutEdgesOf(other.runs, peer.sensorId))
+            },
+        )
+    })
+}
+
+private fun List<ChartRun>.withoutEdgesOf(main: List<ChartRun>, id: String): List<ChartRun> {
+    val covered = HashMap<Long, ChartPointModel>()
+    val next = HashMap<Long, Long>()
+    for (run in main) {
+        if (!SensorIdentity.matches(run.points.firstOrNull()?.sensorId, id)) continue
+        var last: Long? = null
+        for (point in run.points) {
+            covered[point.timestamp] = point
+            last?.let { next[it] = point.timestamp }
+            last = point.timestamp
+        }
+    }
+    if (covered.isEmpty()) return this
+    return buildList {
+        for (run in this@withoutEdgesOf) {
+            val points = run.points
+            if (points.size == 1 && points.single().timestamp !in covered) add(run)
+            var start = 0
+            for (end in 1..points.size) {
+                if (end < points.size && next[points[end - 1].timestamp] != points[end].timestamp) continue
+                if (end - start > 1) {
+                    // Both strokes must meet at the displayed value even when smoothed separately.
+                    add(run.copy(points = points.subList(start, end).map { covered[it.timestamp] ?: it }))
+                }
+                start = end
+            }
+        }
     }
 }
 

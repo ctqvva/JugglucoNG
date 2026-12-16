@@ -110,6 +110,35 @@ class PreviousSensorTests {
         assertTrue(model.presentedMainValues(time, time + 60_000).isEmpty())
     }
 
+    @Test fun aliasWinnersAreStableAcrossViewportEdgesAndKeepSimultaneousSensors() = runBlocking {
+        val full = "8760080A00070000"
+        val short = checkNotNull(tk.glucodata.drivers.icanhealth.ICanHealthConstants.nativeShortSensorAlias(full))
+        assertTrue(SensorIdentity.matches(short, full))
+        db.historyDao().insertAll(listOf(
+            row(full), row(short, time + 12_345).copy(rawValue = 0f, value = 195f),
+            row(short, time + 60_000).copy(rawValue = 0f), row(full, time + 75_000),
+        ))
+        val points = repository.previousChartPoints(time, time + 60_000, listOf(active)).first()
+        assertEquals(2, points.count { it.timestamp == time })
+        assertEquals(listOf(time), points.filter { SensorIdentity.matches(it.sensorSerial, full) }.map { it.timestamp })
+        val clipped = repository.previousChartPoints(time + 1, Long.MAX_VALUE, listOf(active, retired)).first()
+        assertEquals(listOf(time + 75_000), clipped.map { it.timestamp })
+    }
+
+    @Test fun partialOverlapDrawsEachRealEdgeOnceWithoutAShortcut() = runBlocking {
+        val seed = repository.previousChartPoints(time, time, listOf(active)).first().single()
+        val points = (0..6).map { seed.copy(timestamp = time + it * 60_000L, value = if (it == 3) 190f else 110f) }
+        val display = MultiSensorDisplayData.EMPTY.copy(previousSeries = previousSeries(points, listOf(active)))
+        val model = resolveDashboardChart(ChartResolutionInputs(
+            points.subList(1, 6), display, 0, 0, MainSensorOwnership.NONE, CalibrationManager.revision.value,
+            0, false, false, active, 0, isMmol = false,
+        )).chartModel
+        assertEquals(190f, model.primary!!.valueAt(points[3].timestamp))
+        val edges = model.series.flatMap { it.runs }.flatMap { run -> run.points.map { it.timestamp }.zipWithNext() }
+        assertEquals(points.map { it.timestamp }.zipWithNext(), edges.sortedBy { it.first })
+        assertEquals(listOf(2, 2), model.peers.single().runs.map { it.points.size })
+    }
+
     @Test fun mixedSourceSerialOnlySuppliesSensorRowsToSupplementalCharts() = runBlocking {
         db.historyDao().insert(row(retired, time + 120_000).copy(source = GlucoseReadingSource.CLONE))
         val rows = repository.previousChartPoints(time, Long.MAX_VALUE, listOf(active)).first()
