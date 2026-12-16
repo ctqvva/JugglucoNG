@@ -2186,6 +2186,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_summary">Sammanfattning</string>
     <string name="syai_duplicate">Inbjudan finns redan</string>
     <string name="syai_limit">Gränsen för inbjudningar har nåtts</string>
+    <string name="syai_reports">Glukosrapporter från Syai</string>
+    <string name="syai_reports_empty">Inga rapporter tillgängliga ännu.</string>
+    <string name="syai_more">Läs in fler</string>
+    <string name="syai_reports_error">Det gick inte att läsa in rapporterna. Försök igen.</string>
+    <string name="syai_unavailable">Den här PDF-filen är inte tillgänglig.</string>
     <string name="syai_upload_glucose">Skicka glukosvärden från %1$s till Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrera dig</string>

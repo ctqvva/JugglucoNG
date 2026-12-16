@@ -2257,6 +2257,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_summary">Зведення</string>
     <string name="syai_duplicate">Запрошення вже існує</string>
     <string name="syai_limit">Досягнуто ліміту запрошень</string>
+    <string name="syai_reports">Звіти Syai про рівень глюкози</string>
+    <string name="syai_reports_empty">Поки немає доступних звітів.</string>
+    <string name="syai_more">Завантажити ще</string>
+    <string name="syai_reports_error">Не вдалося завантажити звіти. Спробуйте ще раз.</string>
+    <string name="syai_unavailable">Цей PDF недоступний.</string>
     <string name="syai_upload_glucose">Надсилати показники глюкози з %1$s до Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Зареєструватися</string>

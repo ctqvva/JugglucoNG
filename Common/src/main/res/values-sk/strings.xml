@@ -1101,6 +1101,11 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="syai_summary">Súhrn</string>
     <string name="syai_duplicate">Pozvánka už existuje</string>
     <string name="syai_limit">Dosiahnutý limit pozvánok</string>
+    <string name="syai_reports">Správy o glykémii Syai</string>
+    <string name="syai_reports_empty">Zatiaľ nie sú dostupné žiadne správy.</string>
+    <string name="syai_more">Načítať ďalšie</string>
+    <string name="syai_reports_error">Správy sa nepodarilo načítať. Skúste to znova.</string>
+    <string name="syai_unavailable">Tento súbor PDF nie je dostupný.</string>
     <string name="syai_upload_glucose">Odosielať glykémiu zo senzora %1$s do Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Vytvoriť účet</string>

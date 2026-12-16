@@ -2228,6 +2228,11 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="syai_summary">Samenvatting</string>
     <string name="syai_duplicate">Uitnodiging bestaat al</string>
     <string name="syai_limit">Uitnodigingslimiet bereikt</string>
+    <string name="syai_reports">Syai-glucoserapporten</string>
+    <string name="syai_reports_empty">Nog geen rapporten beschikbaar.</string>
+    <string name="syai_more">Meer laden</string>
+    <string name="syai_reports_error">Rapporten laden is mislukt. Probeer het opnieuw.</string>
+    <string name="syai_unavailable">Deze pdf is niet beschikbaar.</string>
     <string name="syai_upload_glucose">Glucosewaarden van %1$s naar Syai Cloud sturen</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registreren</string>

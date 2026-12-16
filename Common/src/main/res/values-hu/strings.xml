@@ -1047,6 +1047,11 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="syai_summary">Összegzés</string>
     <string name="syai_duplicate">A meghívó már létezik</string>
     <string name="syai_limit">Elérte a meghívók korlátját</string>
+    <string name="syai_reports">Syai glükózjelentések</string>
+    <string name="syai_reports_empty">Még nincs elérhető jelentés.</string>
+    <string name="syai_more">Továbbiak betöltése</string>
+    <string name="syai_reports_error">Nem sikerült betölteni a jelentéseket. Próbálja újra.</string>
+    <string name="syai_unavailable">Ez a PDF nem érhető el.</string>
     <string name="syai_upload_glucose">A(z) %1$s glükózértékeinek küldése a Syai Cloudba</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Fiók létrehozása</string>

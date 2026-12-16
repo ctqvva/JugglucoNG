@@ -2383,6 +2383,11 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="syai_summary">Zusammenfassung</string>
     <string name="syai_duplicate">Einladung bereits vorhanden</string>
     <string name="syai_limit">Einladungslimit erreicht</string>
+    <string name="syai_reports">Syai-Glukoseberichte</string>
+    <string name="syai_reports_empty">Noch keine Berichte verfügbar.</string>
+    <string name="syai_more">Mehr laden</string>
+    <string name="syai_reports_error">Berichte konnten nicht geladen werden. Versuche es erneut.</string>
+    <string name="syai_unavailable">Diese PDF-Datei ist nicht verfügbar.</string>
     <string name="syai_upload_glucose">Glukosewerte von %1$s an Syai Cloud senden</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrieren</string>

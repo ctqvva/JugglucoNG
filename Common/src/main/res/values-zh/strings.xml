@@ -2201,6 +2201,11 @@
     <string name="syai_summary">摘要</string>
     <string name="syai_duplicate">邀请已存在</string>
     <string name="syai_limit">已达到邀请上限</string>
+    <string name="syai_reports">Syai 血糖报告</string>
+    <string name="syai_reports_empty">暂无可用报告。</string>
+    <string name="syai_more">加载更多</string>
+    <string name="syai_reports_error">无法加载报告，请重试。</string>
+    <string name="syai_unavailable">此 PDF 暂不可用。</string>
     <string name="syai_upload_glucose">将 %1$s 的血糖数据发送到 Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">注册</string>

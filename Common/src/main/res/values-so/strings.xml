@@ -1072,6 +1072,11 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="syai_summary">Soo koobid</string>
     <string name="syai_duplicate">Casuumaddan hore ayay u jirtay</string>
     <string name="syai_limit">Xadka casuumadaha waa la gaaray</string>
+    <string name="syai_reports">Warbixinnada gulukoosta Syai</string>
+    <string name="syai_reports_empty">Weli warbixin ma jirto.</string>
+    <string name="syai_more">Soo rar wax badan</string>
+    <string name="syai_reports_error">Warbixinnada lama soo rari karin. Mar kale isku day.</string>
+    <string name="syai_unavailable">PDF-kan lama heli karo.</string>
     <string name="syai_upload_glucose">U dir cabbirrada gulukoosta ee %1$s Syai Cloud</string>
     <string name="ottai_region_syai">Syay</string>
     <string name="ottai_register_cta">Akoon samee</string>

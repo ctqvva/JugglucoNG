@@ -2192,6 +2192,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_summary">Résumé</string>
     <string name="syai_duplicate">Cette invitation existe déjà</string>
     <string name="syai_limit">Limite d’invitations atteinte</string>
+    <string name="syai_reports">Rapports de glycémie Syai</string>
+    <string name="syai_reports_empty">Aucun rapport disponible pour le moment.</string>
+    <string name="syai_more">Charger la suite</string>
+    <string name="syai_reports_error">Impossible de charger les rapports. Réessayez.</string>
+    <string name="syai_unavailable">Ce PDF est indisponible.</string>
     <string name="syai_upload_glucose">Envoyer la glycémie de %1$s à Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">S’inscrire</string>

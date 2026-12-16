@@ -2151,6 +2151,11 @@
     <string name="syai_summary">Resumo</string>
     <string name="syai_duplicate">O convite já existe</string>
     <string name="syai_limit">Limite de convites atingido</string>
+    <string name="syai_reports">Relatórios de glicemia Syai</string>
+    <string name="syai_reports_empty">Ainda não há relatórios disponíveis.</string>
+    <string name="syai_more">Carregar mais</string>
+    <string name="syai_reports_error">Não foi possível carregar os relatórios. Tente novamente.</string>
+    <string name="syai_unavailable">Este PDF não está disponível.</string>
     <string name="syai_upload_glucose">Enviar leituras de glicose de %1$s para a Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Cadastrar</string>

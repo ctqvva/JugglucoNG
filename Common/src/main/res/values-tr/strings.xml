@@ -2213,6 +2213,11 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="syai_summary">Özet</string>
     <string name="syai_duplicate">Davet zaten var</string>
     <string name="syai_limit">Davet sınırına ulaşıldı</string>
+    <string name="syai_reports">Syai glikoz raporları</string>
+    <string name="syai_reports_empty">Henüz rapor yok.</string>
+    <string name="syai_more">Daha fazla yükle</string>
+    <string name="syai_reports_error">Raporlar yüklenemedi. Tekrar deneyin.</string>
+    <string name="syai_unavailable">Bu PDF kullanılamıyor.</string>
     <string name="syai_upload_glucose">%1$s sensörünün glikoz verilerini Syai Cloud’a gönder</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Kaydol</string>

@@ -2220,6 +2220,11 @@
     <string name="syai_summary">Podsumowanie</string>
     <string name="syai_duplicate">Zaproszenie już istnieje</string>
     <string name="syai_limit">Osiągnięto limit zaproszeń</string>
+    <string name="syai_reports">Raporty glikemii Syai</string>
+    <string name="syai_reports_empty">Brak dostępnych raportów.</string>
+    <string name="syai_more">Wczytaj więcej</string>
+    <string name="syai_reports_error">Nie udało się wczytać raportów. Spróbuj ponownie.</string>
+    <string name="syai_unavailable">Ten plik PDF jest niedostępny.</string>
     <string name="syai_upload_glucose">Wysyłaj odczyty glukozy z %1$s do Syai Cloud</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Zarejestruj się</string>

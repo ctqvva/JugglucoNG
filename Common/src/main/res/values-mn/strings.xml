@@ -2207,6 +2207,11 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="syai_summary">Хураангуй</string>
     <string name="syai_duplicate">Урилга аль хэдийн байна</string>
     <string name="syai_limit">Урилгын тоо хязгаарт хүрсэн</string>
+    <string name="syai_reports">Syai глюкозын тайлан</string>
+    <string name="syai_reports_empty">Одоогоор тайлан алга.</string>
+    <string name="syai_more">Нэмж ачаалах</string>
+    <string name="syai_reports_error">Тайланг ачаалж чадсангүй. Дахин оролдоно уу.</string>
+    <string name="syai_unavailable">Энэ PDF файл боломжгүй байна.</string>
     <string name="syai_upload_glucose">%1$s мэдрэгчийн глюкозын хэмжилтийг Syai Cloud руу илгээх</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Бүртгүүлэх</string>

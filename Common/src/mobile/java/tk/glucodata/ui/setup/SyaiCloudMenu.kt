@@ -25,6 +25,7 @@ import tk.glucodata.ui.components.SettingsItem
 
 private enum class CloudPage(val title: Int) {
     INVITATIONS(R.string.syai_invitations),
+    REPORTS(R.string.syai_reports),
 }
 
 @Composable
@@ -42,6 +43,7 @@ internal fun SyaiCloudMenu(enabled: Boolean, modifier: Modifier = Modifier) {
     if (owner == null) return
     when (page) {
         CloudPage.INVITATIONS -> SyaiInvitations(owner) { page = null }
+        CloudPage.REPORTS -> SyaiReportList(owner) { page = null }
         null -> Unit
     }
 }
@@ -66,6 +68,7 @@ internal class CloudOperation(private val scope: CoroutineScope) {
             } catch (e: Exception) {
                 busy = false
                 error = when ((e as? OttaiCloudClient.SyaiFailure)?.code) {
+                    "FileNotFound", "ReportGenerateFailed" -> R.string.syai_unavailable
                     "account" -> R.string.syai_sign_in
                     "User_NotExist" -> R.string.mq_follower_account_not_found
                     "LINK_INVITE_ALREADY_EXIST" -> R.string.syai_duplicate

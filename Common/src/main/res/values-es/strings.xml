@@ -1173,6 +1173,11 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="syai_summary">Resumen</string>
     <string name="syai_duplicate">La invitación ya existe</string>
     <string name="syai_limit">Límite de invitaciones alcanzado</string>
+    <string name="syai_reports">Informes de glucosa de Syai</string>
+    <string name="syai_reports_empty">Aún no hay informes disponibles.</string>
+    <string name="syai_more">Cargar más</string>
+    <string name="syai_reports_error">No se pudieron cargar los informes. Inténtalo de nuevo.</string>
+    <string name="syai_unavailable">Este PDF no está disponible.</string>
     <string name="syai_upload_glucose">Enviar la glucosa de %1$s a Syai Cloud</string>
      <string name="ottai_region_syai">Syai</string>
      <string name="ottai_register_cta">Crear cuenta</string>
