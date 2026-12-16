@@ -1259,7 +1259,14 @@ private fun NavGraphBuilder.appDestinations(
     }
     gatedComposable("stats") { FontScaleCap { tk.glucodata.ui.stats.StatsScreen() } }
     gatedComposable("sensors/previous") {
-        PreviousSensorsScreen(onBack = { navController.popBackStack() })
+        PreviousSensorsScreen(
+            onBack = { navController.popBackStack() },
+            onHistory = { id -> navController.navigate("sensors/previous/${android.net.Uri.encode(id)}") },
+        )
+    }
+    gatedComposable("sensors/previous/{sensorId}") { entry ->
+        val id = requireNotNull(entry.arguments?.getString("sensorId"))
+        PreviousSensorHistory(dashboardViewModel, id) { navController.popBackStack() }
     }
     gatedComposable("sensors") {
         SensorScreen(

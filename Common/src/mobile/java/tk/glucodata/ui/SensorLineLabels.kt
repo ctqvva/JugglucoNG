@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import tk.glucodata.Applic
 import tk.glucodata.SensorIdentity
+import tk.glucodata.SensorDisplayName
+import tk.glucodata.SensorVisuals
 import tk.glucodata.chart.ChartPointModel
 import tk.glucodata.chart.HistoryChartModel
 import tk.glucodata.data.HistoryRepository
@@ -28,10 +30,15 @@ internal object SensorLineLabels {
     }
 }
 
-internal data class SensorLabel(val point: ChartPointModel, val text: String, val start: Boolean)
+internal data class SensorLabel(
+    val point: ChartPointModel,
+    val text: String,
+    val start: Boolean,
+    val accent: Color,
+)
 
 /** A style change shares a boundary point. Gaps and identity changes each start a new pair. */
-internal fun sensorLabels(model: HistoryChartModel): List<SensorLabel> {
+internal fun sensorLabels(model: HistoryChartModel, liveIds: List<String> = emptyList()): List<SensorLabel> {
     val spans = mutableListOf<Pair<ChartPointModel, ChartPointModel>>()
     for (series in model.series) {
         var first: ChartPointModel? = null
@@ -47,16 +54,20 @@ internal fun sensorLabels(model: HistoryChartModel): List<SensorLabel> {
         }
         if (first != null) spans.add(first to checkNotNull(last))
     }
-    val ids = spans.mapNotNull { it.first.sensorId }.distinct()
+    val tails = model.series.mapNotNull { it.runs.lastOrNull()?.points?.lastOrNull() }.toSet()
+    val identities = spans.mapNotNull { it.first.sensorId }.distinct().associateWith { id ->
+        SensorDisplayName.stripManagedPrefix(id).ifBlank { id } to Color(SensorVisuals.colorArgb(id))
+    }
     return buildList {
         for ((first, last) in spans) {
             val id = first.sensorId ?: continue
             if (!SensorIdentity.isUsableSensorId(id) || HistoryRepository.isImportedHistorySerial(id)) continue
-            var length = 4
-            while (length < id.length && ids.any { it != id && it.takeLast(length) == id.takeLast(length) }) length++
-            val label = if (length < id.length) "…" + id.takeLast(length) else id
-            add(SensorLabel(first, label, true))
-            if (last.timestamp != first.timestamp) add(SensorLabel(last, label, false))
+            // The current reading is an open end, even when another live sensor
+            // updates more frequently. A prior gap or a handoff still gets its marker.
+            val open = last in tails && liveIds.any { it.isNotBlank() && SensorIdentity.matches(id, it) }
+            val (label, accent) = identities.getValue(id)
+            if (!open || first.timestamp != last.timestamp) add(SensorLabel(first, label, true, accent))
+            if (!open && last.timestamp != first.timestamp) add(SensorLabel(last, label, false, accent))
         }
     }
 }
@@ -74,26 +85,39 @@ internal fun DrawScope.drawSensorLabels(
     if (labels.isEmpty()) return
     val occupied = mutableListOf<Rect>()
     val gap = 4.dp.toPx()
-    val h = paint.descent() - paint.ascent() + gap * 2
-    for ((point, text, start) in labels) {
+    val h = paint.descent() - paint.ascent() + gap * 3
+    // Give the two sides of the latest handoff first choice of space.
+    for ((point, text, start, accent) in labels.asReversed()) {
         val x = timeX(point.timestamp)
         val y = valueY(point.value)
         if (x !in 0f..width || y !in 0f..height) continue
-        val w = paint.measureText(text) + gap * 3
+        val available = width - gap * 10
+        if (available <= 0f) continue
+        val name = if (paint.measureText(text) <= available) text else {
+            val count = paint.breakText(text, true, available - paint.measureText("…"), null)
+            if (count < 4) continue
+            text.take(count / 2) + "…" + text.takeLast(count / 2)
+        }
+        val w = paint.measureText(name) + gap * 8
         if (w + gap * 2 >= width) continue
-        val left = (if (start) x - gap * 2 else x - w + gap * 2).coerceIn(gap, width - gap - w)
-        val above = y - gap * 3 - h
-        val below = y + gap * 3
-        val bounds = listOf(above, below).map { Rect(left, it, left + w, it + h) }
-            .firstOrNull { rect ->
+        val left = (if (start) x - gap * 3 else x - w + gap * 3).coerceIn(gap, width - gap - w)
+        val above = y - gap * 5 - h
+        val below = y + gap * 5
+        val positions = if (start) listOf(above, below) else listOf(below, above)
+        val bounds = positions.firstNotNullOfOrNull { top ->
+            Rect(left, top, left + w, top + h).takeIf { rect ->
                 rect.top >= gap && rect.bottom < height - gap && occupied.none { it.overlaps(rect) }
-            } ?: continue
+            }
+        } ?: continue
         occupied.add(bounds.inflate(gap))
         val anchor = Offset(x, y)
-        drawLine(foreground, anchor, Offset(x.coerceIn(left + gap, bounds.right - gap), bounds.center.y), 1.dp.toPx())
-        drawCircle(background, 3.dp.toPx(), anchor)
-        drawCircle(foreground, 2.dp.toPx(), anchor)
+        drawLine(foreground, anchor, Offset(x.coerceIn(left + h / 2, bounds.right - h / 2), bounds.center.y), 1.dp.toPx())
+        drawCircle(foreground, gap, anchor)
+        drawCircle(accent, gap * 0.65f, anchor)
         drawRoundRect(background, bounds.topLeft, bounds.size, CornerRadius(h / 2))
-        drawContext.canvas.nativeCanvas.drawText(text, bounds.center.x, bounds.top + gap - paint.ascent(), paint)
+        val dotX = if (start) bounds.left + gap * 3 else bounds.right - gap * 3
+        drawCircle(accent, gap, Offset(dotX, bounds.center.y))
+        val textX = bounds.center.x + (if (start) 1.5f else -1.5f) * gap
+        drawContext.canvas.nativeCanvas.drawText(name, textX, bounds.center.y - (paint.ascent() + paint.descent()) / 2, paint)
     }
 }

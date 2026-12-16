@@ -75,6 +75,15 @@ class PreviousSensorTests {
 
     private suspend fun previous() = PreviousSensors.list(db.historyDao().sensorSummaries().first(), listOf(active)).single()
 
+    @Test fun browsingOneSensorKeepsItsOwnRecordsAndNeverFallsBackToOtherSensors() = runBlocking {
+        val points = repository.previousSensorHistory(retired).first()
+        assertEquals(listOf(retired, retired), points.map { it.sensorSerial })
+        assertNull(points.first().sealedDisplayValue)
+        assertNotNull(points.first().uncertainty)
+        assertEquals(90f, points.last().sealedDisplayValue)
+        assertTrue(repository.previousSensorHistory("missing").first().isEmpty())
+    }
+
     @Test fun previousLineKeepsOnlyItsOwnSealedValueAndNeverBecomesACurrentPeer() = runBlocking {
         assertEquals(retired, previous().id)
         val rows = repository.previousChartPoints(time, time + 60_000, listOf(active)).first()

@@ -1524,6 +1524,23 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         PreviousSensors.list(rows, PreviousSensors.currentIds())
     }.flowOn(Dispatchers.IO)
 
+    /** Browse only this card's stored identities, even when hidden on the dashboard.
+     * Keep provenance and recorded values, and never fall back to the merged timeline. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun previousSensorHistory(id: String) = previousSensors()
+        .map { sensors -> sensors.firstOrNull { it.id == id }?.serials.orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { serials ->
+            if (serials.isEmpty()) return@flatMapLatest kotlinx.coroutines.flow.flowOf(emptyList())
+            val points = kotlinx.coroutines.flow.combine(
+                dao.getHistoryFlowForSensors(serials, 0L),
+                uncertaintyDao.getFlowForSensors(serials, 0L),
+            ) { readings, intervals ->
+                mapReadings(HistoryDisplayMerge.collapseSensorLines(readings), intervals.indexed())
+            }
+            withSealedDisplay(serials, 0L, points)
+        }.flowOn(Dispatchers.IO)
+
     /** Only query the names present in this chart window. Never feed these rows to live selection. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal fun previousChartPoints(

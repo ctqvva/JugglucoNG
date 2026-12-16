@@ -380,6 +380,11 @@ class DashboardViewModel(
     private val _unit = MutableStateFlow("mg/dL")
     val unit = _unit.asStateFlow()
 
+    internal fun previousSensorHistory(id: String) =
+        combine(historyRepository.previousSensorHistory(id), _unit) { points, unit ->
+            unit to points.inDisplayUnit(unit)
+        }.flowOn(Dispatchers.IO)
+
     // Separate from the peer snapshots used by the hero, predictions and recent rows.
     internal val previousChart = combine(
         _availableSensorIds, _selectedSensorIds, PreviousSensors.hidden, _liveTailStart, _chartWindow,
@@ -391,7 +396,7 @@ class DashboardViewModel(
         val points = if (older == null) tail else combine(
             historyRepository.previousChartPoints(older.first, older.last, excluded), tail,
         ) { past, recent -> past + recent }
-        combine(points.distinctUntilChanged(), _unit) { rows, unit ->
+        combine(points.distinctUntilChanged(), _unit, tk.glucodata.SensorVisuals.colorRevision) { rows, unit, _ ->
             tk.glucodata.ui.PreviousChart(
                 previousSeries(rows.inDisplayUnit(unit), selected),
                 hidden.filter { PreviousSensors.eligible(it, active) }, unit,
