@@ -73,6 +73,7 @@ object RecordedDisplayVoiding {
         if (sensorId.isBlank()) return emptyList()
         return records.mapNotNull { record ->
             if (!tk.glucodata.SensorIdentity.matches(record.sensorSerial, sensorId)) return@mapNotNull null
+            if (!record.isUsable) return@mapNotNull null
             if (CalibrationPointSwitches.isOffAt(pointSwitches, record.recordedAt)) return@mapNotNull null
             val raw = record.viewMode == 1 || record.viewMode == 3
             record.timestamp.takeIf { if (raw) rawLane else autoLane }

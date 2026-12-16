@@ -293,6 +293,28 @@ class ICanHealthHistoryPersistenceTests {
         assertNull(queryCoverageOnly())
     }
 
+    @Test fun alternatePhaseStoredOrDeletedEdgeClearsPendingCoverage() {
+        val timestamp = seedFrozenEdge()
+        val alternate = timestamp - 40_000L
+        assertTrue(timestamp / 60_000L != alternate / 60_000L)
+        @Suppress("UNCHECKED_CAST")
+        val missing = get("missingHistory") as MutableMap<Int, Long>
+        for (deleted in listOf(false, true)) {
+            rows.clear()
+            deletedMinutes.clear()
+            if (deleted) deletedMinutes += alternate else rows[alternate] = 100f
+            missing[runningSequence] = timestamp
+            queryCoverageOnly()
+            assertTrue(runningSequence in (get("coveredHistorySequences") as Set<*>))
+            assertNull(get("missingHistoryEdge"))
+            assertFalse(missing.containsKey(runningSequence))
+        }
+        // A genuinely absent slot must still be requested.
+        rows.clear()
+        deletedMinutes.clear()
+        assertEquals(runningSequence, queryCoverageOnly())
+    }
+
     @Test fun aStoredDeletedOrUnreadableFrozenEdgeDoesNotReopenCoverage() {
         val timestamp = seedFrozenEdge()
         rows[timestamp - 100] = 100f

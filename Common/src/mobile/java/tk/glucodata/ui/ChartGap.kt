@@ -61,6 +61,13 @@ internal class ChartLineRun {
         connected = true
     }
 
+    /** Resets for reuse on the next frame without allocating a new backing list. */
+    fun reset() {
+        open = false
+        connected = false
+        isolatedPoints.clear()
+    }
+
     /** Closes the open run; call once more after the last point. */
     fun flush() {
         if (open && !connected) {

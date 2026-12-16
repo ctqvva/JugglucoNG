@@ -575,14 +575,19 @@ internal fun DayByDayCard(
                 }
             }
 
+            val currentLocale = Locale.getDefault()
+            val weekdayLabels = remember(currentLocale) {
+                (1..7).map { day ->
+                    java.time.DayOfWeek.of(day).getDisplayName(TextStyle.NARROW, currentLocale)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                (1..7).forEach { day ->
+                weekdayLabels.forEach { label ->
                     Text(
-                        text = java.time.DayOfWeek.of(day)
-                            .getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                        text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,

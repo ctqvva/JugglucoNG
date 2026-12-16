@@ -25,20 +25,59 @@ data class ICanHealthGlucoseField(
 )
 
 object ICanHealthConstants {
-    // Precompiled once. These were built inline on every call, and because
-    // SensorIdentity.matches -> managedMatches asks every driver adapter to
-    // canonicalise both ids, a single identity comparison compiled a fresh
-    // java.util.regex.Pattern (ICU native) per adapter per side. A stuck-main-thread
-    // stack dump landed in Pattern.compile beneath canonicalSensorId, and that path
-    // runs per reading, per sensor, per UI snapshot and per notification build.
-    private val SERIAL_P_FORM: Regex = Regex("^P\\d{9}[A-Z]{3}$", RegexOption.IGNORE_CASE)
-    private val SERIAL_LT_FORM: Regex = Regex("^LT\\d{6,}[A-Z]{2,3}$", RegexOption.IGNORE_CASE)
-    private val SERIAL_ALNUM_12_32: Regex = Regex("^[0-9A-Z]{12,32}$", RegexOption.IGNORE_CASE)
-    private val SERIAL_ALNUM_16_32: Regex = Regex("^[0-9A-Z]{16,32}$", RegexOption.IGNORE_CASE)
-    private val FULL_CANONICAL_HEX_SENSOR_ID_REGEX = Regex("^[0-9A-Z]{16}$", RegexOption.IGNORE_CASE)
+    // Pure ASCII validators — avoids compiling 6 ICU native java.util.regex.Pattern
+    // objects inside <clinit> on the main thread when SensorIdentity first touches this object.
+    private fun isAsciiDigit(c: Char): Boolean = c in '0'..'9'
+    private fun isAsciiLetter(c: Char): Boolean = (c in 'A'..'Z') || (c in 'a'..'z')
+    private fun isAsciiAlnum(c: Char): Boolean = isAsciiDigit(c) || isAsciiLetter(c)
 
-    /** Serial token embedded in an advertised name, e.g. `iCGM-<16 hex>`. */
-    private val ADVERTISED_SERIAL_TOKEN: Regex = Regex("[0-9A-Za-z]{16,32}")
+    private fun matchesSerialPForm(s: String): Boolean {
+        if (s.length != 13) return false
+        val c0 = s[0]
+        if (c0 != 'P' && c0 != 'p') return false
+        for (i in 1..9) if (!isAsciiDigit(s[i])) return false
+        for (i in 10..12) if (!isAsciiLetter(s[i])) return false
+        return true
+    }
+
+    private fun matchesSerialLtForm(s: String): Boolean {
+        val len = s.length
+        if (len < 10) return false
+        if ((s[0] != 'L' && s[0] != 'l') || (s[1] != 'T' && s[1] != 't')) return false
+        var digitEnd = 2
+        while (digitEnd < len && isAsciiDigit(s[digitEnd])) digitEnd++
+        val digitCount = digitEnd - 2
+        val suffixCount = len - digitEnd
+        if (digitCount < 6 || (suffixCount != 2 && suffixCount != 3)) return false
+        for (i in digitEnd until len) if (!isAsciiLetter(s[i])) return false
+        return true
+    }
+
+    private fun isAsciiAlnumWithLength(s: String, minLen: Int, maxLen: Int): Boolean {
+        val len = s.length
+        if (len < minLen || len > maxLen) return false
+        for (i in 0 until len) if (!isAsciiAlnum(s[i])) return false
+        return true
+    }
+
+    /** First serial token embedded in an advertised name, e.g. `iCGM-<16 hex>` (`[0-9A-Za-z]{16,32}`). */
+    private fun findAdvertisedSerialToken(s: String): String? {
+        val len = s.length
+        var i = 0
+        while (i < len) {
+            if (isAsciiAlnum(s[i])) {
+                val start = i
+                while (i < len && isAsciiAlnum(s[i])) i++
+                val runLen = i - start
+                if (runLen >= 16) {
+                    return s.substring(start, start + minOf(runLen, 32))
+                }
+            } else {
+                i++
+            }
+        }
+        return null
+    }
 
     const val TAG = "ICanHealth"
     const val MAX_NATIVE_SENSOR_ID_CHARS = 16
@@ -377,7 +416,7 @@ object ICanHealthConstants {
         if (name.isEmpty()) {
             return false
         }
-        val serialToken = ADVERTISED_SERIAL_TOKEN.find(name)?.value ?: return false
+        val serialToken = findAdvertisedSerialToken(name) ?: return false
         return !matchesOnboardingIdentity(onboardingDeviceSn, serialToken) &&
             !matchesOnboardingIdentity(onboardingDeviceSn, name)
     }
@@ -768,9 +807,9 @@ object ICanHealthConstants {
         if (trimmed.isEmpty()) return false
         if (isProvisionalSensorId(trimmed)) return true
         return when {
-            SERIAL_P_FORM.matches(trimmed) -> true
-            SERIAL_LT_FORM.matches(trimmed) -> true
-            SERIAL_ALNUM_12_32.matches(trimmed) -> true
+            matchesSerialPForm(trimmed) -> true
+            matchesSerialLtForm(trimmed) -> true
+            isAsciiAlnumWithLength(trimmed, 12, 32) -> true
             else -> false
         }
     }
@@ -848,7 +887,7 @@ object ICanHealthConstants {
     fun canonicalSensorId(sensorId: String?): String {
         val trimmed = sensorId?.trim().orEmpty()
         if (trimmed.isEmpty()) return ""
-        return if (SERIAL_ALNUM_16_32.matches(trimmed)) {
+        return if (isAsciiAlnumWithLength(trimmed, 16, 32)) {
             trimmed.uppercase().take(MAX_NATIVE_SENSOR_ID_CHARS)
         } else {
             trimmed
@@ -861,7 +900,7 @@ object ICanHealthConstants {
         if (canonical.isEmpty() || isProvisionalSensorId(canonical)) {
             return null
         }
-        return if (FULL_CANONICAL_HEX_SENSOR_ID_REGEX.matches(canonical)) {
+        return if (isAsciiAlnumWithLength(canonical, 16, 16)) {
             canonical.takeLast(11)
         } else {
             null

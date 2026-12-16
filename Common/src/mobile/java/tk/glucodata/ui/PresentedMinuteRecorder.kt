@@ -48,14 +48,16 @@ internal object PresentedMinuteRecorder {
 
     /**
      * @param visible the minutes the chart has just drawn, in mg/dL.
-     * @param calibrationRevision the revision those values were resolved under.
+     * @param inputs the exact chart that supplied these values, even after a selection change.
      * @return how many were newly recorded.
      */
     suspend fun recordVisible(
         repository: HistoryRepository,
         visible: List<HistoryRepository.PresentedMinute>,
-        calibrationRevision: Long,
-    ): Int = recordVisible(visible) { repository.recordPresentedMinutes(it, calibrationRevision) }
+        inputs: ChartResolutionInputs,
+    ): Int = recordVisible(visible) {
+        repository.recordPresentedMinutes(it, inputs.calibrationRevision, inputs.selectionRevision)
+    }
 
     internal suspend fun recordVisible(
         visible: List<HistoryRepository.PresentedMinute>,

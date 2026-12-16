@@ -354,12 +354,15 @@ object CloneSensorRegistry {
     /** Whether the user moved this mirrored sensor onto this phone's own Bluetooth. */
     @JvmStatic
     fun isTakenOver(sensorId: String?): Boolean {
+        if (sensorId.isNullOrBlank()) return false
+        val encoded = synchronized(lock) { prefs()?.getString(KEY_TAKEN_OVER_IDS, null) }
+        if (encoded.isNullOrBlank()) return false
         val keys = candidateKeys(sensorId)
         if (keys.isEmpty()) return false
-        return synchronized(lock) {
-            val preferences = prefs() ?: return@synchronized false
-            isTakenOverLocked(preferences, keys)
-        }
+        return CloneTakeOverPolicy.isTakenOver(
+            CloneSensorKeyCodec.decode(encoded),
+            matcherFor(keys),
+        )
     }
 
     /** See [CloneTakeOverPolicy.canTakeOver]. Reads prefs and the native record only. */
@@ -537,12 +540,12 @@ object CloneSensorRegistry {
 
     @JvmStatic
     fun transportForSensor(sensorId: String?): CloneTransport? {
+        if (sensorId.isNullOrBlank()) return null
+        val encoded = prefs()?.getString(KEY_SENSOR_IDS, null)
+        if (encoded.isNullOrBlank()) return null
         val requested = candidateKeys(sensorId)
         if (requested.isEmpty()) return null
-        return CloneSensorKeyCodec.transportForAny(
-            prefs()?.getString(KEY_SENSOR_IDS, null),
-            requested,
-        )
+        return CloneSensorKeyCodec.transportForAny(encoded, requested)
     }
 
     /** Whether any configured Clone host currently has an ICE route up, local or relayed. */
@@ -568,10 +571,14 @@ object CloneSensorRegistry {
     /** Returns the route selected by the sensor's current ICE connection, not its last imported row. */
     @JvmStatic
     fun liveTransportForSensor(sensorId: String?): CloneTransport? {
+        if (sensorId.isNullOrBlank()) return null
+        val preferences = prefs() ?: return null
+        val encodedIds = preferences.getString(KEY_SENSOR_IDS, null)
+        if (encodedIds.isNullOrBlank()) return null
         val requested = candidateKeys(sensorId)
-        if (requested.isEmpty() || !isCloneSensor(sensorId)) return null
+        if (requested.isEmpty() || CloneSensorKeyCodec.transportForAny(encodedIds, requested) == null) return null
         val connectionIdentity = CloneSensorConnectionCodec.connectionForAny(
-            prefs()?.getString(KEY_SENSOR_CONNECTIONS, null),
+            preferences.getString(KEY_SENSOR_CONNECTIONS, null),
             requested,
         )
         val mappedTransport = connectionIdentity?.let { identity ->

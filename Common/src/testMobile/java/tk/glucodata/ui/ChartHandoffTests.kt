@@ -22,11 +22,11 @@ import tk.glucodata.chart.MainSensorOwnership
 @Config(sdk = [33], application = Application::class)
 class ChartHandoffTests {
     @get:Rule val compose = createComposeRule()
-    private fun inputs(primary: String, peer: String, mode: Int = 0) = ChartResolutionInputs(
+    private fun inputs(primary: String, peer: String, mode: Int = 0, settling: Boolean = false) = ChartResolutionInputs(
         listOf(GlucosePoint(100f, "", 1_793_314_600_123L, sensorSerial = primary)),
         MultiSensorDisplayData(listOf(PeerSensorSeries(peer, 0, 0,
             listOf(GlucosePoint(110f, "", 1_793_314_600_123L, sensorSerial = peer)))), emptyMap()),
-        0, 0, MainSensorOwnership.NONE, 0L, mode, false, false, primary, 0)
+        0, 0, MainSensorOwnership.NONE, 0L, mode, false, false, primary, 0, settlingDisplay = settling)
 
     @Test fun actualScrollAnimationMovesMonotonicallyWithinTheRequestedMinute() {
         val start = 1_793_314_600_123L
@@ -108,6 +108,9 @@ class ChartHandoffTests {
         compose.onNodeWithText("A:B:0").assertExists()
         // The peer query wins the race on another refresh.
         compose.runOnIdle { current = inputs("A", "A", mode = 2) }
+        compose.onNodeWithText("A:B:0").assertExists()
+        // The new calibration is live, but its old seals have not been released yet.
+        compose.runOnIdle { current = inputs("B", "A", mode = 2, settling = true) }
         compose.onNodeWithText("A:B:0").assertExists()
         compose.runOnIdle { current = b }
         try {

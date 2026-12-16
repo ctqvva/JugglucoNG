@@ -121,6 +121,27 @@ internal object ICanHealthHistoryPolicy {
         (!ignoreCoveredSequence && sequenceNumber in 0..coveredSequence) ||
             (sampleTimeMs > 0L && sampleTimeMs <= coveredTimestampMs)
 
+    /**
+     * Keep the established sequence phase for sub-minute disagreements. The
+     * caller validates the covered edge against the counter before using this;
+     * a large discrepancy belongs to the existing timezone/anchor recovery.
+     */
+    fun preferCoveredTimeline(
+        sessionCandidateMs: Long,
+        sequence: Int,
+        coveredSequence: Int,
+        coveredTimestampMs: Long,
+        intervalMinutes: Int,
+    ): Long {
+        if (intervalMinutes < 3 || sequence < 0 || coveredSequence < 0 || coveredTimestampMs <= 0L) {
+            return sessionCandidateMs
+        }
+        val projected = coveredTimestampMs + (sequence.toLong() - coveredSequence) * 60_000L
+        return if (projected > 0L && kotlin.math.abs(projected - sessionCandidateMs) < 60_000L) {
+            projected
+        } else sessionCandidateMs
+    }
+
     fun storedSequencesOnCadence(
         timestamps: LongArray,
         anchorSequence: Int,
@@ -136,7 +157,8 @@ internal object ICanHealthHistoryPolicy {
             val sequence = anchorSequence - periods * intervalMinutes
             val expected = sessionStart + sequence * minuteMs
             sequence.takeIf {
-                it in intervalMinutes..throughSequence && kotlin.math.abs(timestamp - expected) <= 25_000L
+                it in intervalMinutes..throughSequence &&
+                    kotlin.math.abs(timestamp - expected) <= if (intervalMinutes >= 3) 59_999L else 25_000L
             }
         }.distinct().sorted().toList()
     }
@@ -154,11 +176,15 @@ internal object ICanHealthHistoryPolicy {
         val sessionStart = anchorTimeMs - anchorSequence * minuteMs
         val occupiedMinutes = (timestamps.asSequence() + deletedTimestamps.asSequence())
             .map { it / minuteMs }.toHashSet()
+        // A deletion on the old phase must not be re-imported on the new one.
+        val deletedSequences = if (intervalMinutes >= 3) storedSequencesOnCadence(
+            deletedTimestamps, anchorSequence, anchorTimeMs, intervalMinutes, storedSequences.maxOrNull() ?: anchorSequence,
+        ).toHashSet() else emptySet()
         val missing = mutableMapOf<Int, Long>()
         for ((left, right) in storedSequences.zipWithNext()) {
             for (sequence in (left + intervalMinutes) until right step intervalMinutes) {
                 val timestamp = sessionStart + sequence * minuteMs
-                if (timestamp / minuteMs !in occupiedMinutes) missing[sequence] = timestamp
+                if (timestamp / minuteMs !in occupiedMinutes && sequence !in deletedSequences) missing[sequence] = timestamp
             }
         }
         return missing

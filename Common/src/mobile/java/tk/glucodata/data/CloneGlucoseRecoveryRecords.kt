@@ -42,13 +42,16 @@ internal object CloneGlucoseRecoveryRecords {
             uncertainty.artifactProbability?.toDouble() ?: JSONObject.NULL,
         )
 
-    fun encode(display: ReadingDisplay): JSONObject = JSONObject()
-        .put("timestamp", display.timestamp)
-        .put("sensorSerial", display.sensorSerial)
-        .put("displayMgdl", display.displayMgdl.toDouble())
-        .put("viewMode", display.viewMode)
-        .put("calibrationFingerprint", display.calibrationFingerprint)
-        .put("recordedAt", display.recordedAt)
+    fun encode(display: ReadingDisplay): JSONObject {
+        require(display.isUsable) { "Clone recovery v1 requires a numeric display value" }
+        return JSONObject()
+            .put("timestamp", display.timestamp)
+            .put("sensorSerial", display.sensorSerial)
+            .put("displayMgdl", display.displayMgdl.toDouble())
+            .put("viewMode", display.viewMode)
+            .put("calibrationFingerprint", display.calibrationFingerprint)
+            .put("recordedAt", display.recordedAt)
+    }
 
     fun decodeReading(payload: JSONObject): HistoryReading {
         payload.requireExactKeys(
@@ -129,12 +132,12 @@ internal object CloneGlucoseRecoveryRecords {
         val row = ReadingDisplay(
             timestamp = payload.requirePositiveLong("timestamp"),
             sensorSerial = payload.requireBoundedString("sensorSerial", MAX_SENSOR_SERIAL_LENGTH),
-            displayMgdl = payload.requireFiniteFloat("displayMgdl"),
+            displayMgdl = payload.requireNullableFiniteFloat("displayMgdl") ?: ReadingDisplay.RELEASED,
             viewMode = payload.requireInt("viewMode"),
             calibrationFingerprint = payload.requireLong("calibrationFingerprint"),
             recordedAt = payload.requirePositiveLong("recordedAt"),
         )
-        require(row.isUsable) { "Invalid Clone recovery glucose display value" }
+        require(row.isUsable || payload.isNull("displayMgdl")) { "Invalid Clone recovery glucose display value" }
         require(row.viewMode in 0..3) { "Invalid Clone recovery glucose display mode" }
         return row
     }

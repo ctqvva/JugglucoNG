@@ -276,6 +276,13 @@ object CalibrationManager {
     private var calibrationRevision = 0L
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision
+    // A changed calibration can reach live consumers immediately. Presentation
+    // needs both the new calibration and the matching display record cleanup.
+    private val _presentationRevision = MutableStateFlow<Long?>(0L)
+    internal val presentationRevision: StateFlow<Long?> = _presentationRevision
+
+    internal fun canPresent(revision: Long): Boolean =
+        revision == _presentationRevision.value && revision == _revision.value
     // Includes aliases and different connections: no receiver may compare against
     // a revision whose replacement is still being published by another receiver.
     private val mirrorProfileLock = Any()
@@ -391,6 +398,9 @@ object CalibrationManager {
     private fun dropComputations() {
         calibrationRevision++
         _revision.value = calibrationRevision
+        synchronized(boundaryLock) {
+            if (_presentationRevision.value != null) _presentationRevision.value = calibrationRevision
+        }
         synchronized(calibrationCache) {
             calibrationCache.clear()
         }
@@ -892,6 +902,7 @@ object CalibrationManager {
         }
         persistDisabledSensorSet(isRawMode, updated)
         invalidateComputationCache("setEnabledForMode(${if (isRawMode) "raw" else "auto"})")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration(sensorId, isRawMode)
         deferGlucoseAlertsUntilNextReading()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSync(sensorId)
@@ -942,6 +953,7 @@ object CalibrationManager {
         }
         runCatching { Natives.setCalibratePast(enabled) }
         invalidateComputationCache("setApplyToPast")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Apply calibration to past: $enabled")
@@ -959,6 +971,7 @@ object CalibrationManager {
             prefs.edit().putBoolean(KEY_LOCK_PAST_HISTORY, enabled).apply()
         }
         invalidateComputationCache("setLockPastHistory")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Lock past history calibration rewrite: $enabled")
@@ -976,6 +989,7 @@ object CalibrationManager {
             prefs.edit().putBoolean(KEY_KEEP_DISABLED_HISTORY, enabled).apply()
         }
         invalidateComputationCache("setKeepDisabledHistory")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         requestUiRefreshAfterCalibrationChange()
         requestMirrorCalibrationSyncForCurrentOrKnownSensors()
         Log.i(TAG, "Keep disabled calibrations for locked history: $enabled")
@@ -1166,6 +1180,7 @@ object CalibrationManager {
             prefs.edit().putString(KEY_WEIGHT_MODE, mode.storageValue).apply()
         }
         invalidateComputationCache("setWeightMode")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration()
         refreshDiagnosticsPreview(isRawMode = true, force = true)
         refreshDiagnosticsPreview(isRawMode = false, force = true)
         deferGlucoseAlertsUntilNextReading()
@@ -1194,6 +1209,7 @@ object CalibrationManager {
             }
         }
         invalidateComputationCache("setAlgorithmForMode(${if (isRawMode) "raw" else "auto"})")
+        tk.glucodata.data.HistoryRepository.refreshEditableCalibration(raw = isRawMode)
         refreshDiagnosticsPreview(isRawMode = isRawMode, force = true)
         deferGlucoseAlertsUntilNextReading()
         requestUiRefreshAfterCalibrationChange()
@@ -1466,7 +1482,10 @@ object CalibrationManager {
                 if (!calibrationLoadOrder.mayApply(load)) return@synchronized false
                 val relabeled = relabelBeforeBoundaries(list)
                 if (calibrationStateLoaded && _calibrations.value == relabeled) return@synchronized false
-                if (calibrationStateLoaded) unsettledChanges.addLast(_calibrations.value to relabeled)
+                if (calibrationStateLoaded) {
+                    _presentationRevision.value = null
+                    unsettledChanges.addLast(_calibrations.value to relabeled)
+                }
                 _calibrations.value = relabeled
                 calibrationStateLoaded = true
                 // The revision moves with the table: from here on a chart still
@@ -1502,9 +1521,17 @@ object CalibrationManager {
      * Every queued change already has its revision, since both move together.
      */
     private suspend fun settleInOrder() = settleMutex.withLock {
-        while (true) {
-            val (before, after) = synchronized(boundaryLock) { unsettledChanges.removeFirstOrNull() } ?: break
-            settleRecordsOfChangedPoints(before, after)
+        try {
+            while (true) {
+                val (before, after) = synchronized(boundaryLock) { unsettledChanges.removeFirstOrNull() } ?: break
+                settleRecordsOfChangedPoints(before, after)
+            }
+        } finally {
+            // Check the queue and reopen presentation under the same lock
+            // as publication. A later load may already be waiting here.
+            synchronized(boundaryLock) {
+                if (unsettledChanges.isEmpty()) _presentationRevision.value = calibrationRevision
+            }
         }
     }
 
@@ -1587,6 +1614,14 @@ object CalibrationManager {
                     earliestReleasedMinuteMs = minOf(earliestReleasedMinuteMs, outcome.earliestMinuteMs)
                 }
             }
+        }
+        // Match the sensor and lane of the recorded presentation, even if
+        // another sensor is now primary. A driver-owned lane is refreshed
+        // when its replacement source actually reaches Room.
+        val changedPoints = changes.gone + changes.arrived + changes.switched
+        tk.glucodata.data.EditableDisplayHistory(HistoryDatabase.getInstance(Applic.app)).recalibrate { owner, raw ->
+            changedPoints.any { matchesMode(it, raw) && sensorMatches(it.sensorId, owner) } &&
+                !tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(owner, raw)
         }
         // A released minute may come back with the very value this guard
         // remembers, and it would never be recorded again in this process.
@@ -1882,6 +1917,7 @@ object CalibrationManager {
         synchronized(boundaryLock) {
             if (!keepBoundaries) sessionBoundaries.clear()
             unsettledChanges.clear()
+            _presentationRevision.value = calibrationRevision
             calibrationStateLoaded = false
             _calibrations.value = emptyList()
         }

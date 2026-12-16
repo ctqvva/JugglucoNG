@@ -17,6 +17,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.unit.dp
 import tk.glucodata.logic.TrendEngine
 
+/**
+ * Incremented when a cached hero header scrolls back into view so entrance/attention
+ * motions inside [TrendIndicator] and [tk.glucodata.ui.CustomCalendarIcon] replay
+ * without forcing full header disposal and recomposition on scroll.
+ */
+val LocalHeroRevealGeneration = compositionLocalOf { 0 }
+
 @Composable
 fun TrendIndicator(
     trendResult: TrendEngine.TrendResult,
@@ -32,8 +39,8 @@ fun TrendIndicator(
     // noise-level drift never tilts the arrow. Must match the notification.
     val targetRotation = tk.glucodata.TrendArrowAngle.rotationDegrees(trendResult.velocity)
 
-    // Animate Rotation
-    val rotation by animateFloatAsState(
+    // Animate Rotation — read inside DrawScope so rotation animation never recomposes.
+    val rotationState = animateFloatAsState(
         targetValue = targetRotation,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -41,14 +48,18 @@ fun TrendIndicator(
         ),
         label = "TrendRotation"
     )
+    val reusableArrowPath = remember { Path() }
+    val reusableSecondPath = remember { Path() }
+    val strokeCache = remember { TrendIndicatorStrokeCache() }
 
     // Dynamic Scale + "Active Reading" Pulse
     val speed = kotlin.math.abs(trendResult.velocity)
     val baseScale = 1.0f + (speed * 0.12f).coerceAtMost(0.5f)
 
-    // Pulse Animation: Triggered when trendResult changes (New Reading)
+    // Pulse Animation: Triggered when trendResult changes (New Reading) or hero scrolls back into view
+    val revealGeneration = LocalHeroRevealGeneration.current
     val pulseAnim = remember { Animatable(1f) }
-    LaunchedEffect(trendResult) {
+    LaunchedEffect(trendResult, revealGeneration) {
         // 1. Initial "Kick" (Immediate Visual Feedback)
         pulseAnim.snapTo(1.25f)
         pulseAnim.animateTo(
@@ -103,22 +114,13 @@ fun TrendIndicator(
         val arrowLen = size.width * arrowLenFactor * totalScale
         val totalVisualLen = if (showDouble) arrowLen + gap + headDepth else arrowLen
 
-        rotate(rotation, pivot = Offset(cx, cy)) {
-            val arrStyle = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-            val outlineStyle = Stroke(
-                width = strokeWidth * 1.35f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-            val shadowStyle = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+        rotate(rotationState.value, pivot = Offset(cx, cy)) {
+            val arrStyle = strokeCache.arrowStroke(strokeWidth)
+            val outlineStyle = if (outlineColor != null) {
+                strokeCache.outlineStroke(strokeWidth)
+            } else {
+                null
+            }
 
             // Centering Logic
             // We want the center of "totalVisualLen" to be at cx
@@ -129,7 +131,8 @@ fun TrendIndicator(
             val arrowTipX = startX + arrowLen
             val arrowWingX = arrowTipX - headDepth
 
-            val pArrow = Path().apply {
+            reusableArrowPath.rewind()
+            reusableArrowPath.apply {
                 // Shaft
                 moveTo(startX, cy)
                 lineTo(arrowTipX, cy)
@@ -142,12 +145,14 @@ fun TrendIndicator(
             if (outlineColor == null) {
                 shadowColor?.let {
                     translate(top = strokeWidth * 0.38f) {
-                        drawPath(path = pArrow, color = it.copy(alpha = it.alpha * 0.58f), style = shadowStyle)
+                        drawPath(path = reusableArrowPath, color = it.copy(alpha = it.alpha * 0.58f), style = arrStyle)
                     }
                 }
             }
-            outlineColor?.let { drawPath(path = pArrow, color = it, style = outlineStyle) }
-            drawPath(path = pArrow, color = color, style = arrStyle)
+            if (outlineColor != null && outlineStyle != null) {
+                drawPath(path = reusableArrowPath, color = outlineColor, style = outlineStyle)
+            }
+            drawPath(path = reusableArrowPath, color = color, style = arrStyle)
 
             if (showDouble) {
                 // 2. Draw Second Head (>)
@@ -155,7 +160,8 @@ fun TrendIndicator(
                 val secondTipX = arrowTipX + gap + headDepth
                 val secondWingX = arrowTipX + gap
 
-                val pSecond = Path().apply {
+                reusableSecondPath.rewind()
+                reusableSecondPath.apply {
                     moveTo(secondWingX, cy - headSpan/2)
                     lineTo(secondTipX, cy)
                     lineTo(secondWingX, cy + headSpan/2)
@@ -163,13 +169,38 @@ fun TrendIndicator(
                 if (outlineColor == null) {
                     shadowColor?.let {
                         translate(top = strokeWidth * 0.38f) {
-                            drawPath(path = pSecond, color = it.copy(alpha = it.alpha * 0.58f), style = shadowStyle)
+                            drawPath(path = reusableSecondPath, color = it.copy(alpha = it.alpha * 0.58f), style = arrStyle)
                         }
                     }
                 }
-                outlineColor?.let { drawPath(path = pSecond, color = it, style = outlineStyle) }
-                drawPath(path = pSecond, color = color, style = arrStyle)
+                if (outlineColor != null && outlineStyle != null) {
+                    drawPath(path = reusableSecondPath, color = outlineColor, style = outlineStyle)
+                }
+                drawPath(path = reusableSecondPath, color = color, style = arrStyle)
             }
         }
+    }
+}
+
+private class TrendIndicatorStrokeCache {
+    private var lastWidth = Float.NaN
+    private var cachedArrow: Stroke? = null
+    private var cachedOutline: Stroke? = null
+
+    fun arrowStroke(width: Float): Stroke {
+        if (width != lastWidth || cachedArrow == null) {
+            lastWidth = width
+            cachedArrow = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            cachedOutline = null
+        }
+        return cachedArrow!!
+    }
+
+    fun outlineStroke(width: Float): Stroke {
+        if (width != lastWidth || cachedOutline == null) {
+            arrowStroke(width)
+            cachedOutline = Stroke(width = width * 1.35f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        }
+        return cachedOutline!!
     }
 }

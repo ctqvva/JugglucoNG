@@ -158,7 +158,8 @@ fun DashboardAppUpdateBanner(
 fun AppUpdatesSettingsItem(
     iconTint: Color,
     position: CardPosition,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val state by AppUpdateController.state.collectAsStateWithLifecycle()
@@ -180,6 +181,7 @@ fun AppUpdatesSettingsItem(
         icon = Symbols.SystemUpdateFilled,
         iconTint = iconTint,
         position = position,
+        modifier = modifier,
         onClick = onOpen
     )
 }
