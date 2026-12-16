@@ -1836,7 +1836,12 @@ object OttaiCloudClient {
         val reply = requestWithResult(method, url, if (method == "GET") null else fields.toString(),
             common, publishFailure = false)
         if (syaiAccount(ctx) != owner) throw SyaiFailure("account")
-        if (reply.failure != null || reply.body?.optString("code") != "OK") {
+        return syaiData(reply)
+    }
+
+    internal fun syaiData(reply: CloudRequestResult): Any {
+        // Mutations may return null data. Require an explicit success code before confirming them.
+        if (reply.failure != null || reply.body == null || reply.body.optString("code") !in setOf("OK", "SUCCESS")) {
             throw SyaiFailure(reply.failure?.code.orEmpty())
         }
         return reply.body.opt("data") ?: JSONObject.NULL

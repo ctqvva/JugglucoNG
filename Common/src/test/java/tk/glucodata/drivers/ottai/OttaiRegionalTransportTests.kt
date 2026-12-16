@@ -52,6 +52,16 @@ class OttaiRegionalTransportTests {
             OttaiCloudClient.mobileLoginResult(response.body!!.getJSONObject("data")))
     }
 
+    @Test fun syaiAccountRequestsRequireConfirmedSuccess() {
+        fun read(code: String) = OttaiCloudClient.syaiData(OttaiCloudClient.CloudRequestResult(
+            JSONObject().put("code", code).put("data", JSONObject.NULL), null))
+        for (code in listOf("OK", "SUCCESS")) assertSame(JSONObject.NULL, read(code))
+        for (code in listOf("", "REJECTED")) assertTrue(runCatching { read(code) }.isFailure)
+        val failed = OttaiCloudClient.CloudRequestResult(JSONObject().put("code", "SUCCESS"),
+            OttaiCloudClient.CloudFailure("failed"))
+        assertTrue(runCatching { OttaiCloudClient.syaiData(failed) }.isFailure)
+    }
+
     @Test fun syaiUploadUsesAppExchangeAndEncryptedCollectionEndpoint() {
         val base = OttaiConstants.API_BASE_SYAI
         val server = Server(base)

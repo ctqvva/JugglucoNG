@@ -171,6 +171,17 @@ object OttaiRegistry {
         )
     }
 
+    internal fun uploadIdsToClear(id: String, records: List<SensorRecord>): Set<String> {
+        val canonical = OttaiConstants.canonicalSensorId(id)
+        val keys = records.map { OttaiConstants.canonicalSensorId(it.sensorId) }.distinct()
+        val matched = keys.filter { it.equals(canonical, ignoreCase = true) }
+        if (matched.isNotEmpty()) return matched.toSet() + canonical
+        // A short native mirror name must uniquely identify the owner of the consent.
+        val owner = keys.singleOrNull { it.length == 12 && canonical.length == 7 &&
+            it.endsWith(canonical, ignoreCase = true) }
+        return setOfNotNull(canonical, owner)
+    }
+
     internal fun uploadEnabled(ctx: Context, id: String, key: String) =
         prefs(ctx).getString(UPLOAD_PREFIX + id, null) == key
 
@@ -489,7 +500,11 @@ object OttaiRegistry {
     fun removeSensor(context: Context, sensorId: String?) {
         val id = sensorId?.trim() ?: return
         val canonical = OttaiConstants.canonicalSensorId(id).ifEmpty { id }
-        val (removed, remaining) = persistedRecords(context).partition { it.matchesId(canonical) }
+        val records = persistedRecords(context)
+        val (removed, remaining) = records.partition { it.matchesId(canonical) }
+        prefs(context).edit().apply {
+            uploadIdsToClear(canonical, records).forEach { remove(UPLOAD_PREFIX + it) }
+        }.apply()
         // The native mirror shell stays in Natives.activeSensors() under its short name (the last
         // 7 of the 12 hex). With the record gone nothing claims that name, so SensorBluetooth
         // rebuilt it as a generic Libre callback: a paused card titled with a cut-off id that
@@ -521,7 +536,6 @@ object OttaiRegistry {
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
                 PENDING_SYAI_BIND,
-                UPLOAD_PREFIX,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,
             ).forEach { remove(it + canonical) }
             remove(lastValidatedVersionKey(canonical))

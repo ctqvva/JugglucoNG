@@ -85,6 +85,14 @@ class SyaiUploaderTests {
         assertEquals("V1.5", posted!!.getString("embeddedSoftVersion"))
     }
 
+    @Test fun removalRevokesOnlyUnambiguousUploadConsent() {
+        val first = OttaiRegistry.SensorRecord("001122334455", "", "")
+        val other = OttaiRegistry.SensorRecord("AABBC2334455", "", "")
+        assertTrue(first.sensorId in OttaiRegistry.uploadIdsToClear("2334455", listOf(first)))
+        assertEquals(setOf("2334455"), OttaiRegistry.uploadIdsToClear("2334455", listOf(first, other)))
+        assertEquals(setOf(first.sensorId), OttaiRegistry.uploadIdsToClear("00:11:22:33:44:55", listOf(first, other)))
+    }
+
     @Test fun onlyOriginalSyaiPhoneAccountCanSend() {
         val target = SyaiUploadTarget("001122334455", "42")
         fun session(user: String = "42", token: String = "jwt", base: String = OttaiConstants.API_BASE_SYAI,
