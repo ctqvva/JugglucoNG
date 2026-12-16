@@ -136,8 +136,8 @@ fun CommonAlertSettings(
                 modifier = Modifier.fillMaxWidth(),
                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                 selectedContentColor = MaterialTheme.colorScheme.onPrimary,
-                unselectedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f), // Transparent-ish on PrimaryContainer
-                unselectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                unselectedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
+                unselectedContentColor = MaterialTheme.colorScheme.onSurface
             )
         }
 
@@ -235,7 +235,7 @@ fun CommonAlertSettings(
                                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                     selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     unselectedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
-                                    unselectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -266,7 +266,7 @@ fun CommonAlertSettings(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedContentColor = MaterialTheme.colorScheme.onPrimary,
                             unselectedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.3f),
-                            unselectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
