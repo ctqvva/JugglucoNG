@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import tk.glucodata.Natives
 import tk.glucodata.UiRefreshBus
@@ -380,10 +380,21 @@ class DashboardViewModel(
     private val _unit = MutableStateFlow("mg/dL")
     val unit = _unit.asStateFlow()
 
-    internal fun previousSensorHistory(id: String) =
-        combine(historyRepository.previousSensorHistory(id), _unit) { points, unit ->
-            unit to points.inDisplayUnit(unit)
-        }.flowOn(Dispatchers.IO)
+    internal data class PreviousSensorHistoryState(
+        val unit: String,
+        val points: List<GlucosePoint>,
+        val viewMode: Int,
+    )
+
+    internal fun previousSensorHistory(id: String) = combine(
+        historyRepository.previousSensorHistory(id),
+        _unit,
+        // Resolve once per collection, not per Room or unit update. Native sensors
+        // can require a UI snapshot, so this must stay upstream of flowOn(IO).
+        flow { emit(CurrentDisplaySource.resolveViewModeForSensor(id)) },
+    ) { points, unit, viewMode ->
+        PreviousSensorHistoryState(unit, points.inDisplayUnit(unit), viewMode)
+    }.flowOn(Dispatchers.IO)
 
     // Separate from the peer snapshots used by the hero, predictions and recent rows.
     internal val previousChart = combine(

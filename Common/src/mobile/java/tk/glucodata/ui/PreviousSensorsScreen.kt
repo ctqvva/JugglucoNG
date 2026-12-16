@@ -286,23 +286,22 @@ internal fun PreviousSensorHistory(
     id: String,
     onBack: () -> Unit,
 ) {
-    val points by remember(id, dashboard) { dashboard.previousSensorHistory(id) }
+    val state by remember(id, dashboard) { dashboard.previousSensorHistory(id) }
         .collectAsStateWithLifecycle(initialValue = null)
     val identity by produceState<HistorySensorIdentity?>(null, id) {
         value = withContext(Dispatchers.IO) { historySensorIdentity(id) }
     }
     val title = identity?.label ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(id)
-    val history = points?.second
-    if (history.isNullOrEmpty()) {
+    val loaded = state
+    if (loaded == null || loaded.points.isEmpty()) {
         AppScaffold(topBar = { AppTopBar(title, onBack) }) { padding ->
             Box(Modifier.padding(padding).padding(16.dp)) {
-                if (history == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (loaded == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else Text(stringResource(R.string.no_data_available))
             }
         }
         return
     }
-    val unit = checkNotNull(points).first
     val low by dashboard.graphLow.collectAsStateWithLifecycle()
     val high by dashboard.graphHigh.collectAsStateWithLifecycle()
     val targetLow by dashboard.targetLow.collectAsStateWithLifecycle()
@@ -314,11 +313,11 @@ internal fun PreviousSensorHistory(
     val calibrations by tk.glucodata.data.calibration.CalibrationManager.calibrations.collectAsStateWithLifecycle()
     val context = LocalContext.current
     HistoryBrowseScreen(
-        glucoseHistory = history,
+        glucoseHistory = loaded.points,
         selectionRevision = -1L,
-        unit = unit,
+        unit = loaded.unit,
         sensorId = id,
-        viewMode = remember(id) { tk.glucodata.CurrentDisplaySource.resolveViewModeForSensor(id) },
+        viewMode = loaded.viewMode,
         graphLow = low, graphHigh = high, targetLow = targetLow, targetHigh = targetHigh,
         graphSmoothingMinutes = remember { tk.glucodata.DataSmoothing.graphSmoothingMinutes(context) },
         evaluationSmoothingMinutes = remember { tk.glucodata.DataSmoothing.localSmoothingMinutes(context) },
