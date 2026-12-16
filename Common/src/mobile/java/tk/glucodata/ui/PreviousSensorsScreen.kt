@@ -106,24 +106,26 @@ internal fun PreviousSensorsScreen(onBack: () -> Unit, onHistory: (String) -> Un
                 item { Text(stringResource(R.string.no_data_available), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else {
                 items(entries, key = { it.id }) { sensor ->
-                    PreviousSensorCard(
-                        sensor, hidden.none { SensorIdentity.matches(it, sensor.id) }, !busy,
-                        onVisibility = { PreviousSensors.setVisible(sensor, it) },
-                        onExport = { name ->
-                            exporting = sensor.id
-                            save.launch(sensorCsvName(name))
-                        },
-                        onRemove = { removing = sensor },
-                        onHistory = { onHistory(sensor.id) },
-                        color = remember(sensor.id, colorRevision) { Color(SensorVisuals.colorArgb(sensor.id)) },
-                        onColor = { argb ->
-                            perform(R.string.error) {
-                                SensorVisuals.setColorOverride(sensor.id, argb)
-                                UiRefreshBus.requestDataRefresh()
-                                tk.glucodata.Notify.scheduleDataChangedRefresh()
-                            }
-                        },
-                    )
+                    FontScaleCap {
+                        PreviousSensorCard(
+                            sensor, hidden.none { SensorIdentity.matches(it, sensor.id) }, !busy,
+                            onVisibility = { PreviousSensors.setVisible(sensor, it) },
+                            onExport = { name ->
+                                exporting = sensor.id
+                                save.launch(sensorCsvName(name))
+                            },
+                            onRemove = { removing = sensor },
+                            onHistory = { onHistory(sensor.id) },
+                            color = remember(sensor.id, colorRevision) { Color(SensorVisuals.colorArgb(sensor.id)) },
+                            onColor = { argb ->
+                                perform(R.string.error) {
+                                    SensorVisuals.setColorOverride(sensor.id, argb)
+                                    UiRefreshBus.requestDataRefresh()
+                                    tk.glucodata.Notify.scheduleDataChangedRefresh()
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

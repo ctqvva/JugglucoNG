@@ -772,11 +772,12 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         reportIfFutureTimestamp(serial, timestamp, writer = "storeReading")
         withContext(Dispatchers.IO) {
             try {
-                if (dao.isReadingDeleted(serial, timestamp) > 0) {
-                    Log.d(TAG, "Skipped tombstoned reading for $serial at $timestamp")
-                    return@withContext
-                }
                 batchWriter.exclusive {
+                    // A direct live write can wait behind removal without entering the batch queue.
+                    if (dao.isReadingDeleted(serial, timestamp) > 0) {
+                        Log.d(TAG, "Skipped tombstoned reading for $serial at $timestamp")
+                        return@exclusive
+                    }
                     database.withTransaction {
                         val bucketStart = (timestamp / SENSOR_MINUTE_BUCKET_MS) * SENSOR_MINUTE_BUCKET_MS
                         val existing = dao.getSensorReadingsInTimeRange(

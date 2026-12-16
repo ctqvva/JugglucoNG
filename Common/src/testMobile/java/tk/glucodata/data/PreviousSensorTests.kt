@@ -381,6 +381,8 @@ class PreviousSensorTests {
         assertEquals(1, db.historyDao().getCountForSensor(active))
         assertEquals(0, db.historyDao().isReadingDeleted(active, time))
         assertEquals(1, db.historyDao().isReadingDeleted(retired, time))
+        repository.storeReading(time, 110f, 108f, 0f, retired)
+        assertEquals(0, db.historyDao().getCountForSensor(retired))
         assertEquals(HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE,
             repository.replaceSensorBuckets(retired, listOf(row(retired)), 60_000))
         assertEquals(0, db.historyDao().getCountForSensor(retired))
