@@ -54,7 +54,6 @@ internal class SyaiUploadQueue(saved: JSONObject? = null) {
         require(n in 0..65535)
         if (sent[n]) return
         pending[n] = row
-        if (pending.size > 4000) pending.remove(pending.keys.first())
     }
 
     fun batch() = pending.values.take(200)
@@ -134,7 +133,10 @@ internal object SyaiUploader {
     private class Worker(val ctx: Context, val target: SyaiUploadTarget) {
         val status = MutableStateFlow(SyaiUploadStatus.WAITING)
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-        private val incoming = Channel<JSONObject>(4000)
+        // The channel carries wakeups only. A replay can replace a pending counter,
+        // but cannot displace another counter, even while the disk is unavailable.
+        private val incoming = linkedMapOf<Int, JSONObject>()
+        private val arrivals = Channel<Unit>(Channel.CONFLATED)
         private val file = AtomicFile(File(ctx.noBackupFilesDir, "syai-${target.key}.json"))
         private var store: SyaiUploadQueue? = null
         private var scheduled = false
@@ -143,14 +145,12 @@ internal object SyaiUploader {
 
         init {
             scope.launch {
-                for (first in incoming) {
-                    val rows = mutableListOf(first)
-                    // Coalesce history bursts, but persist isolated live readings immediately.
-                    incoming.tryReceive().getOrNull()?.let {
-                        rows.add(it)
-                        delay(100)
+                for (signal in arrivals) {
+                    if (synchronized(incoming) { incoming.size > 1 }) delay(100)
+                    val rows = synchronized(incoming) {
+                        incoming.values.toList().also { incoming.clear() }
                     }
-                    while (rows.size < 4000) rows.add(incoming.tryReceive().getOrNull() ?: break)
+                    if (rows.isEmpty()) continue
                     while (true) {
                         try {
                             val queue = load()
@@ -173,7 +173,10 @@ internal object SyaiUploader {
         fun wake() { scope.launch { schedule(3000) } }
 
         fun offer(row: JSONObject) {
-            if (incoming.trySend(row).isFailure) status.value = SyaiUploadStatus.ERROR
+            val counter = row.getInt("frontIdx")
+            require(counter in 0..65535)
+            synchronized(incoming) { incoming[counter] = row }
+            arrivals.trySend(Unit)
         }
 
         private fun load(): SyaiUploadQueue = store ?: try {

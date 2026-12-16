@@ -90,8 +90,9 @@ binding. Each batch requires a matching current binding with a positive ID.
 A missing or different binding leaves the queue pending. A legacy watch login
 needs a fresh Syai mobile sign-in. Disabling pauses pending uploads.
 
-The private outbox holds up to 4000 pending samples per account and sensor,
-in batches of 200 with retries from one to fifteen minutes. Storage runs
+The private outbox retains one pending sample per 16-bit record number for
+each account and sensor until acknowledged. It sends batches of up to 200
+with retries from one to fifteen minutes. Storage runs
 asynchronously so a process kill before the write can lose a queued upload.
 A lost acknowledgement can cause a repeat POST. Tests use synthetic records
 and a simulated encrypted gateway. Live server acceptance and follower

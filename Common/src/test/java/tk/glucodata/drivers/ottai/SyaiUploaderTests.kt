@@ -53,12 +53,20 @@ class SyaiUploaderTests {
         assertEquals(13, again.batch().single().getInt("frontIdx"))
     }
 
-    @Test fun pendingAndBatchLimits() {
+    @Test fun fullReplaySurvivesRestartAndDrainsInBoundedBatches() {
         val queue = SyaiUploadQueue()
         for (n in 0..4000) queue.add(sample(n))
-        assertEquals(4000, queue.snapshot().getJSONArray("pending").length())
-        assertEquals(200, queue.batch().size)
-        assertEquals(1, queue.batch().first().getInt("frontIdx"))
+        queue.add(sample(65535))
+        val restored = SyaiUploadQueue(JSONObject(queue.snapshot().toString()))
+        assertEquals(200, restored.batch().size)
+        val delivered = mutableListOf<Int>()
+        while (true) {
+            val batch = restored.batch()
+            if (batch.isEmpty()) break
+            delivered += batch.map { it.getInt("frontIdx") }
+            restored.acknowledge(batch)
+        }
+        assertEquals((0..4000).toList() + 65535, delivered)
     }
 
     @Test fun onlyConfirmedMatchingBindingReceivesGlucose() {
