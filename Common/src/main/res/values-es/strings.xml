@@ -3900,6 +3900,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="libre_reader_title">Lector Libre 2</string>
     <string name="libre_reader_connecting">Conectando con el lector… Justo después de conectarlo puede tardar hasta un minuto.</string>
     <string name="libre_reader_nothing_body">No hay entradas nuevas en el lector desde la última descarga.</string>
+    <string name="libre_reader_adoption_retry">No se pudo vincular el registro existente. Revisa tu diario antes de seleccionar este elemento.</string>
     <string name="libre_reader_failed">La descarga falló: %1$s</string>
     <string name="libre_reader_permission_denied">No se concedió acceso USB al lector.</string>
     <string name="libre_reader_unplugged">Se desconectó el lector.</string>

@@ -3633,6 +3633,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_title">Libre 2-avläsare</string>
     <string name="libre_reader_connecting">Ansluter till avläsaren… Direkt efter anslutning kan det ta upp till en minut.</string>
     <string name="libre_reader_nothing_body">Inga nya poster i avläsaren sedan senaste nedladdningen.</string>
+    <string name="libre_reader_adoption_retry">Det gick inte att länka den befintliga posten. Kontrollera din dagbok innan du väljer den här posten.</string>
     <string name="libre_reader_failed">Nedladdningen misslyckades: %1$s</string>
     <string name="libre_reader_permission_denied">USB-åtkomst till avläsaren beviljades inte.</string>
     <string name="libre_reader_unplugged">Läsaren kopplades ur.</string>

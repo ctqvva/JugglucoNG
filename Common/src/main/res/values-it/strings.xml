@@ -3624,6 +3624,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_title">Lettore Libre 2</string>
     <string name="libre_reader_connecting">Connessione al lettore… Subito dopo il collegamento può richiedere fino a un minuto.</string>
     <string name="libre_reader_nothing_body">Nessuna nuova voce nel lettore dall\'ultimo scaricamento.</string>
+    <string name="libre_reader_adoption_retry">Impossibile collegare la voce esistente. Controlla il diario prima di selezionare questo elemento.</string>
     <string name="libre_reader_failed">Scaricamento non riuscito: %1$s</string>
     <string name="libre_reader_permission_denied">Accesso USB al lettore non concesso.</string>
     <string name="libre_reader_unplugged">Il lettore è stato scollegato.</string>

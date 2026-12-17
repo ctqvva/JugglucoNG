@@ -3734,6 +3734,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="libre_reader_title">Libre 2 уншигч</string>
     <string name="libre_reader_connecting">Уншигчтай холбогдож байна… Залгасны дараахан нэг минут хүртэл үргэлжилж болно.</string>
     <string name="libre_reader_nothing_body">Сүүлийн татлагаас хойш уншигчид шинэ бичлэг алга.</string>
+    <string name="libre_reader_adoption_retry">Өмнөх бичлэгийг холбож чадсангүй. Энэ зүйлийг сонгохоосоо өмнө тэмдэглэлээ шалгана уу.</string>
     <string name="libre_reader_failed">Татаж чадсангүй: %1$s</string>
     <string name="libre_reader_permission_denied">Уншигчид USB хандалт олгоогүй.</string>
     <string name="libre_reader_unplugged">Уншигчийг салгасан.</string>

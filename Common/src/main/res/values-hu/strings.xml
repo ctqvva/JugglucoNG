@@ -3702,6 +3702,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="libre_reader_title">Libre 2 leolvasó</string>
     <string name="libre_reader_connecting">Csatlakozás a leolvasóhoz… Közvetlenül a csatlakoztatás után ez akár egy percig is tarthat.</string>
     <string name="libre_reader_nothing_body">Az utolsó letöltés óta nincs új bejegyzés a leolvasón.</string>
+    <string name="libre_reader_adoption_retry">A meglévő bejegyzést nem sikerült összekapcsolni. Ellenőrizd a naplódat, mielőtt kiválasztod ezt az elemet.</string>
     <string name="libre_reader_failed">A letöltés nem sikerült: %1$s</string>
     <string name="libre_reader_permission_denied">Nem kapott USB-hozzáférést a leolvasóhoz.</string>
     <string name="libre_reader_unplugged">A leolvasót kihúzták.</string>

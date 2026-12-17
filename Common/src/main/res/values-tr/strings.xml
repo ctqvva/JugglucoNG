@@ -3660,6 +3660,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre_reader_title">Libre 2 okuyucu</string>
     <string name="libre_reader_connecting">Okuyucuya bağlanılıyor… Takıldıktan hemen sonra bu bir dakikaya kadar sürebilir.</string>
     <string name="libre_reader_nothing_body">Son indirmeden bu yana okuyucuda yeni kayıt yok.</string>
+    <string name="libre_reader_adoption_retry">Mevcut kayıt bağlanamadı. Bu öğeyi seçmeden önce günlüğünüzü kontrol edin.</string>
     <string name="libre_reader_failed">İndirme başarısız: %1$s</string>
     <string name="libre_reader_permission_denied">Okuyucuya USB erişimi verilmedi.</string>
     <string name="libre_reader_unplugged">Okuyucu çıkarıldı.</string>

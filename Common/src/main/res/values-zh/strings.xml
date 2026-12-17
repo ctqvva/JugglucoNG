@@ -3795,6 +3795,7 @@
     <string name="libre_reader_title">Libre 2 读取器</string>
     <string name="libre_reader_connecting">正在连接读取器… 刚插入时最多可能需要一分钟。</string>
     <string name="libre_reader_nothing_body">自上次下载以来，读取器中没有新记录。</string>
+    <string name="libre_reader_adoption_retry">无法关联已有条目。请先查看日志，再选择此项。</string>
     <string name="libre_reader_failed">下载失败：%1$s</string>
     <string name="libre_reader_permission_denied">未授予读取器的 USB 访问权限。</string>
     <string name="libre_reader_unplugged">读取器已拔出。</string>

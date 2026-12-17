@@ -3746,6 +3746,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="libre_reader_title">Libre-2-Lesegerät</string>
     <string name="libre_reader_connecting">Verbinde mit dem Lesegerät… Direkt nach dem Anstecken kann das bis zu einer Minute dauern.</string>
     <string name="libre_reader_nothing_body">Seit dem letzten Herunterladen keine neuen Einträge im Lesegerät.</string>
+    <string name="libre_reader_adoption_retry">Der vorhandene Eintrag konnte nicht verknüpft werden. Prüfe dein Tagebuch, bevor du diesen Eintrag auswählst.</string>
     <string name="libre_reader_failed">Herunterladen fehlgeschlagen: %1$s</string>
     <string name="libre_reader_permission_denied">USB-Zugriff auf das Lesegerät wurde nicht erlaubt.</string>
     <string name="libre_reader_unplugged">Das Lesegerät wurde abgesteckt.</string>

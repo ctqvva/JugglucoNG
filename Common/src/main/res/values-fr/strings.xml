@@ -3640,6 +3640,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_title">Lecteur Libre 2</string>
     <string name="libre_reader_connecting">Connexion au lecteur… Juste après le branchement, cela peut prendre jusqu\'à une minute.</string>
     <string name="libre_reader_nothing_body">Aucune nouvelle entrée dans le lecteur depuis le dernier téléchargement.</string>
+    <string name="libre_reader_adoption_retry">Impossible de lier l’entrée existante. Consultez votre journal avant de sélectionner cet élément.</string>
     <string name="libre_reader_failed">Échec du téléchargement : %1$s</string>
     <string name="libre_reader_permission_denied">L\'accès USB au lecteur n\'a pas été accordé.</string>
     <string name="libre_reader_unplugged">Le lecteur a été débranché.</string>

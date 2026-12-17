@@ -3725,6 +3725,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_title">Рыдар Libre 2</string>
     <string name="libre_reader_connecting">Падключэнне да рыдара… Адразу пасля падключэння гэта можа заняць да хвіліны.</string>
     <string name="libre_reader_nothing_body">З апошняй загрузкі ў рыдары няма новых запісаў.</string>
+    <string name="libre_reader_adoption_retry">Не ўдалося звязаць існы запіс. Перад выбарам гэтага пункта праверце свой дзённік.</string>
     <string name="libre_reader_failed">Не ўдалося загрузіць: %1$s</string>
     <string name="libre_reader_permission_denied">Доступ да рыдара праз USB не дадзены.</string>
     <string name="libre_reader_unplugged">Рыдар адключаны.</string>

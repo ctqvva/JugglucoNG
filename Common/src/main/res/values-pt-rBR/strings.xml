@@ -3688,6 +3688,7 @@
     <string name="libre_reader_title">Leitor Libre 2</string>
     <string name="libre_reader_connecting">Conectando ao leitor… Logo após conectar pode levar até um minuto.</string>
     <string name="libre_reader_nothing_body">Nenhuma entrada nova no leitor desde o último download.</string>
+    <string name="libre_reader_adoption_retry">Não foi possível vincular o registro existente. Confira seu diário antes de selecionar este item.</string>
     <string name="libre_reader_failed">Falha no download: %1$s</string>
     <string name="libre_reader_permission_denied">O acesso USB ao leitor não foi permitido.</string>
     <string name="libre_reader_unplugged">O leitor foi desconectado.</string>

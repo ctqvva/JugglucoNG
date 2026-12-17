@@ -3818,6 +3818,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="libre_reader_title">Akhriyaha Libre 2</string>
     <string name="libre_reader_connecting">Waxaa lagu xirayaa akhriyaha… Isla markiiba la xiro kadib waxay qaadan kartaa ilaa hal daqiiqo.</string>
     <string name="libre_reader_nothing_body">Tan iyo soo dejintii u dambeysay akhriyaha ma laha qoraal cusub.</string>
+    <string name="libre_reader_adoption_retry">Lama xiriirin karin diiwaanka jira. Hubi buuggaaga xusuus-qorka ka hor intaadan dooran shaygan.</string>
     <string name="libre_reader_failed">Soo dejintu way guuldareysatay: %1$s</string>
     <string name="libre_reader_permission_denied">Ogolaanshaha USB ee akhriyaha lama bixin.</string>
     <string name="libre_reader_unplugged">Akhriyaha waa la furay.</string>

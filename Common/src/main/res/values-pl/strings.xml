@@ -3694,6 +3694,7 @@
     <string name="libre_reader_title">Czytnik Libre 2</string>
     <string name="libre_reader_connecting">Łączenie z czytnikiem… Zaraz po wpięciu może to potrwać do minuty.</string>
     <string name="libre_reader_nothing_body">Od ostatniego zgrania w czytniku nie ma nowych wpisów.</string>
+    <string name="libre_reader_adoption_retry">Nie udało się powiązać istniejącego wpisu. Sprawdź dziennik przed wybraniem tej pozycji.</string>
     <string name="libre_reader_failed">Zgrywanie nie powiodło się: %1$s</string>
     <string name="libre_reader_permission_denied">Nie udzielono dostępu USB do czytnika.</string>
     <string name="libre_reader_unplugged">Czytnik został odłączony.</string>

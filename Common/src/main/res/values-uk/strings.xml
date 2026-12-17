@@ -3730,6 +3730,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_reader_title">Рідер Libre 2</string>
     <string name="libre_reader_connecting">Підключення до рідера… Одразу після підключення це може тривати до хвилини.</string>
     <string name="libre_reader_nothing_body">Від останнього завантаження в рідері немає нових записів.</string>
+    <string name="libre_reader_adoption_retry">Не вдалося пов’язати наявний запис. Перевірте щоденник, перш ніж вибрати цей пункт.</string>
     <string name="libre_reader_failed">Не вдалося завантажити: %1$s</string>
     <string name="libre_reader_permission_denied">Доступ до рідера через USB не надано.</string>
     <string name="libre_reader_unplugged">Рідер від\'єднано.</string>

@@ -3675,6 +3675,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="libre_reader_title">Libre 2-lezer</string>
     <string name="libre_reader_connecting">Verbinden met de lezer… Vlak na het aansluiten kan dit tot een minuut duren.</string>
     <string name="libre_reader_nothing_body">Geen nieuwe gegevens op de lezer sinds de vorige download.</string>
+    <string name="libre_reader_adoption_retry">De bestaande invoer kon niet worden gekoppeld. Controleer je logboek voordat je dit item selecteert.</string>
     <string name="libre_reader_failed">Downloaden mislukt: %1$s</string>
     <string name="libre_reader_permission_denied">USB-toegang tot de lezer is niet toegestaan.</string>
     <string name="libre_reader_unplugged">De lezer is losgekoppeld.</string>

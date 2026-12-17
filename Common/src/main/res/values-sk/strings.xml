@@ -3800,6 +3800,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre_reader_title">Čítačka Libre 2</string>
     <string name="libre_reader_connecting">Pripája sa k čítačke… Hneď po pripojení to môže trvať až minútu.</string>
     <string name="libre_reader_nothing_body">Od posledného stiahnutia nie sú v čítačke žiadne nové záznamy.</string>
+    <string name="libre_reader_adoption_retry">Existujúci záznam sa nepodarilo prepojiť. Pred výberom tejto položky skontrolujte denník.</string>
     <string name="libre_reader_failed">Sťahovanie zlyhalo: %1$s</string>
     <string name="libre_reader_permission_denied">Prístup cez USB k čítačke nebol povolený.</string>
     <string name="libre_reader_unplugged">Čítačka bola odpojená.</string>
