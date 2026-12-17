@@ -187,8 +187,8 @@ internal fun SensorModelBadge(
     vendor: SensorVendor,
     color: Color,
     modifier: Modifier = Modifier,
+    vendorName: String = stringResource(vendor.labelRes),
 ) {
-    val vendorName = stringResource(vendor.labelRes)
     val innerWidth = SensorBadgeWidth - 8.dp
     Box(
         modifier = modifier
@@ -448,7 +448,7 @@ internal fun bleErrorValue(status: String, relativeAge: CharSequence?): String {
  * content is told which of the two it is in, so values can align to match.
  */
 @Composable
-private fun SensorDetailList(modifier: Modifier = Modifier, content: @Composable (table: Boolean) -> Unit) {
+internal fun SensorDetailList(modifier: Modifier = Modifier, content: @Composable (table: Boolean) -> Unit) {
     var table by remember { mutableStateOf(true) }
     androidx.compose.ui.layout.Layout(content = { content(table) }, modifier = modifier) { measurables, constraints ->
         val width = constraints.maxWidth

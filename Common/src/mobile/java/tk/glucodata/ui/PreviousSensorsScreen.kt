@@ -192,51 +192,58 @@ internal fun PreviousSensorCard(
         )
     }
 
+    PreviousSensorCardLayout { compact ->
+        val name = identity?.name ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(sensor.id)
+        val nameControl: @Composable (Modifier) -> Unit = { modifier ->
+            SensorIdentityControl(
+                name = name,
+                selected = visible, selectable = true, color = color,
+                selectionDescription = stringResource(R.string.previous_sensor_visible),
+                onToggle = { onVisibility(!visible) }, onPickColor = { pickingColor = true },
+                toggleEnabled = enabled, colorEnabled = enabled, animateSelection = true,
+                backdropColor = colors.surfaceContainerHigh, modifier = modifier,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SensorModelBadge(
+                identity?.badge ?: tk.glucodata.SensorBadge("", ""),
+                identity?.vendor ?: tk.glucodata.SensorVendor.UNKNOWN, color,
+            )
+            if (compact) {
+                Text(
+                    identity?.let { stringResource(it.vendor.labelRes) }.orEmpty(),
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
+                )
+            } else nameControl(Modifier.weight(1f))
+            val delete = stringResource(R.string.remove_sensor_history)
+            IconButtonTooltip(delete) {
+                FilledTonalIconButton(
+                    onClick = onRemove, enabled = enabled,
+                    modifier = Modifier.size(DeviceHeaderButtonDefaults.Width, DeviceHeaderButtonDefaults.Height),
+                    shapes = IconButtonDefaults.shapes(shape = DeviceHeaderButtonDefaults.Shape),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceContainer, contentColor = colors.error,
+                    ),
+                ) { Icon(Symbols.DeleteFilled, delete) }
+            }
+        }
+        if (compact) nameControl(Modifier.fillMaxWidth())
+        tk.glucodata.ui.restricted.PreviousSensorDates(sensor.firstMs, sensor.lastMs)
+        PreviousSensorActions(sensor.readings, enabled, { onExport(name) }, onHistory)
+    }
+}
+
+@Composable
+internal fun PreviousSensorCardLayout(content: @Composable ColumnScope.(compact: Boolean) -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
             val compact = maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.2f
-            val name = identity?.name ?: tk.glucodata.SensorDisplayName.stripManagedPrefix(sensor.id)
-            val nameControl: @Composable (Modifier) -> Unit = { modifier ->
-                SensorIdentityControl(
-                    name = name,
-                    selected = visible, selectable = true, color = color,
-                    selectionDescription = stringResource(R.string.previous_sensor_visible),
-                    onToggle = { onVisibility(!visible) }, onPickColor = { pickingColor = true },
-                    toggleEnabled = enabled, colorEnabled = enabled, animateSelection = true,
-                    backdropColor = colors.surfaceContainerHigh, modifier = modifier,
-                )
-            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SensorModelBadge(
-                        identity?.badge ?: tk.glucodata.SensorBadge("", ""),
-                        identity?.vendor ?: tk.glucodata.SensorVendor.UNKNOWN, color,
-                    )
-                    if (compact) {
-                        Text(
-                            identity?.let { stringResource(it.vendor.labelRes) }.orEmpty(),
-                            Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
-                        )
-                    } else nameControl(Modifier.weight(1f))
-                    val delete = stringResource(R.string.remove_sensor_history)
-                    IconButtonTooltip(delete) {
-                        FilledTonalIconButton(
-                            onClick = onRemove, enabled = enabled,
-                            modifier = Modifier.size(DeviceHeaderButtonDefaults.Width, DeviceHeaderButtonDefaults.Height),
-                            shapes = IconButtonDefaults.shapes(shape = DeviceHeaderButtonDefaults.Shape),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = colors.surfaceContainer, contentColor = colors.error,
-                            ),
-                        ) { Icon(Symbols.DeleteFilled, delete) }
-                    }
-                }
-                if (compact) nameControl(Modifier.fillMaxWidth())
-                tk.glucodata.ui.restricted.PreviousSensorDates(sensor.firstMs, sensor.lastMs)
-                PreviousSensorActions(sensor.readings, enabled, { onExport(name) }, onHistory)
+                content(compact)
             }
         }
     }

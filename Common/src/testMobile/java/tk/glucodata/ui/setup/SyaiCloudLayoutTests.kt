@@ -116,7 +116,28 @@ class SyaiCloudLayoutTests {
         awaitText("TEST-002")
         compose.onNodeWithText("TEST-001").performClick()
         compose.onNodeWithText("CGM", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Started").assertCountEquals(2)
+        compose.onAllNodesWithText("2\u00a0d 7\u00a0h 33\u00a0min", substring = true).assertCountEquals(2)
         captureDialog("previous")
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w320dp-h720dp-mdpi")
+    fun missingEndDoesNotShowADuration() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        val records = page()
+        records.getJSONArray("items").getJSONObject(0).remove("unbindTime")
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f), LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme(colorScheme = lightColorScheme(), typography = AppTypography) {
+                    SyaiSensorHistory("owner", null, { _, _, _, _, _ -> records }) {}
+                }
+            }
+        }
+        awaitText("TEST-002")
+        compose.onNodeWithText("—").assertIsDisplayed()
+        compose.onAllNodesWithText("Started").assertCountEquals(1)
+        captureDialog("previous-rtl")
     }
 
     @Test fun cloudLight() = checkCloud(false)
