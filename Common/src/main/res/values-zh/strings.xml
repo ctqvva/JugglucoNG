@@ -2222,7 +2222,7 @@
     <string name="syai_coefficients">校准系数（C）</string>
     <string name="syai_load_coefficients">从 Syai Cloud 加载</string>
     <string name="syai_no_coefficients">系数不可用。</string>
-    <string name="syai_upload_glucose">将 %1$s 的血糖数据发送到 Syai Cloud</string>
+    <string name="syai_upload_glucose">上传血糖数据</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">注册</string>
     <string name="ottai_register_cta">创建账户</string>

@@ -1120,7 +1120,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="syai_coefficients">Kalibračné koeficienty C</string>
     <string name="syai_load_coefficients">Načítať zo Syai Cloud</string>
     <string name="syai_no_coefficients">Koeficienty nie sú dostupné.</string>
-    <string name="syai_upload_glucose">Odosielať glykémiu zo senzora %1$s do Syai Cloud</string>
+    <string name="syai_upload_glucose">Odosielať glykémiu</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Vytvoriť účet</string>
     <string name="ottai_register_title">Vytvoriť účet</string>

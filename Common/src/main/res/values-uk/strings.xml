@@ -2278,7 +2278,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_coefficients">Коефіцієнти калібрування (C)</string>
     <string name="syai_load_coefficients">Завантажити із Syai Cloud</string>
     <string name="syai_no_coefficients">Коефіцієнти недоступні.</string>
-    <string name="syai_upload_glucose">Надсилати показники глюкози з %1$s до Syai Cloud</string>
+    <string name="syai_upload_glucose">Надсилати глюкозу</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Зареєструватися</string>
     <string name="ottai_register_cta">Створити обліковий запис</string>

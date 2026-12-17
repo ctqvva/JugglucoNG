@@ -1319,6 +1319,25 @@ fun OttaiSetupWizard(
         )
     }) else null
 
+    var signingOut by remember { mutableStateOf(false) }
+    val signOut: () -> Unit = {
+        if (!busy && !signingOut && firmwareSession == null) {
+            signingOut = true
+            scope.launch {
+                try {
+                    if (showFirmware) closeFirmware()
+                    withContext(Dispatchers.IO) { OttaiCloudClient.logout(context) }
+                    signedIn = false
+                    devices = null
+                    accountMessage = ""
+                    showStatus("")
+                } finally {
+                    signingOut = false
+                }
+            }
+        }
+    }
+
     AppScaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -1340,7 +1359,9 @@ fun OttaiSetupWizard(
     ) { padding ->
         AnimatedContent(targetState = step, modifier = Modifier.padding(padding), label = "OttaiWizard") { s ->
             when (s) {
-                OttaiSetupStep.SYAI_CLOUD -> if (showSyai) SyaiCloudContent(devices)
+                OttaiSetupStep.SYAI_CLOUD -> if (showSyai) SyaiCloudContent(
+                    devices, !signingOut && !busy && firmwareSession == null, signOut,
+                )
 
                 OttaiSetupStep.REGISTER -> OttaiRegisterStep(
                     ui = ui,
@@ -1413,17 +1434,8 @@ fun OttaiSetupWizard(
                                 message = accountMessage,
                                 form = signInForm,
                                 onSignedIn = { onSignedIn(it) },
-                                signOutEnabled = !busy && firmwareSession == null,
-                                onSignOut = {
-                                    if (!busy && firmwareSession == null) scope.launch {
-                                        if (showFirmware) closeFirmware()
-                                        withContext(Dispatchers.IO) { OttaiCloudClient.logout(context) }
-                                        signedIn = false
-                                        devices = null
-                                        accountMessage = ""
-                                        showStatus("")
-                                    }
-                                },
+                                signOutEnabled = !signingOut && !busy && firmwareSession == null,
+                                onSignOut = signOut,
                                 onRegister = { step = OttaiSetupStep.REGISTER },
                                 scope = scope,
                                 modifier = Modifier.padding(

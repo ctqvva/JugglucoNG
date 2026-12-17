@@ -1067,7 +1067,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="syai_coefficients">Kalibrációs együtthatók (C)</string>
     <string name="syai_load_coefficients">Betöltés a Syai Cloudból</string>
     <string name="syai_no_coefficients">Az együtthatók nem érhetők el.</string>
-    <string name="syai_upload_glucose">A(z) %1$s glükózértékeinek küldése a Syai Cloudba</string>
+    <string name="syai_upload_glucose">Glükózértékek feltöltése</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_cta">Fiók létrehozása</string>
     <string name="ottai_register_title">Fiók létrehozása</string>

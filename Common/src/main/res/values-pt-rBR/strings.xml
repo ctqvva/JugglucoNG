@@ -2172,7 +2172,7 @@
     <string name="syai_coefficients">Coeficientes de calibração (C)</string>
     <string name="syai_load_coefficients">Carregar do Syai Cloud</string>
     <string name="syai_no_coefficients">Os coeficientes não estão disponíveis.</string>
-    <string name="syai_upload_glucose">Enviar leituras de glicose de %1$s para a Syai Cloud</string>
+    <string name="syai_upload_glucose">Enviar glicose</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Cadastrar</string>
     <string name="ottai_register_cta">Criar conta</string>

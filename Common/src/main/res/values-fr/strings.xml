@@ -2213,7 +2213,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_coefficients">Coefficients d’étalonnage (C)</string>
     <string name="syai_load_coefficients">Charger depuis Syai Cloud</string>
     <string name="syai_no_coefficients">Les coefficients sont indisponibles.</string>
-    <string name="syai_upload_glucose">Envoyer la glycémie de %1$s à Syai Cloud</string>
+    <string name="syai_upload_glucose">Envoyer la glycémie</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">S’inscrire</string>
     <string name="ottai_register_cta">Créer un compte</string>

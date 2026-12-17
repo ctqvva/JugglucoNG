@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -30,13 +31,15 @@ import tk.glucodata.drivers.ottai.SyaiUploadTarget
 import tk.glucodata.drivers.ottai.SyaiUploader
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
-import tk.glucodata.ui.components.IconTile
+import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.restricted.rememberFullModeGuard
 import tk.glucodata.ui.symbols.Symbols
+
+internal typealias SyaiRequest = (Context, String, String, String, org.json.JSONObject) -> Any
 
 internal fun syaiCloudOwner(context: Context): String? =
     OttaiCloudClient.syaiAccount(context)?.takeIf { OttaiRegistry.loadGlucoseSecretKey(context).isNotBlank() }
@@ -51,6 +54,8 @@ private enum class CloudPage(val title: Int) {
 internal fun SyaiCloudScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val owner = remember { syaiCloudOwner(context) }
+    val scope = rememberCoroutineScope()
+    var signingOut by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<OttaiCloudClient.DeviceSummary>?>(null) }
     LaunchedEffect(owner) {
         if (owner == null) {
@@ -62,19 +67,34 @@ internal fun SyaiCloudScreen(onBack: () -> Unit) {
             if (RestrictedMode.isLocked() || syaiCloudOwner(context) != owner) return@withContext null
             runCatching { OttaiCloudClient.accountDevices(context) }.getOrNull()
         }
+        if (signingOut) return@LaunchedEffect
         if (syaiCloudOwner(context) != owner) onBack()
         else devices = result?.takeIf { it.failure == null }?.devices
     }
     AppScaffold(contentWindowInsets = WindowInsets(0.dp), topBar = {
         AppTopBar(stringResource(R.string.syai_cloud), onBack)
     }) { padding ->
-        if (owner != null) SyaiCloudContent(devices, Modifier.padding(padding))
+        if (owner != null) SyaiCloudContent(
+            devices, signOutEnabled = !signingOut,
+            onSignOut = {
+                if (!signingOut && !RestrictedMode.isLocked() && owner == syaiCloudOwner(context)) {
+                    signingOut = true
+                    scope.launch {
+                        withContext(Dispatchers.IO) { OttaiCloudClient.logout(context) }
+                        onBack()
+                    }
+                }
+            },
+            modifier = Modifier.padding(padding),
+        )
     }
 }
 
 @Composable
 internal fun SyaiCloudContent(
     devices: List<OttaiCloudClient.DeviceSummary>?,
+    signOutEnabled: Boolean,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -93,22 +113,13 @@ internal fun SyaiCloudContent(
         modifier.fillMaxSize().verticalScroll(rememberScrollState().scrollsUnderTopBar())
             .padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            IconTile(icon = Symbols.AccountCircleFilled, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                val login = remember(owner) { OttaiRegistry.loadAccountLogin(context).ifBlank { owner } }
-                Text(login, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(R.string.ottai_already_signed_in),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        OttaiSignedInCard(
+            accountLogin = remember(owner) { OttaiRegistry.loadAccountLogin(context).ifBlank { owner } },
+            accountRegion = OttaiRegion.SYAI,
+            signOutEnabled = signOutEnabled,
+            onSignOut = { fullModeGuard(onSignOut) },
+        )
+        Spacer(Modifier.height(24.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             CloudPage.entries.forEachIndexed { index, item ->
                 SettingsItem(
@@ -120,12 +131,12 @@ internal fun SyaiCloudContent(
                     },
                     iconTint = MaterialTheme.colorScheme.secondary,
                     position = ottaiRowPosition(index, CloudPage.entries.size),
-                    onClick = { fullModeGuard { page = item } },
+                    onClick = if (signOutEnabled) ({ fullModeGuard { page = item } }) else null,
                 )
             }
         }
         if (targets.isNotEmpty()) {
-            SectionLabel(stringResource(R.string.upload))
+            SectionLabel(stringResource(R.string.syai_upload_glucose))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 targets.forEachIndexed { index, target ->
                     key(target.key) {
@@ -141,9 +152,10 @@ internal fun SyaiCloudContent(
                             })
                         }
                         SettingsSwitchItem(
-                            title = stringResource(R.string.syai_upload_glucose, target.sensorId),
+                            title = target.sensorId,
                             subtitle = subtitle,
                             checked = enabled,
+                            enabled = signOutEnabled,
                             position = ottaiRowPosition(index, targets.size),
                             onCheckedChange = { checked ->
                                 fullModeGuard {
@@ -208,18 +220,38 @@ internal fun rememberCloudOperation(): CloudOperation {
 }
 
 @Composable
+internal fun SyaiEmptyState(message: Int, icon: ImageVector) {
+    Column(
+        Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(message), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
+                        refresh: (() -> Unit)? = null,
                         content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = back, properties = DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn,
     )) {
-        AppScaffold(topBar = { AppTopBar(title = stringResource(title), onNavigateBack = back) }) { padding ->
+        AppScaffold(topBar = { AppTopBar(title = stringResource(title), onNavigateBack = back, actions = {
+            if (refresh != null) IconButtonTooltip(stringResource(R.string.refresh)) {
+                IconButton(onClick = refresh, enabled = !operation.busy, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Symbols.RefreshFilled, stringResource(R.string.refresh))
+                }
+            }
+        }) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
                 if (operation.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (operation.error != 0) Text(stringResource(operation.error),
                     color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+                    verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
             }
         }
     }

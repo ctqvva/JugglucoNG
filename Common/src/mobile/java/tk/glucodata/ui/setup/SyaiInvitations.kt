@@ -8,16 +8,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
 import tk.glucodata.R
 import tk.glucodata.drivers.ottai.OttaiCloudClient
 import tk.glucodata.drivers.ottai.SyaiSharing
 import tk.glucodata.drivers.ottai.SyaiSharing.Scope
 import tk.glucodata.drivers.ottai.SyaiSharing.Service
+import tk.glucodata.ui.components.ExpandableSettingsCard
+import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
+import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ConnectedButtonGroup
-import org.json.JSONArray
-import org.json.JSONObject
 
 private class Pending(val title: Int, val recipient: String, val call: SyaiSharing.Call?)
 private class Editor(val recipient: String, val id: Long? = null, val original: Set<Scope> = setOf(Scope.glucoseData)) {
@@ -39,7 +43,11 @@ private val Scope.label get() = when (this) {
 }
 
 @Composable
-internal fun SyaiInvitations(owner: String, close: () -> Unit) {
+internal fun SyaiInvitations(
+    owner: String,
+    requestCloud: SyaiRequest = OttaiCloudClient::syaiRequest,
+    close: () -> Unit,
+) {
     val context = LocalContext.current
     val op = rememberCloudOperation()
     var service by remember { mutableStateOf(Service.LINK) }
@@ -50,7 +58,7 @@ internal fun SyaiInvitations(owner: String, close: () -> Unit) {
     var sending by remember { mutableStateOf(false) }
 
     fun request(call: SyaiSharing.Call) =
-        OttaiCloudClient.syaiRequest(context, owner, call.method, call.path, call.fields)
+        requestCloud(context, owner, call.method, call.path, call.fields)
 
     fun load() {
         entries = null
@@ -69,7 +77,12 @@ internal fun SyaiInvitations(owner: String, close: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { load() }
-    SyaiDialog(R.string.syai_invitations, op, ::back) {
+    val title = when {
+        editor == null -> R.string.syai_invitations
+        editor?.id == null -> R.string.lumiflex_invite_title
+        else -> R.string.edit
+    }
+    SyaiDialog(title, op, ::back, refresh = if (editor == null) ({ success = false; load() }) else null) {
         val form = editor
         if (form == null) {
             ConnectedButtonGroup(options = Service.entries, selectedOption = service,
@@ -80,46 +93,73 @@ internal fun SyaiInvitations(owner: String, close: () -> Unit) {
                         load()
                     }
                 }, label = { Text(it.title) }, modifier = Modifier.fillMaxWidth())
-            if (success) Text(stringResource(R.string.success))
-            if (entries?.isEmpty() == true) Text(stringResource(R.string.lumiflex_no_followers))
-            entries.orEmpty().forEach { entry ->
-                val state = when (entry.state) {
-                    "CONFIRM" -> stringResource(R.string.syai_confirmed)
-                    "NOT_CONFIRM" -> stringResource(R.string.syai_pending)
-                    "REJECT" -> stringResource(R.string.syai_declined)
-                    "EXPIRED" -> stringResource(R.string.syai_invite_expired)
-                    else -> entry.state
-                }
-                val recipient = entry.labels.joinToString("\n")
-                val id = entry.manageableId
-                var expanded by remember(entry) { mutableStateOf(false) }
-                SettingsItem(title = entry.labels.first(),
-                    subtitle = (entry.labels.drop(1) + state).filter(String::isNotBlank).joinToString(" · "),
-                    onClick = if (id == null) null else ({ expanded = !expanded }))
-                if (id != null && expanded) {
-                    if (service == Service.LINK) TextButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = {
-                        success = false
-                        op.run(R.string.wentwrong, {
-                            SyaiSharing.permissions(request(SyaiSharing.detail(id)) as JSONObject)
-                        }) { editor = Editor(recipient, id, it) }
-                    }) { Text(stringResource(R.string.edit)) }
-                    val action = if (entry.state == "NOT_CONFIRM") R.string.syai_cancel_invite else R.string.syai_stop
-                    TextButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = {
-                        pending = Pending(action, recipient, SyaiSharing.disconnect(id))
-                    }) { Text(stringResource(action), color = MaterialTheme.colorScheme.error) }
-                }
-            }
-            TextButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = { success = false; load() }) {
-                Text(stringResource(R.string.refresh))
-            }
-            OutlinedButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = { success = false; editor = Editor(service.title) }) {
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(), enabled = !op.busy,
+                onClick = { success = false; editor = Editor(service.title) },
+            ) {
+                Icon(Symbols.PersonAddFilled, null)
+                Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.lumiflex_invite_title))
+            }
+            if (success) Text(stringResource(R.string.success), color = MaterialTheme.colorScheme.primary)
+            if (entries?.isEmpty() == true) SyaiEmptyState(R.string.lumiflex_no_followers, Symbols.GroupFilled)
+            val rows = entries.orEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                rows.forEachIndexed { index, entry ->
+                    val state = when (entry.state) {
+                        "CONFIRM" -> stringResource(R.string.syai_confirmed)
+                        "NOT_CONFIRM" -> stringResource(R.string.syai_pending)
+                        "REJECT" -> stringResource(R.string.syai_declined)
+                        "EXPIRED" -> stringResource(R.string.syai_invite_expired)
+                        else -> entry.state
+                    }
+                    val recipient = entry.labels.joinToString("\n")
+                    val id = entry.manageableId
+                    val position = ottaiRowPosition(index, rows.size)
+                    if (id == null) {
+                        SettingsItem(title = recipient, subtitle = state, icon = Symbols.PersonFilled, position = position)
+                    } else {
+                        var expanded by remember(entry) { mutableStateOf(false) }
+                        ExpandableSettingsCard(
+                            title = recipient, summary = state, icon = Symbols.PersonFilled,
+                            expanded = expanded, onExpandedChange = { expanded = it }, position = position,
+                        ) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (service == Service.LINK) OutlinedButton(
+                                    shapes = ButtonDefaults.shapes(), enabled = !op.busy,
+                                    onClick = {
+                                        success = false
+                                        op.run(R.string.wentwrong, {
+                                            SyaiSharing.permissions(request(SyaiSharing.detail(id)) as JSONObject)
+                                        }) { editor = Editor(recipient, id, it) }
+                                    },
+                                ) { Text(stringResource(R.string.edit)) }
+                                val action = if (entry.state == "NOT_CONFIRM") R.string.syai_cancel_invite else R.string.syai_stop
+                                TextButton(
+                                    shapes = ButtonDefaults.shapes(), enabled = !op.busy,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    onClick = { pending = Pending(action, recipient, SyaiSharing.disconnect(id)) },
+                                ) { Text(stringResource(action)) }
+                            }
+                        }
+                    }
+                }
             }
         } else {
             Text(form.recipient, style = MaterialTheme.typography.titleMedium)
             if (form.id == null) {
-                SettingsSwitchItem(title = stringResource(R.string.sms_contact_number), checked = form.phone,
-                    enabled = !op.busy, onCheckedChange = { form.phone = it; form.address = "" })
+                ConnectedButtonGroup(
+                    options = listOf(false, true), selectedOption = form.phone,
+                    onOptionSelected = {
+                        if (!op.busy && form.phone != it) {
+                            form.phone = it
+                            form.address = ""
+                        }
+                    },
+                    label = { Text(stringResource(if (it) R.string.lumiflex_phone_mode else R.string.lumiflex_email_mode)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (form.phone) ContactField(form.prefix, R.string.ottai_sms_country_title, KeyboardType.Phone,
                     !op.busy) { form.prefix = it }
                 ContactField(form.address, if (form.phone) R.string.sms_contact_number else R.string.ottai_email_hint,
@@ -127,18 +167,24 @@ internal fun SyaiInvitations(owner: String, close: () -> Unit) {
                 ContactField(form.note, R.string.sms_contact_label, KeyboardType.Text, !op.busy) { form.note = it }
             }
             if (service == Service.LINK) {
-                Text(stringResource(R.string.settings_section_sharing), style = MaterialTheme.typography.titleSmall)
-                Scope.entries.forEach { scope ->
-                    SettingsSwitchItem(title = stringResource(scope.label), checked = scope in form.scopes,
-                        enabled = !op.busy, onCheckedChange = {
-                            form.scopes = if (it) form.scopes + scope else form.scopes - scope
-                        })
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SectionLabel(stringResource(R.string.settings_section_sharing), topPadding = 0.dp)
+                    Scope.entries.forEachIndexed { index, scope ->
+                        SettingsSwitchItem(
+                            title = stringResource(scope.label),
+                            position = ottaiRowPosition(index, Scope.entries.size),
+                            checked = scope in form.scopes,
+                            enabled = !op.busy, onCheckedChange = {
+                                form.scopes = if (it) form.scopes + scope else form.scopes - scope
+                            },
+                        )
+                    }
                 }
             }
             val contact = SyaiSharing.contact(form.phone, form.prefix, form.address)
             val action = if (form.id == null) R.string.lumiflex_send_invite else R.string.save
             val labels = Scope.entries.filter { it in form.scopes }.map { stringResource(it.label) }.joinToString(", ")
-            Button(enabled = !op.busy && (if (form.id == null) contact != null else form.dirty) &&
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !op.busy && (if (form.id == null) contact != null else form.dirty) &&
                 (service == Service.DOCTOR || form.scopes.isNotEmpty()), onClick = {
                 if (form.id != null) {
                     pending = Pending(action, form.recipient + "\n" + labels, SyaiSharing.update(form.id, form.scopes))

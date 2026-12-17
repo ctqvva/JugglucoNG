@@ -2404,7 +2404,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="syai_coefficients">Kalibrierkoeffizienten (C)</string>
     <string name="syai_load_coefficients">Aus Syai Cloud laden</string>
     <string name="syai_no_coefficients">Koeffizienten sind nicht verfügbar.</string>
-    <string name="syai_upload_glucose">Glukosewerte von %1$s an Syai Cloud senden</string>
+    <string name="syai_upload_glucose">Glukosewerte hochladen</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrieren</string>
     <string name="ottai_register_cta">Konto erstellen</string>

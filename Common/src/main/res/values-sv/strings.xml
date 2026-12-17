@@ -2207,7 +2207,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_coefficients">Kalibreringskoefficienter (C)</string>
     <string name="syai_load_coefficients">Hämta från Syai Cloud</string>
     <string name="syai_no_coefficients">Koefficienterna är inte tillgängliga.</string>
-    <string name="syai_upload_glucose">Skicka glukosvärden från %1$s till Syai Cloud</string>
+    <string name="syai_upload_glucose">Ladda upp glukosvärden</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrera dig</string>
     <string name="ottai_register_cta">Skapa konto</string>

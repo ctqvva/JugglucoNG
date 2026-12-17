@@ -1192,7 +1192,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="syai_coefficients">Coeficientes de calibración (C)</string>
     <string name="syai_load_coefficients">Cargar desde Syai Cloud</string>
     <string name="syai_no_coefficients">Los coeficientes no están disponibles.</string>
-    <string name="syai_upload_glucose">Enviar la glucosa de %1$s a Syai Cloud</string>
+    <string name="syai_upload_glucose">Subir glucosa</string>
      <string name="ottai_region_syai">Syai</string>
      <string name="ottai_register_cta">Crear cuenta</string>
      <string name="ottai_register_title">Crear cuenta</string>

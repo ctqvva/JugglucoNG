@@ -2197,7 +2197,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_coefficients">Coefficienti di calibrazione (C)</string>
     <string name="syai_load_coefficients">Carica da Syai Cloud</string>
     <string name="syai_no_coefficients">Coefficienti non disponibili.</string>
-    <string name="syai_upload_glucose">Invia la glicemia di %1$s a Syai Cloud</string>
+    <string name="syai_upload_glucose">Carica glicemia</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registrati</string>
     <string name="ottai_register_cta">Crea account</string>

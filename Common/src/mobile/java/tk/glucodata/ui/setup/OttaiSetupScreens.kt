@@ -522,6 +522,44 @@ internal class OttaiSignInForm {
     }
 }
 
+@Composable
+internal fun OttaiSignedInCard(
+    accountLogin: String,
+    accountRegion: OttaiRegion,
+    signOutEnabled: Boolean,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        AdaptiveTrailingRow(
+            modifier = Modifier.padding(16.dp),
+            trailingContent = {
+                OutlinedButton(
+                    onClick = onSignOut,
+                    enabled = signOutEnabled,
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                ) { Text(stringResource(R.string.ottai_sign_out)) }
+            },
+        ) {
+            Column {
+                Text(
+                    accountLogin.ifBlank { stringResource(R.string.ottai_already_signed_in) },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(accountRegion.fullLabelRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 /**
  * The account, at the top of setup because no new sensor works without it: who is signed in and
  * to which backend, with Sign out, or the sign-in form itself. China signs in by SMS; Ottai Global
@@ -547,34 +585,7 @@ internal fun OttaiAccountCard(
     modifier: Modifier = Modifier,
 ) {
     if (signedIn) {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            AdaptiveTrailingRow(
-                modifier = Modifier.padding(16.dp),
-                trailingContent = {
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        enabled = signOutEnabled,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = ButtonDefaults.ContentPadding,
-                    ) { Text(stringResource(R.string.ottai_sign_out)) }
-                },
-            ) {
-                Column {
-                    Text(
-                        accountLogin.ifBlank { stringResource(R.string.ottai_already_signed_in) },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        stringResource(accountRegion.fullLabelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        OttaiSignedInCard(accountLogin, accountRegion, signOutEnabled, onSignOut, modifier)
         return
     }
 

@@ -1092,7 +1092,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="syai_coefficients">Isirrada saxidda (C)</string>
     <string name="syai_load_coefficients">Ka soo rar Syai Cloud</string>
     <string name="syai_no_coefficients">Isirrada lama heli karo.</string>
-    <string name="syai_upload_glucose">U dir cabbirrada gulukoosta ee %1$s Syai Cloud</string>
+    <string name="syai_upload_glucose">Soo geli gulukoosta</string>
     <string name="ottai_region_syai">Syay</string>
     <string name="ottai_register_cta">Akoon samee</string>
     <string name="ottai_register_title">Akoon samee</string>

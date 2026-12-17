@@ -2234,7 +2234,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="syai_coefficients">Kalibrasyon katsayıları (C)</string>
     <string name="syai_load_coefficients">Syai Cloud’dan yükle</string>
     <string name="syai_no_coefficients">Katsayılar kullanılamıyor.</string>
-    <string name="syai_upload_glucose">%1$s sensörünün glikoz verilerini Syai Cloud’a gönder</string>
+    <string name="syai_upload_glucose">Glikoz verilerini yükle</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Kaydol</string>
     <string name="ottai_register_cta">Hesap oluştur</string>

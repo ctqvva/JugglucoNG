@@ -2289,7 +2289,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="syai_coefficients">Коэффициенты калибровки (C)</string>
     <string name="syai_load_coefficients">Загрузить из Syai Cloud</string>
     <string name="syai_no_coefficients">Коэффициенты недоступны.</string>
-    <string name="syai_upload_glucose">Отправлять данные глюкозы с %1$s в Syai Cloud</string>
+    <string name="syai_upload_glucose">Отправка данных глюкозы</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Зарегистрироваться</string>
     <string name="ottai_register_cta">Создать аккаунт</string>

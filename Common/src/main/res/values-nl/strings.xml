@@ -2249,7 +2249,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="syai_coefficients">Kalibratiecoëfficiënten (C)</string>
     <string name="syai_load_coefficients">Laden uit Syai Cloud</string>
     <string name="syai_no_coefficients">Coëfficiënten zijn niet beschikbaar.</string>
-    <string name="syai_upload_glucose">Glucosewaarden van %1$s naar Syai Cloud sturen</string>
+    <string name="syai_upload_glucose">Glucosewaarden uploaden</string>
     <string name="ottai_region_syai">Syai</string>
     <string name="ottai_register_button">Registreren</string>
     <string name="ottai_register_cta">Account aanmaken</string>
