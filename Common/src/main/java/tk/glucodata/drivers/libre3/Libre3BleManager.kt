@@ -985,11 +985,13 @@ class Libre3BleManager(sensorId: String) :
         val start = activationTimeMs()
         if (start <= 0L) return
         runCatching {
+            var createdShell = false
             if (Natives.str2sensorptr(sensorId) == 0L) {
                 val nowSec = System.currentTimeMillis() / 1000L
                 val startSec = maxOf(start / 1000L - 60L, nowSec - NATIVE_WINDOW_SECONDS + 60L)
                 val ptr = Natives.ensureSensorShellWithCapacity(sensorId, startSec, NATIVE_WINDOW_MINUTES)
                 if (ptr == 0L && Natives.ensureSensorShell(sensorId, startSec) == 0L) return
+                createdShell = true
             }
             Natives.setSensorManagedFamily(sensorId, ManagedSensorUiFamily.LIBRE3.nativeCode)
             // LibreView numbers five-minute history by lifeCount, so it needs this driver's origin.
@@ -999,6 +1001,7 @@ class Libre3BleManager(sensorId: String) :
             // duration, checkinfo()/the uploader can retire a 3 Plus mirror on day 14.
             val wearDays = (rec.wearMinutes + 24 * 60 - 1) / (24 * 60)
             if (wearDays in 1..45) Natives.setSensorWearDays(sensorId, wearDays)
+            if (createdShell) tk.glucodata.SensorIdentity.invalidateCaches()
             nativeWindowChecked = true
         }.onFailure { Log.stack(TAG, "$sensorId ensureNativeWindow", it) }
     }
