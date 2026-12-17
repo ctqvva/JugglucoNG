@@ -165,6 +165,12 @@ internal class OttaiArrivalStartCorrection {
         return if (floorMs > 0L && agreedMs >= floorMs) agreedMs else 0L
     }
 
+    /** The anchor just seeded may be late by [lateMs] more than one record: the correction may reach that far. */
+    @Synchronized
+    fun allowFurther(lateMs: Long) {
+        if (lowestStartMs > 0L) lowestStartMs -= lateMs.coerceAtLeast(0L)
+    }
+
     /** Lowest start a correction may still reach, or 0 when the anchor may not be corrected. */
     @Synchronized
     fun floorMs(): Long =
@@ -1340,7 +1346,9 @@ class OttaiBleManager(
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
     private val clockStepReanchor = OttaiClockStep.Reanchor()
-    private val warmupClock = OttaiClockStep.WarmupClock()
+    // A confirmed clock step found while dating a live record; the anchor moves only once that
+    // record has passed every gate, so a refused one leaves no trace.
+    private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -3254,8 +3262,9 @@ class OttaiBleManager(
     }
 
     /**
-     * Start instant the warmup gate is allowed to trust — deliberately narrower than
-     * [effectiveActiveTimeMs].
+     * Start instant the warmup countdown shown to the user is allowed to trust — deliberately
+     * narrower than [effectiveActiveTimeMs]. Withholding itself goes by the record's counter
+     * ([OttaiConstants.isWarmupRecord]).
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
      * the cgm-info 0x0477 sliding window, which for a sensor the vendor app activated days ago
@@ -3636,7 +3645,8 @@ class OttaiBleManager(
         }
         repairAheadLastDataNoIfNeeded(r.record.dataNo, live)
         val advancesDataNo = r.record.dataNo > lastDataNo
-        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs)
+        var clockStep: ClockStepMove? = null
+        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs) { clockStep = it }
         if (sampleMs <= 0L) {
             Log.w(TAG, "no active-time anchor — skipping emit dataNo=${r.record.dataNo}")
             return null
@@ -3644,16 +3654,14 @@ class OttaiBleManager(
         // Post-activation settling. The sensor streams from dataNo 0 but the electrode has not
         // equilibrated, so these records are decoded and logged and then dropped — they must not
         // reach current publishing, Room, the native journal or any exchange consumer. Gated on
-        // the sample rather than on the clock so a later history replay of the same records
-        // reaches the same verdict instead of re-admitting what the live path refused.
-        val warmupStartMs = warmupAnchorMs()
-        if (OttaiConstants.isWithinWarmup(warmupStartMs, warmupClock.onStartClock(warmupStartMs, sampleMs))) {
-            return refuse(mmol, "warmup")
-        }
+        // the record's own counter rather than on any clock, so a later history replay, a phone
+        // clock step and a restart all reach the verdict the live path did.
+        if (OttaiConstants.isWarmupRecord(r.record.dataNo)) return refuse(mmol, "warmup")
         continuityRejectReason(r, mmol, sampleMs, live, batch, batchIndex)?.let { reason ->
             noteContinuityRejection(r.record.dataNo, sampleMs)
             return refuse(mmol, reason)
         }
+        clockStep?.let { moveAnchorByClockStep(it) }
         val notifyStartMs = arrivalBoundStartMs(r.record.dataNo, receivedAtMs)
         if (liveNotify && advancesDataNo && !streamNotifyPhaseKnown &&
             notifyStartMs / RECORD_INTERVAL_MS == streamStartTimeMs / RECORD_INTERVAL_MS
@@ -4168,6 +4176,7 @@ class OttaiBleManager(
         r: OttaiReading,
         live: Boolean,
         receivedAtMs: Long,
+        onClockStep: ((ClockStepMove) -> Unit)? = null,
     ): Long {
         if (live) {
             synchronized(acceptedLiveSampleTimes) { acceptedLiveSampleTimes[r.record.dataNo] }
@@ -4181,12 +4190,10 @@ class OttaiBleManager(
             val step = clockStepReanchor.offer(r.record.dataNo, lastDataNo, receivedAtMs, streamStartTimeMs, clockOffsetMs)
             if (step != null && step.confirmed) {
                 Log.w(TAG, "live dataNo=${r.record.dataNo} is ${(receivedAtMs - anchoredMs) / 1000L}s off the anchor " +
-                    "after a ${step.stepMs / 1000L}s clock step — re-anchoring")
-                warmupClock.noteReanchor(warmupAnchorMs(), streamStartTimeMs, step.stepMs)
+                    "after a ${step.stepMs / 1000L}s clock step")
                 // Moved by the step alone, a record delivered late keeps its own time.
-                val sampleMs = seedStreamTimeAnchor(r.record.dataNo, anchoredMs + step.stepMs, "clock-step", reliable = true, receivedAtMs)
-                // The anchor keeps its phase against the clock, now the stepped one.
-                clockStepReanchor.noteAnchorClock(clockOffsetMs)
+                val sampleMs = anchoredMs + step.stepMs
+                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs))
                 return minOf(sampleMs, receivedAtMs)
             }
             // Stepped back, the record goes where the step puts it: its arrival can be later than
@@ -4235,6 +4242,17 @@ class OttaiBleManager(
             return seedStreamTimeAnchor(r.record.dataNo, activeMs + r.record.runtimeSec * 1000L, "active")
         }
         return r.monitorTimeMs
+    }
+
+    /** Move the anchor by the clock step [step] was dated with, once its record is accepted. */
+    private fun moveAnchorByClockStep(step: ClockStepMove) {
+        Log.w(TAG, "re-anchoring after a phone clock step at live dataNo=${step.dataNo}")
+        seedStreamTimeAnchor(step.dataNo, step.sampleMs, "clock-step", reliable = true, step.receivedAtMs)
+        // A seed lag that was a late delivery, not the clock, made the move that much too far;
+        // the arrival correction may take it back once records come on time.
+        arrivalStartCorrection.allowFurther(step.seedLagMs)
+        // The anchor keeps its phase against the clock, now the stepped one.
+        clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
     }
 
     /**

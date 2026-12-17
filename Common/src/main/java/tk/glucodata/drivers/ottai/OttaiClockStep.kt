@@ -45,11 +45,16 @@ internal object OttaiClockStep {
      * can be later than the next record's time on the moved anchor. An anchor that slips off
      * arrival without a clock step is left alone, as it was before this rule. Network-time
      * nudges are followed from one record on the anchor to the next; drift corrected while no
-     * record comes stays in the measured step.
+     * record comes stays in the measured step. The seed's lag is part of the step, right when it
+     * was the phone's clock off and late by it when it was a late delivery: the caller lets the
+     * arrival correction take that much back once records come on time.
      */
     class Reanchor {
-        /** A live record off the anchor by the clock step [stepMs]; [confirmed] once two counters agree. */
-        class Step(val stepMs: Long, val confirmed: Boolean)
+        /**
+         * A live record off the anchor by the clock step [stepMs]; [confirmed] once two counters
+         * agree. [seedLagMs] of it is the lag of the record that set the anchor, not clock.
+         */
+        class Step(val stepMs: Long, val confirmed: Boolean, val seedLagMs: Long)
 
         private var pendingStartMs = 0L
         private var pendingDataNo = -1
@@ -105,12 +110,12 @@ internal object OttaiClockStep {
                 abs(impliedStartMs - pendingStartMs) <= RECORD_INTERVAL_MS
             if (agrees) {
                 clear()
-                return Step(stepMs!!, confirmed = true)
+                return Step(stepMs!!, confirmed = true, seedLagMs)
             }
             pendingStartMs = impliedStartMs
             pendingDataNo = dataNo
             pendingReceivedAtMs = receivedAtMs
-            return if (stepped) Step(stepMs!!, confirmed = false) else null
+            return if (stepped) Step(stepMs!!, confirmed = false, seedLagMs) else null
         }
 
         @Synchronized
@@ -119,38 +124,5 @@ internal object OttaiClockStep {
             pendingDataNo = -1
             pendingReceivedAtMs = 0L
         }
-    }
-
-    /**
-     * Warmup is judged against a start recorded on the clock of its time. A re-anchor after a clock
-     * step moves record times by the step but not that start, so the step is taken back out for
-     * the warmup verdict, as long as the start it was measured against is still the one in use.
-     */
-    class WarmupClock {
-        private var startMs = 0L
-        private var shiftMs = 0L
-
-        /**
-         * The anchor that started at [anchorStartMs] moves by [offMs]. The step is kept only when
-         * that anchor was on the warmup start's clock, taken as within one warmup of it once the
-         * shift already kept is taken back out: a start from the cloud or an earlier run was
-         * recorded on another clock, and an anchor seeded on a clock far off does not match it.
-         * Kept, the shift holds the verdict that was in force before the step, so an error of up
-         * to one warmup is carried across it.
-         */
-        @Synchronized
-        fun noteReanchor(warmupStartMs: Long, anchorStartMs: Long, offMs: Long) {
-            if (warmupStartMs <= 0L) return
-            if (startMs != warmupStartMs) {
-                startMs = warmupStartMs
-                shiftMs = 0L
-            }
-            if (abs(anchorStartMs - shiftMs - warmupStartMs) <= OttaiConstants.WARMUP_SUPPRESS_MS) shiftMs += offMs
-        }
-
-        /** [sampleMs] on the clock [warmupStartMs] was recorded on. */
-        @Synchronized
-        fun onStartClock(warmupStartMs: Long, sampleMs: Long): Long =
-            if (warmupStartMs > 0L && warmupStartMs == startMs) sampleMs - shiftMs else sampleMs
     }
 }

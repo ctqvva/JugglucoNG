@@ -60,7 +60,6 @@ class OttaiOtaPersistenceTests {
                 setLong(manager, actualActivationTime)
             }
             assertEquals(actualActivationTime, anchor.invoke(manager))
-            assertTrue(OttaiConstants.isWithinWarmup(anchor.invoke(manager) as Long, now))
             val confirm = OttaiBleManager::class.java.getDeclaredMethod("offerConfirmedActiveTime", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType)
                 .apply { isAccessible = true }
             confirm.invoke(manager, actualActivationTime, 20)

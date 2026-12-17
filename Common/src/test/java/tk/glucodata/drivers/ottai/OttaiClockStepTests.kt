@@ -104,34 +104,6 @@ class OttaiClockStepTests {
     }
 
     @Test
-    fun warmupIsJudgedOnTheClockItsStartWasRecordedOn() {
-        val clock = OttaiClockStep.WarmupClock()
-        val step = 3_600_000L
-        assertEquals(arrival(5), clock.onStartClock(start, arrival(5)))
-        clock.noteReanchor(start, start, step)
-        assertEquals(arrival(5), clock.onStartClock(start, arrival(5, step)))
-        clock.noteReanchor(start, start + step, -step) // and the correction back
-        assertEquals(arrival(5), clock.onStartClock(start, arrival(5)))
-        // A start committed after the step is on the new clock already.
-        clock.noteReanchor(start, start, step)
-        assertEquals(arrival(5, step), clock.onStartClock(start + step, arrival(5, step)))
-        assertEquals(arrival(5), clock.onStartClock(0L, arrival(5)))
-    }
-
-    @Test
-    fun anAnchorSeededOnAWrongClockLeavesWarmupOnTheNewOne() {
-        val clock = OttaiClockStep.WarmupClock()
-        val behind = 30L * 86_400_000L
-        // The start is true time; the anchor was seeded while the phone ran 30 days behind.
-        clock.noteReanchor(start, start - behind, behind)
-        assertEquals(arrival(5), clock.onStartClock(start, arrival(5)))
-        // Or an hour ahead, then put back: the warmup ramp must not pass for later readings.
-        val fast = OttaiClockStep.WarmupClock()
-        fast.noteReanchor(start, start + 3_600_000L, -3_600_000L)
-        assertEquals(arrival(5), fast.onStartClock(start, arrival(5)))
-    }
-
-    @Test
     fun aReReadCounterDoesNotCorroborate() {
         val reanchor = reanchor()
         val step = 3_600_000L

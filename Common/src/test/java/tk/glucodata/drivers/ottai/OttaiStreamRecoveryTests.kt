@@ -347,13 +347,12 @@ class OttaiStreamRecoveryTests {
     @Test
     fun rejectedCappedReadingDoesNotPinItsTimestamp() {
         val arrival = System.currentTimeMillis()
-        val start = arrival - 101 * 60_000L
+        val start = arrival - 5 * 60_000L
         set("streamStartTimeMs", start + 20_000L)
         set("streamStartReliable", true)
-        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(activeTimeMs = arrival - 60_000L))
-        val r = reading(101)
+        // Capped at its arrival, then refused for warmup.
+        val r = reading(5)
         assertNull(invoke("emitReading", r, true, arrival, listOf(r), 0, false))
-        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(activeTimeMs = start))
         assertEquals(arrival + 8_000L, invoke("resolveSampleTimeMs", r, true, arrival + 8_000L))
     }
 

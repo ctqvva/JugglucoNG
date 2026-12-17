@@ -82,14 +82,40 @@ class OttaiClockStepManagerTests {
         anchoredAt(lastDataNo = 3)
         val step = 3_600_000L
         assertNull(emit(4, start + 4 * minute + 4_000L + step, step))
-        // The second counter re-anchors on the new clock; the record is still in warmup.
+        // The second counter confirms the step, but the record is refused for warmup: the anchor
+        // stays where it was.
         assertNull(emit(5, start + 5 * minute + 4_000L + step, step))
-        assertEquals(start + step, get("streamStartTimeMs"))
-        // A warmup minute read later as history is dated on the new clock and still refused.
+        assertEquals(start, get("streamStartTimeMs"))
+        // A warmup minute read later as history is still refused.
         val missed = reading(6)
         assertNull(invoke("emitReading", missed, false, 0L, listOf(missed), 0, false))
-        // Warmup ends where it would have without the step.
+        // Warmup ends where it would have without the step, and the first record past it moves
+        // the anchor.
         assertNull(emit(9, start + 9 * minute + 4_000L + step, step))
+        assertTrue(bool(emit(10, start + 10 * minute + 4_000L + step, step)!!, "publishCurrent"))
+        assertEquals(start + step, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun warmupIsWithheldAfterARestartThatFollowsAForwardClockStep() = restartInsideWarmupAfter(3_600_000L)
+
+    @Test
+    fun warmupEndsOnTimeAfterARestartThatFollowsABackwardClockStep() = restartInsideWarmupAfter(-3_600_000L)
+
+    private fun restartInsideWarmupAfter(step: Long) {
+        anchoredAt(lastDataNo = 3)
+        assertNull(emit(4, start + 4 * minute + 4_000L + step, step))
+        assertNull(emit(5, start + 5 * minute + 4_000L + step, step))
+        // The process restarts; only the persisted start comes back.
+        field(SuperGattCallback::class.java, "stop").setBoolean(manager, true)
+        manager.close()
+        manager = OttaiBleManager("70D07EDCB416", 0L)
+        set("materials", OttaiRegistry.DeviceMaterials("", "x", "", start, "E1.1.4", 0))
+        assertNull(emit(6, start + 6 * minute + 4_000L + step, step))
+        for (n in 0..9) {
+            val missed = reading(n)
+            assertNull("replayed dataNo=$n", invoke("emitReading", missed, false, 0L, listOf(missed), 0, false))
+        }
         assertTrue(bool(emit(10, start + 10 * minute + 4_000L + step, step)!!, "publishCurrent"))
     }
 
@@ -98,7 +124,9 @@ class OttaiClockStepManagerTests {
         // A two-day-old sensor whose start came from the cloud; the phone booted 30 days behind.
         val behind = 30L * 24 * 60 * minute
         anchoredAt(lastDataNo = 2880, startMs = start - behind, clockOffsetMs = clock - behind)
-        assertNull(emit(2881, start + 2881 * minute + 4_000L))
+        // One record off the anchor proves nothing: neither shown nor stored at its old date.
+        val first = emit(2881, start + 2881 * minute + 4_000L)
+        assertTrue(first == null || !bool(first, "publishCurrent") && !bool(first, "persist"))
         val resumed = emit(2882, start + 2882 * minute + 4_000L)!!
         assertEquals(start + 2882 * minute, long(resumed, "sampleMs"))
         assertTrue(bool(resumed, "publishCurrent"))
@@ -258,6 +286,25 @@ class OttaiClockStepManagerTests {
         emit(103, stalled)
         emit(104, stalled + 5L)
         assertEquals(start, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aSeedPolledLateIsTakenBackAfterAStepOnceRecordsComeOnTime() {
+        // The first live frame was a poll read 110 s after its record: the sensor's time seeds it.
+        emit(100, start + 100 * minute + 110_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        emit(102, start + 102 * minute + 4_000L)
+        val step = 3_600_000L
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        emit(104, start + 104 * minute + 4_000L + step, step)
+        // Moved by the step as measured from the seed, the seed's delay with it.
+        assertEquals(start + step + 110_000L, get("streamStartTimeMs"))
+        // Two records on time take all of that delay back, not just one record's worth.
+        emit(105, start + 105 * minute + 4_000L + step, step)
+        emit(106, start + 106 * minute + 4_000L + step, step)
+        assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
+        // A record delivered 200 s late is then not passed off as current.
+        assertFalse(bool(emit(107, start + 107 * minute + 200_000L + step, step)!!, "publishCurrent"))
     }
 
     private fun anchoredAt(lastDataNo: Int, startMs: Long = start, clockOffsetMs: Long = clock) {
