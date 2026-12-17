@@ -16,7 +16,10 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import kotlin.math.abs
+import java.lang.reflect.Proxy
 import tk.glucodata.Applic
+import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.HistoryRepositoryBridge
 import tk.glucodata.SuperGattCallback
 
 /** History is dated only from a start the driver can trust. */
@@ -71,10 +74,21 @@ class OttaiUntrustedStartTests {
         val confirmed = System.currentTimeMillis() - 2 * 3_600_000L
         set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(activeTimeMs = confirmed))
         streaming()
-        invoke("runInitialHistoryBackfill")
+        val bridge = field(HistoryRepositoryAccess::class.java, "bridge")
+        val oldBridge = bridge.get(HistoryRepositoryAccess)
+        // An empty store: everything since the start is missing.
+        HistoryRepositoryAccess.register(Proxy.newProxyInstance(
+            HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
+        ) { _, method, _ -> if (method.name.endsWith("TimestampsForSensorBlocking")) LongArray(0) else null } as HistoryRepositoryBridge)
+        try {
+            invoke("runInitialHistoryBackfill")
+        } finally {
+            bridge.set(HistoryRepositoryAccess, oldBridge)
+        }
         // No probe for a live read: the confirmed start anchors the history range at once.
         assertEquals(0, get("initialHistoryAttempt"))
         assertEquals(confirmed, get("streamStartTimeMs"))
+        assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
         assertEquals(confirmed + 30 * minute, invoke("resolveSampleTimeMs", reading(30), false, 0L))
     }
 
