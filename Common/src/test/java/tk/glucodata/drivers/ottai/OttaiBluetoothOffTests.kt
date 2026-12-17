@@ -81,6 +81,22 @@ class OttaiBluetoothOffTests {
         assertFalse((get("handler") as Handler).hasCallbacks(retry))
     }
 
+    @Test
+    fun anActivationAskedAgainWhileBluetoothIsOffScansOnceItIsBack() {
+        val adapter = shadowOf(BluetoothAdapter.getDefaultAdapter())
+        adapter.setEnabled(false)
+        OttaiBleManager.activateRequestedFor = "70D07EDCB416"
+        // An earlier wait for the sensor's advertisement ran out.
+        field(OttaiBleManager::class.java, "freshActivationAdvertisementAbandoned").setBoolean(manager, true)
+        assertFalse(manager.awaitFreshActivationAdvertisement())
+        assertTrue(manager.connectDevice(0L))
+        val retry = get("reconnectRunnable") as Runnable
+        adapter.setEnabled(true)
+        retry.run()
+        // The retry asked for again scans for it rather than connecting by the old address.
+        assertTrue(get("activationCandidateDiscoveryPending") as Boolean)
+    }
+
     private fun field(type: Class<*>, name: String) = type.getDeclaredField(name).apply { isAccessible = true }
     private fun get(name: String): Any? = field(OttaiBleManager::class.java, name).get(manager)
 }

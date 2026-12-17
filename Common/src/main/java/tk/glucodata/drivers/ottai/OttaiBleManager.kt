@@ -1908,8 +1908,12 @@ class OttaiBleManager(
     fun awaitFreshActivationAdvertisement(): Boolean {
         val address = knownBleAddress() ?: return false
         // No scan can start with Bluetooth off; the wait would only run out its timeout. The caller
-        // falls back to connectDevice, which waits for Bluetooth and comes back here.
-        if (bluetoothAdapterOff()) return false
+        // falls back to connectDevice, which waits for Bluetooth and comes back here: this is a
+        // deliberate request, so an earlier abandoned wait must not send it to the old address.
+        if (bluetoothAdapterOff()) {
+            freshActivationAdvertisementAbandoned = false
+            return false
+        }
         if (phase != Phase.IDLE || mBluetoothGatt != null || mActiveBluetoothDevice != null) {
             clearGattTransport(
                 "fresh activation waiting for exact advertisement",
