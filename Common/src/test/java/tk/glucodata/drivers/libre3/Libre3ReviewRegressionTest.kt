@@ -951,6 +951,7 @@ class Libre3ReviewRegressionTest {
         assertFalse(Libre3IdentityAdapter.isNativeShortForm("34ABC", sensor))
         assertFalse(Libre3IdentityAdapter.isNativeShortForm("ABC", sensor))
         assertFalse(Libre3IdentityAdapter.isNativeShortForm(sensor, sensor))
+        assertFalse(Libre3IdentityAdapter.isNativeShortForm(sensor, "E07A-$sensor"))
         assertFalse(Libre3IdentityAdapter.isNativeShortForm("XX$sensor", sensor))
 
         assertTrue(Libre3IdentityAdapter.hasPersistedManagedRecord("4ABC"))

@@ -17,6 +17,7 @@ object Libre3IdentityAdapter : ManagedSensorIdentityAdapter {
 
     /** Sensoren::shortsensorname_chars strips the first 5 chars from non-"X-" names. */
     private const val NATIVE_SHORT_PREFIX_LENGTH = 5
+    private val MANAGED_SERIAL = Regex("[0-9A-Z]{9}", RegexOption.IGNORE_CASE)
 
     /** The legacy native record name for the same physical sensor (Sensoren::namelibre3). */
     fun legacyNativeName(serial: String): String = "E07A-XX$serial"
@@ -38,7 +39,7 @@ object Libre3IdentityAdapter : ManagedSensorIdentityAdapter {
     internal fun isNativeShortForm(short: String?, serial: String?): Boolean {
         val s = short?.trim().takeIf { !it.isNullOrEmpty() } ?: return false
         val full = serial?.trim().takeIf { !it.isNullOrEmpty() } ?: return false
-        if (full.length <= NATIVE_SHORT_PREFIX_LENGTH || full.startsWith("X-", ignoreCase = true)) {
+        if (!MANAGED_SERIAL.matches(full)) {
             return false
         }
         return s.equals(full.substring(NATIVE_SHORT_PREFIX_LENGTH), ignoreCase = true)
