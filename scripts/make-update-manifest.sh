@@ -45,16 +45,21 @@ application_id_for() {
     *-dub2.apk) echo "tk.glucodata.ng.dub2" ;;
     *-dub.apk)  echo "tk.glucodata.ng.dub" ;;
     *-debug*)   echo "" ;;
-    JugglucoNG-*.apk) echo "tk.glucodata.ng" ;;
+    JugglucoNG-*.apk|Glucy-*.apk) echo "tk.glucodata.ng" ;;
     *) echo "" ;;
   esac
 }
 
 entries=""
+seen_ids=" "
 while IFS= read -r apk; do
   name="$(basename "$apk")"
   app_id="$(application_id_for "$name")"
   [ -n "$app_id" ] || continue
+  case "$seen_ids" in
+    *" $app_id "*) echo "duplicate APKs for $app_id under $APK_DIR" >&2; exit 1 ;;
+  esac
+  seen_ids="$seen_ids$app_id "
   size="$(wc -c < "$apk" | tr -d ' ')"
   digest="$(sha256 "$apk")"
   [ -z "$entries" ] || entries="$entries,"
@@ -65,7 +70,7 @@ while IFS= read -r apk; do
       \"size\": $size,
       \"sha256\": \"$digest\"
     }"
-done < <(find "$APK_DIR" -name 'JugglucoNG-*.apk' | sort)
+done < <(find "$APK_DIR" \( -name 'JugglucoNG-*.apk' -o -name 'Glucy-*.apk' \) | sort)
 
 [ -n "$entries" ] || { echo "no release APKs found under $APK_DIR" >&2; exit 1; }
 
