@@ -289,9 +289,16 @@ interface HistoryDao {
     @Query("SELECT * FROM history_readings WHERE sensorSerial IN (:serials) AND timestamp = :timestamp")
     suspend fun getReadingsAtTimestamp(serials: List<String>, timestamp: Long): List<HistoryReading>
 
+    // A tombstone dated more than a minute after its own deletion is mostly a row a clock or
+    // dating fault put in the future; read by minute, it would hide the real reading of that
+    // minute for good. The cost: a deletion made while the clock ran over a minute slow no longer
+    // covers its minute, so a re-read a few seconds off can return. Losing real readings is the
+    // worse of the two. The exact-time check (getDeletedTimestampsForSensor) still keeps the
+    // deleted row itself out.
     @Query("""
         SELECT timestamp FROM history_deleted_readings
         WHERE sensorSerial IN (:serials) AND timestamp BETWEEN :startTime AND :endTime
+        AND timestamp <= deletedAt + 60000
     """)
     suspend fun getDeletedTimestampsForSensors(serials: List<String>, startTime: Long, endTime: Long): List<Long>
 

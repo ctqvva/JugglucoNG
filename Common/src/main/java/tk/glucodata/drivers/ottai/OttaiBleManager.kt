@@ -3971,6 +3971,7 @@ class OttaiBleManager(
         // Room still carries a temperature the stats card wants.
         storeTemperatures(id, readings)
         val toPersist = readings.filter { it.persist }
+            .let { if (live) it else OttaiDeletedHistory.withoutDeletedMinutes(id, it) { reading -> reading.sampleMs } }
         if (toPersist.isEmpty()) return true
         var accepted = true
         // Tell the watch's ownership claim that this process decoded a live
@@ -4849,7 +4850,7 @@ class OttaiBleManager(
             return BackfillOutcome(issued = false, diffOwnsRecovery = true)
         }
         val endMs = (System.currentTimeMillis() + RECORD_INTERVAL_MS).coerceAtLeast(startMs)
-        val existing = HistorySyncAccess.getHistoryTimestampsForSensorOrNull(
+        val existing = OttaiDeletedHistory.storedOrDeletedTimestampsOrNull(
             id,
             (startMs / RECORD_INTERVAL_MS) * RECORD_INTERVAL_MS,
             endMs,
