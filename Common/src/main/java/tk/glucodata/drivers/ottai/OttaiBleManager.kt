@@ -77,9 +77,11 @@ internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) 
         persist: (Long) -> Unit = {},
         onDisplayAdvance: () -> Unit = {},
     ): OttaiCurrentReadingDecision {
-        val previousDisplayed = displayedHighWaterMs
+        // A mark a phone clock step back left in the future counts as none (OttaiClockStep).
+        val previousDisplayed =
+            if (live) OttaiClockStep.markBaseline(receivedAtMs, displayedHighWaterMs) else displayedHighWaterMs
         val freshLive = live && OttaiBleManager.isFreshLiveSample(receivedAtMs, sampleMs)
-        val publishCurrent = freshLive && sampleMs > publishedHighWaterMs
+        val publishCurrent = freshLive && sampleMs > OttaiClockStep.markBaseline(receivedAtMs, publishedHighWaterMs)
         if (publishCurrent) {
             persist(sampleMs)
             publishedHighWaterMs = sampleMs
@@ -1337,6 +1339,8 @@ class OttaiBleManager(
     @Volatile private var pendingConfirmedDataNo = -1
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
+    private val clockStepReanchor = OttaiClockStep.Reanchor()
+    private val warmupClock = OttaiClockStep.WarmupClock()
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -3642,7 +3646,8 @@ class OttaiBleManager(
         // reach current publishing, Room, the native journal or any exchange consumer. Gated on
         // the sample rather than on the clock so a later history replay of the same records
         // reaches the same verdict instead of re-admitting what the live path refused.
-        if (OttaiConstants.isWithinWarmup(warmupAnchorMs(), sampleMs)) {
+        val warmupStartMs = warmupAnchorMs()
+        if (OttaiConstants.isWithinWarmup(warmupStartMs, warmupClock.onStartClock(warmupStartMs, sampleMs))) {
             return refuse(mmol, "warmup")
         }
         continuityRejectReason(r, mmol, sampleMs, live, batch, batchIndex)?.let { reason ->
@@ -4167,6 +4172,16 @@ class OttaiBleManager(
         if (live) {
             synchronized(acceptedLiveSampleTimes) { acceptedLiveSampleTimes[r.record.dataNo] }
                 ?.let { return it }
+        }
+        // After a phone clock step the reliable anchor dates every live record outside the
+        // freshness window for good; re-seed it from arrival once two counters agree.
+        if (live && streamStartTimeMs > 0L && streamStartReliable &&
+            clockStepReanchor.offer(r.record.dataNo, lastDataNo, receivedAtMs, streamStartTimeMs)
+        ) {
+            val offMs = receivedAtMs - (streamStartTimeMs + r.record.dataNo.toLong() * RECORD_INTERVAL_MS)
+            Log.w(TAG, "live dataNo=${r.record.dataNo} is ${offMs / 1000L}s off the anchor — clock step, re-anchoring")
+            warmupClock.noteReanchor(warmupAnchorMs(), streamStartTimeMs, offMs)
+            return seedStreamTimeAnchor(r.record.dataNo, receivedAtMs, "clock-step", reliable = true, receivedAtMs)
         }
         // History estimates cannot own live dating, even when cloud materials contain a start.
         // Once a live anchor exists, keep it stable across re-reads. Independent counters can
