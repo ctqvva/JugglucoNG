@@ -65,7 +65,9 @@ class OttaiClockStepManagerTests {
         assertEquals(0L, invoke("resolveSampleTimeMs", reading(100), false, 0L))
         emit(103, start + 103 * minute + 4_000L + step, step, notify = true)
         emit(104, start + 104 * minute + 4_000L + step, step, notify = true)
-        // (The first notify set the anchor's phase at its arrival.)
+        assertEquals(start + step + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        // The probation over, the next notify sets the anchor's phase at its arrival.
+        emit(105, start + 105 * minute + 4_000L + step, step, notify = true)
         assertEquals(start + step + 4_000L + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
         assertEquals("", holes())
     }
@@ -442,6 +444,21 @@ class OttaiClockStepManagerTests {
         val arrival = start + 110 * minute + 4_000L + step
         emit(110, arrival, step)
         assertEquals(arrival - 110 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aNotifyStalledOnTheProbationSetsNoPhase() {
+        // A poll read 80 s late seeds the anchor; no notify has set its phase yet.
+        emit(100, start + 100 * minute + 80_000L)
+        val step = 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + step, step)
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        // A notify 75 s late lands in the moved anchor's minute; on time, it would set the phase.
+        emit(104, start + 104 * minute + 75_000L + step, step, notify = true)
+        emit(106, start + 106 * minute + 4_000L + step, step, notify = true)
+        val arrival = start + 107 * minute + 4_000L + step
+        emit(107, arrival, step, notify = true)
+        assertEquals(arrival - 107 * minute, get("streamStartTimeMs"))
     }
 
     @Test

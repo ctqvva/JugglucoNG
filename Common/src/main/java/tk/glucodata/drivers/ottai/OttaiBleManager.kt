@@ -3686,8 +3686,10 @@ class OttaiBleManager(
         }
         clockStep?.let { moveAnchorByClockStep(it) }
         val notifyStartMs = arrivalBoundStartMs(r.record.dataNo, receivedAtMs)
-        // A notify that confirmed a clock step may have stalled with it: it sets no phase.
-        if (liveNotify && clockStep == null && advancesDataNo && !streamNotifyPhaseKnown &&
+        // A notify that confirmed a clock step, or came during the probation that follows, may
+        // have stalled: against a moved anchor that may itself be late it shows no phase, and a
+        // re-seed would drop the reach the move left the arrival correction (moveAnchorByClockStep).
+        if (liveNotify && clockStep == null && !historyAwaitsArrivalCheck() && advancesDataNo && !streamNotifyPhaseKnown &&
             notifyStartMs / RECORD_INTERVAL_MS == streamStartTimeMs / RECORD_INTERVAL_MS
         ) {
             // Only change seconds within the established start minute. A larger correction
