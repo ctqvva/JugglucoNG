@@ -355,7 +355,8 @@ internal fun OttaiSensorCard(
             ?.let { stringResource(R.string.ottai_device_version_label, it) },
         bindingText,
     ).joinToString(" · ")
-    val getCredentials = hasSelection && !loading && state == OttaiMaterialState.MISSING && !signedIn
+    val getCredentials = hasSelection && !loading && !signedIn &&
+        (state == OttaiMaterialState.MISSING || state == OttaiMaterialState.PARTIAL)
 
     Card(
         modifier = modifier.fillMaxWidth(),

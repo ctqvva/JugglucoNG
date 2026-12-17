@@ -140,7 +140,7 @@ private const val OTTAI_OFFICIAL_RSSI_THRESHOLD = -70
 private const val OTTAI_KNOWN_SENSOR_REFRESH_MS = 2_000L
 private const val OTTAI_SCAN_LOG = "OttaiBleScanPanel"
 
-private data class OttaiMaterialFetch(
+internal data class OttaiMaterialFetch(
     val materials: OttaiRegistry.DeviceMaterials?,
     val failure: OttaiCloudClient.CloudFailure? = null,
     val validatedDeviceVersion: String = "",
@@ -155,7 +155,7 @@ private fun fetchOttaiMaterials(
     historicalActiveTimeMs: Long,
 ): OttaiMaterialFetch {
     OttaiRegistry.loadMaterials(context, canonical).takeIf { it.authKeys != null }
-        ?.let { return OttaiMaterialFetch(it) }
+        ?.let { return ottaiCompleteStoredFormula(context, canonical, it) }
 
     val validation = OttaiCloudClient.validateForSetupWithResult(context, canonical)
     if (validation.failure?.isTokenInvalid == true) return OttaiMaterialFetch(null, validation.failure)
@@ -1010,8 +1010,11 @@ fun OttaiSetupWizard(
             }
             return
         }
-        val hasLocalKeys = OttaiRegistry.loadMaterials(context, canonical).authKeys != null
-        if (!hasLocalKeys && OttaiCloudClient.requiresGlobalSignIn(context)) {
+        // A stored record without its formula needs the cloud as much as one without keys.
+        val storedState = ottaiMaterialState(OttaiRegistry.loadMaterials(context, canonical))
+        if ((storedState == OttaiMaterialState.MISSING || storedState == OttaiMaterialState.PARTIAL) &&
+            OttaiCloudClient.requiresGlobalSignIn(context)
+        ) {
             requestGlobalSignIn()
             return
         }
@@ -1072,6 +1075,17 @@ fun OttaiSetupWizard(
                     if (fetched.failure?.isTokenInvalid == true) invalidateSession()
                     return@launch
                 }
+                // No formula, no glucose: connecting would arm the irreversible first use of a
+                // new sensor that could never show a reading.
+                if (ottaiMaterialState(materials) == OttaiMaterialState.PARTIAL) {
+                    // A failure from before a finished preparation says nothing about this record.
+                    val failure = fetched.failure?.takeUnless { needsPreparation }
+                    showStatus(failure?.let { ottaiMaterialFailureMessage(context, it) }
+                        ?: context.getString(R.string.ottai_state_partial_body), error = true)
+                    if (failure?.isTokenInvalid == true) invalidateSession()
+                    currentMaterials = materials // a preparation may have stored keys above
+                    return@launch
+                }
                 val connected = withContext(Dispatchers.IO) {
                     val state = ottaiMaterialState(materials,
                         OttaiRegistry.loadProvisionalActiveTime(context, canonical),
@@ -1086,6 +1100,7 @@ fun OttaiSetupWizard(
                     savedRefresh += 1
                     step = OttaiSetupStep.CONNECTING
                 } else {
+                    currentMaterials = materials // the formula may have been completed above
                     showStatus(ottaiConnectFailureMessage(context, canonical), error = true)
                     nfcScanRestartKey += 1
                 }
@@ -1226,9 +1241,11 @@ fun OttaiSetupWizard(
             devices = devices,
         )
         val needsGlobalSignIn = signedIn && OttaiCloudClient.requiresGlobalSignIn(context)
+        // As in startConnect: a record without its formula needs the cloud as much as one without keys.
+        val needsCloudMaterials = materialState == OttaiMaterialState.MISSING || materialState == OttaiMaterialState.PARTIAL
         val connectTitleRes = when {
             pendingTransfer -> R.string.ottai_connect_saved
-            needsGlobalSignIn && !hasMaterials -> R.string.ottai_login_button
+            needsGlobalSignIn && needsCloudMaterials -> R.string.ottai_login_button
             needsSerialLookup -> R.string.search
             else -> R.string.ottai_connect_saved
         }
@@ -1267,7 +1284,7 @@ fun OttaiSetupWizard(
             canConnect = canConnect,
             connectLabel = stringResource(connectTitleRes),
             message = status.ifBlank {
-                if (needsGlobalSignIn && !hasMaterials) context.getString(R.string.ottai_global_sign_in_again) else ""
+                if (needsGlobalSignIn && needsCloudMaterials) context.getString(R.string.ottai_global_sign_in_again) else ""
             },
             messageIsError = statusIsError,
             onConnect = {

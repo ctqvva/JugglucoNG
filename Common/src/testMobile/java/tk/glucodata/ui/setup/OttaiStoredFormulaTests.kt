@@ -1,0 +1,85 @@
+package tk.glucodata.ui.setup
+
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import tk.glucodata.Applic
+import tk.glucodata.drivers.ottai.OttaiCloudClient
+import tk.glucodata.drivers.ottai.OttaiRegistry
+import tk.glucodata.drivers.ottai.OttaiRemovalTestApplication
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = OttaiRemovalTestApplication::class)
+class OttaiStoredFormulaTests {
+    private val id = "70D07EDCB416"
+    private val stored = OttaiRegistry.DeviceMaterials("ab".repeat(96), "", "", 1_793_223_480_000L, "E1.1.4", 7)
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        Applic.app = context as Applic
+    }
+
+    @Test
+    fun aCompleteRecordIsUsedWithoutAskingTheCloud() {
+        val complete = stored.copy(method = "x", coefficient = "1,2")
+        assertSame(complete, ottaiCompleteStoredFormula(context, id, complete) { error("the cloud was asked") }.materials)
+    }
+
+    @Test
+    fun aMissingFormulaIsTakenFromTheCloudAndEverythingElseStaysAsStored() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        val cloud = stored.copy(method = "x", coefficient = "1,2", activeTimeMs = 0L, deviceVersion = "E9")
+        val result = ottaiCompleteStoredFormula(context, id, stored) { OttaiMaterialFetch(cloud) }.materials!!
+        assertEquals("x", result.method)
+        assertEquals("1,2", result.coefficient)
+        assertEquals(stored.activeTimeMs, result.activeTimeMs)
+        assertEquals("E1.1.4", result.deviceVersion)
+        assertEquals("1,2", OttaiRegistry.loadMaterials(context, id).coefficient)
+    }
+
+    @Test
+    fun anyMissOrAFormulaForOtherKeysKeepsTheStoredRecord() {
+        val otherKeys = stored.copy(keyAHex = "cd".repeat(96), method = "x", coefficient = "1,2")
+        for (fetch in listOf<() -> OttaiMaterialFetch>(
+            { OttaiMaterialFetch(otherKeys) },
+            { OttaiMaterialFetch(stored) },
+            { OttaiMaterialFetch(null) },
+            { error("offline") },
+        )) {
+            val result = ottaiCompleteStoredFormula(context, id, stored, fetch)
+            assertSame(stored, result.materials)
+            assertNull(result.failure)
+        }
+    }
+
+    @Test
+    fun aCoefficientWithoutAMethodIsTakenOnlyWithAStoredMethod() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        val noMethod = stored.copy(coefficient = "1,2")
+        assertSame(stored, ottaiCompleteStoredFormula(context, id, stored) { OttaiMaterialFetch(noMethod) }.materials)
+        assertEquals("", OttaiRegistry.loadMaterials(context, id).coefficient)
+
+        val withMethod = stored.copy(method = "x")
+        OttaiRegistry.saveMaterials(context, id, withMethod)
+        val result = ottaiCompleteStoredFormula(context, id, withMethod) { OttaiMaterialFetch(noMethod) }.materials!!
+        assertEquals("x", result.method)
+        assertEquals("1,2", result.coefficient)
+    }
+
+    @Test
+    fun aCloudFailureReachesTheCaller() {
+        val dead = OttaiCloudClient.CloudFailure("token invalid", OttaiCloudClient.BIZ_TOKEN_INVALID)
+        val result = ottaiCompleteStoredFormula(context, id, stored) { OttaiMaterialFetch(null, dead) }
+        assertSame(stored, result.materials)
+        assertSame(dead, result.failure)
+    }
+}
