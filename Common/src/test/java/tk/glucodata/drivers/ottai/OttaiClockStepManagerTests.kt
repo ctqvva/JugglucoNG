@@ -59,10 +59,42 @@ class OttaiClockStepManagerTests {
         assertTrue(bool(second, "publishCurrent"))
         assertTrue(bool(second, "persist"))
         assertEquals(start + step, get("streamStartTimeMs"))
-        // History now dates on the new clock too. The record the step held is not read back: the
-        // moved anchor can still carry the lag of the record that seeded it.
-        assertEquals(start + step + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        // History dates on the new clock too, once two notifies show the moved anchor carries no
+        // lag. The record the step held is not read back: the moved anchor can still carry the
+        // lag of the record that seeded it.
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        emit(103, start + 103 * minute + 4_000L + step, step, notify = true)
+        emit(104, start + 104 * minute + 4_000L + step, step, notify = true)
+        // (The first notify set the anchor's phase at its arrival.)
+        assertEquals(start + step + 4_000L + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
         assertEquals("", holes())
+    }
+
+    @Test
+    fun historyAfterAStepFromALateLiveSeedWaitsForTheArrivalCorrection() {
+        // A sensor with no confirmed start, two days in; it started 30 s into a minute, so a
+        // notify's start lies a minute below an anchor 45 s late.
+        val trueStart = (System.currentTimeMillis() / minute - 2_880) * minute + 30_000L
+        set("materials", OttaiRegistry.DeviceMaterials("", "x", "", 0L, "E1.1.4", 0))
+        // A poll read 45 s after its record seeded the anchor at its arrival ('live': no lag noted).
+        anchoredAt(lastDataNo = 2_800, startMs = trueStart + 45_000L)
+        val step = 3_600_000L
+        // Network time steps the clock; 2801 is held, 2802 lost, 2803 confirms.
+        emit(2_801, trueStart + 2_801 * minute + 4_000L + step, step, notify = true)
+        emit(2_803, trueStart + 2_803 * minute + 4_000L + step, step, notify = true)
+        assertEquals(trueStart + step + 45_000L, get("streamStartTimeMs"))
+        // Dated now, 2802 would land in 2803's minute: it waits, and the start is not confirmed.
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(2_802), false, 0L))
+        assertEquals(0L, (get("materials") as OttaiRegistry.DeviceMaterials).activeTimeMs)
+        // The next notify takes the delay back and confirms the start; the one after agrees, and
+        // history is dated again.
+        emit(2_804, trueStart + 2_804 * minute + 4_000L + step, step, notify = true)
+        assertEquals(trueStart + step + 4_000L, get("streamStartTimeMs"))
+        assertEquals(trueStart + step + 4_000L, (get("materials") as OttaiRegistry.DeviceMaterials).activeTimeMs)
+        emit(2_805, trueStart + 2_805 * minute + 4_000L + step, step, notify = true)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertEquals(trueStart + step + 4_000L + 2_802 * minute, invoke("resolveSampleTimeMs", reading(2_802), false, 0L))
     }
 
     @Test
@@ -260,6 +292,89 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun historyAfterAStepFromALateSeedWaitsForTheArrivalCorrection() {
+        // The first live frame was a poll read 64 s after its record: the sensor's time seeds it.
+        // (A notify's start then lies a minute earlier, so only the arrival correction can fix it.)
+        emit(100, start + 100 * minute + 64_000L)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + step, step)
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        // Moved with the seed's lag: dated now, a history record would land in the next one's minute.
+        assertEquals(start + step + 64_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(90), false, 0L))
+        // The next notify takes the lag back; the one after it agrees, and history is dated again.
+        emit(104, start + 104 * minute + 4_000L + step, step, notify = true)
+        assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        emit(105, start + 105 * minute + 4_000L + step, step, notify = true)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertEquals(start + step + 4_000L + 90 * minute, invoke("resolveSampleTimeMs", reading(90), false, 0L))
+    }
+
+    @Test
+    fun historyAfterAStepFromASeedOnAWrongClockWaitsOnlyForTwoNotifies() {
+        // The phone ran 96 s fast when the sensor's own time seeded the anchor; network time fixed it.
+        emit(100, start + 100 * minute + 100_000L)
+        emit(101, start + 101 * minute + 4_000L, -96_000L)
+        val step = 3_504_000L
+        emit(102, start + 102 * minute + 4_000L + 3_600_000L, step)
+        val arrival = start + 103 * minute + 4_000L + 3_600_000L
+        emit(103, arrival, step, notify = true)
+        assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
+        // Read again, the confirming record shows nothing new.
+        emit(103, arrival + 30L, step, notify = true)
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        // The anchor was right: the confirming notify and the next one agree with it, and end the wait.
+        emit(104, start + 104 * minute + 4_000L + 3_600_000L, step, notify = true)
+        assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+    }
+
+    @Test
+    fun aReReadALatePollOrANotifyAfterAGapDoNotEndTheProbation() {
+        // Seeded by a poll read 64 s late, so a notify's start lies in the next minute down.
+        emit(100, start + 100 * minute + 64_000L)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + step, step)
+        val confirming = start + 103 * minute + 4_000L + step
+        emit(103, confirming, step)
+        assertEquals(start + step + 64_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        // The confirming record again, by its notify.
+        emit(103, confirming + 30L, step, notify = true)
+        // The next record polled more than a minute late.
+        emit(104, start + 104 * minute + 70_000L + step, step)
+        // After four minutes without the link, a notify with nothing to pair with.
+        emit(108, start + 108 * minute + 4_000L + step, step, notify = true)
+        assertEquals(start + step + 64_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertEquals(0L, invoke("resolveSampleTimeMs", reading(90), false, 0L))
+        // The next notify pairs with it and takes the lag back; the one after agrees.
+        emit(109, start + 109 * minute + 4_000L + step, step, notify = true)
+        assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        emit(110, start + 110 * minute + 4_000L + step, step, notify = true)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+    }
+
+    @Test
+    fun aProbationWithoutNotifiesLapsesAfterTenFrames() {
+        emit(100, start + 100 * minute + 64_000L)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + step, step)
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        // Only polls, each a little later than the anchor dates it: none shows the anchor's lag.
+        for (n in 104..111) emit(n, start + n * minute + 70_000L + step, step)
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        emit(112, start + 112 * minute + 70_000L + step, step)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+    }
+
+    @Test
     fun aStalledBurstAfterALateSeedAndAStepEndsOnTheOnTimeRecords() {
         // The first live frame was a poll read 55 s after its record: the sensor's time seeds it.
         emit(100, start + 100 * minute + 55_000L)
@@ -350,12 +465,12 @@ class OttaiClockStepManagerTests {
     }
 
     /** [stepMs]: how far the wall clock was stepped; elapsedRealtime keeps pace with it otherwise. */
-    private fun emit(n: Int, arrival: Long, stepMs: Long = 0L): Any? {
+    private fun emit(n: Int, arrival: Long, stepMs: Long = 0L, notify: Boolean = false): Any? {
         val advanceMs = arrival - stepMs - clock - SystemClock.elapsedRealtime()
         assertTrue("elapsedRealtime cannot go back", advanceMs >= 0L)
         ShadowSystemClock.advanceBy(Duration.ofMillis(advanceMs))
         val r = reading(n)
-        return invoke("emitReading", r, true, arrival, listOf(r), 0, false)
+        return invoke("emitReading", r, true, arrival, listOf(r), 0, notify)
     }
 
     private fun reading(n: Int) = OttaiReading(
