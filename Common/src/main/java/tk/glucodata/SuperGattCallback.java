@@ -1199,6 +1199,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     boolean stopHealth = false;
+    // A sensor whose last reading is older than this no longer holds the Health Connect export.
+    private static final long HEALTH_OWNER_STALE_MS = 15 * 60 * 1000L;
 
     private boolean dohealth(SuperGattCallback one) {
         if (!isWearable) {
@@ -1210,16 +1212,28 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (!other) {
                 return true; // TODO stopHealth=false
             }
-            if (stopHealth)
+            // The export stays with its owner only while that owner still has live readings: a
+            // paused, ended or silent one would otherwise hold it until the app restarts.
+            if (stopHealth && hasLiveHealthOwner(gatts, one))
                 return false;
             for (var el : gatts) {
                 if (el != one)
                     el.stopHealth = true;
             }
+            stopHealth = false;
             return true;
         } else {
             return false;
         }
+    }
+
+    private static boolean hasLiveHealthOwner(Iterable<SuperGattCallback> gatts, SuperGattCallback one) {
+        final long now = System.currentTimeMillis();
+        for (var el : gatts) {
+            if (el != one && !el.stopHealth && !el.stop && el.charcha[0] > now - HEALTH_OWNER_STALE_MS)
+                return true;
+        }
+        return false;
     }
 
     /**

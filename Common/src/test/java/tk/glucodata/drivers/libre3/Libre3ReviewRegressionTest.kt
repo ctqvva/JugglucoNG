@@ -20,6 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowSystem
 import org.robolectric.shadows.ShadowSystemClock
 import tk.glucodata.*
 import tk.glucodata.drivers.VirtualGlucoseSensorBridge
@@ -628,6 +629,77 @@ class Libre3ReviewRegressionTest {
             SensorBluetooth.gattcallbacks.addAll(oldCallbacks)
             SensorBluetooth.blueone = oldBlue
         }
+    }
+
+    @Test fun aLiveSensorKeepsTheHealthConnectExport() = healthHandoff { current, liveExport ->
+        stamp(current)
+        liveExport.invoke(manager)
+        assertEquals(listOf("CURRENT"), healthWrites.map { it.second })
+    }
+
+    @Test fun aPausedSensorHandsTheHealthConnectExportOver() = healthHandoff { current, liveExport ->
+        stamp(current)
+        current.setPause(true)
+        liveExport.invoke(manager)
+        assertEquals(listOf("CURRENT", sensor), healthWrites.map { it.second })
+        // Back, the paused sensor does not take it back from the one now exporting.
+        current.setPause(false)
+        stamp(manager)
+        liveExport.invoke(current)
+        assertEquals(listOf("CURRENT", sensor), healthWrites.map { it.second })
+    }
+
+    @Test fun aSilentSensorHandsTheHealthConnectExportOver() = healthHandoff { current, liveExport ->
+        stamp(current)
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(16))
+        liveExport.invoke(manager)
+        assertEquals(listOf("CURRENT", sensor), healthWrites.map { it.second })
+    }
+
+    @Test fun aLiveSensorWithoutTheExportDoesNotHoldItForAPausedOwner() = healthHandoff { current, liveExport ->
+        val third = Libre3BleManager("THIRD")
+        try {
+            SensorBluetooth.gattcallbacks.add(third)
+            liveExport.invoke(current)
+            stamp(manager)
+            stamp(third)
+            current.setPause(true)
+            // The third sensor is live but has no export to hold: the first to ask takes it over.
+            liveExport.invoke(manager)
+            assertEquals(listOf("CURRENT", "CURRENT", sensor), healthWrites.map { it.second })
+        } finally {
+            third.setPause(true)
+            third.close()
+        }
+    }
+
+    /** [current] has claimed the live Health Connect export from [manager]; then [check]. */
+    private fun healthHandoff(check: (Libre3BleManager, java.lang.reflect.Method) -> Unit) {
+        if (Applic.isWearable) return
+        val oldBlue = SensorBluetooth.blueone
+        val oldCallbacks = SensorBluetooth.gattcallbacks.toList()
+        val current = Libre3BleManager("CURRENT")
+        val liveExport = SuperGattCallback::class.java.getDeclaredMethod("exportToHealthConnect").apply { isAccessible = true }
+        try {
+            SensorBluetooth.blueone = SensorBluetooth()
+            SensorBluetooth.gattcallbacks.clear()
+            SensorBluetooth.gattcallbacks.add(manager)
+            SensorBluetooth.gattcallbacks.add(current)
+            liveExport.invoke(current)
+            check(current, liveExport)
+        } finally {
+            current.setPause(true)
+            current.close()
+            SensorBluetooth.gattcallbacks.clear()
+            SensorBluetooth.gattcallbacks.addAll(oldCallbacks)
+            SensorBluetooth.blueone = oldBlue
+        }
+    }
+
+    /** [callback] took a reading just now, by the clock the callbacks read. */
+    private fun stamp(callback: SuperGattCallback) {
+        (SuperGattCallback::class.java.getDeclaredField("charcha").apply { isAccessible = true }.get(callback) as LongArray)[0] =
+            ShadowSystem.currentTimeMillis()
     }
 
     @Test fun setupTimeoutDoesNotRejectAnIdentity() {
