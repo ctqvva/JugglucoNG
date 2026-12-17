@@ -984,6 +984,26 @@ class Libre3ReviewRegressionTest {
         assertFalse(Libre3IdentityAdapter.matchesCallbackId(sensor, "4ABC"))
     }
 
+    @Test fun ambiguousUnresolvedNativeShortAliasIsRefusedUntilNativeResolvesOwner() {
+        val other = "0D9994ABC"
+        Libre3Persistence.saveSensor(context, pairing())
+        Libre3Persistence.saveSensor(context, pairing().copy(sensorId = other))
+        SensorIdentity.invalidateCaches()
+
+        // Native has not established ownership for "4ABC" yet: refuse the ambiguous alias.
+        assertFalse(Libre3IdentityAdapter.hasPersistedManagedRecord("4ABC"))
+        assertFalse(Libre3IdentityAdapter.matchesCallbackId("4ABC", sensor))
+        assertFalse(Libre3IdentityAdapter.matchesCallbackId(sensor, "4ABC"))
+        assertFalse(Libre3IdentityAdapter.matchesCallbackId("4ABC", other))
+        assertFalse(Libre3IdentityAdapter.matchesCallbackId(other, "4ABC"))
+
+        // Once native resolves the short name to one sensor, only that sensor claims it.
+        Libre3ReviewNatives.fullNames["4ABC"] = sensor
+        assertTrue(Libre3IdentityAdapter.hasPersistedManagedRecord("4ABC"))
+        assertTrue(Libre3IdentityAdapter.matchesCallbackId("4ABC", sensor))
+        assertFalse(Libre3IdentityAdapter.matchesCallbackId("4ABC", other))
+    }
+
     @Test fun ensureNativeWindowInvalidatesStaleNegativeIdentityCache() {
         Libre3Persistence.saveSensor(context, pairing())
         Libre3ReviewNatives.shellPtr = 0L

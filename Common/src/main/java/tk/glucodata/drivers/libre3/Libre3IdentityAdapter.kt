@@ -47,8 +47,15 @@ object Libre3IdentityAdapter : ManagedSensorIdentityAdapter {
 
     private fun isNativeAliasOf(short: String?, serial: String?): Boolean {
         if (!isNativeShortForm(short, serial)) return false
-        val owner = runCatching { Natives.resolveFullSensorName(short?.trim()) }.getOrNull()?.trim()
-        return owner.isNullOrEmpty() || owner.equals(serial?.trim(), ignoreCase = true)
+        val normalizedShort = short!!.trim()
+        val normalizedSerial = serial!!.trim()
+        val owner = runCatching { Natives.resolveFullSensorName(normalizedShort) }.getOrNull()?.trim()
+        if (!owner.isNullOrEmpty()) {
+            return owner.equals(normalizedSerial, ignoreCase = true)
+        }
+        val ctx = Applic.app ?: return false
+        val matchingPersisted = Libre3Persistence.sensorIds(ctx).filter { isNativeShortForm(normalizedShort, it) }
+        return matchingPersisted.size == 1 && matchingPersisted[0].equals(normalizedSerial, ignoreCase = true)
     }
 
     override val uiFamily: ManagedSensorUiFamily = ManagedSensorUiFamily.LIBRE3
