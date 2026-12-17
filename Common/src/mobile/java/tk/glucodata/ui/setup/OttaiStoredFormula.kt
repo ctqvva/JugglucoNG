@@ -14,7 +14,8 @@ private const val TAG = "OttaiStoredFormula"
  * Connect used to return any stored record that had keys, so one saved without a formula (the
  * cloud gave keyA but no usable coefficient) was never fetched again, although the card tells
  * the user to fetch them again. Only the formula is taken from the cloud answer, and only when it
- * belongs to the same keys: everything else, such as a start confirmed over BLE, stays as stored.
+ * belongs to the same keys: everything else, such as a start confirmed over BLE, stays as it is
+ * stored when the answer comes.
  * Any miss keeps the stored record, with the cloud failure if there was one; no temporary bind
  * is made for it.
  */
@@ -36,7 +37,13 @@ internal fun ottaiCompleteStoredFormula(
     ) {
         return OttaiMaterialFetch(stored, fetch.failure)
     }
-    if (!OttaiRegistry.saveMaterials(context, canonical, merged)) return OttaiMaterialFetch(stored)
+    // The record as it is now: what was written during the cloud call stays, and keys removed
+    // or replaced meanwhile are not brought back.
+    val current = OttaiRegistry.loadMaterials(context, canonical)
+    if (!current.keyAHex.equals(stored.keyAHex, ignoreCase = true)) return OttaiMaterialFetch(stored, fetch.failure)
+    if (!OttaiRegistry.saveMaterials(context, canonical, current.copy(method = merged.method, coefficient = merged.coefficient))) {
+        return OttaiMaterialFetch(stored)
+    }
     Log.i(TAG, "completed the stored formula of $canonical")
     return OttaiMaterialFetch(OttaiRegistry.loadMaterials(context, canonical))
 }

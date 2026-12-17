@@ -47,6 +47,30 @@ class OttaiStoredFormulaTests {
     }
 
     @Test
+    fun whatWasWrittenDuringTheCloudCallIsKept() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        val confirmedStart = 1_793_300_000_000L
+        val result = ottaiCompleteStoredFormula(context, id, stored) {
+            OttaiRegistry.saveActiveTimeMs(context, id, confirmedStart)
+            OttaiMaterialFetch(stored.copy(method = "x", coefficient = "1,2"))
+        }.materials!!
+        assertEquals(confirmedStart, result.activeTimeMs)
+        assertEquals("1,2", result.coefficient)
+        assertEquals(confirmedStart, OttaiRegistry.loadMaterials(context, id).activeTimeMs)
+    }
+
+    @Test
+    fun keysRemovedDuringTheCloudCallAreNotBroughtBack() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        ottaiCompleteStoredFormula(context, id, stored) {
+            OttaiRegistry.forgetCredentials(context, id)
+            OttaiMaterialFetch(stored.copy(method = "x", coefficient = "1,2"))
+        }
+        assertEquals("", OttaiRegistry.loadMaterials(context, id).keyAHex)
+        assertEquals("", OttaiRegistry.loadMaterials(context, id).coefficient)
+    }
+
+    @Test
     fun anyMissOrAFormulaForOtherKeysKeepsTheStoredRecord() {
         val otherKeys = stored.copy(keyAHex = "cd".repeat(96), method = "x", coefficient = "1,2")
         for (fetch in listOf<() -> OttaiMaterialFetch>(
