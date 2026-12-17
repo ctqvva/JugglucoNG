@@ -271,6 +271,10 @@ class OttaiRecordWidthTests {
         notify(nineByteNotify(front + 10, raw = 12_000, centi = 1_400))
         notify(nineByteNotify(front + 20, raw = 12_000, centi = 905))
         assertEquals(front + 9, get("lastDataNo"))
+        // Exactly 3 C below the only framed record in reach is still a continuation (9.05 - 6.05
+        // is more than 3.0 in doubles).
+        notify(nineByteNotify(front + 14, raw = 12_000, centi = 605))
+        assertEquals(front + 14, get("lastDataNo"))
     }
 
     @Test
@@ -313,6 +317,45 @@ class OttaiRecordWidthTests {
         assertEquals(listOf(OttaiBleManager.HistoryHole(front, front + 4, 1)), get("historyHoles"))
     }
 
+    @Test
+    fun aFrameCutAtTheWrongWidthThatPassesTheVendorGateIsStillDoubtful() {
+        // The owner's case: read at 9, five of six slots pass the vendor gate (more than three in
+        // four), and the slot at 1136 reads 12.9 C, a cold record the old count let through.
+        val front = 1132
+        useFormula(sensorMinutes = front + 12)
+        val page = eightBytePage(front, listOf(900, 900, 900, 900, 1030, 0x0405, 900), centi = 3100)
+        assertEquals(9, OttaiParser.contentRecordSize(page))
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 6))
+        deliver(page, live = false, source = "notify")
+        // Its cold slots (1133 at 2.9 C, 1136 at 12.9 C, 1137 at 9.0 C) are neither stored nor
+        // settled. (A warm slot that passes the gate, 1134 here, is stored as before this check.)
+        @Suppress("UNCHECKED_CAST")
+        val held = (get("historyHoles") as List<OttaiBleManager.HistoryHole>).flatMap { it.start until it.endExclusive }
+        assertTrue(held.containsAll(listOf(front + 1, front + 4, front + 5)))
+    }
+
+    @Test
+    fun aHistoryAnswerOfPaddingOnlyIsSettledAtOnce() {
+        // Nothing in it can be cut wrong, so it is judged as before: no record, nothing to retry.
+        val front = 4320
+        set("learnedRecordSize", 8)
+        useFormula(sensorMinutes = front + 6)
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 2))
+        deliver(header(front) + ByteArray(16), live = false, source = "notify")
+        assertEquals(-1, get("lastDataNo"))
+        assertEquals(emptyList<Any>(), get("historyHoles"))
+    }
+
+    @Test
+    fun aFastColdDropInALongFrameIsStored() {
+        // Into cold water: 4 C a minute, below the 15 C the width doubt guards.
+        val front = 4320
+        set("learnedRecordSize", 9)
+        useFormula(sensorMinutes = front + 6)
+        deliver(nineBytePage(front, List(5) { 12_000 }, listOf(1700, 1300, 900, 900, 900)), live = false, source = "notify")
+        assertEquals(front + 4, get("lastDataNo"))
+    }
+
     private fun useFormula(sensorMinutes: Int) = set("materials", OttaiRegistry.DeviceMaterials("",
         OttaiMethodDefaults.STANDARD_14_COEFF_METHOD,
         "0.1,0.5,18.5,0.0000,-0.0017,0.5010,0.1098,0.015,0.95,0.8,1.1,0.05,172800,1",
@@ -322,9 +365,10 @@ class OttaiRecordWidthTests {
     private fun le(value: Int) = byteArrayOf((value and 0xFF).toByte(), (value shr 8).toByte())
 
     /** 8-byte records: voltage, runtime (3 bytes), current, temperature (centi-C). */
-    private fun eightBytePage(front: Int, count: Int, raw: Int, centi: Int) = java.io.ByteArrayOutputStream().apply {
+    private fun eightBytePage(front: Int, count: Int, raw: Int, centi: Int) = eightBytePage(front, List(count) { raw }, centi)
+    private fun eightBytePage(front: Int, raws: List<Int>, centi: Int) = java.io.ByteArrayOutputStream().apply {
         write(header(front))
-        for (i in 0 until count) {
+        raws.forEachIndexed { i, raw ->
             val runtime = (front + i) * 60 + 13
             write(byteArrayOf(0x1E, (runtime shr 16).toByte(), runtime.toByte(), (runtime shr 8).toByte()))
             write(le(raw)); write(le(centi))
@@ -333,10 +377,11 @@ class OttaiRecordWidthTests {
 
     /** 9-byte records as in the low-current fixture: current, four bytes, voltage, temperature. */
     private fun nineBytePage(front: Int, count: Int, raw: Int, centi: Int) = nineBytePage(front, List(count) { raw }, centi)
-    private fun nineBytePage(front: Int, raws: List<Int>, centi: Int) = java.io.ByteArrayOutputStream().apply {
+    private fun nineBytePage(front: Int, raws: List<Int>, centi: Int) = nineBytePage(front, raws, List(raws.size) { centi })
+    private fun nineBytePage(front: Int, raws: List<Int>, centis: List<Int>) = java.io.ByteArrayOutputStream().apply {
         write(header(front))
-        raws.forEach { raw ->
-            write(le(raw)); write(byteArrayOf(0x44, 0xE0.toByte(), 0x89.toByte(), 0x8A.toByte(), 0x13)); write(le(centi))
+        raws.forEachIndexed { i, raw ->
+            write(le(raw)); write(byteArrayOf(0x44, 0xE0.toByte(), 0x89.toByte(), 0x8A.toByte(), 0x13)); write(le(centis[i]))
         }
     }.toByteArray()
 

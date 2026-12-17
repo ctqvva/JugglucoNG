@@ -3356,6 +3356,31 @@ class OttaiBleManager(
     private fun heldRecordSize(): Int? = learnedRecordSize.takeIf { it > 0 }
 
     /**
+     * Whether [records] were cut at their real record width: the body holds one 8-byte record and
+     * nothing else, or the frame reads as one slowly changing temperature, or its single record
+     * continues a record of such a frame at most [FRAMED_TEMPERATURE_MAX_GAP] away. Padding alone
+     * gives nothing to doubt. The vendor gate count does not show it: a frame cut at the wrong
+     * width can pass three in four.
+     */
+    private fun framingShown(payload: ByteArray, records: List<ByteArray>): Boolean {
+        val slots = records.map(OttaiParser::parseRecord).filterNot { rec ->
+            (4 until OttaiParser.PARSER_RECORD_SIZE).all { rec.recordBytes[it].toInt() == 0 }
+        }
+        val only = slots.singleOrNull()
+        val shown = when {
+            slots.isEmpty() -> true
+            payload.size - OttaiParser.HEADER_SIZE < OttaiParser.BLE_RECORD_SIZE_E12 -> true
+            only == null -> OttaiOutputFilter.isTemperatureContinuous(slots)
+            else -> framedTemperatures.entries.any { (dataNo, celsius) ->
+                abs(only.dataNo - dataNo) in 1..FRAMED_TEMPERATURE_MAX_GAP &&
+                    OttaiOutputFilter.withinTemperatureStep(only.temperatureC, celsius, OttaiOutputFilter.MAX_TEMPERATURE_STEP_C)
+            }
+        }
+        if (shown) slots.forEach { framedTemperatures[it.dataNo] = it.temperatureC }
+        return shown
+    }
+
+    /**
      * Adopt the record layout when a payload is big enough to prove it, and say so when a
      * payload would have chosen differently.
      *
@@ -3365,30 +3390,6 @@ class OttaiBleManager(
      * Printing the evidence counts on disagreement makes the next trace answer that directly.
      * Logged once per run of disagreement so a persistently odd sensor cannot flood the log.
      */
-    /**
-     * Whether [records] were cut at their real record width: the body holds one 8-byte record and
-     * nothing else, or the frame reads as one slowly changing temperature, or its single record
-     * continues a record of such a frame at most [FRAMED_TEMPERATURE_MAX_GAP] away. The vendor
-     * gate count does not show it: a frame cut at the wrong width can pass three in four.
-     */
-    private fun framingShown(payload: ByteArray, records: List<ByteArray>): Boolean {
-        val slots = records.map(OttaiParser::parseRecord).filterNot { rec ->
-            (4 until OttaiParser.PARSER_RECORD_SIZE).all { rec.recordBytes[it].toInt() == 0 }
-        }
-        val only = slots.singleOrNull()
-        val shown = when {
-            slots.isEmpty() -> false
-            payload.size - OttaiParser.HEADER_SIZE < OttaiParser.BLE_RECORD_SIZE_E12 -> true
-            only == null -> OttaiOutputFilter.isTemperatureContinuous(slots)
-            else -> framedTemperatures.entries.any { (dataNo, celsius) ->
-                abs(only.dataNo - dataNo) in 1..FRAMED_TEMPERATURE_MAX_GAP &&
-                    abs(only.temperatureC - celsius) <= OttaiOutputFilter.MAX_TEMPERATURE_STEP_C
-            }
-        }
-        if (shown) slots.forEach { framedTemperatures[it.dataNo] = it.temperatureC }
-        return shown
-    }
-
     private fun learnRecordSize(payload: ByteArray) {
         val id = SerialNumber ?: return
         // The version string may only seed a width nothing has proved yet. Once the content has
