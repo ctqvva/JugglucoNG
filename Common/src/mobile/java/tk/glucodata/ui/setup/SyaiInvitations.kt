@@ -32,13 +32,12 @@ import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.ConnectedButtonGroup
 
-private class Pending(val title: Int, val recipient: String, val call: SyaiSharing.Call?)
+private class Pending(val title: Int, val recipient: String, val call: SyaiSharing.Call)
 private class Editor(val recipient: String, val id: Long? = null, val original: Set<Scope> = setOf(Scope.glucoseData)) {
     var scopes by mutableStateOf(original)
     var phone by mutableStateOf(false)
     var address by mutableStateOf("")
     var note by mutableStateOf("")
-    val dirty get() = scopes != original || address.isNotEmpty() || note.isNotEmpty()
 }
 
 private val Scope.label get() = when (this) {
@@ -80,7 +79,6 @@ internal fun SyaiInvitations(
         val form = editor
         if (op.busy && (sending || form != null)) return
         if (form == null) close()
-        else if (form.dirty) pending = Pending(R.string.lumiflex_discard_changes_title, form.recipient, null)
         else editor = null
     }
 
@@ -182,7 +180,7 @@ internal fun SyaiInvitations(
             val contact = SyaiSharing.contact(form.phone, form.address)
             val action = if (form.id == null) R.string.lumiflex_send_invite else R.string.save
             val labels = Scope.entries.filter { it in form.scopes }.map { stringResource(it.label) }.joinToString(", ")
-            Button(modifier = Modifier.fillMaxWidth(), enabled = !op.busy && (if (form.id == null) contact != null else form.dirty) &&
+            Button(modifier = Modifier.fillMaxWidth(), enabled = !op.busy && (if (form.id == null) contact != null else form.scopes != form.original) &&
                 (service == Service.DOCTOR || form.scopes.isNotEmpty()), onClick = {
                 if (form.id != null) {
                     pending = Pending(action, form.recipient + "\n" + labels, SyaiSharing.update(form.id, form.scopes))
@@ -207,16 +205,13 @@ internal fun SyaiInvitations(
                 confirmButton = {
                     TextButton(shapes = ButtonDefaults.shapes(), onClick = {
                         pending = null
-                        if (item.call == null) editor = null
-                        else {
-                            sending = true
-                            success = false
-                            op.run(R.string.wentwrong, { request(item.call) }) {
-                                sending = false
-                                editor = null
-                                success = true
-                                load()
-                            }
+                        sending = true
+                        success = false
+                        op.run(R.string.wentwrong, { request(item.call) }) {
+                            sending = false
+                            editor = null
+                            success = true
+                            load()
                         }
                     }) { Text(stringResource(R.string.confirm)) }
                 })
