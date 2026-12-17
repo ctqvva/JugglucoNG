@@ -1705,6 +1705,8 @@
     <string name="journal_dashboard_types_desc">As entradas ocultas saem apenas do gráfico principal e da lista de leituras. Elas continuam contando para IOB, COB, a previsão e as sugestões de dose.</string>
     <string name="journal_entry_types_order_desc">O menu + e o menu de adicionar do gráfico mostram estes itens nesta ordem. Arraste a alça para mover um item.</string>
     <string name="journal_import_health_activity_desc">Adicionar treinos e passos ao diário</string>
+    <string name="journal_import_health_weight">Peso corporal do Health Connect</string>
+    <string name="journal_import_health_weight_desc">Manter o peso corporal do diário atualizado a partir do Health Connect</string>
     <string name="journal_section_main_screen">Tela principal</string>
     <string name="journal_section_dosing">Dosagem</string>
     <string name="journal_section_import">Importar</string>
