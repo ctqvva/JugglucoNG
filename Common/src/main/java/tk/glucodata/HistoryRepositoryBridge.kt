@@ -95,6 +95,13 @@ interface HistoryRepositoryBridge {
         endTime: Long,
     ): LongArray? = null
 
+    /** As [getDeletedHistoryTimestampsForSensorBlocking], without rows that were in the future when deleted. */
+    fun getDeletedPastHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? = null
+
     /** Whether the user deleted a reading of this sensor in the minute of [timestamp]; null when unknown. */
     fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean?
 

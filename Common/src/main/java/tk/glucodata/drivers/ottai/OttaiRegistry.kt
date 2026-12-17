@@ -469,7 +469,8 @@ object OttaiRegistry {
             draftRecords(context).filter { draft -> removed.none { it.matchesId(draft.sensorId) } } + removed,
             PREF_DRAFT_SENSORS_KEY,
         )
-        // Only this session's cursors and transient state go. The start and accepted lifetime stay
+        // Only this session's cursors and transient state go. The dating journal stays with the
+        // Room rows it maps, so deletions hold across a remove/re-add. The start and accepted lifetime stay
         // with the credentials: a sensor two weeks into its life that lost them came back from a
         // remove/re-add reading "Ready to activate" (2026-08-07, 6CA04230E260), and a 28-day unit
         // fell back to the 15-day rated default and read as EXPIRED.
@@ -480,7 +481,6 @@ object OttaiRegistry {
                 OttaiConstants.PREF_ACTIVATION_ATTEMPTED_PREFIX,
                 OttaiConstants.PREF_CONTINUITY_BASELINE_PREFIX,
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
-                OttaiConstants.PREF_DATING_JOURNAL_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
                 PENDING_SYAI_BIND,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,

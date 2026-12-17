@@ -1803,6 +1803,13 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         return dao.getDeletedTimestampsForSensors(serials, startTime, endTime).toLongArray()
     }
 
+    /** As [getDeletedHistoryTimestampsForSensor], without rows that were in the future when deleted. */
+    suspend fun getDeletedPastHistoryTimestampsForSensor(serial: String, startTime: Long, endTime: Long): LongArray {
+        val storageSerial = SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
+        val serials = (resolveQuerySensorSerials(serial) + storageSerial).distinct()
+        return dao.getDeletedTimestampsDatedBeforeDeletion(serials, startTime, endTime).toLongArray()
+    }
+
     /**
      * Whether the user deleted a reading of [serial] in the minute of [timestamp], or null when the
      * query could not be answered. By minute, because a stored row need not carry the exact time the

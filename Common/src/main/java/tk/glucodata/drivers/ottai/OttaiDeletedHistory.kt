@@ -18,14 +18,16 @@ internal object OttaiDeletedHistory {
     private const val TAG = "OttaiDeletedHistory"
 
     /**
-     * Records in [fromDataNo]..[toDataNo] whose stored row the user deleted. A tombstone that no
-     * start in the journal dated, or that two could have, matches nothing: that deletion can come
-     * back, but a reading the user kept is never hidden for it. A failed lookup only loses the
-     * protection.
+     * Records in [fromDataNo]..[toDataNo] whose stored row the user deleted. A tombstone maps
+     * through a journaled start whose minute grid it sits on, inside the records that start
+     * dated; one that two starts could map matches nothing, so a reading the user kept is not
+     * hidden for it. A row that was in the future when it was deleted is left out: an older
+     * build dated it from a wrong start, so its time names no record. A failed lookup only
+     * loses the protection.
      */
     fun deletedDataNos(sensorId: String, journal: OttaiDatingJournal, fromDataNo: Int, toDataNo: Int): Set<Int> {
         val span = journal.spanMs(fromDataNo, toDataNo) ?: return emptySet()
-        val deleted = HistoryRepositoryAccess.getDeletedHistoryTimestampsForSensorOrNull(sensorId, span.first, span.last)
+        val deleted = HistoryRepositoryAccess.getDeletedPastHistoryTimestampsForSensorOrNull(sensorId, span.first, span.last)
             ?: return emptySet()
         return deleted.asList().mapNotNullTo(HashSet()) { timestamp ->
             journal.dataNoOf(timestamp)?.takeIf { it in fromDataNo..toDataNo }
@@ -47,7 +49,8 @@ internal object OttaiDeletedHistory {
  * Which start dated which stored records. A reading is stored at start + dataNo minutes, its
  * arrival standing in when that came first, so sampleMs - dataNo minutes is the start it was
  * dated from, wherever the anchor went since. A stored row maps back to its record through that
- * start, to the second, or not at all.
+ * start, to the second, or not at all. Starts within a second of each other share one entry, so
+ * arrival jitter and the anchor's small corrections do not crowd out older sessions.
  */
 internal class OttaiDatingJournal private constructor(private val epochs: ArrayList<Epoch>) {
     private class Epoch(val startMs: Long, var fromDataNo: Int, var toDataNo: Int)
@@ -60,14 +63,16 @@ internal class OttaiDatingJournal private constructor(private val epochs: ArrayL
         if (dataNo < 0 || sampleMs <= 0L) return false
         val startMs = sampleMs - dataNo * MINUTE_MS
         val index = epochs.indexOfFirst { it.startMs == startMs }
+            .takeIf { it >= 0 } ?: epochs.indexOfFirst { abs(it.startMs - startMs) <= TOLERANCE_MS }
         val epoch = if (index >= 0) epochs.removeAt(index) else Epoch(startMs, dataNo, dataNo)
         val changed = index < 0 || dataNo !in epoch.fromDataNo..epoch.toDataNo
         epoch.fromDataNo = minOf(epoch.fromDataNo, dataNo)
         epoch.toDataNo = maxOf(epoch.toDataNo, dataNo)
         // The start in use stays last, so eviction takes the one unused longest.
         epochs += epoch
-        // shortcut: past MAX_EPOCHS the rows of the oldest start match nothing, so their deletions
-        // can come back; upgrade to a Room column only if that is seen to happen.
+        // shortcut: past MAX_EPOCHS the rows of the oldest start are no longer journaled, so their
+        // deletions can come back (or, in phase with a start still journaled, map through it);
+        // upgrade to a Room column only if that is seen to happen.
         while (epochs.size > MAX_EPOCHS) epochs.removeAt(0)
         return changed
     }

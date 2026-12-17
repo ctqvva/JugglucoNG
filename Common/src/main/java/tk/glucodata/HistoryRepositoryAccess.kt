@@ -185,6 +185,15 @@ object HistoryRepositoryAccess {
             .onFailure { Log.stack(TAG, "getDeletedHistoryTimestampsForSensorOrNull failed", it) }
             .getOrNull()
 
+    fun getDeletedPastHistoryTimestampsForSensorOrNull(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? =
+        runCatching { bridge?.getDeletedPastHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime) }
+            .onFailure { Log.stack(TAG, "getDeletedPastHistoryTimestampsForSensorOrNull failed", it) }
+            .getOrNull()
+
     @JvmStatic
     fun isMinuteDeletedByUserOrNull(sensorSerial: String, timestamp: Long): Boolean? =
         runCatching { bridge?.isMinuteDeletedByUserBlocking(sensorSerial, timestamp) }

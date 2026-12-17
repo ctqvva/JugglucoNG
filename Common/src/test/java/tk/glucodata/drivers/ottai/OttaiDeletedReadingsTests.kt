@@ -32,6 +32,9 @@ class OttaiDeletedReadingsTests {
     private var oldBridge: Any? = null
     private var stored = longArrayOf()
     private var deleted: LongArray? = longArrayOf()
+    // Rows that were in the future when the user deleted them: the plain lookup returns them too.
+    private var deletedInFuture = longArrayOf()
+    private var deletedLookups = 0
     private val submitted = mutableListOf<Long>()
 
     @Before
@@ -50,7 +53,11 @@ class OttaiDeletedReadingsTests {
             when (method.name) {
                 // Only rows in the range asked for, as the store gives them.
                 "getHistoryTimestampsForSensorBlocking" -> stored.inRange(args!!)
-                "getDeletedHistoryTimestampsForSensorBlocking" -> deleted?.inRange(args!!)
+                "getDeletedHistoryTimestampsForSensorBlocking" -> deleted?.let { it + deletedInFuture }?.inRange(args!!)
+                "getDeletedPastHistoryTimestampsForSensorBlocking" -> {
+                    deletedLookups++
+                    deleted?.inRange(args!!)
+                }
                 "storeHistoryBatchAsync" -> {
                     submitted += (args!![1] as LongArray).toList()
                     HistoryWriteOutcome.QUEUED
@@ -146,10 +153,54 @@ class OttaiDeletedReadingsTests {
 
     @Test
     fun aFailedDeletedLookupStillBackfills() {
+        // Journaled, so the deleted rows are looked up; the lookup fails, and nothing is stored.
+        storedEarlier(start, 0 until 22)
         deleted = null
         streaming(start)
         invoke("requestRoomBackfillAfterLive", 22, -1, true)
+        assertTrue(deletedLookups > 0)
         assertEquals(listOf(0 to 22), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
+    fun aRowThatWasInTheFutureWhenDeletedHidesNoReading() {
+        // An older build dated it from a wrong start; it sits on this start's grid by chance.
+        store(start, 10..14)
+        deletedInFuture = longArrayOf(start + 12 * minute)
+        assertEquals((10..14).map { start + it * minute }, store(start, 10..14))
+    }
+
+    @Test
+    fun deletionsHoldAcrossADisconnectAndReconnect() {
+        store(start + 59_000L, 10..14)
+        deleted = longArrayOf(start + 59_000L + 12 * minute)
+        OttaiRegistry.removeSensor(RuntimeEnvironment.getApplication(), sensor)
+        field(SuperGattCallback::class.java, "stop").setBoolean(manager, true)
+        manager.close()
+        manager = OttaiBleManager(sensor, 0L)
+        manager.restoreFromPersistence(RuntimeEnvironment.getApplication())
+        val moved = start + 62_000L
+        assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
+    }
+
+    @Test
+    fun aNewActivationMapsNoEarlierDeletionOntoItsRecords() {
+        store(start, 10..14)
+        deleted = longArrayOf(start + 12 * minute)
+        invoke("markActivationCommandSent")
+        assertTrue(OttaiRegistry.loadDatingJournal(RuntimeEnvironment.getApplication(), sensor).isNullOrEmpty())
+        // The counter restarted 70 minutes later: record 12 of this activation is a new reading.
+        val restarted = start + 70 * minute
+        assertEquals((10..14).map { restarted + it * minute }, store(restarted, 10..14))
+    }
+
+    @Test
+    fun anchorJitterAndCreepDoNotCrowdOutAnEarlierSession() {
+        val journal = OttaiDatingJournal()
+        for (n in 0..9) journal.note(n, start + n * minute)
+        // Each later record is dated a millisecond later than the start before it.
+        for (i in 1..OttaiDatingJournal.MAX_EPOCHS + 50) journal.note(9 + i, start + (9 + i) * minute + i)
+        assertEquals(5, journal.dataNoOf(start + 5 * minute))
     }
 
     @Test

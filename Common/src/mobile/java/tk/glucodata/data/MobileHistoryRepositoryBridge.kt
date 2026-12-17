@@ -113,6 +113,14 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         HistoryRepository().getDeletedHistoryTimestampsForSensor(sensorSerial, startTime, endTime)
     }
 
+    override fun getDeletedPastHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray = kotlinx.coroutines.runBlocking {
+        HistoryRepository().getDeletedPastHistoryTimestampsForSensor(sensorSerial, startTime, endTime)
+    }
+
     override fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean? =
         HistoryRepository.isMinuteDeletedByUserBlocking(sensorSerial, timestamp)
 
