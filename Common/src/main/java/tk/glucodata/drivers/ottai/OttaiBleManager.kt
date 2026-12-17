@@ -1830,6 +1830,11 @@ class OttaiBleManager(
         constatstatusstr = appString(R.string.status_bluetooth_off, "Bluetooth off")
     }
 
+    // Ottai callbacks keep no dataptr; the native record is found by id, as Libre 3 does.
+    override fun nativeSensorPtr(): Long =
+        SerialNumber?.takeIf { it.isNotBlank() }
+            ?.let { id -> runCatching { Natives.str2sensorptr(id) }.getOrDefault(0L) } ?: 0L
+
     private fun knownBleAddress(): String? =
         OttaiConstants.normalizeBleAddress(mActiveDeviceAddress, allowPlain = false)
             ?: ownRecordAddress()
@@ -3995,7 +4000,11 @@ class OttaiBleManager(
             mirrorHistoryIntoNative(id, toPersist)
         }
         if (live) readings.lastOrNull { it.publishCurrent }?.let {
-            mirrorLiveReadingIntoNative(id, it)
+            // Ottai publishes through processExternalCurrentReading, which has no Health Connect
+            // output, so with the export switched on nothing was ever written there. Only after a
+            // native write: the export reads native, and claiming it for nothing new would stop
+            // another sensor's export.
+            if (mirrorLiveReadingIntoNative(id, it)) exportToHealthConnect()
         }
         return accepted
     }
@@ -4043,10 +4052,10 @@ class OttaiBleManager(
     private fun mirrorLiveReadingIntoNative(
         id: String,
         reading: EmittedReading,
-    ) {
+    ): Boolean {
         synchronized(nativeMirrorLock) {
-            if (stop) return
-            runCatching {
+            if (stop) return false
+            return runCatching {
                 ensureNativePresenceShell("glucose-mirror")
                 val stored = nativeGlucoseMirror.mirrorLive(
                     id,
@@ -4061,7 +4070,8 @@ class OttaiBleManager(
                     // this is the first safe moment to close whatever native is missing.
                     handler.post { reconcileNativeFromRoom(id) }
                 }
-            }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }
+                stored
+            }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }.getOrDefault(false)
         }
     }
 
