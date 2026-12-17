@@ -84,12 +84,13 @@ class OttaiDeletedReadingsTests {
         deletedRecordAfterTheAnchorMoves(start + 1_000L, -3_000L)
 
     private fun deletedRecordAfterTheAnchorMoves(anchorMs: Long, moveMs: Long) {
-        store(anchorMs, 10..14)
-        // The user deletes record 12 alone.
-        deleted = longArrayOf(anchorMs + 12 * minute)
-        // Moved, the anchor dates a neighbour in the minute record 12 was stored in.
+        // Past warmup however it is judged (by the counter or by the clock).
+        store(anchorMs, 20..24)
+        // The user deletes record 22 alone.
+        deleted = longArrayOf(anchorMs + 22 * minute)
+        // Moved, the anchor dates a neighbour in the minute record 22 was stored in.
         val moved = anchorMs + moveMs
-        assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
+        assertEquals(listOf(20, 21, 23, 24).map { moved + it * minute }, store(moved, 20..24))
     }
 
     @Test
@@ -194,6 +195,7 @@ class OttaiDeletedReadingsTests {
         invoke("markActivationCommandSent")
         // A history chunk of the old records, stored after the activation was written, tells nothing.
         store(start, 13..14)
+        // Past warmup however it is judged (by the counter or by the clock from the activation).
         storeLive(restarted, 10)
         assertEquals((11..14).map { restarted + it * minute }, store(restarted, 11..14))
     }
@@ -205,9 +207,11 @@ class OttaiDeletedReadingsTests {
         invoke("markActivationCommandSent")
         // The mark outlives a restart of the app.
         assertTrue(OttaiRegistry.loadDatingJournal(RuntimeEnvironment.getApplication(), sensor).orEmpty().startsWith("A:"))
-        // The counter went on; the anchor moved a little.
+        // The counter went on; the anchor moved a little. Its first live record stored comes past the
+        // activation's warmup however it is judged, and the live anchor confirms the old start.
         val moved = start + 3_000L
-        storeLive(moved, 15)
+        storeLive(moved, ((System.currentTimeMillis() - moved) / minute).toInt() + 11)
+        set("materials", OttaiRegistry.DeviceMaterials("", "x", "", moved, "E1.1.4", 0))
         assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
     }
 
@@ -285,7 +289,8 @@ class OttaiDeletedReadingsTests {
     private fun store(anchorMs: Long, dataNos: IntRange): List<Long> {
         set("streamStartTimeMs", anchorMs)
         submitted.clear()
-        val history = dataNos.map { n -> invoke("emitReading", reading(n), false, 0L, listOf(reading(n)), 0, false)!! }
+        // A record refused before the store (warmup) is not stored.
+        val history = dataNos.mapNotNull { n -> invoke("emitReading", reading(n), false, 0L, listOf(reading(n)), 0, false) }
         invoke("storeDecodedReadings", history, false)
         return submitted.toList()
     }
