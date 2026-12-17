@@ -56,6 +56,9 @@ internal fun SyaiSensorHistory(
             Column {
                 SectionLabel(stringResource(R.string.syai_current), topPadding = 0.dp)
                 val started = matching?.start?.takeIf { it > 0 } ?: current?.start ?: bound.bindTime.takeIf { it > 0 }
+                val coefficients = remember(owner, mac, id) {
+                    mutableStateOf(SyaiHistory.coefficients(matching?.coefficients.orEmpty()))
+                }
                 SelectionContainer {
                     SavedSensorEntry(
                         title = mac,
@@ -67,8 +70,9 @@ internal fun SyaiSensorHistory(
                             current?.let { sensorMetadata(it, mac) },
                         ).joinToString("\n").ifBlank { null },
                         position = CardPosition.SINGLE,
+                        expandable = true,
                     ) {
-                        key(mac, id) { SensorCoefficients(owner, mac, id, matching?.coefficients.orEmpty(), op) }
+                        SensorCoefficients(owner, mac, id, coefficients, op)
                     }
                 }
             }
@@ -92,6 +96,7 @@ internal fun SyaiSensorHistory(
                                     stringResource(R.string.syai_history_end) + ": " + end,
                                 detail = sensorMetadata(sensor, title, includeDuration = true),
                                 position = ottaiRowPosition(index, previous.size),
+                                expandable = true,
                             )
                         }
                     }
@@ -125,9 +130,9 @@ private fun sensorMetadata(sensor: SyaiHistory.Sensor, title: String, includeDur
 }
 
 @Composable
-private fun SensorCoefficients(owner: String, mac: String, id: Int, stored: String, op: CloudOperation) {
+private fun SensorCoefficients(owner: String, mac: String, id: Int, coefficients: MutableState<List<String>>, op: CloudOperation) {
     val context = LocalContext.current
-    var values by remember { mutableStateOf(SyaiHistory.coefficients(stored)) }
+    var values by coefficients
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.syai_coefficients), style = MaterialTheme.typography.titleSmall)
         if (values.isNotEmpty()) {

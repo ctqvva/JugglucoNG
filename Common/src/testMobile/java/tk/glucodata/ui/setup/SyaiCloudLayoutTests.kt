@@ -116,8 +116,14 @@ class SyaiCloudLayoutTests {
         awaitText("TEST-002")
         val ctx = RuntimeEnvironment.getApplication()
         compose.onNodeWithText(ctx.getString(R.string.mirror_details)).assertDoesNotExist()
-        compose.onAllNodesWithText("CGM", substring = true).assertCountEquals(2)
-        compose.onAllNodesWithText("2 d 7 h 33 min", substring = true).assertCountEquals(2)
+        compose.onNodeWithText("CGM", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("TEST-001").performClick()
+        compose.onNodeWithText("CGM", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("2 d 7 h 33 min", substring = true).assertIsDisplayed()
+        // Separate taps so selectable text receives individual clicks, not a double-tap selection.
+        compose.onNodeWithText("TEST-001").performTouchInput { advanceEventTime(500); click() }
+        compose.onNodeWithText("CGM", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("TEST-001").performTouchInput { advanceEventTime(500); click() }
         captureDialog("previous")
     }
 
@@ -137,6 +143,8 @@ class SyaiCloudLayoutTests {
         awaitText("TEST-002")
         val ctx = RuntimeEnvironment.getApplication()
         compose.onNodeWithText("—", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("TEST-001").performClick()
+        compose.onNodeWithText("TEST-002").performClick()
         compose.onAllNodesWithText(ctx.getString(R.string.syai_history_duration), substring = true).assertCountEquals(1)
         captureDialog("previous-rtl")
     }
