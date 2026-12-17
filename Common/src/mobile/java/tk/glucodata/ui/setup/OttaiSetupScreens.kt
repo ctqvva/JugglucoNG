@@ -109,6 +109,8 @@ import tk.glucodata.drivers.ottai.OttaiSmsCountry
 import tk.glucodata.drivers.ottai.normalizeOttaiPhone
 import tk.glucodata.ui.StatusPalette
 import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.DeviceCardDefaults
+import tk.glucodata.ui.components.DeviceCardGap
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.components.IconTileDefaults
 import tk.glucodata.ui.components.SectionLabel
@@ -118,7 +120,7 @@ import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.components.scrollsUnderTopBar
 
 /** Status cards sit beside settings rows, so they take the 20dp radius the guide gives them. */
-private val OttaiCardShape = RoundedCornerShape(20.dp)
+private val OttaiCardShape = DeviceCardDefaults.Shape
 
 /** The NFC wake card is the step a China/Syai setup starts with: a hero, so the large radius. */
 private val OttaiHeroShape = RoundedCornerShape(28.dp)
@@ -359,6 +361,7 @@ internal fun OttaiSensorCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
+        shape = OttaiCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Column(
@@ -532,6 +535,7 @@ internal fun OttaiSignedInCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
+        shape = OttaiCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         AdaptiveTrailingRow(
@@ -664,6 +668,7 @@ internal fun OttaiAccountCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
+        shape = OttaiCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -1329,8 +1334,8 @@ internal fun OttaiSavedSensorsStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                saved.forEachIndexed { index, sensor ->
+            Column(verticalArrangement = Arrangement.spacedBy(DeviceCardGap)) {
+                saved.forEach { sensor ->
                     val connected = sensor.managed &&
                         sensor.record.address.uppercase() in connectedAddresses
                     val presence = when {
@@ -1345,7 +1350,6 @@ internal fun OttaiSavedSensorsStep(
                             .joinToString(" · "),
                         detail = sensor.materials.deviceVersion.takeIf { it.isNotBlank() }
                             ?.let { stringResource(R.string.ottai_device_version_label, it) },
-                        position = ottaiRowPosition(index, saved.size),
                     ) {
                         FilledTonalButton(
                             onClick = { onSelectSaved(sensor) },
@@ -1439,8 +1443,8 @@ internal fun OttaiSavedSensorsStep(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            else -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                unsaved.forEachIndexed { index, device ->
+            else -> Column(verticalArrangement = Arrangement.spacedBy(DeviceCardGap)) {
+                unsaved.forEach { device ->
                     val id = OttaiConstants.canonicalSensorId(device.mac)
                     val unbind = unbindTarget(id)
                     SavedSensorEntry(
@@ -1451,7 +1455,6 @@ internal fun OttaiSavedSensorsStep(
                         ).joinToString(" · "),
                         detail = device.deviceVersion.takeIf { it.isNotBlank() }
                             ?.let { stringResource(R.string.ottai_device_version_label, it) },
-                        position = ottaiRowPosition(index, unsaved.size),
                     ) {
                         FilledTonalButton(
                             onClick = { onSelectAccountDevice(device) },

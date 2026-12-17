@@ -16,7 +16,7 @@ import tk.glucodata.drivers.ottai.OttaiCloudClient
 import tk.glucodata.drivers.ottai.OttaiConstants
 import tk.glucodata.drivers.ottai.OttaiRegistry
 import tk.glucodata.drivers.ottai.SyaiHistory
-import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.DeviceCardGap
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.symbols.Symbols
 
@@ -69,7 +69,6 @@ internal fun SyaiSensorHistory(
                                 ?.let { stringResource(R.string.ottai_device_version_label, it) },
                             current?.let { sensorMetadata(it, mac) },
                         ).joinToString("\n").ifBlank { null },
-                        position = CardPosition.SINGLE,
                         expandable = true,
                     ) {
                         SensorCoefficients(owner, mac, id, coefficients, op)
@@ -83,8 +82,8 @@ internal fun SyaiSensorHistory(
                 if (previous.isEmpty() && next == 0) {
                     SyaiEmptyState(R.string.syai_history_empty, Symbols.HistoryFilled)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    previous.forEachIndexed { index, sensor ->
+                Column(verticalArrangement = Arrangement.spacedBy(DeviceCardGap)) {
+                    previous.forEach { sensor ->
                         val title = sensor.serial.ifBlank { sensor.mac }.ifBlank { sensor.model }
                             .ifBlank { if (sensor.id > 0) "#${sensor.id}" else stringResource(R.string.ottai_region_syai) }
                         val start = sensor.start?.let { date.format(Date(it)) } ?: "—"
@@ -95,7 +94,6 @@ internal fun SyaiSensorHistory(
                                 status = stringResource(R.string.syai_history_start) + ": " + start + "\n" +
                                     stringResource(R.string.syai_history_end) + ": " + end,
                                 detail = sensorMetadata(sensor, title, includeDuration = true),
-                                position = ottaiRowPosition(index, previous.size),
                                 expandable = true,
                             )
                         }

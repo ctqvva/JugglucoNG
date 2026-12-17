@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import tk.glucodata.R
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.DeviceCardDefaults
 import tk.glucodata.ui.components.cardShape
 
 /**
@@ -24,14 +25,15 @@ internal fun SavedSensorEntry(
     title: String,
     status: String,
     detail: String?,
-    position: CardPosition,
+    // AiDex retains its grouped list. Ottai and Syai show independent device cards.
+    position: CardPosition? = null,
     expandable: Boolean = false,
     actions: (@Composable FlowRowScope.() -> Unit)? = null,
 ) {
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = cardShape(position),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = position?.let { cardShape(it) } ?: DeviceCardDefaults.Shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         val canExpand = expandable && (detail != null || actions != null)
         var expanded by remember(title) { mutableStateOf(false) }
