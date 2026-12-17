@@ -51,8 +51,12 @@ class Lifecycle(unittest.TestCase):
             for name, content in payload.items():
                 z.writestr(dist.input_entry(name), content)
 
-    def published_rebaseline(self, apk, verify=None, draft=False):
-        data = {'draft': draft, 'published_at': None if draft else '2026-10-04T00:00:00Z', 'assets': [{'browser_download_url': 'https://github.com/ctqvva/JugglucoNG/releases/download/1.2.3-Alpha/JugglucoNG-1.2.3-Alpha.apk'}]}
+    def published_rebaseline(self, apk, verify=None, draft=False, prefix='JugglucoNG'):
+        tag = '1.2.3-Alpha'
+        name = f'{prefix}-{tag}.apk'
+        data = {'tag_name': tag, 'draft': draft, 'published_at': None if draft else '2026-10-04T00:00:00Z',
+                'assets': [{'name': name, 'state': 'uploaded', 'size': apk.stat().st_size,
+                            'browser_download_url': f'https://github.com/{vendor.REPO}/releases/download/{tag}/{name}'}]}
         responses = [BytesIO(json.dumps(data).encode()), BytesIO(apk.read_bytes())]
         with patch.object(vendor.urllib.request, 'urlopen', side_effect=responses), patch.object(dist, 'verify_apk', side_effect=verify):
             vendor.rebaseline('1.2.3-Alpha')
@@ -221,6 +225,10 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Bootstrap state disagrees'):
             vendor.audit_and_restore(self.old_apk)
 
+    def test_rebaseline_accepts_the_glucy_phone_asset(self):
+        self.published_rebaseline(self.old_apk, prefix='Glucy')
+        self.assertTrue(dist.inventory()['source']['url'].endswith('/Glucy-1.2.3-Alpha.apk'))
+
     def test_rebaseline_rejects_draft_wrong_tag_and_wrong_certificate(self):
         before = self.inventory_path.read_bytes()
         with self.assertRaisesRegex(ValueError, 'published release'):
@@ -362,10 +370,26 @@ class Publication(unittest.TestCase):
         calls = []
         def run(args, **kwargs):
             calls.append((args, kwargs))
+            if args[:3] == ['gh', 'release', 'upload']:
+                upload = Path(args[-1])
+                self.assertEqual({p.name for p in upload.parent.iterdir()}, {
+                    n.replace('JugglucoNG-', 'Glucy-', 1) for n in names
+                } | {'update-manifest.json'})
+                manifest = json.loads(upload.read_text())
+                self.assertEqual({a['applicationId']: a['file'] for a in manifest['artifacts']}, {
+                    'tk.glucodata.ng': 'Glucy-1.2.3-Alpha.apk',
+                    'tk.glucodata.ng.dub': 'Glucy-1.2.3-Alpha-dub.apk',
+                })
+                for artifact in manifest['artifacts']:
+                    self.assertEqual(artifact['sha256'], dist.digest(b'validated APK fixture'))
+                for name in names:
+                    self.assertEqual((directory / name).read_bytes(), b'validated APK fixture')
+                    self.assertEqual((upload.parent / name.replace('JugglucoNG-', 'Glucy-', 1)).read_bytes(),
+                                     b'validated APK fixture')
             if (fail_tag and args[:2] == ['gh', 'api']) or (fail_upload and args[:3] == ['gh', 'release', 'upload']):
                 raise subprocess.CalledProcessError(1, args)
         with patch.object(dist, 'ROOT', root), patch.object(dist, 'version', return_value=('1.2.3-Alpha', 1023)), \
-             patch.object(dist, 'verify_set'), patch.object(publisher, 'tracked_source'), patch.object(publisher, 'preflight'), \
+             patch.object(dist, 'verify_set'), patch.object(dist, 'verify_apk'), patch.object(publisher, 'tracked_source'), patch.object(publisher, 'preflight'), \
              patch.object(publisher, 'api', return_value={'tag_name': '1.2.2-Alpha', 'draft': False, 'prerelease': False, 'published_at': '2026-09-26T00:00:00Z'}), \
              patch.object(publisher.subprocess, 'check_output', return_value='{}'), patch.object(publisher.subprocess, 'run', side_effect=run), \
              patch.dict('os.environ', {'TAG': '1.2.3-Alpha', 'GITHUB_REPOSITORY': publisher.REPO, 'GITHUB_SHA': 'main'}, clear=True):

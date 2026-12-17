@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import dist
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = 'ctqvva/JugglucoNG'
@@ -42,12 +43,7 @@ def links(release):
         raise ValueError('Downloads require a published versioned release')
     result = []
     for key, suffix in [('phone', ''), ('wear', '-wear'), ('phone-dub', '-dub'), ('wear-dub', '-wear-dub')]:
-        name = f'JugglucoNG-{tag}{suffix}.apk'
-        url = f'https://github.com/{REPO}/releases/download/{tag}/{name}'
-        matches = [a for a in release['assets'] if a['name'] == name]
-        if (len(matches) != 1 or matches[0]['state'] != 'uploaded' or matches[0]['size'] <= 0
-                or matches[0]['browser_download_url'] != url):
-            raise ValueError(f'Missing or invalid download asset: {name}')
+        url = dist.published_apk_url(release, REPO, suffix)
         result.append(f'[download-{key}]: {url}')
     result.append(f'[download-release]: https://github.com/{REPO}/releases/tag/{tag}')
     return '\n'.join(result)
