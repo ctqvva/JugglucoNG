@@ -84,10 +84,74 @@ class SyaiCloudLayoutTests {
         compose.onNodeWithText(ctx.getString(R.string.syai_cancel_invite)).assertIsDisplayed()
         captureDialog("invitations")
         compose.onNodeWithText(ctx.getString(R.string.lumiflex_invite_title)).performClick()
+        compose.onNode(hasSetTextAction() and hasText(ctx.getString(R.string.ottai_email_hint))).assertIsDisplayed()
+        captureDialog("email")
         compose.onNodeWithText(ctx.getString(R.string.lumiflex_phone_mode)).performClick()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+        compose.onNodeWithText("+").performClick()
         compose.onNodeWithText(ctx.getString(R.string.ottai_sms_country_title)).assertIsDisplayed()
+        captureDialog("countries")
+        compose.onNode(hasSetTextAction()).performTextInput("421")
+        compose.onNodeWithText("Slovakia").assertIsDisplayed()
+        captureDialog("picker")
+        compose.onNodeWithText("Slovakia").performClick()
+        compose.onNodeWithText("+421").assertIsDisplayed()
         captureDialog("editor")
-        compose.onNodeWithText(ctx.getString(R.string.lumiflex_send_invite)).performScrollTo().assertIsNotEnabled()
+        val send = ctx.getString(R.string.lumiflex_send_invite)
+        compose.onNodeWithText(send).performScrollTo().assertIsNotEnabled()
+        compose.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextInput("+421 000 012 345")
+        compose.onNodeWithText(send).performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("+421 000012345", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun doctorUsesEmailWithoutLinkPermissions() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(), typography = AppTypography) {
+                SyaiInvitations("owner", { _, _, method, path, fields ->
+                    requests.add(method)
+                    if (path == "link/verifyBeforeInviteDoctor") {
+                        JSONObject().put("email", fields.getString("toMail")).put("fullName", "Test doctor")
+                    } else JSONArray()
+                }) {}
+            }
+        }
+        awaitText(ctx.getString(R.string.lumiflex_no_followers))
+        compose.onNodeWithText("Syai Doctor").performClick()
+        awaitText(ctx.getString(R.string.no_data_available))
+        val send = ctx.getString(R.string.lumiflex_send_invite)
+        compose.onNodeWithText(send).performClick()
+        compose.onNodeWithText(ctx.getString(R.string.settings_section_sharing)).assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("doctor@example.org")
+        captureDialog("doctor")
+        compose.onNode(hasClickAction() and hasText(send)).performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Test doctor", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(listOf("GET", "GET", "GET"), requests.toList())
+    }
+
+    @Test fun invitationLoading() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                MaterialTheme(colorScheme = lightColorScheme(), typography = AppTypography) {
+                    SyaiInvitations("owner", { _, _, _, _, _ ->
+                        release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        JSONArray()
+                    }) {}
+                }
+            }
+            compose.mainClock.advanceTimeBy(600)
+            compose.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate))
+                .assertIsDisplayed()
+            captureDialog("loading")
+        } finally {
+            release.countDown()
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     private fun page() = JSONObject().put("totalPage", 1).put("items", JSONArray().apply {

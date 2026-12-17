@@ -232,9 +232,11 @@ internal fun SyaiEmptyState(message: Int, icon: ImageVector) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                         refresh: (() -> Unit)? = null,
+                        scrollable: Boolean = true,
                         content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = back, properties = DialogProperties(
         usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn,
@@ -245,13 +247,17 @@ internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                     Icon(Symbols.RefreshFilled, stringResource(R.string.refresh))
                 }
             }
+        }, below = {
+            if (operation.busy) LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
         }) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                if (operation.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (operation.error != 0) Text(stringResource(operation.error),
                     color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+                key(title) {
+                    val scroll = if (scrollable) Modifier.verticalScroll(rememberScrollState().scrollsUnderTopBar()) else Modifier
+                    Column(Modifier.fillMaxWidth().then(scroll).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -16,6 +17,10 @@ import tk.glucodata.drivers.ottai.OttaiCloudClient
 import tk.glucodata.drivers.ottai.SyaiSharing
 import tk.glucodata.drivers.ottai.SyaiSharing.Scope
 import tk.glucodata.drivers.ottai.SyaiSharing.Service
+import tk.glucodata.ui.components.AccountPhoneField
+import tk.glucodata.ui.components.CardPosition
+import tk.glucodata.ui.components.DeviceCardDefaults
+import tk.glucodata.ui.components.DeviceCardGap
 import tk.glucodata.ui.components.ExpandableSettingsCard
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
@@ -28,6 +33,7 @@ private class Editor(val recipient: String, val id: Long? = null, val original: 
     var scopes by mutableStateOf(original)
     var phone by mutableStateOf(false)
     var prefix by mutableStateOf("")
+    var choosingCountry by mutableStateOf(false)
     var address by mutableStateOf("")
     var note by mutableStateOf("")
     val dirty get() = scopes != original || address.isNotEmpty() || note.isNotEmpty() || prefix.isNotEmpty()
@@ -77,22 +83,33 @@ internal fun SyaiInvitations(
     }
 
     LaunchedEffect(Unit) { load() }
+    val editing = editor
+    if (editing != null && editing.choosingCountry) {
+        SyaiDialog(R.string.ottai_sms_country_title, op, { editing.choosingCountry = false }, scrollable = false) {
+            SyaiCountryPicker {
+                editing.prefix = it
+                editing.choosingCountry = false
+            }
+        }
+        return
+    }
+    val inviteTitle = if (service == Service.LINK) R.string.lumiflex_invite_title else R.string.lumiflex_send_invite
     val title = when {
         editor == null -> R.string.syai_invitations
-        editor?.id == null -> R.string.lumiflex_invite_title
+        editor?.id == null -> inviteTitle
         else -> R.string.edit
     }
     SyaiDialog(title, op, ::back, refresh = if (editor == null) ({ success = false; load() }) else null) {
         val form = editor
         if (form == null) {
-            ConnectedButtonGroup(options = Service.entries, selectedOption = service,
+            ConnectedButtonGroup(options = Service.entries, selectedOption = service, enabled = !op.busy,
                 onOptionSelected = {
                     if (!op.busy && service != it) {
                         service = it
                         success = false
                         load()
                     }
-                }, label = { Text(it.title) }, modifier = Modifier.fillMaxWidth())
+                }, label = { Text(it.title) }, labelText = { it.title }, modifier = Modifier.fillMaxWidth())
             FilledTonalButton(
                 modifier = Modifier.fillMaxWidth(),
                 shapes = ButtonDefaults.shapes(), enabled = !op.busy,
@@ -100,13 +117,16 @@ internal fun SyaiInvitations(
             ) {
                 Icon(Symbols.PersonAddFilled, null)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.lumiflex_invite_title))
+                Text(stringResource(inviteTitle))
             }
             if (success) Text(stringResource(R.string.success), color = MaterialTheme.colorScheme.primary)
-            if (entries?.isEmpty() == true) SyaiEmptyState(R.string.lumiflex_no_followers, Symbols.GroupFilled)
+            if (entries?.isEmpty() == true) SyaiEmptyState(
+                if (service == Service.LINK) R.string.lumiflex_no_followers else R.string.no_data_available,
+                Symbols.GroupFilled,
+            )
             val rows = entries.orEmpty()
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                rows.forEachIndexed { index, entry ->
+            Column(verticalArrangement = Arrangement.spacedBy(DeviceCardGap)) {
+                rows.forEach { entry ->
                     val state = when (entry.state) {
                         "CONFIRM" -> stringResource(R.string.syai_confirmed)
                         "NOT_CONFIRM" -> stringResource(R.string.syai_pending)
@@ -116,7 +136,7 @@ internal fun SyaiInvitations(
                     }
                     val recipient = entry.labels.joinToString("\n")
                     val id = entry.manageableId
-                    val position = ottaiRowPosition(index, rows.size)
+                    val position = CardPosition.SINGLE
                     if (id == null) {
                         SettingsItem(title = recipient, subtitle = state, icon = Symbols.PersonFilled, position = position)
                     } else {
@@ -147,24 +167,10 @@ internal fun SyaiInvitations(
                 }
             }
         } else {
-            Text(form.recipient, style = MaterialTheme.typography.titleMedium)
             if (form.id == null) {
-                ConnectedButtonGroup(
-                    options = listOf(false, true), selectedOption = form.phone,
-                    onOptionSelected = {
-                        if (!op.busy && form.phone != it) {
-                            form.phone = it
-                            form.address = ""
-                        }
-                    },
-                    label = { Text(stringResource(if (it) R.string.lumiflex_phone_mode else R.string.lumiflex_email_mode)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (form.phone) ContactField(form.prefix, R.string.ottai_sms_country_title, KeyboardType.Phone,
-                    !op.busy) { form.prefix = it }
-                ContactField(form.address, if (form.phone) R.string.sms_contact_number else R.string.ottai_email_hint,
-                    if (form.phone) KeyboardType.Number else KeyboardType.Email, !op.busy) { form.address = it }
-                ContactField(form.note, R.string.sms_contact_label, KeyboardType.Text, !op.busy) { form.note = it }
+                InvitationContact(form, enabled = !op.busy)
+            } else {
+                Text(form.recipient, style = MaterialTheme.typography.titleMedium)
             }
             if (service == Service.LINK) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -227,8 +233,59 @@ internal fun SyaiInvitations(
 }
 
 @Composable
-private fun ContactField(value: String, label: Int, type: KeyboardType, enabled: Boolean, change: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = change, enabled = enabled, singleLine = true,
-        label = { Text(stringResource(label)) }, modifier = Modifier.fillMaxWidth(),
-        keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false))
+private fun InvitationContact(form: Editor, enabled: Boolean) {
+    val email = stringResource(R.string.ottai_email_hint)
+    val phone = stringResource(R.string.lumiflex_phone_mode)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DeviceCardDefaults.Shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(form.recipient, style = MaterialTheme.typography.titleMedium)
+            ConnectedButtonGroup(
+                options = listOf(false, true), selectedOption = form.phone, enabled = enabled,
+                onOptionSelected = {
+                    if (form.phone != it) {
+                        form.phone = it
+                        form.address = ""
+                    }
+                },
+                label = { Text(if (it) phone else email) },
+                labelText = { if (it) phone else email },
+                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (form.phone) {
+                AccountPhoneField(
+                    value = form.address, onValueChange = { form.address = it },
+                    prefix = form.prefix.ifBlank { "+" },
+                    label = stringResource(R.string.ottai_phone_hint), enabled = enabled,
+                    countryPickerLabel = stringResource(R.string.ottai_sms_country_title),
+                    onCountryClick = { form.choosingCountry = true },
+                    normalizeInput = { raw ->
+                        // Only remove an explicit matching international prefix, never subscriber digits.
+                        val compact = raw.filterNot { it.isWhitespace() || it in "()-" }
+                        if (form.prefix.isBlank()) compact else compact.removePrefix(form.prefix)
+                    },
+                    isError = form.address.isNotBlank() && (form.prefix.isBlank() || form.address.any { it !in '0'..'9' }),
+                )
+            } else {
+                OutlinedTextField(
+                    value = form.address, onValueChange = { form.address = it.trim() },
+                    label = { Text(email) }, singleLine = true, enabled = enabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            OutlinedTextField(
+                value = form.note, onValueChange = { form.note = it },
+                label = { Text(stringResource(R.string.sms_contact_label)) },
+                singleLine = true, enabled = enabled,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
