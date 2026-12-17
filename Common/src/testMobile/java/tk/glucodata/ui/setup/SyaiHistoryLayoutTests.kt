@@ -56,7 +56,7 @@ class SyaiHistoryLayoutTests {
             compose.onAllNodesWithText(ctx.getString(R.string.syai_sign_in)).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText(bound.mac).assertIsDisplayed()
-        compose.onNodeWithText(ctx.getString(R.string.syai_coefficients)).performScrollTo().performClick()
+        compose.onNodeWithText(ctx.getString(R.string.syai_coefficients)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(ctx.getString(R.string.syai_load_coefficients)).performScrollTo().assertIsDisplayed()
         val output = File("build/outputs/layout-regressions/syai-history-${if (rtl) "rtl" else "light"}.png")
         output.parentFile?.mkdirs()

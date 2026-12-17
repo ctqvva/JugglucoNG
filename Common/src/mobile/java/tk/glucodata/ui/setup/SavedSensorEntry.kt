@@ -20,7 +20,7 @@ internal fun SavedSensorEntry(
     status: String,
     detail: String?,
     position: CardPosition,
-    actions: @Composable FlowRowScope.() -> Unit,
+    actions: (@Composable FlowRowScope.() -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -45,13 +45,15 @@ internal fun SavedSensorEntry(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.size(12.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
+            if (actions != null) {
+                Spacer(Modifier.size(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
+            }
         }
     }
 }

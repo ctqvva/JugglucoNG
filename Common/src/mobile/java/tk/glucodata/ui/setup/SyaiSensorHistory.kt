@@ -1,7 +1,5 @@
 package tk.glucodata.ui.setup
 
-import android.icu.text.DateIntervalFormat
-import android.icu.util.DateInterval
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -19,8 +17,6 @@ import tk.glucodata.drivers.ottai.OttaiConstants
 import tk.glucodata.drivers.ottai.OttaiRegistry
 import tk.glucodata.drivers.ottai.SyaiHistory
 import tk.glucodata.ui.components.CardPosition
-import tk.glucodata.ui.components.DeviceDetail
-import tk.glucodata.ui.components.DeviceDetailTable
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.symbols.Symbols
 
@@ -56,7 +52,6 @@ internal fun SyaiSensorHistory(
     LaunchedEffect(Unit) { load(1) }
     SyaiDialog(R.string.syai_history, op, close, refresh = { load(1) }) {
         val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-        val interval = DateIntervalFormat.getInstance("yMMMd")
         if (bound != null && mac.isNotEmpty()) {
             Column {
                 SectionLabel(stringResource(R.string.syai_current), topPadding = 0.dp)
@@ -64,14 +59,16 @@ internal fun SyaiSensorHistory(
                 SelectionContainer {
                     SavedSensorEntry(
                         title = mac,
-                        status = stringResource(R.string.syai_history_start) + " · " +
+                        status = stringResource(R.string.syai_history_start) + ": " +
                             (started?.let { date.format(Date(it)) } ?: "—"),
-                        detail = bound.deviceVersion.takeIf { it.isNotBlank() }
-                            ?.let { stringResource(R.string.ottai_device_version_label, it) },
+                        detail = listOfNotNull(
+                            bound.deviceVersion.takeIf { it.isNotBlank() }
+                                ?.let { stringResource(R.string.ottai_device_version_label, it) },
+                            current?.let { sensorMetadata(it, mac) },
+                        ).joinToString("\n").ifBlank { null },
                         position = CardPosition.SINGLE,
                     ) {
                         key(mac, id) { SensorCoefficients(owner, mac, id, matching?.coefficients.orEmpty(), op) }
-                        current?.let { SensorDetails(it, date, current = true) }
                     }
                 }
             }
@@ -86,24 +83,16 @@ internal fun SyaiSensorHistory(
                     previous.forEachIndexed { index, sensor ->
                         val title = sensor.serial.ifBlank { sensor.mac }.ifBlank { sensor.model }
                             .ifBlank { if (sensor.id > 0) "#${sensor.id}" else stringResource(R.string.ottai_region_syai) }
-                        val start = sensor.start
-                        val end = sensor.end
-                        SavedSensorEntry(
-                            title = title,
-                            status = listOfNotNull(
-                                if (end != null) stringResource(R.string.ottai_sensor_past)
-                                else stringResource(R.string.syai_history_end) + " · —",
-                                sensor.mac.takeIf { it.isNotBlank() && it != title },
-                            ).joinToString(" · "),
-                            detail = when {
-                                start != null && end != null && end >= start -> interval.format(DateInterval(start, end))
-                                start != null -> stringResource(R.string.syai_history_start) + " · " + date.format(Date(start))
-                                end != null -> stringResource(R.string.syai_history_end) + " · " + date.format(Date(end))
-                                else -> null
-                            },
-                            position = ottaiRowPosition(index, previous.size),
-                        ) {
-                            SensorDetails(sensor, date)
+                        val start = sensor.start?.let { date.format(Date(it)) } ?: "—"
+                        val end = sensor.end?.let { date.format(Date(it)) } ?: "—"
+                        SelectionContainer {
+                            SavedSensorEntry(
+                                title = title,
+                                status = stringResource(R.string.syai_history_start) + ": " + start + "\n" +
+                                    stringResource(R.string.syai_history_end) + ": " + end,
+                                detail = sensorMetadata(sensor, title, includeDuration = true),
+                                position = ottaiRowPosition(index, previous.size),
+                            )
                         }
                     }
                 }
@@ -116,52 +105,35 @@ internal fun SyaiSensorHistory(
 }
 
 @Composable
-private fun SensorDetails(sensor: SyaiHistory.Sensor, date: DateFormat, current: Boolean = false) {
+private fun sensorMetadata(sensor: SyaiHistory.Sensor, title: String, includeDuration: Boolean = false): String? {
     val fields = buildList {
-        if (!current) {
-            sensor.start?.let { add(DeviceDetail(stringResource(R.string.syai_history_start), date.format(Date(it)))) }
-            add(DeviceDetail(stringResource(R.string.syai_history_end), sensor.end?.let { date.format(Date(it)) } ?: "—"))
-            sensor.duration?.let { duration ->
-                val minutes = duration / 60_000
-                val days = minutes / 1440
-                val hours = (minutes / 60) % 24
-                val time = if (days > 0) stringResource(R.string.stats_duration_days_hours, days, hours) +
-                    " " + stringResource(R.string.stats_duration_minutes, minutes % 60)
-                else stringResource(R.string.stats_duration_hours_minutes, hours, minutes % 60)
-                add(DeviceDetail(stringResource(R.string.syai_history_duration), time))
-            }
+        if (includeDuration) sensor.duration?.let { duration ->
+            val minutes = duration / 60_000
+            val days = minutes / 1440
+            val hours = (minutes / 60) % 24
+            val time = if (days > 0) stringResource(R.string.stats_duration_days_hours, days, hours) +
+                " " + stringResource(R.string.stats_duration_minutes, minutes % 60)
+            else stringResource(R.string.stats_duration_hours_minutes, hours, minutes % 60)
+            add(stringResource(R.string.syai_history_duration) + ": " + time)
         }
-        if (sensor.model.isNotBlank()) add(DeviceDetail(stringResource(R.string.syai_history_model), sensor.model))
-        if (sensor.batches.isNotBlank()) add(DeviceDetail(stringResource(R.string.syai_batch), sensor.batches))
-        if (sensor.udi.isNotBlank()) add(DeviceDetail(stringResource(R.string.syai_udi), sensor.udi))
-        if (!current && sensor.mac.isNotBlank()) add(DeviceDetail(stringResource(R.string.syai_mac), sensor.mac))
+        if (sensor.model.isNotBlank() && sensor.model != title) add(stringResource(R.string.syai_history_model) + ": " + sensor.model)
+        if (sensor.mac.isNotBlank() && sensor.mac != title) add(stringResource(R.string.syai_mac) + ": " + sensor.mac)
+        if (sensor.batches.isNotBlank()) add(stringResource(R.string.syai_batch) + ": " + sensor.batches)
+        if (sensor.udi.isNotBlank()) add(stringResource(R.string.syai_udi) + ": " + sensor.udi)
     }
-    if (fields.isEmpty()) return
-    var expanded by remember(sensor) { mutableStateOf(false) }
-    FilledTonalButton(onClick = { expanded = !expanded }, shapes = ButtonDefaults.shapes()) {
-        Text(stringResource(R.string.mirror_details))
-        Spacer(Modifier.width(8.dp))
-        Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.ExpandMoreFilled, null, Modifier.size(18.dp))
-    }
-    if (expanded) SelectionContainer { DeviceDetailTable(fields) }
+    return fields.joinToString("\n").ifBlank { null }
 }
 
 @Composable
 private fun SensorCoefficients(owner: String, mac: String, id: Int, stored: String, op: CloudOperation) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
     var values by remember { mutableStateOf(SyaiHistory.coefficients(stored)) }
-    FilledTonalButton(
-        shapes = ButtonDefaults.shapes(), onClick = { expanded = !expanded },
-    ) {
-        Text(stringResource(R.string.syai_coefficients), Modifier.weight(1f, fill = false))
-        Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.ExpandMoreFilled, null)
-    }
-    if (expanded) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.syai_coefficients), style = MaterialTheme.typography.titleSmall)
         if (values.isNotEmpty()) {
-            SelectionContainer { Text(values.mapIndexed { index, value -> "C$index · $value" }.joinToString("\n")) }
+            Text(values.mapIndexed { index, value -> "C$index: $value" }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
         } else {
-            TextButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = {
+            FilledTonalButton(shapes = ButtonDefaults.shapes(), enabled = !op.busy, onClick = {
                 op.run(R.string.syai_no_coefficients, {
                     val data = OttaiCloudClient.syaiRequest(context, owner, "GET", "device/authInfo",
                         JSONObject().put("mac", mac)) as JSONObject
