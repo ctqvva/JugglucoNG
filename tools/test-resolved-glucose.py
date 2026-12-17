@@ -183,6 +183,7 @@ struct SensorGlucoseData {
     }
     size_t pollStorageCapacity() const { return capacity; }
     int pollcount() const { noteRead(); return info.pollcount; }
+    const ScanData *beginpolls() const { noteRead(); return polls; }
     void backstream(int) {}
     void backhistory(int) {}
     Info *getinfo() { return &info; }
@@ -377,6 +378,7 @@ using libre3stream = streamdata;
         code += reader("calibrate/calculate.cpp", signature) + "\n"
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdlAt(")
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdl(")
+    code += "\njlong " + extract("g.cpp", "fromjava(streamfromSensorptr)(")
     code += reader("net/watchserver/uploader.cpp", "static int getNightscoutCalibrationOverrideForItem(").replace("nightscoutcalibrationclass", "exportvalueclass")
     code += "\nstatic int uploadSmoothingSeconds=600;\n"
     code += "template <class Getvalue>\n" + extract("net/watchserver/uploader.cpp", "static int smoothPollWindow(")
@@ -937,6 +939,24 @@ int main() {
         for (const auto &sample : output) assert(sample.getmgdL() == 130);
         assert(makecalibratedback(&source, source.polls, output, 3, true).first == output);
         for (const auto &sample : output) assert(sample.getmgdL() == 130);
+        // Health Connect exports the same value as every other output, with or without
+        // the native calibration, and walks the polls in order.
+        for (bool nativeEnabled : {false, true}) {
+            storage.DoCalibrate = nativeEnabled;
+            env.javaOffset = nativeEnabled ? 0 : 15;
+            const auto ptr = reinterpret_cast<jlong>(&source);
+            for (int index = 0; index < 3; ++index) {
+                const jlong packed = streamfromSensorptr(&env, nullptr, ptr, index);
+                assert((uint32_t)(packed & 0xFFFFFFFF) == start + 60 * index);
+                assert(((packed >> 32) & 0xFFFF) == 130);
+                assert(((packed >> 48) & 0xFFFF) == index + 1);
+            }
+            assert(streamfromSensorptr(&env, nullptr, ptr, 3) == ((jlong)3) << 48);
+        }
+        env.javaOffset = -200; // a lane that resolves to nothing leaves the stored value
+        storage.DoCalibrate = false;
+        assert(((streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0) >> 32) & 0xFFFF) == 115);
+        env.javaOffset = 15;
     }
     // Clone transports the same bytes, not a sensor-wide flag.
     SensorGlucoseData receiver{"API-123456789ABC"};

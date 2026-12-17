@@ -419,7 +419,8 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(getsensorptr)(JNIEnv *env,
   }
   return reinterpret_cast<jlong>(sdata->hist);
 }
-double calibrateONEtest(const SensorGlucoseData *sens, const ScanData &value);
+int resolveExportedMgdl(const SensorGlucoseData *sens, const ScanData *val,
+                        const sensorname_t *sensorname);
 extern "C" JNIEXPORT jlong JNICALL fromjava(streamfromSensorptr)(
     JNIEnv *env, jclass cl, jlong sensorptr, int pos) {
   if (!sensorptr) {
@@ -433,14 +434,11 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(streamfromSensorptr)(
     if (item->valid()) {
       for (++i; i < len && !start[i].valid(); i++)
         ;
-      long mgdL;
-      if (double calibrated = calibrateONEtest(sens, *item);
-          !isnan(calibrated)) {
-        mgdL = (long)round(calibrated);
-      } else
-        mgdL = item->getmgdL();
-      return ((jlong)item->gettime()) |
-             (((jlong)mgdL) << 32 | ((jlong)i) << 48);
+      // Health Connect takes the value every other export sends: the native calibration,
+      // then the user's view lane and calibration.
+      const int exported = resolveExportedMgdl(sens, item, sens->shortsensorname());
+      const jlong mgdL = exported > 0 ? exported : item->getmgdL();
+      return ((jlong)item->gettime()) | (mgdL << 32 | ((jlong)i) << 48);
     }
   }
   return ((jlong)len) << 48;
