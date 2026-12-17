@@ -33,6 +33,7 @@ class OttaiBluetoothOffTests {
 
     @After
     fun tearDown() {
+        OttaiBleManager.activateRequestedFor = null
         field(SuperGattCallback::class.java, "stop").setBoolean(manager, true)
         manager.close()
     }
@@ -51,6 +52,25 @@ class OttaiBluetoothOffTests {
         retry.run()
         assertTrue(get("lastBleActivityAtMs") as Long > 0L)
         // Once a connect is under way, the retry queued while Bluetooth was off is gone.
+        assertFalse((get("handler") as Handler).hasCallbacks(retry))
+    }
+
+    @Test
+    fun aFreshActivationWhileBluetoothIsOffWaitsForBluetoothRatherThanForItsScan() {
+        val adapter = shadowOf(BluetoothAdapter.getDefaultAdapter())
+        adapter.setEnabled(false)
+        OttaiBleManager.activateRequestedFor = "70D07EDCB416"
+        // Setup arms the wait directly: it declines, and the connect that follows waits for Bluetooth.
+        assertFalse(manager.awaitFreshActivationAdvertisement())
+        assertTrue(manager.connectDevice(0L))
+        assertFalse(get("activationCandidateDiscoveryPending") as Boolean)
+        assertEquals("IDLE", get("phase").toString())
+        val retry = get("reconnectRunnable") as Runnable
+        assertTrue((get("handler") as Handler).hasCallbacks(retry))
+        // Back on, the retry arms the scan, and nothing connects by the old address beside it.
+        adapter.setEnabled(true)
+        retry.run()
+        assertTrue(get("activationCandidateDiscoveryPending") as Boolean)
         assertFalse((get("handler") as Handler).hasCallbacks(retry))
     }
 

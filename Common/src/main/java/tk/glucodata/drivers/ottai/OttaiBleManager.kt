@@ -1743,10 +1743,7 @@ class OttaiBleManager(
         // With the adapter off the base connect runnable gives up without resetting the phase;
         // the phantom CONNECTING then turned the STATE_ON reconnect into a no-op for 90-360 s.
         // Stay IDLE and look again: a session started without sensors never hears STATE_ON.
-        val adapterOff = runCatching {
-            (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == false
-        }.getOrDefault(false)
-        if (adapterOff) {
+        if (bluetoothAdapterOff()) {
             phase = Phase.IDLE
             scheduleReconnect("Bluetooth is off", CONNECTION_WATCHDOG_MS)
             return true
@@ -1760,6 +1757,10 @@ class OttaiBleManager(
         if (scheduled) handler.removeCallbacks(reconnectRunnable)
         return scheduled
     }
+
+    private fun bluetoothAdapterOff(): Boolean = runCatching {
+        (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == false
+    }.getOrDefault(false)
 
     @Synchronized
     override fun reconnect(now: Long): Boolean {
@@ -1906,6 +1907,9 @@ class OttaiBleManager(
     @Synchronized
     fun awaitFreshActivationAdvertisement(): Boolean {
         val address = knownBleAddress() ?: return false
+        // No scan can start with Bluetooth off; the wait would only run out its timeout. The caller
+        // falls back to connectDevice, which waits for Bluetooth and comes back here.
+        if (bluetoothAdapterOff()) return false
         if (phase != Phase.IDLE || mBluetoothGatt != null || mActiveBluetoothDevice != null) {
             clearGattTransport(
                 "fresh activation waiting for exact advertisement",
@@ -1927,6 +1931,8 @@ class OttaiBleManager(
         clearDeferredActivationCandidateCgmInfo()
         mActiveDeviceAddress = address
         awaitingFreshActivationAdvertisement = true
+        // A retry queued while Bluetooth was off would connect by the old address beside the scan.
+        handler.removeCallbacks(reconnectRunnable)
         constatstatusstr = appString(R.string.looking_for_transmitters, "Looking for nearby transmitters...")
         handler.removeCallbacks(freshActivationAdvertisementTimeoutRunnable)
         handler.postDelayed(
