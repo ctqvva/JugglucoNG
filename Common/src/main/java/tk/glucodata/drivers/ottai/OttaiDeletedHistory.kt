@@ -52,10 +52,40 @@ internal object OttaiDeletedHistory {
  * start, to the second, or not at all. Starts within a second of each other share one entry, so
  * arrival jitter and the anchor's small corrections do not crowd out older sessions.
  */
-internal class OttaiDatingJournal private constructor(private val epochs: ArrayList<Epoch>) {
+internal class OttaiDatingJournal private constructor(
+    private val epochs: ArrayList<Epoch>,
+    private var activationMs: Long,
+) {
     private class Epoch(val startMs: Long, var fromDataNo: Int, var toDataNo: Int)
 
-    constructor() : this(ArrayList())
+    constructor() : this(ArrayList(), 0L)
+
+    /**
+     * An activation was written at [atMs]. Its counter may start over or go on; the first live record
+     * stored after it tells ([settleActivation]), and until then every start stays. An earlier
+     * activation not settled yet is kept: a counter restarted at either one dates its start after
+     * it. True when that changed the journal.
+     */
+    @Synchronized
+    fun noteActivation(atMs: Long): Boolean {
+        if (atMs <= 0L || activationMs > 0L || epochs.isEmpty()) return false
+        activationMs = atMs
+        return true
+    }
+
+    /**
+     * Record [liveDataNo], stored at [liveSampleMs], is the first live record stored since an
+     * activation. Counted from that activation, the counter started over: the earlier starts dated
+     * the old activation's records, whose numbers the new ones reuse, so they go. Counted from an
+     * earlier start, it went on, and they stay. True when that changed the journal.
+     */
+    @Synchronized
+    fun settleActivation(liveDataNo: Int, liveSampleMs: Long): Boolean {
+        if (activationMs <= 0L) return false
+        if (liveSampleMs - liveDataNo * MINUTE_MS >= activationMs - ACTIVATION_SLACK_MS) epochs.clear()
+        activationMs = 0L
+        return true
+    }
 
     /** Note that record [dataNo] was stored at [sampleMs]; true when that changed the journal. */
     @Synchronized
@@ -107,15 +137,23 @@ internal class OttaiDatingJournal private constructor(private val epochs: ArrayL
     }
 
     @Synchronized
-    fun serialize(): String = epochs.joinToString(";") { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" }
+    fun serialize(): String =
+        (listOfNotNull("$ACTIVATION:$activationMs".takeIf { activationMs > 0L }) + epochs.map { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" })
+            .joinToString(";")
 
     companion object {
         private const val MINUTE_MS = 60_000L
         // Rows keep their time to the millisecond; a second covers a store that keeps seconds.
         private const val TOLERANCE_MS = 1_000L
         internal const val MAX_EPOCHS = 256
+        // An activation, written as "A:<ms>" (two fields, so an older build drops it as malformed).
+        private const val ACTIVATION = "A"
+        // A restarted counter starts at its activation, give or take the lag of the record that
+        // anchored it. One that went on had a record journaled, so it started at least warmup (ten
+        // minutes) before.
+        private const val ACTIVATION_SLACK_MS = 5 * MINUTE_MS
 
-        /** The journal [serialize] wrote; malformed entries are dropped. */
+        /** The journal [serialize] wrote; malformed entries are dropped (the activation has two fields). */
         fun parse(raw: String?): OttaiDatingJournal = OttaiDatingJournal(
             raw.orEmpty().split(';').mapNotNullTo(ArrayList()) { entry ->
                 val parts = entry.split(':')
@@ -125,6 +163,7 @@ internal class OttaiDatingJournal private constructor(private val epochs: ArrayL
                 if (parts.size != 3 || startMs == null || from == null || to == null || from < 0 || to < from) null
                 else Epoch(startMs, from, to)
             }.let { ArrayList(it.takeLast(MAX_EPOCHS)) },
+            activationMs = raw.orEmpty().split(';').firstOrNull { it.startsWith("$ACTIVATION:") }?.substringAfter(':')?.toLongOrNull() ?: 0L,
         )
     }
 }
