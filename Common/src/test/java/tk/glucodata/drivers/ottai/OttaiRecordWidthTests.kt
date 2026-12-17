@@ -215,7 +215,7 @@ class OttaiRecordWidthTests {
     }
 
     @Test
-    fun aColdSlotOfAHistoryFrameCutAtTheWrongWidthIsRefusedAndSettled() {
+    fun aHistoryFrameCutAtALearnedWrongWidthIsLeftForARetry() {
         val front = 4320
         useFormula(sensorMinutes = front + 12)
         set("learnedRecordSize", 9)
@@ -223,7 +223,78 @@ class OttaiRecordWidthTests {
         deliver(eightBytePage(front, 7, raw = 900, centi = 3100), live = false, source = "notify")
         assertEquals(-1, get("lastDataNo"))
         assertNull(get("historyWindow"))
+        // Neither its cold slots nor the ones it rejects are settled: the window stays a hole.
+        assertEquals(listOf(OttaiBleManager.HistoryHole(front, front + 6, 1)), get("historyHoles"))
+    }
+
+    @Test
+    fun aNotifyRefusedForItsWidthDoesNotHoldThePollDown() {
+        // Read at a learned 9, the last slot of this 8-byte page decodes a valid 9.00 C record.
+        val front = 4320
+        set("learnedRecordSize", 9)
+        useFormula(sensorMinutes = front + 6)
+        notify(eightBytePage(front, 7, raw = 900, centi = 3100))
+        assertEquals(-1, get("lastDataNo"))
+        assertEquals(0L, get("lastLiveNotifyAtMs"))
+        (get("livePollRunnable") as Runnable).run()
+        assertEquals(1, OttaiRecordWidthGatt.reads)
+    }
+
+    @Test
+    fun aColdFrameCutAtItsWidthKeepsItsReadingsBesideLowCurrentRecords() {
+        // Half the records fail the vendor gate on current; the frame still holds together.
+        val front = 4320
+        useFormula(sensorMinutes = front + 6)
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 4))
+        deliver(nineBytePage(front, listOf(950, 12_000, 950, 12_500), centi = 900), live = false, source = "notify")
+        assertEquals(front + 3, get("lastDataNo"))
+        assertNull(get("historyWindow"))
         assertEquals(emptyList<Any>(), get("historyHoles"))
+    }
+
+    @Test
+    fun aSingleColdRecordIsBelievedOnlyWhenItContinuesAFramedOne() {
+        val front = 4320
+        set("learnedRecordSize", 9)
+        useFormula(sensorMinutes = front + 12)
+        // One 9-byte record and its padding: nothing in the frame shows its width.
+        notify(nineByteNotify(front + 9, raw = 12_000, centi = 900))
+        assertEquals(-1, get("lastDataNo"))
+        assertEquals(0L, get("lastLiveNotifyAtMs"))
+        // The polled read that shows it.
+        deliver(nineBytePage(front, 9, raw = 12_000, centi = 900), live = true, source = "read")
+        assertEquals(front + 8, get("lastDataNo"))
+        notify(nineByteNotify(front + 9, raw = 12_000, centi = 905))
+        assertEquals(front + 9, get("lastDataNo"))
+        assertTrue(get("lastLiveNotifyAtMs") as Long > 0L)
+        // A record that jumps away from it is not, nor one too far from any framed record.
+        notify(nineByteNotify(front + 10, raw = 12_000, centi = 1_400))
+        notify(nineByteNotify(front + 20, raw = 12_000, centi = 905))
+        assertEquals(front + 9, get("lastDataNo"))
+    }
+
+    @Test
+    fun aShortFrameOfNineByteRecordsAtALearnedEightIsLeftForARetry() {
+        // Too few valid records to prove its own width, so it is cut at the learned 8; the second
+        // slot fails the runtime sanity check for being cut wrong, which settles nothing.
+        val front = 4320
+        set("learnedRecordSize", 8)
+        useFormula(sensorMinutes = front + 6)
+        val page = nineBytePage(front, 2, raw = 900, centi = 900)
+        assertNull(OttaiParser.contentRecordSize(page))
+        assertFalse(OttaiParser.frameRecords(page, "", learned = 8).map(OttaiParser::parseRecord)
+            .map { OttaiParser.isRecordSane(it) }.all { it })
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 2))
+        deliver(page, live = false, source = "notify")
+        assertEquals(listOf(OttaiBleManager.HistoryHole(front, front + 2, 1)), get("historyHoles"))
+    }
+
+    @Test
+    fun paddingAfterTheLastRecordDoesNotMakeAColdFrameDoubtful() {
+        val front = 4320
+        useFormula(sensorMinutes = front + 6)
+        deliver(eightBytePage(front, 3, raw = 12_000, centi = 900) + ByteArray(8), live = false, source = "notify")
+        assertEquals(front + 2, get("lastDataNo"))
     }
 
     @Test
@@ -239,7 +310,7 @@ class OttaiRecordWidthTests {
         deliver(page, live = false, source = "notify")
         assertEquals(-1, get("lastDataNo"))
         assertNull(get("historyWindow"))
-        assertEquals(emptyList<Any>(), get("historyHoles"))
+        assertEquals(listOf(OttaiBleManager.HistoryHole(front, front + 4, 1)), get("historyHoles"))
     }
 
     private fun useFormula(sensorMinutes: Int) = set("materials", OttaiRegistry.DeviceMaterials("",
@@ -261,12 +332,16 @@ class OttaiRecordWidthTests {
     }.toByteArray()
 
     /** 9-byte records as in the low-current fixture: current, four bytes, voltage, temperature. */
-    private fun nineBytePage(front: Int, count: Int, raw: Int, centi: Int) = java.io.ByteArrayOutputStream().apply {
+    private fun nineBytePage(front: Int, count: Int, raw: Int, centi: Int) = nineBytePage(front, List(count) { raw }, centi)
+    private fun nineBytePage(front: Int, raws: List<Int>, centi: Int) = java.io.ByteArrayOutputStream().apply {
         write(header(front))
-        repeat(count) {
+        raws.forEach { raw ->
             write(le(raw)); write(byteArrayOf(0x44, 0xE0.toByte(), 0x89.toByte(), 0x8A.toByte(), 0x13)); write(le(centi))
         }
     }.toByteArray()
+
+    /** A live notify of a 9-byte sensor: one record and seven bytes of padding. */
+    private fun nineByteNotify(dataNo: Int, raw: Int, centi: Int) = nineBytePage(dataNo, 1, raw, centi) + ByteArray(7)
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun deliver(payload: ByteArray, live: Boolean, source: String, beforeHandler: () -> Unit = {}) {

@@ -39,12 +39,24 @@ object OttaiOutputFilter {
 
     /**
      * A record read at the wrong width can decode 0-15 C (voltage or current bytes taken for the
-     * temperature), so [isMisframedFrame] counts a record as passing only from here up, and in a
-     * frame of several records of which three in four or fewer pass the vendor gate (raw and
-     * upper temperature), a colder record is not believed at all. A single record, or a frame
-     * that holds together, keeps the hard gate's 0 C floor.
+     * temperature), so [isMisframedFrame] counts a record as passing only from here up, and a
+     * colder record is believed only once its frame is shown to be cut at its real width (see
+     * [isTemperatureContinuous]). Then it keeps the hard gate's 0 C floor.
      */
     const val MISFRAMED_COUNTED_MIN_TEMPERATURE_C = 15.0
+
+    /**
+     * Largest change of temperature from one record to the next in a frame cut at its real width.
+     * The trace changes 0.1 C a record; cut at the wrong width, neighbouring slots take their
+     * temperature from different bytes (voltage, runtime, current) and scatter by tens of degrees.
+     */
+    const val MAX_TEMPERATURE_STEP_C = 3.0
+
+    /** True when [records], padding left out, read as one slowly changing temperature. */
+    fun isTemperatureContinuous(records: List<OttaiRecord>): Boolean =
+        records.size >= 2 && records.zipWithNext().all { (a, b) ->
+            abs(a.temperatureC - b.temperatureC) <= MAX_TEMPERATURE_STEP_C
+        }
 
     /**
      * True when a history frame is almost certainly decoded at the wrong record width.
