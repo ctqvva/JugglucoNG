@@ -34,6 +34,7 @@ import kotlin.math.abs
 import tk.glucodata.Applic
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.HistoryOperationCompletion
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.HistoryWriteOutcome
 import tk.glucodata.LiveReadingLanes
@@ -52,16 +53,73 @@ internal data class OttaiCurrentReadingDecision(
     val previousDisplayedHighWaterMs: Long,
     val displayAdvanced: Boolean,
     val publishCurrent: Boolean,
+    val persistReading: Boolean,
+    val replacesProvisionalTail: Boolean,
+    val provisionalTimestampToReplaceMs: Long,
 )
+
+internal data class OttaiProvisionalHistoryPoint(
+    val dataNo: Int,
+    val timestampMs: Long,
+    val mgdl: Float,
+)
+
+internal data class OttaiProvisionalHistoryRepair(
+    val dataNos: IntArray,
+    val provisionalTimestamps: LongArray,
+    val correctedTimestamps: LongArray,
+    val valuesMgdl: FloatArray,
+    val rawValuesMgdl: FloatArray,
+)
+
+internal fun buildOttaiProvisionalHistoryRepair(
+    provisional: Collection<OttaiProvisionalHistoryPoint>,
+    correctedDataNo: Int,
+    provisionalTimestampMs: Long,
+    correctedTimestampMs: Long,
+    correctedMgdl: Float,
+    intervalMs: Long = 60_000L,
+): OttaiProvisionalHistoryRepair? {
+    if (correctedDataNo < 0 || provisionalTimestampMs <= 0L || correctedTimestampMs <= 0L ||
+        !correctedMgdl.isFinite() || correctedMgdl <= 0f || intervalMs <= 0L
+    ) return null
+
+    val byDataNo = LinkedHashMap<Int, OttaiProvisionalHistoryPoint>()
+    provisional.filter { it.dataNo >= 0 && it.timestampMs > 0L && it.mgdl.isFinite() && it.mgdl > 0f }
+        .forEach { byDataNo[it.dataNo] = it }
+    // The live record is authoritative for both its old provisional slot and its corrected value.
+    byDataNo[correctedDataNo] = OttaiProvisionalHistoryPoint(
+        correctedDataNo,
+        provisionalTimestampMs,
+        correctedMgdl,
+    )
+    val points = byDataNo.values.sortedBy { it.dataNo }
+    if (points.isEmpty()) return null
+    val corrected = LongArray(points.size) { index ->
+        correctedTimestampMs + (points[index].dataNo - correctedDataNo).toLong() * intervalMs
+    }
+    if (corrected.any { it <= 0L }) return null
+    return OttaiProvisionalHistoryRepair(
+        dataNos = IntArray(points.size) { points[it].dataNo },
+        provisionalTimestamps = LongArray(points.size) { points[it].timestampMs },
+        correctedTimestamps = corrected,
+        valuesMgdl = FloatArray(points.size) { points[it].mgdl },
+        rawValuesMgdl = FloatArray(points.size),
+    )
+}
 
 /** Stateful display/publication transition used by the manager and path-level tests. */
 internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) {
     private var displayedHighWaterMs = 0L
+    private var displayedDataNo = -1
+    private var displayedFromHistory = false
     private var publishedHighWaterMs = initialPublishedHighWaterMs.coerceAtLeast(0L)
+    private val pendingPublications = mutableSetOf<Long>()
 
     @Synchronized
     fun restorePublishedHighWater(highWaterMs: Long) {
         publishedHighWaterMs = highWaterMs.coerceAtLeast(0L)
+        pendingPublications.clear()
     }
 
     /**
@@ -74,22 +132,52 @@ internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) 
         live: Boolean,
         receivedAtMs: Long,
         sampleMs: Long,
-        persist: (Long) -> Unit = {},
+        dataNo: Int,
         onDisplayAdvance: () -> Unit = {},
     ): OttaiCurrentReadingDecision {
         val previousDisplayed = displayedHighWaterMs
         val freshLive = live && OttaiBleManager.isFreshLiveSample(receivedAtMs, sampleMs)
-        val publishCurrent = freshLive && sampleMs > publishedHighWaterMs
-        if (publishCurrent) {
-            persist(sampleMs)
-            publishedHighWaterMs = sampleMs
-        }
-        val displayAdvanced = sampleMs >= previousDisplayed && (!live || freshLive)
+        val replacesProvisionalTail = freshLive &&
+            displayedFromHistory &&
+            dataNo >= 0 &&
+            dataNo >= displayedDataNo &&
+            previousDisplayed > 0L &&
+            sampleMs < previousDisplayed
+        val publishCurrent = freshLive &&
+            sampleMs > publishedHighWaterMs &&
+            pendingPublications.add(sampleMs)
+        // publishCurrent is only an in-memory claim. The durable watermark is committed after
+        // the shared realtime gate confirms that alerts/exchange/voice actually received it.
+        val displayAdvanced = replacesProvisionalTail ||
+            (sampleMs >= previousDisplayed && (!live || freshLive))
         if (displayAdvanced) {
             onDisplayAdvance()
             displayedHighWaterMs = sampleMs
+            displayedDataNo = dataNo
+            displayedFromHistory = !live
         }
-        return OttaiCurrentReadingDecision(previousDisplayed, displayAdvanced, publishCurrent)
+        val persistReading = !live ||
+            (freshLive && (sampleMs > previousDisplayed || replacesProvisionalTail))
+        return OttaiCurrentReadingDecision(
+            previousDisplayed,
+            displayAdvanced,
+            publishCurrent,
+            persistReading,
+            replacesProvisionalTail,
+            previousDisplayed.takeIf { replacesProvisionalTail } ?: 0L,
+        )
+    }
+
+    /** Commit a publication claim only after the shared realtime delivery path accepted it. */
+    @Synchronized
+    fun completePublication(
+        sampleMs: Long,
+        delivered: Boolean,
+        persist: (Long) -> Unit = {},
+    ) {
+        if (!pendingPublications.remove(sampleMs) || !delivered || sampleMs <= publishedHighWaterMs) return
+        persist(sampleMs)
+        publishedHighWaterMs = sampleMs
     }
 }
 
@@ -216,6 +304,8 @@ class OttaiBleManager(
         // back as; see fastReArmBounced.
         private const val GATT_ERROR_STATUS = 133
         private const val FAST_REARM_BOUNCE_WINDOW_MS = 2_000L
+        private const val FAST_PROVISIONAL_REPAIR_ATTEMPTS = 3
+        private const val PROVISIONAL_REPAIR_RETRY_MS = 30_000L
         private const val MTU = 247
         private const val MTU_SETTLE_BEFORE_DISCOVERY_MS = 1_250L
         private const val MTU_CALLBACK_FALLBACK_MS = 2_500L
@@ -267,6 +357,9 @@ class OttaiBleManager(
         // cap has to stay clear of what a normal session produces: up to
         // MAX_HISTORY_GAP_RANGES diff windows plus whatever the chunk watchdog records.
         private const val MAX_HISTORY_HOLES = 32
+        // Deferred native mirrors wait only for the first reliable anchor, but a full-sensor
+        // backfill can arrive before it. Past this the oldest records are dropped, as before.
+        private const val MAX_DEFERRED_HISTORY_RECORDS = 45_000
         // Diffing the sensor's records against the local store yields the windows that are
         // genuinely missing. Two windows separated by fewer than this many stored records are
         // merged: one slightly redundant request costs less air time than a second round trip.
@@ -949,6 +1042,9 @@ class OttaiBleManager(
         val displayValue: Float,
         val publishCurrent: Boolean,
         val persist: Boolean,
+        val replacesProvisionalTail: Boolean,
+        val correctsProvisionalHistory: Boolean,
+        val provisionalTimestampToReplaceMs: Long,
         val dataNo: Int,
         val temperatureC: Float,
     )
@@ -976,6 +1072,9 @@ class OttaiBleManager(
             Natives.addGlucoseStreamBatchWithTemp(timestampsSec, glucose, temperaturesC, sensorId)
         },
     )
+    // dataNos whose native history mirror was deferred while the stream anchor was provisional.
+    // Re-requested from the hole ledger once a reliable anchor exists. Guarded by nativeMirrorLock.
+    private val deferredHistoryMirrorDataNos = LinkedHashSet<Int>()
     // Recent abnormal-disconnect timestamps (status!=0), pruned to UNSTABLE_LINK_WINDOW_MS;
     // feeds the fast-params hold and is only touched under its own lock (binder threads).
     private val abnormalDropAtMs = ArrayDeque<Long>()
@@ -3413,14 +3512,19 @@ class OttaiBleManager(
      * handler, in arrival order: handing records to the store writes a file, which the BLE
      * callback must not wait for.
      */
-    private fun finishHistoryFrame(readings: List<EmittedReading>, frame: HistoryFrameStates, receivedAtMs: Long) {
+    private fun finishHistoryFrame(
+        readings: List<EmittedReading>,
+        frame: HistoryFrameStates,
+        receivedAtMs: Long,
+        provisionalDating: Boolean,
+    ) {
         if (stop) return
         if (readings.isEmpty()) {
             continueHistoryAfterPayload(frame)
             return
         }
         var settled = frame
-        if (!storeDecodedReadings(readings, live = false)) {
+        if (!storeDecodedReadings(readings, live = false, provisionalDating = provisionalDating)) {
             // Not safely taken by the store: the window must not close over these as delivered.
             val refused = readings.mapTo(HashSet()) { it.dataNo }
             settled = HistoryFrameStates(frame.window, frame.arrived, frame.settled.filterNot { it in refused })
@@ -3543,7 +3647,11 @@ class OttaiBleManager(
             HistoryFrameStates(requestedWindow, plausible.map { r -> r.record.dataNo }, it)
         }
         if (historyStates != null) {
-            handler.post { finishHistoryFrame(emittedReadings, historyStates, receivedAtMs) }
+            // The frame is dated now, but stored later on the handler. If a live callback
+            // makes the anchor reliable in between, this record of the dating it actually got
+            // keeps it from being written as if it had been reliable all along.
+            val provisionalDating = streamStartTimeMs > 0L && !streamStartReliable
+            handler.post { finishHistoryFrame(emittedReadings, historyStates, receivedAtMs, provisionalDating) }
             return
         }
         if (emittedReadings.isNotEmpty()) {
@@ -3632,6 +3740,9 @@ class OttaiBleManager(
         }
         repairAheadLastDataNoIfNeeded(r.record.dataNo, live)
         val advancesDataNo = r.record.dataNo > lastDataNo
+        val provisionalStartBeforeLive = streamStartTimeMs.takeIf {
+            live && it > 0L && !streamStartReliable
+        } ?: 0L
         var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs)
         if (sampleMs <= 0L) {
             Log.w(TAG, "no active-time anchor — skipping emit dataNo=${r.record.dataNo}")
@@ -3675,9 +3786,7 @@ class OttaiBleManager(
             live = live,
             receivedAtMs = receivedAtMs,
             sampleMs = sampleMs,
-            persist = { claimedMs ->
-                Applic.app?.let { OttaiRegistry.saveLastPublishedGlucoseAtMs(it, SerialNumber.orEmpty(), claimedMs) }
-            },
+            dataNo = r.record.dataNo,
             onDisplayAdvance = {
                 lastGlucoseAtMs = sampleMs
                 lastGlucoseMmol = mmol
@@ -3685,20 +3794,35 @@ class OttaiBleManager(
                 lastRawCurrent = r.record.rawCurrent.toFloat()
             },
         )
+        val provisionalAnchorShifted = provisionalStartBeforeLive > 0L &&
+            streamStartReliable &&
+            streamStartTimeMs != provisionalStartBeforeLive
+        val correctsProvisionalHistory = currentDecision.replacesProvisionalTail || provisionalAnchorShifted
+        if (correctsProvisionalHistory) {
+            provisionalCorrectionInFlight = true
+        }
+        val provisionalTimestampToReplaceMs = if (
+            correctsProvisionalHistory && provisionalStartBeforeLive > 0L
+        ) {
+            provisionalStartBeforeLive + r.record.dataNo.toLong() * RECORD_INTERVAL_MS
+        } else {
+            currentDecision.provisionalTimestampToReplaceMs
+        }
         rememberAcceptedReading(r, mmol, sampleMs)
         if (live) correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
         // lag = arrival minus sample time: tells a late delivery from a misdated record.
         Log.i(TAG, "BG dataNo=${r.record.dataNo} mmol=%.2f mgdl=%.0f raw=%d T=%.1f lag=%ds".format(
             mmol, mgdl, r.record.rawCurrent, r.record.temperatureC, (receivedAtMs - sampleMs) / 1000L))
-        val shouldPersist = !live ||
-            (freshLiveSample && sampleMs > currentDecision.previousDisplayedHighWaterMs)
         return EmittedReading(
             sampleMs = sampleMs,
             mgdl = mgdl,
             displayValue = if (Applic.unit == 1) mmol else mgdl,
             publishCurrent = currentDecision.publishCurrent,
-            persist = shouldPersist,
+            persist = currentDecision.persistReading || (freshLiveSample && provisionalAnchorShifted),
+            replacesProvisionalTail = currentDecision.replacesProvisionalTail,
+            correctsProvisionalHistory = correctsProvisionalHistory,
+            provisionalTimestampToReplaceMs = provisionalTimestampToReplaceMs,
             dataNo = r.record.dataNo,
             temperatureC = r.record.temperatureC.toFloat(),
         )
@@ -3964,15 +4088,38 @@ class OttaiBleManager(
     }
 
     /** False when the store refused the readings outright; see [onHistoryNotStored] for a later failure. */
-    private fun storeDecodedReadings(readings: List<EmittedReading>, live: Boolean): Boolean {
+    private fun storeDecodedReadings(
+        readings: List<EmittedReading>,
+        live: Boolean,
+        provisionalDating: Boolean = false,
+    ): Boolean {
         val id = SerialNumber ?: return true
+        // A frame decoded against the provisional anchor keeps that dating even if a live
+        // callback has since made the anchor reliable: write it where the reliable anchor
+        // says it belongs instead of letting it look reliable after the fact.
+        val effective = if (provisionalDating && !live && streamStartReliable && streamStartTimeMs > 0L) {
+            readings.map { reading ->
+                reading.copy(sampleMs = streamStartTimeMs + reading.dataNo.toLong() * RECORD_INTERVAL_MS)
+            }
+        } else {
+            readings
+        }
         // Temperature is keyed by sample time and deduped on write, so keep it for every
         // accepted reading — a live sample whose glucose is a re-send of one already in
         // Room still carries a temperature the stats card wants.
-        storeTemperatures(id, readings)
-        val toPersist = readings.filter { it.persist }
+        storeTemperatures(id, effective)
+        val toPersist = effective.filter { it.persist }
         if (toPersist.isEmpty()) return true
         var accepted = true
+        val correction = toPersist.lastOrNull { live && it.correctsProvisionalHistory }
+        if (correction != null) {
+            if (HistoryRepositoryAccess.isRegistered()) {
+                queueProvisionalHistoryCorrection(id, correction)
+            } else {
+                // Wear has no Room bridge; there is no provisional row to repair there.
+                provisionalCorrectionInFlight = false
+            }
+        }
         // Tell the watch's ownership claim that this process decoded a live
         // reading over its own connection. Without this the claim never leaves
         // "requesting", so after a handoff the watch reads the sensor while the
@@ -3981,17 +4128,36 @@ class OttaiBleManager(
             toPersist.maxByOrNull { it.sampleMs }
                 ?.let { markLocalReadingAccepted(it.sampleMs) }
         }
-        if (live && toPersist.size == 1) {
+        if (live && toPersist.size == 1 && correction == null) {
             val reading = toPersist.single()
             HistorySyncAccess.storeCurrentReadingAsync(reading.sampleMs, reading.mgdl, 0f, 0f, id)
-        } else {
+        } else if (!live) {
             val timestamps = LongArray(toPersist.size) { index -> toPersist[index].sampleMs }
             val values = FloatArray(toPersist.size) { index -> toPersist[index].mgdl }
             // Ottai rawCurrent is an electrode/current diagnostic, not raw glucose mg/dL.
             val rawValues = FloatArray(toPersist.size) { 0f }
-            accepted = HistorySyncAccess.submitSensorHistoryBatch(id, timestamps, values, rawValues) { outcome ->
-                if (outcome == HistoryWriteOutcome.FAILED) onHistoryNotStored(toPersist.map { it.dataNo })
-            } != HistoryWriteOutcome.FAILED
+            if (nativePresenceStartTimeMs() <= 0L && HistoryRepositoryAccess.isRegistered()) {
+                noteProvisionalHistoryWriteStarted(toPersist)
+                HistorySyncAccess.storeSensorHistoryBatchWithCompletionAsync(
+                    id,
+                    timestamps,
+                    values,
+                    rawValues,
+                    HistoryOperationCompletion { stored ->
+                        if (!stored) {
+                            // The frame is already settled off the hole ledger; put it back so
+                            // a bounded retry can still recover these records.
+                            val failed = toPersist.map { it.dataNo }
+                            handler.post { onHistoryNotStored(failed) }
+                        }
+                        onProvisionalHistoryWriteFinished(id, stored)
+                    },
+                )
+            } else {
+                accepted = HistorySyncAccess.submitSensorHistoryBatch(id, timestamps, values, rawValues) { outcome ->
+                    if (outcome == HistoryWriteOutcome.FAILED) onHistoryNotStored(toPersist.map { it.dataNo })
+                } != HistoryWriteOutcome.FAILED
+            }
             mirrorHistoryIntoNative(id, toPersist)
         }
         if (live) readings.lastOrNull { it.publishCurrent }?.let {
@@ -4023,6 +4189,22 @@ class OttaiBleManager(
         synchronized(nativeMirrorLock) {
             if (stop) return
             if (readings.isEmpty()) return
+            // A provisional stream anchor can move when the first reliable live frame arrives.
+            // Native poll time is a realtime high-water mark and cannot safely contain rows dated
+            // from that provisional anchor: they would reject the corrected live callback as stale.
+            if (nativePresenceStartTimeMs() <= 0L) {
+                // Wear keeps no Room history, so nothing can replay this batch later: remember
+                // it and ask the sensor for it again once the anchor can date it reliably.
+                if (!HistoryRepositoryAccess.isRegistered()) {
+                    readings.forEach { deferredHistoryMirrorDataNos.add(it.dataNo) }
+                    while (deferredHistoryMirrorDataNos.size > MAX_DEFERRED_HISTORY_RECORDS) {
+                        deferredHistoryMirrorDataNos.remove(deferredHistoryMirrorDataNos.first())
+                    }
+                }
+                Log.i(TAG, "defer native history mirror until the stream anchor is reliable")
+                return
+            }
+            flushDeferredHistoryMirror()
             runCatching {
                 ensureNativePresenceShell("history-mirror")
                 val stored = nativeGlucoseMirror.mirrorHistory(
@@ -4059,14 +4241,172 @@ class OttaiBleManager(
                     Natives.wakestreamonly()
                     // The shell is sized and the start is known by the time a live write lands, so
                     // this is the first safe moment to close whatever native is missing.
-                    handler.post { reconcileNativeFromRoom(id) }
+                    if (!provisionalCorrectionInFlight) {
+                        handler.post { reconcileNativeFromRoom(id) }
+                    } else {
+                        handler.post { retryProvisionalHistoryRepair(id) }
+                    }
                 }
             }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }
+            if (streamStartReliable) flushDeferredHistoryMirror()
         }
+    }
+
+    /**
+     * Puts history whose native mirror was deferred back on the hole ledger, so the sensor
+     * delivers it again now that a reliable anchor can date it. Wear has no Room retime to
+     * repair it afterwards; on the phone the provisional history is already stored and repaired.
+     */
+    private fun flushDeferredHistoryMirror() {
+        if (deferredHistoryMirrorDataNos.isEmpty()) return
+        if (!streamStartReliable || streamStartTimeMs <= 0L) return
+        val dataNos = deferredHistoryMirrorDataNos.toList()
+        deferredHistoryMirrorDataNos.clear()
+        handler.post { reRequestDeferredHistory(dataNos) }
+    }
+
+    private fun reRequestDeferredHistory(dataNos: List<Int>) {
+        if (stop) return
+        val ranges = contiguousRanges(dataNos)
+        synchronized(historyHolesLock) {
+            for (range in ranges) deferHoleLedger(historyHoles, range.start, range.endExclusive)
+            persistHistoryHoles()
+        }
+        Log.i(TAG, "re-requesting ${ranges.size} deferred history range(s) after a reliable anchor")
+        scheduleHoleRetry()
     }
 
     // Once per sensor per process. See reconcileNativeFromRoom.
     @Volatile private var nativeReconciledFor: String? = null
+    @Volatile private var provisionalCorrectionInFlight = false
+
+    private val provisionalHistoryLock = Any()
+    private val provisionalHistoryByDataNo = LinkedHashMap<Int, OttaiProvisionalHistoryPoint>()
+    private var provisionalHistoryWritesInFlight = 0
+    private var pendingProvisionalCorrection: EmittedReading? = null
+    private var provisionalRepairScheduled = false
+    private var provisionalRepairAttempts = 0
+    private var provisionalRepairRetry: Runnable? = null
+
+    private fun noteProvisionalHistoryWriteStarted(readings: List<EmittedReading>) {
+        synchronized(provisionalHistoryLock) {
+            readings.forEach { reading ->
+                provisionalHistoryByDataNo[reading.dataNo] = OttaiProvisionalHistoryPoint(
+                    reading.dataNo,
+                    reading.sampleMs,
+                    reading.mgdl,
+                )
+            }
+            provisionalHistoryWritesInFlight++
+        }
+    }
+
+    private fun onProvisionalHistoryWriteFinished(id: String, stored: Boolean) {
+        handler.post {
+            val repair = synchronized(provisionalHistoryLock) {
+                if (provisionalHistoryWritesInFlight > 0) provisionalHistoryWritesInFlight--
+                takeProvisionalHistoryRepairLocked()
+            }
+            if (!stored) Log.e(TAG, "provisional Room history write failed for $id")
+            if (repair != null) {
+                startProvisionalHistoryRepair(id, repair)
+            } else if (stored && !provisionalCorrectionInFlight) {
+                requestNativeReconcileAfterRoomWrite(id)
+            }
+        }
+    }
+
+    private fun queueProvisionalHistoryCorrection(id: String, corrected: EmittedReading) {
+        val repair = synchronized(provisionalHistoryLock) {
+            if (pendingProvisionalCorrection == null) provisionalRepairAttempts = 0
+            pendingProvisionalCorrection = corrected
+            takeProvisionalHistoryRepairLocked()
+        }
+        if (repair != null) startProvisionalHistoryRepair(id, repair)
+    }
+
+    private fun takeProvisionalHistoryRepairLocked(): OttaiProvisionalHistoryRepair? {
+        if (provisionalHistoryWritesInFlight > 0 || provisionalRepairScheduled) return null
+        val corrected = pendingProvisionalCorrection ?: return null
+        val repair = buildOttaiProvisionalHistoryRepair(
+            provisional = provisionalHistoryByDataNo.values,
+            correctedDataNo = corrected.dataNo,
+            provisionalTimestampMs = corrected.provisionalTimestampToReplaceMs,
+            correctedTimestampMs = corrected.sampleMs,
+            correctedMgdl = corrected.mgdl,
+            intervalMs = RECORD_INTERVAL_MS,
+        ) ?: return null
+        provisionalRepairRetry?.let { handler.removeCallbacks(it) }
+        provisionalRepairRetry = null
+        provisionalRepairScheduled = true
+        provisionalRepairAttempts = (provisionalRepairAttempts + 1).coerceAtMost(FAST_PROVISIONAL_REPAIR_ATTEMPTS)
+        return repair
+    }
+
+    private fun startProvisionalHistoryRepair(id: String, repair: OttaiProvisionalHistoryRepair) {
+        Log.w(TAG, "retiming ${repair.correctedTimestamps.size} provisional history readings for $id")
+        HistorySyncAccess.replaceProvisionalHistoryAsync(
+            id,
+            repair.provisionalTimestamps,
+            repair.correctedTimestamps,
+            repair.valuesMgdl,
+            repair.rawValuesMgdl,
+            HistoryOperationCompletion { stored ->
+                handler.post {
+                    if (stop || SerialNumber != id) return@post
+                    val retryDelayMs = synchronized(provisionalHistoryLock) {
+                        provisionalRepairScheduled = false
+                        if (stored) {
+                            provisionalHistoryByDataNo.clear()
+                            pendingProvisionalCorrection = null
+                            provisionalRepairAttempts = 0
+                            provisionalCorrectionInFlight = false
+                        }
+                        if (provisionalRepairAttempts < FAST_PROVISIONAL_REPAIR_ATTEMPTS) 1_000L
+                        else PROVISIONAL_REPAIR_RETRY_MS
+                    }
+                    if (stored) {
+                        Applic.app?.let { context ->
+                            runCatching {
+                                OttaiRegistry.retimeTemperatureHistory(
+                                    context,
+                                    id,
+                                    repair.dataNos,
+                                    repair.provisionalTimestamps,
+                                    repair.correctedTimestamps,
+                                )
+                            }.onFailure { Log.stack(TAG, "retime Ottai temperature", it) }
+                        }
+                        requestNativeReconcileAfterRoomWrite(id)
+                    } else {
+                        Log.e(TAG, "provisional history retime failed for $id")
+                        // Keep the correction barrier until Room is repaired, but never rely
+                        // on another BLE frame to recover. After the fast retries, keep one
+                        // slow retry pending even when the sensor has stopped sending data.
+                        val retry = Runnable { retryProvisionalHistoryRepair(id) }
+                        provisionalRepairRetry = retry
+                        handler.postDelayed(retry, retryDelayMs)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun retryProvisionalHistoryRepair(id: String) {
+        if (stop || SerialNumber != id) return
+        val repair = synchronized(provisionalHistoryLock) { takeProvisionalHistoryRepairLocked() }
+        if (repair != null) startProvisionalHistoryRepair(id, repair)
+    }
+
+    private fun requestNativeReconcileAfterRoomWrite(
+        id: String,
+    ) {
+        handler.post {
+            if (SerialNumber != id || provisionalCorrectionInFlight) return@post
+            nativeReconciledFor = null
+            reconcileNativeFromRoom(id)
+        }
+    }
 
     /**
      * Fill native poll storage from Room.
@@ -4085,6 +4425,7 @@ class OttaiBleManager(
      */
     private fun reconcileNativeFromRoom(id: String) {
         if (stop) return
+        if (provisionalCorrectionInFlight) return
         if (nativeReconciledFor == id) return
         val startMs = nativePresenceStartTimeMs()
         if (startMs <= 0L) return
@@ -4133,11 +4474,12 @@ class OttaiBleManager(
     }
 
     private fun publishCurrentReading(reading: EmittedReading) {
-        val id = SerialNumber ?: return
-        if (!reading.displayValue.isFinite() || reading.displayValue <= 0f) return
-        // Ottai's formula glucose is still stock data: adjustGlucose does not include
-        // this app's user calibration. The external float API expects a resolved value.
-        // Resolve before publishing, including when the asynchronous Room write is pending.
+        val id = SerialNumber
+        if (id.isNullOrBlank() || !reading.displayValue.isFinite() || reading.displayValue <= 0f) {
+            currentReadingState.completePublication(reading.sampleMs, delivered = false)
+            return
+        }
+        // Ottai's formula glucose is stock data; resolve the incoming value before publishing.
         // rawCurrent is an electrode diagnostic, so there is no raw glucose lane here.
         val display = CurrentDisplaySource.resolveIncomingReading(
             reading = LiveReadingLanes.stock(reading.displayValue, Float.NaN),
@@ -4147,7 +4489,11 @@ class OttaiBleManager(
             sensorGen = SENSOR_GEN,
             source = "ottai-live",
             preferIncomingSample = true,
-        ) ?: return
+        )
+        if (display == null) {
+            currentReadingState.completePublication(reading.sampleMs, delivered = false)
+            return
+        }
         markLocalReadingAccepted(reading.sampleMs)
         SuperGattCallback.processExternalCurrentReading(
             id,
@@ -4156,6 +4502,11 @@ class OttaiBleManager(
             display.timeMillis,
             SENSOR_GEN,
         )
+        currentReadingState.completePublication(reading.sampleMs, delivered = true) { publishedMs ->
+            Applic.app?.let { context ->
+                OttaiRegistry.saveLastPublishedGlucoseAtMs(context, id, publishedMs)
+            }
+        }
         Log.i(TAG, "current publish sec=${display.timeMillis / 1000L} display=%.2f stockMgdl=%.1f".format(display.primaryValue, reading.mgdl))
     }
 

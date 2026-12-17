@@ -53,6 +53,8 @@ object OttaiRegistry {
     private const val LEGACY_ACTIVATED_MAXACTIVE_PREFIX = "ottai_activated_maxactive_"
     // ~1 min cadence: 9000 samples is about 6 days of temperature, matching Anytime.
     private const val TEMPERATURE_HISTORY_LIMIT = 9000
+    // Appends run on BLE callbacks, the retime on the driver handler: both rewrite the same key.
+    private val temperatureHistoryLock = Any()
 
     data class SensorRecord(
         val sensorId: String, // canonical cloud id used by server + BLE auth
@@ -805,7 +807,15 @@ object OttaiRegistry {
     private fun isPlausibleTemperature(t: Float): Boolean = t.isFinite() && t > -20f && t < 80f
 
     @JvmStatic
-    fun loadTemperatureHistory(c: Context, id: String): List<TemperatureRecord> {
+    fun loadTemperatureHistory(c: Context, id: String): List<TemperatureRecord> =
+        loadTemperatureRecords(c, id).distinctBy { it.timestampMs }
+
+    /**
+     * Every stored sample, including two that briefly share a minute: a corrected live sample
+     * and the provisional neighbour it lands on are both kept until the retime moves one of
+     * them, so neither loses its temperature.
+     */
+    private fun loadTemperatureRecords(c: Context, id: String): List<TemperatureRecord> {
         val key = OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX + OttaiConstants.canonicalSensorId(id)
         val encoded = prefs(c).getString(key, null).orEmpty()
         if (encoded.isBlank()) return emptyList()
@@ -820,25 +830,105 @@ object OttaiRegistry {
             if (timestampMs <= 0L || !isPlausibleTemperature(temperatureC)) return@forEach
             out.add(TemperatureRecord(dataNo, timestampMs, temperatureC))
         }
-        return out.distinctBy { it.timestampMs }.sortedBy { it.timestampMs }
+        return out.distinctBy { it.dataNo to it.timestampMs }.sortedBy { it.timestampMs }
     }
 
     @JvmStatic
     fun appendTemperatureHistory(c: Context, id: String, records: Collection<TemperatureRecord>) {
         if (records.isEmpty()) return
-        val key = OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX + OttaiConstants.canonicalSensorId(id)
-        val merged = (loadTemperatureHistory(c, id).asSequence() + records.asSequence())
+        synchronized(temperatureHistoryLock) {
+            // Newest first: a sample that lands on a minute already held (the provisional
+            // neighbour of a corrected live sample) is the authoritative value for it. The
+            // neighbour is not dropped: it keeps its own (dataNo, timestamp) entry until the
+            // retime moves it.
+            val merged = (records.asSequence() + loadTemperatureRecords(c, id).asSequence())
+                .filter { it.timestampMs > 0L && isPlausibleTemperature(it.temperatureC) }
+                .distinctBy { it.dataNo to it.timestampMs }
+                .sortedBy { it.timestampMs }
+                .toList()
+                .takeLast(TEMPERATURE_HISTORY_LIMIT)
+            saveTemperatureHistory(c, id, merged)
+        }
+    }
+
+    /**
+     * Move temperature records onto the corrected timeline of the glucose samples they belong
+     * to. [dataNos], [provisionalTimestampsMs] and [correctedTimestampsMs] are the same
+     * per-sample mapping the provisional history retime uses, so the stats temperature chart
+     * keeps matching the corrected glucose range instead of filtering the old provisional
+     * timestamps out. Matching the old timestamp too keeps a wrapped `dataNo` from moving an
+     * older sample of the same number.
+     */
+    @JvmStatic
+    fun retimeTemperatureHistory(
+        c: Context,
+        id: String,
+        dataNos: IntArray,
+        provisionalTimestampsMs: LongArray,
+        correctedTimestampsMs: LongArray,
+    ) {
+        synchronized(temperatureHistoryLock) {
+            val records = loadTemperatureRecords(c, id)
+            if (records.isEmpty()) return
+            val retimed = retimeTemperatureRecords(records, dataNos, provisionalTimestampsMs, correctedTimestampsMs)
+            if (retimed == records) return
+            saveTemperatureHistory(c, id, retimed)
+        }
+    }
+
+    internal fun retimeTemperatureRecords(
+        records: List<TemperatureRecord>,
+        dataNos: IntArray,
+        provisionalTimestampsMs: LongArray,
+        correctedTimestampsMs: LongArray,
+    ): List<TemperatureRecord> {
+        if (records.isEmpty() || dataNos.isEmpty() ||
+            dataNos.size != provisionalTimestampsMs.size ||
+            dataNos.size != correctedTimestampsMs.size
+        ) {
+            return records
+        }
+        val mapping = HashMap<Int, Pair<Long, Long>>(dataNos.size)
+        dataNos.forEachIndexed { index, dataNo ->
+            val oldTimestampMs = provisionalTimestampsMs[index]
+            val timestampMs = correctedTimestampsMs[index]
+            if (dataNo >= 0 && oldTimestampMs > 0L && timestampMs > 0L) {
+                mapping[dataNo] = oldTimestampMs to timestampMs
+            }
+        }
+        if (mapping.isEmpty()) return records
+        val correctedTimestamps = mapping.values.mapTo(HashSet()) { it.second }
+        val moved = records.filter { record ->
+            val target = mapping[record.dataNo]
+            target != null && record.timestampMs == target.first
+        }
+        val kept = records.filter { record ->
+            val target = mapping[record.dataNo]
+            when {
+                target != null && record.timestampMs == target.first -> false
+                // An unrelated record sitting on a corrected minute yields to it; the
+                // correcting sample itself carries the dataNo that maps to that minute.
+                record.timestampMs in correctedTimestamps &&
+                    (target == null || target.second != record.timestampMs) -> false
+                else -> true
+            }
+        }
+        return (kept + moved.map { it.copy(timestampMs = mapping.getValue(it.dataNo).second) })
             .filter { it.timestampMs > 0L && isPlausibleTemperature(it.temperatureC) }
             .distinctBy { it.timestampMs }
             .sortedBy { it.timestampMs }
-            .toList()
-            .takeLast(TEMPERATURE_HISTORY_LIMIT)
-        if (merged.isEmpty()) {
-            prefs(c).edit().remove(key).apply()
+    }
+
+    private fun saveTemperatureHistory(c: Context, id: String, records: List<TemperatureRecord>) {
+        val key = OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX + OttaiConstants.canonicalSensorId(id)
+        val bounded = records.takeLast(TEMPERATURE_HISTORY_LIMIT)
+        val editor = prefs(c).edit()
+        if (bounded.isEmpty()) {
+            editor.remove(key).apply()
             return
         }
-        val encoded = buildString(merged.size * 24) {
-            merged.forEach { rec ->
+        val encoded = buildString(bounded.size * 24) {
+            bounded.forEach { rec ->
                 append(rec.dataNo)
                 append(',')
                 append(rec.timestampMs)
@@ -847,7 +937,7 @@ object OttaiRegistry {
                 append(';')
             }
         }
-        prefs(c).edit().putString(key, encoded).apply()
+        editor.putString(key, encoded).apply()
     }
 
     // ---- portable export / import ----

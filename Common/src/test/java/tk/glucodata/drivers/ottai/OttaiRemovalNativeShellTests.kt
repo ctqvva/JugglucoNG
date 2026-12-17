@@ -160,7 +160,7 @@ class OttaiRemovalNativeShellTests {
     private fun reading(): Any {
         val type = OttaiBleManager::class.java.declaredClasses.single { it.simpleName == "EmittedReading" }
         return type.declaredConstructors.single().apply { isAccessible = true }
-            .newInstance(120_000L, 110f, 110f, true, true, 1, 30f)
+            .newInstance(120_000L, 110f, 110f, true, true, true, true, 180_000L, 1, 30f)
     }
 
     private fun mirrorLive(manager: OttaiBleManager) = invoke(manager, "mirrorLiveReadingIntoNative", sensorId, reading())

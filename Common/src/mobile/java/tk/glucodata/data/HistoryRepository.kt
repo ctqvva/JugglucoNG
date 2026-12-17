@@ -23,6 +23,7 @@ import tk.glucodata.HistoryReplaceOutcome
 import tk.glucodata.HistorySourceProvenance
 import tk.glucodata.HistoryWriteListener
 import tk.glucodata.HistoryWriteOutcome
+import tk.glucodata.HistoryOperationCompletion
 import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
@@ -347,7 +348,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 HistoryRepository().deleteReadingsForSensorAfter(resolvedSerial, timestampExclusive)
             }
         }
-        
+
         /**
          * Blocking version for Notify.java that returns tk.glucodata.GlucosePoint.
          * Filters by main sensor serial.
@@ -558,6 +559,56 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             GlucoseReadingSource.SENSOR,
             listener,
         )
+
+        /**
+         * Store one history payload without the coalescing delay and signal only after its Room
+         * transaction has finished. Drivers use this when a follow-up native reconciliation must
+         * observe the rows just accepted from BLE.
+         */
+        @JvmStatic
+        fun storeHistoryBatchWithCompletionAsync(
+            sensorSerial: String,
+            timestamps: LongArray,
+            values: FloatArray,
+            rawValues: FloatArray,
+            completion: HistoryOperationCompletion,
+        ) {
+            historyBatchScope.launch {
+                val stored = runCatching {
+                    storeHistoryBatchWithSourceBlocking(
+                        sensorSerial,
+                        timestamps,
+                        values,
+                        rawValues,
+                        GlucoseReadingSource.SENSOR,
+                    )
+                }.getOrDefault(false)
+                completion.complete(stored)
+            }
+        }
+
+        @JvmStatic
+        fun replaceProvisionalHistoryAsync(
+            sensorSerial: String,
+            provisionalTimestamps: LongArray,
+            correctedTimestamps: LongArray,
+            values: FloatArray,
+            rawValues: FloatArray,
+            completion: HistoryOperationCompletion,
+        ) {
+            historyBatchScope.launch {
+                val stored = runCatching {
+                    HistoryRepository().replaceProvisionalHistory(
+                        sensorSerial,
+                        provisionalTimestamps,
+                        correctedTimestamps,
+                        values,
+                        rawValues,
+                    )
+                }.getOrDefault(false)
+                completion.complete(stored)
+            }
+        }
 
         @JvmStatic
         fun storeHistoryBatchWithSourceAsync(
@@ -1212,6 +1263,144 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 }
             }
         }
+
+    /**
+     * Atomically replace history dated from a provisional Ottai anchor with the same records
+     * dated from its first reliable live anchor. This is an internal correction, not a user
+     * deletion: the discarded timestamps must never enter [DeletedHistoryReading], because a
+     * neighbouring record can legitimately occupy one of those minutes after the anchor moves.
+     * A tombstone the user set on a provisional sample does move with it, so the sample stays
+     * deleted at its corrected minute and the vacated minute is free for its neighbour.
+     */
+    suspend fun replaceProvisionalHistory(
+        sensorSerial: String,
+        provisionalTimestamps: LongArray,
+        correctedTimestamps: LongArray,
+        values: FloatArray,
+        rawValues: FloatArray,
+    ): Boolean {
+        val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
+        if (roomSerial.isBlank() || provisionalTimestamps.isEmpty()) return false
+        if (provisionalTimestamps.size != correctedTimestamps.size ||
+            provisionalTimestamps.size != values.size ||
+            provisionalTimestamps.size != rawValues.size
+        ) {
+            Log.w(TAG, "replaceProvisionalHistory rejected mismatched arrays for $roomSerial")
+            return false
+        }
+
+        val replacementsByTimestamp = LinkedHashMap<Long, Pair<Long, HistoryReading>>()
+        for (index in provisionalTimestamps.indices) {
+            val oldTimestamp = provisionalTimestamps[index]
+            val correctedTimestamp = correctedTimestamps[index]
+            val value = values[index]
+            val rawValue = rawValues[index]
+            if (oldTimestamp <= 0L || correctedTimestamp <= 0L) continue
+            if ((!value.isFinite() || value <= 0f) && (!rawValue.isFinite() || rawValue <= 0f)) continue
+            replacementsByTimestamp[correctedTimestamp] = oldTimestamp to HistoryReading(
+                timestamp = correctedTimestamp,
+                sensorSerial = roomSerial,
+                value = if (value.isFinite()) value else 0f,
+                rawValue = if (rawValue.isFinite()) rawValue else 0f,
+                rate = null,
+                source = GlucoseReadingSource.SENSOR,
+            )
+        }
+        if (replacementsByTimestamp.isEmpty()) return false
+
+        val provisionalSet = provisionalTimestamps.asSequence().filter { it > 0L }.toHashSet()
+        val ticket = batchWriter.ticket()
+        return withContext(Dispatchers.IO) {
+            try {
+                batchWriter.exclusive {
+                    database.withTransaction {
+                        val oldRows = HashMap<Long, HistoryReading>()
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                dao.getSensorReadingsAtTimestamps(roomSerial, timestamps).forEach { row ->
+                                    oldRows[row.timestamp] = row
+                                }
+                            }
+                        // A user deletion follows its sample through the retime: the provisional
+                        // minute's tombstone must neither resurrect the deleted reading at its
+                        // corrected minute nor suppress a neighbour that moves onto that minute.
+                        val deletedProvisional = HashSet<Long>()
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                deletedProvisional.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
+                            }
+                        val deletedCorrected = HashSet<Long>()
+                        replacementsByTimestamp.keys.toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                deletedCorrected.addAll(dao.getDeletedTimestampsForSensor(roomSerial, timestamps))
+                            }
+                        val deletedAt = System.currentTimeMillis()
+                        val movedTombstones = ArrayList<Long>()
+                        val deletedCorrectedTimestamps = ArrayList<Long>()
+                        val corrected = replacementsByTimestamp.values.mapNotNull { (oldTimestamp, incoming) ->
+                            if (oldTimestamp in deletedProvisional) {
+                                movedTombstones.add(oldTimestamp)
+                                deletedCorrectedTimestamps.add(incoming.timestamp)
+                                return@mapNotNull null
+                            }
+                            // A tombstone on a provisional minute belongs to the sample that is
+                            // being moved away from it, not to a neighbour that lands there.
+                            if (incoming.timestamp in deletedCorrected &&
+                                incoming.timestamp !in deletedProvisional
+                            ) {
+                                return@mapNotNull null
+                            }
+                            val old = oldRows[oldTimestamp]
+                            incoming.copy(
+                                source = HistorySourceProvenance.stableSource(old?.source, incoming.source),
+                                firstStoredAt = HistorySourceProvenance.stableFirstStoredAt(
+                                    old?.firstStoredAt,
+                                    incoming.firstStoredAt,
+                                ),
+                            )
+                        }
+                        if (movedTombstones.isNotEmpty()) {
+                            movedTombstones.forEach { timestamp ->
+                                dao.deleteTombstonesAtTimestamp(listOf(roomSerial), timestamp)
+                            }
+                        }
+                        if (deletedCorrectedTimestamps.isNotEmpty()) {
+                            dao.insertDeletedReadings(
+                                deletedCorrectedTimestamps.map {
+                                    DeletedHistoryReading(it, roomSerial, deletedAt)
+                                },
+                            )
+                        }
+                        provisionalTimestamps.asSequence().filter { it > 0L }.distinct().toList()
+                            .chunked(DELETED_TIMESTAMP_QUERY_CHUNK)
+                            .forEach { timestamps ->
+                                dao.deleteSensorReadingsAtTimestamps(roomSerial, timestamps)
+                            }
+                        if (corrected.isNotEmpty()) dao.insertAll(corrected)
+                    }
+                    // A direct write like replaceSensorBuckets: a reading queued before it
+                    // must neither recreate a provisional minute the retime deleted nor
+                    // overwrite a corrected one it stored.
+                    batchWriter.supersede(roomSerial, replacementsByTimestamp.keys.toList(), ticket)
+                    batchWriter.discard(replacedSerials(roomSerial), ticket) { it.timestamp in provisionalSet }
+                }
+                UiRefreshBus.requestDataRefresh()
+                BatteryTrace.bump(
+                    "room.history.retime_provisional",
+                    detail = "serial=$roomSerial size=${replacementsByTimestamp.size}",
+                )
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed replacing provisional history for $roomSerial", e)
+                false
+            }
+        }
+    }
 
     /**
      * Drops Auto records drawn from a Libre history row that a re-sync has taken
