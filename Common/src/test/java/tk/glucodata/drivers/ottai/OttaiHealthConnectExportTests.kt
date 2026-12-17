@@ -102,20 +102,37 @@ class OttaiHealthConnectExportTests {
         assertEquals(listOf("native ${(start + 101 * minute) / 1000L}"), events)
     }
 
+    @Test
+    fun aLiveReadingWhoseHistoryBatchNativeTookOnlyInPartClaimsNoExport() {
+        if (Applic.isWearable) return // The watch never exports.
+        // Native took one row of two (a short map); the batch count does not say which.
+        var took = 1
+        set("nativeGlucoseMirror", OttaiNativeGlucoseMirror({ _, _, _, _ -> true }, { _, _ -> }, { s, _, _, _ -> events += "batch ${s.size}"; took }))
+        historyStoresTheLiveReadingFirst(listOf(100, 101))
+        assertEquals(listOf("batch 2"), events)
+        // The whole batch taken, the live reading is exported.
+        events.clear()
+        took = 2
+        historyStoresTheLiveReadingFirst(listOf(102, 103))
+        assertEquals(listOf("batch 2", "export"), events)
+    }
+
     private fun idle() = org.robolectric.Shadows.shadowOf((field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler).looper).idle()
 
-    private fun historyStoresTheLiveReadingFirst() {
+    private fun historyStoresTheLiveReadingFirst(historyDataNos: List<Int> = listOf(101)) {
+        val n = historyDataNos.last()
         set("streamStartTimeMs", start)
         set("streamStartReliable", true)
-        set("lastDataNo", 100)
-        // The history frame carrying 101 is decoded before the live read of it and stored on the
+        set("lastDataNo", n - 1)
+        // The history frame carrying n is decoded before the live read of it and stored on the
         // driver's handler, as finishHistoryFrame does.
         val looper = org.robolectric.Shadows.shadowOf((field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler).looper)
         looper.pause()
-        val history = invoke("emitReading", reading(101), false, start + 101 * minute + 2_000L, listOf(reading(101)), 0, false)!!
+        val frame = historyDataNos.map(::reading)
+        val history = frame.mapIndexed { i, r -> invoke("emitReading", r, false, start + n * minute + 2_000L, frame, i, false)!! }
         (field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler)
-            .post { invoke("storeDecodedReadings", listOf(history), false) }
-        val live = invoke("emitReading", reading(101), true, start + 101 * minute + 4_000L, listOf(reading(101)), 0, false)!!
+            .post { invoke("storeDecodedReadings", history, false) }
+        val live = invoke("emitReading", reading(n), true, start + n * minute + 4_000L, listOf(reading(n)), 0, false)!!
         invoke("storeDecodedReadings", listOf(live), true)
         looper.idle()
         looper.unPause()

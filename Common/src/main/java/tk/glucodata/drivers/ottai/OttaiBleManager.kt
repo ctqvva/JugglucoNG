@@ -4052,9 +4052,11 @@ class OttaiBleManager(
                     FloatArray(readings.size) { readings[it].temperatureC },
                 )
                 if (stored > 0) {
-                    // shortcut: the batch count does not say which rows native took; the newest
-                    // of a batch it took any of stands for them all.
-                    lastHistoryNativeMs = maxOf(lastHistoryNativeMs, readings.maxOf { it.sampleMs })
+                    // The count does not say which rows native took (a map too short for the newest
+                    // refuses it): only a batch it took whole vouches for its live copies.
+                    if (stored >= readings.size) {
+                        lastHistoryNativeMs = maxOf(lastHistoryNativeMs, readings.maxOf { it.sampleMs })
+                    }
                     applyActivatedWearToNative(id)
                     Natives.wakehereonly()
                     Log.i(TAG, "mirrored $stored/${readings.size} history readings into native")
