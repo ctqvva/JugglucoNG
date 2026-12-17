@@ -3763,4 +3763,6 @@
     <string name="previous_sensor_visible">Pokaż na wykresach</string>
     <string name="sensor_line_labels">Etykiety sensorów na liniach wykresu</string>
     <string name="previous_sensor_delete_confirm">Usunąć wszystkie lokalne odczyty glukozy i zapisane wartości wyświetlane dla %1$s? Sensor zniknie z tej listy. Tej czynności nie można cofnąć.</string>
+    <string name="glucy_rename_title">JugglucoNG to teraz Glucy</string>
+    <string name="glucy_rename_body">Nowa nazwa i ikona. Twoje czujniki, odczyty i ustawienia są nadal dostępne. Nie trzeba ponownie instalować aplikacji.</string>
 </resources>

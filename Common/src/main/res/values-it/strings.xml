@@ -3693,4 +3693,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Mostra nei grafici</string>
     <string name="sensor_line_labels">Etichette dei sensori sulle curve</string>
     <string name="previous_sensor_delete_confirm">Eliminare tutte le letture locali del glucosio e i valori visualizzati salvati per %1$s? Il sensore verrà rimosso da questo elenco. La modifica è irreversibile.</string>
+    <string name="glucy_rename_title">JugglucoNG ora si chiama Glucy</string>
+    <string name="glucy_rename_body">Nuovo nome e nuova icona. I sensori, le letture e le impostazioni sono ancora qui. Non serve reinstallare l’app.</string>
 </resources>

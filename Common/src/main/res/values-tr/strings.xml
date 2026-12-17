@@ -3729,4 +3729,6 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="previous_sensor_visible">Grafiklerde göster</string>
     <string name="sensor_line_labels">Grafik çizgilerinde sensör etiketleri</string>
     <string name="previous_sensor_delete_confirm">%1$s için cihazdaki tüm glikoz ölçümleri ve kaydedilen ekran değerleri silinsin mi? Sensör bu listeden kaldırılacak. Bu işlem geri alınamaz.</string>
+    <string name="glucy_rename_title">JugglucoNG artık Glucy</string>
+    <string name="glucy_rename_body">Yeni ad ve simge. Sensörleriniz, ölçümleriniz ve ayarlarınız olduğu gibi duruyor. Uygulamayı yeniden yüklemeniz gerekmiyor.</string>
 </resources>

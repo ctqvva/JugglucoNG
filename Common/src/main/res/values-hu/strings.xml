@@ -3771,4 +3771,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="previous_sensor_visible">Megjelenítés a grafikonokon</string>
     <string name="sensor_line_labels">Szenzorcímkék a görbéken</string>
     <string name="previous_sensor_delete_confirm">Törli a(z) %1$s összes helyi glükózmérését és mentett kijelzett értékét? A szenzor eltűnik a listáról. A törlés nem vonható vissza.</string>
+    <string name="glucy_rename_title">A JugglucoNG új neve Glucy</string>
+    <string name="glucy_rename_body">Új név és ikon. A szenzoraid, méréseid és beállításaid megmaradtak. Nem kell újratelepítened az alkalmazást.</string>
 </resources>

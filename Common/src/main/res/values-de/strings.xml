@@ -3815,4 +3815,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="previous_sensor_visible">In Diagrammen anzeigen</string>
     <string name="sensor_line_labels">Sensorbezeichnungen an Kurven</string>
     <string name="previous_sensor_delete_confirm">Alle lokalen Glukosemesswerte und gespeicherten Anzeigewerte für %1$s löschen? Der Sensor wird aus dieser Liste entfernt. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="glucy_rename_title">JugglucoNG heißt jetzt Glucy</string>
+    <string name="glucy_rename_body">Neuer Name, neues Symbol. Deine Sensoren, Messwerte und Einstellungen bleiben erhalten. Du musst die App nicht neu installieren.</string>
 </resources>

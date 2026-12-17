@@ -3757,4 +3757,6 @@
     <string name="previous_sensor_visible">Mostrar nos gráficos</string>
     <string name="sensor_line_labels">Rótulos dos sensores nas curvas</string>
     <string name="previous_sensor_delete_confirm">Excluir todas as leituras locais de glicose e os valores exibidos salvos de %1$s? O sensor será removido desta lista. Não é possível desfazer esta ação.</string>
+    <string name="glucy_rename_title">JugglucoNG agora é Glucy</string>
+    <string name="glucy_rename_body">Novo nome e ícone. Seus sensores, leituras e configurações continuam aqui. Não é preciso reinstalar o app.</string>
 </resources>

@@ -3744,4 +3744,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="previous_sensor_visible">Tonen in grafieken</string>
     <string name="sensor_line_labels">Sensorlabels op grafieklijnen</string>
     <string name="previous_sensor_delete_confirm">Alle lokale glucosemetingen en opgeslagen weergavewaarden voor %1$s verwijderen? De sensor verdwijnt uit deze lijst. Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="glucy_rename_title">JugglucoNG heet nu Glucy</string>
+    <string name="glucy_rename_body">Een nieuwe naam en een nieuw pictogram. Je sensoren, metingen en instellingen zijn er nog. Opnieuw installeren is niet nodig.</string>
 </resources>

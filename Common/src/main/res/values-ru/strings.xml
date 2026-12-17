@@ -3833,4 +3833,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показывать на графиках</string>
     <string name="sensor_line_labels">Подписи сенсоров на линиях графика</string>
     <string name="previous_sensor_delete_confirm">Удалить с устройства все показания глюкозы и сохранённые значения с экрана для %1$s? Сенсор исчезнет из этого списка. Отменить удаление нельзя.</string>
+    <string name="glucy_rename_title">JugglucoNG теперь называется Glucy</string>
+    <string name="glucy_rename_body">Новое имя и значок. Датчики, показания и настройки на месте. Переустанавливать приложение не нужно.</string>
 </resources>

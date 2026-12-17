@@ -3799,4 +3799,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показувати на графіках</string>
     <string name="sensor_line_labels">Підписи сенсорів на лініях графіка</string>
     <string name="previous_sensor_delete_confirm">Видалити з пристрою всі показники глюкози та збережені значення з екрана для %1$s? Сенсор зникне з цього списку. Скасувати видалення неможливо.</string>
+    <string name="glucy_rename_title">JugglucoNG тепер називається Glucy</string>
+    <string name="glucy_rename_body">Нова назва й піктограма. Ваші сенсори, показники й налаштування залишилися. Перевстановлювати застосунок не потрібно.</string>
 </resources>

@@ -3887,4 +3887,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="previous_sensor_visible">Ku muuji jaantusyada</string>
     <string name="sensor_line_labels">Magacyada dareemayaasha ee xariiqyada jaantuska</string>
     <string name="previous_sensor_delete_confirm">Ma laga tirtiraa qalabkan dhammaan cabbirrada gulukoosta iyo qiimayaasha la soo bandhigay ee loo kaydiyay %1$s? Dareemaha waa laga saarayaa liiskan. Lama soo celin karo.</string>
+    <string name="glucy_rename_title">JugglucoNG hadda waa Glucy</string>
+    <string name="glucy_rename_body">Magac iyo astaan cusub. Dareemayaashaada, cabbirradaada iyo dejimahaagu weli way jiraan. Uma baahnid inaad dib u rakibto abka.</string>
 </resources>

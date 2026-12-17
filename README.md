@@ -6,7 +6,7 @@ Glucy (formerly JugglucoNG) is an experimental continuous glucose monitoring app
 
 Originally forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes, it continues to evolve with a modern Compose UI using Material 3, a sensor-independent data layer, support for multiple CGM systems, a treatment journal with IOB/eIOB/COB tracking, predictive simulation, a redesigned alarm engine, and bidirectional Nightscout integration.
 
-[Website](https://glucy.org/)
+[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram announcements](https://t.me/glucyorg)
 
 <sub>English · Беларуская · 中文 · Deutsch · Español · Français · Italiano · Nederlands · Polski · Português · Русский · Svenska · Soomaali · Türkçe · Українська · Монгол</sub>
 
@@ -59,6 +59,10 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 [download-wear-dub]: https://github.com/ctqvva/JugglucoNG/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-wear-dub.apk
 [download-release]: https://github.com/ctqvva/JugglucoNG/releases/tag/1.3.3-Alpha
 <!-- download-links:end -->
+
+## A look at Glucy
+
+<img src="docs/screenshots/glucy-sensor-picker.webp" width="370" alt="Glucy sensor picker showing FreeStyle Libre, Dexcom, Sibionics, AiDEX / LinX, and Ottai / Syai">
 
 ## Sensor and data-source support
 

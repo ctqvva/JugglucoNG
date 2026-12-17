@@ -3803,4 +3803,6 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="previous_sensor_visible">График дээр харуулах</string>
     <string name="sensor_line_labels">Графикийн шугам дээрх мэдрэгчийн нэр</string>
     <string name="previous_sensor_delete_confirm">%1$s мэдрэгчийн энэ төхөөрөмж дээрх бүх глюкозын хэмжилт болон хадгалсан дэлгэцийн утгыг устгах уу? Мэдрэгч энэ жагсаалтаас хасагдана. Энэ үйлдлийг буцаах боломжгүй.</string>
+    <string name="glucy_rename_title">JugglucoNG одоо Glucy нэртэй боллоо</string>
+    <string name="glucy_rename_body">Шинэ нэр, шинэ дүрс. Таны мэдрэгч, хэмжилт, тохиргоо хэвээрээ. Дахин суулгах шаардлагагүй.</string>
 </resources>

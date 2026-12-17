@@ -3702,4 +3702,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Visa i diagram</string>
     <string name="sensor_line_labels">Sensoretiketter på kurvor</string>
     <string name="previous_sensor_delete_confirm">Radera alla lokala glukosavläsningar och sparade visningsvärden för %1$s? Sensorn tas bort från listan. Det går inte att ångra.</string>
+    <string name="glucy_rename_title">JugglucoNG heter nu Glucy</string>
+    <string name="glucy_rename_body">Nytt namn och ny ikon. Dina sensorer, mätvärden och inställningar finns kvar. Du behöver inte installera om appen.</string>
 </resources>
