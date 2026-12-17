@@ -14,6 +14,8 @@
 <uses-permission android:name="android.permission.health.WRITE_BLOOD_GLUCOSE"/>
 <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
 <uses-permission android:name="android.permission.health.READ_STEPS"/>
+<uses-permission android:name="android.permission.health.READ_WEIGHT"/>
+<uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
 <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"/>
 <uses-feature android:name="android.hardware.type.automotive" android:required="false" />
 
@@ -47,6 +49,8 @@
 
     <uses-permission android:name="android.permission.FLASHLIGHT" />
 
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <!-- Merged in from the old src/mobileSi/AndroidManifest.xml, which was carried by
@@ -70,6 +74,22 @@
         <meta-data
             android:name="com.google.android.gms.version"
             android:value="@integer/google_play_services_version" />
+
+        <activity
+            android:name="tk.glucodata.reader.LibreReaderUsbActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.librereader"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/libre_reader_device_filter" />
+        </activity>
 
         <activity
             android:name=".UnifiedScanActivity"
