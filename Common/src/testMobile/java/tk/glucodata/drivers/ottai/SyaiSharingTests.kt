@@ -8,7 +8,7 @@ import tk.glucodata.drivers.ottai.SyaiSharing.Scope
 
 class SyaiSharingTests {
     @Test fun doctorIsVerifiedBeforeUsingPractice() {
-        val contact = SyaiSharing.contact(false, "", "a@example.org")!!
+        val contact = SyaiSharing.contact(false, "a@example.org")!!
         assertEquals("a@example.org", SyaiSharing.verify(contact).fields.getString("toMail"))
         val doctor = SyaiSharing.doctor(JSONObject("""{"fullName":"Test","practiceId":42}"""))
         val body = SyaiSharing.invite(contact, "", emptySet(), doctor).fields
@@ -17,12 +17,24 @@ class SyaiSharingTests {
         assertFalse(body.has("toRemark"))
         assertEquals(0, body.getJSONObject("dataSharingDTO").length())
         assertTrue(runCatching { SyaiSharing.doctor(JSONObject()) }.isFailure)
-        assertNull(SyaiSharing.contact(false, "", "a@"))
+        assertNull(SyaiSharing.contact(false, "a@"))
+    }
+
+    @Test fun internationalNumbersSplitOnlyAtTheCallingCode() {
+        for (code in listOf("1", "7", "44", "86", "421")) {
+            val contact = SyaiSharing.contact(true, code + "0012345")!!
+            assertEquals("+$code 0012345", contact.label)
+            assertEquals("+$code", contact.fields.getString("toPhonePrefix"))
+            assertEquals("0012345", contact.fields.getString("toPhone"))
+        }
+        for (invalid in listOf("", "4", "44", "999123", "44+123", "44x123")) {
+            assertNull(SyaiSharing.contact(true, invalid))
+        }
     }
 
     @Test fun linkPermissionsAreExplicitAndComplete() {
-        assertNull(SyaiSharing.contact(true, "+", "1234"))
-        val contact = SyaiSharing.contact(true, "+421", "000000000")!!
+        assertNull(SyaiSharing.contact(true, "421"))
+        val contact = SyaiSharing.contact(true, "421000000000")!!
         val body = SyaiSharing.invite(contact, "Test", setOf(Scope.graph), null).fields
         assertEquals("+421", body.getString("toPhonePrefix"))
         assertFalse(body.has("toMail"))

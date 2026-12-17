@@ -38,7 +38,6 @@ internal fun SettingsSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    hint: String = stringResource(R.string.settings_search_hint),
 ) {
     val focusManager = LocalFocusManager.current
     val clearLabel = stringResource(R.string.settings_search_clear)
@@ -54,7 +53,7 @@ internal fun SettingsSearchField(
             expanded = false,
             onExpandedChange = {},
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(hint) },
+            placeholder = { Text(stringResource(R.string.settings_search_hint)) },
             leadingIcon = { Icon(Symbols.SearchFilled, contentDescription = null) },
             trailingIcon = if (query.isNotEmpty()) {
                 {

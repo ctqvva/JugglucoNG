@@ -235,7 +235,6 @@ internal fun SyaiEmptyState(message: Int, icon: ImageVector) {
 @Composable
 internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                         refresh: (() -> Unit)? = null,
-                        scrollable: Boolean = true,
                         content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AppScaffold(topBar = { AppTopBar(title = stringResource(title), onNavigateBack = back, actions = {
@@ -251,8 +250,7 @@ internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                 if (operation.error != 0) Text(stringResource(operation.error),
                     color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
                 key(title) {
-                    val scroll = if (scrollable) Modifier.verticalScroll(rememberScrollState().scrollsUnderTopBar()) else Modifier
-                    Column(Modifier.fillMaxWidth().then(scroll).padding(16.dp),
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
                 }
             }

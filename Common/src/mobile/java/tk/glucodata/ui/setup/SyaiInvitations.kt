@@ -2,6 +2,7 @@ package tk.glucodata.ui.setup
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -32,11 +33,9 @@ private class Pending(val title: Int, val recipient: String, val call: SyaiShari
 private class Editor(val recipient: String, val id: Long? = null, val original: Set<Scope> = setOf(Scope.glucoseData)) {
     var scopes by mutableStateOf(original)
     var phone by mutableStateOf(false)
-    var prefix by mutableStateOf("")
-    var choosingCountry by mutableStateOf(false)
     var address by mutableStateOf("")
     var note by mutableStateOf("")
-    val dirty get() = scopes != original || address.isNotEmpty() || note.isNotEmpty() || prefix.isNotEmpty()
+    val dirty get() = scopes != original || address.isNotEmpty() || note.isNotEmpty()
 }
 
 private val Scope.label get() = when (this) {
@@ -83,16 +82,6 @@ internal fun SyaiInvitations(
     }
 
     LaunchedEffect(Unit) { load() }
-    val editing = editor
-    if (editing != null && editing.choosingCountry) {
-        SyaiDialog(R.string.ottai_sms_country_title, op, { editing.choosingCountry = false }, scrollable = false) {
-            SyaiCountryPicker {
-                editing.prefix = it
-                editing.choosingCountry = false
-            }
-        }
-        return
-    }
     val inviteTitle = if (service == Service.LINK) R.string.lumiflex_invite_title else R.string.lumiflex_send_invite
     val title = when {
         editor == null -> R.string.syai_invitations
@@ -187,7 +176,7 @@ internal fun SyaiInvitations(
                     }
                 }
             }
-            val contact = SyaiSharing.contact(form.phone, form.prefix, form.address)
+            val contact = SyaiSharing.contact(form.phone, form.address)
             val action = if (form.id == null) R.string.lumiflex_send_invite else R.string.save
             val labels = Scope.entries.filter { it in form.scopes }.map { stringResource(it.label) }.joinToString(", ")
             Button(modifier = Modifier.fillMaxWidth(), enabled = !op.busy && (if (form.id == null) contact != null else form.dirty) &&
@@ -259,16 +248,19 @@ private fun InvitationContact(form: Editor, enabled: Boolean) {
             if (form.phone) {
                 AccountPhoneField(
                     value = form.address, onValueChange = { form.address = it },
-                    prefix = form.prefix.ifBlank { "+" },
-                    label = stringResource(R.string.ottai_phone_hint), enabled = enabled,
-                    countryPickerLabel = stringResource(R.string.ottai_sms_country_title),
-                    onCountryClick = { form.choosingCountry = true },
+                    prefix = "+", inlinePrefix = true,
+                    label = stringResource(R.string.ottai_phone_hint),
+                    placeholder = stringResource(R.string.ottai_sms_country_title),
+                    enabled = enabled,
                     normalizeInput = { raw ->
-                        // Only remove an explicit matching international prefix, never subscriber digits.
-                        val compact = raw.filterNot { it.isWhitespace() || it in "()-" }
-                        if (form.prefix.isBlank()) compact else compact.removePrefix(form.prefix)
+                        raw.filterNot { it.isWhitespace() || it in "()-" }.removePrefix("+")
                     },
-                    isError = form.address.isNotBlank() && (form.prefix.isBlank() || form.address.any { it !in '0'..'9' }),
+                    outputTransformation = OutputTransformation {
+                        val code = SyaiSharing.callingCode(asCharSequence().toString())
+                        if (code != null && length > code.length) replace(code.length, code.length, " ")
+                    },
+                    isError = form.address.any { it !in '0'..'9' } ||
+                        (form.address.length >= 3 && SyaiSharing.callingCode(form.address) == null),
                 )
             } else {
                 OutlinedTextField(
