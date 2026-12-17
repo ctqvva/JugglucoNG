@@ -428,6 +428,23 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun aFrameStalledOnTheProbationDoesNotNarrowTheCorrection() {
+        emit(100, start + 100 * minute + 110_000L)
+        // Network time nudges the clock 30 s back: followed, so the step below carries it too.
+        val nudge = -30_000L
+        emit(102, start + 102 * minute + 4_000L + nudge, nudge)
+        val step = nudge + 3_600_000L
+        emit(103, start + 103 * minute + 4_000L + step, step)
+        emit(104, start + 104 * minute + 4_000L + step, step)
+        // The moved anchor is 140 s late; 105 then comes alone, 210 s late.
+        emit(105, start + 105 * minute + 210_000L + step, step)
+        emit(109, start + 109 * minute + 4_000L + step, step)
+        val arrival = start + 110 * minute + 4_000L + step
+        emit(110, arrival, step)
+        assertEquals(arrival - 110 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
     fun aLateNotifyThatConfirmsAStepDoesNotSetTheMovedAnchorsPhase() {
         emit(100, start + 100 * minute + 110_000L)
         val step = 3_600_000L
