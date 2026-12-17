@@ -27,8 +27,6 @@ data class AppUpdateUiState(
     /** False on debug builds and store installs; the UI then explains instead of offering. */
     val supported: Boolean = true,
     val blocker: UpdateEligibility.Blocker? = null,
-    /** The one-time opt-in card has not been answered yet. */
-    val introPending: Boolean = false,
     val autoCheckEnabled: Boolean = false,
     /** The https URL releases are read from. */
     val updateSource: String = "",
@@ -46,10 +44,8 @@ data class AppUpdateUiState(
     val installedVersionName: String get() = BuildConfig.BASE_VERSION_NAME
     val installedVersionCode: Int get() = BuildConfig.VERSION_CODE
 
-    /** The dashboard shows at most one of these, and only when there is something to say. */
-    val showIntroCard: Boolean get() = supported && introPending
     val showUpdateCard: Boolean
-        get() = supported && !introPending && available != null && !bannerDismissed
+        get() = supported && available != null && !bannerDismissed
 
     val downloadFraction: Float
         get() = if (totalBytes > 0L) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
@@ -90,7 +86,7 @@ object AppUpdateController {
             if (blocker != null) {
                 AppUpdateCheckWorker.cancel(appContext)
                 UpdateDownloader.clearStaged(appContext)
-                _state.update { it.copy(supported = false, blocker = blocker, introPending = false) }
+                _state.update { it.copy(supported = false, blocker = blocker) }
                 return@launch
             }
 
@@ -102,10 +98,9 @@ object AppUpdateController {
                 UpdateDownloader.clearStaged(appContext)
             }
 
+            AppUpdateSettings.pinAutoCheckDefault(appContext)
             refreshFromSettings(appContext)
-            if (AppUpdateSettings.isAutoCheckEnabled(appContext)) {
-                AppUpdateCheckWorker.schedule(appContext)
-            }
+            syncAutomaticChecks(appContext)
         }
     }
 
@@ -119,7 +114,6 @@ object AppUpdateController {
             current.copy(
                 supported = blocker == null,
                 blocker = blocker,
-                introPending = blocker == null && !AppUpdateSettings.isIntroAnswered(appContext),
                 autoCheckEnabled = AppUpdateSettings.isAutoCheckEnabled(appContext),
                 updateSource = AppUpdateSettings.updateSource(appContext),
                 isDefaultUpdateSource = AppUpdateSettings.isDefaultUpdateSource(appContext),
@@ -141,20 +135,23 @@ object AppUpdateController {
         }
     }
 
-    /** Answers the one-time opt-in card. */
-    fun answerIntro(context: Context, enable: Boolean) {
+    /** Changes the explicit preference. An affirmative choice also checks now. */
+    fun setAutoCheckEnabled(context: Context, enabled: Boolean) {
         val appContext = context.applicationContext
-        AppUpdateSettings.setAutoCheckEnabled(appContext, enable)
+        AppUpdateSettings.setAutoCheckEnabled(appContext, enabled)
         refreshFromSettings(appContext)
-        if (enable) {
-            AppUpdateCheckWorker.schedule(appContext)
-            checkNow(appContext)
-        } else {
-            AppUpdateCheckWorker.cancel(appContext)
-        }
+        syncAutomaticChecks(appContext)
+        if (enabled) checkNow(appContext)
     }
 
-    fun setAutoCheckEnabled(context: Context, enabled: Boolean) = answerIntro(context, enabled)
+    private fun syncAutomaticChecks(context: Context) {
+        val delayMillis = AppUpdateSettings.autoCheckDelayMillis(context)
+        if (delayMillis != null && UpdateEligibility.isSupported(context)) {
+            AppUpdateCheckWorker.schedule(context, delayMillis)
+        } else {
+            AppUpdateCheckWorker.cancel(context)
+        }
+    }
 
     /** Points the updater at a different https source. Pass null to restore the default. */
     fun setUpdateSource(context: Context, url: String?) {
@@ -166,7 +163,8 @@ object AppUpdateController {
         UpdateDownloader.clearStaged(appContext)
         _state.update { it.copy(stage = UpdateStage.IDLE, readyFilePath = null) }
         refreshFromSettings(appContext)
-        if (AppUpdateSettings.isAutoCheckEnabled(appContext)) checkNow(appContext)
+        syncAutomaticChecks(appContext)
+        if (AppUpdateSettings.isAutoCheckExplicitlyEnabled(appContext)) checkNow(appContext)
     }
 
     fun checkNow(context: Context) {

@@ -281,6 +281,10 @@ new-baseline procedure below is complete.
 
 ## glucy.org update mirror
 
+Fresh sideloads start automatic metadata checks against the official GitHub release feed
+after 72 hours. Downloads and installation remain manual. Existing choices are preserved,
+and a custom update source requires explicitly turning on **Check automatically**.
+
 **App updates → Update source → glucy.org → Save** selects an opt-in mirror.
 GitHub remains the default with its existing SourceForge fallback; custom sources
 are unchanged. The website's `/releases.json` is a separate manual-download

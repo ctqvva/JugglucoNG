@@ -82,14 +82,13 @@ fun rememberAppUpdateBannerVisible(): Boolean {
     val context = LocalContext.current
     val state by AppUpdateController.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { AppUpdateController.initialize(context) }
-    return state.showIntroCard || state.showUpdateCard
+    return state.showUpdateCard
 }
 
 /**
  * Dashboard card for the in-app updater.
  *
- * At most one card is ever shown: the one-time opt-in card until the user answers it, then the
- * status card until that particular release is dismissed. The status card carries the whole
+ * The status card is only shown when an update is available. It carries the whole
  * download → verify → install sequence itself, so pressing the primary action never turns into
  * a trip to another screen to press something else.
  */
@@ -102,33 +101,6 @@ fun DashboardAppUpdateBanner(
     val state by AppUpdateController.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { AppUpdateController.initialize(context) }
-
-    AnimatedVisibility(
-        visible = state.showIntroCard,
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
-        modifier = modifier
-    ) {
-        AppUpdateCard(
-            accent = MaterialTheme.colorScheme.primary,
-            title = stringResource(R.string.app_updates_intro_title),
-            body = stringResource(R.string.app_updates_intro_body),
-            icon = Symbols.UpdateFilled,
-            // The X means the same thing as "Not now": answered, don't ask again. Leaving it
-            // unanswered would just bring the card back on the next launch.
-            onDismiss = { AppUpdateController.answerIntro(context, false) }
-        ) {
-            AppUpdateTextAction(
-                label = stringResource(R.string.app_updates_intro_decline),
-                onClick = { AppUpdateController.answerIntro(context, false) }
-            )
-            AppUpdateFilledAction(
-                label = stringResource(R.string.app_updates_intro_enable),
-                accent = MaterialTheme.colorScheme.primary,
-                onClick = { AppUpdateController.answerIntro(context, true) }
-            )
-        }
-    }
 
     AnimatedVisibility(
         visible = state.showUpdateCard,
