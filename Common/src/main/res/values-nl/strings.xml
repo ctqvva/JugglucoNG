@@ -1774,6 +1774,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_dashboard_types_desc">Verborgen items verdwijnen alleen uit de hoofdgrafiek en de lijst met metingen. Ze tellen nog steeds mee voor IOB, COB, de voorspelling en de dosishints.</string>
     <string name="journal_entry_types_order_desc">Het +-menu en het toevoegmenu van de grafiek tonen ze in deze volgorde. Sleep aan een greep om er een te verplaatsen.</string>
     <string name="journal_import_health_activity_desc">Voeg trainingen en stappen toe aan het dagboek</string>
+    <string name="journal_import_health_weight">Lichaamsgewicht uit Health Connect</string>
+    <string name="journal_import_health_weight_desc">Houd het lichaamsgewicht in het dagboek bij vanuit Health Connect</string>
     <string name="journal_section_main_screen">Hoofdscherm</string>
     <string name="journal_section_dosing">Dosering</string>
     <string name="journal_section_import">Importeren</string>
@@ -1816,6 +1818,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_source_api">Ontvangen via API</string>
     <string name="journal_source_health_connect">Uit Health Connect</string>
     <string name="journal_source_meter">Van meter</string>
+    <string name="journal_source_reader">Van Libre-lezer</string>
     <string name="journal_note_label">Notitie</string>
     <string name="journal_onset_label">Werking start</string>
     <string name="journal_add_preset">Insulinetype toevoegen</string>
@@ -3145,6 +3148,10 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="settings_unit_title">Glucose-eenheid</string>
     <string name="settings_alerts_desc">Laag, hoog, snelle veranderingen en signaalverlies</string>
     <string name="settings_alerts_off_desc">Alle meldingen staan uit</string>
+    <string name="settings_alerts_cat_lows">Laag</string>
+    <string name="settings_alerts_cat_highs">Hoog</string>
+    <string name="settings_alerts_cat_trends">Trends</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Kalibratie</string>
     <string name="settings_calibration_desc">Correcties met vingerprik · modus %1$s</string>
     <string name="settings_smoothing_off_desc">Waarden worden getoond zoals gemeten</string>
@@ -3670,7 +3677,41 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="clarity_warning">Onofficieel: JugglucoNG meldt zich aan en uploadt zoals de app van Dexcom zelf. Dexcom kan dit op elk moment wijzigen of blokkeren.</string>
     <string name="dashboard_glucose_chart_dots">Glucosemetingen als stippen weergeven</string>
     <string name="dashboard_glucose_chart_dot_size">Grootte van de stippen in de glucosegrafiek</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2-lezer</string>
+    <string name="libre_reader_connecting">Verbinden met de lezer… Vlak na het aansluiten kan dit tot een minuut duren.</string>
+    <string name="libre_reader_nothing_body">Geen nieuwe gegevens op de lezer sinds de vorige download.</string>
+    <string name="libre_reader_adoption_retry">De bestaande invoer kon niet worden gekoppeld. Controleer je logboek voordat je dit item selecteert.</string>
+    <string name="libre_reader_failed">Downloaden mislukt: %1$s</string>
+    <string name="libre_reader_permission_denied">USB-toegang tot de lezer is niet toegestaan.</string>
+    <string name="libre_reader_unplugged">De lezer is losgekoppeld.</string>
+    <string name="libre_reader_journal_from">Libre 2-lezer %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Snelwerkende insuline (zonder dosis)</string>
+    <string name="libre_reader_note_long_nodose">Langwerkende insuline (zonder dosis)</string>
+    <string name="libre_reader_note_meal_nodose">Maaltijd (zonder koolhydraten)</string>
+    <string name="libre_reader_note_medication">Medicatie</string>
+    <string name="libre_reader_reading">Lezer wordt uitgelezen…</string>
+    <string name="libre_reader_glucose">Glucosewaarden voor de grafiek: %1$d</string>
+    <string name="libre_reader_rapid">Snelwerkende insuline</string>
+    <string name="libre_reader_long">Langwerkende insuline</string>
+    <string name="libre_reader_done">%1$d glucosewaarden en %2$d dagboekitems toegevoegd.</string>
+    <string name="libre_reader_merged">%1$d daarvan namen items over die je zelf had ingevoerd.</string>
+    <string name="libre_reader_some_failed">%1$d konden niet worden opgeslagen en worden de volgende keer opnieuw aangeboden.</string>
     <string name="anytime_setup_qr_invalid">Dit is geen geldige Anytime-kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
     <string name="anytime_setup_qr_wrong_label">Dit lijkt een product-/UDI-label te zijn, geen kalibratie-QR-code. Wis het veld om zonder QR-code door te gaan of scan de kalibratie-QR-code van de sensor.</string>
     <string name="anytime_setup_qr_accepted">Kalibratie-QR-code geaccepteerd · K=%1$s R=%2$s · %3$d d</string>
+    <string name="heart_rate_chart_title">Hartslag in grafiek</string>
+    <string name="heart_rate_chart_desc">Hartslag uit Health Connect</string>
+    <string name="heart_rate_chart_off">Uit</string>
+    <string name="heart_rate_chart_line">Lijn</string>
+    <string name="heart_rate_chart_strip">Strook</string>
+    <string name="heart_rate_chart_tooltip">Bij tikken</string>
+    <string name="heart_rate_chart_permission_needed">Hartslag toestaan in Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d bpm (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d bpm</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Vorige sensoren</string>
+    <string name="previous_sensor_visible">Tonen in grafieken</string>
+    <string name="sensor_line_labels">Sensorlabels op grafieklijnen</string>
+    <string name="previous_sensor_delete_confirm">Alle lokale glucosemetingen en opgeslagen weergavewaarden voor %1$s verwijderen? De sensor verdwijnt uit deze lijst. Dit kan niet ongedaan worden gemaakt.</string>
 </resources>
