@@ -62,7 +62,7 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 
 ## A look at Glucy
 
-![Glucy screenshots: light multisensor dashboard, dark time-in-range statistics, and the illustrated sensor picker](docs/screenshots/glucy-screens.webp)
+![Glucy screenshots: multisensor dashboard, time-in-range and AGP statistics, Settings, and the illustrated sensor picker](docs/screenshots/glucy-screens.webp)
 
 ## Sensor and data-source support
 
