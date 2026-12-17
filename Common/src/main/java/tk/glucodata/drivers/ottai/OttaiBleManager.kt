@@ -1337,6 +1337,8 @@ class OttaiBleManager(
     @Volatile private var pendingConfirmedDataNo = -1
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
+    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
+    @Volatile private var datingJournal = OttaiDatingJournal()
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -1483,6 +1485,7 @@ class OttaiBleManager(
         lastDataNo = OttaiRegistry.loadLastDataNo(context, id)
         currentReadingState.restorePublishedHighWater(OttaiRegistry.loadLastPublishedGlucoseAtMs(context, id))
         learnedRecordSize = OttaiRegistry.loadRecordSize(context, id)
+        datingJournal = OttaiDatingJournal.parse(OttaiRegistry.loadDatingJournal(context, id))
         synchronized(historyHolesLock) {
             historyHoles.clear()
             OttaiRegistry.loadHistoryHoles(context, id).forEach { (s, e, attempts) ->
@@ -3971,7 +3974,11 @@ class OttaiBleManager(
         // Room still carries a temperature the stats card wants.
         storeTemperatures(id, readings)
         val toPersist = readings.filter { it.persist }
-            .let { if (live) it else OttaiDeletedHistory.withoutDeletedMinutes(id, it) { reading -> reading.sampleMs } }
+            .let { if (live) it else OttaiDeletedHistory.withoutDeleted(id, datingJournal, it) { reading -> reading.dataNo } }
+        val journal = datingJournal
+        if (toPersist.fold(false) { changed, reading -> journal.note(reading.dataNo, reading.sampleMs) || changed }) {
+            Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+        }
         if (toPersist.isEmpty()) return true
         var accepted = true
         // Tell the watch's ownership claim that this process decoded a live
@@ -4850,10 +4857,12 @@ class OttaiBleManager(
             return BackfillOutcome(issued = false, diffOwnsRecovery = true)
         }
         val endMs = (System.currentTimeMillis() + RECORD_INTERVAL_MS).coerceAtLeast(startMs)
-        val existing = OttaiDeletedHistory.storedOrDeletedTimestampsOrNull(
+        // Rows a start since left dated lie where it put them, outside the current anchor's range.
+        val datedSpan = datingJournal.spanMs(0, liveDataNo - 1)
+        val existing = HistorySyncAccess.getHistoryTimestampsForSensorOrNull(
             id,
-            (startMs / RECORD_INTERVAL_MS) * RECORD_INTERVAL_MS,
-            endMs,
+            minOf((startMs / RECORD_INTERVAL_MS) * RECORD_INTERVAL_MS, datedSpan?.first ?: Long.MAX_VALUE),
+            maxOf(endMs, datedSpan?.last ?: Long.MIN_VALUE),
         )
         if (existing == null) {
             // The local store could not be asked. "Don't know" must not collapse into "have
@@ -4865,7 +4874,9 @@ class OttaiBleManager(
             return BackfillOutcome(issued = false, diffOwnsRecovery = true)
         }
         historyDiffRetryPending = false
-        if (existing.isEmpty()) {
+        // A record the user deleted counts as present: it is not to be downloaded again.
+        val deleted = OttaiDeletedHistory.deletedDataNos(id, datingJournal, 0, liveDataNo - 1)
+        if (existing.isEmpty() && deleted.isEmpty()) {
             val issued = requestHistoryRange("room-backfill", 0, liveDataNo)
             roomBackfillChecked = issued
             historyDiffRetryPending = !issued
@@ -4873,11 +4884,14 @@ class OttaiBleManager(
         }
         val present = BooleanArray(liveDataNo)
         for (timestamp in existing) {
-            // Room replaces readings by wall-clock minute bucket. Older builds stored :00;
+            // Through the start that dated the row. A row older than the journal goes by its
+            // minute: Room replaces readings by wall-clock minute bucket. Older builds stored :00;
             // new live dates retain seconds, and both still cover the same stored minute.
-            val dataNo = (timestamp / RECORD_INTERVAL_MS - startMs / RECORD_INTERVAL_MS).toInt()
+            val dataNo = datingJournal.dataNoOf(timestamp)
+                ?: (timestamp / RECORD_INTERVAL_MS - startMs / RECORD_INTERVAL_MS).toInt()
             if (dataNo in present.indices) present[dataNo] = true
         }
+        deleted.forEach { present[it] = true }
         val gaps = missingRanges(present)
         if (gaps.isEmpty()) {
             roomBackfillChecked = true // verified complete against Room = trusted

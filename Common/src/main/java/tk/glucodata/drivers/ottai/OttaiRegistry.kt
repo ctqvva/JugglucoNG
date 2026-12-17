@@ -480,6 +480,7 @@ object OttaiRegistry {
                 OttaiConstants.PREF_ACTIVATION_ATTEMPTED_PREFIX,
                 OttaiConstants.PREF_CONTINUITY_BASELINE_PREFIX,
                 OttaiConstants.PREF_HISTORY_HOLES_PREFIX,
+                OttaiConstants.PREF_DATING_JOURNAL_PREFIX,
                 OttaiConstants.PREF_TEMPERATURE_HISTORY_PREFIX,
                 PENDING_SYAI_BIND,
                 PREF_V3_BOOTSTRAP_PENDING_PREFIX,
@@ -767,6 +768,14 @@ object OttaiRegistry {
             else Triple(start, endExclusive, attempts)
         }
     }
+
+    /** Which start dated which stored records ([OttaiDatingJournal]), in its own serialized form. */
+    @JvmStatic fun saveDatingJournal(c: Context, id: String, serialized: String) {
+        prefs(c).edit().putString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), serialized).apply()
+    }
+
+    @JvmStatic fun loadDatingJournal(c: Context, id: String): String? =
+        prefs(c).getString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), null)
 
     /** Last accepted spike-filter baseline, persisted so it survives an app restart. */
     data class ContinuityBaseline(val dataNo: Int, val sampleMs: Long, val mmol: Float, val rawCurrent: Int)

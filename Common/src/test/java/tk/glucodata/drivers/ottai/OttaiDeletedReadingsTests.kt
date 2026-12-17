@@ -5,6 +5,7 @@ import android.content.Context
 import java.lang.reflect.Proxy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,8 +48,9 @@ class OttaiDeletedReadingsTests {
             HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
         ) { _, method, args ->
             when (method.name) {
-                "getHistoryTimestampsForSensorBlocking" -> stored
-                "getDeletedHistoryTimestampsForSensorBlocking" -> deleted
+                // Only rows in the range asked for, as the store gives them.
+                "getHistoryTimestampsForSensorBlocking" -> stored.inRange(args!!)
+                "getDeletedHistoryTimestampsForSensorBlocking" -> deleted?.inRange(args!!)
                 "storeHistoryBatchAsync" -> {
                     submitted += (args!![1] as LongArray).toList()
                     HistoryWriteOutcome.QUEUED
@@ -66,43 +68,136 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
-    fun deletedMinutesAreNotDownloadedAgain() {
-        stored = (0 until 22).filter { it !in 11..15 }.map { start + it * minute }.toLongArray()
-        // A re-read dates a record seconds away from the row the user deleted.
-        deleted = (11..15).map { start + it * minute + 2_345L }.toLongArray()
-        streaming()
-        invoke("requestRoomBackfillAfterLive", 22, 22, true)
+    fun aDeletedRecordStaysDeletedWhenTheAnchorMovesForwardAcrossAMinuteBoundary() =
+        deletedRecordAfterTheAnchorMoves(start + 59_000L, 3_000L)
+
+    @Test
+    fun aDeletedRecordStaysDeletedWhenTheAnchorMovesBackAcrossAMinuteBoundary() =
+        deletedRecordAfterTheAnchorMoves(start + 1_000L, -3_000L)
+
+    private fun deletedRecordAfterTheAnchorMoves(anchorMs: Long, moveMs: Long) {
+        store(anchorMs, 10..14)
+        // The user deletes record 12 alone.
+        deleted = longArrayOf(anchorMs + 12 * minute)
+        // Moved, the anchor dates a neighbour in the minute record 12 was stored in.
+        val moved = anchorMs + moveMs
+        assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
+    }
+
+    @Test
+    fun aReconnectAfterTheAnchorMovedForwardAsksOnlyForWhatWasNeverStored() =
+        diffAfterTheAnchorMoves(start + 59_000L, 3_000L)
+
+    @Test
+    fun aReconnectAfterTheAnchorMovedBackAsksOnlyForWhatWasNeverStored() =
+        diffAfterTheAnchorMoves(start + 1_000L, -3_000L)
+
+    private fun diffAfterTheAnchorMoves(anchorMs: Long, moveMs: Long) {
+        val rows = storedEarlier(anchorMs, 0 until 22)
+        // Record 12 deleted, record 15 never stored.
+        deleted = longArrayOf(rows[12])
+        stored = rows.filterIndexed { n, _ -> n != 12 && n != 15 }.toLongArray()
+        streaming(anchorMs + moveMs)
+        invoke("requestRoomBackfillAfterLive", 22, -1, true)
+        assertEquals(listOf(15 to 1), OttaiRecoveryGatt.requests)
+        // Nothing else is put on the ledger for later.
+        assertEquals("HistoryHole(start=15, endExclusive=16, attempts=0)", (get("historyHoles") as Collection<*>).joinToString())
+    }
+
+    @Test
+    fun rowsAnAnchorAnHourEarlierDatedAreNotDownloadedAgain() {
+        // A phone clock step moved the anchor an hour forward; the rows stored before it stay put.
+        stored = storedEarlier(start, 0 until 40).toLongArray()
+        streaming(start + 3_600_000L)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+    }
+
+    @Test
+    fun clearedHistoryIsNotDownloadedAgainAfterTheAnchorMoves() {
+        deleted = storedEarlier(start + 20_000L, 0 until 22).toLongArray()
+        streaming(start + 60_000L)
+        invoke("requestRoomBackfillAfterLive", 22, -1, true)
         assertTrue(OttaiRecoveryGatt.requests.isEmpty())
         assertTrue(get("roomBackfillChecked") as Boolean)
     }
 
     @Test
-    fun clearedHistoryIsNotDownloadedAgain() {
-        deleted = (0 until 22).map { start + it * minute }.toLongArray()
-        streaming()
-        invoke("requestRoomBackfillAfterLive", 22, 22, true)
-        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+    fun clearedHistoryIsNotStoredAgainAfterTheAnchorMoves() {
+        deleted = store(start + 20_000L, 10..30).toLongArray()
+        assertTrue(store(start + 60_000L, 10..30).isEmpty())
+    }
+
+    @Test
+    fun aDeletionTwoStartsCouldHaveDatedHidesNoReading() {
+        // Two sessions dated the same rows a minute apart: one row could have held either record.
+        store(start, 10..14)
+        store(start + minute, 10..14)
+        deleted = longArrayOf(start + 12 * minute)
+        val reread = start + 30_000L
+        assertEquals((10..14).map { reread + it * minute }, store(reread, 10..14))
+    }
+
+    @Test
+    fun aDeletionOlderThanTheJournalHidesNoReading() {
+        deleted = longArrayOf(start + 12 * minute + 2_345L)
+        assertEquals((10..14).map { start + it * minute }, store(start, 10..14))
     }
 
     @Test
     fun aFailedDeletedLookupStillBackfills() {
         deleted = null
-        streaming()
-        invoke("requestRoomBackfillAfterLive", 22, 22, true)
+        streaming(start)
+        invoke("requestRoomBackfillAfterLive", 22, -1, true)
         assertEquals(listOf(0 to 22), OttaiRecoveryGatt.requests)
     }
 
     @Test
-    fun aRedeliveredDeletedMinuteIsNotStored() {
-        set("streamStartTimeMs", start + 7_000L)
-        deleted = longArrayOf(start + 12 * minute)
-        val history = (10..14).map { n -> invoke("emitReading", reading(n), false, 0L, listOf(reading(n)), 0, false)!! }
-        invoke("storeDecodedReadings", history, false)
-        assertEquals(listOf(10, 11, 13, 14).map { start + 7_000L + it * minute }, submitted)
+    fun theJournalSurvivesARestart() {
+        store(start + 59_000L, 10..14)
+        deleted = longArrayOf(start + 59_000L + 12 * minute)
+        field(SuperGattCallback::class.java, "stop").setBoolean(manager, true)
+        manager.close()
+        manager = OttaiBleManager(sensor, 0L)
+        manager.restoreFromPersistence(RuntimeEnvironment.getApplication())
+        val moved = start + 62_000L
+        assertEquals(listOf(10, 11, 13, 14).map { moved + it * minute }, store(moved, 10..14))
     }
 
-    private fun streaming() {
-        set("streamStartTimeMs", start)
+    @Test
+    fun theStartInUseOutlivesTheOnesEvicted() {
+        val journal = OttaiDatingJournal()
+        journal.note(10, start + 10 * minute)
+        for (i in 1..OttaiDatingJournal.MAX_EPOCHS) {
+            journal.note(11, start + 11 * minute + i * 10_000L)
+            journal.note(11 + i, start + (11 + i) * minute)
+        }
+        assertEquals(10, journal.dataNoOf(start + 10 * minute))
+        // The first one-row start was evicted, the latest kept.
+        assertNull(journal.dataNoOf(start + 11 * minute + 10_000L))
+        assertEquals(11, journal.dataNoOf(start + 11 * minute + OttaiDatingJournal.MAX_EPOCHS * 10_000L))
+        assertEquals(journal.serialize(), OttaiDatingJournal.parse(journal.serialize()).serialize())
+    }
+
+    /** Records [dataNos] read as history with the anchor at [anchorMs], and the rows stored. */
+    private fun store(anchorMs: Long, dataNos: IntRange): List<Long> {
+        set("streamStartTimeMs", anchorMs)
+        submitted.clear()
+        val history = dataNos.map { n -> invoke("emitReading", reading(n), false, 0L, listOf(reading(n)), 0, false)!! }
+        invoke("storeDecodedReadings", history, false)
+        return submitted.toList()
+    }
+
+    /** Rows stored for [dataNos] in an earlier session that dated them from [anchorMs]. */
+    private fun storedEarlier(anchorMs: Long, dataNos: IntRange): List<Long> {
+        val journal = get("datingJournal") as OttaiDatingJournal
+        return dataNos.map { n -> (anchorMs + n * minute).also { journal.note(n, it) } }
+    }
+
+    private fun LongArray.inRange(args: Array<Any?>) = filter { it in (args[1] as Long)..(args[2] as Long) }.toLongArray()
+
+    private fun streaming(anchorMs: Long) {
+        set("streamStartTimeMs", anchorMs)
         set("phase", OttaiBleManager::class.java.declaredClasses.single { it.simpleName == "Phase" }
             .enumConstants!!.single { it.toString() == "STREAMING" })
         set("sessionKeyHex", "00".repeat(16))

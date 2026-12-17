@@ -1,48 +1,125 @@
 package tk.glucodata.drivers.ottai
 
+import kotlin.math.abs
 import tk.glucodata.HistoryRepositoryAccess
-import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 
 /**
  * Keeps readings the user deleted (one by one or with Clear history) from coming back.
  *
  * Ottai re-reads its history over BLE and dates every record from the stream anchor, which can
- * differ from the deleted row by seconds. The store's tombstone check compares exact
+ * have moved since the deleted row was stored. The store's tombstone check compares exact
  * milliseconds, so a re-read record slipped past it and the deletion was undone on the next
- * reconnect; after Clear history the whole sensor history returned. Deleted minutes count as
- * covered for the history diff and are dropped before a history batch is stored, by minute,
- * the way the iCan driver does it.
+ * reconnect; after Clear history the whole sensor history returned. A deleted row is matched to
+ * the record it held through the start that dated it ([OttaiDatingJournal]), not by its minute,
+ * which after the anchor moves across a minute boundary is the neighbour's.
  */
 internal object OttaiDeletedHistory {
     private const val TAG = "OttaiDeletedHistory"
-    private const val MINUTE_MS = 60_000L
 
     /**
-     * Stored timestamps plus deleted ones in [startMs, endMs], or null when the store could not
-     * be asked. A failed deleted-row lookup only loses the protection: it must not stall the
-     * backfill, so it counts as no deletions.
+     * Records in [fromDataNo]..[toDataNo] whose stored row the user deleted. A tombstone that no
+     * start in the journal dated, or that two could have, matches nothing: that deletion can come
+     * back, but a reading the user kept is never hidden for it. A failed lookup only loses the
+     * protection.
      */
-    fun storedOrDeletedTimestampsOrNull(sensorId: String, startMs: Long, endMs: Long): LongArray? {
-        val stored = HistorySyncAccess.getHistoryTimestampsForSensorOrNull(sensorId, startMs, endMs)
-            ?: return null
-        return stored + deletedTimestamps(sensorId, startMs, endMs)
+    fun deletedDataNos(sensorId: String, journal: OttaiDatingJournal, fromDataNo: Int, toDataNo: Int): Set<Int> {
+        val span = journal.spanMs(fromDataNo, toDataNo) ?: return emptySet()
+        val deleted = HistoryRepositoryAccess.getDeletedHistoryTimestampsForSensorOrNull(sensorId, span.first, span.last)
+            ?: return emptySet()
+        return deleted.asList().mapNotNullTo(HashSet()) { timestamp ->
+            journal.dataNoOf(timestamp)?.takeIf { it in fromDataNo..toDataNo }
+        }
     }
 
-    /** [readings] without the ones that fall in a minute the user deleted. */
-    fun <T> withoutDeletedMinutes(sensorId: String, readings: List<T>, sampleMs: (T) -> Long): List<T> {
+    /** History [readings] without the records the user deleted. */
+    fun <T> withoutDeleted(sensorId: String, journal: OttaiDatingJournal, readings: List<T>, dataNo: (T) -> Int): List<T> {
         if (readings.isEmpty()) return readings
-        val first = readings.minOf(sampleMs) / MINUTE_MS * MINUTE_MS
-        val last = (readings.maxOf(sampleMs) / MINUTE_MS + 1) * MINUTE_MS - 1
-        val deleted = deletedTimestamps(sensorId, first, last)
+        val deleted = deletedDataNos(sensorId, journal, readings.minOf(dataNo), readings.maxOf(dataNo))
         if (deleted.isEmpty()) return readings
-        val minutes = deleted.mapTo(HashSet()) { it / MINUTE_MS }
-        val kept = readings.filter { sampleMs(it) / MINUTE_MS !in minutes }
+        val kept = readings.filter { dataNo(it) !in deleted }
         if (kept.size < readings.size) Log.i(TAG, "skipped ${readings.size - kept.size} readings the user deleted")
         return kept
     }
+}
 
-    private fun deletedTimestamps(sensorId: String, startMs: Long, endMs: Long): LongArray =
-        HistoryRepositoryAccess.getDeletedHistoryTimestampsForSensorOrNull(sensorId, startMs, endMs)
-            ?: LongArray(0)
+/**
+ * Which start dated which stored records. A reading is stored at start + dataNo minutes, its
+ * arrival standing in when that came first, so sampleMs - dataNo minutes is the start it was
+ * dated from, wherever the anchor went since. A stored row maps back to its record through that
+ * start, to the second, or not at all.
+ */
+internal class OttaiDatingJournal private constructor(private val epochs: ArrayList<Epoch>) {
+    private class Epoch(val startMs: Long, var fromDataNo: Int, var toDataNo: Int)
+
+    constructor() : this(ArrayList())
+
+    /** Note that record [dataNo] was stored at [sampleMs]; true when that changed the journal. */
+    @Synchronized
+    fun note(dataNo: Int, sampleMs: Long): Boolean {
+        if (dataNo < 0 || sampleMs <= 0L) return false
+        val startMs = sampleMs - dataNo * MINUTE_MS
+        val index = epochs.indexOfFirst { it.startMs == startMs }
+        val epoch = if (index >= 0) epochs.removeAt(index) else Epoch(startMs, dataNo, dataNo)
+        val changed = index < 0 || dataNo !in epoch.fromDataNo..epoch.toDataNo
+        epoch.fromDataNo = minOf(epoch.fromDataNo, dataNo)
+        epoch.toDataNo = maxOf(epoch.toDataNo, dataNo)
+        // The start in use stays last, so eviction takes the one unused longest.
+        epochs += epoch
+        // shortcut: past MAX_EPOCHS the rows of the oldest start match nothing, so their deletions
+        // can come back; upgrade to a Room column only if that is seen to happen.
+        while (epochs.size > MAX_EPOCHS) epochs.removeAt(0)
+        return changed
+    }
+
+    /** The record a row stored at [timestampMs] held, or null when no start dated it or two could have. */
+    @Synchronized
+    fun dataNoOf(timestampMs: Long): Int? {
+        var found = -1L
+        for (epoch in epochs) {
+            val dataNo = Math.floorDiv(timestampMs - epoch.startMs + MINUTE_MS / 2, MINUTE_MS)
+            if (dataNo < epoch.fromDataNo || dataNo > epoch.toDataNo) continue
+            if (abs(timestampMs - epoch.startMs - dataNo * MINUTE_MS) > TOLERANCE_MS) continue
+            if (found >= 0L && found != dataNo) return null
+            found = dataNo
+        }
+        return found.takeIf { it >= 0L }?.toInt()
+    }
+
+    /** Earliest to latest time a record in [fromDataNo]..[toDataNo] was stored at, or null when none was. */
+    @Synchronized
+    fun spanMs(fromDataNo: Int, toDataNo: Int): LongRange? {
+        var first = Long.MAX_VALUE
+        var last = Long.MIN_VALUE
+        for (epoch in epochs) {
+            val from = maxOf(fromDataNo, epoch.fromDataNo)
+            val to = minOf(toDataNo, epoch.toDataNo)
+            if (from > to) continue
+            first = minOf(first, epoch.startMs + from * MINUTE_MS - TOLERANCE_MS)
+            last = maxOf(last, epoch.startMs + to * MINUTE_MS + TOLERANCE_MS)
+        }
+        return if (first <= last) first..last else null
+    }
+
+    @Synchronized
+    fun serialize(): String = epochs.joinToString(";") { "${it.startMs}:${it.fromDataNo}:${it.toDataNo}" }
+
+    companion object {
+        private const val MINUTE_MS = 60_000L
+        // Rows keep their time to the millisecond; a second covers a store that keeps seconds.
+        private const val TOLERANCE_MS = 1_000L
+        internal const val MAX_EPOCHS = 256
+
+        /** The journal [serialize] wrote; malformed entries are dropped. */
+        fun parse(raw: String?): OttaiDatingJournal = OttaiDatingJournal(
+            raw.orEmpty().split(';').mapNotNullTo(ArrayList()) { entry ->
+                val parts = entry.split(':')
+                val startMs = parts.getOrNull(0)?.toLongOrNull()
+                val from = parts.getOrNull(1)?.toIntOrNull()
+                val to = parts.getOrNull(2)?.toIntOrNull()
+                if (parts.size != 3 || startMs == null || from == null || to == null || from < 0 || to < from) null
+                else Epoch(startMs, from, to)
+            }.let { ArrayList(it.takeLast(MAX_EPOCHS)) },
+        )
+    }
 }

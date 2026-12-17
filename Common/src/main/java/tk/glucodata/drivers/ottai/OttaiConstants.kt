@@ -414,6 +414,7 @@ object OttaiConstants {
     const val PREF_RECORD_SIZE_PREFIX = "ottai_record_size_"
     // Requested-but-undelivered history windows: "start:endExclusive:attempts" joined by ';'.
     const val PREF_HISTORY_HOLES_PREFIX = "ottai_history_holes_"
+    const val PREF_DATING_JOURNAL_PREFIX = "ottai_dating_journal_"
     const val PREF_DEVICE_ID_PREFIX = "ottai_device_id_"
     const val PREF_ACTIVATION_ATTEMPTED_PREFIX = "ottai_act_tried_"  // one-shot auto-activate guard
     // "dataNo,sampleMs,tempC*10;" per accepted reading — feeds the stats temperature card.
