@@ -62,7 +62,7 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 
 ## A look at Glucy
 
-<img src="docs/screenshots/glucy-sensor-picker.webp" width="370" alt="Glucy sensor picker showing FreeStyle Libre, Dexcom, Sibionics, AiDEX / LinX, and Ottai / Syai">
+![Glucy screenshots: light multisensor dashboard, dark time-in-range statistics, and the illustrated sensor picker](docs/screenshots/glucy-screens.webp)
 
 ## Sensor and data-source support
 

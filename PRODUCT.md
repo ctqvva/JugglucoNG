@@ -34,7 +34,7 @@ JugglucoNG supports direct connections to multiple CGM brands and can run multip
 ## Evidence on Hand
 
 - [README](README.md) records supported sensors and data sources, main workflows, and intended use.
-- [App screenshot](docs/assets/juggluco_screenshot.png) and [launcher icon](Common/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp) show the existing product and identity.
+- [App screenshot](docs/screenshots/glucy-screens.webp) and [launcher icon](Common/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp) show the existing product and identity.
 - [Phone-to-phone sharing guide](docs/clone.md) documents sender and receiver setup. The [layout notes](docs/low-dpi-layout/README.md) document behavior on narrow screens and at larger font sizes.
 
 ## Product Principles
