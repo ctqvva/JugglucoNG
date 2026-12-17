@@ -673,6 +673,22 @@ class Libre3ReviewRegressionTest {
         }
     }
 
+    @Test fun aSensorAddedAfterTheClaimThatNeverExportsDoesNotHoldIt() = healthHandoff { current, liveExport ->
+        val third = Libre3BleManager("THIRD")
+        try {
+            // Added after the claim and live, but it publishes without the export.
+            SensorBluetooth.gattcallbacks.add(third)
+            stamp(third)
+            stamp(current)
+            current.setPause(true)
+            liveExport.invoke(manager)
+            assertEquals(listOf("CURRENT", sensor), healthWrites.map { it.second })
+        } finally {
+            third.setPause(true)
+            third.close()
+        }
+    }
+
     /** [current] has claimed the live Health Connect export from [manager]; then [check]. */
     private fun healthHandoff(check: (Libre3BleManager, java.lang.reflect.Method) -> Unit) {
         if (Applic.isWearable) return

@@ -85,6 +85,26 @@ class OttaiHealthConnectExportTests {
     @Test
     fun aLiveReadingThatHistoryStoredFirstIsExportedOnceNativeHasIt() {
         if (Applic.isWearable) return // The watch never exports.
+        historyStoresTheLiveReadingFirst()
+        assertEquals(listOf("native ${(start + 101 * minute) / 1000L}", "export"), events)
+        // Read again it is published no more, and asks for no export.
+        val again = invoke("emitReading", reading(101), true, start + 101 * minute + 9_000L, listOf(reading(101)), 0, false)!!
+        invoke("storeDecodedReadings", listOf(again), true)
+        idle()
+        assertEquals(1, exports.size)
+    }
+
+    @Test
+    fun aLiveReadingThatHistoryFailedToPutInNativeClaimsNoExport() {
+        if (Applic.isWearable) return // The watch never exports.
+        nativeStores = false
+        historyStoresTheLiveReadingFirst()
+        assertEquals(listOf("native ${(start + 101 * minute) / 1000L}"), events)
+    }
+
+    private fun idle() = org.robolectric.Shadows.shadowOf((field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler).looper).idle()
+
+    private fun historyStoresTheLiveReadingFirst() {
         set("streamStartTimeMs", start)
         set("streamStartReliable", true)
         set("lastDataNo", 100)
@@ -98,12 +118,6 @@ class OttaiHealthConnectExportTests {
         val live = invoke("emitReading", reading(101), true, start + 101 * minute + 4_000L, listOf(reading(101)), 0, false)!!
         invoke("storeDecodedReadings", listOf(live), true)
         looper.idle()
-        assertEquals(listOf("native ${(start + 101 * minute) / 1000L}", "export"), events)
-        // Read again it is published no more, and asks for no export.
-        val again = invoke("emitReading", reading(101), true, start + 101 * minute + 9_000L, listOf(reading(101)), 0, false)!!
-        invoke("storeDecodedReadings", listOf(again), true)
-        looper.idle()
-        assertEquals(1, exports.size)
         looper.unPause()
     }
 

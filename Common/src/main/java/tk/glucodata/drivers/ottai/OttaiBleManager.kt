@@ -3978,8 +3978,11 @@ class OttaiBleManager(
         val toPersist = readings.filter { it.persist }
         if (toPersist.isEmpty()) {
             // History stored this sample first, so its live copy writes nothing, but Health Connect
-            // still has to get it: after the history frame queued before this has put it in native.
-            if (live && readings.any { it.publishCurrent }) handler.post { if (!stop) exportToHealthConnect() }
+            // still has to get it: after the history frame queued before this has put it in native,
+            // and only if it did, as for a live write below.
+            if (live) readings.lastOrNull { it.publishCurrent }?.let { published ->
+                handler.post { if (!stop && lastHistoryNativeMs >= published.sampleMs) exportToHealthConnect() }
+            }
             return true
         }
         var accepted = true
@@ -4033,6 +4036,9 @@ class OttaiBleManager(
      * driver mirrors its batch; Ottai did not, which is why a sensor's stored history never
      * reached Nightscout no matter how long it had been running.
      */
+    // Newest history sample native has stored; read on the handler by the posted live export.
+    @Volatile private var lastHistoryNativeMs = 0L
+
     private fun mirrorHistoryIntoNative(id: String, readings: List<EmittedReading>) {
         synchronized(nativeMirrorLock) {
             if (stop) return
@@ -4046,6 +4052,9 @@ class OttaiBleManager(
                     FloatArray(readings.size) { readings[it].temperatureC },
                 )
                 if (stored > 0) {
+                    // shortcut: the batch count does not say which rows native took; the newest
+                    // of a batch it took any of stands for them all.
+                    lastHistoryNativeMs = maxOf(lastHistoryNativeMs, readings.maxOf { it.sampleMs })
                     applyActivatedWearToNative(id)
                     Natives.wakehereonly()
                     Log.i(TAG, "mirrored $stored/${readings.size} history readings into native")

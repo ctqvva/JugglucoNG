@@ -1199,6 +1199,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     boolean stopHealth = false;
+    // Set once a callback has claimed the export: with !stopHealth it marks the last claimer, so
+    // a callback added later that never exports does not hold the export.
+    private boolean ownsHealth = false;
     // A sensor whose last reading is older than this no longer holds the Health Connect export.
     private static final long HEALTH_OWNER_STALE_MS = 15 * 60 * 1000L;
 
@@ -1221,6 +1224,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     el.stopHealth = true;
             }
             stopHealth = false;
+            ownsHealth = true;
             return true;
         } else {
             return false;
@@ -1230,7 +1234,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private static boolean hasLiveHealthOwner(Iterable<SuperGattCallback> gatts, SuperGattCallback one) {
         final long now = System.currentTimeMillis();
         for (var el : gatts) {
-            if (el != one && !el.stopHealth && !el.stop && el.charcha[0] > now - HEALTH_OWNER_STALE_MS)
+            if (el != one && el.ownsHealth && !el.stopHealth && !el.stop && el.charcha[0] > now - HEALTH_OWNER_STALE_MS)
                 return true;
         }
         return false;
