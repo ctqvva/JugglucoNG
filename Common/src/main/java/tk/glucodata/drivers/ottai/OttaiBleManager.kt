@@ -1332,13 +1332,13 @@ class OttaiBleManager(
     private val acceptedLiveSampleTimes = object : LinkedHashMap<Int, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Long>?): Boolean = size > 64
     }
+    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
+    @Volatile private var datingJournal = OttaiDatingJournal()
     // First reliable activation start seen this session, held until a second one corroborates it.
     @Volatile private var pendingConfirmedStartMs = 0L
     @Volatile private var pendingConfirmedDataNo = -1
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
-    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
-    @Volatile private var datingJournal = OttaiDatingJournal()
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -4862,6 +4862,27 @@ class OttaiBleManager(
             )
         }
         // From here on the diff owns recovery for this payload — see BackfillOutcome.
+        if (datingJournal.activationPending()) {
+            // An ended sensor stores no live record to settle it; the start a live read confirmed
+            // after the activation tells the same. An anchor seeded from anything else (the
+            // provisional start) already assumes the counter restarted, so it tells nothing.
+            val confirmedStartMs = nativePresenceStartTimeMs()
+            if (commandStatus >= 4 && confirmedStartMs > 0L) {
+                val journal = datingJournal
+                synchronized(journal) {
+                    if (journal.settleActivation(0, confirmedStartMs)) {
+                        Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+                    }
+                }
+                Log.i(TAG, "activation settled from the ended sensor's confirmed start ${confirmedStartMs / 1000L}")
+            } else {
+                // The journal may map the old activation's rows onto this counter's numbers until
+                // the first live record settles it; the live path diffs right after that store.
+                historyDiffRetryPending = true
+                Log.w(TAG, "history diff waits for the first live record after an activation live=$liveDataNo")
+                return BackfillOutcome(issued = false, diffOwnsRecovery = true)
+            }
+        }
         val startMs = streamStartTimeMs.takeIf { it > 0L } ?: run {
             historyDiffRetryPending = true
             Log.w(TAG, "history diff missing stream anchor — deferring backfill live=$liveDataNo")

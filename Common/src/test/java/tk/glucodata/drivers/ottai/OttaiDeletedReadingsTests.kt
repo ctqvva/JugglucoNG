@@ -123,6 +123,44 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun aDiffWaitsForTheFirstLiveRecordAfterAnActivation() {
+        // Rows of the activation before; this one restarted the counter.
+        stored = storedEarlier(start, 0 until 40).toLongArray()
+        invoke("markActivationCommandSent")
+        val restarted = System.currentTimeMillis()
+        streaming(restarted)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        // The old rows would count as this counter's 0..39: nothing is asked for, nor settled.
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertFalse(get("roomBackfillChecked") as Boolean)
+        assertTrue(get("historyDiffRetryPending") as Boolean)
+        // The first live record shows the restart; the diff then asks for this counter's records.
+        storeLive(restarted, 41)
+        invoke("requestRoomBackfillAfterLive", 41, -1, true)
+        assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
+    fun anEndedSensorSettlesAnActivationByItsConfirmedStartAndDiffs() {
+        stored = storedEarlier(start, 0 until 40).toLongArray()
+        invoke("markActivationCommandSent")
+        val restarted = System.currentTimeMillis()
+        // Ended before any live record was stored. An anchor from the provisional start assumes
+        // the restart it would have to show: the activation stays pending and nothing is asked.
+        streaming(restarted)
+        set("commandStatus", 4)
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        assertTrue((get("datingJournal") as OttaiDatingJournal).activationPending())
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        // A start a live read confirmed after the activation shows the counter restarted, so the
+        // old rows are not this counter's 0..39.
+        set("materials", OttaiRegistry.DeviceMaterials("", "x", "", restarted, "E1.1.4", 0))
+        invoke("requestRoomBackfillAfterLive", 40, -1, true)
+        assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
+        assertEquals(0, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
     fun clearedHistoryIsNotDownloadedAgainAfterTheAnchorMoves() {
         deleted = storedEarlier(start + 20_000L, 0 until 22).toLongArray()
         streaming(start + 60_000L)
@@ -191,10 +229,13 @@ class OttaiDeletedReadingsTests {
         deleted = longArrayOf(start + 12 * minute)
         // Activated again (the driver reads the real clock); the counter restarted, as its first live
         // record shows: record 12 of this activation is a new reading.
-        val restarted = System.currentTimeMillis()
         invoke("markActivationCommandSent")
+        // The counter starts once the activation is acknowledged.
+        val restarted = System.currentTimeMillis()
         // A history chunk of the old records, stored after the activation was written, tells nothing.
-        store(start, 13..14)
+        // (Numbers this test does not read again: a record refused here would be refused again by
+        // its number and raw value, and reading(n) gives the new counter the same ones.)
+        store(start, 15..16)
         // Past warmup however it is judged (by the counter or by the clock from the activation).
         storeLive(restarted, 10)
         assertEquals((11..14).map { restarted + it * minute }, store(restarted, 11..14))
@@ -216,6 +257,79 @@ class OttaiDeletedReadingsTests {
     }
 
     @Test
+    fun aCounterThatWentOnMapsNothingThroughTheProvisionalStart() {
+        // Rows of this activation, started 100 minutes ago; 30..34 never stored.
+        val old = (System.currentTimeMillis() / minute - 100) * minute
+        val rows = storedEarlier(old, 0 until 40)
+        stored = rows.filterIndexed { n, _ -> n !in 30..34 }.toLongArray()
+        invoke("markActivationCommandSent")
+        // A hole retry before the first live record dates 30..34 from the provisional start (half a
+        // minute off the old start's grid, so only the journal can map those rows).
+        val provisional = (System.currentTimeMillis() / minute) * minute + 30_000L
+        stored += store(provisional, 30..34)
+        // The counter went on: its first live record settles the activation, and the rows the
+        // provisional start dated hold no record. (It comes past the activation's warmup however it
+        // is judged, and after those rows: without the clock-step change, which drops a display
+        // mark in the future, a live record dated before a stored history row is not stored.)
+        val live = ((provisional - old) / minute).toInt() + 40
+        storeLive(old, live)
+        assertFalse((get("datingJournal") as OttaiDatingJournal).activationPending())
+        streaming(old)
+        invoke("requestRoomBackfillAfterLive", live + 1, -1, true)
+        assertEquals(30, OttaiRecoveryGatt.requests.firstOrNull()?.first)
+    }
+
+    @Test
+    fun aCounterThatWentOnKeepsAStartAPhoneClockSetBackLeftAfterTheActivation() {
+        // Records 10..19 dated before the phone clock was set back an hour, 20..39 after it.
+        val step = 3_600_000L
+        val journal = OttaiDatingJournal().apply {
+            for (n in 10..19) note(n, start + n * minute)
+            for (n in 20..39) note(n, start - step + n * minute)
+        }
+        // Activated at record 40 on the stepped clock, which puts the old clock's start after it.
+        val activation = start - step + 40 * minute + 30_000L
+        assertTrue(journal.noteActivation(activation))
+        // A hole retry meanwhile dates 25 from the provisional start (the activation time).
+        journal.note(25, activation + 25 * minute + 20_000L)
+        // The counter went on: the provisional start goes, both of its own starts stay.
+        assertTrue(journal.settleActivation(41, start - step + 41 * minute + 4_000L))
+        assertEquals(12, journal.dataNoOf(start + 12 * minute))
+        assertEquals(25, journal.dataNoOf(start - step + 25 * minute))
+        assertNull(journal.dataNoOf(activation + 25 * minute + 20_000L))
+    }
+
+    @Test
+    fun aCounterThatWentOnMapsNothingThroughAProvisionalStartJournaledSinceItsActivation() {
+        val activation = start + 40 * minute
+        // A second activation 8 minutes later moves the provisional start; cgm-info can move it
+        // hours earlier.
+        for (provisional in listOf(activation + 8 * minute, activation - 120 * minute)) {
+            val journal = OttaiDatingJournal().apply { for (n in 0..39) note(n, start + n * minute) }
+            assertTrue(journal.noteActivation(activation))
+            assertFalse(journal.noteActivation(activation + 8 * minute))
+            // A hole retry dates 30 from the provisional start before the first live record; a
+            // live read the anchor dated 3 s off the counter's start is journaled too.
+            journal.note(30, provisional + 30 * minute + 20_000L)
+            journal.note(40, start + 40 * minute + 3_000L)
+            // The marks outlive a restart of the app.
+            val restored = OttaiDatingJournal.parse(journal.serialize())
+            // The counter went on: the provisional start goes, the counter's own stay.
+            assertTrue(restored.settleActivation(41, start + 41 * minute + 4_000L))
+            assertNull(restored.dataNoOf(provisional + 30 * minute + 20_000L))
+            assertEquals(30, restored.dataNoOf(start + 30 * minute))
+            assertEquals(40, restored.dataNoOf(start + 40 * minute + 3_000L))
+            // Settled, nothing is marked any more.
+            assertFalse(restored.serialize().contains(":A"))
+        }
+        // A start marked without a pending activation (a tampered journal) is an ordinary one.
+        val tampered = OttaiDatingJournal.parse("${start - 3_600_000L}:0:9:A")
+        assertTrue(tampered.noteActivation(activation))
+        assertTrue(tampered.settleActivation(41, start + 41 * minute + 4_000L))
+        assertEquals(5, tampered.dataNoOf(start - 3_600_000L + 5 * minute))
+    }
+
+    @Test
     fun anActivationIsSettledByTheFirstLiveRecordEvenAfterARestartOfTheApp() {
         val activation = start + 25 * minute
         val journal = { OttaiDatingJournal().apply { for (n in 0..20) note(n, start + n * minute) } }
@@ -232,6 +346,11 @@ class OttaiDeletedReadingsTests {
         // Counted from the old start: it went on.
         assertTrue(counting.settleActivation(26, start + 26 * minute + 4_000L))
         assertEquals(12, counting.dataNoOf(start + 12 * minute))
+        // History of the restarted counter, stored before its first live record, keeps its start.
+        val meanwhile = journal().apply { noteActivation(activation); note(15, activation + 15 * minute) }
+        assertTrue(meanwhile.settleActivation(30, activation + 30 * minute + 4_000L))
+        assertEquals(15, meanwhile.dataNoOf(activation + 15 * minute))
+        assertNull(meanwhile.dataNoOf(start + 12 * minute))
         // Activated again during warmup (the second one left the counter going): the restart at the
         // first still shows.
         val twice = journal().apply { assertTrue(noteActivation(activation)); assertFalse(noteActivation(activation + 8 * minute)) }
