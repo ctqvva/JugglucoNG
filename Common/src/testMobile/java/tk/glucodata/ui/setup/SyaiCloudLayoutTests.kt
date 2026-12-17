@@ -114,11 +114,13 @@ class SyaiCloudLayoutTests {
             }
         }
         awaitText("TEST-002")
-        compose.onNodeWithText("TEST-001").performClick()
-        compose.onNodeWithText("CGM", substring = true).assertIsDisplayed()
-        compose.onAllNodesWithText("Started").assertCountEquals(2)
-        compose.onAllNodesWithText("2\u00a0d 7\u00a0h 33\u00a0min", substring = true).assertCountEquals(2)
+        val ctx = RuntimeEnvironment.getApplication()
+        compose.onAllNodesWithText(ctx.getString(R.string.ottai_sensor_past)).assertCountEquals(2)
         captureDialog("previous")
+        compose.onAllNodesWithText(ctx.getString(R.string.mirror_details))[0].performClick()
+        compose.onNodeWithText("CGM").assertIsDisplayed()
+        compose.onNodeWithText("2 d 7 h 33 min").assertIsDisplayed()
+        captureDialog("previous-expanded")
     }
 
     @Test
@@ -135,8 +137,10 @@ class SyaiCloudLayoutTests {
             }
         }
         awaitText("TEST-002")
+        val ctx = RuntimeEnvironment.getApplication()
+        compose.onAllNodesWithText(ctx.getString(R.string.mirror_details))[0].performClick()
         compose.onNodeWithText("—").assertIsDisplayed()
-        compose.onAllNodesWithText("Started").assertCountEquals(1)
+        compose.onNodeWithText(ctx.getString(R.string.syai_history_duration)).assertDoesNotExist()
         captureDialog("previous-rtl")
     }
 

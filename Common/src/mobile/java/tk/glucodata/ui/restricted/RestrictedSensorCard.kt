@@ -340,13 +340,8 @@ internal fun PreviousSensorDates(firstMs: Long, lastMs: Long) {
                 .format(Measure(span / DAY_MS, MeasureUnit.DAY))
         } else sensorSpanText(locale, span, MeasureFormat.FormatWidth.WIDE)
     }
-    PreviousSensorDates(firstMs, lastMs, duration.replace(' ', '\u00a0'))
-}
-
-@Composable
-internal fun PreviousSensorDates(firstMs: Long, lastMs: Long, duration: String) {
     SensorDateTiles(
-        firstMs, lastMs, stringResource(R.string.duration_label) + " · " + duration,
+        firstMs, lastMs, stringResource(R.string.duration_label) + " · " + duration.replace(' ', '\u00a0'),
         topCorner = 12.dp, bottomCorner = 12.dp, labelBelow = true, historical = true,
     )
 }
