@@ -1204,6 +1204,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private boolean ownsHealth = false;
     // A sensor whose last reading is older than this no longer holds the Health Connect export.
     private static final long HEALTH_OWNER_STALE_MS = 15 * 60 * 1000L;
+    private static final Object HEALTH_OWNER_LOCK = new Object();
 
     private boolean dohealth(SuperGattCallback one) {
         if (!isWearable) {
@@ -1211,21 +1212,26 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (blue == null)
                 return true; // false?
             final var gatts = blue.gattcallbacks;
-            boolean other = gatts.size() > 1;
-            if (!other) {
-                return true; // TODO stopHealth=false
+            // One claim at a time: two sensors taking over from a silent owner on their own
+            // threads would otherwise both pass the check and both keep the export. A leaf lock:
+            // nothing below takes another.
+            synchronized (HEALTH_OWNER_LOCK) {
+                boolean other = gatts.size() > 1;
+                if (!other) {
+                    return true; // TODO stopHealth=false
+                }
+                // The export stays with its owner only while that owner still has live readings: a
+                // paused, ended or silent one would otherwise hold it until the app restarts.
+                if (stopHealth && hasLiveHealthOwner(gatts, one))
+                    return false;
+                for (var el : gatts) {
+                    if (el != one)
+                        el.stopHealth = true;
+                }
+                stopHealth = false;
+                ownsHealth = true;
+                return true;
             }
-            // The export stays with its owner only while that owner still has live readings: a
-            // paused, ended or silent one would otherwise hold it until the app restarts.
-            if (stopHealth && hasLiveHealthOwner(gatts, one))
-                return false;
-            for (var el : gatts) {
-                if (el != one)
-                    el.stopHealth = true;
-            }
-            stopHealth = false;
-            ownsHealth = true;
-            return true;
         } else {
             return false;
         }
