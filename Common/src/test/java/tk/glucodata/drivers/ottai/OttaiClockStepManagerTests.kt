@@ -413,6 +413,21 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun aConfirmingFrameStalledLessThanTheSeedLagPastTheMovedAnchorDoesNotKeepIt() {
+        emit(100, start + 100 * minute + 110_000L)
+        // The confirming 102 comes 130 s late: only 20 s after the moved anchor, itself 110 s late, dates it.
+        val step = 3_600_000L
+        val burst = start + 101 * minute + 190_000L + step
+        emit(101, burst, step)
+        emit(102, burst + 5L, step)
+        assertEquals(start + step + 110_000L, get("streamStartTimeMs"))
+        emit(105, start + 105 * minute + 4_000L + step, step)
+        val arrival = start + 106 * minute + 4_000L + step
+        emit(106, arrival, step)
+        assertEquals(arrival - 106 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
     fun aLateNotifyThatConfirmsAStepDoesNotSetTheMovedAnchorsPhase() {
         emit(100, start + 100 * minute + 110_000L)
         val step = 3_600_000L

@@ -132,17 +132,20 @@ internal class OttaiArrivalStartCorrection {
 
     /**
      * Offer an accepted live frame dated from [anchorStartMs]. Returns the start the anchor
-     * should move to, or 0 to leave it. [raisesArrivalStart] false: the frame's arrival may be a
-     * stalled delivery and must not narrow the correction.
+     * should move to, or 0 to leave it. [arrivalStartCapMs]: the frame's arrival may be a stalled
+     * delivery, so it raises the bound no higher than that.
      */
     @Synchronized
-    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long, raisesArrivalStart: Boolean = true): Long {
+    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long, arrivalStartCapMs: Long = Long.MAX_VALUE): Long {
         if (anchorStartMs <= 0L || dataNo < 0 || receivedAtMs <= 0L) {
             clearPending()
             return 0L
         }
-        if (latestArrivalStartMs > 0L && raisesArrivalStart) {
-            latestArrivalStartMs = maxOf(latestArrivalStartMs, receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS)
+        if (latestArrivalStartMs > 0L) {
+            latestArrivalStartMs = maxOf(
+                latestArrivalStartMs,
+                minOf(receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS, arrivalStartCapMs),
+            )
         }
         val startMs = OttaiBleManager.arrivalBoundStartMs(dataNo, receivedAtMs)
         if (startMs >= anchorStartMs) {
@@ -4325,11 +4328,11 @@ class OttaiBleManager(
      */
     private fun correctStreamStartFromArrival(dataNo: Int, receivedAtMs: Long) {
         val anchorMs = streamStartTimeMs
-        // On a clock step's probation a frame that came more than a record after the anchor dates
-        // it may be a stalled delivery: it must not keep the anchor's lag in (moveAnchorByClockStep).
-        val onTime = receivedAtMs - (anchorMs + dataNo.toLong() * RECORD_INTERVAL_MS) <= RECORD_INTERVAL_MS
+        // On a clock step's probation the moved anchor may itself be late by the seed's lag, so no
+        // arrival tells a stalled delivery from an on-time one: none may raise the bound past the
+        // moved start, or it would keep the lag in (moveAnchorByClockStep).
         val correctedMs = arrivalStartCorrection.onAcceptedLive(
-            anchorMs, dataNo, receivedAtMs, raisesArrivalStart = onTime || !historyAwaitsArrivalCheck(),
+            anchorMs, dataNo, receivedAtMs, if (historyAwaitsArrivalCheck()) anchorMs else Long.MAX_VALUE,
         )
         if (correctedMs <= 0L) {
             val impliedMs = arrivalBoundStartMs(dataNo, receivedAtMs)
