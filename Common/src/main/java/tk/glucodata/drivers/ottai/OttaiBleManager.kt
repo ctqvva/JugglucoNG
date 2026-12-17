@@ -3518,6 +3518,14 @@ class OttaiBleManager(
         if (live && plausible.isNotEmpty()) lastLiveFrameAtMs = receivedAtMs
         val emittedReadings = ArrayList<EmittedReading>(plausible.size)
         val settledDataNos = if (live) null else ArrayList<Int>(plausible.size)
+        // Cut at its real width, nearly every record of a frame passes the vendor gate. Low-current
+        // 8-byte records cut at 9 fail slots 0 and 4 of every eight, three in four at best, even
+        // when they won the width by majority.
+        val widthDoubtful = records.size > 1 && records.count { rec ->
+            OttaiParser.parseRecord(rec).let {
+                it.rawCurrent >= OttaiOutputFilter.MIN_RAW_CURRENT && it.temperatureC <= OttaiOutputFilter.MAX_TEMPERATURE_C
+            }
+        } * 4 <= records.size * 3
         for ((index, r) in plausible.withIndex()) {
             if (!r.valid) {
                 Log.w(TAG, "$kind record rejected dataNo=${r.record.dataNo} runtime=${r.record.runtimeSec} raw=${r.record.rawCurrent}")
@@ -3527,6 +3535,13 @@ class OttaiBleManager(
             }
             if (materials.method.isBlank()) {
                 Log.w(TAG, "no method — skipping emit (raw only) dataNo=${r.record.dataNo}")
+                continue
+            }
+            // A slot read at the wrong width can decode cold (see the constant); the misframe
+            // check misses a frame where only a few such slots pass, live reads included.
+            if (widthDoubtful && r.record.temperatureC < OttaiOutputFilter.MISFRAMED_COUNTED_MIN_TEMPERATURE_C) {
+                Log.w(TAG, "$kind record refused dataNo=${r.record.dataNo} temp=${r.record.temperatureC} — width doubtful")
+                settledDataNos?.add(r.record.dataNo)
                 continue
             }
             var refused = false

@@ -169,6 +169,97 @@ class OttaiRecordWidthTests {
         assertSame(replacement, get("historyWindow"))
     }
 
+    @Test
+    fun aColdSlotOfALiveReadAtAGuessedWidthIsNotPublished() {
+        // 2026-09-26 shape: 8-byte records, a learned width of 9, a low-current stretch. Read at
+        // 9, the last slot takes the next record's current (900) for its temperature: 9.00 C.
+        val front = 4320
+        val page = eightBytePage(front, 7, raw = 900, centi = 3100)
+        assertNull(OttaiParser.contentRecordSize(page))
+        val slot = OttaiParser.parseRecord(OttaiParser.frameRecords(page, "", learned = 9).last())
+        assertEquals(9.0, slot.temperatureC, 0.001)
+        assertTrue(slot.rawCurrent >= OttaiOutputFilter.MIN_RAW_CURRENT)
+        set("learnedRecordSize", 9)
+        useFormula(sensorMinutes = front + 6)
+        deliver(page, live = true, source = "read")
+        assertEquals(-1, get("lastDataNo"))
+    }
+
+    @Test
+    fun aColdReadingIsKeptFromANotifyAndFromAFrameCutAtItsWidth() {
+        val front = 4320
+        useFormula(sensorMinutes = front + 12)
+        // One record: nothing to misframe.
+        deliver(eightBytePage(front, 1, raw = 12_000, centi = 900), live = true, source = "notify")
+        assertEquals(front, get("lastDataNo"))
+        // A polled read of 9-byte records.
+        deliver(nineBytePage(front + 1, 9, raw = 12_000, centi = 900), live = true, source = "read")
+        assertEquals(front + 9, get("lastDataNo"))
+        // The two-record answer to a hole retry after a short gap proves no width by its content.
+        val pair = nineBytePage(front + 10, 2, raw = 12_000, centi = 900)
+        assertNull(OttaiParser.contentRecordSize(pair))
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front + 10, front + 12))
+        deliver(pair, live = false, source = "notify")
+        assertEquals(front + 11, get("lastDataNo"))
+        assertNull(get("historyWindow"))
+        // Only the live gap the polled read left is still on the ledger.
+        assertEquals(listOf(OttaiBleManager.HistoryHole(front + 1, front + 9, 0)), get("historyHoles"))
+    }
+
+    @Test
+    fun aColdSlotOfAHistoryFrameCutAtTheWrongWidthIsRefusedAndSettled() {
+        val front = 4320
+        useFormula(sensorMinutes = front + 12)
+        set("learnedRecordSize", 9)
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 6))
+        deliver(eightBytePage(front, 7, raw = 900, centi = 3100), live = false, source = "notify")
+        assertEquals(-1, get("lastDataNo"))
+        assertNull(get("historyWindow"))
+        assertEquals(emptyList<Any>(), get("historyHoles"))
+    }
+
+    @Test
+    fun aFrameThatWinsTheWrongWidthWithThreeInFourValidIsStillDoubtful() {
+        val front = 3295
+        useFormula(sensorMinutes = front + 12)
+        // Read at 9, this low-current page of 8-byte records gives one hot slot and three cold
+        // ones that pass the vendor gate, enough for its content to claim width 9.
+        val page = eightBytePage(front, 5, raw = 900, centi = 3100)
+        assertEquals(9, OttaiParser.contentRecordSize(page))
+        // Four slots at width 9.
+        set("historyWindow", OttaiBleManager.HistoryWindowProgress(front, front + 4))
+        deliver(page, live = false, source = "notify")
+        assertEquals(-1, get("lastDataNo"))
+        assertNull(get("historyWindow"))
+        assertEquals(emptyList<Any>(), get("historyHoles"))
+    }
+
+    private fun useFormula(sensorMinutes: Int) = set("materials", OttaiRegistry.DeviceMaterials("",
+        OttaiMethodDefaults.STANDARD_14_COEFF_METHOD,
+        "0.1,0.5,18.5,0.0000,-0.0017,0.5010,0.1098,0.015,0.95,0.8,1.1,0.05,172800,1",
+        System.currentTimeMillis() - sensorMinutes * 60_000L, "E1.1.4(V1.7.S2530.1)", 0))
+
+    private fun header(front: Int) = byteArrayOf(0, 0, 0, 0, (front and 0xFF).toByte(), (front shr 8).toByte(), 0, 0)
+    private fun le(value: Int) = byteArrayOf((value and 0xFF).toByte(), (value shr 8).toByte())
+
+    /** 8-byte records: voltage, runtime (3 bytes), current, temperature (centi-C). */
+    private fun eightBytePage(front: Int, count: Int, raw: Int, centi: Int) = java.io.ByteArrayOutputStream().apply {
+        write(header(front))
+        for (i in 0 until count) {
+            val runtime = (front + i) * 60 + 13
+            write(byteArrayOf(0x1E, (runtime shr 16).toByte(), runtime.toByte(), (runtime shr 8).toByte()))
+            write(le(raw)); write(le(centi))
+        }
+    }.toByteArray()
+
+    /** 9-byte records as in the low-current fixture: current, four bytes, voltage, temperature. */
+    private fun nineBytePage(front: Int, count: Int, raw: Int, centi: Int) = java.io.ByteArrayOutputStream().apply {
+        write(header(front))
+        repeat(count) {
+            write(le(raw)); write(byteArrayOf(0x44, 0xE0.toByte(), 0x89.toByte(), 0x8A.toByte(), 0x13)); write(le(centi))
+        }
+    }.toByteArray()
+
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun deliver(payload: ByteArray, live: Boolean, source: String, beforeHandler: () -> Unit = {}) {
         // A history frame is stored and settled on the driver's handler, held here until it is due.
