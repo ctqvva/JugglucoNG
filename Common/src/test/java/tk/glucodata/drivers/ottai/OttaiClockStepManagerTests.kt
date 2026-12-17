@@ -395,6 +395,40 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun aConfirmingFrameStalledPastTheWindowDoesNotKeepTheSeedLagInTheMovedAnchor() {
+        // A poll read 110 s after its record seeds the anchor at the sensor's time.
+        emit(100, start + 100 * minute + 110_000L)
+        // An hour forward, then a stall: 101 and 102 come together, 300 s and 240 s late.
+        val step = 3_600_000L
+        val burst = start + 101 * minute + 300_000L + step
+        emit(101, burst, step)
+        emit(102, burst + 5L, step)
+        assertEquals(start + step + 110_000L, get("streamStartTimeMs"))
+        // The stalled delivery of the frame that confirmed the step bounds nothing: the records
+        // that come on time take the seed's delay back.
+        emit(107, start + 107 * minute + 4_000L + step, step)
+        val arrival = start + 108 * minute + 4_000L + step
+        emit(108, arrival, step)
+        assertEquals(arrival - 108 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aLateNotifyThatConfirmsAStepDoesNotSetTheMovedAnchorsPhase() {
+        emit(100, start + 100 * minute + 110_000L)
+        val step = 3_600_000L
+        // The stalled burst is pushed notifies, 175 s and 115 s late: the second lands in the
+        // moved anchor's minute but says nothing about its phase.
+        val burst = start + 101 * minute + 175_000L + step
+        emit(101, burst, step, notify = true)
+        emit(102, burst + 5L, step, notify = true)
+        assertEquals(start + step + 110_000L, get("streamStartTimeMs"))
+        emit(105, start + 105 * minute + 4_000L + step, step, notify = true)
+        val arrival = start + 106 * minute + 4_000L + step
+        emit(106, arrival, step, notify = true)
+        assertEquals(arrival - 106 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
     fun aFirstFrameStalledPastTheWindowAfterAStepBackIsNotPublishedAsCurrent() {
         anchoredAt(lastDataNo = 100)
         emit(101, start + 101 * minute + 4_000L)

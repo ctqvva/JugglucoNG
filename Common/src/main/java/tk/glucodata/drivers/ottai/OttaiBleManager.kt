@@ -132,15 +132,16 @@ internal class OttaiArrivalStartCorrection {
 
     /**
      * Offer an accepted live frame dated from [anchorStartMs]. Returns the start the anchor
-     * should move to, or 0 to leave it.
+     * should move to, or 0 to leave it. [raisesArrivalStart] false: the frame's arrival may be a
+     * stalled delivery and must not narrow the correction.
      */
     @Synchronized
-    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long): Long {
+    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long, raisesArrivalStart: Boolean = true): Long {
         if (anchorStartMs <= 0L || dataNo < 0 || receivedAtMs <= 0L) {
             clearPending()
             return 0L
         }
-        if (latestArrivalStartMs > 0L) {
+        if (latestArrivalStartMs > 0L && raisesArrivalStart) {
             latestArrivalStartMs = maxOf(latestArrivalStartMs, receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS)
         }
         val startMs = OttaiBleManager.arrivalBoundStartMs(dataNo, receivedAtMs)
@@ -169,6 +170,12 @@ internal class OttaiArrivalStartCorrection {
     @Synchronized
     fun allowFurther(lateMs: Long) {
         if (lowestStartMs > 0L) lowestStartMs -= lateMs.coerceAtLeast(0L)
+    }
+
+    /** The anchor just seeded at [startMs] came from a frame whose delivery may have stalled: its arrival bounds nothing. */
+    @Synchronized
+    fun boundArrivalStart(startMs: Long) {
+        if (latestArrivalStartMs > startMs) latestArrivalStartMs = startMs
     }
 
     /** Lowest start a correction may still reach, or 0 when the anchor may not be corrected. */
@@ -3679,7 +3686,8 @@ class OttaiBleManager(
         }
         clockStep?.let { moveAnchorByClockStep(it) }
         val notifyStartMs = arrivalBoundStartMs(r.record.dataNo, receivedAtMs)
-        if (liveNotify && advancesDataNo && !streamNotifyPhaseKnown &&
+        // A notify that confirmed a clock step may have stalled with it: it sets no phase.
+        if (liveNotify && clockStep == null && advancesDataNo && !streamNotifyPhaseKnown &&
             notifyStartMs / RECORD_INTERVAL_MS == streamStartTimeMs / RECORD_INTERVAL_MS
         ) {
             // Only change seconds within the established start minute. A larger correction
@@ -4286,7 +4294,10 @@ class OttaiBleManager(
         laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
         seedStreamTimeAnchor(step.dataNo, step.sampleMs, "clock-step", reliable = true, step.receivedAtMs)
         // A seed lag that was a late delivery, not the clock, made the move that much too far;
-        // the arrival correction may take it back once records come on time.
+        // the arrival correction may take it back once records come on time. The frame that
+        // confirmed the step may itself have stalled (a burst after a callback stall), so its
+        // arrival must not narrow how far the correction reaches.
+        arrivalStartCorrection.boundArrivalStart(streamStartTimeMs)
         arrivalStartCorrection.allowFurther(step.seedLagMs)
         // The anchor keeps its phase against the clock, now the stepped one.
         clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
@@ -4314,7 +4325,12 @@ class OttaiBleManager(
      */
     private fun correctStreamStartFromArrival(dataNo: Int, receivedAtMs: Long) {
         val anchorMs = streamStartTimeMs
-        val correctedMs = arrivalStartCorrection.onAcceptedLive(anchorMs, dataNo, receivedAtMs)
+        // On a clock step's probation a frame that came more than a record after the anchor dates
+        // it may be a stalled delivery: it must not keep the anchor's lag in (moveAnchorByClockStep).
+        val onTime = receivedAtMs - (anchorMs + dataNo.toLong() * RECORD_INTERVAL_MS) <= RECORD_INTERVAL_MS
+        val correctedMs = arrivalStartCorrection.onAcceptedLive(
+            anchorMs, dataNo, receivedAtMs, raisesArrivalStart = onTime || !historyAwaitsArrivalCheck(),
+        )
         if (correctedMs <= 0L) {
             val impliedMs = arrivalBoundStartMs(dataNo, receivedAtMs)
             val floorMs = arrivalStartCorrection.floorMs()
