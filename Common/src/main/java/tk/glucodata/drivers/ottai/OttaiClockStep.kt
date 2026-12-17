@@ -17,6 +17,8 @@ internal object OttaiClockStep {
     private const val RECORD_INTERVAL_MS = 60_000L
     // Genuine frames are a minute apart; a missed frame still lands inside this.
     internal const val MAX_PENDING_AGE_MS = 3L * RECORD_INTERVAL_MS
+    // Network time keeps a drifting phone clock right in steps of seconds; a step is more.
+    private const val CLOCK_NUDGE_MS = 30_000L
 
     /**
      * The mark a live sample arriving at [receivedAtMs] is compared against. A mark further past
@@ -33,38 +35,82 @@ internal object OttaiClockStep {
     /**
      * Decides when the anchor has to move. A single live record off the anchor proves nothing,
      * since a corrupt counter looks the same, so it takes two advancing records that arrive within
-     * [MAX_PENDING_AGE_MS] of each other and imply the same start to within a record.
+     * [MAX_PENDING_AGE_MS] of each other and imply the same start to within a record. Records
+     * delivered minutes late in one burst look the same too, so the step must also show on the
+     * wall clock against elapsedRealtime, which a late delivery does not move. The anchor then
+     * moves by that step alone, so a late record and a corrupt counter do not set where it lands.
+     * For that the clock the anchor reads must be known at every move of the anchor: it is noted
+     * net of how far before its arrival the record that set the anchor was dated. A record that
+     * stepped back is dated by the step before a second record agrees, not at its arrival, which
+     * can be later than the next record's time on the moved anchor. An anchor that slips off
+     * arrival without a clock step is left alone, as it was before this rule. Network-time
+     * nudges are followed from one record on the anchor to the next; drift corrected while no
+     * record comes stays in the measured step.
      */
     class Reanchor {
+        /** A live record off the anchor by the clock step [stepMs]; [confirmed] once two counters agree. */
+        class Step(val stepMs: Long, val confirmed: Boolean)
+
         private var pendingStartMs = 0L
         private var pendingDataNo = -1
         private var pendingReceivedAtMs = 0L
+        // Wall-clock offset (wall clock minus elapsedRealtime) at which the anchor dates a record
+        // at its arrival, plus the network-time nudges since; unknown until an anchor is set.
+        private var anchorClockOffsetMs = Long.MIN_VALUE
+        // The offset at the last record seen on the anchor.
+        private var lastOnAnchorOffsetMs = Long.MIN_VALUE
+        // How far before its arrival the anchor dated the record that set it: part of the
+        // measured step, but no clock change.
+        private var seedLagMs = 0L
 
         /**
-         * Offer a live record about to be dated from [anchorStartMs]. True when the caller should
-         * re-seed the anchor from this record's arrival instead.
+         * The anchor was just set or moved for a live record that arrived when the wall clock
+         * stood [clockOffsetMs] ahead of elapsedRealtime, and dated it [lagMs] before its arrival.
          */
         @Synchronized
-        fun offer(dataNo: Int, lastDataNo: Int, receivedAtMs: Long, anchorStartMs: Long): Boolean {
+        fun noteAnchorClock(clockOffsetMs: Long, lagMs: Long = 0L) {
+            anchorClockOffsetMs = clockOffsetMs - lagMs
+            lastOnAnchorOffsetMs = clockOffsetMs
+            seedLagMs = lagMs
+        }
+
+        /**
+         * Offer a live record about to be dated from [anchorStartMs], arriving when the wall clock
+         * stood [clockOffsetMs] ahead of elapsedRealtime. Returns the clock step it sits off the
+         * anchor by, or null when it is on the anchor or off it without a step.
+         */
+        @Synchronized
+        fun offer(dataNo: Int, lastDataNo: Int, receivedAtMs: Long, anchorStartMs: Long, clockOffsetMs: Long): Step? {
             // A record read again (the poll behind a notify, a stopped counter) says nothing new.
-            if (anchorStartMs <= 0L || receivedAtMs <= 0L || dataNo < 0 || dataNo <= lastDataNo) return false
+            if (anchorStartMs <= 0L || receivedAtMs <= 0L || dataNo < 0 || dataNo <= lastDataNo) return null
             val anchoredMs = anchorStartMs + dataNo.toLong() * RECORD_INTERVAL_MS
             if (OttaiBleManager.isFreshLiveSample(receivedAtMs, anchoredMs)) {
+                // Follow network-time nudges from record to record. A larger change, such as a step
+                // still inside the window or a corrupt counter on the old anchor after one, is not.
+                if (anchorClockOffsetMs != Long.MIN_VALUE) {
+                    val nudgeMs = clockOffsetMs - lastOnAnchorOffsetMs
+                    if (abs(nudgeMs) <= CLOCK_NUDGE_MS) anchorClockOffsetMs += nudgeMs
+                    lastOnAnchorOffsetMs = clockOffsetMs
+                }
                 clear()
-                return false
+                return null
             }
             val impliedStartMs = receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS
-            val agrees = pendingDataNo in 0 until dataNo &&
+            val stepMs = if (anchorClockOffsetMs == Long.MIN_VALUE) null else clockOffsetMs - anchorClockOffsetMs
+            // Off the anchor after the wall clock moved against elapsedRealtime: a step, whatever
+            // the record's own delay. A seed delivered late alone moves no clock.
+            val stepped = stepMs != null && abs(stepMs - seedLagMs) > CLOCK_NUDGE_MS
+            val agrees = stepped && pendingDataNo in 0 until dataNo &&
                 receivedAtMs - pendingReceivedAtMs in 1..MAX_PENDING_AGE_MS &&
                 abs(impliedStartMs - pendingStartMs) <= RECORD_INTERVAL_MS
             if (agrees) {
                 clear()
-                return true
+                return Step(stepMs!!, confirmed = true)
             }
             pendingStartMs = impliedStartMs
             pendingDataNo = dataNo
             pendingReceivedAtMs = receivedAtMs
-            return false
+            return if (stepped) Step(stepMs!!, confirmed = false) else null
         }
 
         @Synchronized

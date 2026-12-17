@@ -1,6 +1,8 @@
 package tk.glucodata.drivers.ottai
 
 import android.content.Context
+import android.os.SystemClock
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import tk.glucodata.Applic
 import tk.glucodata.SuperGattCallback
 
@@ -21,6 +24,8 @@ import tk.glucodata.SuperGattCallback
 class OttaiClockStepManagerTests {
     private val start = 1_793_223_480_000L
     private val minute = 60_000L
+    // Wall clock minus elapsedRealtime before any step.
+    private val clock = start - minute
     private lateinit var manager: OttaiBleManager
 
     @Before
@@ -43,16 +48,17 @@ class OttaiClockStepManagerTests {
     fun liveResumesAfterAForwardClockStepOnceTwoCountersAgree() {
         anchoredAt(lastDataNo = 100)
         val step = 3_600_000L
-        assertFalse(bool(emit(101, start + 101 * minute + 4_000L + step)!!, "publishCurrent"))
+        assertFalse(bool(emit(101, start + 101 * minute + 4_000L + step, step)!!, "publishCurrent"))
         assertEquals(start, get("streamStartTimeMs"))
         val arrival = start + 102 * minute + 4_000L + step
-        val second = emit(102, arrival)!!
-        assertEquals(arrival, long(second, "sampleMs"))
+        val second = emit(102, arrival, step)!!
+        // The anchor moves by the step: the record keeps its 4 s delivery lag.
+        assertEquals(start + 102 * minute + step, long(second, "sampleMs"))
         assertTrue(bool(second, "publishCurrent"))
         assertTrue(bool(second, "persist"))
-        assertEquals(arrival - 102 * minute, get("streamStartTimeMs"))
+        assertEquals(start + step, get("streamStartTimeMs"))
         // History now dates on the new clock too.
-        assertEquals(arrival - 2 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        assertEquals(start + step + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
     }
 
     @Test
@@ -61,52 +67,211 @@ class OttaiClockStepManagerTests {
         assertTrue(bool(emit(101, start + 101 * minute + 4_000L)!!, "publishCurrent"))
         val step = -3_600_000L
         val arrival = start + 102 * minute + 4_000L + step
-        val first = emit(102, arrival)!!
-        assertEquals(arrival, long(first, "sampleMs"))
+        val first = emit(102, arrival, step)!!
+        // Dated where the step puts it, not at its arrival.
+        assertEquals(start + 102 * minute + step, long(first, "sampleMs"))
         assertTrue(bool(first, "publishCurrent"))
         assertTrue(bool(first, "persist"))
         val next = start + 103 * minute + 4_000L + step
-        emit(103, next)
-        assertEquals(next - 103 * minute, get("streamStartTimeMs"))
+        emit(103, next, step)
+        assertEquals(start + step, get("streamStartTimeMs"))
     }
 
     @Test
     fun aForwardClockStepInsideWarmupDoesNotSkipIt() {
         anchoredAt(lastDataNo = 3)
         val step = 3_600_000L
-        assertNull(emit(4, start + 4 * minute + 4_000L + step))
+        assertNull(emit(4, start + 4 * minute + 4_000L + step, step))
         // The second counter re-anchors on the new clock; the record is still in warmup.
-        assertNull(emit(5, start + 5 * minute + 4_000L + step))
-        assertEquals(start + step + 4_000L, get("streamStartTimeMs"))
+        assertNull(emit(5, start + 5 * minute + 4_000L + step, step))
+        assertEquals(start + step, get("streamStartTimeMs"))
         // A warmup minute read later as history is dated on the new clock and still refused.
         val missed = reading(6)
         assertNull(invoke("emitReading", missed, false, 0L, listOf(missed), 0, false))
         // Warmup ends where it would have without the step.
-        assertNull(emit(9, start + 9 * minute + 4_000L + step))
-        assertTrue(bool(emit(10, start + 10 * minute + 4_000L + step)!!, "publishCurrent"))
+        assertNull(emit(9, start + 9 * minute + 4_000L + step, step))
+        assertTrue(bool(emit(10, start + 10 * minute + 4_000L + step, step)!!, "publishCurrent"))
     }
 
     @Test
     fun aStartFromTheCloudIsNotMovedByTheCorrectionOfAWrongClock() {
         // A two-day-old sensor whose start came from the cloud; the phone booted 30 days behind.
         val behind = 30L * 24 * 60 * minute
-        set("streamStartTimeMs", start - behind)
-        set("streamStartReliable", true)
-        set("lastDataNo", 2880)
+        anchoredAt(lastDataNo = 2880, startMs = start - behind, clockOffsetMs = clock - behind)
         assertNull(emit(2881, start + 2881 * minute + 4_000L))
-        val arrival = start + 2882 * minute + 4_000L
-        val resumed = emit(2882, arrival)!!
-        assertEquals(arrival, long(resumed, "sampleMs"))
+        val resumed = emit(2882, start + 2882 * minute + 4_000L)!!
+        assertEquals(start + 2882 * minute, long(resumed, "sampleMs"))
         assertTrue(bool(resumed, "publishCurrent"))
     }
 
-    private fun anchoredAt(lastDataNo: Int) {
-        set("streamStartTimeMs", start)
-        set("streamStartReliable", true)
-        set("lastDataNo", lastDataNo)
+    @Test
+    fun aStepRightAfterTheAnchorIsSeededIsStillMeasured() {
+        // The phone booted on a wrong clock, and network time came in before the second record.
+        emit(100, start + 100 * minute + 4_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        val step = 3_600_000L
+        emit(101, start + 101 * minute + 4_000L + step, step)
+        val arrival = start + 102 * minute + 4_000L + step
+        assertTrue(bool(emit(102, arrival, step)!!, "publishCurrent"))
+        // The seed dated 100 at its monitor time, 4 s before it arrived: the step is measured from there.
+        assertEquals(arrival - 102 * minute, get("streamStartTimeMs"))
     }
 
-    private fun emit(n: Int, arrival: Long): Any? {
+    @Test
+    fun aStalledBurstAfterASmallStepMovesTheAnchorByTheStepAlone() {
+        anchoredAt(lastDataNo = 100)
+        val step = 40_000L
+        emit(101, start + 101 * minute + 4_000L + step, step) // 44 s off: still on the anchor
+        // Then the callback thread stalls; two frames, 210 s and 150 s late, come in together.
+        val stalled = start + 102 * minute + 250_000L
+        emit(102, stalled, step)
+        val late = emit(103, stalled + 5L, step)!!
+        assertEquals(start + step, get("streamStartTimeMs"))
+        assertEquals(start + 103 * minute + step, long(late, "sampleMs"))
+        // The 150 s the stall added is not taken for clock: a later stall with no step stays put.
+        emit(107, start + 107 * minute + 4_000L + step, step)
+        val again = start + 108 * minute + 245_000L + step
+        emit(108, again, step)
+        emit(109, again + 5L, step)
+        assertEquals(start + step, get("streamStartTimeMs"))
+        // Nor is it taken for clock when the next step comes.
+        val second = step + 3_600_000L
+        emit(113, start + 113 * minute + 4_000L + second, second)
+        emit(114, start + 114 * minute + 4_000L + second, second)
+        assertEquals(start + second, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun recordsDeliveredLateInOneBurstKeepTheirAnchorDates() {
+        anchoredAt(lastDataNo = 100)
+        // The callback thread stalled five minutes with the link up; the wall clock did not move.
+        val late = start + 106 * minute + 4_000L
+        emit(101, late)
+        val second = emit(102, late + 5L)!!
+        assertEquals(start, get("streamStartTimeMs"))
+        assertEquals(start + 102 * minute, long(second, "sampleMs"))
+        assertFalse(bool(second, "publishCurrent"))
+        assertFalse(bool(second, "persist"))
+    }
+
+    @Test
+    fun theNewestFrameOfABurstAfterAStepBackIsPublished() {
+        anchoredAt(lastDataNo = 100)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = -3_600_000L
+        // 102 comes 70 s late, 103 with it, 10 s after its time.
+        val burst = start + 102 * minute + 70_000L + step
+        assertEquals(start + 102 * minute + step, long(emit(102, burst, step)!!, "sampleMs"))
+        val newest = emit(103, burst + 5L, step)!!
+        assertEquals(start + 103 * minute + step, long(newest, "sampleMs"))
+        assertTrue(bool(newest, "publishCurrent"))
+        assertEquals(start + step, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aStepAfterTheArrivalCorrectionIsMeasuredFromTheCorrectedAnchor() {
+        emit(100, start + 100 * minute + 4_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        // Set back 62 s: frames now come before the anchor, and it is corrected 58 s down.
+        val back = -62_000L
+        emit(101, start + 101 * minute + 4_000L + back, back)
+        emit(102, start + 102 * minute + 4_000L + back, back)
+        assertEquals(start - 58_000L, get("streamStartTimeMs"))
+        // Then an hour forward, with frames 5 s slower than before.
+        val step = back + 3_600_000L
+        emit(103, start + 103 * minute + 9_000L + step, step)
+        assertTrue(bool(emit(104, start + 104 * minute + 9_000L + step, step)!!, "publishCurrent"))
+        assertEquals(start - 58_000L + 3_600_000L, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aStepAfterAnAnchorFromTheSensorClockIsMeasuredFromWhereTheAnchorDatedIt() {
+        // The phone ran 96 s fast: the sensor's own time seeds the anchor 100 s before arrival.
+        emit(100, start + 100 * minute + 100_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        // Network time sets the phone right, then the clock goes an hour forward.
+        val fixed = -96_000L
+        emit(101, start + 101 * minute + 4_000L, fixed)
+        val step = fixed + 3_600_000L
+        emit(102, start + 102 * minute + 4_000L + 3_600_000L, step)
+        val arrival = start + 103 * minute + 4_000L + 3_600_000L
+        assertTrue(bool(emit(103, arrival, step)!!, "publishCurrent"))
+        assertEquals(arrival - 103 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aStalledBurstAfterALateSeedAndAStepEndsOnTheOnTimeRecords() {
+        // The first live frame was a poll read 55 s after its record: the sensor's time seeds it.
+        emit(100, start + 100 * minute + 55_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        emit(101, start + 101 * minute + 4_000L)
+        // An hour forward, then 102 and 103 come together, 160 s and 100 s late.
+        val step = 3_600_000L
+        val burst = start + 102 * minute + 160_000L + step
+        emit(102, burst, step)
+        emit(103, burst + 5L, step)
+        // Moved by the step as measured from the seed, not by the burst's delay.
+        assertEquals(start + step + 55_000L, get("streamStartTimeMs"))
+        // The arrival correction then takes the seed's delay back.
+        emit(105, start + 105 * minute + 4_000L + step, step)
+        val arrival = start + 106 * minute + 4_000L + step
+        assertTrue(bool(emit(106, arrival, step)!!, "publishCurrent"))
+        assertEquals(arrival - 106 * minute, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aFirstFrameStalledPastTheWindowAfterAStepBackIsNotPublishedAsCurrent() {
+        anchoredAt(lastDataNo = 100)
+        emit(101, start + 101 * minute + 4_000L)
+        val step = -3_600_000L
+        // 102 comes 200 s late, 103 with it, 140 s late.
+        val burst = start + 102 * minute + 200_000L + step
+        val stale = emit(102, burst, step)!!
+        assertEquals(start + 102 * minute + step, long(stale, "sampleMs"))
+        assertFalse(bool(stale, "publishCurrent"))
+        val newest = emit(103, burst + 5L, step)!!
+        assertEquals(start + 103 * minute + step, long(newest, "sampleMs"))
+        assertTrue(bool(newest, "publishCurrent"))
+    }
+
+    @Test
+    fun aCounterOneAheadThatEndsTheArrivalCorrectionDoesNotDateALaterStepEarly() {
+        emit(100, start + 100 * minute + 4_000L)
+        val back = -62_000L
+        emit(101, start + 101 * minute + 4_000L + back, back)
+        // The real 102 carries 103; with 101 it still corrects the anchor 58 s down.
+        emit(103, start + 102 * minute + 4_000L + back, back)
+        assertEquals(start - 58_000L, get("streamStartTimeMs"))
+        val step = back + 3_600_000L
+        emit(104, start + 104 * minute + 4_000L + step, step)
+        emit(105, start + 105 * minute + 4_000L + step, step)
+        assertEquals(start - 58_000L + 3_600_000L, get("streamStartTimeMs"))
+    }
+
+    @Test
+    fun aStalledBurstAfterALatePollSeedWithNoStepDoesNotMoveTheAnchor() {
+        // The phone clock is right; the first live frame was a poll read 100 s after its record.
+        emit(100, start + 100 * minute + 100_000L)
+        assertEquals(start, get("streamStartTimeMs"))
+        emit(102, start + 102 * minute + 4_000L)
+        val stalled = start + 103 * minute + 250_000L
+        emit(103, stalled)
+        emit(104, stalled + 5L)
+        assertEquals(start, get("streamStartTimeMs"))
+    }
+
+    private fun anchoredAt(lastDataNo: Int, startMs: Long = start, clockOffsetMs: Long = clock) {
+        set("streamStartTimeMs", startMs)
+        set("streamStartReliable", true)
+        set("lastDataNo", lastDataNo)
+        (get("clockStepReanchor") as OttaiClockStep.Reanchor).noteAnchorClock(clockOffsetMs)
+    }
+
+    /** [stepMs]: how far the wall clock was stepped; elapsedRealtime keeps pace with it otherwise. */
+    private fun emit(n: Int, arrival: Long, stepMs: Long = 0L): Any? {
+        val advanceMs = arrival - stepMs - clock - SystemClock.elapsedRealtime()
+        assertTrue("elapsedRealtime cannot go back", advanceMs >= 0L)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(advanceMs))
         val r = reading(n)
         return invoke("emitReading", r, true, arrival, listOf(r), 0, false)
     }

@@ -4174,14 +4174,24 @@ class OttaiBleManager(
                 ?.let { return it }
         }
         // After a phone clock step the reliable anchor dates every live record outside the
-        // freshness window for good; re-seed it from arrival once two counters agree.
-        if (live && streamStartTimeMs > 0L && streamStartReliable &&
-            clockStepReanchor.offer(r.record.dataNo, lastDataNo, receivedAtMs, streamStartTimeMs)
-        ) {
-            val offMs = receivedAtMs - (streamStartTimeMs + r.record.dataNo.toLong() * RECORD_INTERVAL_MS)
-            Log.w(TAG, "live dataNo=${r.record.dataNo} is ${offMs / 1000L}s off the anchor — clock step, re-anchoring")
-            warmupClock.noteReanchor(warmupAnchorMs(), streamStartTimeMs, offMs)
-            return seedStreamTimeAnchor(r.record.dataNo, receivedAtMs, "clock-step", reliable = true, receivedAtMs)
+        // freshness window for good; move it by the step once two counters agree.
+        if (live && streamStartTimeMs > 0L && streamStartReliable) {
+            val anchoredMs = streamStartTimeMs + r.record.dataNo.toLong() * RECORD_INTERVAL_MS
+            val clockOffsetMs = receivedAtMs - SystemClock.elapsedRealtime()
+            val step = clockStepReanchor.offer(r.record.dataNo, lastDataNo, receivedAtMs, streamStartTimeMs, clockOffsetMs)
+            if (step != null && step.confirmed) {
+                Log.w(TAG, "live dataNo=${r.record.dataNo} is ${(receivedAtMs - anchoredMs) / 1000L}s off the anchor " +
+                    "after a ${step.stepMs / 1000L}s clock step — re-anchoring")
+                warmupClock.noteReanchor(warmupAnchorMs(), streamStartTimeMs, step.stepMs)
+                // Moved by the step alone, a record delivered late keeps its own time.
+                val sampleMs = seedStreamTimeAnchor(r.record.dataNo, anchoredMs + step.stepMs, "clock-step", reliable = true, receivedAtMs)
+                // The anchor keeps its phase against the clock, now the stepped one.
+                clockStepReanchor.noteAnchorClock(clockOffsetMs)
+                return minOf(sampleMs, receivedAtMs)
+            }
+            // Stepped back, the record goes where the step puts it: its arrival can be later than
+            // the next record's time once the anchor has moved.
+            if (step != null && step.stepMs < 0L) return minOf(anchoredMs + step.stepMs, receivedAtMs)
         }
         // History estimates cannot own live dating, even when cloud materials contain a start.
         // Once a live anchor exists, keep it stable across re-reads. Independent counters can
@@ -4246,6 +4256,9 @@ class OttaiBleManager(
         }
         // Not reliable-flagged anew and not persisted: the confirmed activeTime is untouched.
         streamStartTimeMs = correctedMs
+        // The corrected anchor is on the clock this frame arrived by, whatever the anchor's was.
+        // No lag: a counter one ahead here would make one up, and a later step would date early.
+        clockStepReanchor.noteAnchorClock(receivedAtMs - SystemClock.elapsedRealtime())
         Log.w(TAG, "stream anchor ${anchorMs / 1000L} -> ${correctedMs / 1000L} from live arrival dataNo=$dataNo")
     }
 
@@ -4279,6 +4292,10 @@ class OttaiBleManager(
                 start,
                 if (receivedAtMs > 0L) receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS else 0L,
             )
+            // A step before the next record would otherwise have no clock to be measured against.
+            if (reliable && receivedAtMs > 0L) {
+                clockStepReanchor.noteAnchorClock(receivedAtMs - SystemClock.elapsedRealtime(), receivedAtMs - sampleMs)
+            }
             if (old == 0L || kotlin.math.abs(old - start) > RECORD_INTERVAL_MS) {
                 Log.i(TAG, "stream time anchor dataNo=$dataNo start=${start / 1000L} sample=${sampleMs / 1000L} source=$reason reliable=$reliable")
             }
