@@ -2,12 +2,20 @@ package tk.glucodata.ui.setup
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.view.Window
+import android.view.WindowManager
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.*
@@ -171,6 +179,33 @@ class SyaiCloudLayoutTests {
         captureDialog("reports")
     }
 
+    @Test fun historyAllowsScreenshotsAndExpandsWithoutInterceptingActions() {
+        lateinit var window: Window
+        var presses = 0
+        compose.setContent {
+            SyaiDialog(R.string.syai_history, rememberCloudOperation(), {}) {
+                window = (LocalView.current.parent as DialogWindowProvider).window
+                SavedSensorEntry("Sensor", "Started", "Model", expandable = true) {
+                    FilledTonalButton(onClick = { presses++ }) { Text("Load") }
+                }
+            }
+        }
+        compose.runOnIdle { assertEquals(0, window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
+        val card = compose.onNodeWithText("Sensor")
+        val collapsed = card.fetchSemanticsNode().boundsInRoot.height
+        compose.mainClock.autoAdvance = false
+        card.performClick()
+        compose.mainClock.advanceTimeBy(80)
+        val intermediate = card.fetchSemanticsNode().boundsInRoot.height
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val expanded = card.fetchSemanticsNode().boundsInRoot.height
+        assertTrue(intermediate > collapsed && intermediate < expanded)
+        compose.onNodeWithText("Load").performTouchInput { click() }
+        compose.onNodeWithText("Load").assertIsDisplayed()
+        assertEquals(1, presses)
+    }
+
     @Test fun previousSensorDetails() {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
@@ -181,13 +216,16 @@ class SyaiCloudLayoutTests {
         val ctx = RuntimeEnvironment.getApplication()
         compose.onNodeWithText(ctx.getString(R.string.mirror_details)).assertDoesNotExist()
         compose.onNodeWithText("CGM", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("TEST-001").performClick()
+        val card = compose.onNodeWithText("TEST-001")
+        card.assertWidthIsEqualTo(288.dp).assertHeightIsAtLeast(48.dp)
+        card.performTouchInput { click(Offset(width - 28f, 28f)) }
         compose.onNodeWithText("CGM", substring = true).assertIsDisplayed()
         compose.onNodeWithText("2 d 7 h 33 min", substring = true).assertIsDisplayed()
         // Separate taps so selectable text receives individual clicks, not a double-tap selection.
-        compose.onNodeWithText("TEST-001").performTouchInput { advanceEventTime(500); click() }
+        card.performTouchInput { advanceEventTime(500); click(Offset(center.x, height - 6f)) }
         compose.onNodeWithText("CGM", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("TEST-001").performTouchInput { advanceEventTime(500); click() }
+        card.performTouchInput { advanceEventTime(500); click(Offset(4f, center.y)) }
+        compose.onAllNodesWithText("CGM", substring = true).assertCountEquals(1)
         captureDialog("previous")
     }
 

@@ -14,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -238,9 +237,7 @@ internal fun SyaiDialog(title: Int, operation: CloudOperation, back: () -> Unit,
                         refresh: (() -> Unit)? = null,
                         scrollable: Boolean = true,
                         content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = back, properties = DialogProperties(
-        usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn,
-    )) {
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AppScaffold(topBar = { AppTopBar(title = stringResource(title), onNavigateBack = back, actions = {
             if (refresh != null) IconButtonTooltip(stringResource(R.string.refresh)) {
                 IconButton(onClick = refresh, enabled = !operation.busy, shapes = IconButtonDefaults.shapes()) {
