@@ -283,13 +283,15 @@ class PenManualMergeTests {
                 journalEntry(id = 3, type = JournalEntryType.CARBS),
                 journalEntry(id = 4, amount = null),
                 journalEntry(id = 5, source = JournalEntrySource.NIGHTSCOUT),
+                journalEntry(id = 6, source = JournalEntrySource.READER),
             ),
         )
 
-        assertEquals(listOf(1L), candidates.map(ManualInsulinEntry::id))
+        // A dose logged on a Libre reader was written by hand too.
+        assertEquals(listOf(1L, 6L), candidates.map(ManualInsulinEntry::id))
         // Seconds, not milliseconds: the planner compares against the pen's own clock.
-        assertEquals(anchor + 60, candidates.single().timestampSeconds)
-        assertEquals(rapid, candidates.single().insulinPresetId)
+        assertEquals(anchor + 60, candidates.first().timestampSeconds)
+        assertEquals(rapid, candidates.first().insulinPresetId)
     }
 
     /** Tenths, like the pen reports them: 4.0 and 4.04 are the same dose, 4.0 and 4.1 are not. */
