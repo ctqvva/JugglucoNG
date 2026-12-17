@@ -1740,11 +1740,24 @@ class OttaiBleManager(
             UiRefreshBus.requestStatusRefresh()
             return true
         }
+        // With the adapter off the base connect runnable gives up without resetting the phase;
+        // the phantom CONNECTING then turned the STATE_ON reconnect into a no-op for 90-360 s.
+        // Stay IDLE and look again: a session started without sensors never hears STATE_ON.
+        val adapterOff = runCatching {
+            (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == false
+        }.getOrDefault(false)
+        if (adapterOff) {
+            phase = Phase.IDLE
+            scheduleReconnect("Bluetooth is off", CONNECTION_WATCHDOG_MS)
+            return true
+        }
         phase = Phase.CONNECTING
         lastBleActivityAtMs = System.currentTimeMillis()
         scheduleConnectionWatchdog()
         val scheduled = super.connectDevice(delayMillis)
         if (!scheduled && phase == Phase.CONNECTING) phase = Phase.IDLE
+        // A retry still queued from the Bluetooth-off time would tear this attempt down as stale.
+        if (scheduled) handler.removeCallbacks(reconnectRunnable)
         return scheduled
     }
 
